@@ -19,7 +19,7 @@ import {
  * agent-pictures-model.ts -- the pictures an agent's transcript names, read from its stored calls: the set a `show_media` call showed, the pictures an integration's call answered, and the screenshots a `browser` call took, each by the id the service kept it under.
  *
  * The service keeps a picture beside the transcript and writes its id in the
- * stored output in the bytes' place (`coder-host/show-image.ts`,
+ * stored output in the bytes' place (`coder-host/show-media.ts`,
  * `browser/browser-tool.ts`), so what is read here is ids, sizes, and
  * words; the bytes are read apart, through the window's picture cache. A
  * picture the service did not keep is named by why, with its size.
@@ -189,20 +189,33 @@ export function recordedVideosOf(
  * each named by its place (`screenshot-1`); a computer call's window, named
  * by its app; an integration's pictures, each
  * named after the remote tool that answered it (`extract_images-1`), or the
- * call's own name where it names none; nothing for an output that is
- * neither, as every other call's is.
+ * call's own name where it names none; a coding agent's own tool's
+ * pictures its runner kept beside the transcript (`runnerKept`, the part's
+ * `pictures`), named after the call the same way; nothing for an output that
+ * is none of these, as every other call's is.
  */
 export function calledPicturesOf(
   tool: string,
   input: UnparsedWireValue,
   output: UnparsedWireValue,
+  runnerKept: readonly KeptPicture[] = [],
 ): readonly CalledPicture[] {
   if (tool === AGENT_TOOL.BROWSER) return screenshotsOf(output);
 
   if (tool === AGENT_TOOL.COMPUTER) return windowOf(output);
 
-  if (!Array.isArray(output)) return [];
   const named = isRecord(input) && isWireString(input.remoteTool) ? input.remoteTool : tool;
+
+  // Note that a runner's kept pictures stand in its answer's words as `[image]` alone, so they are the call's whole set.
+  if (runnerKept.length > 0) {
+    return runnerKept.map((picture, index) => ({
+      kept: true,
+      picture,
+      name: `${named}-${String(index + 1)}`,
+    }));
+  }
+
+  if (!Array.isArray(output)) return [];
   const found: CalledPicture[] = [];
 
   for (const block of output) {

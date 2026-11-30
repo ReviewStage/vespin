@@ -399,6 +399,10 @@ await Promise.all([
     bundle: true,
     target: "chrome140",
     plugins: [tailwindPlugin()],
+    // The window's faces, Geist and Geist Mono, ship beside the stylesheet as
+    // files the window reads off disk, so its text never waits on the network.
+    loader: { ".woff2": "file" },
+    assetNames: "fonts/[name]-[hash]",
     minify: true,
     sourcemap: "external",
     logLevel: "info",
@@ -430,7 +434,7 @@ await Promise.all(
   ),
 );
 
-// The panel's static files, the harness marks and the voice clips, copied
+// The panel's static files, the voice clips, copied
 // beside the bundle, which is the desktop's asset base
 // (`desktop-platform.ts`), so the panel loads nothing from the network and the
 // bundle carries none of their bytes.

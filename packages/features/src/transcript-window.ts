@@ -1,7 +1,7 @@
 /**
  * transcript-window.ts -- the newest messages of a coding agent's transcript as Neon Realtime delivers them, one row a message, and each row as the tab draws it.
  *
- * The service's live statement (`transcript-live.ts`'s `window`) answers
+ * The service's live statement (`agent-transcript.ts`'s `window`) answers
  * the newest `TRANSCRIPT_WINDOW` messages by sequence, each row the message
  * as stored and beside it, joined in rather than read after, what the
  * service's page carries for it (`transcript.ts`'s `transcriptMessageOf`):
@@ -20,7 +20,7 @@
  * (`joinedWindowRows`).
  */
 
-import { isRecord, LEGACY_APP_WORD, MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
+import { isRecord, itemKind, LEGACY_APP_WORD, MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { Predicate, Schema } from "effect";
 import {
   AGENT_SENDER,
@@ -45,6 +45,9 @@ const SENDER_NAME = {
 } as const;
 
 const NullableString = Schema.NullOr(Schema.String);
+
+/** Whether a part's cut names a field this build knows. */
+const isPartCutField = Schema.is(Schema.Literals(Object.values(PART_CUT_FIELD)));
 const NullableNumber = Schema.NullOr(countedNumber);
 
 /** One message of the window as Realtime delivers its row, decoded at the boundary before anything reads it. */
@@ -54,7 +57,8 @@ export const transcriptWindowRowSchema = Schema.Struct({
   clientId: Schema.String,
   /** The turn the row was written in; read beside the row's turn below, and carried for a desktop that decodes it. */
   turnId: Schema.optionalKey(NullableString),
-  role: Schema.Literals(Object.values(MESSAGE_ROLE)),
+  /** Whose message it is; a role this build does not know is what the row is (`itemKind`), so the row is left out, as a page's message of one is. */
+  role: itemKind(Schema.Literals(Object.values(MESSAGE_ROLE))),
   /** How many parts the message holds, which `windowParts` carries a row each. */
   partCount: countedNumber,
   metadata: Schema.NullOr(storedObjectSchema),
@@ -105,7 +109,8 @@ export const transcriptWindowPartRowSchema = Schema.Struct({
   messageId: Schema.String,
   index: countedNumber,
   part: storedObjectSchema,
-  cutField: Schema.NullOr(Schema.Literals(Object.values(PART_CUT_FIELD))),
+  /** The field a cut leaves out, as any text, so one this build does not know reads as no cut, a part drawn as it came, as a page leaves out a cut of one (`windowMessageOf`). */
+  cutField: NullableString,
   bytes: NullableNumber,
   head: NullableString,
   tail: NullableString,
@@ -177,7 +182,10 @@ function windowMessageOf(
   const ordered = partRows.toSorted((a, b) => a.index - b.index);
 
   const cutParts = ordered.flatMap((each): PartCut[] =>
-    each.cutField === null || each.bytes === null || each.head === null || each.tail === null
+    !isPartCutField(each.cutField) ||
+    each.bytes === null ||
+    each.head === null ||
+    each.tail === null
       ? []
       : [
           {

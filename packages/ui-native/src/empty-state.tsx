@@ -1,9 +1,8 @@
-// empty-state.tsx -- what a screen or a column says when it has nothing to show, in the system's own ContentUnavailableView, or the system's bare spinner while what it shows is still read.
+// empty-state.tsx -- what a screen or a column says when it has nothing to show, in the system's own ContentUnavailableView, or the system's bare spinner while what it shows is still read; a read that failed while the phone is offline says only that the place comes back with the connection.
 
-import { ContentUnavailableView, ProgressView, ScrollView, Text, VStack } from "@expo/ui/swift-ui";
+import { ContentUnavailableView, ProgressView, VStack } from "@expo/ui/swift-ui";
 import {
   accessibilityLabel,
-  font,
   foregroundStyle,
   frame,
   multilineTextAlignment,
@@ -13,7 +12,11 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { useAccessibilitySize } from "./accessibility.js";
 import { BUTTON_LOOK, Button, type ButtonLook } from "./button.js";
+import { font } from "./font.js";
 import { type Glyph, glyphImage } from "./glyph.js";
+import { emptyStateWords, useServiceReached } from "./offline-read-model.js";
+import { SCROLL_BAR, Scroll, useInsidePageScroll } from "./scroll.js";
+import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 
 /** What a press to read or send again says, as the app says it everywhere: the panel's Retry in the phone's words. */
@@ -47,6 +50,14 @@ export type EmptyStateProps = EmptyStateAct & {
   readonly description?: string | undefined;
   /** Whether what the screen shows is still read, which stands the system's bare spinner in the state's place, the title heard by VoiceOver alone, so a read under way never looks like nothing to show. */
   readonly loading?: boolean | undefined;
+  /**
+   * Whether it says a read that failed, such as "The inbox could not be
+   * read.": while the phone does not reach the service (`ServiceReached`),
+   * it says only that the place is there once back online, quietly and with
+   * no act, since the app's offline notice already said why. Unset for a
+   * failure the connection does not explain, such as a screen that threw.
+   */
+  readonly readFailed?: boolean | undefined;
 };
 
 /**
@@ -84,25 +95,30 @@ export function EmptyState({
   action: given,
   retry,
   loading = false,
+  readFailed = false,
 }: EmptyStateProps) {
   const colors = useColors();
   const large = useAccessibilitySize();
+  const reached = useServiceReached();
+  const inside = useInsidePageScroll();
 
   if (loading) return <LoadingState title={title} />;
 
-  const image = glyphImage(symbol);
+  const said = emptyStateWords({ title, symbol, description }, readFailed, reached);
+  const image = glyphImage(said.symbol);
 
-  const action =
-    retry === undefined
+  const action = !said.acts
+    ? undefined
+    : retry === undefined
       ? given
       : { label: TRY_AGAIN_WORDS, onPress: retry, look: BUTTON_LOOK.BORDERED };
 
   const view = (
     <ContentUnavailableView
-      title={title}
+      title={said.title}
       {...("assetName" in image ? { image: image.assetName } : { systemImage: image.systemName })}
-      description={description ?? ""}
-      primaryColor={colors.TEXT}
+      description={said.description ?? ""}
+      primaryColor={said.quiet ? colors.TEXT_MUTED : colors.TEXT}
       secondaryColor={colors.TEXT_MUTED}
       modifiers={[
         frame({ maxWidth: Number.POSITIVE_INFINITY, maxHeight: Number.POSITIVE_INFINITY }),
@@ -120,8 +136,14 @@ export function EmptyState({
   );
 
   // Note that at an accessibility size the words outgrow a short screen, such as Search's over its keyboard, so they scroll there rather than stand cut short with "…".
+  // Note that standing alone the state is its page's scroll, so a tab root's large title collapses as it scrolls, while inside a list's empty row the list is, and the bar stays the list's.
   return large ? (
-    <ScrollView modifiers={[scrollDismissesKeyboard("immediately")]}>{view}</ScrollView>
+    <Scroll
+      bar={inside ? SCROLL_BAR.APART : SCROLL_BAR.FOLLOWS}
+      modifiers={[scrollDismissesKeyboard("immediately")]}
+    >
+      {view}
+    </Scroll>
   ) : (
     view
   );

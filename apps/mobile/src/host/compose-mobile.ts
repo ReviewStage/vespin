@@ -34,7 +34,13 @@ import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import type { OpenTerminalSocket } from "@repo/features/relay-socket";
 import type { TokenVault } from "@repo/host";
-import { runModeFor } from "@repo/host";
+import {
+  GateWatch,
+  runModeFor,
+  ServiceCallWatch,
+  type WatchGate,
+  type WatchServiceCalls,
+} from "@repo/host";
 import {
   ACT_PORT_CROSSING,
   type ActPortDependencies,
@@ -69,20 +75,19 @@ import {
   type DuplicateGatewayMethod,
   type DuplicateHostAct,
   Environment,
-  type FileDownloadSeam,
   HOST_PLATFORM_CONCERN,
   HostAssemblyTag,
+  HostOpeningTag,
   type HostTag,
   hostAssemblyLayer,
   hostCapabilities,
   hostKernelLayer,
-  hostStandingLayer,
+  hostStandingBesideOpeningLayer,
   IdSource,
   issuedTokenAccountSourceLayer,
   type KeepIssuedToken,
   OAUTH_ACCOUNT_CLIENT,
   oauthVaultAccountSourceLayerFor,
-  PlatformFileDownload,
   PlatformRenewalWindow,
   PlatformScreensInProcess,
   PlatformTokenVault,
@@ -94,13 +99,28 @@ import {
   StateRoot,
   TerminalSocket,
 } from "@repo/host/effect";
+import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/local-database";
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
+import type { TaskListRowsSource } from "@repo/host/task-list-kept-rows";
+import { ForegroundClock } from "@repo/runtime/effect";
 import { Cause, ConfigProvider, Context, Effect, Layer, Path, Queue, Stream } from "effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as FixtureHost from "./fixture-host.js";
+
+/** How often a fixture run that lands threads lands one (`-landThreads true`). */
+const LANDED_THREAD_EVERY = "8 seconds";
+
+/** How many threads such a run lands in all, so a flow's screenshots settle once they have. */
+const LANDED_THREADS = 6;
+
+/** How often a fixture run that lands a Manager's messages lands one (`-landManagerChat true`). */
+const LANDED_CHAT_EVERY = "10 seconds";
+
+/** How many messages such a run lands in all, so a flow's screenshots settle once they have. */
+const LANDED_CHAT_MESSAGES = 4;
 
 /**
  * How long the share sheet sends a token after it is issued: ten minutes
@@ -124,8 +144,14 @@ type MobileSender = typeof APP_SCREENS;
 /** What the app's root reads of the host once it stands: the bridge the screens read state through, and the client their acts go out on. */
 export interface MobileHost {
   readonly bridge: AppBridge;
+  /** The account's opening, which runs beside the standing host (`hostStandingBesideOpeningLayer`): over once every concern opened, dying with what ended it. */
+  readonly opened: Effect.Effect<void>;
   /** The screens' client of the act port, for the acts that ride oRPC (`@repo/host/contract`). */
   readonly acts: ActPortClient;
+  /** The pool's Inbox kind, which the screens read through live queries where its items are kept on disk (`@repo/host/inbox-rows`). */
+  readonly inboxRows: InboxRowsSource;
+  /** The task list's plans and agents, which the screens read through live queries where they are kept on disk (`@repo/host/task-list-kept-rows`). */
+  readonly taskListRows: TaskListRowsSource;
 }
 
 export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
@@ -148,6 +174,8 @@ export interface DeviceSeams {
   readonly openSocket: OpenTerminalSocket;
   /** Whether the app is in the foreground, at each change, for as long as the subscription stands. */
   readonly onAppActiveChanged: (listener: (active: boolean) => void) => () => void;
+  /** The clock the host's deadlines run on, stopped while the app is in the background (`launch-state.ts`); a device whose process is never suspended, as a test's, hands none, and the host runs on its monotonic time. */
+  readonly foregroundClock?: ForegroundClock;
   /** Whether the device has a network: its reading now, then each change, for as long as the subscription stands. */
   readonly onNetworkChanged: (listener: (online: boolean) => void) => () => void;
   /** Where the Keychain keeps the account's tokens (`keychain-tokens.ts`). */
@@ -162,14 +190,16 @@ export interface DeviceSeams {
   readonly localDatabaseDriver?: LocalDatabaseDriverSeam;
   /** Where the host's own lines go beside the console: the next crash or error report's trail (`crash-reports.ts`), or nowhere. */
   readonly keepLine?: (message: string) => void;
-  /** How a picture is downloaded straight into a file (`native-download.ts`); a device without one reads a picture as its bytes. */
-  readonly fileDownload?: FileDownloadSeam;
 }
 
 /** What the app hands the composition. */
 export interface MobileHostOptions {
   /** The client every service call goes out on: the device's fetch, or a test's. */
   readonly httpClient: Layer.Layer<HttpClient.HttpClient>;
+  /** What watches each call the host makes to the service, above the live socket (`ServiceCallWatch`); nothing where none is given. */
+  readonly watchServiceCalls?: WatchServiceCalls | undefined;
+  /** What hears each step of the account gate's opening end (`GateWatch`); nothing where none is given. */
+  readonly watchGate?: WatchGate | undefined;
   /** Forks an Effect nobody awaits, a surface event's count, on the app's one runtime. */
   readonly fork: (effect: Effect.Effect<void>) => void;
   /** The profile a fixture run stands on, which the launch argument names; none for a live run. */
@@ -182,8 +212,20 @@ export interface MobileHostOptions {
   readonly fixtureSetupOwed?: boolean | undefined;
   /** Whether a fixture run's account stands with its Inbox turned off, which `-inboxOff true` asks; never in a live run. */
   readonly fixtureInboxOff?: boolean | undefined;
+  /** Whether a fixture run's account stands with the Inbox feed experiment on, which `-inboxFeed true` asks; never in a live run. */
+  readonly fixtureInboxFeed?: boolean | undefined;
+  /** Whether a fixture run's Manager thread stands with a reminder come due on one of its messages, which `-dueReminder true` asks; never in a live run. */
+  readonly fixtureDueReminder?: boolean | undefined;
+  /** Whether a fixture run lands a thread on the account's feed every few seconds while it stands, which `-landThreads true` asks; never in a live run. */
+  readonly fixtureLandThreads?: boolean | undefined;
+  /** Whether a fixture run lands a message in each Manager's chat every few seconds while it stands, which `-landManagerChat true` asks; never in a live run. */
+  readonly fixtureLandManagerChat?: boolean | undefined;
+  /** Whether a fixture run's account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, which `-resetCredits true` asks; never in a live run. */
+  readonly fixtureResetCredits?: boolean | undefined;
   /** Whether a fixture run's act port refuses the writes a flow presses, which `-refuseWrites true` asks; never in a live run. */
   readonly fixtureRefusesWrites?: boolean | undefined;
+  /** Where a fixture run's agent recording is served over HTTP on the rig (`-mediaOrigin`), so its player takes the remote path a device's does; never in a live run. */
+  readonly fixtureMediaOrigin?: string | undefined;
   /** This build's version, as the app's config names it. */
   readonly appVersion: string;
   /** Where the host keeps its files: the app's own folder, or a temporary one in a test. */
@@ -191,8 +233,8 @@ export interface MobileHostOptions {
   readonly device: DeviceSeams;
 }
 
-/** The mobile host as built, with the operator its launch starts beside it. */
-interface ComposedMobile extends MobileHost {
+/** The mobile host as built, with the operator its launch starts beside it, before its standing opens the account. */
+interface ComposedMobile extends Omit<MobileHost, "opened"> {
   readonly operator: OperatorClient;
   readonly state: AppStateStore;
 }
@@ -254,9 +296,6 @@ function seamLayers(options: MobileHostOptions) {
     device.localDatabaseDriver === undefined
       ? Layer.empty
       : Layer.succeed(LocalDatabaseDriver, device.localDatabaseDriver),
-    device.fileDownload === undefined
-      ? Layer.empty
-      : Layer.succeed(PlatformFileDownload, device.fileDownload),
     // Note that the screens run in this process, so a picture's source may carry the account's header to their image loader (`ACCOUNT_PICTURE_SOURCE`).
     Layer.succeed(PlatformScreensInProcess, true),
   );
@@ -402,21 +441,56 @@ const servedActPort = (
  * same data twice settles rather than loops.
  */
 const stagedFixture = (
-  stageFixture: typeof FixtureHost.stageFixture,
+  fixtureHost: Pick<typeof FixtureHost, "stageFixture" | "landThread" | "landManagerMessage">,
   state: AppStateStore,
   updateNeeded: boolean,
   machineAsk: boolean,
   setupOwed: boolean,
   inboxOff: boolean,
+  resetCredits: boolean,
+  inboxFeed: boolean,
+  landThreads: boolean,
+  landManagerChat: boolean,
+  dueReminder: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
-      stageFixture(state, updateNeeded, machineAsk, setupOwed, inboxOff);
+      const { stageFixture, landThread, landManagerMessage } = fixtureHost;
+      stageFixture(
+        state,
+        updateNeeded,
+        machineAsk,
+        setupOwed,
+        inboxOff,
+        resetCredits,
+        inboxFeed,
+        dueReminder,
+      );
       yield* publishAppStateChanges(
         state,
         () => Effect.sync(() => stageFixture(state, updateNeeded)),
         report,
       );
+
+      // Note that the threads land on a clock of their own, so a flow scrolled down the feed sees them land above it.
+      if (landThreads) {
+        yield* Effect.forkScoped(
+          Effect.sync(() => landThread(state)).pipe(
+            Effect.delay(LANDED_THREAD_EVERY),
+            Effect.repeat({ times: LANDED_THREADS - 1 }),
+          ),
+        );
+      }
+
+      // Note that a Manager's messages land on a clock of their own too, so a flow scrolled up its chat sees them land below it.
+      if (landManagerChat) {
+        yield* Effect.forkScoped(
+          Effect.sync(() => landManagerMessage(state)).pipe(
+            Effect.delay(LANDED_CHAT_EVERY),
+            Effect.repeat({ times: LANDED_CHAT_MESSAGES - 1 }),
+          ),
+        );
+      }
     }),
   );
 
@@ -505,7 +579,14 @@ const composedMobile = (options: MobileHostOptions) =>
         yield* HttpClient.HttpClient,
       );
 
-      return { bridge: made.bridge, acts, operator, state };
+      return {
+        bridge: made.bridge,
+        acts,
+        operator,
+        state,
+        inboxRows: assembly.inboxRows,
+        taskListRows: assembly.taskListRows,
+      };
     }),
   );
 
@@ -513,10 +594,13 @@ const composedMobile = (options: MobileHostOptions) =>
  * The host in the app, composed and started: the assembly over the device's
  * seams, an agent's terminals its one platform concern, then the composers
  * started in the launch's order, then the operator's first bootstrap read
- * into the document, so the screens' first read finds the account already
- * settled; and, in a fixture run, the profile's synthetic data laid over
- * the document, and kept over it. The scope this is built in is the app's;
- * closing it is the host's drain.
+ * into the document, so the screens' first read finds the account the
+ * Keychain holds; and, in a fixture run, the profile's synthetic data laid
+ * over the document, and kept over it. The account's concerns open after
+ * that, beside the standing host (`hostStandingBesideOpeningLayer`), so the
+ * screens draw what the phone keeps while they open, as they do while a
+ * sign-in opens them. The scope this is built in is the app's; closing it
+ * is the host's drain.
  */
 export function composeMobile(
   options: MobileHostOptions,
@@ -553,40 +637,69 @@ export function composeMobile(
           : yield* Effect.promise(() => import("./fixture-host.js"));
 
       const standing = Layer.mergeAll(
-        Layer.succeed(MobileHostTag, {
-          bridge: mobile.bridge,
-          acts:
-            fixture === undefined || fixtureHost === undefined
-              ? mobile.acts
-              : fixtureHost.fixtureActs(
-                  mobile.acts,
-                  fixture,
-                  mobile.state,
-                  options.fixtureRefusesWrites === true,
-                ),
-        }),
+        Layer.effect(
+          MobileHostTag,
+          Effect.map(HostOpeningTag, (opening) => ({
+            bridge: mobile.bridge,
+            opened: opening.opened,
+            inboxRows: mobile.inboxRows,
+            taskListRows: mobile.taskListRows,
+            acts:
+              fixture === undefined || fixtureHost === undefined
+                ? mobile.acts
+                : fixtureHost.fixtureActs(
+                    mobile.acts,
+                    fixture,
+                    mobile.state,
+                    options.fixtureRefusesWrites === true,
+                    options.fixtureMediaOrigin,
+                  ),
+          })),
+        ),
         effectServiceLayer(mobile.operator, report),
-      ).pipe(Layer.provideMerge(hostStandingLayer));
+      ).pipe(Layer.provideMerge(hostStandingBesideOpeningLayer));
 
       const staged =
         fixtureHost === undefined
           ? Layer.empty
           : stagedFixture(
-              fixtureHost.stageFixture,
+              fixtureHost,
               mobile.state,
               options.fixtureUpdateNeeded === true,
               options.fixtureMachineAsk === true,
               options.fixtureSetupOwed === true,
               options.fixtureInboxOff === true,
+              options.fixtureResetCredits === true,
+              options.fixtureInboxFeed === true,
+              options.fixtureLandThreads === true,
+              options.fixtureLandManagerChat === true,
+              options.fixtureDueReminder === true,
             );
 
-      return Layer.provideMerge(staged, standing);
+      // Note that the account's opening begins only once the first bootstrap, and a fixture run's data, are in the document, so the screens' first read finds the account the Keychain holds and no concern's answer lands under the bootstrap.
+      const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));
+
+      return Layer.provideMerge(opening, Layer.provideMerge(staged, standing));
     }),
   );
 
+  // Note that the device's clock stands around the whole host rather than among the assembly's seams, which reach only its construction, since the loops it arms and the acts it answers run in the context the host stands in.
   return launched.pipe(
     Layer.provideMerge(composedMobile(options)),
     Layer.provideMerge(assembly),
     Layer.provide(httpClient),
+    Layer.provideMerge(
+      device.foregroundClock === undefined
+        ? Layer.empty
+        : Layer.succeed(ForegroundClock, device.foregroundClock),
+    ),
+    Layer.provideMerge(
+      options.watchServiceCalls === undefined
+        ? Layer.empty
+        : Layer.succeed(ServiceCallWatch, options.watchServiceCalls),
+    ),
+    Layer.provideMerge(
+      options.watchGate === undefined ? Layer.empty : Layer.succeed(GateWatch, options.watchGate),
+    ),
   );
 }

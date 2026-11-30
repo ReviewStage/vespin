@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema, Result } from "effect";
 import { Base64 } from "effect/encoding";
 import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS } from "./agent-wire.js";
@@ -52,7 +53,8 @@ export const DESCRIPTION_FILE_TYPE = {
   PDF: AGENT_ATTACHMENT_TYPE.PDF,
 } as const;
 
-type DescriptionFileType = (typeof DESCRIPTION_FILE_TYPE)[keyof typeof DESCRIPTION_FILE_TYPE];
+export type DescriptionFileType =
+  (typeof DESCRIPTION_FILE_TYPE)[keyof typeof DESCRIPTION_FILE_TYPE];
 
 /** A description's own file's media type as the wire carries it. */
 export const descriptionFileTypeSchema = EffectSchema.Literals(
@@ -119,6 +121,10 @@ export const DESCRIPTION_ATTACHMENT_STATUS = {
 export const descriptionAttachmentAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ id: wireUuidSchema }),
   EffectSchema.Struct({
-    refused: EffectSchema.Literals(Object.values(DESCRIPTION_ATTACHMENT_REFUSAL)),
+    /** A refusal this build does not know reads as too many, the one it knows. */
+    refused: literalsReadingUnknown(
+      Object.values(DESCRIPTION_ATTACHMENT_REFUSAL),
+      DESCRIPTION_ATTACHMENT_REFUSAL.TOO_MANY,
+    ),
   }),
 ]);

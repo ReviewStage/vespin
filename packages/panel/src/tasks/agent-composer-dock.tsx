@@ -8,7 +8,7 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { AGENT_ENTER } from "@repo/settings";
 import type { Actor } from "@repo/ui/actor-model";
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode, RefObject } from "react";
+import { memo, type ReactNode, type RefObject } from "react";
 import { appStateQuery, selectAppSettingsView } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
 import { AgentComposer, type ComposerWords } from "./agent-composer.js";
@@ -45,12 +45,13 @@ export function boxTakesWords(stands: {
 /**
  * The box at the foot of an agent's conversation. While the agent is
  * archived, the note offering Unarchive, with the Stop of a turn still
- * running; once another agent continued it, that note (`continuedNote`);
+ * running, or, where the box keeps its field (`archivedField`), the box
+ * with that note under it; once another agent continued it, that note (`continuedNote`);
  * otherwise the suggestion it was filled in from, where it was, over the
  * message box, whose `@` reads whose Mac the agent uses, and whose words
  * queue while the agent works where the reader controls its queue.
  */
-export function AgentComposerDock({
+function DrawnComposerDock({
   agent,
   box,
   composer,
@@ -69,6 +70,8 @@ export function AgentComposerDock({
   place,
   wording,
   talks = true,
+  takesFocus = true,
+  archivedField = false,
 }: {
   agent: AgentSummary;
   /** What the agent's box reads off the agent (`agent-box.tsx`). */
@@ -88,8 +91,8 @@ export function AgentComposerDock({
   keywords: readonly string[] | undefined;
   /** Where the skills a `/` in the box offers are read from; nothing where it offers none. */
   skills: SkillSource | undefined;
-  /** The door the box hands Reply, which lays a quote in at its caret (`useBoxReplyDoor`). */
-  replyDoor: RefObject<((words: string) => void) | undefined>;
+  /** The door the box hands Reply, which lays a quote in at its caret (`useBoxReplyDoor`); none where nothing quotes into the box, as a Manager's chat. */
+  replyDoor?: RefObject<((words: string) => void) | undefined> | undefined;
   /** What mends the box once it closed for good. */
   closedRemedy: ReactNode;
   /** Moves the agent to the cloud, carrying the message its Mac did not take; none where Move to would not. */
@@ -109,11 +112,15 @@ export function AgentComposerDock({
   wording?: ComposerWords | undefined;
   /** Whether the box offers Talk, a call into the agent; a Manager's chat's thread's does not, since a call's lines land in the chat rather than the thread. */
   talks?: boolean | undefined;
+  /** Whether the field takes the caret as it mounts; not a card's in the Inbox feed, whose keys step the feed. */
+  takesFocus?: boolean | undefined;
+  /** Whether the box keeps its field while the agent is archived, its note offering Unarchive beside it, as every thread's box and the Inbox's do, rather than giving way to the archive's note. */
+  archivedField?: boolean | undefined;
 }): ReactNode {
   const enterQueues = useQuery({ ...appStateQuery, select: selectEnterQueues }).data === true;
   const queueEditing = queue?.editing;
 
-  if (onUnarchive !== undefined) {
+  if (onUnarchive !== undefined && !archivedField) {
     return (
       <ArchivedComposerNote
         onUnarchive={onUnarchive}
@@ -141,6 +148,8 @@ export function AgentComposerDock({
             <AgentComposer
               {...box}
               talksIn={talks ? agent.taskId : undefined}
+              takesFocus={takesFocus}
+              onUnarchive={archivedField ? onUnarchive : undefined}
               composer={composer}
               usage={transcript.usage}
               payer={transcript.payer}
@@ -184,3 +193,9 @@ export function AgentComposerDock({
     </>
   );
 }
+
+/**
+ * The dock, drawn again only as what it is handed changes: the tab draws
+ * again on every write to the transcript, which moves nothing the box draws.
+ */
+export const AgentComposerDock = memo(DrawnComposerDock);

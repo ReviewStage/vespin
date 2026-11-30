@@ -63,6 +63,7 @@ import { ERROR_STATES_EXAMPLE } from "./examples/error-states";
 import { EVENT_NOTES_EXAMPLE } from "./examples/event-notes";
 import { FACTS_EXAMPLE } from "./examples/facts";
 import { FAILURE_NOTES_EXAMPLE } from "./examples/failure-notes";
+import { FEED_CARDS_EXAMPLE } from "./examples/feed-cards";
 import { FILE_PICKERS_EXAMPLE } from "./examples/file-picker";
 import { FILE_TEXT_EXAMPLE } from "./examples/file-text";
 import { FOLD_MOTION_EXAMPLE } from "./examples/fold-motion";
@@ -73,6 +74,7 @@ import { GLYPH_SLOTS_EXAMPLE } from "./examples/glyph-slots";
 import { GROUP_HEADERS_EXAMPLE } from "./examples/group-headers";
 import { HOVER_CARDS_EXAMPLE } from "./examples/hover-cards";
 import { ICON_PICKER_EXAMPLE } from "./examples/icon-picker";
+import { ICON_PICKER_GLYPHS_EXAMPLE } from "./examples/icon-picker-glyphs";
 import { ICONS_EXAMPLE } from "./examples/icons";
 import { INLINE_EDITS_EXAMPLE } from "./examples/inline-edits";
 import { INLINE_REFS_EXAMPLE } from "./examples/inline-refs";
@@ -82,6 +84,7 @@ import { LANDING_EXAMPLE } from "./examples/landing";
 import { LAYOUT_EXAMPLE } from "./examples/layout";
 import { LENGTH_COUNTERS_EXAMPLE } from "./examples/length-counters";
 import { LINE_BUTTONS_EXAMPLE } from "./examples/line-buttons";
+import { LINE_CLAMP_EXAMPLE } from "./examples/line-clamp";
 import { LINK_FIELD_EXAMPLE } from "./examples/link-field";
 import { LIST_ROW_EXAMPLE } from "./examples/list-row";
 import { LOADING_INDICATORS_EXAMPLE } from "./examples/loading-indicators";
@@ -95,6 +98,7 @@ import { MORE_BUTTONS_EXAMPLE } from "./examples/more-buttons";
 import { NAME_VALUE_ROWS_EXAMPLE } from "./examples/name-value-rows";
 import { NAV_ITEMS_EXAMPLE } from "./examples/nav-items";
 import { NESTED_ROWS_EXAMPLE } from "./examples/nested-rows";
+import { NEW_ABOVE_EXAMPLE } from "./examples/new-above";
 import { NOTE_LINES_EXAMPLE } from "./examples/note-lines";
 import { ONE_LINE_EXAMPLE } from "./examples/one-line";
 import { OVER_PANES_EXAMPLE } from "./examples/over-panes";
@@ -106,6 +110,7 @@ import { PAGERS_EXAMPLE } from "./examples/pagers";
 import { PAGINATION_EXAMPLE } from "./examples/pagination";
 import { PANE_BARS_EXAMPLE } from "./examples/pane-bars";
 import { PANE_PINS_EXAMPLE } from "./examples/pane-pins";
+import { PICK_OUTLINE_EXAMPLE } from "./examples/pick-outline";
 import { PICTURE_SETS_EXAMPLE } from "./examples/picture-sets";
 import { PICTURE_TILES_EXAMPLE } from "./examples/picture-tiles";
 import { POPOVER_PANELS_EXAMPLE } from "./examples/popover-panels";
@@ -117,6 +122,7 @@ import { PROGRESS_RINGS_EXAMPLE } from "./examples/progress-rings";
 import { PROSE_EXAMPLE } from "./examples/prose";
 import { PROVIDER_BUTTONS_EXAMPLE } from "./examples/provider-buttons";
 import { PUBLIC_PAGE_EXAMPLE } from "./examples/public-page";
+import { REACTION_PICKER_EXAMPLE } from "./examples/reaction-picker";
 import { READABLE_CONTROLS_EXAMPLE } from "./examples/readable-controls";
 import { RECT_FLOAT_EXAMPLE } from "./examples/rect-float";
 import { REMOTE_SURFACE_EXAMPLE } from "./examples/remote-surface";
@@ -141,6 +147,7 @@ import { SETTINGS_ROW_EXAMPLE } from "./examples/settings-row";
 import { SETTINGS_SECTION_EXAMPLE } from "./examples/settings-section";
 import { SHORTCUTS_EXAMPLE } from "./examples/shortcuts";
 import { SHOW_MORE_ROWS_EXAMPLE } from "./examples/show-more-rows";
+import { SIDE_SPLITS_EXAMPLE } from "./examples/side-splits";
 import { SIDEBAR_PARTS_EXAMPLE } from "./examples/sidebar-parts";
 import { SKELETONS_EXAMPLE } from "./examples/skeletons";
 import { SLIDER_EXAMPLE } from "./examples/slider";
@@ -171,6 +178,7 @@ import { TYPOGRAPHY_EXAMPLE } from "./examples/typography";
 import { UPLOAD_COVERS_EXAMPLE } from "./examples/upload-covers";
 import { VIDEO_PLAYER_EXAMPLE } from "./examples/video-player";
 import { VOICE_CALLS_EXAMPLE } from "./examples/voice-calls";
+import { WINDOW_FRAME_EXAMPLE } from "./examples/window-frame";
 import { WRITING_GLYPHS_EXAMPLE } from "./examples/writing-glyphs";
 import { ZOOM_IMAGES_EXAMPLE } from "./examples/zoom-images";
 
@@ -283,7 +291,9 @@ export const EXAMPLES: readonly Example[] = [
   ROW_MARKS_EXAMPLE,
   MANAGER_FACES_EXAMPLE,
   ICON_PICKER_EXAMPLE,
+  ICON_PICKER_GLYPHS_EXAMPLE,
   MANAGER_FACE_PICKER_EXAMPLE,
+  REACTION_PICKER_EXAMPLE,
   SELECTION_EXAMPLE,
   ROVING_KEYS_EXAMPLE,
   MENU_EXAMPLE,
@@ -345,16 +355,22 @@ export const EXAMPLES: readonly Example[] = [
   CORNER_COUNTS_EXAMPLE,
   COUNT_FIGURES_EXAMPLE,
   RESIZE_EDGES_EXAMPLE,
+  SIDE_SPLITS_EXAMPLE,
   REVEALS_EXAMPLE,
   FOLD_MOTION_EXAMPLE,
   NESTED_ROWS_EXAMPLE,
   ZOOM_IMAGES_EXAMPLE,
   MESSAGES_EXAMPLE,
+  FEED_CARDS_EXAMPLE,
+  NEW_ABOVE_EXAMPLE,
+  LINE_CLAMP_EXAMPLE,
   VOICE_CALLS_EXAMPLE,
+  WINDOW_FRAME_EXAMPLE,
   PANE_PINS_EXAMPLE,
   KEEP_FOCUS_EXAMPLE,
   PORTAL_FENCE_EXAMPLE,
   REMOTE_SURFACE_EXAMPLE,
+  PICK_OUTLINE_EXAMPLE,
   MARKDOWN_EXAMPLE,
   EDITABLE_DOCUMENT_EXAMPLE,
 ];

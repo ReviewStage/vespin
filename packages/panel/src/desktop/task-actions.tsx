@@ -69,7 +69,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import {
   memo,
   type RefObject,
@@ -107,6 +107,7 @@ import {
   useShortcutTarget,
   useShortcutTargetOn,
 } from "../shortcut-target.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoors } from "../steady-door.js";
 import {
   type TaskListRows,
@@ -147,20 +148,22 @@ import {
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import { appStateQuery, selectAccount } from "../use-app-state.js";
+import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import {
   actingCommand,
   type MenuAction,
   type MenuEntry,
+  type MenuPage,
   type MenuSubmenu,
   rowMenu,
+  rowMenuGroups,
 } from "./action-menu.js";
 import { useMoveTaskDialog } from "./move-task-dialog.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
 import { type OpenMarks, type SidebarTasksControl, useSidebarOpen } from "./sidebar-open.js";
-import { moveToSectionEntry, useSectionDialogs } from "./sidebar-sections.js";
+import { MOVE_TO, moveToSectionEntry, useSectionDialogs } from "./sidebar-sections.js";
 import { chipSubmenu, keyedStatusSubmenu, STANDING_WORDS } from "./standing-submenus.js";
 import {
   SIDEBAR_ROW_REPOSITORY,
@@ -469,7 +472,8 @@ function useFocusWithin(element: RefObject<HTMLElement | null>): boolean {
  * U, P, and S on a sidebar row: offered while the keyboard is on the row,
  * each answering over what the open thing offers (`useAppCommand`'s `over`),
  * so the letter marks, pins, or opens the Status of the row focused rather
- * than the task or agent open; Pin none where the row offers none, as an
+ * than the task or agent open; U none where the row has no read mark to
+ * toggle, as an agent's, Pin none where the row offers none, as an
  * archived agent's, and S none where it has no Status, as an agent's.
  * Answers `subject` as the row draws it, which its menu acts on and the
  * keys reach (`SHORTCUT_PLACE.SIDEBAR_ROW`), so the row's menu prints them.
@@ -477,7 +481,7 @@ function useFocusWithin(element: RefObject<HTMLElement | null>): boolean {
 export function useFocusedRowKeys(
   item: RefObject<HTMLElement | null>,
   subject: ShortcutSubject,
-  onToggleRead: () => void,
+  onToggleRead: (() => void) | undefined,
   onTogglePin: (() => void) | undefined,
   onOpenStatus?: (() => void) | undefined,
 ): ShortcutSubject {
@@ -680,8 +684,26 @@ function TaskRepositoryPanel({
 /** What the task's menu is named, wherever a right-click on what names the task opens it. */
 export const TASK_MENU_LABEL = "Task actions";
 
-/** What a task's one Move to is called, and what it names the move out of its workspace, at the foot of its sections. */
-const MOVE_TO = "Move to";
+/** What a task's menu is of: a row of a list, or the task itself, its page's ⋯ and its crumb's. */
+export const TASK_MENU_KIND = {
+  ROW: "row",
+  DOCUMENT: "document",
+} as const;
+
+export type TaskMenuKind = (typeof TASK_MENU_KIND)[keyof typeof TASK_MENU_KIND];
+
+/** How a task's menu is grouped: as the desktop groups it, or as the iOS app's long press groups a row's (`taskActionGroups`). */
+const TASK_MENU_GROUPING = {
+  DESKTOP: "desktop",
+  PHONE_ROW: "phone-row",
+} as const;
+
+type TaskMenuGrouping = (typeof TASK_MENU_GROUPING)[keyof typeof TASK_MENU_GROUPING];
+
+/** What the page a phone's row menu gathers its less used acts on is called, as the iOS app's long press calls it. */
+const MORE = "More";
+
+/** What a task's one Move to names the move out of its workspace, at the foot of its sections. */
 const ANOTHER_WORKSPACE = "Another workspace";
 
 /**
@@ -726,6 +748,14 @@ function moveToEntries(
  * Each item prints its chord where the chord acts on `subject`, the task
  * as the menu draws it (`shortcut-target.ts`): the open task's, and a
  * sidebar row's U, P, and S.
+ *
+ * A row's menu on a phone (`TASK_MENU_GROUPING.PHONE_ROW`) is grouped as the
+ * iOS app's long press groups it, the acts a finger reaches for first on
+ * its first page: Rename and Mark as read; then Status, Priority, and
+ * Assignee; then Pin, and More, a page holding the rest (Task relation,
+ * Move to, and Change repository; Copy link and its kin; Version history,
+ * Remove parent, and Follow or Unfollow); then Permanently delete. It
+ * offers every act the desktop's does, so a long press hides none.
  */
 function taskActionGroups(
   tasks: TaskRowTab,
@@ -755,6 +785,8 @@ function taskActionGroups(
     opened: OpenedTask | undefined;
     /** Whether the account has Descriptions on, without which there is no description to copy and no version history. */
     descriptions: boolean;
+    /** How the menu is grouped: a phone's row's as the iOS app's long press groups it. */
+    grouping: TaskMenuGrouping;
   },
 ): MenuEntry[][] {
   const { opened, descriptions, subject } = doors;
@@ -824,17 +856,32 @@ function taskActionGroups(
     danger: true,
   };
 
-  const groups: MenuEntry[][] = [
-    [...copy, ...link],
-    [rename, ...versions, ...read],
-    [...doors.standing],
-    [...relate, ...unparent],
-    [...pinAction(doors.pins, task, subject), ...doors.follow, ...move],
-    [repository],
-    [remove],
-  ];
+  const pin = pinAction(doors.pins, task, subject);
+  const filled = (groups: MenuEntry[][]) => groups.filter((group) => group.length > 0);
 
-  return groups.filter((group) => group.length > 0);
+  if (doors.grouping === TASK_MENU_GROUPING.PHONE_ROW) {
+    // Note that More wears no glyph, since the ⋯ is a thing's own button's alone (`MoreButton`).
+    const more: MenuPage = {
+      label: MORE,
+      groups: filled([
+        [...relate, ...move, repository],
+        [...link, ...copy],
+        [...versions, ...unparent, ...doors.follow],
+      ]),
+    };
+
+    return filled([[rename, ...read], [...doors.standing], [...pin, more], [remove]]);
+  }
+
+  return rowMenuGroups({
+    links: [...copy, ...link],
+    naming: [rename, ...versions, ...read],
+    standing: doors.standing,
+    relations: [...relate, ...unparent],
+    keeping: [...pin, ...doors.follow, ...move],
+    work: [repository],
+    removal: [remove],
+  });
 }
 
 /**
@@ -859,7 +906,7 @@ function TaskMenuFooter({
 }): React.JSX.Element {
   const now = useMinute();
   const reader = useEditReader({ readerId: tasks.me });
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppStateSlice(selectAccount);
   const you = account?.status === ACCOUNT_STATUS.SIGNED_IN ? accountActor(account) : undefined;
   const origin = useTaskMaker(task)?.actor;
   // Note that the open task's last editor is its description's, so while its workspace has Descriptions off it is said only by when the task last changed, as another task is.
@@ -954,9 +1001,12 @@ export function useTaskMenuItems(
     chips?: StandingChips | undefined;
     /** The task the window has open (`openedTaskOf`), which the items read only where it is this one. */
     opened: OpenedTask | undefined;
+    /** What the menu is of, which a phone groups as the iOS app's long press does where it is a row's; a document's unless said. */
+    kind?: TaskMenuKind | undefined;
   },
 ) {
   const opened = openedAs(doors.opened, taskId);
+  const phone = usePhoneRoom();
   const listed = useTaskListCollections().tasks;
   const row = useTaskListRow(listed, taskId);
   // Note that the list's row is drawn again as it moves, its name read as it is being typed, and the open document stands in for a task the list holds not.
@@ -1031,6 +1081,10 @@ export function useTaskMenuItems(
         relationId,
         opened,
         descriptions,
+        grouping:
+          phone && doors.kind === TASK_MENU_KIND.ROW
+            ? TASK_MENU_GROUPING.PHONE_ROW
+            : TASK_MENU_GROUPING.DESKTOP,
         read: {
           unread: doors.unread,
           onMark: (unread) => {
@@ -1358,6 +1412,7 @@ const SidebarTaskRow = memo(function SidebarTaskRow({
   const actions = useTaskMenuItems(tasks, task.id, task.name, {
     rename: rename.begin,
     drawn: true,
+    kind: TASK_MENU_KIND.ROW,
     unread,
     row: rowSubject,
     opened,

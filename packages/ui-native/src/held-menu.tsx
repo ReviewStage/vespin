@@ -1,25 +1,24 @@
 // held-menu.tsx -- the menu a long press opens on a picture, a recording, a file, or a message, as iOS's own apps open one: its acts in the system's menu over the thing lifted.
 
-import { Button, HStack, Image, Menu, RNHostView } from "@expo/ui/swift-ui";
+import { Button, HStack, Image, Menu } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import { accessibilityLabel, buttonStyle, frame } from "@expo/ui/swift-ui/modifiers";
 import type { DraftCopy } from "@repo/features/draft-text";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { dayAndTimeText } from "@repo/features/time-format";
 import {
-  type ComponentRef,
   createContext,
   type ReactElement,
   type ReactNode,
   useContext,
   useEffect,
-  useRef,
   useState,
 } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
-import { useScaledSize } from "./accessibility.js";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { useBoldText, useScaledSize } from "./accessibility.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
+import { HostedViews } from "./hosted-views.js";
 import { InlineHost } from "./inline-host.js";
 import {
   KEEP_ACT,
@@ -30,10 +29,16 @@ import {
   keepActs,
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
+import { NativeText as Text } from "./native-text.js";
 import type { LongPressGroup } from "./row-menu-model.js";
+import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
-import { PROSE_SIZE } from "./tokens/type.js";
+import { LINE_HEIGHT_SCALE, PROSE_SIZE, TEXT_FONT } from "./tokens/type.js";
+
+/** The selected words' weight in CSS's numbers: regular, and a step heavier under Bold Text, as `NativeText` steps the words drawn beside them. */
+const REGULAR_WEIGHT = 400;
+const BOLD_TEXT_WEIGHT = 500;
 
 /** What a message's own Copy is called, as the panel's Copy under a message names it. */
 const COPY_MESSAGE = "Copy message";
@@ -41,8 +46,8 @@ const COPY_MESSAGE = "Copy message";
 const styles = StyleSheet.create({
   // Note that the menu and its host span the width they stand in, since a host sized by its SwiftUI alone would stand no wider than nothing.
   host: { alignSelf: "stretch" },
-  // Note that the words being selected stand as the words drawn do, with no inset of the text view's own, so they don't move as the selection starts.
-  selecting: { padding: 0, paddingTop: 0, paddingBottom: 0, fontSize: PROSE_SIZE },
+  // Note that the words that size the selected ones stand unseen under them.
+  unseen: { opacity: 0 },
 });
 
 /** One act of a held thing's menu: its words, its glyph, and what a press does. */
@@ -143,20 +148,30 @@ export function KeepingProvider({
 /** The acts every picture, recording, and file under it leads its long press menu with, ahead of its own; none outside one. */
 const LeadDoor = createContext<readonly HeldAct[]>([]);
 
+/** The groups every picture, recording, and file under it ends its long press menu with, after its own acts; none outside one. */
+const LeadGroupsDoor = createContext<readonly LongPressGroup[]>([]);
+
 /**
  * Hands every picture, recording, and file under it the acts its long press
  * menu leads with, ahead of its own Copy, Save, and Share, as Messages leads
- * a photo's with Reply, such as a chat message's Reply in thread, so a
- * message of files alone offers what its words' menu would.
+ * a photo's with Reply, such as a chat message's Reply in thread, and the
+ * groups it ends with, such as a chat message's Add reaction, so a message
+ * of files alone offers what its words' menu would.
  */
 export function HeldLeadProvider({
   acts,
+  groups = [],
   children,
 }: {
   readonly acts: readonly HeldAct[];
+  readonly groups?: readonly LongPressGroup[] | undefined;
   readonly children: ReactNode;
 }) {
-  return <LeadDoor value={acts}>{children}</LeadDoor>;
+  return (
+    <LeadDoor value={acts}>
+      <LeadGroupsDoor value={groups}>{children}</LeadGroupsDoor>
+    </LeadDoor>
+  );
 }
 
 /** Names who showed the pictures under it and when, for their viewer's bar. */
@@ -388,6 +403,7 @@ export function MessageMenu({
   at,
   link,
   more = [],
+  groups,
   width,
   children,
 }: {
@@ -398,6 +414,8 @@ export function MessageMenu({
   readonly link?: string | undefined;
   /** What it offers of its own after Copy link, in the panel's order, such as Edit. */
   readonly more?: readonly HeldAct[] | undefined;
+  /** Groups the menu holds after its acts, each set apart by a divider, such as a Manager chat message's Add reaction. */
+  readonly groups?: readonly LongPressGroup[] | undefined;
   /** The width it stands in where the caller knows it before it is laid out (`HeldMenu`'s `width`). */
   readonly width?: number | undefined;
   readonly children: ReactElement;
@@ -413,7 +431,12 @@ export function MessageMenu({
     );
 
   return (
-    <HeldMenu acts={acts} title={at === undefined ? undefined : dayAndTimeText(at)} width={width}>
+    <HeldMenu
+      acts={acts}
+      groups={groups}
+      title={at === undefined ? undefined : dayAndTimeText(at)}
+      width={width}
+    >
       {children}
     </HeldMenu>
   );
@@ -574,11 +597,14 @@ export function HeldSwiftMenu({
  */
 export function HeldMenu({
   acts,
+  groups: own = [],
   title,
   width: known,
   children,
 }: {
   readonly acts: readonly HeldAct[];
+  /** Groups the menu holds after the held views' own acts, each set apart by a divider, such as a Manager chat message's Add reaction; any its holder hands down (`HeldLeadProvider`) follow them. */
+  readonly groups?: readonly LongPressGroup[] | undefined;
   /** What heads the menu, such as when a message was sent. */
   readonly title?: string | undefined;
   /** The width the held views stand in where the caller knows it before they are laid out, as a transcript's row does, so they are bounded from their first frame; else the width the menu measures where it stands. */
@@ -586,21 +612,49 @@ export function HeldMenu({
   readonly children: ReactElement;
 }) {
   const [measured, setWidth] = useState<number | undefined>(undefined);
+  // Note that a picture's or a file's menu under a message ends with what the message offers every thing it carried (`HeldLeadProvider`), such as Add reaction.
+  const groups = [...own, ...useContext(LeadGroupsDoor)];
   // Note that a width known up front bounds the views on their first layout, since one measured comes a frame later, and the views laid out unbounded in that frame stood one line wide past the screen, their host's height a step behind their words.
   const width = known ?? measured;
 
-  if (acts.length === 0) return children;
+  if (acts.length === 0 && groups.length === 0) return children;
 
   return (
     <View style={styles.host} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       <InlineHost matchContents={{ vertical: true }} style={styles.host}>
-        <HeldSwiftMenu acts={acts} title={title}>
-          <RNHostView matchContents={{ vertical: true }}>
+        <HeldSwiftMenu acts={acts} groups={groups} title={title}>
+          <HostedViews matchContents={{ vertical: true }}>
             <View style={width === undefined ? undefined : { width }}>{children}</View>
-          </RNHostView>
+          </HostedViews>
         </HeldSwiftMenu>
       </InlineHost>
     </View>
+  );
+}
+
+/**
+ * A card a message's words stand folded in, such as an automation's prompt,
+ * whose long press offers Copy message, Copy link where it has an address,
+ * and Share, as the panel's card offers Copy under it; no Select text, since
+ * its words stand folded away from where the menu is held.
+ */
+export function CardMenu({
+  words,
+  link,
+  width,
+  children,
+}: {
+  readonly words: string;
+  /** Its address on vespin.dev, which Copy link copies; none where it has none. */
+  readonly link?: string | undefined;
+  /** The width it stands in where the caller knows it before it is laid out (`HeldMenu`'s `width`). */
+  readonly width?: number | undefined;
+  readonly children: ReactElement;
+}) {
+  return (
+    <HeldMenu acts={useMessageActs(words, link, [], undefined)} width={width}>
+      {children}
+    </HeldMenu>
   );
 }
 
@@ -667,56 +721,70 @@ function Selecting({
 /**
  * A message's words, drawn by `children`, as Messages selects a bubble's:
  * once its menu's Select text is pressed, the words stand in the system's
- * own text view in their place, read-only, all of them selected, with the
- * selection's handles and iOS's edit menu (Copy, Look Up, Share), a drag of
- * either handle picking any span; the selection let go, by a tap elsewhere
- * or a tap in the words, the words stand drawn again and the menu returns.
- * Note that the words are said plainly while selected (`markdownPlainText`),
- * since the system's text view draws no Markdown. Outside a message's menu,
- * or while nothing is selected, the words as drawn.
+ * own text view in their place (`NativeSelectableWords`), read-only, every
+ * one of them selected at once with the selection's handles and iOS's edit
+ * menu over them (Copy, Look Up, Share), a drag of either handle narrowing
+ * it; the selection let go, by a tap outside it, the words stand drawn again
+ * and the menu returns. With `inset`, the selected words stand that far in
+ * from the edge, as the words drawn stood inside a card's padding. Note that
+ * the words are said plainly while selected (`markdownPlainText`), since the
+ * system's text view draws no Markdown. Outside a message's menu, or while
+ * nothing is selected, the words as drawn.
  */
-export function MessageWords({ children }: { readonly children: ReactElement }) {
+export function MessageWords({
+  inset,
+  children,
+}: {
+  readonly inset?: number | undefined;
+  readonly children: ReactElement;
+}) {
   const selecting = useContext(SelectingDoor);
 
   if (selecting === undefined) return children;
 
-  return <SelectedWords words={selecting.words} onDone={selecting.done} />;
+  return (
+    <View style={inset === undefined ? undefined : { padding: inset }}>
+      <SelectedWords words={selecting.words} onDone={selecting.done} />
+    </View>
+  );
 }
 
-/** A message's words in the system's text view, read-only, all selected as it stands, ending as the selection is let go. */
+/**
+ * A message's words in the system's text view, all selected as it stands,
+ * ending as the selection is let go. Note that the same words stand under it
+ * unseen, in React Native's own face at the same size, so the text view takes
+ * the height they wrap to without telling it back.
+ */
 function SelectedWords({ words, onDone }: { readonly words: string; readonly onDone: () => void }) {
   const colors = useColors();
-  const field = useRef<ComponentRef<typeof TextInput>>(null);
-  // Whether the words have stood selected, so the caret the view opens with never ends the selection before it is drawn.
-  const spanned = useRef(false);
+  const { fontScale } = useWindowDimensions();
   const plain = markdownPlainText(words);
-
-  // Note that the view takes the focus as it stands, so its selection shows its handles and the edit menu at once, as Messages' Select does.
-  useEffect(() => {
-    field.current?.focus();
-  }, []);
+  // Note that the size is scaled here, once, and handed to both, so the words the view draws wrap where the unseen ones do.
+  const size = PROSE_SIZE * fontScale;
+  // Note that the view's words take the face, weight and line height the unseen ones stand in (`NativeText`), so the selection starts where the drawn words stood.
+  const bold = useBoldText();
 
   return (
-    <TextInput
-      ref={field}
-      value={plain}
-      editable={false}
-      multiline
-      scrollEnabled={false}
-      // Note that it opens with every word selected, and ends once the selection is let go to a caret or the view loses the focus.
-      // Note that the selection set on focus says nothing back on iOS, so it is counted here, and a tap that collapses it ends the selecting.
-      onFocus={() => {
-        field.current?.setSelection(0, plain.length);
-        spanned.current = plain.length > 0;
-      }}
-      onSelectionChange={(event) => {
-        const { start, end } = event.nativeEvent.selection;
-
-        if (start !== end) spanned.current = true;
-        else if (spanned.current) onDone();
-      }}
-      onBlur={onDone}
-      style={[styles.selecting, { color: colors.TEXT_BODY }]}
-    />
+    <View>
+      <Text
+        allowFontScaling={false}
+        // Note that the unseen words are no element of their own, so VoiceOver reads the selected words once, from the text view.
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+        style={[styles.unseen, { fontSize: size }]}
+      >
+        {plain}
+      </Text>
+      <NativeSelectableWords
+        words={plain}
+        fontSize={size}
+        fontFamily={TEXT_FONT}
+        fontWeight={bold ? BOLD_TEXT_WEIGHT : REGULAR_WEIGHT}
+        lineHeight={size * LINE_HEIGHT_SCALE}
+        color={colors.TEXT_BODY}
+        onEnd={onDone}
+        style={StyleSheet.absoluteFill}
+      />
+    </View>
   );
 }

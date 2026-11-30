@@ -13,7 +13,7 @@
  * open Manager's row still standing under the fold; its + opens New Manager
  * (`new-manager-dialog.tsx`), and its View options' Sort by lists the
  * Managers by recent activity, name, or date created, kept per workspace on
- * this machine (`manager-sort.ts`), newest started first until one is chosen. A Manager the reader pinned,
+ * the account, so every device lists them alike (`manager-sort.ts`), newest started first until one is chosen. A Manager the reader pinned,
  * from its row's menu, stands under Pinned alone, not here, until Unpin, drawn as the
  * same row (`SidebarManagerRow`, `useManagersByPin`) among the pinned
  * tasks, and dragged among them (`sidebar-entries.tsx`); and one the reader
@@ -32,7 +32,9 @@ import type { TaskAgentPin } from "@repo/features/task-wire";
 import { TERM } from "@repo/features/words";
 import {
   MANAGER_SORT,
-  type ManagerSort,
+  MANAGER_SORT_WORDS,
+  type PinnedManager,
+  pinnedManagersOf,
   sortedManagers,
 } from "@repo/features/workspace-managers-model";
 import { EXPERIMENT } from "@repo/settings";
@@ -57,10 +59,9 @@ import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useMemo, useRef } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { type ManagerSortControl, useManagerSort } from "../tasks/manager-sort.js";
 import {
-  type PinnedManager,
-  pinnedManagersOf,
   sameForManagers,
   useManagerAgents,
   useWorkspaceManagers,
@@ -84,13 +85,6 @@ const VIEW_OPTIONS = "View options";
 
 /** The submenu that chooses how the Managers are sorted. */
 const SORT_BY = "Sort by";
-
-/** What each sort is called among Sort by's choices, in the order they are offered. */
-const SORT_WORDS = {
-  [MANAGER_SORT.RECENT_ACTIVITY]: "Recent activity",
-  [MANAGER_SORT.NAME]: "Name",
-  [MANAGER_SORT.CREATED]: "Date created",
-} as const satisfies Record<ManagerSort, string>;
 
 /** No Manager pinned, the same array every render. */
 const NO_MANAGERS: readonly PinnedManager[] = [];
@@ -260,7 +254,7 @@ function ManagerViewOptions({
     label: SORT_BY,
     icon: <ArrowUpDownIcon />,
     items: Object.values(MANAGER_SORT).map((choice) => ({
-      label: SORT_WORDS[choice],
+      label: MANAGER_SORT_WORDS[choice],
       checked: control.sort === choice,
       stays: true,
       onSelect: () => control.onSort(choice),
@@ -340,6 +334,7 @@ export function SidebarManagers({
   const askNewManager = useRef<() => void>(() => undefined);
   const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
   const sorting = useManagerSort(tasks.workspace?.id, staged);
+  const phone = usePhoneRoom();
 
   // Note that a pinned Manager stands under Pinned alone, as a pinned task does, and returns here on Unpin; and one in a section stands there alone, as a task leaves Tasks for one.
   const sorted = useMemo(() => {
@@ -372,12 +367,15 @@ export function SidebarManagers({
       data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
     >
       <GroupHeader
-        {...sidebarHead({
-          folded,
-          onToggle: folds.toggleManagers,
-          count: listedManagers.length,
-          noun: TERM.MANAGER,
-        })}
+        {...sidebarHead(
+          {
+            folded,
+            onToggle: folds.toggleManagers,
+            count: listedManagers.length,
+            noun: TERM.MANAGER,
+          },
+          phone,
+        )}
         glyph={<GLYPH.MANAGER />}
         label={MANAGERS_HEAD}
         standing={standing.length === 0 ? undefined : rows(standing)}

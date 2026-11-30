@@ -1,8 +1,8 @@
 // AppGroupFiles.swift -- the share extension's side of the files it shares with the app through their App Group: the snapshot it reads and the draft it keeps.
 //
-// The app writes the snapshot, with where Start is sent, whenever it changes, and
-// opens New task on the draft the next time it comes forward, then removes
-// it (`src/share-sheet.ts`, `@repo/features/ios-share-wire`). The group is
+// The app writes the snapshot, with where Start is sent, as it leaves the front
+// (the sheet opens only over another app), and opens New task on the draft the
+// next time it comes forward, then removes it (`src/share-sheet.tsx`, `@repo/features/ios-share-wire`). The group is
 // read from this bundle's Info.plist (`VespinAppGroup`), never spelled here.
 // The snapshot is read loosely: a key it lacks or a value of another kind
 // reads as nothing offered, never a failure.

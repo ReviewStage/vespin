@@ -229,6 +229,17 @@ function ChoiceBarExample(): React.JSX.Element {
           />
         </Stack>
       </CatalogSection>
+      <CatalogSection
+        id="choice-bar-underline"
+        title="Underline, as a conversation's views: the one shown marked by a bar on the row's foot"
+      >
+        <HeldTabs
+          label="Manager views"
+          items={VIEWS}
+          start={VIEW.CHECKS}
+          look={CHOICE_BAR_LOOK.UNDERLINE}
+        />
+      </CatalogSection>
       <CatalogSection id="choice-bar-passing" title="Fill, a count with its glyph">
         <HeldTabs
           label="Pull request"

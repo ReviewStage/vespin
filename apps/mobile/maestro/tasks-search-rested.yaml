@@ -1,0 +1,66 @@
+# tasks-search-rested.yaml -- a Tasks search left standing while a found task and its agent are opened over the list comes back as the whole list under an empty field, never filtered under it, and the field's X, pressed in a search typed again, leaves the search and stands the whole list again.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+#
+# Note that this is a compact window's path alone: two pages pushed over the
+# list rest it in React's Activity (`tab-stack.tsx`), which takes the
+# Stack's search field down with the list's effects, and the field built in
+# its place stands empty behind the bar's round button
+# (`@repo/ui-native`'s `heldSearchField`). An iPad's list searches in its
+# own column's field, which no page covers, so the flow passes there
+# unchecked.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      # Launched on the host's Inbox fixture, as `tasks.yaml` is, so the
+      # tree holds the fixture's tasks and no server is reached.
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+      - runFlow:
+          file: subflows/search-open.yaml
+          env:
+            WORDS: rounding
+            TASK: Ledger rounding
+            AGENT: Fix ledger rounding
+            SAID: "Rounding is settled: every total now rounds half-cents to even.*"
+      # Back from the agent and then the task, the list stands whole: the
+      # words left in the field went with it, and no row the search found
+      # stands alone under the empty field built in its place.
+      - tapOn:
+          id: "BackButton"
+      - waitForAnimationToEnd
+      - tapOn:
+          id: "BackButton"
+      - waitForAnimationToEnd
+      - extendedWaitUntil:
+          visible: "Weekly digest email"
+          timeout: 10000
+      - assertVisible: "Pinned"
+      - takeScreenshot: tasks-search-rested
+      # Searched again, the X at the field's end leaves the search, as
+      # iOS's own search does, and the whole list stands again. Note that
+      # the X is found by either name iOS 26 may give its search's close
+      # button.
+      - tapOn:
+          text: "Search"
+          above: "Tab Bar"
+      - tapOn: "Search tasks"
+      - inputText: "rounding"
+      - assertVisible: "Ledger rounding"
+      - assertNotVisible: "Weekly digest email"
+      - takeScreenshot: tasks-search-typed-again
+      - tapOn: "(Cancel|Close)"
+      - waitForAnimationToEnd
+      - extendedWaitUntil:
+          visible: "Weekly digest email"
+          timeout: 10000
+      - assertVisible: "Pinned"
+      - takeScreenshot: tasks-search-closed

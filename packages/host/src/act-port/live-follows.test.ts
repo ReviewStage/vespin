@@ -96,6 +96,22 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT,
     slice: LIVE_READ.MANAGER_CHAT,
     at: [AGENT_ID],
+    // Note that the chat is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
+  },
+  {
+    follow: AGENT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW,
+    followRefusal: "Could not follow your Manager threads on this system.",
+    retry: AGENT_ACT_KIND.AGENTS_MANAGER_THREADS_RETRY,
+    retryRefusal: "Could not read your Manager threads again on this system.",
+    key: undefined,
+    path: HOSTED_SERVICE_PATH.LIVE_MANAGER_THREADS,
+    slice: LIVE_READ.MANAGER_THREADS,
+    at: [SIGNED_IN.id],
+    // Note that the threads are told failed with what failed beneath them, whose trace differs each run, so their flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
   },
   {
     follow: CHAPTERS_ACT_KIND.CHAPTERS_REPOSITORY_FOLLOW,

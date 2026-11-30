@@ -6,7 +6,9 @@
  * panel waits on one (`@repo/features/integration-sign-in`): ended once a
  * read finds it connected, failed where a read says so, and given up on as
  * unfinished past its own deadline, three minutes after the press. A
- * Cancel ends it at the service too.
+ * Cancel ends it as the panel's does (`signInCanceled`): at the service,
+ * or in the screen alone for GitHub's connect, which the service holds no
+ * sign-in of.
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
@@ -21,6 +23,7 @@ import {
   serverStatus,
   signInBegun,
   signInByGitHub,
+  signInCanceled,
   signInsAfterRead,
 } from "@repo/features/integration-sign-in";
 import {
@@ -148,18 +151,12 @@ export function useIntegrationStatuses(active = true): IntegrationStatuses {
       setSignIns((now) => withSignIn(now, server, begun));
     },
     cancelSignIn: async (server) => {
-      const provider = integrationConnectionOf(server)?.provider;
-
-      if (provider === undefined) return false;
+      if (integrationConnectionOf(server) === undefined) return false;
       const waited = signIns.get(server);
       setSignIns((now) => withSignIn(now, server, undefined));
+      const canceled = await signInCanceled(server, acts[ACT_KIND.INTEGRATIONS_CANCEL]);
 
-      const canceled = await acts[ACT_KIND.INTEGRATIONS_CANCEL]({
-        provider,
-        ...(server === provider ? undefined : { connection: server }),
-      }).catch(() => undefined);
-
-      if (canceled === undefined || "failure" in canceled) {
+      if (canceled === undefined) {
         // Note that the sign-in is put back where the service did not answer, unless one was begun meanwhile.
         if (waited !== undefined) {
           setSignIns((now) => (now.has(server) ? now : withSignIn(now, server, waited)));
@@ -169,7 +166,7 @@ export function useIntegrationStatuses(active = true): IntegrationStatuses {
       }
 
       // A sign-in begun again while the Cancel was out still stands, and is waited on for its own whole wait.
-      if (canceled.status === INTEGRATION_STATUS.PENDING) {
+      if (canceled === INTEGRATION_STATUS.PENDING) {
         marks.current += 1;
         const begun = signInBegun(marks.current, Date.now(), true);
         setSignIns((now) => withSignIn(now, server, begun));

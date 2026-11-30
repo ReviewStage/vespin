@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreDependencies": ["effect", "oxlint", "turbo"],
-  "ignoreBinaries": ["afconvert", "iconutil", "ditto", "shasum", "tiffutil"],
+  "ignoreDependencies": ["effect", "emojibase-data", "oxlint", "turbo"],
+  "ignoreBinaries": ["afconvert", "iconutil", "ditto", "openssl", "shasum", "tiffutil"],
   "workspaces": {
     ".": {
       "entry": [
@@ -44,7 +44,14 @@
         "metro.config.js"
       ],
       "project": ["src/**", "scripts/**"],
-      "ignoreDependencies": ["effect", "@expo/ui", "expo-haptics", "expo-video"]
+      "ignoreDependencies": [
+        "effect",
+        "@expo/ui",
+        "expo-haptics",
+        "expo-video",
+        "@expo-google-fonts/geist",
+        "@expo-google-fonts/geist-mono"
+      ]
     },
     "apps/e2e": {
       "entry": ["playwright.config.ts", "specs/**/*.e2e.ts", "server/e2e-server.ts"],
@@ -63,8 +70,10 @@
         "src/entry-server.tsx",
         "scripts/*.ts",
         "server/feedback.mjs",
-        "server/feedback.d.mts"
+        "server/feedback.d.mts",
+        "vite.config.ts"
       ],
+      "vite": false,
       "project": ["src/**", "server/**", "scripts/**", "tests/**"],
       "ignoreDependencies": ["@repo/brand"]
     },
@@ -97,7 +106,7 @@
       "ignoreDependencies": ["playwright"]
     },
     "tools/busy-account": {
-      "entry": ["seed.ts"],
+      "entry": ["seed.ts", "serve.ts"],
       "project": ["*.ts"]
     },
     "tools/claude-code-probe": {
@@ -122,7 +131,8 @@
     },
     "packages/ui": {
       "entry": ["scripts/*.ts"],
-      "project": ["src/**", "scripts/**"]
+      "project": ["src/**", "scripts/**"],
+      "ignoreDependencies": ["tailwindcss"]
     },
     "packages/settings": {
       "entry": ["scripts/*.ts"],

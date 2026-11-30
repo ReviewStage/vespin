@@ -1604,7 +1604,7 @@ export function containing(words: string): string {
  * id the catalog has not been read for, its provider dropped and its words
  * spaced, because the catalog's own names live with the client.
  */
-const AGENT_SHOWN_NAME = sql<string>`coalesce(
+export const AGENT_SHOWN_NAME = sql<string>`coalesce(
   ${agentTable.title},
   ${agentTable.automationOrigin} ->> 'name',
   replace(regexp_replace(${agentTable.model}, '^[^/]*/', ''), '-', ' ')
@@ -1655,11 +1655,11 @@ const AgentsOfWorkspaceSchema = Schema.Struct({
   includeArchived: Schema.Boolean,
   archivedOnly: Schema.Boolean,
   onTaskOnly: Schema.Boolean,
-  offWorkspaceMachinesOnly: Schema.Boolean,
   startedBy: Schema.NullOr(Schema.String),
   automation: Schema.NullOr(Schema.Boolean),
   automationId: Schema.NullOr(Schema.String),
   taskStatus: Schema.NullOr(taskStatusSchema),
+  pullRequest: Schema.NullOr(Schema.Struct({ repository: Schema.String, number: Schema.Number })),
   except: Schema.NullOr(Schema.String),
   around: Schema.NullOr(AgentAroundSchema),
   offset: Schema.Number,
@@ -1696,6 +1696,22 @@ function ofAutomation(automationId: string): SQL {
   );
 }
 
+/** The condition that the agent linked the repository's pull request numbered (`agent_pull_request`), as a delivery about it finds the agent. */
+function linkedPullRequest(pullRequest: { readonly repository: string; readonly number: number }) {
+  return exists(
+    queryBuilder
+      .select({ one: agentPullRequest.agentId })
+      .from(agentPullRequest)
+      .where(
+        and(
+          eq(agentPullRequest.agentId, agentTable.id),
+          namesDeliveredRepository(agentPullRequest.repository, pullRequest.repository),
+          eq(agentPullRequest.number, pullRequest.number),
+        ),
+      ),
+  );
+}
+
 /** The condition that an agent is one of the workspace's the account reaches, narrowed as the request asks. */
 function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
   const { userId, organizationId, repository, taskId, words, except } = request;
@@ -1704,7 +1720,6 @@ function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
     agentVisibleTo(userId),
     eq(agentTable.organizationId, organizationId),
     request.onTaskOnly ? isNotNull(agentTable.taskId) : undefined,
-    request.offWorkspaceMachinesOnly ? ne(agentTable.machine, AGENT_MACHINE.WORKSPACE) : undefined,
     request.startedBy === null ? undefined : eq(agentTable.userId, request.startedBy),
     request.includeArchived ? undefined : isNull(agentTable.archivedAt),
     request.archivedOnly ? isNotNull(agentTable.archivedAt) : undefined,
@@ -1724,6 +1739,7 @@ function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
         ),
     taskId === null ? undefined : eq(agentTable.taskId, taskId),
     words === null ? undefined : agentNamed(words),
+    request.pullRequest === null ? undefined : linkedPullRequest(request.pullRequest),
     except === null ? undefined : ne(agentTable.id, except),
     // Note that a repository is matched as GitHub matches one, its case aside.
     repository === null
@@ -2592,8 +2608,6 @@ interface WorkspaceAgentsAsked {
   readonly archivedOnly?: boolean;
   /** Only the agents on a task, for a reader that reads none on no task; every agent where unsaid. */
   readonly onTaskOnly?: boolean;
-  /** Only the agents on no machine a workspace owns, for a reader that reads none there; every agent where unsaid. */
-  readonly offWorkspaceMachinesOnly?: boolean;
   /** Only the agents this member started, by their account's id; every member's where unsaid. */
   readonly startedBy?: string;
   /** Only the agents an automation's run started where true, only those started otherwise where false; both where unsaid. */
@@ -2602,6 +2616,8 @@ interface WorkspaceAgentsAsked {
   readonly automationId?: string;
   /** Only the agents on a task standing at this status. */
   readonly taskStatus?: TaskStatus;
+  /** Only the agents that linked this pull request, by its repository and number. */
+  readonly pullRequest?: { readonly repository: string; readonly number: number };
   /** The one agent left out, the one asking. */
   readonly except?: string;
   /** The agent whose own come first: those on its task, its starter, and those it started. */
@@ -2622,11 +2638,11 @@ function workspaceRequest(userId: string, organizationId: string, options: Works
     includeArchived: options.includeArchived ?? false,
     archivedOnly: options.archivedOnly ?? false,
     onTaskOnly: options.onTaskOnly ?? false,
-    offWorkspaceMachinesOnly: options.offWorkspaceMachinesOnly ?? false,
     startedBy: options.startedBy ?? null,
     automation: options.automation ?? null,
     automationId: options.automationId ?? null,
     taskStatus: options.taskStatus ?? null,
+    pullRequest: options.pullRequest ?? null,
     except: options.except ?? null,
     around: options.around ?? null,
     offset: options.offset ?? 0,
@@ -2640,7 +2656,7 @@ function workspaceRequest(userId: string, organizationId: string, options: Works
  * around the one `around` names before the rest, an archived one
  * left out unless `includeArchived` asks, the one `except` names left out,
  * only those on the repository named where one is, on the plan named
- * where one is, and whose shown name (`agentName`) or task's name holds each of
+ * where one is, that linked the pull request named where one is, and whose shown name (`agentName`) or task's name holds each of
  * the words where some are given, the first `offset` passed over, and at most `limit`; a workspace the account is not in has
  * none.
  */

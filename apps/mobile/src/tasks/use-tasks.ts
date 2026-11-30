@@ -10,7 +10,7 @@
  */
 
 import type { ListedAgent } from "@repo/features/agent-wire";
-import { holderTask, waitsOnReaderNow } from "@repo/features/inbox-list-model";
+import type { InboxWaiting } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
@@ -26,15 +26,18 @@ import {
   type ChildTaskCount,
   childTaskCounts,
   NO_REPOSITORY,
+  type TaskListView,
   tasksHeadOf,
 } from "@repo/features/task-list-model";
 import {
   TASK_SECTION_WRITE,
   type TaskSection,
+  type TaskSectionIcon,
   type TaskSectionWrite,
 } from "@repo/features/task-section-wire";
 import {
   NO_TASK_SECTIONS,
+  newSectionWrites,
   placeWrites,
   SECTION_DELETED,
   SECTION_WRITE_FAILED_NOTE,
@@ -49,7 +52,6 @@ import {
   type TaskRowFace,
   type TaskRowLook,
   type TaskTree,
-  type TaskTreeView,
   taskRowFace,
   taskRowLook,
   taskTree,
@@ -57,11 +59,21 @@ import {
 import {
   isTaskSettled,
   type ListedPullRequest,
+  type RepositoryPin,
   type Task,
   type TaskPriority,
   type TaskStatus,
   type TaskSummary,
 } from "@repo/features/task-wire";
+import {
+  type HeldTaskWrites,
+  heldLetGo,
+  heldWritten,
+  NO_HELD_TASK_WRITES,
+  TASK_HELD,
+  type TaskHeldWrite,
+  tasksWithWrites,
+} from "@repo/features/task-writes-drawn";
 import {
   ASSIGNEE_FAILED_NOTE,
   DELETE_FAILED_NOTE,
@@ -69,6 +81,7 @@ import {
   MARK_FAILED_NOTES,
   PRIORITY_FAILED_NOTE,
   RENAME_FAILED_NOTE,
+  REPOSITORY_PIN_FAILED_NOTES,
   repositoryChangeFailureNote,
   type StopAgentsWords,
   settleFailedNote,
@@ -89,6 +102,7 @@ import {
   selectTaskListListed,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
+import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
   type Buzz,
@@ -101,38 +115,40 @@ import {
   useFailureNotices,
   useHeldValue,
 } from "@repo/ui-native";
-import {
-  caseWhen,
-  coalesce,
-  eq,
-  gt,
-  inArray,
-  isUndefined,
-  or,
-  useLiveQuery,
-} from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
+import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import {
-  useHostActs,
-  useListedTasks,
-  useTaskListCollections,
-  useTaskListRow,
-  useTaskListRows,
-  useWholeListRead,
-} from "../host/host-provider.js";
+import { useHostActs, useWholeListRead } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
-import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
+import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { useMenuPhotos, useMenuRepositoryPictures } from "../menu-photos.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import {
+  sendRepositoryPin,
+  sendSectionWrites,
+  useDrawnRepositoryPins,
+  useDrawnSections,
+} from "./sidebar-drawn.js";
+import { useSubTaskReads } from "./sub-task-reads.js";
+import {
+  useAgentPullRequestsOnTasks,
+  useAgentWindow,
+  useTaskPullRequestsOf,
+  useTaskRow,
+  useTaskRowsOf,
+  useTaskWindow,
+} from "./task-windows.js";
 import { useTreeView } from "./tree-view.js";
 import { useFollowWrite } from "./use-following.js";
 import { useHeldTasksNamed } from "./use-found-task.js";
 import { type TaskRelationWrites, useTaskRelationWrites } from "./use-relations.js";
 import { useWorkspaceRepositories } from "./use-start.js";
+
+/** No task named, the same array every render. */
+const NO_TASK_IDS: readonly string[] = [];
 
 /** Says on the console an act the host refused, which the next delivery of the document corrects. */
 function refused(what: string): (cause: unknown) => void {
@@ -146,33 +162,9 @@ export function useTasksWorkspace(): Workspace | undefined {
   return useChosenWorkspace(workspaces).chosen;
 }
 
-/** How many of the reader's threads wait on them, by the task holding them and by the agent that posted them, in the chosen workspace. */
-export function useWaiting(workspaceId: string | undefined): {
-  readonly byTask: ReadonlyMap<string, number>;
-  readonly byAgent: ReadonlyMap<string, number>;
-} {
-  const groups = useInboxGroupsIn(workspaceId);
-
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-
-  return useMemo(() => {
-    const now = Date.now();
-    const byTask = new Map<string, number>();
-    const byAgent = new Map<string, number>();
-
-    for (const { holder, items } of groups) {
-      const waiting = items.filter((item) => waitsOnReaderNow(item, readerId, now));
-
-      for (const item of waiting) byAgent.set(item.agentId, (byAgent.get(item.agentId) ?? 0) + 1);
-
-      const task = holderTask(holder);
-
-      // Note that a Manager's threads, on no task, count toward their agent alone.
-      if (waiting.length > 0 && task !== undefined) byTask.set(task.id, waiting.length);
-    }
-
-    return { byTask, byAgent };
-  }, [groups, readerId]);
+/** How many of the reader's threads wait on them, by the task holding them and by the agent that posted them, in the workspace `workspaceId` names, read from the app's one read of the Inbox (`useInboxWaiting`). */
+export function useWaiting(workspaceId: string | undefined): InboxWaiting {
+  return useInboxWaiting(workspaceId);
 }
 
 /** Sets a task's status, stopping its working agents with it where the reader confirmed that. */
@@ -198,15 +190,48 @@ type HeldStatuses = ReadonlyMap<string, TaskStatus>;
 /** The statuses pressed and not yet drawn, which every screen reads, each told as one is pressed or let go. */
 const heldStatuses = heldValue<HeldStatuses>(new Map());
 
-/** The tasks as the screens draw them: each with the status a press set over the one the document holds. */
-function withHeld(tasks: readonly TaskSummary[], held: HeldStatuses): readonly TaskSummary[] {
-  if (held.size === 0) return tasks;
+/**
+ * The priorities, assignees, pins, and read marks pressed and not yet
+ * answered, which every screen reads, each told as one is pressed or let go.
+ * Note that each is drawn from here rather than from the list, because the
+ * host's draw of it reaches a screen only on the host's next delivery, which
+ * waits behind whatever else the host draws on the one JavaScript thread.
+ */
+const heldWrites = heldValue<HeldTaskWrites>(NO_HELD_TASK_WRITES);
 
-  return tasks.map((task) => {
+/** The tasks as the screens draw them: each with the status a press set over the one the document holds, and the other writes still out laid over it. */
+function withHeld(
+  tasks: readonly TaskSummary[],
+  held: HeldStatuses,
+  writes: HeldTaskWrites,
+): readonly TaskSummary[] {
+  const written = tasksWithWrites(tasks, writes);
+
+  if (held.size === 0) return written;
+
+  return written.map((task) => {
     const status = held.get(task.id);
 
     return status === undefined ? task : { ...task, status };
   });
+}
+
+/**
+ * Sends `act`, the write `write` sets on `taskId`, drawn on every screen at
+ * once and let go once the service answers it, kept or refused, unless a
+ * newer write of its kind was sent since; each attempt, Try again's among
+ * them, draws it anew.
+ */
+function sentHeld<Answer>(
+  taskId: string,
+  write: TaskHeldWrite,
+  act: () => PromiseLike<Answer>,
+): Promise<Answer> {
+  heldWrites.set(heldWritten(heldWrites.read(), taskId, write));
+
+  return Promise.resolve(act()).finally(() =>
+    heldWrites.set(heldLetGo(heldWrites.read(), taskId, write)),
+  );
 }
 
 type UseStatusWritesResult = {
@@ -218,23 +243,27 @@ type UseStatusWritesResult = {
  * The statuses a press set, drawn at once on every screen as the panel draws
  * its row write (`ROW_WRITE.TASK_STANDING`), each sent as the panel sends it
  * (`TASKS_SET_STANDING`), and let go where the host refuses it, so the row
- * stands as it did; one the document has since drawn is dropped too.
+ * stands as it did; one the list has since drawn is dropped too, each read
+ * by its key, so a status that moves its task out of the window a screen
+ * shows, as Done moves it off the Tasks tab, is dropped all the same.
  */
-function useStatusWrites(tasks: readonly TaskSummary[]): UseStatusWritesResult {
+function useStatusWrites(): UseStatusWritesResult {
   const acts = useHostActs();
   const write = useWrite();
   const held = useHeldValue(heldStatuses);
-  // A status the document now holds is its own, and stands without the press's.
+  const heldIds = useMemo(() => [...held.keys()], [held]);
+  const drawnRows = useTaskRowsOf(heldIds);
+  // A status the list now holds is its own, and stands without the press's.
   useEffect(() => {
     const drawn = [...held].filter(([id, status]) =>
-      tasks.some((task) => task.id === id && task.status === status),
+      drawnRows.some((task) => task.id === id && task.status === status),
     );
 
     if (drawn.length === 0) return;
     heldStatuses.set(
       new Map([...heldStatuses.read()].filter(([id]) => !drawn.some(([at]) => at === id))),
     );
-  }, [tasks, held]);
+  }, [drawnRows, held]);
 
   const setStatus: SetStatus = (taskId, status, stopAgents) => {
     const letGo = () =>
@@ -313,12 +342,18 @@ export function useTaskWrites(): TaskWrites {
         });
       },
       setPriority: (taskId, priority) => {
-        write(() => acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, priority }), {
-          refused: (landed) => (landed ? undefined : PRIORITY_FAILED_NOTE),
-          retry: true,
-          subject: { kind: WRITE_SUBJECT.TASK_PRIORITY, id: taskId },
-          went: BUZZ.SUCCESS,
-        });
+        write(
+          () =>
+            sentHeld(taskId, { kind: TASK_HELD.PRIORITY, priority }, () =>
+              acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, priority }),
+            ),
+          {
+            refused: (landed) => (landed ? undefined : PRIORITY_FAILED_NOTE),
+            retry: true,
+            subject: { kind: WRITE_SUBJECT.TASK_PRIORITY, id: taskId },
+            went: BUZZ.SUCCESS,
+          },
+        );
       },
       setAssignee: (taskId, assignee) => {
         const standing =
@@ -326,12 +361,18 @@ export function useTaskWrites(): TaskWrites {
             ? { assigneeId: null }
             : { assigneeId: assignee.userId, assigneeName: assignee.name };
 
-        write(() => acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, ...standing }), {
-          refused: (landed) => (landed ? undefined : ASSIGNEE_FAILED_NOTE),
-          retry: true,
-          subject: { kind: WRITE_SUBJECT.TASK_ASSIGNEE, id: taskId },
-          went: BUZZ.SUCCESS,
-        });
+        write(
+          () =>
+            sentHeld(taskId, { kind: TASK_HELD.ASSIGNEE, assignee }, () =>
+              acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, ...standing }),
+            ),
+          {
+            refused: (landed) => (landed ? undefined : ASSIGNEE_FAILED_NOTE),
+            retry: true,
+            subject: { kind: WRITE_SUBJECT.TASK_ASSIGNEE, id: taskId },
+            went: BUZZ.SUCCESS,
+          },
+        );
       },
     }),
     [acts, write],
@@ -358,6 +399,16 @@ export interface TaskPlacing {
   readonly renameSection: (section: TaskSection, title: string) => void;
   /** Deletes one of the member's sections, its tasks left where they stand, and offers Undo, as the panel's Delete section does. */
   readonly deleteSection: (section: TaskSection) => void;
+  /** Gives one of the member's sections another icon, keeping its name, or none under null, as the panel's Change icon does. */
+  readonly setSectionIcon: (section: TaskSection, icon: TaskSectionIcon | null) => void;
+  /** Makes a section named `title`, and puts `task` on top of it where one is given, as the panel's New section does from the Tasks head and from Move to section: in the task's own workspace, else the listed one; none before the workspace is read. */
+  readonly newSection:
+    | ((title: string, task?: { readonly id: string; readonly workspaceId: string }) => void)
+    | undefined;
+  /** The repositories the account keeps at the top of its list, the first kept first. */
+  readonly pinnedRepositories: readonly string[];
+  /** Keeps a repository's group at the top of the list, or stops, as the panel's Keep at top does. */
+  readonly pinRepository: (repository: string, pinned: boolean) => void;
 }
 
 /**
@@ -375,10 +426,17 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
   const write = useWrite();
   const notices = useFailureNotices();
 
-  const { data: state = NO_TASK_SECTIONS } = useQuery({
+  const { data: readSections = NO_TASK_SECTIONS } = useQuery({
     ...appStateQuery,
     select: (snapshot) => snapshot.tasks.taskSections ?? NO_TASK_SECTIONS,
   });
+
+  const { data: readPins = NO_PINS } = useQuery({ ...appStateQuery, select: selectRepositoryPins });
+  // Note that the sections and the pins are drawn with the writes pressed here laid over them, so each stands in the press's own frame (`sidebar-drawn.ts`).
+  const state = useDrawnSections(readSections);
+  const drawnPins = useDrawnRepositoryPins(readPins);
+
+  const pinnedRepositories = useMemo(() => drawnPins.map((pin) => pin.repository), [drawnPins]);
 
   const { listed } = useWorkspaceRepositories(workspaceId);
   const repositoryPictureOf = useMenuRepositoryPictures(listed);
@@ -395,47 +453,80 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
 
       if (first === undefined) return Promise.resolve(false);
 
-      return write(() => acts[ACT_KIND.TASKS_WRITE_SECTION]({ writes: [first, ...rest] }), {
+      return write(() => sendSectionWrites(acts, [first, ...rest]), {
         refused: (landed) => (landed ? undefined : SECTION_WRITE_FAILED_NOTE),
         subject: { kind: WRITE_SUBJECT.TASK_SECTION, id },
         went: BUZZ.SUCCESS,
       });
     };
 
-    const renameSection = (section: TaskSection, title: string) => {
-      // Note that a name left blank keeps the one it had, as the panel's rename never leaves a section nameless.
-      const named = title.trim() === "" ? section.title : title.trim();
+    // Note that an edit reads the section as it stands when the write goes, not as the menu or alert that asked found it, because an edit writes its name and its icon together, and a change landing meanwhile from another device would be written back over.
+    const standing = (section: TaskSection) =>
+      current.current.sections.find((each) => each.id === section.id) ?? section;
 
-      if (named === section.title) return;
+    const renameSection = (section: TaskSection, title: string) => {
+      const now = standing(section);
+      // Note that a name left blank keeps the one it had, as the panel's rename never leaves a section nameless.
+      const named = title.trim() === "" ? now.title : title.trim();
+
+      if (named === now.title) return;
       void sendSections(
-        [
-          {
-            kind: TASK_SECTION_WRITE.EDIT,
-            id: section.id,
-            title: named,
-            icon: section.icon ?? null,
-          },
-        ],
-        section.id,
+        [{ kind: TASK_SECTION_WRITE.EDIT, id: now.id, title: named, icon: now.icon ?? null }],
+        now.id,
       );
+    };
+
+    const setSectionIcon = (section: TaskSection, icon: TaskSectionIcon | null) => {
+      const now = standing(section);
+
+      void sendSections(
+        [{ kind: TASK_SECTION_WRITE.EDIT, id: now.id, title: now.title, icon }],
+        now.id,
+      );
+    };
+
+    const newSection = (
+      inWorkspace: string,
+      title: string,
+      task?: { readonly id: string; readonly workspaceId: string },
+    ) => {
+      const id = randomUUID();
+
+      void sendSections(newSectionWrites(id, title, inWorkspace, task, Date.now()), id);
+    };
+
+    const pinRepository = (repository: string, pinned: boolean) => {
+      void write(() => sendRepositoryPin(acts, repository, pinned), {
+        refused: (changed) =>
+          changed
+            ? undefined
+            : pinned
+              ? REPOSITORY_PIN_FAILED_NOTES.PIN
+              : REPOSITORY_PIN_FAILED_NOTES.UNPIN,
+        retry: true,
+        subject: { kind: WRITE_SUBJECT.REPOSITORY_PIN, id: repository },
+        went: BUZZ.SUCCESS,
+      });
     };
 
     const deleteSection = (section: TaskSection) => {
       const before = current.current;
 
+      // Note that the delete says so with its Undo as it is pressed, since the host draws the section gone at once, and the notice is withdrawn where the delete did not go.
+      const withdraw = notices.say({
+        kind: NOTICE_KIND.DONE,
+        words: SECTION_DELETED,
+        undo: () => {
+          void sendSections(
+            undeleteWrites(before, current.current, section, Date.now()),
+            section.id,
+          );
+        },
+      });
+
       void sendSections([{ kind: TASK_SECTION_WRITE.DELETE, id: section.id }], section.id).then(
         (landed) => {
-          if (!landed) return;
-          notices.say({
-            kind: NOTICE_KIND.DONE,
-            words: SECTION_DELETED,
-            undo: () => {
-              void sendSections(
-                undeleteWrites(before, current.current, section, Date.now()),
-                section.id,
-              );
-            },
-          });
+          if (!landed) withdraw();
         },
       );
     };
@@ -449,7 +540,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       if (first === undefined) return;
       // Note that Try again is offered only where the move writes this task alone, because a batch that also places its neighbors would put back one the member has since moved.
       const alone = rest.every((each) => "taskId" in each && each.taskId === taskId);
-      void write(() => acts[ACT_KIND.TASKS_WRITE_SECTION]({ writes: [first, ...rest] }), {
+      void write(() => sendSectionWrites(acts, [first, ...rest]), {
         refused: (landed) => (landed ? undefined : SECTION_WRITE_FAILED_NOTE),
         retry: alone,
         subject: { kind: WRITE_SUBJECT.TASK_SECTION, id: taskId },
@@ -478,17 +569,27 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       setRepository,
       renameSection,
       deleteSection,
+      setSectionIcon,
+      newSection:
+        workspaceId === undefined
+          ? undefined
+          : (title: string, task?: { readonly id: string; readonly workspaceId: string }) =>
+              newSection(workspaceId, title, task),
+      pinnedRepositories,
+      pinRepository,
     };
-  }, [acts, write, notices, state, workspaceId, listed, repositoryPictureOf]);
+  }, [acts, write, notices, state, workspaceId, listed, repositoryPictureOf, pinnedRepositories]);
 }
 
 /** What the Tasks tab draws: the tree, what a search finds, each row's look, and the acts on a row. */
 export interface TasksListing {
   readonly tree: TaskTree;
-  /** How the tree stands the reader's tasks, as the tab's View options chose it for the workspace. */
-  readonly treeView: TaskTreeView;
-  /** Keeps another view for the workspace, which every screen reading the list draws at once. */
-  readonly setTreeView: (view: TaskTreeView) => void;
+  /** How the tree stands the reader's tasks: the sidebar's view of the workspace, as the account keeps it. */
+  readonly treeView: TaskListView;
+  /** Whether the account's choices are read, before which the View options stand dimmed. */
+  readonly treeViewReady: boolean;
+  /** Keeps the fields named over the workspace's view, which every screen and device reading it draws at once. */
+  readonly changeTreeView: (part: Partial<TaskListView>) => void;
   /** Whether the workspace is shared, which alone offers whose tasks the list holds. */
   readonly shared: boolean;
   /** The workspace's tasks the search finds, whatever their status; none while nothing is typed. */
@@ -651,48 +752,141 @@ function selectListingParts(state: AppStateSnapshot) {
   };
 }
 
-/** No task: what the listing reads while its tab stands behind, never yet brought forward. */
-const NO_LISTED_TASKS: readonly TaskSummary[] = [];
+/** No repository kept at top, the same array every render. */
+const NO_PINS: readonly RepositoryPin[] = [];
 
-/** No agent: what the listing reads while its tab stands behind, never yet brought forward. */
-const NO_LISTED_AGENTS: readonly ListedAgent[] = [];
+/** No task shown beyond the tree and the search, the same array every render. */
+const NO_TASKS: readonly TaskSummary[] = [];
 
-/** The task list's rows as the listing reads them off its collections. */
-interface ListedRows {
-  readonly tasks: readonly TaskSummary[];
-  readonly agents: readonly ListedAgent[];
+/** No tree: what a listing that draws none holds in its place, as Search's, which draws the rows it finds and those last opened alone. */
+const NO_TREE: TaskTree = {
+  pinned: undefined,
+  following: undefined,
+  sections: [],
+  tasksHead: "",
+  tasks: [],
+};
+
+/** The repositories the account keeps at the top of its list, as the document holds them. */
+function selectRepositoryPins(state: AppStateSnapshot): readonly RepositoryPin[] {
+  return state.tasks.repositoryPins ?? NO_PINS;
+}
+
+/** The ids of `tasks`, the same array while they name the same tasks in the same order, so a window over them is not read again. */
+function useIdsOf(tasks: readonly { readonly id: string }[]): readonly string[] {
+  return useSameIds(tasks.map(({ id }) => id));
+}
+
+/** Each row of `lists` once, by its id, the first list's first. */
+function uniqueTasks(...lists: readonly (readonly TaskSummary[])[]): readonly TaskSummary[] {
+  const seen = new Set<string>();
+
+  return lists.flat().filter((task) => {
+    if (seen.has(task.id)) return false;
+    seen.add(task.id);
+
+    return true;
+  });
+}
+
+/** Every id reached from `from` through `next`, `from` among them, sorted, each once. */
+function reached(
+  from: Iterable<string>,
+  next: (id: string) => readonly string[],
+): readonly string[] {
+  const seen = new Set<string>();
+  const waiting = [...from];
+
+  for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    waiting.push(...next(id));
+  }
+
+  return [...seen].toSorted();
+}
+
+/** `ids` held as the same array while they name the same ids, in state set while rendering, so a window over them is asked again only where they moved. */
+function useSameIds(ids: readonly string[]): readonly string[] {
+  const [held, hold] = useState<readonly string[]>(NO_TASK_IDS);
+  const same = ids.length === held.length && ids.every((id, at) => id === held[at]);
+
+  if (!same) hold(ids);
+
+  return same ? held : ids;
 }
 
 /**
- * The task list's tasks newest active first, and its agents not archived,
- * each as one live query over its collection (`useTaskListCollections`), as
- * the panel's sidebar orders its tasks (`taskTime` under Updated: the later
- * of a task's own update and its agents' last settled activity), so a
- * delivery that moves neither is not read again; none while `reading` is
- * false (`useWholeListRead`).
+ * The tasks the Tasks tab's tree is built over, in `workspaceId`, each a
+ * window of the list (`@repo/host/task-list-windows`) rather than the whole
+ * of it, so a delivery moving a task the tree does not show draws it nothing
+ * again, and the tree is built over the work it shows rather than every task
+ * the list holds: the open work and the pinned (`TASK_WINDOW.OPEN`), which
+ * the tree stands; every task below those, whatever its status, which a
+ * parent's finished sub-tasks and its count read (`TASK_WINDOW.CHILDREN`);
+ * and every settled task above either, which an open child is walked through
+ * to the ancestor the tree stands it under. Note that the tasks below and
+ * above are each read a level a pass, the ids each pass found asked of the
+ * next, until a pass finds none new, so a settled chain stands to any depth
+ * as it did over the whole list. None while `reading` is false
+ * (`useWholeListRead`).
  */
-function useListedRows(reading: boolean): ListedRows {
-  const collections = useTaskListCollections();
+function useTreeRows(reading: boolean, workspaceId: string | undefined): readonly TaskSummary[] {
+  const open = useTaskWindow(reading ? { kind: TASK_WINDOW.OPEN, workspaceId } : undefined);
+  const openIds = useIdsOf(open);
+  // Note that the parents asked for are the open work and every task found below it so far, which the next render asks the children of in turn.
+  const [below, setBelow] = useState<readonly string[]>(NO_TASK_IDS);
+  const parentIds = useSameIds([...new Set([...openIds, ...below])].toSorted());
 
-  const tasks =
-    useLiveQuery((q) =>
-      reading
-        ? q.from({ task: collections.tasks }).orderBy(({ task }) => {
-            const agentsAt = coalesce(task.agents?.activityAt, 0);
+  const children = useTaskWindow(
+    parentIds.length === 0 ? undefined : { kind: TASK_WINDOW.CHILDREN, parentIds },
+  );
 
-            return caseWhen(gt(agentsAt, task.updatedAt), agentsAt, task.updatedAt);
-          }, "desc")
-        : undefined,
-    ).data ?? NO_LISTED_TASKS;
+  const held = useMemo(() => uniqueTasks(open, children), [open, children]);
+  const [above, setAbove] = useState<readonly string[]>(NO_TASK_IDS);
+  const askedAbove = useSameIds(above);
 
-  const agents =
-    useLiveQuery((q) =>
-      reading
-        ? q.from({ agent: collections.agents }).where(({ agent }) => isUndefined(agent.archivedAt))
-        : undefined,
-    ).data ?? NO_LISTED_AGENTS;
+  const ancestors = useTaskWindow(
+    askedAbove.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: askedAbove },
+  );
 
-  return { tasks, agents };
+  // Note that each pass keeps only what it reaches from the open work, so a task that left the tree, or a parent closed, stops being asked of.
+  useEffect(() => {
+    const byParent = new Map<string, string[]>();
+
+    for (const { id, parentTaskId } of children) {
+      if (parentTaskId !== undefined)
+        byParent.set(parentTaskId, [...(byParent.get(parentTaskId) ?? []), id]);
+    }
+
+    const descendants = reached(openIds, (id) => byParent.get(id) ?? []).filter(
+      (id) => !openIds.includes(id),
+    );
+
+    setBelow((was) => (sameIds(was, descendants) ? was : descendants));
+
+    const heldIds = new Set(held.map(({ id }) => id));
+    const parentOf = new Map(ancestors.map(({ id, parentTaskId }) => [id, parentTaskId]));
+
+    const missing = held.flatMap(({ parentTaskId }) =>
+      parentTaskId === undefined || heldIds.has(parentTaskId) ? [] : [parentTaskId],
+    );
+
+    const settledAbove = reached(missing, (id) => {
+      const parent = parentOf.get(id);
+
+      return parent === undefined || heldIds.has(parent) ? [] : [parent];
+    });
+
+    setAbove((was) => (sameIds(was, settledAbove) ? was : settledAbove));
+  }, [openIds, children, held, ancestors]);
+
+  return useMemo(() => uniqueTasks(held, ancestors), [held, ancestors]);
+}
+
+/** Whether `one` and `other` name the same ids in the same order. */
+function sameIds(one: readonly string[], other: readonly string[]): boolean {
+  return one.length === other.length && one.every((id, at) => id === other[at]);
 }
 
 /** A task row's mark and pin, as every list of tasks and a task page's related rows write them. */
@@ -707,10 +901,16 @@ export function useTaskRowWrites(): TaskRowWrites {
   const write = useWrite();
 
   return useMemo(() => {
-    // Note that the host draws a mark and a pin on the row the moment they are asked, and puts either back where the service refused it.
+    // Note that a mark and a pin are drawn on the row as they are pressed (`sentHeld`), and the host puts either back where the service refused it.
     const markRead = (taskId: string, unread: boolean) => {
       const readMark = unread ? READ_MARK.UNREAD : READ_MARK.READ;
-      write(() => acts[ACT_KIND.TASKS_MARK_READ]({ taskId, readMark }), {
+
+      const sent = () =>
+        sentHeld(taskId, { kind: TASK_HELD.READ, mark: readMark, at: Date.now() }, () =>
+          acts[ACT_KIND.TASKS_MARK_READ]({ taskId, readMark }),
+        );
+
+      write(sent, {
         retry: true,
         subject: { kind: WRITE_SUBJECT.TASK_READ, id: taskId },
       });
@@ -718,7 +918,12 @@ export function useTaskRowWrites(): TaskRowWrites {
 
     // Note that a pin taps as a toggle does, lighter than a status's buzz.
     const pin = (taskId: string, pinned: boolean) => {
-      write(() => acts[ACT_KIND.TASKS_PIN]({ taskId, pinned }), {
+      const sent = () =>
+        sentHeld(taskId, { kind: TASK_HELD.PIN, pinned, at: Date.now() }, () =>
+          acts[ACT_KIND.TASKS_PIN]({ taskId, pinned }),
+        );
+
+      write(sent, {
         refused: (landed) =>
           landed ? undefined : MARK_FAILED_NOTES[pinned ? TASK_MARK.PIN : TASK_MARK.UNPIN],
         retry: true,
@@ -731,24 +936,50 @@ export function useTaskRowWrites(): TaskRowWrites {
   }, [acts, write]);
 }
 
+/** What a caller of the task listing draws of it: whether it draws the tree, and the tasks it draws beside what its search finds. */
+export interface TasksListingScope {
+  readonly drawsTree?: boolean | undefined;
+  readonly shown?: readonly TaskSummary[] | undefined;
+}
+
 /**
  * The chosen workspace's tasks as the panel's phone Tasks lists them, under
  * `search` where one is typed, with each status a press set drawn at once;
- * every workspace's before the account's workspaces are read. Its tasks and
- * agents are read through live queries (`useListedRows`), so a delivery to
- * another part of the document draws nothing again.
+ * every workspace's before the account's workspaces are read. It reads the
+ * windows its tree is built over (`useTreeRows`), every task of the
+ * workspace only while a search is typed, which a search finds among
+ * whatever their status, and the agents not archived and the pull requests
+ * of the tasks either holds, so a delivery moving none of those draws it
+ * nothing again, and the tree is built over the work it shows. A caller
+ * that draws no tree, as Search, says so (`drawsTree` false), so the tree's
+ * windows are never read nor the tree built, and names the rows it draws
+ * beside what the search finds (`shown`), whose agents and pull requests
+ * are read for them as the tree's are.
  */
-export function useTasksListing(search: string): ReadListing {
+export function useTasksListing(
+  search: string,
+  { drawsTree = true, shown = NO_TASKS }: TasksListingScope = {},
+): ReadListing {
   const acts = useHostActs();
   const write = useWrite();
   const workspace = useTasksWorkspace();
   const { data: view } = useQuery({ ...appStateQuery, select: selectListingParts });
+  // Note that the tree is built over the sections and pins with the writes pressed here laid over them, so a move or a pin stands in the press's own frame (`sidebar-drawn.ts`).
+  const taskSections = useDrawnSections(view?.taskSections ?? NO_TASK_SECTIONS);
+  const repositoryPins = useDrawnRepositoryPins(view?.repositoryPins ?? NO_PINS);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const waiting = useWaiting(workspace?.id);
   const reading = useWholeListRead();
-  const { tasks: listed, agents: listedAgents } = useListedRows(reading);
-  const taskPullRequests = useTaskListRows(useTaskListCollections().taskPullRequests, reading);
-  const { held, setStatus } = useStatusWrites(listed);
+  const listed = useTreeRows(reading && drawsTree, workspace?.id);
+  const tokens = useMemo(() => searchTokens(search), [search]);
+
+  const searched = useTaskWindow(
+    reading && tokens.length > 0
+      ? { kind: TASK_WINDOW.WORKSPACE, workspaceId: workspace?.id }
+      : undefined,
+  );
+
+  const { held, setStatus } = useStatusWrites();
   const { rename, setPriority, setAssignee } = useTaskWrites();
   const follow = useFollowWrite();
   const placing = useTaskPlacing(workspace?.id);
@@ -762,40 +993,62 @@ export function useTasksListing(search: string): ReadListing {
     useMemo(() => members.map(({ userId }) => userId), [members]),
   );
 
-  const { view: treeView, setView: setTreeView } = useTreeView(workspace?.id);
-  const searching = useServiceTaskSearch(search, view?.listStatus === TASKS_READ.READY);
+  const {
+    view: treeView,
+    ready: treeViewReady,
+    change: changeTreeView,
+  } = useTreeView(workspace?.id);
+
+  const listRead = view?.listStatus === TASKS_READ.READY;
+  const searching = useServiceTaskSearch(search, listRead);
+  const writes = useHeldValue(heldWrites);
+  const tasks = useMemo(() => withHeld(listed, held, writes), [listed, held, writes]);
+
+  // Note that a parent's completed sub-tasks the list does not hold are asked for while the view shows them, as the sidebar asks.
+  useSubTaskReads(tasks, treeView.finishedSubTasks && listRead);
+
   // Note that the last tree is kept where the new one draws the same rows, because a group's new array resets every row it holds (`RowForEach`), and every delivery to the task list built the tree anew.
   const [keepTree] = useState(answerKeeper<TaskTree>);
-  const tasks = useMemo(() => withHeld(listed, held), [listed, held]);
 
-  // Note that what a search finds is worked out apart from the rest, because a key typed would otherwise build the whole tree and every row's act anew.
+  // Note that what a search finds is worked out apart from the tree, because a key typed would otherwise build the tree for nothing; only the agents and pull requests its rows read join the tree's, and the tree kept stands as the same object (`keepTree`).
   const found = useMemo(
     () =>
       searchedTasks({
-        tasks,
+        tasks: withHeld(searched, held, writes),
         workspaceId: workspace?.id,
         workspaceName: workspace?.name,
-        tokens: searchTokens(search),
+        tokens,
       }),
-    [tasks, workspace, search],
+    [searched, held, writes, workspace, tokens],
   );
+
+  // Note that the agents and pull requests are read for the rows the tree and the search draw alone.
+  const shownIds = useIdsOf(useMemo(() => uniqueTasks(tasks, found, shown), [tasks, found, shown]));
+
+  const listedAgents = useAgentWindow(
+    shownIds.length === 0
+      ? undefined
+      : { kind: AGENT_WINDOW.ON_TASKS, taskIds: shownIds, archived: false },
+  );
+
+  const taskPullRequests = useTaskPullRequestsOf(shownIds);
 
   const rest = useMemo(() => {
     const shared = (workspace?.memberCount ?? 1) > 1;
     const personName = (userId: string) => nameOf(userId, members, tasks);
 
-    const tree = keepTree(
-      taskTree({
-        view: { tasks, taskSections: view?.taskSections, repositoryPins: view?.repositoryPins },
-        workspaceId: workspace?.id,
-        readerId,
-        noRepository: NO_REPOSITORY,
-        tasksHead: tasksHeadOf(treeView.assignedTo, shared, readerId, personName),
-        treeView,
-        personName,
-        now: Date.now(),
-      }),
-    );
+    const tree = !drawsTree
+      ? NO_TREE
+      : keepTree(
+          taskTree({
+            view: { tasks, taskSections, repositoryPins },
+            workspaceId: workspace?.id,
+            readerId,
+            noRepository: NO_REPOSITORY,
+            tasksHead: tasksHeadOf(treeView.assignedTo, shared, readerId, personName),
+            treeView,
+          }),
+        );
 
     const lookOf = (task: TaskSummary) =>
       taskRowLook(task, waiting.byTask.get(task.id) ?? 0, taskPullRequests);
@@ -803,10 +1056,7 @@ export function useTasksListing(search: string): ReadListing {
     // Note that the host draws the move on the list the moment it is asked, and puts it back where the service refused it, which the failure notice says.
     const place = (taskId: string, sectionId: string | null) =>
       write(
-        () =>
-          acts[ACT_KIND.TASKS_WRITE_SECTION]({
-            writes: [{ kind: TASK_SECTION_WRITE.PLACE, taskId, sectionId }],
-          }),
+        () => sendSectionWrites(acts, [{ kind: TASK_SECTION_WRITE.PLACE, taskId, sectionId }]),
         {
           refused: (landed) => (landed ? undefined : SECTION_WRITE_FAILED_NOTE),
           // Note that the move offers no Try again, but voids an older menu move's, which would put the task back.
@@ -815,12 +1065,14 @@ export function useTasksListing(search: string): ReadListing {
         },
       );
 
-    const workingAgents = workingAgentsIn(view?.agentsListed ? listedAgents : undefined, tasks);
+    // Note that until the agents are listed, a row's working agents come from its own summary, the found and shown rows' among them, since a listing that draws no tree holds no tree's tasks.
+    const drawn = uniqueTasks(tasks, found, shown);
+    const workingAgents = workingAgentsIn(view?.agentsListed ? listedAgents : undefined, drawn);
     // Note that the agents are grouped by task once, since every row's preview reads its own.
     const byTask = agentsByTask(listedAgents);
 
-    // Note that each parent's count is read once for the list, from every task it holds and the service's count on the parent, as the sidebar's is.
-    const counts = childTaskCounts(tasks);
+    // Note that each parent's count is read once for the list, from every task it holds and the service's count on the parent, as the sidebar's is, a task the search found outside the tree among them.
+    const counts = childTaskCounts(drawn);
     const soleMember = workspace?.memberCount === 1;
 
     const glanceOf = (taskId: string): TaskGlance => ({
@@ -831,7 +1083,8 @@ export function useTasksListing(search: string): ReadListing {
     return {
       tree,
       treeView,
-      setTreeView,
+      treeViewReady,
+      changeTreeView,
       shared,
       workspace,
       lookOf,
@@ -849,7 +1102,7 @@ export function useTasksListing(search: string): ReadListing {
       markRead,
       pin,
       place,
-      sectionOf: (taskId: string) => sectionOfTask(view?.taskSections ?? NO_TASK_SECTIONS, taskId),
+      sectionOf: (taskId: string) => sectionOfTask(taskSections, taskId),
       rename,
       glanceOf,
       placing,
@@ -857,12 +1110,17 @@ export function useTasksListing(search: string): ReadListing {
     };
   }, [
     keepTree,
+    drawsTree,
     acts,
     write,
     tasks,
+    found,
+    shown,
     listedAgents,
     taskPullRequests,
     view,
+    taskSections,
+    repositoryPins,
     workspace,
     readerId,
     waiting,
@@ -878,7 +1136,8 @@ export function useTasksListing(search: string): ReadListing {
     markRead,
     pin,
     treeView,
-    setTreeView,
+    treeViewReady,
+    changeTreeView,
   ]);
 
   return useMemo(() => ({ ...rest, found, searching }), [rest, found, searching]);
@@ -953,15 +1212,6 @@ function idNamed(named: string | undefined): string | undefined {
     : undefined;
 }
 
-/** No pull request: what a page reads before its task is named. */
-const NO_PULL_REQUESTS: readonly ListedPullRequest[] = [];
-
-/** No task: what a page reads before its task is named. */
-const NO_PAGE_TASKS: readonly TaskSummary[] = [];
-
-/** No agent: what a page reads while none of its tasks is held. */
-const NO_PAGE_AGENTS: readonly ListedAgent[] = [];
-
 /** The rows a task's page draws (`usePageRows`). */
 interface PageRows {
   readonly tasks: readonly TaskSummary[];
@@ -970,57 +1220,42 @@ interface PageRows {
 
 /**
  * The tasks a task's page draws, the one `taskId` names, its sub-tasks, and
- * those `related` names, newest first, and every agent on any of them, the
- * archived among them, first started first, as the whole list orders each
- * (`useListedTasks`, `useListedAgents`); none of either before a task is
- * named, or while `reading` is false.
+ * those `related` names, newest first (`TASK_WINDOW.PAGE`), and every agent
+ * on any of them, the archived among them, first started first; none of
+ * either before a task is named, or while `reading` is false.
  */
 function usePageRows(
   taskId: string | undefined,
   related: readonly string[],
   reading: boolean,
 ): PageRows {
-  const collections = useTaskListCollections();
+  const tasks = useTaskWindow(
+    taskId === undefined || !reading ? undefined : { kind: TASK_WINDOW.PAGE, taskId, related },
+  );
 
-  const tasks =
-    useLiveQuery((q) =>
-      taskId === undefined || !reading
-        ? undefined
-        : q
-            .from({ task: collections.tasks })
-            .where(({ task }) =>
-              or(
-                eq(task.id, taskId),
-                eq(task.parentTaskId, taskId),
-                inArray(task.id, [...related]),
-              ),
-            )
-            .orderBy(({ task }) => task.createdAt, "desc")
-            .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" }),
-    ).data ?? NO_PAGE_TASKS;
+  const taskIds = useIdsOf(tasks);
 
-  const ids = tasks.map(({ id }) => id);
-
-  const agents =
-    useLiveQuery((q) =>
-      ids.length === 0
-        ? undefined
-        : q
-            .from({ agent: collections.agents })
-            .where(({ agent }) => inArray(agent.taskId, ids))
-            .orderBy(({ agent }) => agent.createdAt)
-            .orderBy(({ agent }) => agent.id, { stringSort: "lexical" }),
-    ).data ?? NO_PAGE_AGENTS;
+  const agents = useAgentWindow(
+    taskIds.length === 0 ? undefined : { kind: AGENT_WINDOW.ON_TASKS, taskIds, archived: true },
+  );
 
   return { tasks, agents };
 }
 
-/** Every task the list holds, each with the status a press set over the one the document holds, as a screen that picks among them draws them. */
-export function useDrawnTasks(): readonly TaskSummary[] {
-  const tasks = useListedTasks();
-  const held = useHeldValue(heldStatuses);
+/**
+ * Every task of `workspaceId`, whatever its status, each with the status a
+ * press set over the one the list holds, as a sheet that picks among them
+ * draws them (`TASK_WINDOW.WORKSPACE`); none before a workspace is named.
+ */
+export function useWorkspaceTasks(workspaceId: string | undefined): readonly TaskSummary[] {
+  const tasks = useTaskWindow(
+    workspaceId === undefined ? undefined : { kind: TASK_WINDOW.WORKSPACE, workspaceId },
+  );
 
-  return useMemo(() => withHeld(tasks, held), [tasks, held]);
+  const held = useHeldValue(heldStatuses);
+  const writes = useHeldValue(heldWrites);
+
+  return useMemo(() => withHeld(tasks, held, writes), [tasks, held, writes]);
 }
 
 /**
@@ -1041,7 +1276,6 @@ export function useTaskOverview(
 ): TaskOverview | undefined {
   const acts = useHostActs();
   const workspace = useTasksWorkspace();
-  const collections = useTaskListCollections();
   const listedId = useHeldTasksNamed(named)[0]?.id;
 
   const { data: agentsListed = false } = useQuery({
@@ -1071,7 +1305,7 @@ export function useTaskOverview(
   });
 
   // Note that the page reads only the tasks it draws, the task, its parent, its sub-tasks, and those it waits on and holds up, and only their agents and its own agents' pull requests, so a change to any other of the account's tasks or agents, as a working agent's turn makes, draws the page nothing again.
-  const heldRow = useTaskListRow(collections.tasks, listedId);
+  const heldRow = useTaskRow(listedId);
   const parentId = heldRow?.parentTaskId;
   const read = held?.document;
   const relatedDocument = read !== undefined && "task" in read ? read.task : undefined;
@@ -1092,17 +1326,13 @@ export function useTaskOverview(
     [reading, heldRow, pageTasks],
   );
 
-  const pullRequests =
-    useLiveQuery((q) =>
-      taskId === undefined || !reading
-        ? undefined
-        : q
-            .from({ pullRequest: collections.agentPullRequests })
-            .where(({ pullRequest }) => eq(pullRequest.taskId, taskId)),
-    ).data ?? NO_PULL_REQUESTS;
+  const pullRequests = useAgentPullRequestsOnTasks(
+    taskId === undefined || !reading ? NO_TASK_IDS : [taskId],
+  );
 
-  const { held: statuses, setStatus } = useStatusWrites(tasks);
-  const listed = useMemo(() => withHeld(tasks, statuses), [tasks, statuses]);
+  const { held: statuses, setStatus } = useStatusWrites();
+  const writes = useHeldValue(heldWrites);
+  const listed = useMemo(() => withHeld(tasks, statuses, writes), [tasks, statuses, writes]);
   const listedTask = listedId === undefined ? undefined : listed.find(({ id }) => id === listedId);
 
   useEffect(() => {

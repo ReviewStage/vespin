@@ -1,3 +1,4 @@
+import { arrayReadingKnown, itemKind } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { checkoutIdentitySchema } from "./checkout-identity.js";
 import { DEVICE_AGENT_FOLDER } from "./checkout-path.js";
@@ -166,12 +167,6 @@ export const DEVICE_CAPABILITY = {
   RESTORE_CHECKOUT: "restore-checkout",
   /** It answers a diff request (`DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT`); a follower from before it would fail its whole requests read on one, so none is queued to a device without it. */
   DIFF_CHECKOUT: "diff-checkout",
-  /**
-   * It runs each agent in a VM of its own, the agent image it runs them on
-   * already pulled: a workspace's machine registers it once it is ready,
-   * and no agent is placed on a workspace's machine without it.
-   */
-  VM_AGENTS: "vm-agents",
 } as const;
 
 export type DeviceCapability = (typeof DEVICE_CAPABILITY)[keyof typeof DEVICE_CAPABILITY];
@@ -253,45 +248,6 @@ export const DEVICE_ARCH = {
 } as const;
 
 export type DeviceArch = (typeof DEVICE_ARCH)[keyof typeof DEVICE_ARCH];
-
-/**
- * Who a host machine belongs to: one member, whose own agents alone run on
- * it, or a workspace, whose members' agents all may. A machine is one or
- * the other, never both.
- */
-export const MACHINE_OWNER = {
-  USER: "user",
-  WORKSPACE: "workspace",
-} as const;
-
-/** A host machine's owner, by its kind and the id of the account or workspace it names. */
-export const machineOwnerSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    kind: EffectSchema.Literal(MACHINE_OWNER.USER),
-    userId: EffectSchema.String,
-  }),
-  EffectSchema.Struct({
-    kind: EffectSchema.Literal(MACHINE_OWNER.WORKSPACE),
-    workspaceId: EffectSchema.String,
-  }),
-]);
-
-export type MachineOwner = typeof machineOwnerSchema.Type;
-
-/**
- * Which networks a workspace machine's agents may reach beyond the open
- * internet: none of the networks the machine itself sits on, or its private
- * ranges too, as the admin who connected it chose. The machine itself and
- * link-local addresses are never reached either way.
- */
-export const MACHINE_NETWORK = {
-  PUBLIC_ONLY: "public-only",
-  PRIVATE_ALLOWED: "private-allowed",
-} as const;
-
-export type MachineNetwork = (typeof MACHINE_NETWORK)[keyof typeof MACHINE_NETWORK];
-
-export const machineNetworkSchema = EffectSchema.Literals(Object.values(MACHINE_NETWORK));
 
 /** The most characters of a machine's model as its host reports it. */
 export const DEVICE_MODEL_MAX_CHARS = 200;
@@ -494,16 +450,15 @@ export const deviceAgentLaunchSecretsSchema = EffectSchema.Struct({
 export type DeviceAgentLaunchSecrets = typeof deviceAgentLaunchSecretsSchema.Type;
 
 /**
- * A line's kind as the device reads it: one of `DEVICE_AGENT_LINE_KIND`, or
- * a kind a newer service added, which the follower settles without acting
- * on, so one line it does not know never fails the read of every line after.
+ * A line's kind as the device reads it: any word, one of
+ * `DEVICE_AGENT_LINE_KIND` or a kind a newer service added, which the
+ * follower settles without acting on, so one line it does not know never
+ * fails the read of every line after.
  */
-const lineKind = EffectSchema.Union([
-  EffectSchema.Literals(Object.values(DEVICE_AGENT_LINE_KIND)),
-  EffectSchema.String,
-]);
+const lineKind = EffectSchema.String;
 
-const requestKind = EffectSchema.Literals(Object.values(DEVICE_AGENT_REQUEST_KIND));
+/** A request's kind; a list leaves out a request of a kind this build does not know, which it never claims. */
+const requestKind = itemKind(EffectSchema.Literals(Object.values(DEVICE_AGENT_REQUEST_KIND)));
 
 /** One line as the Mac lists it: its id, its agent, its place in the order, its kind, and its payload, which its kind's schema reads. */
 const deviceAgentLineSchema = EffectSchema.Struct({
@@ -748,7 +703,8 @@ export const deviceAgentLineClaimAnswerSchema = EffectSchema.Struct({
 
 /** The requests waiting for this Mac, oldest first, none where none came while the read was held; nothing claimed. */
 export const deviceAgentRequestsAnswerSchema = EffectSchema.Struct({
-  requests: EffectSchema.Array(deviceAgentRequestSchema),
+  /** A request of a kind this build does not know is left out, so it is never claimed. */
+  requests: arrayReadingKnown(deviceAgentRequestSchema),
 });
 
 /** A request claimed for this Mac; `not-found` where another claim took it or its caller withdrew it. */

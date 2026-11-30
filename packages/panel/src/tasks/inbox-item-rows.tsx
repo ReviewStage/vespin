@@ -10,6 +10,7 @@ import { useInboxResolver } from "./inbox-close.js";
 import { useInboxRowPresses } from "./inbox-columns.js";
 import { INBOX_ROW_ESTIMATE_PX, InboxItemRow, inboxRowDraft } from "./inbox-list.js";
 import { useInboxRowActs } from "./inbox-row-acts.js";
+import { useOpenManagerAsk } from "./manager-chat-ask.js";
 import { anyChoiceOf } from "./use-inbox-listing.js";
 import { useInboxReadMarks } from "./use-inbox-read-marks.js";
 import type { TasksControl } from "./use-tasks-tab.js";
@@ -93,8 +94,11 @@ export function InboxItemRows({
   const inbox = useInboxDoor(tasks);
 
   // Note that a thread on no task, a Manager's, opens as the Inbox opens it, by its id alone (`anyChoiceOf`).
+  const openManagerAsk = useOpenManagerAsk(tasks);
+
   const open = useSteadyDoor((each: InboxListed<InboxAnyHolder>) => {
-    inbox.openItem(anyChoiceOf(each));
+    // Note that a Manager's ask standing on one of its chat's messages opens on that message's thread, where it is answered.
+    if (!openManagerAsk(each.item)) inbox.openItem(anyChoiceOf(each));
   });
 
   return (

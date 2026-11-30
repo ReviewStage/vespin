@@ -13,6 +13,7 @@
  */
 
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import type { InboxFields } from "@repo/features/inbox-digest";
 import { isUnread } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { markedNote, REMIND_REFUSED } from "@repo/features/inbox-write-words";
@@ -39,6 +40,8 @@ interface MarkFields {
 /** An item's reminder as an entry reads and sends it: when it comes due, null where it holds none. */
 interface RemindFields {
   readonly remindAt: number | null;
+  /** The message of the item's thread it stands on; null where it stands on the item as a whole, or none stands. */
+  readonly remindMessageId: string | null;
 }
 
 /** `itemId`'s item as the window holds it: in the account's feed, else in a holder's own inbox; none where it holds no such item. */
@@ -86,11 +89,21 @@ const INBOX_WRITE = {
     read: (rows, itemId) => {
       const item = inboxItemIn(rows, itemId);
 
-      return item === undefined ? undefined : { remindAt: item.remindAt ?? null };
+      return item === undefined
+        ? undefined
+        : { remindAt: item.remindAt ?? null, remindMessageId: item.remindMessageId ?? null };
     },
-    holds: (now, wanted) => now.remindAt === wanted.remindAt,
+    holds: (now, wanted) =>
+      now.remindAt === wanted.remindAt && now.remindMessageId === wanted.remindMessageId,
     kind: ACT_KIND.AGENTS_INBOX_REMIND,
-    send: (send, itemId, { remindAt }) => inboxKept(send({ itemId, until: remindAt })),
+    send: (send, itemId, { remindAt, remindMessageId }) =>
+      inboxKept(
+        send(
+          remindAt === null || remindMessageId === null
+            ? { itemId, until: remindAt }
+            : { itemId, until: remindAt, messageId: remindMessageId },
+        ),
+      ),
     unmasked: true,
     surface: FAILURE_SURFACE.INBOX_MARK,
     // Note that several items refused say it once, each refusal's words being the same.
@@ -103,10 +116,14 @@ const INBOX_WRITE = {
 
 /** Presses of the inbox's writes: each reads its items as the window holds them, before the act is sent, for an entry its caller keeps once the service answers. */
 export interface InboxPresses {
-  /** The items' reminders, set for `until` or cleared where it is null. */
-  readonly remind: (items: readonly InboxItem[], until: number | null) => PressedRows;
+  /** The items' reminders, set for `until` on the message of their thread `messageId` names or on each item as a whole, or cleared where `until` is null. */
+  readonly remind: (
+    items: readonly InboxFields[],
+    until: number | null,
+    messageId?: string,
+  ) => PressedRows;
   /** The items' read marks, read or unread as `unread` says. */
-  readonly mark: (items: readonly InboxItem[], unread: boolean) => PressedRows;
+  readonly mark: (items: readonly InboxFields[], unread: boolean) => PressedRows;
 }
 
 /** The inbox's presses, their items read off the window's document and their inverses sent on its own mutations. */
@@ -118,11 +135,17 @@ export function useInboxPresses(): InboxPresses {
 
   return useMemo(
     () => ({
-      remind: (items, until) =>
+      remind: (items, until, messageId) =>
         pressRows(
           INBOX_WRITE.REMIND,
           { rows, send: sendRemind },
-          items.map((item) => ({ id: item.id, after: { remindAt: until } })),
+          items.map((item) => ({
+            id: item.id,
+            after: {
+              remindAt: until,
+              remindMessageId: until === null ? null : (messageId ?? null),
+            },
+          })),
         ),
       mark: (items, unread) =>
         pressRows(

@@ -1,3 +1,4 @@
+import { arrayReadingKnown, itemKind, literalsReadingUnknown } from "@repo/wire";
 import { Effect, Schema as EffectSchema, Option } from "effect";
 import { DEVICE_ARCH, DEVICE_PLATFORM, deviceMachineFields } from "./device-agent-wire.js";
 import { RECORDING_FAILURE, RECORDING_LIMITS } from "./recording-wire.js";
@@ -72,6 +73,8 @@ export const MACHINE_COMMAND_KIND = {
   SHELL: "shell",
   /** One action on one app, run through the Mac's computer-use helper, after the developer allows the app. */
   COMPUTER: "computer",
+  /** One app's icon, read through the Mac's computer-use helper, which asks nothing and launches nothing. */
+  APP_ICON: "app-icon",
 } as const;
 
 export type MachineCommandKind = (typeof MACHINE_COMMAND_KIND)[keyof typeof MACHINE_COMMAND_KIND];
@@ -366,10 +369,25 @@ const macComputerCommandSchema = EffectSchema.Struct({
 
 export type MacComputerCommand = typeof macComputerCommandSchema.Type;
 
+/**
+ * One app's icon a reader off the Mac asked for (`hosts.appIcon`), by its
+ * bundle id, or its name where it has none: the one app asked for, never a
+ * list. Note that no agent and no conversation stand behind it.
+ */
+const macAppIconCommandSchema = EffectSchema.Struct({
+  id: wireUuidSchema,
+  kind: EffectSchema.Literal(MACHINE_COMMAND_KIND.APP_ICON),
+  app: appName,
+  timeoutSeconds: commandTimeout,
+});
+
+export type MacAppIconCommand = typeof macAppIconCommandSchema.Type;
+
 /** One command waiting for the Mac, of a kind the service queues. */
 export const machineCommandSchema = EffectSchema.Union([
   macShellCommandSchema,
   macComputerCommandSchema,
+  macAppIconCommandSchema,
 ]);
 
 /**
@@ -395,9 +413,11 @@ export interface StoredMachineCommand {
   readonly timeoutSeconds: number;
 }
 
-/** What a command asks, as the queue keeps it. */
+/** What a command asks, as the queue keeps it: a shell command's text, an icon's app, or a computer request's JSON. */
 export function storedMachineCommandText(command: MachineCommand): string {
   if (command.kind === MACHINE_COMMAND_KIND.SHELL) return command.command;
+
+  if (command.kind === MACHINE_COMMAND_KIND.APP_ICON) return command.app;
   const { conversationId, agentId, action } = command;
 
   return encodeStoredComputerRequest(
@@ -410,6 +430,8 @@ export function machineCommandOfStored(stored: StoredMachineCommand): MachineCom
   const { id, kind, command, timeoutSeconds } = stored;
 
   if (kind === MACHINE_COMMAND_KIND.SHELL) return { id, kind, command, timeoutSeconds };
+
+  if (kind === MACHINE_COMMAND_KIND.APP_ICON) return { id, kind, app: command, timeoutSeconds };
 
   return Option.match(decodeStoredComputerRequest(command), {
     onNone: () => undefined,
@@ -439,15 +461,29 @@ const unknownMachineCommandKindSchema = EffectSchema.String.check(
  */
 const macShellCommandReadSchema = macShellCommandSchema.mapFields((fields) => ({
   ...fields,
-  kind: fields.kind.pipe(
-    EffectSchema.withDecodingDefaultKey(Effect.succeed(MACHINE_COMMAND_KIND.SHELL)),
+  kind: itemKind(
+    fields.kind.pipe(
+      EffectSchema.withDecodingDefaultKey(Effect.succeed(MACHINE_COMMAND_KIND.SHELL)),
+    ),
   ),
+}));
+
+/**
+ * An action on an app as the Mac reads one: an action of an op, or naming a
+ * word, this build does not know is a command it cannot run, which a list
+ * leaves out rather than read as another action.
+ */
+const macComputerCommandReadSchema = macComputerCommandSchema.mapFields((fields) => ({
+  ...fields,
+  kind: itemKind(fields.kind),
+  action: itemKind(fields.action),
 }));
 
 /** A command as the Mac reads one: one of a kind this build knows, or the id and kind alone of one it does not. */
 const machineCommandReadSchema = EffectSchema.Union([
   macShellCommandReadSchema,
-  macComputerCommandSchema,
+  macComputerCommandReadSchema,
+  macAppIconCommandSchema.mapFields((fields) => ({ ...fields, kind: itemKind(fields.kind) })),
   EffectSchema.Struct({ id: wireUuidSchema, kind: unknownMachineCommandKindSchema }),
 ]);
 
@@ -467,9 +503,15 @@ export function isMacComputerCommand(command: MachineCommandRead): command is Ma
   return command.kind === MACHINE_COMMAND_KIND.COMPUTER;
 }
 
+/** Whether a command the Mac read asks for one app's icon, read off its kind as `isMacShellCommand` reads its. */
+export function isMacAppIconCommand(command: MachineCommandRead): command is MacAppIconCommand {
+  return command.kind === MACHINE_COMMAND_KIND.APP_ICON;
+}
+
 /** The commands claimed for this Mac (GET), none where nothing came while the read was held. */
 export const machineCommandsAnswerSchema = EffectSchema.Struct({
-  commands: EffectSchema.Array(machineCommandReadSchema),
+  /** A command of a kind this build does not know reads as its id and kind, to refuse; one whose action it does not know is left out. */
+  commands: arrayReadingKnown(machineCommandReadSchema),
 });
 
 const output = EffectSchema.String.check(
@@ -652,10 +694,29 @@ const macComputerResultSchema = EffectSchema.Struct({ computer: computerOutcomeS
 
 export type MacComputerResult = typeof macComputerResultSchema.Type;
 
-/** What a command came to: what a shell command or an action did, or why the Mac ran nothing. */
+/**
+ * One app's icon as the Mac drew it, a 64px PNG in base64, under a key of
+ * its own so it is never read as another kind's result; none where the Mac
+ * holds no such app.
+ */
+const macAppIconResultSchema = EffectSchema.Struct({
+  appIcon: EffectSchema.Struct({
+    iconPng: EffectSchema.optionalKey(
+      EffectSchema.String.check(
+        EffectSchema.isMinLength(1),
+        EffectSchema.isMaxLength(COMPUTER_BOUNDS.MAX_ICON_CHARS),
+      ),
+    ),
+  }),
+});
+
+export type MacAppIconResult = typeof macAppIconResultSchema.Type;
+
+/** What a command came to: what a shell command or an action did, an app's icon, or why the Mac ran nothing. */
 export const machineCommandResultSchema = EffectSchema.Union([
   macShellResultSchema,
   macComputerResultSchema,
+  macAppIconResultSchema,
   machineCommandRefusalSchema,
 ]);
 
@@ -751,7 +812,8 @@ export const machineCommandClaimRequestSchema = EffectSchema.Struct({
 
 /** The command claimed for this Mac, to run; `not-found` where another Mac took it, its call withdrew it, or it waited too long. */
 export const machineCommandClaimAnswerSchema = EffectSchema.Struct({
-  command: machineCommandSchema,
+  /** A command of a kind this build does not know reads as its id and kind, as the waiting list reads it, to refuse. */
+  command: machineCommandReadSchema,
 });
 
 /** That the service counts this Mac listening now, for the kinds it named (POST). */
@@ -802,7 +864,11 @@ export type MachineDeviceJoinRequest = typeof machineDeviceJoinRequestSchema.Typ
 
 /** The device's settings as the service keeps them once it joined; `not-found` where another account holds the id. */
 export const machineDeviceJoinAnswerSchema = EffectSchema.Struct({
-  settings: machineDeviceSettingsSchema,
+  settings: EffectSchema.Struct({
+    ...machineDeviceSettingsSchema.fields,
+    /** A mode this build does not know reads as Ask, which runs nothing the developer has not allowed. */
+    commandMode: literalsReadingUnknown(MACHINE_COMMAND_MODE_LIST, MACHINE_COMMAND_MODE.ASK),
+  }),
 });
 
 /** The device's settings as the member changed them on it (POST); `not-found` where the account holds no such device. */

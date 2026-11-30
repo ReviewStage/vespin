@@ -1,5 +1,5 @@
 /**
- * fixture-pull-requests.ts -- the pull requests the Inbox fixture's invitations agent opened, as the host holds their parts for a Pull request surface: one ready to merge with its checks green, one whose checks failed, and one second in its merge queue; and how a change made to one moves it.
+ * fixture-pull-requests.ts -- the pull requests the Inbox fixture's invitations agent opened, as the host holds their parts for a Pull request surface: one ready to merge with its checks green, one whose checks failed, the two standing in one stack, and one second in its merge queue, each with the repository's reviewers and labels to pick from; and how a change made to one moves it.
  *
  * The Inbox fixture lays them on the document where the host holds a pull
  * request's parts by its repository (`LIVE_READ.REPOSITORY_PULL_REQUEST`,
@@ -32,13 +32,29 @@ import {
   type PullRequestCheck,
   REVIEW_DECISION,
   REVIEW_STATE,
+  type ReviewState,
 } from "@repo/features/agent-wire";
+import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { LIVE_READ } from "@repo/features/live-wire";
+import {
+  CHAPTER_KIND,
+  CHAPTER_RISK,
+  type Chapter,
+  HEADER_ONLY_OLD_START,
+  LINE_REF_SIDE,
+} from "@repo/features/pull-request-chapters";
+import type { PullRequestChaptersAnswerView } from "@repo/features/pull-request-chapters-view";
+import {
+  PULL_REQUEST_CHAPTERS_STATE,
+  type PullRequestChaptersAnswer,
+  type PullRequestChaptersState,
+} from "@repo/features/pull-request-chapters-wire";
 import type {
   RepositoryChangesAnswerView,
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
+  RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import {
   MERGE_METHOD,
@@ -170,7 +186,7 @@ function pullRequestOf(
   title: string,
   head: string,
   standing: Pick<AgentOverviewPullRequest, "merge" | "merging" | "requested"> &
-    Partial<Pick<AgentOverviewPullRequest, "labels">>,
+    Partial<Pick<AgentOverviewPullRequest, "labels" | "stack">>,
   description: Pick<AgentOverviewPullRequest, "body" | "html"> = NO_DESCRIPTION,
 ): AgentOverviewPullRequest {
   return {
@@ -233,6 +249,22 @@ const QUEUED_DESCRIPTION = {
   html: "<p>Sends the invitation from the workspace's own address rather than the app's, so a teammate sees who invited them before they open it.</p><h2>Why</h2><p>Invitations from a no-reply address were landing in spam for two of the three pilot workspaces, and nobody could tell whose invite it was.</p><h2>What changes</h2><ul><li>The sender is the workspace's verified domain, falling back to the app's address</li><li>The subject names the workspace and the member who invited</li><li>A reply goes to the inviting member</li><li>The plain-text part matches the HTML one</li></ul><h2>How it was checked</h2><ul><li>Sent to Gmail, Outlook and Fastmail inboxes from a verified and an unverified domain</li><li>Ran the invite flow end to end on staging</li><li>Checked the fallback when the domain's verification lapses</li></ul><h2>Follow-ups</h2><ul><li>Let an owner choose the sender name</li><li>Show the sender in Settings › Members before it sends</li></ul>",
 } as const;
 
+/** The stack the ready and the failing ones stand in, base first as the service lists it, so the failing one's heading says Stack 2/2 and the ready one's Stack 1/2. */
+const INVITE_STACK = [
+  {
+    number: FIXTURE_PULL_REQUEST.READY,
+    title: "Invite a teammate by email",
+    url: `${REPOSITORY_URL}/pull/${FIXTURE_PULL_REQUEST.READY}`,
+    draft: false,
+  },
+  {
+    number: FIXTURE_PULL_REQUEST.FAILING,
+    title: "Expire an invite after seven days",
+    url: `${REPOSITORY_URL}/pull/${FIXTURE_PULL_REQUEST.FAILING}`,
+    draft: false,
+  },
+];
+
 const READY = pullRequestOf(
   FIXTURE_PULL_REQUEST.READY,
   "Invite a teammate by email",
@@ -240,6 +272,7 @@ const READY = pullRequestOf(
   {
     merge: MERGE_STATE.CLEAN,
     requested: [],
+    stack: INVITE_STACK,
     // Note that its labels run from a light fill to a dark one, so a shot shows each kind of words, dark and white.
     labels: [
       { name: "enhancement", color: "a2eeef" },
@@ -267,6 +300,7 @@ const FAILING = pullRequestOf(
   {
     merge: MERGE_STATE.BLOCKED,
     requested: [LINUS],
+    stack: INVITE_STACK,
     merging: {
       methods: [MERGE_METHOD.SQUASH, MERGE_METHOD.MERGE],
       autoMergeAllowed: true,
@@ -300,6 +334,18 @@ const QUEUED = pullRequestOf(
   },
   QUEUED_DESCRIPTION,
 );
+
+/** What the repository offers each pull request's reviewer and label pickers: its labels, the people it may assign, the author among them, and a team. */
+const REVIEW_OPTIONS: RepositoryReviewOptionsAnswerView = {
+  labels: [
+    { name: "bug", color: "d73a4a" },
+    { name: "enhancement", color: "a2eeef" },
+    { name: "invites", color: "1d76db" },
+    { name: "needs design", color: "1d1d1f" },
+  ],
+  users: [ADA, GRACE, LINUS],
+  teams: [{ slug: "web", name: "web-team" }],
+};
 
 /** The checks each ran, failed first and then running, as the service lists them. */
 const CHECKS: ReadonlyMap<number, readonly PullRequestCheck[]> = new Map([
@@ -335,13 +381,7 @@ const CHECKS: ReadonlyMap<number, readonly PullRequestCheck[]> = new Map([
 ]);
 
 /** A comment or a review on one of them, `ago` before the fixture landed. */
-function entry(
-  number: number,
-  by: GitHubPerson,
-  body: string,
-  ago: number,
-  state?: (typeof REVIEW_STATE)[keyof typeof REVIEW_STATE],
-) {
+function entry(number: number, by: GitHubPerson, body: string, ago: number, state?: ReviewState) {
   const url = `${REPOSITORY_URL}/pull/${number}#${state === undefined ? "issuecomment" : "pullrequestreview"}-${ago}`;
   const at = LANDED - ago;
 
@@ -350,7 +390,7 @@ function entry(
     : { kind: CONVERSATION_ENTRY.REVIEW, by, state, html: `<p>${body}</p>`, body, at, url };
 }
 
-/** The thread the failing pull request's review started on its expiry check, answered by its author. */
+/** The thread the failing pull request's review started on its expiry check, answered by its author, each comment by GitHub's id, as the service's read names it, so it offers Add reaction (`reactionMenu`). */
 const EXPIRY_THREAD = {
   path: "src/invites/expiry.ts",
   line: 20,
@@ -370,6 +410,7 @@ const EXPIRY_THREAD = {
       body: "This reads `Date.now()` twice.",
       at: LANDED - 15 * MINUTE,
       url: `${REPOSITORY_URL}/pull/127#discussion_r18`,
+      subject: "PRRC_expiry_18",
     },
     {
       by: ADA,
@@ -377,6 +418,7 @@ const EXPIRY_THREAD = {
       body: "Good catch, it takes the request's time now.",
       at: LANDED - 5 * MINUTE,
       url: `${REPOSITORY_URL}/pull/127#discussion_r19`,
+      subject: "PRRC_expiry_19",
     },
   ],
   more: 0,
@@ -556,6 +598,8 @@ const LAID = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST]: new WeakMap(),
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: new WeakMap(),
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: new WeakMap(),
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: new WeakMap(),
+  [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: new WeakMap(),
 } as const satisfies Record<string, LaidReads>;
 
 /** Every part held of one read, its staged pull requests laid over the repository's in the fixture's workspace. */
@@ -637,6 +681,20 @@ export function pullRequestPartsAppState(
       moves,
       resolves,
       () => resolvedConversations(resolves),
+    ),
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: laid(
+      LAID[LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS],
+      state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS],
+      moves,
+      resolves,
+      () => CHAPTERS,
+    ),
+    [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: laid(
+      LAID[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
+      state[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
+      moves,
+      resolves,
+      () => new Map([READY, FAILING, QUEUED].map((each) => [each.number, REVIEW_OPTIONS])),
     ),
   };
 }
@@ -762,4 +820,115 @@ export function fixtureChanges(number: number): RepositoryChangesAnswerView {
       truncated: false,
     },
   };
+}
+
+/** The commit each pull request's base stood on as its chapters were told. */
+const CHAPTERS_BASE = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c";
+
+/** The ready pull request's chapters, as a model would tell them over its files: the story first, "Other changes" last. */
+const READY_CHAPTERS: readonly Chapter[] = [
+  {
+    kind: CHAPTER_KIND.STORY,
+    title: "Resend an expired invitation",
+    summary:
+      "An expired invitation is no longer refused: `resend` renews it for a **week**, saves it, and sends it again. The week is a constant of its own in `expiry.ts`.",
+    hunkRefs: [
+      { path: "src/invites/resend.ts", oldStart: 12 },
+      { path: "src/invites/expiry.ts", oldStart: HEADER_ONLY_OLD_START },
+    ],
+    keyChanges: [
+      {
+        content:
+          "The renewed invitation is saved before it is sent, so a failed send leaves it renewed.",
+        lineRefs: [
+          {
+            path: "src/invites/resend.ts",
+            side: LINE_REF_SIDE.ADDITIONS,
+            startLine: 15,
+            endLine: 19,
+          },
+        ],
+      },
+    ],
+    risk: CHAPTER_RISK.MEDIUM,
+    riskReasons: ["Every expired invitation that was refused is now sent again."],
+  },
+  {
+    kind: CHAPTER_KIND.STORY,
+    title: "Test and document it",
+    summary: "A test sends an expired invitation again, and the docs page takes its new name.",
+    hunkRefs: [
+      { path: "test/invites/resend.test.ts", oldStart: HEADER_ONLY_OLD_START },
+      { path: "docs/invitations.md", oldStart: 1 },
+    ],
+    keyChanges: [],
+    risk: CHAPTER_RISK.LOW,
+    riskReasons: [],
+  },
+  {
+    kind: CHAPTER_KIND.OTHER,
+    title: "Other changes",
+    summary: "Changes no chapter told.",
+    hunkRefs: [
+      { path: "src/invites/legacy-mailer.ts", oldStart: 1 },
+      { path: "assets/invite-banner.png", oldStart: HEADER_ONLY_OLD_START },
+      { path: "pnpm-lock.yaml", oldStart: 1 },
+      { path: "src/generated/invite-messages.ts", oldStart: HEADER_ONLY_OLD_START },
+    ],
+    keyChanges: [],
+    risk: null,
+    riskReasons: [],
+  },
+];
+
+/** The ready pull request's chapters, told for `headSha`. */
+function toldFor(headSha: string): PullRequestChaptersState {
+  return {
+    status: PULL_REQUEST_CHAPTERS_STATE.READY,
+    headSha,
+    baseSha: CHAPTERS_BASE,
+    model: CHAPTERS_MODEL.HAIKU,
+    chapters: READY_CHAPTERS,
+  };
+}
+
+/** The ready pull request's chapters told for its head now. */
+const READY_TOLD = toldFor(READY.merging?.headSha ?? "");
+
+/** A pull request's chapters answer, by its number, generatable on the fixture's run. */
+function chaptersOf(number: number, chapters: PullRequestChaptersState): PullRequestChaptersAnswer {
+  return { pullRequest: { number, generatable: true, chapters } };
+}
+
+/**
+ * Each pull request's chapters as the host holds them: the ready one's told
+ * for its head, none yet for the one whose checks failed, which offers
+ * Generate, and the queued one's being made.
+ */
+const CHAPTERS: ReadonlyMap<number, PullRequestChaptersAnswer> = new Map([
+  [READY.number, chaptersOf(READY.number, READY_TOLD)],
+  [FAILING.number, chaptersOf(FAILING.number, { status: PULL_REQUEST_CHAPTERS_STATE.NONE })],
+  [
+    QUEUED.number,
+    chaptersOf(QUEUED.number, {
+      status: PULL_REQUEST_CHAPTERS_STATE.GENERATING,
+      headSha: QUEUED.merging?.headSha ?? "",
+      baseSha: CHAPTERS_BASE,
+      startedAt: LANDED - 2 * MINUTE,
+    }),
+  ],
+]);
+
+/**
+ * What a Generate of a pull request's chapters answers on the fixture's run:
+ * the ready pull request's chapters, told again for the head of the one
+ * asked, as the service answers once a model told them, so they never read
+ * as stale; nothing for a number the fixture holds none of.
+ */
+export function fixtureGeneratedChapters(number: number): PullRequestChaptersAnswerView {
+  const asked = [READY, FAILING, QUEUED].find((each) => each.number === number);
+
+  if (asked?.merging === undefined) return { pullRequest: null };
+
+  return chaptersOf(number, toldFor(asked.merging.headSha));
 }

@@ -1,13 +1,9 @@
-import {
-  TERMINAL_STATE,
-  type TerminalAction,
-  type TerminalState,
-} from "@repo/features/terminal-model";
 import { useQuery } from "@tanstack/react-query";
 import { Store, useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useSideBundles } from "../bundle-loader.js";
 import type { TerminalFind } from "../terminal/contract.js";
+import { TERMINAL_STATE, type TerminalAction, type TerminalState } from "./terminal-model.js";
 import type { TerminalSession } from "./terminal-session.js";
 import { useOpenLink } from "./use-open-link.js";
 

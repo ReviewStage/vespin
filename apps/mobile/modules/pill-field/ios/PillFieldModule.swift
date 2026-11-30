@@ -6,8 +6,10 @@
 // hears. Nothing here reads Markdown. The view holds a pill as one
 // attachment character, so it selects and deletes as one unit, and writes
 // the words back by putting each pill's Markdown in its place. It tells
-// JavaScript the Markdown, and the caret's line around it, each pill read as
-// the object character, so an `@` word is found as the panel's box finds it
+// JavaScript its runs, words as typed and pills by their Markdown, from which
+// JavaScript writes the Markdown, a marker typed as words escaped so it names
+// no file; and the caret's line around it, each pill read as the object
+// character, so an `@` word is found as the panel's box finds it
 // (`@repo/features/at-word`); a pick replaces that word with a pill.
 //
 // The view is handed runs on every change JavaScript makes, its own echoed
@@ -70,6 +72,14 @@ public final class PillFieldModule: Module {
 
       AsyncFunction("rewriteWord") { (view: PillFieldView, text: String, word: WordRecord?) in
         view.rewriteWord(text, over: word.map(Word.init))
+      }
+
+      AsyncFunction("take") { (view: PillFieldView) -> [String: Any] in
+        view.takeWords()
+      }
+
+      AsyncFunction("putBack") { (view: PillFieldView, runs: [RunRecord]) in
+        view.putBack(StyledRuns(runs).runs)
       }
 
       AsyncFunction("focus") { (view: PillFieldView) in
@@ -168,6 +178,12 @@ struct PillRecord: Record {
   @Field var heard: String = ""
   /// The file a picture's pill draws its thumbnail from in its glyph's place; none for every other pill.
   @Field var thumbnail: String? = nil
+  /// A Manager's emoji, drawn on its disc in the glyph's place, the disc in its fill's light and dark shades; none for every other pill.
+  @Field var emoji: String? = nil
+  @Field var emojiFill: UIColor? = nil
+  @Field var emojiFillDark: UIColor? = nil
+  /// The hairline the disc stands inside in the light alone; none where none is given.
+  @Field var emojiEdge: UIColor? = nil
 }
 
 struct RunRecord: Record {
@@ -226,13 +242,24 @@ struct Pill: Equatable {
   let heard: String
   /// The file a picture's pill draws its thumbnail from, where JavaScript has written one.
   let thumbnail: String?
+  /// A Manager's emoji face, its emoji and its disc's fill in the light and the dark, which stands in the glyph's place; none for every other pill.
+  let emoji: EmojiFace?
 
-  init(markdown: String, words: String, glyph: String, heard: String, thumbnail: String? = nil) {
+  struct EmojiFace: Equatable {
+    let emoji: String
+    let fill: UIColor
+    let fillDark: UIColor
+    /// The hairline the disc stands inside in the light; none in the dark, or where none is given.
+    let edge: UIColor?
+  }
+
+  init(markdown: String, words: String, glyph: String, heard: String, thumbnail: String? = nil, emoji: EmojiFace? = nil) {
     self.markdown = markdown
     self.words = words
     self.glyph = glyph
     self.heard = heard
     self.thumbnail = thumbnail
+    self.emoji = emoji
   }
 
   init(_ record: PillRecord) {
@@ -241,6 +268,11 @@ struct Pill: Equatable {
     glyph = record.glyph
     heard = record.heard
     thumbnail = record.thumbnail
+    if let emoji = record.emoji, !emoji.isEmpty, let fill = record.emojiFill {
+      self.emoji = EmojiFace(emoji: emoji, fill: fill, fillDark: record.emojiFillDark ?? fill, edge: record.emojiEdge)
+    } else {
+      self.emoji = nil
+    }
   }
 }
 
@@ -272,6 +304,14 @@ enum Run: Equatable {
     switch self {
     case .words(let text): return text
     case .pill(let pill): return pill.markdown
+    }
+  }
+
+  /// The run as JavaScript reads it: words as typed, a pill by its Markdown.
+  var told: [String: Any] {
+    switch self {
+    case .words(let text): return ["text": text]
+    case .pill(let pill): return ["pill": ["markdown": pill.markdown]]
     }
   }
 }
@@ -423,9 +463,17 @@ final class PillViewProvider: NSTextAttachmentViewProvider {
 /// How round a picture pill's thumbnail is cut, as the sent message's chip cuts its own (`markdown.tsx`'s `THUMBNAIL_CORNER`).
 private let thumbnailCorner: CGFloat = 4
 
+/// How much of a Manager's emoji face's disc its emoji fills, as every face sets it (`manager-face-look.ts`'s `MANAGER_FACE_EMOJI_SCALE`).
+private let emojiFaceScale: CGFloat = 0.62
+
+/// How thick an emoji face's hairline stands, in points, as every face draws it (`manager-face-look.ts`'s `MANAGER_FACE_EDGE_WIDTH`).
+private let emojiFaceEdgeWidth: CGFloat = 0.5
+
 /// The panel's chip: its kind's glyph and its words on a rounded fill, cut short where the line is narrower; a picture's wears its thumbnail in the glyph's place.
 final class PillView: UIView {
   private let glyph = UIImageView()
+  /// A Manager's emoji on its disc, standing in the glyph's place where the pill names one.
+  private let face = UILabel()
   private let label = UILabel()
   private let pill: Pill
   private let onPress: ((Pill) -> Void)?
@@ -451,6 +499,7 @@ final class PillView: UIView {
     addSubview(glyph)
     addSubview(label)
     showThumbnail()
+    showEmojiFace()
 
     if isUserInteractionEnabled {
       addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(pressed)))
@@ -483,6 +532,34 @@ final class PillView: UIView {
     }
   }
 
+  /// Stands a Manager's emoji on its disc in the glyph's place, as its face draws it in a row, the disc taking the fill of the screen's appearance as light and dark trade places.
+  private func showEmojiFace() {
+    guard let emoji = pill.emoji else { return }
+    glyph.isHidden = true
+    face.text = emoji.emoji
+    face.textAlignment = .center
+    face.backgroundColor = UIColor { traits in
+      traits.userInterfaceStyle == .dark ? emoji.fillDark : emoji.fill
+    }
+    face.clipsToBounds = true
+    addSubview(face)
+    edgeEmojiFace()
+    // Note that a layer's border takes no dynamic color, so the hairline is set again as light and dark trade places.
+    registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PillView, _: UITraitCollection) in
+      view.edgeEmojiFace()
+    }
+  }
+
+  /// Stands the emoji's disc inside its hairline in the light, and takes it away in the dark.
+  private func edgeEmojiFace() {
+    guard let edge = pill.emoji?.edge, traitCollection.userInterfaceStyle != .dark else {
+      face.layer.borderWidth = 0
+      return
+    }
+    face.layer.borderWidth = emojiFaceEdgeWidth
+    face.layer.borderColor = edge.cgColor
+  }
+
   @objc private func pressed() {
     onPress?(pill)
   }
@@ -512,6 +589,12 @@ final class PillView: UIView {
       pill.thumbnail == nil
       ? CGRect(x: PillSpace.leading, y: 0, width: glyphSide, height: bounds.height)
       : CGRect(x: PillSpace.leading, y: (bounds.height - glyphSide) / 2, width: glyphSide, height: glyphSide)
+    // Note that an emoji's disc stands as a square centered on the pill, as a thumbnail does, its emoji a little under the disc's side, as a row's face sets it.
+    if pill.emoji != nil {
+      face.frame = CGRect(x: PillSpace.leading, y: (bounds.height - glyphSide) / 2, width: glyphSide, height: glyphSide)
+      face.layer.cornerRadius = glyphSide / 2
+      face.font = UIFont.systemFont(ofSize: glyphSide * emojiFaceScale)
+    }
     let wordsStart = glyph.frame.maxX + PillSpace.gap
     label.frame = CGRect(
       x: wordsStart,
@@ -712,6 +795,53 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     changed()
   }
 
+  /**
+   * Takes the words out of the field for a send, in one step on the main
+   * thread, where every key lands: answers its runs as it tells them, words
+   * as typed and pills by their Markdown, from which JavaScript writes the
+   * Markdown as it does for a telling, and the count of changes the emptying
+   * stands at. Note that a second
+   * send finds the field empty, so one press, or two that reach JavaScript
+   * together, sends the words once, and a handing made before the take,
+   * which has not heard it, is refused rather than laying the words back.
+   * The emptying is told to JavaScript only through the answer, never as the
+   * field's own telling, so JavaScript hears it once the send has taken the
+   * words, and never where they go back (`putBack`), which would let go of
+   * the files their markers hold.
+   */
+  func takeWords() -> [String: Any] {
+    quiet = true
+
+    // Note that words being composed, as dictation or a keyboard of marks holds them, are committed first, so they go with the rest.
+    if textView.markedTextRange != nil { textView.unmarkText() }
+
+    let held = heldRuns()
+
+    if !held.isEmpty {
+      redraw([], force: false)
+      changes += 1
+    }
+
+    quiet = false
+    return ["runs": held.map(\.told), "changes": changes]
+  }
+
+  /// Lays words a send did not take back in the field, ahead of anything typed since, with the caret after everything.
+  func putBack(_ runs: [Run]) {
+    guard editable, !runs.isEmpty else { return }
+
+    if textView.markedTextRange != nil {
+      quiet = true
+      textView.unmarkText()
+      quiet = false
+    }
+
+    let held = heldRuns()
+    redraw(held.isEmpty ? runs : runs + [.words("\n")] + held, force: false)
+    textView.selectedRange = NSRange(location: textView.textStorage.length, length: 0)
+    changed()
+  }
+
   func focus() {
     textView.becomeFirstResponder()
   }
@@ -872,7 +1002,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     tell()
   }
 
-  /// Tells JavaScript the Markdown, and the caret's line before and after it with each pill as the object character.
+  /// Tells JavaScript the runs, so it writes the Markdown with a marker typed as words escaped, and the caret's line before and after it with each pill as the object character.
   private func tell() {
     let string = textView.textStorage.string as NSString
     let selected = textView.selectedRange
@@ -885,7 +1015,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let lineEnd = nextBreak.location == NSNotFound ? string.length : nextBreak.location
 
     onWords([
-      "markdown": markdown(of: heldRuns()),
+      "runs": heldRuns().map(\.told),
       "before": string.substring(with: NSRange(location: lineStart, length: caret - lineStart)),
       "after": string.substring(with: NSRange(location: selectionEnd, length: lineEnd - selectionEnd)),
       "caret": caret,

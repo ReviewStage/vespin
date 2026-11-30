@@ -56,8 +56,15 @@ export interface MenuSubmenu {
   subject?: ShortcutSubject | undefined;
 }
 
-/** One line of a menu: an action, a submenu of them, or a panel its owner draws beside it as its submenu (`@repo/ui`'s `MenuPanel`). */
-export type MenuEntry = MenuAction | MenuSubmenu | MenuPanel;
+/** An item that opens a page of the window's own groups, a phone's More, which a floating menu draws in its place (`@repo/ui`'s `MenuPage`). */
+export interface MenuPage {
+  label: string;
+  icon?: React.JSX.Element;
+  groups: readonly (readonly MenuEntry[])[];
+}
+
+/** One line of a menu: an action, a submenu of them, a panel its owner draws beside it as its submenu (`@repo/ui`'s `MenuPanel`), or a page of its own groups. */
+export type MenuEntry = MenuAction | MenuSubmenu | MenuPanel | MenuPage;
 
 /** What a menu draws beyond its items: what it acts on, which heads it as a phone's sheet, and a foot under the items, as a task's menu says who created and last edited it. */
 export interface MenuEnds {
@@ -97,6 +104,9 @@ function sharedAction({ command, subject, chord, ...action }: MenuAction): Share
 function sharedEntry(entry: MenuEntry): SharedMenuEntry {
   if ("panel" in entry) return entry;
 
+  if ("groups" in entry)
+    return { ...entry, groups: entry.groups.map((group) => group.map(sharedEntry)) };
+
   if (!("items" in entry)) return sharedAction(entry);
   const { command, subject, ...submenu } = entry;
   const items = submenu.items.map(sharedAction);
@@ -115,6 +125,38 @@ export function rowMenu(
   replayUnmasked?: boolean,
 ): ListRowMenu {
   return { thing, groups: groups.map((group) => group.map(sharedEntry)), shown, replayUnmasked };
+}
+
+/**
+ * A row's acts by the group they stand in, in the one order every kind of
+ * row's menu keeps, a task's and a Manager's alike, so an act the two share
+ * stands in the same place in both. Each group is the closest a kind has to
+ * it: a Manager's Archive stands where a task's Status, holding Done, does.
+ */
+export interface RowMenuParts {
+  /** Copy link, Open in new tab, and what else copies or opens the thing elsewhere. */
+  readonly links: readonly MenuEntry[];
+  /** Rename, and what else names or shows the thing itself: Version history and Mark as read, Change face and Settings…. */
+  readonly naming: readonly MenuEntry[];
+  /** Where the thing stands: Status, Priority, and Assignee, or Archive. */
+  readonly standing: readonly MenuEntry[];
+  /** What it is tied to: Task relation, or the task or Slack message an agent stands apart from. */
+  readonly relations: readonly MenuEntry[];
+  /** Where the reader keeps it: Pin, Follow, and Move to. */
+  readonly keeping: readonly MenuEntry[];
+  /** Where its work is done: Change repository. */
+  readonly work: readonly MenuEntry[];
+  /** Permanently delete, last and alone. */
+  readonly removal: readonly MenuEntry[];
+}
+
+/** `parts` as a row's menu groups, in the one order (`RowMenuParts`), each empty group left out. */
+export function rowMenuGroups(parts: RowMenuParts): MenuEntry[][] {
+  const { links, naming, standing, relations, keeping, work, removal } = parts;
+
+  return [links, naming, standing, relations, keeping, work, removal].flatMap((group) =>
+    group.length === 0 ? [] : [[...group]],
+  );
 }
 
 /** The window's menu, drawn by the shared one with each item's chord at its end. */

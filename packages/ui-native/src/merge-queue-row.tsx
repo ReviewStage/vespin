@@ -1,18 +1,20 @@
 // merge-queue-row.tsx -- a pull request a merge queue holds, on one line, as the panel's Merge queue page draws its row: the queued mark, its title, how its merge group's checks stand, who opened it, when it should merge, and its number.
 
-import { HStack, Text } from "@expo/ui/swift-ui";
-import { fixedSize, font, foregroundStyle, monospacedDigit } from "@expo/ui/swift-ui/modifiers";
+import { HStack } from "@expo/ui/swift-ui";
+import { fixedSize, foregroundStyle, monospacedDigit } from "@expo/ui/swift-ui/modifiers";
 import type { CheckSummary } from "@repo/features/agent-wire";
 import { PULL_REQUEST_MARK_QUEUED } from "@repo/features/pull-request-model";
 import { untilText } from "@repo/features/time-format";
 import type { ReactElement } from "react";
+import { font } from "./font.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { type LongPressGroup, RowFrame, RowHead } from "./list-row.js";
 import { Avatar, type FaceKind, ToneGlyph } from "./marks.js";
 import { useMinute } from "./minute.js";
 import { CHECK_SUMMARY_LOOK } from "./pull-request-look.js";
+import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** The room between the marks at the line's end, as a task's row stands its own. */
@@ -55,7 +57,7 @@ function ChecksMark({ checks }: { readonly checks: MergeQueueRowProps["checks"] 
   if (look === undefined && checks.count === undefined) return null;
 
   return (
-    <HStack spacing={SPACE.TIGHT}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {look === undefined ? null : <ToneGlyph glyph={look.symbol} tone={look.tone} hidden />}
       {checks.count === undefined ? null : (
         <Text

@@ -1,6 +1,6 @@
 import type { Failure } from "@repo/features/failure-remedy";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { MessageFailedMark } from "@repo/ui";
+import { MessageFailedMark, MessageNotSent } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { failureShown } from "../failure-report.js";
@@ -31,10 +31,19 @@ import type { HeldComposer } from "./use-agent-composer.js";
  * `tasks.css`'s `.is-user[data-undelivered]`). The tab hands its transcript
  * the lines so marked (`SentLineMarks`), by the id each was drawn under, and
  * the lines still on their way, whose files are drawn going up.
+ *
+ * A Manager's chat is drawn as a team channel, so a line of its that did
+ * not go is marked as a channel marks one rather than as a bubble is
+ * (`NotSentLine`): its words faded and, under them, a red alert and "Not
+ * sent" with Retry and Delete in words beside it, why it did not go on
+ * Retry's hint, so nothing has to be opened to see it or mend it.
  */
 
 /** What a line that did not go says, on its time line and as its alert's name. */
 const UNDELIVERED_WORDS = "Not delivered";
+
+/** What a channel's line that did not go says under its words, as a team channel says it. */
+const NOT_SENT_WORDS = "Not sent";
 
 /** The acts a line refused for now offers, in its alert's menu. */
 const ACT_WORDS = { RETRY: "Retry", EDIT: "Edit", DELETE: "Delete" } as const;
@@ -70,7 +79,7 @@ const NO_MARKS: SentLineMarks = {
 
 const MarksContext = createContext<SentLineMarks>(NO_MARKS);
 
-/** What a line that did not go is reported under: its condition, as its code, one for each line. */
+/** What a line that did not go is reported under where it holds no refusal of its own: its condition, as its code, one for each line. */
 interface LineCause {
   readonly code: typeof FAILURE_CONDITION.REFUSED | typeof FAILURE_CONDITION.NOT_KEPT;
 }
@@ -252,7 +261,57 @@ export function UndeliveredMark({ messageId }: { messageId: string }): ReactNode
       ]}
       failure={failureShown({
         surface: FAILURE_SURFACE.AGENT_SEND,
-        cause: lineCause(messageId, FAILURE_CONDITION.NOT_KEPT),
+        // Note that the line is reported under the refusal it holds, so one the service worded, as its plan's limit, is reported as refused and opens no issue.
+        cause:
+          marks.notes.get(messageId)?.cause ?? lineCause(messageId, FAILURE_CONDITION.NOT_KEPT),
+      })}
+    />
+  );
+}
+
+/**
+ * The line under a channel's message that did not go, its words faded
+ * beside it (`ChannelMessage`'s `faded`): "Not sent", or the plan's limit's
+ * own words, with Retry and Delete in words, Delete alone while the agent is
+ * archived; refused for good, "Not sent" and why, with nothing to press.
+ */
+export function NotSentLine({ messageId }: { messageId: string }): ReactNode {
+  const marks = useContext(MarksContext);
+
+  if (marks.undelivered.has(messageId)) {
+    return (
+      <MessageNotSent
+        label={NOT_SENT_WORDS}
+        reason={marks.closed ?? NOT_SENT_WORDS}
+        acts={[]}
+        failure={failureShown({
+          surface: FAILURE_SURFACE.AGENT_SEND,
+          cause: lineCause(messageId, FAILURE_CONDITION.REFUSED),
+          refused: true,
+        })}
+      />
+    );
+  }
+
+  if (!marks.unsent.has(messageId)) return null;
+  const { retry } = marks;
+  const note = marks.notes.get(messageId);
+  const limited = note !== undefined && refusedAtLimit(note.cause);
+
+  return (
+    <MessageNotSent
+      label={limited ? note.text : NOT_SENT_WORDS}
+      reason={note?.text ?? NOT_SENT_WORDS}
+      acts={[
+        ...(retry === undefined
+          ? []
+          : [{ label: ACT_WORDS.RETRY, onPress: () => retry(messageId) }]),
+        { label: ACT_WORDS.DELETE, onPress: () => marks.drop(messageId) },
+      ]}
+      failure={failureShown({
+        surface: FAILURE_SURFACE.AGENT_SEND,
+        // Note that the line is reported under the refusal it holds, as its alert's is.
+        cause: note?.cause ?? lineCause(messageId, FAILURE_CONDITION.NOT_KEPT),
       })}
     />
   );

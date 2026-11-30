@@ -2,8 +2,15 @@
 
 import { iosRouteOnTab, iosRouteTab } from "@repo/features/ios-app-links";
 import { useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import {
+  type NativeStackNavigationProp,
+  useFocusEffect,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { showPickedPage } from "./split-columns.js";
 import { useOwnTab } from "./tab-route.js";
 
 /** A tab whose root stands a split view in a regular window, by its root route. */
@@ -14,6 +21,9 @@ export const SPLIT_TAB = {
 
 export type SplitTab = (typeof SPLIT_TAB)[keyof typeof SPLIT_TAB];
 
+/** The route param an item pushed from a list its tab's root does not hold carries, such as a thread opened from an agent's own Inbox, so it stays a page over that list rather than handing itself to the root's split view, which would pop the list and the pages under it. */
+export const STAYS_PAGE = { PARAM: "stays", PAGE: "page" } as const;
+
 /** An item's pushed route on its own tab's stack. */
 function itemRoute(tab: SplitTab, id: string): string {
   return iosRouteOnTab(`${tab}/${encodeURIComponent(id)}`, undefined);
@@ -21,6 +31,71 @@ function itemRoute(tab: SplitTab, id: string): string {
 
 /** Each tab's item as its root last selected it, beside its list. */
 const picked = new Map<SplitTab, string>();
+
+/** Who hears a tab's pick change, such as an iPad's sidebar, which stands the picked task selected. */
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function told(): void {
+  for (const listener of listeners) listener();
+}
+
+/** Keeps a tab's pick, or lets it go, telling whoever hears it. */
+function keepPick(tab: SplitTab, id: string | undefined): void {
+  if (picked.get(tab) === id) return;
+
+  if (id === undefined) picked.delete(tab);
+  else picked.set(tab, id);
+
+  told();
+}
+
+/** Each place's root's own pick while it stands, which an iPad's list column hands its picks to. */
+const rootPicks = new Map<SplitTab, (id: string) => void>();
+
+/**
+ * How an iPad's list column picks a row of its place: through the place's
+ * root, standing in the last column, as a tap on the root's own list would
+ * pick it (`useSplitSelection`), so the root selects it beside the list,
+ * going back to the root first where a page stands pushed over it, and the
+ * page is brought forward where the window stands upright. Note that the
+ * pick goes through the root's own navigation rather than the router's,
+ * because the column stands outside every route, and the router's
+ * `setParams` from there never reached the root's param (vjnatc2's inbox
+ * and keep lanes). Where the root stands nowhere yet, the place is opened
+ * on the row.
+ */
+export function usePickInPlace(tab: SplitTab): (id: string) => void {
+  const router = useRouter();
+
+  return useCallback(
+    (id) => {
+      const pick = rootPicks.get(tab);
+
+      if (pick !== undefined) return pick(id);
+
+      keepPick(tab, id);
+      router.navigate({ pathname: tab, params: { selected: id } });
+      showPickedPage();
+    },
+    [router, tab],
+  );
+}
+
+/** The item a tab's root last picked beside its list, as an iPad's sidebar stands it selected; none while its whole list stands. */
+export function useSplitPicked(tab: SplitTab): string | undefined {
+  return useSyncExternalStore(subscribe, () => picked.get(tab));
+}
+
+/** A tab root's own navigation, whose stack tells when its transition in ends and whose params hold its selection. */
+type RootNavigation = NativeStackNavigationProp<Record<string, { selected?: string } | undefined>>;
 
 /** An item just picked from the list, and the selection the route held when it was. */
 type HeldPick = { readonly id: string; readonly over: string | undefined };
@@ -44,12 +119,14 @@ type UseSplitSelectionResult = {
  * from the tab in front, so a tab behind keeps its item until it is shown.
  * Note that a pick stands selected at once, until the route's own selection
  * moves, because the route answers a few renders later, which iPadOS 26
- * drew as most of a second.
+ * drew as most of a second; but for a pick under a page pushed over the
+ * root, which stands selected once the pop has drawn the root again.
  */
 export function useSplitSelection(tab: SplitTab): UseSplitSelectionResult {
   const router = useRouter();
   const { selected } = useLocalSearchParams<{ selected?: string }>();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const navigation = useNavigation<RootNavigation>();
   const [held, hold] = useState<HeldPick | undefined>(undefined);
   const routed = selected ?? (regular ? picked.get(tab) : undefined);
 
@@ -57,7 +134,7 @@ export function useSplitSelection(tab: SplitTab): UseSplitSelectionResult {
   useEffect(() => hold(undefined), [routed]);
 
   useEffect(() => {
-    if (regular && selected !== undefined) picked.set(tab, selected);
+    if (regular && selected !== undefined) keepPick(tab, selected);
   }, [regular, selected, tab]);
 
   // Note that the root hears its focus through an effect rather than reading it, because a read draws the root and its whole list again on every tab switch and every page pushed over it or popped.
@@ -70,21 +147,47 @@ export function useSplitSelection(tab: SplitTab): UseSplitSelectionResult {
 
       if (shown === undefined) return;
       // Note that the item now stands pushed over the list, so the tab no longer holds it beside the list.
-      picked.delete(tab);
+      keepPick(tab, undefined);
 
       if (selected !== undefined) router.setParams({ selected: undefined });
       router.push(itemRoute(tab, shown));
     }, [regular, selected, router, tab]),
   );
 
-  return {
-    selected: held !== undefined && held.over === routed ? held.id : routed,
-    select: (id) => {
-      hold({ id, over: routed });
-      picked.set(tab, id);
-      router.setParams({ selected: id });
-    },
+  const pick = (id: string) => {
+    hold({ id, over: routed });
+    keepPick(tab, id);
   };
+
+  const select = (id: string) => {
+    if (navigation.isFocused()) {
+      pick(id);
+      router.setParams({ selected: id });
+    } else {
+      // Note that a pick from an iPad's list column under a page pushed over the root goes back to the root, as Mail's message list replaces the message, because the list stands beside every page of its place; and that the item is picked only once the root's transition in has ended, because a detail swapped for the new item while the page still covered the split view crashed inside SwiftUI's own List as the pop drew it again.
+      const stop = navigation.addListener("transitionEnd", (event) => {
+        if (event.data.closing) return;
+        stop();
+        pick(id);
+        navigation.setParams({ selected: id });
+      });
+
+      router.dismissTo({ pathname: tab });
+    }
+
+    showPickedPage();
+  };
+
+  // Note that the root's pick is kept for an iPad's list column as the root draws, its latest kept after each draw, and let go as it leaves, so a pick never reaches a root that is gone.
+  useEffect(() => {
+    rootPicks.set(tab, select);
+
+    return () => {
+      if (rootPicks.get(tab) === select) rootPicks.delete(tab);
+    };
+  });
+
+  return { selected: held !== undefined && held.over === routed ? held.id : routed, select };
 }
 
 /**

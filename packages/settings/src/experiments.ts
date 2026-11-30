@@ -34,8 +34,8 @@ export const EXPERIMENT = {
   CURSOR: "cursor",
   /** Managers: long-lived agents on no task that delegate work across the workspace, starting and following the agents that do it. */
   MANAGERS: "managers",
-  /** Manager acts for whoever asked: an agent a Manager starts is the account's of the member whose line opened the Manager's turn, so their payer, machines, skills, and GitHub identity carry its work. */
-  MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
+  /** Inbox feed: the Inbox as one feed of cards, every thread the reader is in, a Manager's chat threads among them, each read and answered in place. */
+  INBOX_FEED: "inbox-feed",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -107,14 +107,14 @@ export interface ExperimentEntry {
  */
 export const EXPERIMENTS = [
   {
-    key: EXPERIMENT.MANAGER_ACTS_FOR_ASKER,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: false,
-    name: "Managers act for whoever asked",
+    key: EXPERIMENT.INBOX_FEED,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: true,
+    name: "Inbox feed",
     detail:
-      "An agent a Manager starts belongs to the member who asked for it, and runs on their subscriptions, keys, and GitHub account.",
+      "See every thread you're in as one feed of cards, newest first, and read, answer, or reply in place.",
     owner: "Dean",
-    since: "2026-11-24",
+    since: "2026-11-28",
   },
   {
     key: EXPERIMENT.MANAGERS,
@@ -263,7 +263,6 @@ export function isWorkspaceExperiment(experiment: Experiment): experiment is Wor
   return isWorkspaceExperimentKey(experiment);
 }
 
-/** Whose choice an experiment is. */
 export function experimentScope(experiment: Experiment): ExperimentScope {
   return isWorkspaceExperiment(experiment) ? EXPERIMENT_SCOPE.WORKSPACE : EXPERIMENT_SCOPE.ACCOUNT;
 }

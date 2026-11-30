@@ -8,7 +8,8 @@
  * The host daemon names itself apart, by `HOST_WIRE.VERSION_HEADER`.
  */
 
-import { Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { PRODUCT_PLATFORM } from "./analytics/product-events.js";
@@ -35,8 +36,16 @@ import { PRODUCT_PLATFORM } from "./analytics/product-events.js";
  * (`storedToolName`) once the floor reaches 8. An iOS build from 9 on opens a
  * thread's push that names no task, a Manager's, on the thread in its Inbox,
  * so a service may push one to a phone that registered at 9 or later alone.
+ * A build from 10 on reads and draws a reaction to a Manager's chat message
+ * of any kind, by its Slack name and its emoji, and sends one, so a service
+ * sends a Manager's chat to it with every kind given, and to an older build
+ * with 👍 and 👎 alone (`manager-chat.ts`'s `reactions`). A
+ * build from 11 on never asks for the machines a workspace owns
+ * (`workspaceMachines.*`, `LIVE_READ.WORKSPACE_MACHINES`) or approves a host
+ * for a workspace, so a service may stop serving those once the floor
+ * reaches 11.
  */
-export const HOSTED_API_VERSION = 9;
+export const HOSTED_API_VERSION = 11;
 
 /** The headers a client names itself in: which app and version, as `platform/version`, and the hosted API version it was built against. */
 export const CLIENT_HEADER = {
@@ -91,6 +100,26 @@ export function clientNamedOnService(
       ? HttpClientRequest.setHeaders(request, headers)
       : request,
   );
+}
+
+/**
+ * The client a layer builds, the fetch client unless another is given, as a
+ * layer naming itself on every request to the service's origin
+ * (`clientNamedOnService`), for a client that is handed a layer to call
+ * through rather than the host's own client, since it is built before that
+ * one.
+ */
+export function layerNamedOnService(
+  identity: ClientIdentity,
+  serviceBaseUrl: string,
+  http: Layer.Layer<HttpClient.HttpClient> = FetchHttpClient.layer,
+): Layer.Layer<HttpClient.HttpClient> {
+  return Layer.effect(
+    HttpClient.HttpClient,
+    Effect.gen(function* () {
+      return clientNamedOnService(yield* HttpClient.HttpClient, identity, serviceBaseUrl);
+    }),
+  ).pipe(Layer.provide(http));
 }
 
 /** A client as the service reads it off a request: its identity, and the API version it was built against. */

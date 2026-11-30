@@ -1,3 +1,4 @@
+import { literalsReadingUnknown, optionalReadingUnknown, readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 
 /**
@@ -410,22 +411,25 @@ export const PULL_REQUEST_REFUSAL = {
 
 export type PullRequestRefusal = (typeof PULL_REQUEST_REFUSAL)[keyof typeof PULL_REQUEST_REFUSAL];
 
-/** How GitHub took a change, as the service answers it. */
-export const pullRequestWriteAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({ outcome: EffectSchema.Literal(PULL_REQUEST_WRITE_OUTCOME.DONE) }),
-  EffectSchema.Struct({
-    outcome: EffectSchema.Literal(PULL_REQUEST_WRITE_OUTCOME.SIGN_IN_REQUIRED),
-  }),
-  EffectSchema.Struct({
-    outcome: EffectSchema.Literal(PULL_REQUEST_WRITE_OUTCOME.REFUSED),
-    /** What GitHub said, cut to the bound. */
-    words: EffectSchema.String.check(
-      EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_REFUSAL_CHARS),
-    ),
-    /** Why, where the tab acts on it; absent from a service before it, and for any other refusal. */
-    reason: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(PULL_REQUEST_REFUSAL))),
-  }),
-]);
+/** How GitHub took a change, as the service answers it; an outcome this build does not know reads as refused with no words, so it never claims a change was made. */
+export const pullRequestWriteAnswerSchema = readingUnknownAs(
+  EffectSchema.Union([
+    EffectSchema.Struct({ outcome: EffectSchema.Literal(PULL_REQUEST_WRITE_OUTCOME.DONE) }),
+    EffectSchema.Struct({
+      outcome: EffectSchema.Literal(PULL_REQUEST_WRITE_OUTCOME.SIGN_IN_REQUIRED),
+    }),
+    EffectSchema.Struct({
+      outcome: EffectSchema.Literal(PULL_REQUEST_WRITE_OUTCOME.REFUSED),
+      /** What GitHub said, cut to the bound. */
+      words: EffectSchema.String.check(
+        EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_REFUSAL_CHARS),
+      ),
+      /** Why, where the tab acts on it; absent from a service before it, and for any other refusal, a reason this build does not know among them. */
+      reason: optionalReadingUnknown(EffectSchema.Literals(Object.values(PULL_REQUEST_REFUSAL))),
+    }),
+  ]),
+  { outcome: PULL_REQUEST_WRITE_OUTCOME.REFUSED, words: "" },
+);
 
 export type PullRequestWriteAnswer = typeof pullRequestWriteAnswerSchema.Type;
 
@@ -445,27 +449,35 @@ export type FileViewedState = (typeof FILE_VIEWED_STATE)[keyof typeof FILE_VIEWE
  * Which of the pull request's files the member marked viewed, as the service
  * answers it (GET): each file by its path and where it stands for them, none
  * where the agent has opened no pull request; or why there is no answer, as
- * a change's.
+ * a change's. An outcome this build does not know reads as done with no
+ * file marked, so the tab draws every box unticked rather than a refusal.
  */
-export const pullRequestViewedAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    outcome: EffectSchema.Literal(PULL_REQUEST_WRITE_OUTCOME.DONE),
-    files: EffectSchema.Array(
-      EffectSchema.Struct({
-        path: EffectSchema.String,
-        state: EffectSchema.Literals(Object.values(FILE_VIEWED_STATE)),
-      }),
-    ).check(EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_VIEWED_FILES)),
-  }),
-  EffectSchema.Struct({
-    outcome: EffectSchema.Literal(PULL_REQUEST_WRITE_OUTCOME.SIGN_IN_REQUIRED),
-  }),
-  EffectSchema.Struct({
-    outcome: EffectSchema.Literal(PULL_REQUEST_WRITE_OUTCOME.REFUSED),
-    words: EffectSchema.String.check(
-      EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_REFUSAL_CHARS),
-    ),
-  }),
-]);
+export const pullRequestViewedAnswerSchema = readingUnknownAs(
+  EffectSchema.Union([
+    EffectSchema.Struct({
+      outcome: EffectSchema.Literal(PULL_REQUEST_WRITE_OUTCOME.DONE),
+      files: EffectSchema.Array(
+        EffectSchema.Struct({
+          path: EffectSchema.String,
+          /** A state this build does not know reads as unviewed, which its Viewed box draws unticked. */
+          state: literalsReadingUnknown(
+            Object.values(FILE_VIEWED_STATE),
+            FILE_VIEWED_STATE.UNVIEWED,
+          ),
+        }),
+      ).check(EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_VIEWED_FILES)),
+    }),
+    EffectSchema.Struct({
+      outcome: EffectSchema.Literal(PULL_REQUEST_WRITE_OUTCOME.SIGN_IN_REQUIRED),
+    }),
+    EffectSchema.Struct({
+      outcome: EffectSchema.Literal(PULL_REQUEST_WRITE_OUTCOME.REFUSED),
+      words: EffectSchema.String.check(
+        EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_REFUSAL_CHARS),
+      ),
+    }),
+  ]),
+  { outcome: PULL_REQUEST_WRITE_OUTCOME.DONE, files: [] },
+);
 
 export type PullRequestViewedAnswer = typeof pullRequestViewedAnswerSchema.Type;

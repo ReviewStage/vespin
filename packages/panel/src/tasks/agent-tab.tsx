@@ -1,6 +1,7 @@
 import { waitingOnYouWords } from "@repo/features/agent-approval-model";
 import { bootHolds } from "@repo/features/agent-boot";
 import { endLineReason } from "@repo/features/agent-continue-model";
+import { type EndLineParts, endLineParts, RETRY_LINE } from "@repo/features/agent-end-line";
 import {
   GOAL_REACH,
   goalConditions,
@@ -8,6 +9,7 @@ import {
   goalControlWords,
   goalReachOf,
 } from "@repo/features/agent-goal-model";
+import { movedTo } from "@repo/features/agent-notice-words";
 import {
   AGENT_PART,
   type AgentPart,
@@ -26,6 +28,8 @@ import {
   type TurnStretch,
   turnStretches,
   wholeCallOf,
+  workerStatusOf,
+  workerToolState,
   workRows,
 } from "@repo/features/agent-parts";
 import { editsInPlace, REWIND_ACTION, rewindPoints } from "@repo/features/agent-rewind-model";
@@ -59,7 +63,6 @@ import { FAILURE_REASON, type FailureReason } from "@repo/features/failure-remed
 import { threadLineWords } from "@repo/features/inbox-wire";
 import { INTEGRATION_NAME } from "@repo/features/integration-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
-import { isThisMac, THIS_MAC } from "@repo/features/machine-name";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import { messageFileChips } from "@repo/features/message-files";
 import type { CatalogModel, ModelChoice, ModelProvider } from "@repo/features/models-wire";
@@ -76,7 +79,6 @@ import { GOAL_LINE } from "@repo/features/slash-command";
 import { sentOf } from "@repo/features/suggestion-model";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { workingTime } from "@repo/features/time-format";
 import { TOOL_BLOCK, TOOL_STATE } from "@repo/features/tool-call-block";
 import {
   calledAgent,
@@ -96,6 +98,7 @@ import {
   type WorkerJobs,
 } from "@repo/features/tool-call-model";
 import {
+  BRIEF_LABEL,
   DRAWN_WORDS,
   type DrawnWords,
   drawnMessageWords,
@@ -112,10 +115,11 @@ import {
   suggestedByOf,
   suggestionStartOf,
   threadLineOf,
+  WAKEUP_LINE_LEAD,
   wakeupDelayOf,
+  wakeupLineSubject,
   workerLines,
 } from "@repo/features/transcript-lines";
-import { turnLinesOf } from "@repo/features/turn-files";
 import {
   CALL_KIND,
   CALL_WORDS,
@@ -135,6 +139,7 @@ import { EXPERIMENT } from "@repo/settings";
 import {
   ANNOUNCE,
   announce,
+  CarryOnLine,
   CHAT_RUN,
   CHAT_SIDE,
   ChatBubble,
@@ -165,6 +170,14 @@ import {
   UsageLimitNotice,
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
+import {
+  Conversation,
+  ConversationContent,
+  ConversationEmptyState,
+  ConversationLead,
+  ConversationRows,
+  ConversationScrollButton,
+} from "@repo/ui/conversation";
 import { AlarmClockCheckIcon, GLYPH, ICON_SIZE } from "@repo/ui/icons";
 import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import { useDisclosure } from "@repo/ui/use-disclosure";
@@ -199,14 +212,6 @@ import {
   automationActor,
   namedAutomationActor,
 } from "../actor-ref.js";
-import {
-  Conversation,
-  ConversationContent,
-  ConversationEmptyState,
-  ConversationLead,
-  ConversationRows,
-  ConversationScrollButton,
-} from "../ai-elements/conversation.js";
 import { Fold, FoldBody } from "../ai-elements/fold.js";
 import {
   Message,
@@ -220,11 +225,12 @@ import { AutomationsWanted, useAutomation } from "../automation-directory.js";
 import { useConnected } from "../connection.js";
 import { copyThroughShell, useCopyToast } from "../copy-feedback.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { useFindDetails, useFindOpen } from "../find-in-tab.js";
+import { FIND_DETAIL, FindDetailFolds, useFindDetails, useFindOpen } from "../find-in-tab.js";
 import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { TranscriptAgentOn, TranscriptUsageLimitNotice } from "../reset-credit.js";
+import { STEADY_DOORS, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useTaskListCollections,
   useTaskListRow,
@@ -263,8 +269,6 @@ import {
   agentName,
   agentWorkingSince,
   dockedPullRequests,
-  type EndLineParts,
-  endLineParts,
   finishedReplyLead,
   lineSender,
   macOwnerOf,
@@ -277,8 +281,6 @@ import {
   transcriptRowKey,
   WORKING_PHASE,
   type WorkingPhase,
-  workerStatusOf,
-  workerToolState,
   workerWorkingPhase,
   workingLineWords,
 } from "./agent-model.js";
@@ -306,8 +308,16 @@ import { DescriptionPictures } from "./description-pictures.js";
 import { EditComposer } from "./edit-composer.js";
 import { FollowOfferDock } from "./follow-offer-dock.js";
 import { ForkedToLine, useForkOffered } from "./fork-action.js";
-import { GitHubSignInCard, type GitHubSignInDoors, RETRY_LINE } from "./github-sign-in-card.js";
-import { sameEntries, sameFields, sameIds, sameSet, useKept, useSteady } from "./kept-draws.js";
+import { GitHubSignInCard, type GitHubSignInDoors } from "./github-sign-in-card.js";
+import {
+  sameComputerApps,
+  sameEntries,
+  sameFields,
+  sameIds,
+  sameSet,
+  useKept,
+  useSteady,
+} from "./kept-draws.js";
 import {
   CommentLineHead,
   GitHubLineCard,
@@ -361,6 +371,7 @@ import {
 } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import { TurnFilesOn, TurnFilesRow } from "./turn-files.js";
+import { turnLinesOf } from "./turn-lines.js";
 import { keptPieces, PIECE_ROWS, pieceKey, type TurnPiece, turnPieces } from "./turn-pieces.js";
 import {
   UndeliveredLines,
@@ -379,6 +390,7 @@ import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { type AgentTranscriptControl, useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useKnownNames, useTaskStatus } from "./use-known-names.js";
+import { usePlainLinkNames } from "./use-link-standing.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 import { WorkedFor, WorkingLine } from "./working-time.js";
@@ -413,7 +425,7 @@ import { WorkedFor, WorkingLine } from "./working-time.js";
  * the developer sent it after the description is the developer's bubble, each skill it
  * names the chip that opens the skill's file (`skill-chip.tsx`), as a
  * "Loaded skill" row opens it too, hanging the same card; and while
- * the agent may still write, a shimmering line stands at the end saying
+ * the agent may still write, a quiet line stands at the end saying
  * what its newest turn's record says it is doing (`tabTurnOf`): "Starting…"
  * until a runner opens the turn, whatever its start waits on, "Working…"
  * while it runs, and "Stopping…" once a Stop was asked of it,
@@ -458,7 +470,7 @@ interface TranscriptLead {
 
 /** An agent's transcript: the description it was handed, and the agent starting. */
 export const AGENT_LEAD: TranscriptLead = {
-  label: "Description",
+  label: BRIEF_LABEL.DESCRIPTION,
   icon: <DocumentIcon />,
   description: true,
   startingLine: "The agent is starting.",
@@ -495,14 +507,14 @@ const NONE_DISABLED: readonly string[] = [];
 
 /** A worker's transcript: the subagent task it was handed, and the worker starting. */
 const WORKER_LEAD: TranscriptLead = {
-  label: "Subagent task",
+  label: BRIEF_LABEL.SUBAGENT_TASK,
   icon: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
   startingLine: "The worker is starting.",
 };
 
 /** An automation's run: the prompt it handed the agent, and the agent starting. */
 const AUTOMATION_LEAD: TranscriptLead = {
-  label: "Prompt",
+  label: BRIEF_LABEL.PROMPT,
   icon: <ZapIcon />,
   startingLine: "The agent is starting.",
 };
@@ -787,7 +799,14 @@ export function ToolCallView({
           ) : undefined
         }
       />
-      {inBody ? null : <CallPictures tool={part.tool} input={part.input} output={part.output} />}
+      {inBody ? null : (
+        <CallPictures
+          tool={part.tool}
+          input={part.input}
+          output={part.output}
+          runnerKept={part.pictures}
+        />
+      )}
       <ComputerPermissionNote tool={part.tool} output={part.output} />
       <MachineRefusalCard tool={part.tool} output={part.output} />
       {part.outOfMemory === undefined ? null : <OutOfMemoryOffer outOfMemory={part.outOfMemory} />}
@@ -844,6 +863,7 @@ function DelegationRow({
   doors: DelegationDoors | undefined;
 }): ReactNode {
   const view = delegationView(part, doors?.own);
+  const links = usePlainLinkNames();
   const live = useLiveDoors(doors);
   const onOpen = doors?.onOpen;
   // The worker's own session says where it stands, since the call may settle the moment it is under way.
@@ -876,7 +896,7 @@ function DelegationRow({
     <>
       <TranscriptSubagent
         callId={part.callId}
-        job={view.title ?? (cardTitle(view.task) || CALL_WORDS[CALL_KIND.WORKER].verb)}
+        job={view.title ?? (cardTitle(view.task, links) || CALL_WORDS[CALL_KIND.WORKER].verb)}
         pair={choice === undefined ? undefined : { choice, models: doors?.models ?? [] }}
         state={standing === undefined ? part.state : workerToolState(standing.status)}
         startedAt={doors?.starts?.get(part.callId)}
@@ -1273,16 +1293,8 @@ function ToolPartView({
 /** Where the agent moved, naming the Mac it moved to as the reader's machines call it: This Mac where it is the one the window runs on, else the name it had as the agent moved, else "a Mac". */
 function AgentMovedLine({ mark }: { mark: AgentMovedMark }): React.JSX.Element {
   const thisMac = useThisMac();
-  const { deviceId, name } = mark.to;
 
-  const to =
-    deviceId === undefined
-      ? undefined
-      : isThisMac({ deviceId, name: name ?? "" }, thisMac)
-        ? THIS_MAC
-        : (name ?? "a Mac");
-
-  return <MovedLine to={to} />;
+  return <MovedLine to={movedTo(mark, thisMac)} />;
 }
 
 /** One part of the agent's turn, drawn by its kind. */
@@ -1372,7 +1384,7 @@ function OriginBody({ body }: { body: string }): React.JSX.Element {
 function PlanCard({
   text,
   lead,
-  title = cardTitle(text),
+  title: given,
   sender,
   sentAt,
   body,
@@ -1397,6 +1409,8 @@ function PlanCard({
   /** The task the agent works on, whose description's pictures the card draws; none where it works on none. */
   taskId?: string | undefined;
 }): ReactNode {
+  const derived = cardTitle(text, usePlainLinkNames());
+  const title = given ?? derived;
   const named = sender != null;
   // The task's status as the list holds it, else as the window hands the open task live (`LiveDoors`), as its sender reads it.
   const listed = useTaskStatus(lead.description ? taskId : undefined);
@@ -1415,7 +1429,7 @@ function PlanCard({
             <PlanIcon>
               {status === undefined ? lead.icon : <TaskStatusMark status={status} />}
             </PlanIcon>
-            <PlanTitle label={lead.label} previews={title === cardTitle(text)}>
+            <PlanTitle label={lead.label} previews={title === derived}>
               {title}
             </PlanTitle>
           </PlanHeader>
@@ -1780,23 +1794,42 @@ function MessageSender({ actor }: { actor: Actor }): React.JSX.Element {
   );
 }
 
-/** A carry-on's head: where the turn before it was cut off and carried on by itself, in the words its reason reads (`carryOnLineWords`). */
-function CarryOnHead({ reason }: { reason: CarryOnReason }): React.JSX.Element {
-  return <SubjectLine lead={carryOnLineWords(reason)} fit={SUBJECT_FIT.OWN} />;
+/**
+ * A carry-on: where the turn before it was cut off and carried on by itself,
+ * one of the transcript's steps in the words its reason reads
+ * (`carryOnLineWords`), never a message anyone sent, the words the agent was
+ * sent folded under it as a thought's are, a detail a find may leave out.
+ */
+function CarryOnView({
+  message,
+  reason,
+  words,
+}: {
+  message: AgentTranscriptMessage;
+  reason: CarryOnReason;
+  words: string;
+}): React.JSX.Element {
+  return (
+    <FindDetailFolds>
+      <CarryOnLine
+        line={carryOnLineWords(reason)}
+        sent={words}
+        data-message-id={message.id}
+        {...FIND_DETAIL}
+      />
+    </FindDetailFolds>
+  );
 }
-
-/** What a wakeup's line says the agent did, after its own chip. */
-const WAKEUP_LEAD = "woke up";
 
 /** A wakeup's head: that the agent woke up, then the wakeup it set, by how long it waited, where its call says. */
 function WakeupHead({ delay }: { delay: number | undefined }): React.JSX.Element {
   return (
-    <SubjectLine lead={WAKEUP_LEAD} fit={SUBJECT_FIT.OWN}>
+    <SubjectLine lead={WAKEUP_LINE_LEAD} fit={SUBJECT_FIT.OWN}>
       {delay === undefined ? null : (
         <InlineRef
           look={INLINE_REF_LOOK.PILL}
           glyph={<AlarmClockCheckIcon />}
-          label={`${workingTime(delay)} wakeup`}
+          label={wakeupLineSubject(delay)}
         />
       )}
     </SubjectLine>
@@ -1984,6 +2017,13 @@ export function AgentMessage({
   // A line the voice said on a call is the voice's, never the agent's words.
   if (isVoiceLine(message)) return <VoiceLineRow message={message} />;
 
+  // A carry-on is the app's word to the agent where a turn was cut off, drawn as a step of the transcript rather than under a sender.
+  const carryOn = carryOnLineOf(message);
+
+  if (carryOn !== undefined) {
+    return <CarryOnView message={message} reason={carryOn.reason} words={words} />;
+  }
+
   const named =
     sender === undefined ? null : senderFor === undefined ? (
       <MessageSender actor={sender} />
@@ -2051,16 +2091,8 @@ export function AgentMessage({
         <ThreadLineHead line={thread} words={words} received={received} fit={SUBJECT_FIT.OWN} />
       );
 
-    // A wakeup is the agent's own line, headed by what it did, as a thread's line is; a carry-on is headed by what cut the turn before it off.
-    const carryOn = carryOnLineOf(message);
-
-    const subject = isWakeupLine(message) ? (
-      <WakeupHead delay={wakeupDelay} />
-    ) : carryOn !== undefined ? (
-      <CarryOnHead reason={carryOn.reason} />
-    ) : (
-      threadHead
-    );
+    // A wakeup is the agent's own line, headed by what it did, as a thread's line is.
+    const subject = isWakeupLine(message) ? <WakeupHead delay={wakeupDelay} /> : threadHead;
 
     // Note that a line of no words, files alone, still offers its Copy link, though it has nothing to copy or edit.
     const copy = (
@@ -2430,6 +2462,36 @@ function railLinesOf(
   });
 }
 
+/**
+ * `readOf` kept by the message it read, so a transcript written a line
+ * longer reads only the messages that changed: the document shares every
+ * message it did not change (`shareAppState`), so the rest are the very
+ * messages read before.
+ */
+function cachedByMessage(
+  readOf: (message: AgentTranscriptMessage) => readonly RailSentLine[],
+): (message: AgentTranscriptMessage) => readonly RailSentLine[] {
+  const read = new WeakMap<AgentTranscriptMessage, readonly RailSentLine[]>();
+
+  return (message) => {
+    const kept = read.get(message);
+
+    if (kept !== undefined) return kept;
+    const lines = readOf(message);
+    read.set(message, lines);
+
+    return lines;
+  };
+}
+
+/** Whether two runs of rail lines mark the same lines on the same rows. */
+function sameRailLines(one: readonly RailLine[], other: readonly RailLine[]): boolean {
+  return (
+    one.length === other.length &&
+    one.every((each, at) => each.rowKey === other[at]?.rowKey && each.line === other[at]?.line)
+  );
+}
+
 /** Each piece's own words as a find counts them, kept by the piece. */
 const pieceWords = new WeakMap<TurnPiece, Omit<FindRow, "key">>();
 
@@ -2765,7 +2827,7 @@ function AgentTranscriptView({
   approvals?: AgentApprovalsControl | undefined;
   /** The current turn, whose own native notice replaces its generic failure line. */
   turnId?: string | null | undefined;
-  /** When the run under way began, which the working line counts from; none where unknown, when the line only shimmers. */
+  /** When the run under way began, which the working line counts from; none where unknown, when the line says its words alone. */
   startedAt?: number | undefined;
   /** The line the transcript ends on once its turn was stopped or failed (`endLineParts`); nothing otherwise. */
   ended?: EndLineParts | undefined;
@@ -2951,8 +3013,8 @@ function AgentTranscriptView({
     bringIn.current = bringMessage;
   });
 
-  // The lines sent into the agent, which the rail beside the log marks, each read as the log draws it: a continued or forked agent's first line as its opening's brief where that is a card, then its note, and the task the agent was handed, as the note is, under whoever handed it.
-  const railLines = useMemo(() => {
+  // How each message reads as lines sent into the agent, which the rail beside the log marks, each read as the log draws it: a continued or forked agent's first line as its opening's brief where that is a card, then its note, and the task the agent was handed, as the note is, under whoever handed it.
+  const readRailLines = useMemo(() => {
     const { description, task } = openingLinesOf(brief, drawnOrigin, firstLine);
 
     // Note that the description's card says what its origin hands it where it hands words, an automation's prompt, rather than the line's own.
@@ -2982,18 +3044,14 @@ function AgentTranscriptView({
       ];
     };
 
-    return railLinesOf(entries, readOf);
-  }, [
-    entries,
-    brief,
-    drawnOrigin,
-    briefSender,
-    firstLine,
-    replayOpened,
-    readerId,
-    members,
-    former,
-  ]);
+    return cachedByMessage(readOf);
+  }, [brief, drawnOrigin, briefSender, firstLine, replayOpened, readerId, members, former]);
+
+  // Note that the rail is handed the run it drew last while no line changed, so it neither draws again nor reads where its lines stand as the agent's own words grow, which is what moves while it works.
+  const railLines = useKept(
+    useMemo(() => railLinesOf(entries, readRailLines), [entries, readRailLines]),
+    sameRailLines,
+  );
 
   if (!holding && messages.length > 0) {
     const { todos, first, opening, placed, writing, calls, delegated } = placing;
@@ -3394,8 +3452,18 @@ function AgentTabView({
 
   const queue = useAgentQueue(agent.id, transcript.queue);
   const pictures = useAgentPictureDoor(agent.id);
-  const computerApps = useMemo(() => computerAppsOf(lines), [lines]);
-  const queueEditing = useQueueEditing(composer, queue, pictures);
+
+  // Note that the apps are kept while they say the same, because a reading made afresh on each write handed every call's row a new context, and drew each again.
+  const computerApps = useKept(
+    useMemo(() => computerAppsOf(lines), [lines]),
+    sameComputerApps,
+  );
+
+  const queueEditing = useSteadyDoors(
+    useQueueEditing(composer, queue, pictures),
+    STEADY_DOORS.OWN_FUNCTIONS,
+  );
+
   const startedByReader = starter === undefined;
   // Any member who may message the agent changes its queue, every message in it, as the service holds (`controlsAgent`): an
   // agent on its starter's Mac is theirs alone. Note that one on the starter's own GitHub token is theirs alone too, which the
@@ -3612,6 +3680,26 @@ function AgentTabView({
     [lines],
   );
 
+  // Note that what the dock is handed is the same from write to write while what it reads is, so the box under the transcript holds while the transcript moves.
+  const { usage, payer, payerSubscriptionId, context } = transcript;
+
+  const dockTranscript = useMemo(
+    () => ({ usage, payer, payerSubscriptionId, context }),
+    [usage, payer, payerSubscriptionId, context],
+  );
+
+  const dockQueue = useMemo(
+    () => ({ controls: controlsQueue, working: standing.working, editing: queueEditing }),
+    [controlsQueue, standing.working, queueEditing],
+  );
+
+  const dockPlace = useMemo(
+    () => ({ owner: macOwner, route: callRoute, pictures, computerApps }),
+    [macOwner, callRoute, pictures, computerApps],
+  );
+
+  const stop = useSteadyDoor(onStop);
+
   return (
     <AgentTabFrame ref={tab} label={name}>
       <CallPlaceProvider owner={macOwner} route={callRoute}>
@@ -3783,9 +3871,9 @@ function AgentTabView({
           agent={agent}
           box={box}
           composer={composer}
-          transcript={transcript}
+          transcript={dockTranscript}
           approvalsWaiting={approvals.waiting}
-          onStop={onStop}
+          onStop={stop}
           onUnarchive={onUnarchive}
           continuedNote={continuedNote}
           cards={cards}
@@ -3794,8 +3882,8 @@ function AgentTabView({
           replyDoor={replyDoor}
           closedRemedy={closedRemedy}
           onMoveToCloud={onMoveToCloud}
-          queue={{ controls: controlsQueue, working: standing.working, editing: queueEditing }}
-          place={{ owner: macOwner, route: callRoute, pictures, computerApps }}
+          queue={dockQueue}
+          place={dockPlace}
         />
       </AgentTabFoot>
       {replies ? <ReplyToSelection scope={tab} onReply={replyThroughBox} /> : null}
@@ -4124,7 +4212,13 @@ export function AgentSubagentTab({
   const callRoute = useCallRoute(agentId);
   // The worker's lines, its task first, and what its rows draw from, kept from draw to draw while none of it moved.
   const lines = useMemo(() => workerLines(task, transcript.messages), [task, transcript.messages]);
-  const computerApps = useMemo(() => computerAppsOf(lines), [lines]);
+
+  // Note that the apps are kept while they say the same, because a reading made afresh on each write handed every call's row a new context, and drew each again.
+  const computerApps = useKept(
+    useMemo(() => computerAppsOf(lines), [lines]),
+    sameComputerApps,
+  );
+
   const models = control.models;
   // The press is the same door from draw to draw, so a message kept as it was opens what the window opens now.
   const openTarget = useSteady(onOpenTarget);
@@ -4142,7 +4236,7 @@ export function AgentSubagentTab({
     onHeld(callId, { ...held, subagentTitles: new Map() });
   }, [onHeld, callId, messages, pageStatus, runStartedAt, pageTitle]);
   // A worker's reply streams into a log as quiet as its agent's, so it is said once whole, under the worker's name.
-  const name = cardTitle(task);
+  const name = cardTitle(task, usePlainLinkNames());
   const tab = useRef<HTMLElement>(null);
   useReplySaid({ messages, status: pageStatus, name, tab });
 

@@ -74,14 +74,10 @@ import {
 } from "react";
 import { type MediaStream, mediaDevices, RTCPeerConnection } from "react-native-webrtc";
 import { appStateQuery } from "./host/app-state-query.js";
-import {
-  useHostActs,
-  useHostFollow,
-  useTaskListCollections,
-  useTaskListRow,
-} from "./host/host-provider.js";
+import { useHostActs, useHostFollow } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useCallLiveActivity } from "./live-activity/call-activity.js";
+import { useAgentRow, useTaskRow } from "./tasks/task-windows.js";
 import { voiceAudioModule } from "./voice-audio-module.js";
 
 /** Why a call stopped short, in the words the notice says, as the panel's toast says them but where the phone's settings differ. */
@@ -224,9 +220,8 @@ async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected>
 /** The call's agent and task by name, and what the agent does, as the task list and its transcript hold them. */
 function useStandingFacts(call: VoiceCallState | undefined) {
   const agentId = call?.agentId ?? "";
-  const collections = useTaskListCollections();
-  const agent = useTaskListRow(collections.agents, call?.agentId);
-  const taskName = useTaskListRow(collections.tasks, call?.taskId ?? undefined)?.name;
+  const agent = useAgentRow(call?.agentId);
+  const taskName = useTaskRow(call?.taskId ?? undefined)?.name;
 
   const selectRows = useMemo(
     () => selectTranscript({ kind: TRANSCRIPT_KIND.AGENT, agentId }),

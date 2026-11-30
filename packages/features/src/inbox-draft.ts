@@ -14,6 +14,7 @@
 import { isWireString } from "@repo/wire";
 import type { AgentAttachment } from "./agent-wire.js";
 import { INBOX_MISSING, type InboxMissing } from "./inbox-ask-words.js";
+import type { InboxRow } from "./inbox-digest.js";
 import { type InboxDoAsk, inboxLineAsk, knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
@@ -28,7 +29,6 @@ import {
   type InboxFieldValue,
   type InboxForm,
   type InboxFormValue,
-  type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
   type InboxReply,
@@ -585,7 +585,7 @@ const INBOX_PRESSES = {
  * draft, else those ticked by hand; none where no draft stands.
  */
 export function inboxShownTicks(
-  item: InboxItem,
+  item: InboxRow,
   draft: Pick<InboxDraft, "steps" | "press"> | undefined,
 ): readonly number[] {
   if (draft === undefined) return [];
@@ -594,4 +594,38 @@ export function inboxShownTicks(
   if (ask === undefined || ask.type !== INBOX_ASK.DO) return draft.steps ?? [];
 
   return shownTicks(ask, draft);
+}
+
+/** The words and files a reader typed in one of a thread's boxes, carried to the other as the box standing there swaps, as a Manager chat thread's box gives way to the Inbox's while its ask waits on the reader, and back once it no longer does. */
+export interface CarriedDraft {
+  readonly words: string;
+  readonly files: readonly AgentAttachment[];
+}
+
+/** One box of a swap: whether it has room for carried words (it holds none of its own), what takes the words and files it holds out of it, none where it holds none, and what lays carried ones in. */
+export interface DraftEnd {
+  readonly room: () => boolean;
+  readonly take: () => CarriedDraft | undefined;
+  readonly lay: (draft: CarriedDraft) => void;
+}
+
+/**
+ * Carries what the box `from` holds to the box `to` as one gives way to the
+ * other, only where `to` holds no words of its own; otherwise both keep
+ * theirs. Note that `to` is asked before anything is taken out of `from`,
+ * so a swap never drops what was typed nor writes over it, and nothing
+ * leans on a box laying its own words back in.
+ */
+export function carryDraft(from: DraftEnd, to: DraftEnd): void {
+  if (!to.room()) return;
+  const carried = from.take();
+
+  if (carried !== undefined) to.lay(carried);
+}
+
+/** What a draft carries to the other box: its words and files, none where it holds neither; an ask's picks stay with its thread. */
+export function inboxDraftCarried(draft: InboxDraft): CarriedDraft | undefined {
+  return draft.note === "" && draft.attachments.length === 0
+    ? undefined
+    : { words: draft.note, files: draft.attachments };
 }

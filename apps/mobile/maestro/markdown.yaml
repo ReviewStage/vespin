@@ -12,13 +12,19 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Activity"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- tapOn: "Teammate invitations"
+# Note that the task's row is opened clear of the tab bar (`open-foot-row.yaml`),
+# because on an iPhone it stands at the window's foot, under the floating
+# tab bar, where a tap lands on the bar's glass rather than the row.
+- runFlow:
+    file: subflows/open-foot-row.yaml
+    env:
+      ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
 # Note that the task's page is swiped at its right side rather than scrolled
 # from the screen's center, since a landscape iPad's center falls in the list
@@ -56,9 +62,16 @@ appId: dev.vespin.ios
       - waitForAnimationToEnd
 - assertVisible: "The invite page"
 - takeScreenshot: markdown-end
-# The picture opens in the system's Quick Look, whose Done closes it.
+# The picture opens full screen in the app's viewer, grown out of its
+# thumbnail, as `inbox.yaml`'s does, whose close button closes it. Note that
+# the button is found by its identifier, since it is the system's own close
+# item, which names itself in the device's language.
 - tapOn: "The invite page"
-- assertVisible: "Done"
+- assertVisible:
+    id: "picture-viewer-close"
 - waitForAnimationToEnd
 - takeScreenshot: markdown-picture
-- tapOn: "Done"
+- tapOn:
+    id: "picture-viewer-close"
+- assertNotVisible:
+    id: "picture-viewer-close"

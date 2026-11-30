@@ -105,13 +105,26 @@ const RAW_QUERY = "?raw";
 const SHUTDOWN_GRACE = Duration.seconds(1);
 
 /**
+ * How Vite loads `vite.config.ts`, as `package.json`'s scripts load it: through
+ * its module runner. Note that its default loader bundles the config but leaves
+ * the workspace's packages to Node, which cannot follow their `.js` exports to
+ * the `.ts` files they name, so a package the config imports that imports
+ * another fails the load.
+ */
+const CONFIG_LOADER = "runner";
+
+/**
  * The site as `pnpm dev` serves it, in middleware mode under this server.
  * Note that Vite's HMR socket is left off, because the Effect server answers
  * every upgrade on this server but the deployment's own sockets itself, and
  * a socket of Vite's own would be a second port: an edit shows on the page's
  * next load.
  */
-const VITE: InlineConfig = { root: WEB, server: { middlewareMode: true, ws: false } };
+const VITE: InlineConfig = {
+  root: WEB,
+  configLoader: CONFIG_LOADER,
+  server: { middlewareMode: true, ws: false },
+};
 
 /**
  * Where the built pages are written: the repository's scratch, so a
@@ -264,6 +277,8 @@ const buildPages = Effect.fnUntraced(function* (directory: string) {
         BUILD_HEAP,
         VITE_BIN,
         "build",
+        "--configLoader",
+        CONFIG_LOADER,
         "--outDir",
         directory,
         "--emptyOutDir",

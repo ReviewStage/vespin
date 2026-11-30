@@ -21,12 +21,15 @@ import { readConversationPicture } from "@repo/database/models/conversation-pict
 import {
   readManagerChatMessage,
   readManagerChatPage,
+  writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { sentLineStands } from "@repo/database/models/message-reads";
 import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask, readTask } from "@repo/database/models/task-store";
-import { agentPin } from "@repo/database/schemas";
+import { readThreadMarks } from "@repo/database/models/thread-reads";
+import { agentPin, agentRead } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
@@ -43,6 +46,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
   AGENT_ARCHIVER,
@@ -75,16 +79,22 @@ import { keptPictureIdOf } from "@repo/features/conversation-picture-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_CURSOR_START, inboxAnswerSchema } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_REACTION,
+  type ManagerChatAuthor,
+  managerChatEditAnswerSchema,
+  managerChatReactAnswerSchema,
+} from "@repo/features/manager-chat-live";
 import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { READ_MARK } from "@repo/features/read-mark";
-import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import {
   heldTaskListAnswerSchema,
   TASK_STATUS,
   taskDeleteAnswerSchema,
 } from "@repo/features/task-wire";
+import { commentLineOf, commentLineWords } from "@repo/features/transcript-lines";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
@@ -110,6 +120,8 @@ import {
   AGENT_STOP,
   AGENT_WORKSPACE_TOOLS,
   agentStartedOn,
+  chatMessagePath,
+  chatReactionPath,
   countedWith,
   fakeAgentSessions,
   messageAs,
@@ -209,14 +221,59 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
+    "notes on a page reach the agent as the message's words and stand in its transcript as a comment line of the member's own words",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
+        const text = 'Notes on elements I picked in your browser:\n\n1. "Make this primary"';
+        const words = '> button "Place order"\n\nMake this primary';
+
+        const sent = yield* ask(
+          messageAs(owner, agent.id, {
+            text,
+            clientKey: randomUUID(),
+            comment: { title: "Checkout", words },
+          }),
+        );
+
+        assert.equal(sent.status, HOSTED_HTTP_STATUS.ACCEPTED, JSON.stringify(sent.body));
+        assert.deepEqual(
+          agentSessions.sent.map((each) => each.message.message),
+          [text],
+        );
+
+        const page = readAnswer(
+          agentMessagesAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(request(AGENT_MESSAGES, owner, { id: agent.id })),
+        );
+
+        const line = page.messages
+          .filter((message) => message.role === MESSAGE_ROLE.USER)
+          .map(commentLineOf)
+          .at(-1);
+
+        assert.deepEqual(
+          {
+            title: line?.page_title,
+            words: line === undefined ? undefined : commentLineWords(line),
+          },
+          { title: "Checkout", words },
+        );
+      }),
+  );
+
+  it.effect(
     "an image sent to an agent is kept once beside its conversation and handed to the harness with a line naming its id, which reads back as the image and by which the retired runtime's receipt takes the line; a repeat under its key hands the harness nothing, and the same image in a later message is named by the same row",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
 
-        const { owner, agent, ask, target, writer, turnId } = yield* messagedAgent(agentSessions, {
-          running: true,
-        });
+        const { owner, agent, ask, target, writer, turnId, blobs } = yield* messagedAgent(
+          agentSessions,
+          { running: true },
+        );
 
         const shot = {
           name: "flow.png",
@@ -248,7 +305,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         assert.equal(picture.contentType, AGENT_ATTACHMENT_TYPE.PNG);
-        assert.deepEqual(new Uint8Array(picture.bytes), SIZED_PNG);
+        assert.deepEqual(new Uint8Array(blobs.bytesOf(picture.body)), SIZED_PNG);
 
         // The retired runtime's receipt of the message, its image staged by name with no bytes, takes the line it was sent as.
         const taken = yield* writer.takeAwaitingLine(target, {
@@ -341,7 +398,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.ok(pictureId !== undefined, "the row names the kept picture");
 
         const served = yield* fetch(
-          request(AGENT_PICTURE, owner, { id: agent.id, picture: pictureId }),
+          request(AGENT_PICTURE, owner, { id: agent.id, picture: pictureId, fetchMode: "cors" }),
         );
 
         assert.equal(served.status, HOSTED_HTTP_STATUS.OK);
@@ -1498,52 +1555,22 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a message to an agent whose plan's workspace holds no installation any more is refused, saying nothing is connected, and sends nothing",
+    "a message to an agent whose workspace holds no installation any more still reaches the agent, and GitHub is asked nothing on the way",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
-        const { owner, task, agent, ask } = yield* messagedAgent(agentSessions, { running: true });
+        const opened = yield* openTask({ agentSessions });
+
+        const { owner, agent, ask } = yield* agentStartedOn(opened, agentSessions, {
+          running: true,
+        });
+
         yield* Database.use((db) =>
           db
             .delete(githubInstallation)
-            .where(eq(githubInstallation.organizationId, task.workspaceId)),
+            .where(eq(githubInstallation.organizationId, opened.task.workspaceId)),
         );
-
-        const sent = yield* ask(
-          messageAs(owner, agent.id, { text: "Rebase on main.", clientKey: randomUUID() }),
-        );
-
-        assert.deepEqual(sent, {
-          status: HOSTED_HTTP_STATUS.FORBIDDEN,
-          body: {
-            error: HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE,
-            unreached: { reason: REPOSITORY_UNREACHED.NOT_CONNECTED, repository: RELAY_FULL_NAME },
-          },
-        });
-        assert.deepEqual(agentSessions.sent, []);
-      }),
-  );
-
-  it.effect(
-    "a message while GitHub does not answer still reaches the agent, since only GitHub's definite no keeps the words from it",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-        let githubDown = false;
-
-        const { owner, ask, agent } = yield* agentStartedOn(
-          yield* openTask({
-            agentSessions,
-            github: (sent) =>
-              githubDown && new URL(sent.url).pathname.startsWith("/app/installations/")
-                ? Response.json({ message: "Service Unavailable" }, { status: 503 })
-                : undefined,
-          }),
-          agentSessions,
-          { running: true },
-        );
-
-        githubDown = true;
+        const asked = opened.github.sent.length;
 
         readAnswer(
           agentMessageAnswerSchema,
@@ -1554,6 +1581,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         assert.equal(agentSessions.sent.length, 1);
+        assert.deepEqual(opened.github.sent.slice(asked), []);
       }),
   );
 
@@ -2069,6 +2097,138 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
+    "Mark unread from a person's message the Manager has not answered, the sender's own last line and a teammate's alike, marks each asker's chat unread by hand just before it, until their own next open; one naming a thread moves that thread's mark alone, the chat's and the other threads' left read; one naming no message of the chat, or of the thread, is not found",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, agent, ask, task } = yield* messagedAgent(fakeAgentSessions(), {
+          running: false,
+        });
+
+        yield* joinWorkspace(task.workspaceId, other);
+        const db = yield* Database;
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        const body = { text: "Ship the invites.", clientKey: randomUUID() };
+
+        const sent = readAnswer(
+          agentChatSendAnswerSchema,
+          HOSTED_HTTP_STATUS.ACCEPTED,
+          yield* ask(request(AGENT_CHAT_MESSAGES, owner, { method: "POST", id: agent.id, body })),
+        );
+
+        const marked = (
+          userId: string,
+          mark: { readMark: string; unreadFrom?: string; thread?: string },
+        ) => ask(request(AGENT, userId, { method: "PATCH", id: agent.id, body: mark }));
+
+        const unread = (userId: string, unreadFrom: string) =>
+          marked(userId, { readMark: READ_MARK.UNREAD, unreadFrom });
+
+        const marks = Effect.map(
+          db
+            .select({
+              userId: agentRead.userId,
+              readThrough: agentRead.readThrough,
+              markedUnread: agentRead.markedUnread,
+            })
+            .from(agentRead)
+            .where(eq(agentRead.agentId, agent.id)),
+          (rows) =>
+            new Map(rows.map((row) => [row.userId, [row.readThrough.getTime(), row.markedUnread]])),
+        );
+
+        const stored = Option.getOrThrow(
+          yield* readManagerChatMessage(owner, agent.id, sent.messageId),
+        );
+
+        const before = stored.createdAt.getTime() - 1;
+
+        // The owner marks their own last line unread, and their teammate the same line, a teammate's the Manager has not answered.
+        assert.equal((yield* unread(owner, sent.messageId)).status, HOSTED_HTTP_STATUS.OK);
+        assert.equal((yield* unread(other, sent.messageId)).status, HOSTED_HTTP_STATUS.OK);
+        const asked = yield* marks;
+        // Leaving the chat leaves the mark by hand standing; only the owner's own next open takes theirs back.
+        yield* marked(other, { readMark: READ_MARK.SEEN });
+        yield* marked(owner, { readMark: READ_MARK.READ });
+        const after = yield* marks;
+
+        assert.deepEqual(
+          [asked.get(owner), asked.get(other), after.get(owner)?.[1], after.get(other)?.[1]],
+          [[before, true], [before, true], false, true],
+        );
+        assert.deepEqual(
+          yield* unread(owner, "no-such-message"),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
+
+        // Two threads, each a root with a reply, then the whole chat read.
+        const sendIn = (text: string, threadRoot?: string) =>
+          Effect.map(
+            ask(
+              request(AGENT_CHAT_MESSAGES, owner, {
+                method: "POST",
+                id: agent.id,
+                body: {
+                  text,
+                  clientKey: randomUUID(),
+                  ...(threadRoot === undefined ? undefined : { threadRoot }),
+                },
+              }),
+            ),
+            (answered) =>
+              readAnswer(agentChatSendAnswerSchema, HOSTED_HTTP_STATUS.ACCEPTED, answered)
+                .messageId,
+          );
+
+        const [release, keys] = [
+          yield* sendIn("Cut the release?"),
+          yield* sendIn("Rotate the keys?"),
+        ];
+
+        const reply = yield* sendIn("Not yet.", release);
+
+        yield* sendIn("Done.", keys);
+        yield* marked(owner, { readMark: READ_MARK.READ });
+        const chatRead = (yield* marks).get(owner);
+
+        const threadUnread = (unreadFrom: string, thread: string) =>
+          marked(owner, { readMark: READ_MARK.UNREAD, unreadFrom, thread });
+
+        assert.equal((yield* threadUnread(reply, release)).status, HOSTED_HTTP_STATUS.OK);
+        const replied = Option.getOrThrow(yield* readManagerChatMessage(owner, agent.id, reply));
+
+        const threads = yield* readThreadMarks(
+          owner,
+          THREAD_KIND.MANAGER_CHAT,
+          [release, keys].map((threadId) => ({ agentId: agent.id, threadId })),
+        );
+
+        assert.deepEqual(
+          [
+            (yield* marks).get(owner),
+            threads.map((each) => [each.readThrough?.getTime(), each.markedUnread]),
+          ],
+          [
+            chatRead,
+            [
+              [replied.createdAt.getTime() - 1, true],
+              [chatRead?.[0], false],
+            ],
+          ],
+        );
+        // A reply of one thread is no message of the other.
+        assert.deepEqual(
+          yield* threadUnread(reply, keys),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
+      }),
+  );
+
+  it.effect(
     "a person's message to a Manager's chat lands in the chat on the line it is written beside, the line keeping their plain words while the Manager is handed them under the label naming them, its starter as much as a teammate, and a header naming them and the message; a send again under its key answers the same message and hands nothing",
     () =>
       Effect.gen(function* () {
@@ -2349,7 +2509,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a file sent with a reply in one of a Manager's chat's threads lands on the reply's own row, in that thread",
+    "a file sent with a reply in one of a Manager's chat's threads lands on the reply's own row, in that thread, and a released client's broadcast is taken and ignored",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -2384,6 +2544,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
                 text: "Here's the list.",
                 clientKey: randomUUID(),
                 threadRoot: root.messageId,
+                broadcast: true,
                 // "hello" in base64.
                 attachments: [
                   { name: "invites.txt", mediaType: AGENT_ATTACHMENT_TYPE.TEXT, data: "aGVsbG8=" },
@@ -2397,9 +2558,14 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const reply = page.find((message) => message.text === "Here's the list.");
 
         assert.deepEqual(
-          { threadRoot: reply?.threadRoot, attachments: reply?.attachments },
+          {
+            threadRoot: reply?.threadRoot,
+            broadcast: reply?.broadcast,
+            attachments: reply?.attachments,
+          },
           {
             threadRoot: root.messageId,
+            broadcast: false,
             attachments: [
               {
                 name: "invites.txt",
@@ -2444,6 +2610,174 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(yield* chatSend(owner, coder.agent.id), notFound);
         assert.equal(agentSessions.sent.length, sends);
         assert.deepEqual(yield* readManagerChatPage(owner, agent.id, { limit: 10 }), []);
+      }),
+  );
+
+  it.effect(
+    "a member's reaction on a Manager's chat message, of any emoji by any of its Slack names, stands once however often it is given, comes off as asked, and opens no turn; none lands of a name no emoji has, from outside the workspace, or on a message the chat holds none of",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const opened = yield* openTask({ agentSessions });
+        const { owner, other, ask } = opened;
+        const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
+        const db = yield* Database;
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        yield* writeManagerChatMessage(owner, {
+          agentId: agent.id,
+          id: "m1",
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+          authorUserId: null,
+          authorName: "Manager",
+          text: "The invites are out.",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date(yield* Clock.currentTimeMillis),
+        });
+
+        const sends = agentSessions.sent.length;
+
+        const react = (
+          bearer: string,
+          messageId: string,
+          reacted: boolean,
+          kind: string = MANAGER_CHAT_REACTION.THUMBS_UP,
+        ) =>
+          ask(
+            request(chatReactionPath(messageId), bearer, {
+              method: "POST",
+              id: agent.id,
+              body: { kind, reacted },
+            }),
+          );
+
+        const changed = (bearer: string, reacted: boolean, kind?: string) =>
+          Effect.map(
+            react(bearer, "m1", reacted, kind),
+            (answered) =>
+              readAnswer(managerChatReactAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).changed,
+          );
+
+        // Note that `+1` is Slack's own name for 👍, which the reaction stands under as `thumbsup`.
+        const given = [
+          yield* changed(owner, true),
+          yield* changed(owner, true, "+1"),
+          yield* changed(owner, true, "tada"),
+        ];
+
+        const standing = yield* readManagerChatReactions(owner, agent.id, ["m1"]);
+        const takenOff = [yield* changed(owner, false), yield* changed(owner, false, "tada")];
+        const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+        const invalid = refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
+
+        assert.deepEqual(given, [true, false, true]);
+        assert.deepEqual(
+          standing.get("m1")?.map((reaction) => reaction.kind),
+          ["thumbsup", "tada"],
+        );
+        assert.deepEqual(takenOff, [true, true]);
+        assert.deepEqual(yield* react(owner, "m1", true, "no_such_emoji"), invalid);
+        assert.deepEqual(yield* react(other, "m1", true), notFound);
+        assert.deepEqual(yield* react(owner, "nope", true), notFound);
+        assert.equal((yield* readManagerChatReactions(owner, agent.id, ["m1"])).size, 0);
+        assert.equal(agentSessions.sent.length, sends);
+      }),
+  );
+
+  it.effect(
+    "a member's edit of their own Manager chat message changes it in place and tells the Manager its words before and after in a turn of their own, dropping nothing; none edits another's message",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const opened = yield* openTask({ agentSessions });
+        const { owner, other, ask } = opened;
+        const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
+        const db = yield* Database;
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        const now = new Date(yield* Clock.currentTimeMillis);
+
+        const write = (id: string, author: ManagerChatAuthor, text: string) =>
+          writeManagerChatMessage(owner, {
+            agentId: agent.id,
+            id,
+            clientKey: randomUUID(),
+            authorKind: author,
+            authorUserId: author === MANAGER_CHAT_AUTHOR.PERSON ? owner : null,
+            authorName: author === MANAGER_CHAT_AUTHOR.PERSON ? "Ada" : "Manager",
+            text,
+            attachments: [],
+            inReplyTo: null,
+            broadcast: false,
+            turnId: null,
+            lineId: null,
+            now,
+          });
+
+        yield* write("m1", MANAGER_CHAT_AUTHOR.PERSON, "Send the invites Friday.");
+        yield* write("m2", MANAGER_CHAT_AUTHOR.AGENT, "Will do.");
+        const handed = () => agentSessions.sent.length;
+        const before = handed();
+
+        const edit = (bearer: string, messageId: string, text: string, clientKey = randomUUID()) =>
+          ask(
+            request(chatMessagePath(messageId), bearer, {
+              method: "PATCH",
+              id: agent.id,
+              body: { text, clientKey },
+            }),
+          );
+
+        const changed = (text: string) =>
+          Effect.map(
+            edit(owner, "m1", text),
+            (answered) =>
+              readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).changed,
+          );
+
+        const edited = yield* changed("Send the invites Monday.");
+        const told = handed();
+        const again = yield* changed("Send the invites Monday.");
+
+        assert.deepEqual([edited, again], [true, false]);
+        assert.equal(told, before + 1, "the edit opens the Manager a turn");
+        assert.equal(handed(), told, "words as they stand tell the Manager nothing");
+
+        const words = JSON.stringify(agentSessions.sent.at(-1)?.message);
+        assert.ok(words.includes("edited message m1"), words);
+        assert.ok(words.includes("Before:\\nSend the invites Friday."), words);
+        assert.ok(words.includes("After:\\nSend the invites Monday."), words);
+
+        const chat = yield* readManagerChatPage(owner, agent.id, { limit: 10 });
+
+        assert.deepEqual(
+          chat.map((message) => [message.id, message.text, message.editedAt !== null]),
+          [
+            ["m2", "Will do.", false],
+            ["m1", "Send the invites Monday.", true],
+          ],
+        );
+        assert.deepEqual(
+          yield* edit(owner, "m2", "Won't do."),
+          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
+        );
+        assert.deepEqual(
+          yield* edit(other, "m1", "Never mind."),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
       }),
   );
 });

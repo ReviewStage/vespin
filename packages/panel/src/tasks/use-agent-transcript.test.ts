@@ -111,9 +111,11 @@ async function settle(): Promise<void> {
 /**
  * The hook drawn under a probe that keeps every frame it drew, once the
  * window's document has landed, as the window draws nothing before it, over
- * a host telling the transcripts' pages as the test hands them.
+ * a host telling the transcripts' pages as the test hands them; under as
+ * many probes side by side as `surfaces` asks, as two surfaces of one window
+ * showing the same transcript.
  */
-function drawn(older?: TranscriptOlderReader) {
+function drawn(older?: TranscriptOlderReader, surfaces = 1) {
   const telling = tellingTranscripts();
   const frames: AgentTranscriptControl[] = [];
 
@@ -126,7 +128,9 @@ function drawn(older?: TranscriptOlderReader) {
   function Window(props: { shown: boolean }) {
     return useQuery({ ...appStateQuery, select: selectRun }).data === undefined
       ? null
-      : createElement(Probe, props);
+      : Array.from({ length: surfaces }, (_, surface) =>
+          createElement(Probe, { ...props, key: surface }),
+        );
   }
 
   const container = document.body.appendChild(document.createElement("div"));
@@ -276,7 +280,7 @@ test("an agent that ended stays held while its tab is shown, so the lines a call
   assert.deepEqual(telling.closed, [], "the ended agent's hold is never let go while shown");
 });
 
-test("a hold is timed to its first page drawn and to the page that caught it up, by what the transcript held and where the host's read of it spent the wait", async () => {
+test("a hold is timed to its first page drawn and to the page that caught it up, by what the transcript held, where the host's read of it spent the wait, and the newest page the follow opened with", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(1_000_000);
   const spans: PanelSpan[] = [];
@@ -287,20 +291,30 @@ test("a hold is timed to its first page drawn and to the page that caught it up,
   vi.setSystemTime(1_000_400);
 
   // The host asked 50 ms into the hold, the service answered 200 ms later, the host laid it 10 ms after, while its process stood still 120 ms.
+  const newestRead = { askedAt: 1_000_050, answeredAt: 1_000_250, laidAt: 1_000_260 };
+
   const first: ToldPage = {
     ...newestOf(["m-1"], "1"),
-    read: {
-      followedAt: 1_000_030,
-      askedAt: 1_000_050,
-      answeredAt: 1_000_250,
-      laidAt: 1_000_260,
-      stalledMs: 120,
-    },
+    read: { followedAt: 1_000_030, ...newestRead, stalledMs: 120 },
   };
 
   await push(AGENT, first);
   vi.setSystemTime(1_000_900);
-  const caughtUp: AgentTranscriptPage = { ...pageOf("m-1", "x"), messages: [], caughtUp: true };
+
+  // The page past the newest page's cursor was first asked 340 ms after it was laid, as the live read's first rows landed, asked again at 700 ms, and answered 150 ms later.
+  const caughtUp: ToldPage = {
+    ...pageOf("m-1", "x"),
+    messages: [],
+    caughtUp: true,
+    read: {
+      followedAt: 1_000_030,
+      askedAt: 1_000_700,
+      answeredAt: 1_000_850,
+      laidAt: 1_000_860,
+      newest: { ...newestRead, pastAskedAt: 1_000_600 },
+    },
+  };
+
   await push(AGENT, caughtUp);
   await push(AGENT, pageOf("m-2", "Writing the expiry."));
   uninstall();
@@ -334,6 +348,13 @@ test("a hold is timed to its first page drawn and to the page that caught it up,
           [PANEL_SPAN_ATTRIBUTE.MESSAGE_COUNT]: 1,
           [PANEL_SPAN_ATTRIBUTE.HELD_BYTES]: jsonBytes(transcriptTold([first, caughtUp]).rows),
           [PANEL_SPAN_ATTRIBUTE.CACHE_HIT]: 0,
+          [PANEL_SPAN_ATTRIBUTE.HOST_WAIT]: 700,
+          [PANEL_SPAN_ATTRIBUTE.REQUEST]: 150,
+          [PANEL_SPAN_ATTRIBUTE.LAY]: 10,
+          // Drawn at 900 ms, 40 ms after the host laid it.
+          [PANEL_SPAN_ATTRIBUTE.WINDOW]: 40,
+          [PANEL_SPAN_ATTRIBUTE.NEWEST]: 200,
+          [PANEL_SPAN_ATTRIBUTE.FIRST_ROWS]: 340,
         },
       },
     ],
@@ -344,10 +365,9 @@ test("a hold whose transcript the host already held is timed as a cache hit, cau
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(1_000_000);
 
-  // The host read it before this hold, as a tab shown lately left it.
+  // The host read it before this hold, as a tab shown lately left it, and let its follow go, so it is no longer caught up.
   const held: ToldPage = {
     ...newestOf(["m-1", "m-2"], "1"),
-    caughtUp: true,
     read: { followedAt: 990_000, askedAt: 990_000, answeredAt: 990_200, laidAt: 990_210 },
   };
 
@@ -377,6 +397,47 @@ test("a hold whose transcript the host already held is timed as a cache hit, cau
       [PANEL_SPAN.TRANSCRIPT_FIRST_PAINT, 1],
       [PANEL_SPAN.TRANSCRIPT_CAUGHT_UP, 1],
     ],
+  );
+});
+
+test("a tab shown on a transcript a follow already stands on, read to its end, is caught up at its first paint", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(1_000_000);
+
+  // Another window holds it, so the host follows it and has read it to its end: no read is asked for this hold.
+  heldOnFirstDocument({ ...newestOf(["m-1", "m-2"], "1"), caughtUp: true });
+  const spans: PanelSpan[] = [];
+  const uninstall = installPanelSpanRecorder((span) => spans.push(span));
+  const { draw } = drawn();
+
+  // The tab stands hidden first, drawing what is held, and is then shown over the very same transcript.
+  await draw(false);
+  await draw(true);
+  vi.setSystemTime(1_016_000);
+  uninstall();
+
+  assert.deepEqual(
+    spans.map((span) => [span.name, span.endedAt - span.startedAt]),
+    [
+      [PANEL_SPAN.TRANSCRIPT_FIRST_PAINT, 0],
+      [PANEL_SPAN.TRANSCRIPT_CAUGHT_UP, 0],
+    ],
+  );
+});
+
+test("two surfaces showing one transcript time its hold once", async () => {
+  const spans: PanelSpan[] = [];
+  const uninstall = installPanelSpanRecorder((span) => spans.push(span));
+  const { draw, push } = drawn(undefined, 2);
+
+  await draw(true);
+  await push(AGENT, newestOf(["m-1"]));
+  await push(AGENT, { ...pageOf("m-2", "Writing."), caughtUp: true });
+  uninstall();
+
+  assert.deepEqual(
+    spans.map((span) => span.name),
+    [PANEL_SPAN.TRANSCRIPT_FIRST_PAINT, PANEL_SPAN.TRANSCRIPT_CAUGHT_UP],
   );
 });
 

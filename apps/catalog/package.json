@@ -14,11 +14,12 @@
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "catalog:",
     "@fontsource-variable/geist": "catalog:",
-    "@fontsource-variable/jetbrains-mono": "catalog:",
+    "@fontsource-variable/geist-mono": "catalog:",
     "@repo/features": "workspace:*",
     "@repo/settings": "workspace:*",
     "@repo/ui": "workspace:*",
     "@repo/wire": "workspace:*",
+    "@tanstack/react-query": "catalog:",
     "effect": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"

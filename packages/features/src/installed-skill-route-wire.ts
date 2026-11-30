@@ -1,7 +1,15 @@
+import {
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+  readingUnknownAs,
+} from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import {
   INSTALLED_SKILL_BOUNDS,
   INSTALLED_SKILL_REFUSAL,
+  INSTALLED_SKILL_SCOPE,
+  INSTALLED_SKILL_SOURCE,
   installedSkillScopeSchema,
   installedSkillSourceSchema,
   macSkillOriginSchema,
@@ -117,18 +125,17 @@ const UNSUPPORTED_REASON = "other-host";
 
 const previewUnsupportedSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(SKILL_PASTE_KIND.UNSUPPORTED),
-  /** Kept for desktops released before this, which require it. */
-  reason: EffectSchema.Literal(UNSUPPORTED_REASON),
+  /** Kept for desktops released before this, which require it; one this build does not know makes the preview one it does not know. */
+  reason: itemKind(EffectSchema.Literal(UNSUPPORTED_REASON)),
 });
 
-/** What a paste would install: a GitHub source's skills, a skill's text, or nothing. */
-export const installedSkillPreviewSchema = EffectSchema.Union([
+const previewKindsSchema = EffectSchema.Union([
   previewSourceSchema,
   previewTextSchema,
   previewUnsupportedSchema,
 ]);
 
-export type InstalledSkillPreview = typeof installedSkillPreviewSchema.Type;
+export type InstalledSkillPreview = typeof previewKindsSchema.Type;
 
 /** A paste no preview installs from, as the service answers it. */
 export const UNSUPPORTED_PREVIEW = {
@@ -136,16 +143,52 @@ export const UNSUPPORTED_PREVIEW = {
   reason: UNSUPPORTED_REASON,
 } as const satisfies InstalledSkillPreview;
 
+/** What a paste would install: a GitHub source's skills, a skill's text, or nothing, which a preview of a kind this build does not know reads as. */
+export const installedSkillPreviewSchema = readingUnknownAs(
+  previewKindsSchema,
+  UNSUPPORTED_PREVIEW,
+);
+
 /* ----- A skill ----- */
+
+const [installedSkillGithubSourceSchema, installedSkillTextSourceSchema] =
+  installedSkillSourceSchema.members;
+
+/**
+ * Where a skill came from as a list reads it: a source of a type this build
+ * does not know reads as files handed in from nowhere it names, and a Mac
+ * app it does not know as no Mac named.
+ */
+export const installedSkillSourceReadSchema = readingUnknownAs(
+  EffectSchema.Union([
+    installedSkillGithubSourceSchema,
+    EffectSchema.Struct({
+      ...installedSkillTextSourceSchema.fields,
+      mac: optionalReadingUnknown(
+        EffectSchema.Struct({
+          ...macSkillOriginSchema.fields,
+          app: itemKind(macSkillOriginSchema.fields.app),
+        }),
+      ),
+    }),
+  ]),
+  { type: INSTALLED_SKILL_SOURCE.TEXT },
+);
+
+/** A skill's scope as a list reads it; one this build does not know reads as personal, the narrower. */
+export const installedSkillScopeReadSchema = literalsReadingUnknown(
+  Object.values(INSTALLED_SKILL_SCOPE),
+  INSTALLED_SKILL_SCOPE.PERSONAL,
+);
 
 /** One installed skill as the account sees it. */
 const installedSkillSummarySchema = EffectSchema.Struct({
   id: wireUuidSchema,
-  scope: installedSkillScopeSchema,
+  scope: installedSkillScopeReadSchema,
   name: EffectSchema.String,
   description: EffectSchema.String,
   userInvocable: EffectSchema.Boolean,
-  source: installedSkillSourceSchema,
+  source: installedSkillSourceReadSchema,
   /** Always true, since every installed skill is on; kept for desktops released before this, which require it. */
   enabled: EffectSchema.Literal(true),
   /** The workspace a workspace skill is; absent for a personal one. */

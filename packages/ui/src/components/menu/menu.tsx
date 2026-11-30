@@ -15,7 +15,6 @@ import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
 import { CheckIcon, ChevronRightIcon } from "../../icons/lucide-glyphs.js";
-import { PRESS_PULSE, pulseOnPress } from "../../press-pulse.js";
 import { ReplayWords } from "../../session-replay-marks.js";
 import {
   DROPDOWN_MENU_ITEM,
@@ -37,14 +36,14 @@ import {
   POPOVER_WIDTH,
   type PopoverWidth,
 } from "../anchored-popover/anchored-popover.js";
+import { iconPickerChoiceOf } from "../icon-picker/icon-picker.js";
 import { OneLine } from "../one-line/one-line.js";
 import { ROVING_STOP, rovingItem, useRovingKeys } from "../roving-keys/roving-keys.js";
-import { SCROLL_FADE, SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
+import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
 import { SwitchMark } from "../switch/switch.js";
 import { hintedControlOf, Tooltip } from "../tooltip/hint.js";
 import type { ContextMenuProps } from "./context-menu.js";
-import { MENU_LINE, type MenuLine, menuCut } from "./menu-cut.js";
 import { MenuReplayUnmasked } from "./menu-replay.js";
 import { inNarrowRoom, MenuSheetFrame } from "./menu-sheet.js";
 import { MenuGlyph } from "./menu-surface.js";
@@ -114,7 +113,10 @@ import { useTouchHold } from "./touch-hold.js";
  * headed by what it acts on, its rows the menu's own at a finger's height,
  * a submenu or a panel opened in its place with a way back, and its
  * shortcuts left off. The room is read as the menu is hung, so one standing open stays
- * what it opened as.
+ * what it opened as. A page of the menu's own groups (`MenuPage`), a
+ * phone's More, opens in the sheet's place as a submenu does, and its own
+ * submenus and panels open in its place in turn; a floating menu, which has
+ * the room, draws the page's groups in its place instead, ruled apart.
  */
 
 /** Which way from the point it hangs at a menu grows: rightward from it, or leftward to it. */
@@ -212,6 +214,8 @@ export interface MenuAction {
   danger?: boolean;
   /** Printed muted at the item's end: the shortcut that takes the same action, as the app draws it. */
   hint?: React.ReactNode;
+  /** What a mark drawn on its glyph says, such as a workspace tile's attention dot, which the glyph hides from a reader: heard in these words after its label and detail. */
+  markWords?: string | undefined;
   /** A wait the item stands for, such as a process it started still running: the ring a wait is drawn with at its end, after any hint, heard in these words after its label and detail. */
   busy?: string | undefined;
   /** Whether a key press is the shortcut its hint prints, which chooses it while the menu stands. */
@@ -303,12 +307,65 @@ export interface MenuPanel {
   panel: (doors: MenuPanelDoors) => React.ReactNode;
 }
 
-/** One line of a menu: an action, a submenu of them, or a panel its owner draws. */
-export type MenuEntry = MenuAction | MenuSubmenu | MenuPanel;
+/**
+ * An item that opens a page of the menu's own groups, as a phone's More
+ * gathers what its menu offers less often: in a phone's sheet it opens in
+ * the sheet's place, its submenus and panels opening in its place in turn;
+ * a floating menu draws its groups where it stands, ruled apart, since it
+ * has the room to.
+ */
+export interface MenuPage {
+  label: string;
+  /** Whether its label names a person's thing, kept masked in a screen recording even in a menu that unmasks its own (`replayUnmasked`). */
+  replayMasked?: boolean | undefined;
+  icon?: React.JSX.Element;
+  groups: readonly (readonly MenuEntry[])[];
+}
+
+/** One line of a menu: an action, a submenu of them, a panel its owner draws, or a page of its own groups. */
+export type MenuEntry = MenuAction | MenuSubmenu | MenuPanel | MenuPage;
+
+/** One line a floating menu draws, its pages' groups drawn in their place (`inlinePages`). */
+type FloatingEntry = Exclude<MenuEntry, MenuPage>;
 
 /** Whether an entry opens a panel its owner draws rather than acting or opening a menu of items. */
 function isPanel(entry: MenuEntry): entry is MenuPanel {
   return "panel" in entry;
+}
+
+/** Whether an entry opens a page of the menu's own groups. */
+function isPage(entry: MenuEntry): entry is MenuPage {
+  return "groups" in entry;
+}
+
+/**
+ * The groups a floating menu draws: each page's groups in the page's place,
+ * the entries of its group before and after it standing as groups of their
+ * own around them, so the rules still part every group.
+ */
+function inlinePages(
+  groups: readonly (readonly MenuEntry[])[],
+): readonly (readonly FloatingEntry[])[] {
+  const drawn: FloatingEntry[][] = [];
+
+  for (const group of groups) {
+    let run: FloatingEntry[] = [];
+
+    for (const entry of group) {
+      if (!isPage(entry)) {
+        run.push(entry);
+        continue;
+      }
+
+      if (run.length > 0) drawn.push(run);
+      run = [];
+      drawn.push(...inlinePages(entry.groups).map((each) => [...each]));
+    }
+
+    if (run.length > 0) drawn.push(run);
+  }
+
+  return drawn;
 }
 
 /** What tells an entry from the others of its group, as a list's key: an action's own key where it names one, else its label. */
@@ -677,6 +734,7 @@ function keyedEntryOf(
     .find(
       (entry): entry is MenuAction | MenuSubmenu =>
         !isPanel(entry) &&
+        !isPage(entry) &&
         !("disabled" in entry && entry.disabled === true) &&
         entry.pressedBy?.(event) === true,
     );
@@ -685,9 +743,11 @@ function keyedEntryOf(
 /**
  * Whether a press landed on the card an item of one of `menus` hangs, or on
  * a card hung from a control on that card, as a person named on an agent's
- * card hangs their own. Each card stands apart from the menu, portaled to
- * the body, so it is traced back through the control it hangs from
- * (`hintedControlOf`), card by card, until one stands in a menu.
+ * card hangs their own, or on the colors an icon picker's choice floats in
+ * a panel, as a Manager's face's do. Each stands apart from the menu,
+ * portaled to the body, so it is traced back through the control it hangs
+ * from (`hintedControlOf`, `iconPickerChoiceOf`), one by one, until one
+ * stands in a menu.
  */
 function onItemCard(target: Node | null, menus: readonly (HTMLElement | null)[]): boolean {
   const seen = new Set<Node>();
@@ -695,7 +755,7 @@ function onItemCard(target: Node | null, menus: readonly (HTMLElement | null)[])
 
   while (on !== null && !seen.has(on)) {
     seen.add(on);
-    const control = hintedControlOf(on);
+    const control = hintedControlOf(on) ?? iconPickerChoiceOf(on);
 
     if (control === undefined) return false;
 
@@ -771,13 +831,15 @@ function ItemEnd({ action }: { action: MenuAction }): React.JSX.Element | null {
 
 /**
  * What a reader hears an item as, where its label alone does not say it all:
- * its label, then its tag's words, its detail, and the wait it stands for,
- * each after a pause, because the spans would otherwise run together.
+ * its label, then its tag's words, its detail, its glyph's mark, and the
+ * wait it stands for, each after a pause, because the spans would otherwise
+ * run together.
  */
 function heardOf(action: MenuAction): string | undefined {
-  if (action.detail === undefined && action.busy === undefined) return undefined;
+  if (action.detail === undefined && action.markWords === undefined && action.busy === undefined)
+    return undefined;
 
-  const after = [action.tagWords, action.detail, action.busy].filter(
+  const after = [action.tagWords, action.detail, action.markWords, action.busy].filter(
     (words) => words !== undefined,
   );
 
@@ -925,13 +987,13 @@ function Carded({
  * hint. A setting is a checkbox item, which says whether it is on.
  */
 /** One line of a group: an entry standing alone, or the run of actions that name one row. */
-type GroupLine =
-  | { readonly entry: MenuEntry }
+type GroupLine<E extends MenuEntry> =
+  | { readonly entry: E }
   | { readonly row: string; readonly actions: readonly MenuAction[] };
 
 /** A group's lines, from its top: each run of actions next to each other that name the same row drawn as one line. */
-function groupLines(group: readonly MenuEntry[]): GroupLine[] {
-  const lines: GroupLine[] = [];
+function groupLines<E extends MenuEntry>(group: readonly E[]): GroupLine<E>[] {
+  const lines: GroupLine<E>[] = [];
 
   for (const entry of group) {
     const row = "onSelect" in entry ? entry.row : undefined;
@@ -1015,8 +1077,6 @@ export function MenuItem({
     );
   }
 
-  const pressed = pulseOnPress(onChoose, PRESS_PULSE.QUIET);
-
   const shared = {
     nativeButton: true,
     // Note that a dimmed item is a disabled button outright, as it was,
@@ -1036,7 +1096,7 @@ export function MenuItem({
     closeOnClick: false,
     onClick: (event: BaseUIEvent<React.MouseEvent<HTMLElement>>) => {
       event.preventBaseUIHandler();
-      pressed(event);
+      onChoose();
     },
   } as const;
 
@@ -1115,7 +1175,7 @@ function SteeredItem({
     "data-detail": secondLine(action) ? "true" : undefined,
     onMouseDown: (event: React.MouseEvent) => event.preventDefault(),
     onMouseMove: off ? undefined : steered.onHover,
-    onClick: off ? undefined : pulseOnPress(onChoose, PRESS_PULSE.QUIET),
+    onClick: off ? undefined : onChoose,
   } as const;
 
   // A setting is a switch for the keyboard and the reader, whatever its end draws.
@@ -1142,98 +1202,15 @@ function SteeredItem({
   );
 }
 
-/** What a line of a menu's column is: a rule between its groups, an item, or a note, as its heading or footer. */
-function kindOf(line: Element): MenuLine["kind"] {
-  if (line.tagName === "HR" || line.getAttribute("role") === "separator") return MENU_LINE.RULE;
-
-  const role = line.getAttribute("role");
-
-  return role?.startsWith("menuitem") === true || role === "group"
-    ? MENU_LINE.ITEM
-    : MENU_LINE.NOTE;
-}
-
-/** The lines of a menu's column, from its top; a line of no height, as a submenu's unseen focus guard, is none. */
-function linesOf(column: Element): MenuLine[] {
-  const top = column.getBoundingClientRect().top;
-
-  return [...column.children].flatMap((line) => {
-    const box = line.getBoundingClientRect();
-
-    if (box.height === 0) return [];
-
-    return [{ top: box.top - top, bottom: box.bottom - top, kind: kindOf(line) }];
-  });
-}
-
-/** The sum of the lengths a style names, each as a number of CSS pixels. */
-function lengthsOf(style: CSSStyleDeclaration, names: readonly string[]): number {
-  return names.reduce(
-    (sum, name) => sum + (Number.parseFloat(style.getPropertyValue(name)) || 0),
-    0,
-  );
-}
-
-/**
- * Cuts the rows of the menu scrolling in `area` where its fade lies over
- * words that go on past it (`menuCut`): the menu's surface is held shorter
- * than the room Base UI found for it where that room ends over no words.
- * Note that the hold is let go before the room is read, so the room is
- * Base UI's and never the hold's own.
- */
-function cutRows(area: HTMLElement): void {
-  const popup = area.parentElement;
-  const column = area.firstElementChild;
-
-  if (popup === null || column === null) return;
-  popup.style.maxHeight = "";
-  const computed = getComputedStyle(popup);
-
-  const chrome = lengthsOf(computed, [
-    "padding-top",
-    "padding-bottom",
-    "border-top-width",
-    "border-bottom-width",
-  ]);
-
-  const room = Number.parseFloat(computed.maxHeight) - chrome;
-  const fade = Number.parseFloat(getComputedStyle(area).getPropertyValue("--ui-scroll-fade"));
-
-  if (!Number.isFinite(room) || !Number.isFinite(fade)) return;
-  const cut = menuCut(linesOf(column), column.getBoundingClientRect().height, room, fade);
-
-  if (cut !== undefined) popup.style.maxHeight = `${cut + chrome}px`;
-}
-
 /**
  * A menu's rows, its heading and footer among them, scrolling inside its
- * surface where the room Base UI found for it cannot hold them all, the cut
- * edge fading as every scroller's does, so the surface keeps its edge,
- * corner, and shadow whole rather than being sliced by the window. The cut
- * lies through a line of words (`cutRows`), so its fade says the list goes
- * on, as a phone's taller rows already do; it is cut again as the room Base
- * UI finds, or the rows, change size.
+ * surface where the room Base UI found for it cannot hold them all, so the
+ * surface keeps its edge, corner, and shadow whole rather than being sliced
+ * by the window.
  */
 function MenuRows({ children }: { children: React.ReactNode }): React.JSX.Element {
-  const area = useRef<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    const scroller = area.current;
-    const column = scroller?.firstElementChild;
-
-    if (scroller === null || column === null || column === undefined) return undefined;
-    cutRows(scroller);
-
-    if (!("ResizeObserver" in globalThis)) return undefined;
-    const resized = new ResizeObserver(() => cutRows(scroller));
-
-    if (scroller.parentElement !== null) resized.observe(scroller.parentElement);
-    resized.observe(column);
-
-    return () => resized.disconnect();
-  }, []);
-
   return (
-    <ScrollArea ref={area} size={SCROLL_SIZE.CONTENT} fade={SCROLL_FADE.BOTH}>
+    <ScrollArea size={SCROLL_SIZE.CONTENT}>
       <div className="flex flex-col">{children}</div>
     </ScrollArea>
   );
@@ -1374,11 +1351,11 @@ function Submenu({
         data-open={open ? "true" : undefined}
         {...{ [SUBMENU_ITEM_ATTRIBUTE]: entry.label }}
         endClassName={endSlot(entry.hint !== undefined, false)}
-        onClick={pulseOnPress((event: BaseUIEvent<React.MouseEvent<HTMLElement>>) => {
+        onClick={(event: BaseUIEvent<React.MouseEvent<HTMLElement>>) => {
           // Note that Base UI's own press would take focus back to the item after it went into the submenu.
           event.preventBaseUIHandler();
           enter();
-        }, PRESS_PULSE.QUIET)}
+        }}
         onKeyDown={(event: BaseUIEvent<React.KeyboardEvent<HTMLElement>>) => {
           if (event.key !== "ArrowRight") return;
           event.preventDefault();
@@ -1462,9 +1439,18 @@ function namedItemOf(
 /** What in a panel may take the keyboard as it opens, after its search field. */
 const PANEL_CONTROL = 'button, [href], [tabindex]:not([tabindex="-1"])';
 
+/** Whether the focus stands in `panel`, or in the colors an icon picker's choice in it floats (`iconPickerChoiceOf`), portaled to the body. */
+function focusIn(panel: HTMLElement): boolean {
+  const focused = document.activeElement;
+
+  if (focused === null) return false;
+
+  return panel.contains(focused) || panel.contains(iconPickerChoiceOf(focused) ?? null);
+}
+
 /** Takes the keyboard into `panel`, where its own drawing has not already: its search field first, then its first control, else the panel. */
 function focusInto(panel: HTMLElement): void {
-  if (panel.contains(document.activeElement)) return;
+  if (focusIn(panel)) return;
 
   const start =
     panel.querySelector<HTMLElement>('input:not([type="hidden"]), textarea') ??
@@ -1551,10 +1537,10 @@ function PanelItem({
       data-popup-open={open ? "" : undefined}
       {...{ [PANEL_ATTRIBUTE]: entry.label }}
       closeOnClick={false}
-      onClick={pulseOnPress((event: BaseUIEvent<React.MouseEvent<HTMLElement>>) => {
+      onClick={(event: BaseUIEvent<React.MouseEvent<HTMLElement>>) => {
         event.preventBaseUIHandler();
         onEnter();
-      }, PRESS_PULSE.QUIET)}
+      }}
       onKeyDown={(event: BaseUIEvent<React.KeyboardEvent<HTMLElement>>) => {
         if (event.key !== "ArrowRight") return;
         event.preventDefault();
@@ -1780,7 +1766,10 @@ function FloatingMenu({
   openOnChecked = false,
   openOn,
   onClose,
-}: MenuProps): React.JSX.Element {
+}: Omit<MenuProps, "groups"> & {
+  /** Its groups, each page's drawn in its place (`inlinePages`). */
+  groups: readonly (readonly FloatingEntry[])[];
+}): React.JSX.Element {
   const { id, placement, opener, leaving, ref: hold } = menu;
   const element = useRef<HTMLDivElement | null>(null);
   // Note that the popup is held in state too, because Base UI's portal draws it a render after the menu's own.
@@ -2016,7 +2005,7 @@ function FloatingMenu({
   );
 
   /** One entry standing alone on its line: a panel's item, a submenu, or an action. */
-  const entryLine = (entry: MenuEntry) =>
+  const entryLine = (entry: FloatingEntry) =>
     isPanel(entry) ? (
       <PanelItem
         key={entry.label}
@@ -2174,7 +2163,7 @@ function SheetItem({
     "data-detail": secondLine(action) ? "true" : undefined,
     [SUBMENU_ATTRIBUTE]: submenu,
     ...rovingItem(),
-    onClick: pulseOnPress(onChoose, PRESS_PULSE.QUIET),
+    onClick: onChoose,
     onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => {
       if (submenu === undefined || event.key !== "ArrowRight") return;
       event.preventDefault();
@@ -2322,6 +2311,50 @@ function SheetPanel({
   );
 }
 
+/** The pages a sheet stands on as it opens: the submenu asked, or none. */
+function openedOn(openOn: string | undefined): readonly string[] {
+  return openOn === undefined ? [] : [openOn];
+}
+
+/** What a sheet draws on the pages standing: the last that opens (none on the menu's own rows), its rows, and the name of the page it goes back to, none where that is the menu's own. */
+interface SheetPage {
+  readonly page: MenuSubmenu | MenuPanel | MenuPage | undefined;
+  readonly rows: readonly (readonly MenuEntry[])[];
+  readonly above: string | undefined;
+}
+
+/**
+ * The page a sheet stands on, walked from the menu's groups through each
+ * page standing by its name: a submenu's items, a page's groups, or a
+ * panel, past which nothing opens. A name its page no longer offers ends
+ * the walk where it stands.
+ */
+function sheetPage(
+  groups: readonly (readonly MenuEntry[])[],
+  opened: readonly string[],
+): SheetPage {
+  let standing: SheetPage = { page: undefined, rows: groups, above: undefined };
+
+  for (const label of opened) {
+    const { page, rows } = standing;
+
+    if (page !== undefined && isPanel(page)) break;
+
+    const next = rows
+      .flat()
+      .find(
+        (entry): entry is MenuSubmenu | MenuPanel | MenuPage =>
+          !("onSelect" in entry) && entry.label === label,
+      );
+
+    if (next === undefined) break;
+    const nextRows = isPanel(next) ? [] : isPage(next) ? next.groups : [next.items];
+    standing = { page: next, rows: nextRows, above: page?.label };
+  }
+
+  return standing;
+}
+
 /**
  * The menu as a phone's sheet, in the frame every menu's sheet stands in
  * (`MenuSheetFrame`): a dialog risen from the window's foot over the dimmed
@@ -2329,7 +2362,7 @@ function SheetPanel({
  * (`subject`), else the menu itself, under a grip a finger swipes it down
  * by; its rows are the menu's, its groups,
  * glyphs, and red, at a finger's height and with no shortcuts, scrolling
- * under the fixed head and fading where they are cut, its heading over
+ * under the fixed head, its heading over
  * them and its footer last. A submenu opens in the sheet's place, its head
  * the submenu's with a way back (and Left), which lands focus back on its
  * row; a panel opens there too, under the same head, holding its own keys
@@ -2352,14 +2385,9 @@ function MenuSheet({
   replayUnmasked = false,
 }: MenuProps): React.JSX.Element {
   const { id, opener, leaving, ref: hold } = menu;
-  // Note that the submenu standing is held by its name and read from `groups` each render, so a value that stays reads and toggles as its owner now draws it.
-  const [opened, setOpened] = useState<string | undefined>(openOn);
-
-  const page = groups
-    .flat()
-    .find(
-      (entry): entry is MenuSubmenu | MenuPanel => !("onSelect" in entry) && entry.label === opened,
-    );
+  // Note that the pages standing are held by their names and read from `groups` each render, so a value that stays reads and toggles as its owner now draws it.
+  const [opened, setOpened] = useState<readonly string[]>(openedOn(openOn));
+  const { page, rows, above } = sheetPage(groups, opened);
 
   // The submenu just left, whose row takes focus back.
   const backTo = useRef<string | undefined>(undefined);
@@ -2369,7 +2397,7 @@ function MenuSheet({
   if (wasLeaving !== leaving) {
     setWasLeaving(leaving);
 
-    if (!leaving) setOpened(openOn);
+    if (!leaving) setOpened(openedOn(openOn));
   }
 
   const roving = useRovingKeys<HTMLDivElement>({ stop: ROVING_STOP.NONE });
@@ -2392,14 +2420,14 @@ function MenuSheet({
     if (list === null || leaving) return;
 
     const back =
-      opened === undefined && backTo.current !== undefined
-        ? [...list.querySelectorAll<HTMLElement>(`[${SUBMENU_ATTRIBUTE}]`)].find(
+      backTo.current === undefined
+        ? undefined
+        : [...list.querySelectorAll<HTMLElement>(`[${SUBMENU_ATTRIBUTE}]`)].find(
             (row) => row.getAttribute(SUBMENU_ATTRIBUTE) === backTo.current,
-          )
-        : undefined;
+          );
 
     backTo.current = undefined;
-    (back ?? startOf(list, openOnChecked && opened === undefined))?.focus({ preventScroll: true });
+    (back ?? startOf(list, openOnChecked && opened.length === 0))?.focus({ preventScroll: true });
   }, [list, opened, leaving, openOnChecked]);
 
   // Note that a choice that stays may take its own row away (Retry turning
@@ -2415,8 +2443,10 @@ function MenuSheet({
 
   const back = () => {
     backTo.current = page?.label;
-    setOpened(undefined);
+    setOpened((standing) => standing.slice(0, -1));
   };
+
+  const open = (label: string) => setOpened((standing) => [...standing, label]);
 
   // Note that a value a filter toggles leaves the sheet standing, so several
   // are chosen in one visit; and that any other choice hands focus back to
@@ -2441,7 +2471,9 @@ function MenuSheet({
 
   const title = subject?.name ?? label;
   const name = page?.label ?? title;
-  const detail = page === undefined ? subject?.detail : title;
+  // Note that a page under another is said under the one it goes back to, as the first page is said under what the menu acts on.
+  const backName = above ?? title;
+  const detail = page === undefined ? subject?.detail : backName;
   // Note that the head shows only where it names the menu itself or a submenu of its own words, because a subject is the caller's thing, as the floating menu keeps it.
   const headUnmasked = replayUnmasked && subject === undefined && page?.replayMasked !== true;
 
@@ -2455,13 +2487,13 @@ function MenuSheet({
       detail={detail}
       replayUnmasked={headUnmasked}
       mark={subject?.mark}
-      back={page === undefined ? undefined : { label: title, onBack: back }}
+      back={page === undefined ? undefined : { label: backName, onBack: back }}
       onAway={away}
     >
       {page !== undefined && isPanel(page) ? (
         <SheetPanel key={page.label} entry={page} onBack={back} onClose={() => onClose(true)} />
       ) : (
-        <ScrollArea size={SCROLL_SIZE.CONTENT} fade={SCROLL_FADE.BOTH}>
+        <ScrollArea size={SCROLL_SIZE.CONTENT}>
           <div
             ref={listed}
             id={id}
@@ -2479,7 +2511,7 @@ function MenuSheet({
                     {heading}
                   </div>
                 )}
-                <SheetRows groups={groups} onChoose={choose} onOpen={setOpened} />
+                <SheetRows groups={groups} onChoose={choose} onOpen={open} />
                 {footer === undefined ? null : (
                   <div className={MENU_FOOTER} role="none">
                     {footer}
@@ -2487,7 +2519,7 @@ function MenuSheet({
                 )}
               </>
             ) : (
-              <SheetRows groups={[page.items]} onChoose={choose} onOpen={setOpened} />
+              <SheetRows groups={rows} onChoose={choose} onOpen={open} />
             )}
           </div>
         </ScrollArea>
@@ -2501,14 +2533,28 @@ function MenuSheet({
  * phone's layout, risen as a sheet from the window's foot (`MenuSheet`).
  * Note that the room is read once as the menu is hung, so a menu standing
  * open never turns into the other as the window is resized.
+ *
+ * Note that the whole menu is portaled to the body, not its popup alone,
+ * because Base UI draws a non-modal popup's focus guards and its
+ * `aria-owns` mark where the menu stands in its owner's tree; drawn among
+ * the owner's elements, they made the owner's last element no longer its
+ * last, and a rule set by that place, as a log row's step under all but
+ * its last, pushed the layout as the menu opened. A Tab in the menu closes
+ * it and hands focus back to its opener (`FloatingMenu`), so the guards
+ * have no order of the owner's to keep.
  */
-export function Menu(props: MenuProps): React.JSX.Element {
+export function Menu(props: MenuProps): React.ReactPortal {
   const { placement } = props.menu;
   const sheet = useMemo(() => inNarrowRoom(), [placement]);
 
-  return (
+  return createPortal(
     <MenuReplayUnmasked value={props.replayUnmasked === true}>
-      {sheet ? <MenuSheet {...props} /> : <FloatingMenu {...props} />}
-    </MenuReplayUnmasked>
+      {sheet ? (
+        <MenuSheet {...props} />
+      ) : (
+        <FloatingMenu {...props} groups={inlinePages(props.groups)} />
+      )}
+    </MenuReplayUnmasked>,
+    document.body,
   );
 }

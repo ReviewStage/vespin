@@ -15,6 +15,7 @@ import {
   DetailPage,
   DrawerScrim,
   IconButton,
+  joinRefs,
   NOT_FOUND_THING,
   NotFound,
   PAGE_FRAME,
@@ -101,17 +102,18 @@ import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewTaskButton } from "./new-task-button.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
-import { PaneGlide } from "./pane-motion.js";
 import { PersonPageSkeleton } from "./person-frame.js";
 import { PhoneAccount } from "./phone-account.js";
 import { PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
 import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
+import { ShellMarks, useShellMarks } from "./shell-marks.js";
 import { SidePanelChord, SidePanelToggle, usePanelToggleRoom } from "./side-panel.js";
-import { SIDEBAR_OVERLAY, type SidebarCollapse } from "./sidebar-collapse.js";
+import { SIDEBAR_OVERLAY, type SidebarCollapse, WINDOW_FRAME } from "./sidebar-collapse.js";
 import { homeTaskCardOf } from "./task-card.js";
 import { awayBack } from "./task-pane-switcher.js";
 import { TasksPagesHeld } from "./tasks-page-held.js";
 import { UpdateNeeded, useUpdateNeeded } from "./update-needed.js";
+import { WindowTitleBar, WorkspaceColumn } from "./window-frame.js";
 import { useWindowTitle } from "./window-title.js";
 
 /** What stands while the Tasks page's chunk loads: its frame and title over quiet blocks. */
@@ -407,20 +409,28 @@ function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Ele
 }
 
 /**
- * Puts a peek away as the pointer leaves the title bar's buttons for anywhere
- * but the sidebar floating under them or a layer they raised, so a peek the
- * toggle opened goes as the pointer moves off it, as one the edge opened does.
+ * Puts a peek away as the pointer leaves the window's frame (its title bar,
+ * the toggle's own, and its column of workspaces) for anywhere but the
+ * sidebar floating beside it, the frame itself, or a layer it raised, so a
+ * peek the toggle or the window's edge opened goes as the pointer moves off
+ * to the work, and stays while it crosses the frame to the sidebar.
  * Note that where the pointer went is read against the sidebar's box where it
  * names no element, because a drag strip in the sidebar's title row may
  * answer none.
  */
-function leaveTitleBar(sidebar: SidebarCollapse, event: React.PointerEvent<HTMLElement>): void {
+function leaveFrame(sidebar: SidebarCollapse, event: React.PointerEvent<HTMLElement>): void {
   if (sidebar.overlay !== SIDEBAR_OVERLAY.PEEK) return;
-  const pane = event.currentTarget.parentElement?.querySelector(".desktop-sidebar");
+  const pane = event.currentTarget.closest(".desktop-shell")?.querySelector(".desktop-sidebar");
   const to = event.relatedTarget;
 
   if (to instanceof Element) {
-    if (pane?.contains(to) || to.closest(KEY_LAYERS) !== null) return;
+    if (
+      pane?.contains(to) ||
+      to.closest(KEY_LAYERS) !== null ||
+      to.closest(WINDOW_FRAME) !== null
+    ) {
+      return;
+    }
   } else {
     const box = pane?.getBoundingClientRect();
 
@@ -792,9 +802,8 @@ export function useShellPlaces(): ShellPlacesInput {
  * place beside the sidebar (`desktop-inbox.tsx`); it is still a stay on the task, so
  * what changed since the developer last looked is held here, across it,
  * rather than by the task's page (`use-task-looks.ts`). Folding the sidebar,
- * opening, shutting, or growing the side panel glides the work beside them
- * (pane-motion.tsx). A
- * window too narrow to pin the sidebar folds it, and a folded sidebar floats
+ * opening, shutting, or growing the side panel changes the layout at once.
+ * A window too narrow to pin the sidebar folds it, and a folded sidebar floats
  * over the work rather than beside it (`sidebar-collapse.ts`), put away by a
  * press outside it and its toggle. A stage as narrow as a phone's stands the
  * window as one pane at a time (`shell-room.ts`): the sidebar is a drawer its
@@ -1142,6 +1151,9 @@ export function ShellPlaces(): React.JSX.Element {
   const { account } = settings;
   useFocusHandedBack(focusHolder);
   const bar = useBarStanding(tasks);
+  // The marks the pages hold on the shell (`shell-marks.tsx`), worn on its element.
+  const marks = useShellMarks();
+  const shellRef = useMemo(() => joinRefs(shell, marks.ref), [shell, marks.ref]);
   const inboxOpen = bar.inbox.open;
   const boardOpen = bar.place === ROUTED_PLACE.BOARD;
   const inboxItemShown = bar.inbox.chosen !== undefined;
@@ -1166,116 +1178,119 @@ export function ShellPlaces(): React.JSX.Element {
 
   return (
     <div
-      ref={shell}
-      className="desktop-shell"
+      ref={shellRef}
+      className="desktop-shell places-shell"
       data-room={room}
       data-sidebar-collapsed={String(placed.collapsed)}
       data-sidebar-overlay={placed.overlay}
       data-panel-toggle={String(panelToggle && room !== SHELL_ROOM.NARROW)}
       data-mobile-bar={String(barShown)}
     >
-      <DesktopSidebar
-        sidebar={placed}
-        history={history}
-        tasks={tasks}
-        tab={tab}
-        onTabChange={onTabChange}
-        account={account}
-        updates={settings.updates}
-        onSignOut={settings.onSignOut}
-        onPressWithin={keepOverlay}
-        room={room}
-        watched={watched}
-      />
-      {room === SHELL_ROOM.NARROW ? <DrawerScrim open={drawerOver} /> : null}
-      <main
-        className="desktop-main"
-        inert={drawerOver || phoneTasks}
-        data-inbox-shown={String(inboxOpen)}
-      >
-        {/* A chip of an agent off its task's page names its model and its starter as the agent's tab does. */}
-        <MentionedAgents value={mentionedAgents}>
-          <ChipCards value={chipCards}>
-            <Outlet />
-          </ChipCards>
-        </MentionedAgents>
-        {/* Note that the Inbox kept stands after the place shown, so a lookup of the place's first box finds the place's,
+      <ShellMarks hold={marks.hold}>
+        {/* A wide room stands the sidebar and the work as one panel beside the workspaces' column, under the title bar (`window-frame.tsx`). */}
+        {room === SHELL_ROOM.NARROW ? null : (
+          <WorkspaceColumn tasks={tasks} onPointerLeave={(event) => leaveFrame(sidebar, event)} />
+        )}
+        <DesktopSidebar
+          sidebar={placed}
+          tasks={tasks}
+          tab={tab}
+          onTabChange={onTabChange}
+          account={account}
+          updates={settings.updates}
+          onSignOut={settings.onSignOut}
+          onPressWithin={keepOverlay}
+          room={room}
+          watched={watched}
+        />
+        {room === SHELL_ROOM.NARROW ? <DrawerScrim open={drawerOver} /> : null}
+        <main
+          className="desktop-main"
+          inert={drawerOver || phoneTasks}
+          data-inbox-shown={String(inboxOpen)}
+        >
+          {/* A chip of an agent off its task's page names its model and its starter as the agent's tab does. */}
+          <MentionedAgents value={mentionedAgents}>
+            <ChipCards value={chipCards}>
+              <Outlet />
+            </ChipCards>
+          </MentionedAgents>
+          {/* Note that the Inbox kept stands after the place shown, so a lookup of the place's first box finds the place's,
             and beside every place's route rather than in one, so another place standing, Admin, the Board, or a person's
             page, lets go of nothing it held; its own route draws nothing in the `Outlet` (`InboxPlace`). */}
-        {inboxOpen || inboxKept ? (
-          <KeptPage shown={inboxOpen} chipCards={chipCards} mentionedAgents={mentionedAgents}>
-            <DesktopInbox tasks={tasks} room={room} phoneStart={phoneAccount} />
-          </KeptPage>
-        ) : null}
-      </main>
-      {barShown ? <MobileBar tasks={tasks} /> : null}
-      {/* Folded, the sidebar's call card floats in the corner it would have stood over. */}
-      <CallCardDock docked={sidebar.collapsed} surface={CALL_CARD_SURFACE.FLOATING} />
-      {/* Note that the floating sidebar's title-bar row is claimed back from the work's drag strips here, after the work,
+          {inboxOpen || inboxKept ? (
+            <KeptPage shown={inboxOpen} chipCards={chipCards} mentionedAgents={mentionedAgents}>
+              <DesktopInbox tasks={tasks} room={room} phoneStart={phoneAccount} />
+            </KeptPage>
+          ) : null}
+        </main>
+        {barShown ? <MobileBar tasks={tasks} /> : null}
+        {/* Folded, the sidebar's call card floats in the corner it would have stood over. */}
+        <CallCardDock docked={sidebar.collapsed} surface={CALL_CARD_SURFACE.FLOATING} />
+        {/* Note that the floating sidebar's title-bar row is claimed back from the work's drag strips here, after the work,
           because a later drag region wins and the sidebar comes before the work, so its Back and Forward keep their presses. */}
-      {sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED && room === SHELL_ROOM.WIDE ? (
-        <div className="sidebar-float-claim" />
-      ) : null}
-      {/* The folded sidebar peeks out while the pointer rests at the window's left edge, as Linear's does;
+        {sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED && room === SHELL_ROOM.WIDE ? (
+          <div className="sidebar-float-claim" />
+        ) : null}
+        {/* The folded sidebar peeks out while the pointer rests at the window's left edge, as Linear's does;
           a narrow room's drawer opens by its toggle alone, as a phone's does. */}
-      {sidebar.collapsed &&
-      sidebar.overlay === SIDEBAR_OVERLAY.CLOSED &&
-      room === SHELL_ROOM.WIDE ? (
-        <div
-          className="sidebar-peek-edge"
-          data-sidebar-peek-edge=""
-          onPointerEnter={() => sidebar.onOverlay(SIDEBAR_OVERLAY.PEEK)}
-        />
-      ) : null}
-      {/* Note that they follow the drag strips they cover, because a later drag region wins.
+        {sidebar.collapsed &&
+        sidebar.overlay === SIDEBAR_OVERLAY.CLOSED &&
+        room === SHELL_ROOM.WIDE ? (
+          <div
+            className="sidebar-peek-edge"
+            data-sidebar-peek-edge=""
+            onPointerEnter={() => sidebar.onOverlay(SIDEBAR_OVERLAY.PEEK)}
+          />
+        ) : null}
+        {/* Note that they follow the drag strips they cover, because a later drag region wins.
           Folded, the sidebar's offline pill stands here, as its New task does. */}
-      {/* A phone's every page heads itself with one row of its own (`phone-head.tsx`), its way back or its one control
+        {/* A phone's every page heads itself with one row of its own (`phone-head.tsx`), its way back or its one control
           where these stood; off the places bar's places, the drawer opens by a swipe in from the screen's edge. */}
-      {room === SHELL_ROOM.NARROW ? (
-        <SidebarChord sidebar={sidebar} />
-      ) : (
-        <PanePin
-          as={PANE_PIN_ELEMENT.DIV}
-          className="title-bar-controls"
-          onPin={keepOverlay}
-          onPointerLeave={(event) => leaveTitleBar(sidebar, event)}
-        >
-          <SidebarToggle sidebar={sidebar} />
-          {/* While the sidebar floats over the work, its workspace row's New task is the one in sight. */}
-          {sidebar.collapsed && sidebar.overlay === SIDEBAR_OVERLAY.CLOSED ? (
-            <NewTaskButton tasks={tasks} />
-          ) : null}
-          {sidebar.collapsed ? (
-            <ReplayUnmask>
-              <OfflineMark />
-            </ReplayUnmask>
-          ) : null}
-        </PanePin>
-      )}
-      {/* A phone's page offers the panel from its ⋯, and the panel, open, heads itself with its way out. */}
-      {panelToggle && room === SHELL_ROOM.NARROW ? (
-        <SidePanelChord
-          panel={tasks.sidePanel}
-          disabled={descriptionToggle && tasks.region.kind !== TASK_REGION.READY}
-        />
-      ) : panelToggle ? (
-        <div ref={setToggleRoom} className="title-bar-controls" data-edge="end" inert={drawerOver}>
-          <SidePanelToggle
+        {room === SHELL_ROOM.NARROW ? (
+          <SidebarChord sidebar={sidebar} />
+        ) : (
+          <WindowTitleBar
+            history={history}
+            workspaceName={tasks.workspace?.name}
+            onPointerLeave={(event) => leaveFrame(sidebar, event)}
+            lead={
+              <PanePin as={PANE_PIN_ELEMENT.DIV} className="title-bar-controls" onPin={keepOverlay}>
+                <SidebarToggle sidebar={sidebar} />
+                {/* While the sidebar floats over the work, its workspace row's New task is the one in sight. */}
+                {sidebar.collapsed && sidebar.overlay === SIDEBAR_OVERLAY.CLOSED ? (
+                  <NewTaskButton tasks={tasks} />
+                ) : null}
+                {sidebar.collapsed ? (
+                  <ReplayUnmask>
+                    <OfflineMark />
+                  </ReplayUnmask>
+                ) : null}
+              </PanePin>
+            }
+          />
+        )}
+        {/* A phone's page offers the panel from its ⋯, and the panel, open, heads itself with its way out. */}
+        {panelToggle && room === SHELL_ROOM.NARROW ? (
+          <SidePanelChord
             panel={tasks.sidePanel}
             disabled={descriptionToggle && tasks.region.kind !== TASK_REGION.READY}
           />
-        </div>
-      ) : null}
-      {newTaskDialog}
-      <PaneGlide
-        root={shell}
-        place={tasks.sidePanel.stop}
-        layout={{
-          sidebarCollapsed: sidebar.collapsed,
-          panelOpen: tasks.sidePanel.open,
-          panelFullScreen: tasks.sidePanel.fullScreen,
-        }}
-      />
+        ) : panelToggle ? (
+          <div
+            ref={setToggleRoom}
+            className="title-bar-controls"
+            data-edge="end"
+            inert={drawerOver}
+          >
+            <SidePanelToggle
+              panel={tasks.sidePanel}
+              disabled={descriptionToggle && tasks.region.kind !== TASK_REGION.READY}
+            />
+          </div>
+        ) : null}
+        {newTaskDialog}
+      </ShellMarks>
     </div>
   );
 }

@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 
 /**
- * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; and a Manager's Inbox tab lists its threads as the window's Inbox's view chooses. Synthetic throughout.
+ * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses; and a Manager's page on a phone stands on its chat with its threads. Synthetic throughout.
  */
 
 import assert from "node:assert/strict";
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  type AgentInboxMessagedView,
+  type AgentInboxMessageParams,
+  INBOX_SCOPE_KIND,
+} from "@repo/features/agent-view";
 import {
   AGENT_KIND,
   AGENT_RUNTIME,
@@ -21,12 +26,16 @@ import {
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ManagerFace } from "@repo/features/manager-face";
 import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
-import type { TasksSkillsParams } from "@repo/features/tasks-view";
+import { IDLE_TASKS_VIEW, type TasksSkillsParams } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { experimentsOn } from "@repo/settings/testing";
+import { relayout } from "@repo/ui/testing/resize-observer";
 import { MESSAGE_ROLE } from "@repo/wire";
 import {
   createMemoryHistory,
@@ -36,12 +45,13 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { Effect } from "effect";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { appBridge } from "../app-bridge.js";
 import { runAppCommand } from "../app-commands.js";
 import { RoutedExitsProvider } from "../places/routed-exits.js";
+import { type MessageReveal, MessageRevealProvider } from "../tasks/message-links.js";
 import { useSidePanel } from "../tasks/use-side-panel.js";
 import {
   type AnyAct,
@@ -51,12 +61,23 @@ import {
   fakeActsAnswer,
 } from "../testing/app-bridge.js";
 import { handHostReads, handInboxItems, handState, holdPages } from "../testing/app-state.js";
-import { editorBundleLanded, installEditorLayout, typeInComposer } from "../testing/composer.js";
+import {
+  composerEditor,
+  editorBundleLanded,
+  installEditorLayout,
+  typeInComposer,
+} from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
-import { ACME, SHOW_KEY, WHOSE_KEY } from "../testing/desktop-inbox.js";
+import { ACME, menuItem, SHOW_KEY, WHOSE_KEY } from "../testing/desktop-inbox.js";
 import { overListedTasks } from "../testing/desktop-sidebar.js";
+import { pointerCross } from "../testing/pointer-cross.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
-import { pushedTranscripts, tasksControl } from "../testing/tasks-control.js";
+import {
+  agentsControl,
+  pushedTranscripts,
+  taskAgentsOf,
+  tasksControl,
+} from "../testing/tasks-control.js";
 import { AgentRoutePage } from "./desktop-agent-page.js";
 
 const MANAGER: ListedAgent = {
@@ -322,6 +343,74 @@ test("a Manager's page stands Settings as a button beside its ⋯, which opens i
   assert.ok(document.querySelector('[role="dialog"]'), "Settings opens the Manager's card");
 });
 
+test("a Manager's ⋯ Change face opens its name's field with the face's picker in the bar's lead, whose colors end nothing, and a face picked there is changed with the focus back in the name", async () => {
+  handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: {} } });
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  const faced: { agentId: string; face: ManagerFace }[] = [];
+
+  const manager: ListedAgent = {
+    ...MANAGER,
+    kind: AGENT_KIND.MANAGER,
+    face: { character: "ghost", color: "yellow" },
+  };
+
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+
+  const tasks = tasksControl({
+    shown: true,
+    workspace: ACME,
+    listedAgents: [manager],
+    agents: taskAgentsOf(
+      agentsControl({
+        onFace: (agentId, face) => {
+          faced.push({ agentId, face });
+
+          return Promise.resolve({ agent: { ...manager, face } });
+        },
+      }),
+    ),
+  });
+
+  const container = await mountAgentPage(history, tasks);
+
+  const more =
+    container.querySelector<HTMLElement>('button[aria-label="Agent actions"]') ??
+    assert.fail("the head stands its ⋯");
+
+  act(() => more.click());
+
+  const change =
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+      item.textContent?.startsWith("Change face"),
+    ) ?? assert.fail("the ⋯ offers Change face");
+
+  await act(async () => change.click());
+  const field = () => container.querySelector<HTMLInputElement>('input[aria-label="Agent name"]');
+
+  assert.ok(field(), "the title is its field");
+
+  const cat =
+    document.querySelector<HTMLButtonElement>('button[aria-label="Cat"]') ??
+    assert.fail("the face's picker stands open beside the name");
+
+  await act(async () => cat.click());
+
+  const purple =
+    document.querySelector<HTMLButtonElement>('.ui-icon-picker-flyout [aria-label="Purple"]') ??
+    assert.fail("the cat floats its colors");
+
+  assert.ok(field(), "the colors floating end nothing");
+  await act(async () => purple.click());
+  await vi.waitFor(() =>
+    assert.deepEqual(faced, [{ agentId: MANAGER.id, face: { character: "cat", color: "purple" } }]),
+  );
+  await vi.waitFor(() =>
+    assert.equal(document.activeElement, field(), "the name takes the focus back"),
+  );
+});
+
 test("a page a Manager's words link opens in the panel beside its chat, read on its task, as a task's page opens one, the Manager's page still standing", async () => {
   const taskId = "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d";
   const pageId = "3c4d5e6f-0000-4000-8000-000000000001";
@@ -418,6 +507,285 @@ test("a Manager's Inbox tab counts its open threads, and the dock over its box o
   );
 });
 
+/** A Manager's chat message, said by the Manager, in the thread of `threadRoot` where one is named. */
+function said(
+  id: string,
+  seq: number,
+  text: string,
+  threadRoot: string | null,
+): ManagerChatLiveMessage {
+  return {
+    id,
+    seq,
+    clientKey: `key-${id}`,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Release manager",
+    text,
+    attachments: [],
+    threadRoot,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: seq * 1_000,
+    editedAt: null,
+  };
+}
+
+/** A Manager whose chat holds one message with one reply in its thread, newest first, as the service pages it. */
+function managerWithThread(): ListedAgent {
+  handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: {} } });
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+  handState(
+    {},
+    {
+      tasks: IDLE_TASKS_VIEW,
+      [LIVE_READ.MANAGER_CHAT]: {
+        [manager.id]: {
+          rows: {
+            messages: [
+              said("reply", 2, "The web app's.", "first"),
+              said("first", 1, "On it.", null),
+            ],
+            sending: [],
+          },
+        },
+      },
+    },
+  );
+
+  return manager;
+}
+
+test("a Manager's page on a phone stands on its chat, a message's thread summed under it, with no row of views, where its transcript stood", async () => {
+  const manager = managerWithThread();
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+
+  const container = await mountAgentPage(history, tasks, () =>
+    createElement(AgentRoutePage, { tasks, away: { label: "Home", onPress: () => {} } }),
+  );
+
+  const page = container.querySelector(".agent-page") ?? assert.fail("the Manager's page stands");
+  assert.match(page.textContent ?? "", /On it\./u, "the chat's message stands");
+  assert.match(page.textContent ?? "", /1 reply/u, "its thread's reply is summed under it");
+  assert.equal(page.querySelector("[role='tablist']"), null, "no row of views stands");
+});
+
+test("a Manager's chat says Asked you after the summary of a thread whose ask waits on the reader, and nothing after a plain thread's", async () => {
+  const reader = { userId: "user-reader", name: "Dana Reyes" };
+
+  const asking = {
+    ...ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d05", "Cut it?", 10),
+    key: "c3d4e5f6",
+    waitsOn: reader,
+  };
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+
+  handState(
+    {},
+    {
+      tasks: IDLE_TASKS_VIEW,
+      [LIVE_READ.MANAGER_CHAT]: {
+        [manager.id]: {
+          rows: {
+            messages: [
+              said(asking.key, 4, "Tagging now?", "b2c3d4e5"),
+              said("b2c3d4e5", 3, "Cut the release?", null),
+              said("reply", 2, "The web app's.", "first"),
+              said("first", 1, "On it.", null),
+            ],
+            sending: [],
+          },
+        },
+      },
+    },
+  );
+
+  handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [asking] } } });
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+
+  const tasks = tasksControl({
+    shown: true,
+    workspace: ACME,
+    listedAgents: [manager],
+    me: reader.userId,
+  });
+
+  const container = await mountAgentPage(history, tasks);
+
+  // Each thread's summary, and the mark beside it where one stands.
+  const summaries = [...container.querySelectorAll(".ui-thread-replies")].map((summary) => [
+    summary.textContent,
+    summary.nextElementSibling?.textContent ?? null,
+  ]);
+
+  assert.deepEqual(summaries, [
+    ["1 reply", null],
+    ["1 reply", "·Asked you"],
+  ]);
+});
+
+/** Opens the thread of the message under `container` that sums it, from that summary. */
+async function openThread(container: HTMLElement): Promise<void> {
+  const summary =
+    [...container.querySelectorAll<HTMLElement>("button")].find((button) =>
+      /1 reply/u.test(button.textContent ?? ""),
+    ) ?? assert.fail("the message sums its thread");
+
+  act(() => summary.click());
+  await settleQueries();
+}
+
+/** The thread standing in the page under `container`; none while it is shut. */
+function threadShown(container: HTMLElement): Element | null {
+  return container.querySelector(".agent-page section[aria-label='Thread']");
+}
+
+test("a wide Manager's page opens a message's thread inside Messages beside the chat, not in the panel, and its close and Escape shut it", async () => {
+  const manager = managerWithThread();
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const container = await mountAgentPage(history, tasks);
+
+  await openThread(container);
+
+  const thread = threadShown(container) ?? assert.fail("the thread stands in the page");
+
+  assert.match(thread.textContent ?? "", /The web app's\./u, "the thread shows its reply");
+  assert.match(
+    container.querySelector(".agent-page")?.textContent ?? "",
+    /On it\./u,
+    "the chat still stands beside it",
+  );
+  assert.equal(container.querySelector('aside[aria-label="Panel"]'), null, "no panel opens");
+
+  const close =
+    container.querySelector<HTMLElement>("button[aria-label='Close thread']") ??
+    assert.fail("the thread offers its close");
+
+  act(() => close.click());
+  await settleQueries();
+  assert.equal(threadShown(container), null, "the close shuts the thread");
+
+  await openThread(container);
+  assert.notEqual(threadShown(container), null, "the thread opens again");
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.CLOSE_THREAD), "Escape closes the thread");
+  });
+  await settleQueries();
+  assert.equal(threadShown(container), null, "Escape shuts the thread");
+});
+
+test("with a thread open beside a Manager's chat, ⌘F finds in whichever of the two the reader was in last", async () => {
+  const manager = managerWithThread();
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const container = await mountAgentPage(history, tasks);
+  await openThread(container);
+
+  const thread = threadShown(container) ?? assert.fail("the thread stands in the page");
+
+  const chat =
+    container.querySelector(".agent-page .desktop-task-column") ??
+    assert.fail("the chat stands beside it");
+
+  /** The reader pressing in `where`, then ⌘F. */
+  const findFrom = (where: Element) => {
+    act(() => {
+      where.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    act(() => {
+      assert.ok(runAppCommand(APP_COMMAND.FIND), "the page offers find");
+    });
+  };
+
+  /** Whether the find bar stands over the scope holding `inside`. */
+  const barOver = (inside: Element) =>
+    inside.closest(".find-scope")?.querySelector(":scope > .find-bar") != null;
+
+  findFrom(chat);
+  assert.equal(barOver(chat), true, "from the chat, it finds in the chat");
+  assert.equal(barOver(thread), false, "not in the thread");
+
+  findFrom(thread);
+  assert.equal(barOver(thread), true, "from the thread, it finds in the thread");
+});
+
+test("while a Manager's thread stands alone over its chat, ⌘F finds in the thread, a link to a reply lands in its thread, and a link to a message of the chat closes the thread", async () => {
+  const manager = managerWithThread();
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  let ask: (reveal: MessageReveal) => void = () => undefined;
+
+  /** The page under a link's standing ask, which `ask` raises. */
+  function Asked(): React.ReactNode {
+    const [reveal, setReveal] = useState<MessageReveal | undefined>(undefined);
+    ask = setReveal;
+
+    return createElement(
+      MessageRevealProvider,
+      { value: { reveal, onRevealed: () => undefined } },
+      createElement(AgentRoutePage, { tasks }),
+    );
+  }
+
+  const container = await mountAgentPage(history, tasks, Asked);
+  await openThread(container);
+
+  // The reader was in the chat last, before Messages narrowed.
+  const chat =
+    container.querySelector(".agent-page .desktop-task-column") ??
+    assert.fail("the chat stands beside the thread");
+
+  act(() => {
+    chat.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  });
+
+  // Messages stands narrower than the chat's least and the thread's together, so the thread stands alone.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("ui-side-split") ? new DOMRect(0, 0, 600, 800) : new DOMRect();
+  });
+  act(() => relayout());
+
+  const split =
+    container.querySelector<HTMLElement>(".ui-side-split") ?? assert.fail("the split stands");
+
+  assert.equal(split.hasAttribute("data-alone"), true, "the thread stands alone over the chat");
+
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.FIND), "the page offers find");
+  });
+  assert.ok(
+    container.querySelector(".manager-thread-pane > .find-bar"),
+    "⌘F finds in the thread, the one pane shown",
+  );
+
+  act(() => ask({ agentId: manager.id, messageId: "reply", ask: 1 }));
+  await settleQueries();
+  assert.match(
+    threadShown(container)?.textContent ?? "",
+    /The web app's\./u,
+    "a link to a reply lands in its thread",
+  );
+
+  act(() => ask({ agentId: manager.id, messageId: "first", ask: 2 }));
+  await settleQueries();
+
+  assert.equal(threadShown(container), null, "the thread closes");
+  assert.equal(split.hasAttribute("data-alone"), false, "the chat shows again");
+});
+
 test("a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, offering that view's menu", async () => {
   const answered: InboxItem = {
     ...ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d03", "Rename the branch?", 5),
@@ -460,4 +828,191 @@ test("a Manager's Inbox tab lists its threads as the window's Inbox's view choos
     /Rename the branch\?/u,
     "the answered thread is left out under the window's Inbox's Open",
   );
+});
+
+/** The item a Manager's reply in its chat asks in, keyed by the reply's id. */
+const CHAT_ASKING = {
+  ...ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d04", "Cut the release?", 10),
+  key: "b2c3d4e5",
+};
+
+/**
+ * A Manager whose chat's reply carries `CHAT_ASKING`, its thread opened,
+ * each message to the Inbox answered by `messageInbox` and each to the chat
+ * by `chatAnswer`, else left on its way: the thread, its Inbox box, and what
+ * was sent to the Inbox.
+ */
+async function openChatAsk(
+  messageInbox: () => Promise<AgentInboxMessagedView> = () => new Promise(() => undefined),
+  chatAnswer: Promise<FakeActAnswer> = Promise.withResolvers<FakeActAnswer>().promise,
+): Promise<{ thread: Element; box: Element; messaged: readonly AgentInboxMessageParams[] }> {
+  const root = "a1b2c3d4";
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+  handState(
+    {},
+    {
+      tasks: IDLE_TASKS_VIEW,
+      [LIVE_READ.MANAGER_CHAT]: {
+        [manager.id]: {
+          rows: {
+            messages: [
+              said(CHAT_ASKING.key, 2, "Tagging now?", root),
+              said(root, 1, "Cut it?", null),
+            ],
+            sending: [],
+          },
+        },
+      },
+    },
+  );
+  handInboxItems({
+    rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [CHAT_ASKING] } },
+  });
+
+  const messaged: AgentInboxMessageParams[] = [];
+  const previous = fakeActsAnswer();
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      return request.kind === ACT_KIND.AGENTS_CHAT_SEND ? chatAnswer : previous(request);
+    },
+  });
+
+  const agents = taskAgentsOf(
+    agentsControl({
+      messageInbox: (params) => {
+        messaged.push(params);
+
+        return messageInbox();
+      },
+    }),
+  );
+
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager], agents });
+  const container = await mountAgentPage(history, tasks);
+  await openThread(container);
+
+  const thread = threadShown(container) ?? assert.fail("the thread stands in the page");
+  const box = thread.querySelector("form.inbox-answer") ?? assert.fail("the Inbox's box stands");
+
+  return { thread, box, messaged };
+}
+
+/**
+ * `openChatAsk`'s thread, the reader having picked Yes, or typed `words`
+ * without picking, and pressed Send in the thread's box: the thread and what
+ * was sent to the Inbox.
+ */
+async function answerChatAsk(
+  messageInbox: () => Promise<AgentInboxMessagedView>,
+  words?: string,
+  chatAnswer?: Promise<FakeActAnswer>,
+): Promise<{ thread: Element; messaged: readonly AgentInboxMessageParams[] }> {
+  const { thread, box, messaged } = await openChatAsk(messageInbox, chatAnswer);
+
+  if (words === undefined) {
+    const yes =
+      [...box.querySelectorAll<HTMLElement>("button")].find(
+        (button) => button.textContent === "Yes",
+      ) ?? assert.fail("the box holds the ask's options");
+
+    act(() => yes.click());
+  } else {
+    typeInComposer(box, words);
+  }
+
+  await settleQueries();
+
+  const send =
+    box.querySelector<HTMLButtonElement>('button[type="submit"]') ??
+    assert.fail("the box has its Send");
+
+  act(() => send.click());
+  await settleQueries();
+
+  return { thread, messaged };
+}
+
+test("a Manager's open ask keyed by the id of a reply in its chat stands in that reply's thread's box, whose Send answers it through the Inbox with the option picked", async () => {
+  const { messaged } = await answerChatAsk(() => new Promise(() => undefined));
+
+  assert.deepEqual(
+    messaged.map(({ itemId, answers }) => ({ itemId, choices: answers?.choices })),
+    [{ itemId: CHAT_ASKING.id, choices: ["Yes"] }],
+  );
+});
+
+test("words that answer nothing, sent from a Manager's thread while its ask waits, that the host never hears come back into the ask's box", async () => {
+  const { thread } = await answerChatAsk(
+    () => new Promise(() => undefined),
+    "Hold on, checking the changelog first.",
+    Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "The window closed." }),
+  );
+
+  const box = thread.querySelector("form.inbox-answer") ?? assert.fail("the ask still waits");
+  await vi.waitFor(() =>
+    assert.equal(composerEditor(box).textContent, "Hold on, checking the changelog first."),
+  );
+});
+
+test("an answer to a Manager's ask in its chat's thread that did not go stands over the box, Not delivered", async () => {
+  const { thread } = await answerChatAsk(() =>
+    Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+  );
+
+  const notDelivered = [...thread.querySelectorAll(".ui-channel-message")].find((row) =>
+    row.querySelector('button[aria-label="Not delivered"]'),
+  );
+
+  assert.ok(notDelivered, "the answer stands as the reader's message, Not delivered");
+  assert.ok(
+    notDelivered.compareDocumentPosition(
+      thread.querySelector("form.inbox-answer") ?? assert.fail("the box"),
+    ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    "over the box",
+  );
+});
+
+test("a Manager's open ask in its chat's thread is resolved without an answer as the Inbox resolves one: from the menu of the message it stands on, and from the × over its controls, which closes its item at the revision shown", async () => {
+  const closed: { itemId: string; revision: number }[] = [];
+  const previous = fakeActsAnswer();
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind !== ACT_KIND.AGENTS_INBOX_CLOSE) return previous(request);
+      const { itemId, revision } = request.payload;
+      closed.push({ itemId, revision });
+
+      return new Promise(() => undefined);
+    },
+  });
+
+  const { thread, box } = await openChatAsk();
+
+  const asking =
+    thread.querySelector(`[data-message-id="${CHAT_ASKING.key}"]`) ??
+    assert.fail("the message the ask stands on");
+
+  pointerCross(document.body, asking);
+
+  const more =
+    asking.querySelector<HTMLButtonElement>('button[aria-label="Message actions"]') ??
+    assert.fail("the message's bar opens its menu");
+
+  act(() => more.click());
+  menuItem("Resolve");
+  act(() => more.click());
+
+  const close =
+    box.querySelector<HTMLButtonElement>('button[aria-label="Resolve"]') ??
+    assert.fail("the ask's controls stand under Resolve's ×");
+
+  act(() => close.click());
+  await settleQueries();
+
+  assert.deepEqual(closed, [{ itemId: CHAT_ASKING.id, revision: CHAT_ASKING.revision }]);
 });

@@ -1022,7 +1022,7 @@ export interface AgentsControl {
  * where it is a fork, the MCP servers switched off for it, where it runs
  * where the developer picked it, the permission mode its Permissions row
  * picked, and the agent and message it forks, where it is a fork
- * (`fork-model.ts`).
+ * (`@repo/features/agent-fork-model`).
  */
 export interface AgentDraft {
   readonly id: string;
@@ -1358,7 +1358,7 @@ export function useAgents(input: {
   const { mutateAsync: sendStop } = useMutationCalls(actMutation(ACT_KIND.AGENTS_STOP));
   const sendSuggestion = useSuggestionSender();
   const { mutateAsync: sendRewind } = useMutationCalls(actMutation(ACT_KIND.AGENTS_REWIND));
-  const { mutate: sendUnsend } = useMutationCalls(actMutation(ACT_KIND.AGENTS_UNSEND));
+  const { mutateAsync: sendUnsend } = useMutationCalls(actMutation(ACT_KIND.AGENTS_UNSEND));
   const { mutateAsync: sendClear } = useMutationCalls(actMutation(ACT_KIND.AGENTS_CLEAR));
   const { mutateAsync: sendMove } = useMutationCalls(actMutation(ACT_KIND.AGENTS_MOVE));
 

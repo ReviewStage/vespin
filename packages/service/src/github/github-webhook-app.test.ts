@@ -149,6 +149,9 @@ function relayRepository(pull: PullRequestFixture, ref: string) {
     if (!url.pathname.startsWith(base)) return undefined;
     const path = url.pathname.slice(base.length);
 
+    // The repository's own record is GitHub's, read as its installation was given it.
+    if (path === "") return undefined;
+
     if (path === "/pulls") return Response.json([pullJson()]);
 
     if (path === "/pulls/41") return Response.json(pullJson());
@@ -176,7 +179,6 @@ function environment(secret: string | undefined): HostedEnvironmentValues {
     posthogApiHost: undefined,
     posthogProjectApiKey: undefined,
     posthogIngestHost: undefined,
-    posthogDistinctIdKey: undefined,
     cronSecret: undefined,
     githubWebhookSecret: secret === undefined ? undefined : Redacted.make(secret),
     providerKeyEncryptionKeys: undefined,
@@ -317,7 +319,7 @@ const openAgent = (pull: PullRequestFixture) =>
       assert.fail("the start made no agent"),
     ).agent;
 
-    const ref = `luke/teammate-invitations-${randomUUID()}`;
+    const ref = `agent/teammate-invitations-${randomUUID()}`;
     yield* updateAgentBranch(owner, agent.id, ref);
     const github = githubReaching([installation], undefined, undefined, relayRepository(pull, ref));
 
@@ -984,7 +986,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
   );
 
   it.effect(
-    "a person opening, reopening, or marking ready a pull request from a luke/ branch of the repository is Vespin's agents, as a coding agent writing as its developer does, while a person's push to it, a fork's luke/ branch, and any other branch are people's",
+    "a person opening, reopening, or marking ready a pull request from an agent/ branch of the repository is Vespin's agents, as a coding agent writing as its developer does, while a person's push to it, a fork's agent/ branch, and any other branch are people's",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -1043,12 +1045,12 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const counts = [];
 
         for (const payload of [
-          pull("opened", developer, "luke/invitations"),
-          pull("ready_for_review", developer, "luke/invitations"),
-          pull("reopened", developer, "luke/invitations"),
-          pull("synchronize", { type: "Bot", login: "luke[bot]" }, "luke/invitations"),
-          pull("synchronize", developer, "luke/invitations"),
-          pull("opened", developer, "luke/invitations", "Stranger/agents-fork"),
+          pull("opened", developer, "agent/invitations"),
+          pull("ready_for_review", developer, "agent/invitations"),
+          pull("reopened", developer, "agent/invitations"),
+          pull("synchronize", { type: "Bot", login: "luke[bot]" }, "agent/invitations"),
+          pull("synchronize", developer, "agent/invitations"),
+          pull("opened", developer, "agent/invitations", "Stranger/agents-fork"),
           pull("opened", developer, "invitations"),
         ]) {
           yield* answer(github, SECRET, delivery("pull_request", payload));
@@ -1061,14 +1063,14 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           [0, 3], // and reopens it
           [0, 4], // its push is the App's, which is our agents'
           [1, 4], // the developer's own push to the agent's branch is a person's
-          [2, 4], // a fork's luke/ branch is no agent's
+          [2, 4], // a fork's agent/ branch is no agent's
           [3, 4], // any other branch is a person's
         ]);
       }),
   );
 
   it.effect(
-    "a failed check suite queues a run on a branch it keeps to or on the repository's default branch, but not on a coding agent's own luke/ branch",
+    "a failed check suite queues a run on a branch it keeps to or on the repository's default branch, but not on a coding agent's own agent/ branch",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -1084,7 +1086,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             trigger: {
               kind: AUTOMATION_TRIGGER.GITHUB,
               event: GITHUB_TRIGGER_EVENT.CHECK_FAILED,
-              branches: ["main", "luke/fix-ci"],
+              branches: ["main", "agent/fix-ci"],
             },
             action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Make main green." },
             guards: AUTOMATION_DEFAULT_GUARDS,
@@ -1136,7 +1138,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const failedAgent = yield* answer(
           github,
           SECRET,
-          delivery("check_suite", suite("luke/fix-ci", "failure")),
+          delivery("check_suite", suite("agent/fix-ci", "failure")),
         );
 
         const failedTrunk = yield* answer(

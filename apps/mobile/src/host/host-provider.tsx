@@ -1,12 +1,12 @@
 // host-provider.tsx -- the host started as the app mounts, its document followed into the Query client every screen reads.
 
-import type { ListedAgent } from "@repo/features/agent-wire";
-import type { TaskSummary } from "@repo/features/task-wire";
 import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
+import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import type { TaskListCollections } from "@repo/host/task-list-following";
+import type { TaskListRowsSource } from "@repo/host/task-list-kept-rows";
 import { listenToRow } from "@repo/host/task-list-row-readers";
-import { type Collection, useLiveQuery } from "@tanstack/react-db";
+import type { Collection } from "@tanstack/react-db";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect } from "effect";
 import Constants from "expo-constants";
@@ -30,17 +30,24 @@ import {
   noteHostStood,
   noteLaunchPhase,
 } from "../launch-phases.js";
-import { HostFailedScreen, HostStartingScreen } from "../screens/host-failed.js";
-import { releaseSplashAfterFrame } from "../splash.js";
+import { HostFailedScreen } from "../screens/host-failed.js";
+import { releaseSplashAfterFrame, releaseSplashForLanding } from "../splash.js";
 import { followAppStateInto } from "./app-state-query.js";
-import { busyAccountAnswer } from "./busy-account-server.js";
+import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
 import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
 import {
   launchBusyAccount,
+  launchBusyAccountOrigin,
+  launchDueReminder,
   launchFixtureProfile,
+  launchInboxFeed,
   launchInboxOff,
+  launchLandManagerChat,
+  launchLandThreads,
   launchMachineAsk,
+  launchMediaOrigin,
   launchRefusesWrites,
+  launchResetCredits,
   launchSetupOwed,
   launchStubsAuthServer,
   launchUpdateNeeded,
@@ -52,7 +59,7 @@ import {
   startMobileHost,
 } from "./mobile-runtime.js";
 import { followQueryLifecycle } from "./query-lifecycle.js";
-import { standStubAuthServer, stubAuthSession } from "./stub-auth-server.js";
+import { type StubAnswer, standStubAuthServer, stubAuthSession } from "./stub-auth-server.js";
 
 /** The version a build that names none reports, which no shipped build is. */
 const UNVERSIONED = "0.0.0";
@@ -71,6 +78,8 @@ type Standing =
       readonly acts: ActPortClient;
       readonly follow: HostFollow;
       readonly count: HostCount;
+      readonly inboxRows: InboxRowsSource;
+      readonly taskListRows: TaskListRowsSource;
     }
   | { readonly failed: true };
 
@@ -85,6 +94,31 @@ const HostCounts = createContext<HostCount | undefined>(undefined);
 
 /** The task list's collections, fed from the document the client holds, once the host stands. */
 const TaskListCollectionsContext = createContext<TaskListCollections | undefined>(undefined);
+
+/** The pool's Inbox kind, which the screens read where its items are kept on disk, once the host stands. */
+const InboxRowsContext = createContext<InboxRowsSource | undefined>(undefined);
+
+/** The task list's kept kinds, which the screens read where its plans and agents are kept on disk, once the host stands. */
+const TaskListRowsContext = createContext<TaskListRowsSource | undefined>(undefined);
+
+/** The task list's kept kinds, for a live query over its kept plans and agents, for a screen drawn under `HostProvider`. */
+export function useTaskListRowsSource(): TaskListRowsSource {
+  const source = useContext(TaskListRowsContext);
+
+  if (source === undefined)
+    throw new Error("A screen read the task list outside the host's provider.");
+
+  return source;
+}
+
+/** The pool's Inbox kind, for a live query over its kept items, for a screen drawn under `HostProvider`. */
+export function useInboxRowsSource(): InboxRowsSource {
+  const source = useContext(InboxRowsContext);
+
+  if (source === undefined) throw new Error("A screen read the Inbox outside the host's provider.");
+
+  return source;
+}
 
 /** The host's act port, for a screen drawn under `HostProvider`. */
 export function useHostActs(): ActPortClient {
@@ -215,9 +249,6 @@ export function useTaskListRowsOf<Row extends object>(
   });
 }
 
-/** No row: what a list read while it is not asked for answers. */
-const NOT_READ: readonly never[] = [];
-
 /**
  * Whether a place reads the task list whole: once the tab it stands on has
  * come in front, and from then on. Note that every tab mounts at launch, so
@@ -246,48 +277,12 @@ export function useWholeListRead(): boolean {
   return reading;
 }
 
-/** Every row of one of the task list's pull-request collections, in no order, as one live query, drawn again only when one of them moves; none while `reading` is false, when nothing is read and no change is heard. */
-export function useTaskListRows<Row extends object>(
-  collection: Collection<Row, string>,
-  reading = true,
-): readonly Row[] {
-  return useLiveQuery((q) => (reading ? q.from({ row: collection }) : undefined)).data ?? NOT_READ;
-}
+/** The busy account the stub answers as, where the launch asks for one: by the rig's process on the Mac where the launch names its origin, and in the app otherwise; none for any other stubbed launch. */
+function busyAccountStub(): StubAnswer | undefined {
+  if (!launchBusyAccount()) return undefined;
+  const origin = launchBusyAccountOrigin();
 
-/**
- * The task list's tasks newest started first, as the document lists them, as one live query, drawn again only when one of them moves; none while `reading` is false, when nothing is read and no change is heard.
- */
-export function useListedTasks(reading = true): readonly TaskSummary[] {
-  const { tasks } = useTaskListCollections();
-
-  return (
-    useLiveQuery((q) =>
-      reading
-        ? q
-            .from({ task: tasks })
-            .orderBy(({ task }) => task.createdAt, "desc")
-            .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" })
-        : undefined,
-    ).data ?? NOT_READ
-  );
-}
-
-/**
- * The task list's agents, the archived among them, first started first, as the document lists them, as one live query, drawn again only when one of them moves; none while `reading` is false, when nothing is read and no change is heard.
- */
-export function useListedAgents(reading = true): readonly ListedAgent[] {
-  const { agents } = useTaskListCollections();
-
-  return (
-    useLiveQuery((q) =>
-      reading
-        ? q
-            .from({ agent: agents })
-            .orderBy(({ agent }) => agent.createdAt)
-            .orderBy(({ agent }) => agent.id, { stringSort: "lexical" })
-        : undefined,
-    ).data ?? NOT_READ
-  );
+  return origin === undefined ? busyAccountAnswer : busyAccountAt(origin);
 }
 
 /**
@@ -306,13 +301,19 @@ function launchOptions(): MobileHostStartOptions {
     fixtureMachineAsk: launchMachineAsk(),
     fixtureSetupOwed: launchSetupOwed(),
     fixtureInboxOff: launchInboxOff(),
+    fixtureInboxFeed: launchInboxFeed(),
+    fixtureDueReminder: launchDueReminder(),
+    fixtureLandThreads: launchLandThreads(),
+    fixtureLandManagerChat: launchLandManagerChat(),
+    fixtureResetCredits: launchResetCredits(),
     fixtureRefusesWrites: launchRefusesWrites(),
+    fixtureMediaOrigin: launchMediaOrigin(),
     appVersion: APP_VERSION,
     stateRoot: hostStateRoot(),
   };
 
   if (!launchStubsAuthServer()) return { ...base, device };
-  standStubAuthServer(launchBusyAccount() ? busyAccountAnswer : undefined);
+  standStubAuthServer(busyAccountStub());
 
   return {
     ...base,
@@ -326,17 +327,22 @@ function launchOptions(): MobileHostStartOptions {
 
 /**
  * Starts the host once, follows its document into a Query client of the
- * app's own, and draws the screens once the first reading is in it, so no
- * screen draws an empty document first; the launch splash stands until then
- * (`splash.ts`). A host that cannot stand is said on
- * the console, reported to Sentry, and shown in the screens' place with Try again, which starts it
- * again, rather than drawing an empty Inbox over nothing; a host that stands
- * but refuses its first read is said on the console too, and the screens
- * draw over the empty client, which the next delivery fills. Until the host
- * stands, the brand's ground stands in the screens' place, under the splash,
- * so no frame shows the window's own black in dark mode, as an empty tree
- * once did. The host is drained as the tree
- * unmounts, which on a device is the app ending.
+ * app's own, and draws the screens once the first reading is in it: the
+ * account as the Keychain holds it, read as soon as the composers have
+ * started, while the account's concerns open beside the screens
+ * (`compose-mobile.ts`), as a sign-in opens them, so the tabs draw what the
+ * phone keeps as the app starts. The launch splash stands over the root
+ * until the screens first drew (`splash.ts`), so the empty root drawn
+ * before the first reading is never seen. A host that cannot stand, or whose
+ * opening ends in a defect, is said on the console, reported to Sentry, and
+ * shown in the screens' place with Try again, which starts it again, rather
+ * than drawing an empty Inbox over nothing; a host that stands but refuses
+ * its first read is said on the console too, and the screens draw over the
+ * empty client, which the next delivery fills. Note that nothing of the
+ * splash waits on the opening's end, which a step that never ends would
+ * hold forever: the Inbox the launch landed on holds it for its first read,
+ * a second at most (`splash.ts`). The host is drained as the tree unmounts,
+ * which on a device is the app ending.
  */
 export function HostProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => followQueryLifecycle(AppState, onNetworkChanged), []);
@@ -349,10 +355,24 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
     let stopFollowing: (() => void) | undefined;
     setStanding(undefined);
     noteHostStarting();
+
+    const failed = (said: string, cause: unknown) => {
+      console.error(said, cause);
+      reportHostFailure(cause);
+
+      if (live) setStanding({ failed: true });
+    };
+
     startMobileHost(launchOptions()).then(
       async (host) => {
         started = host;
         noteLaunchPhase(LAUNCH_PHASE.STARTED);
+
+        // Note that a close, Try again's or the app's, ends the opening too, which says nothing, since nobody is left to tell.
+        host.opened.catch((cause: unknown) => {
+          if (live) failed("The account's concerns could not open.", cause);
+        });
+
         const client = new QueryClient();
         const following = followAppStateInto(host.bridge, client);
         stopFollowing = following.stop;
@@ -368,21 +388,22 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
         if (live) {
           noteHostStood();
-          setStanding({
-            client,
-            taskList: following.taskList,
-            acts: host.acts,
-            follow: host.follow,
-            count: host.bridge.recordSurfaceEvent,
-          });
+          setStanding((held) =>
+            held !== undefined && "failed" in held
+              ? held
+              : {
+                  client,
+                  taskList: following.taskList,
+                  acts: host.acts,
+                  follow: host.follow,
+                  count: host.bridge.recordSurfaceEvent,
+                  inboxRows: host.inboxRows,
+                  taskListRows: host.taskListRows,
+                },
+          );
         } else void host.close();
       },
-      (cause: unknown) => {
-        console.error("The app's host could not start.", cause);
-        reportHostFailure(cause);
-
-        if (live) setStanding({ failed: true });
-      },
+      (cause: unknown) => failed("The app's host could not start.", cause),
     );
 
     return () => {
@@ -391,10 +412,16 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       void started?.close();
     };
   }, [attempt]);
-  // Note that the splash stands over the launch until the screens, or the failure in their place, first draw, so no blank screen shows while the host starts.
-  useEffect(() => (standing === undefined ? undefined : releaseSplashAfterFrame()), [standing]);
+  // Note that the splash stands over the launch until the screens, or the failure in their place, first draw, so no blank screen shows while the host starts; a failure lets it go whatever the landing list waited on.
+  useEffect(() => {
+    if (standing === undefined) return undefined;
 
-  if (standing === undefined) return <HostStartingScreen />;
+    if ("failed" in standing) releaseSplashForLanding();
+
+    return releaseSplashAfterFrame();
+  }, [standing]);
+
+  if (standing === undefined) return null;
 
   if ("failed" in standing) {
     return <HostFailedScreen onRetry={() => setAttempt((count) => count + 1)} />;
@@ -406,7 +433,11 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         <HostFollows.Provider value={standing.follow}>
           <HostCounts.Provider value={standing.count}>
             <TaskListCollectionsContext.Provider value={standing.taskList}>
-              {children}
+              <InboxRowsContext.Provider value={standing.inboxRows}>
+                <TaskListRowsContext.Provider value={standing.taskListRows}>
+                  {children}
+                </TaskListRowsContext.Provider>
+              </InboxRowsContext.Provider>
             </TaskListCollectionsContext.Provider>
           </HostCounts.Provider>
         </HostFollows.Provider>

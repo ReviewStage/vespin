@@ -1,4 +1,7 @@
-import { Schema as EffectSchema, SchemaTransformation } from "effect";
+import { optionalReadingUnknown } from "@repo/wire";
+import { Schema as EffectSchema } from "effect";
+import { emojiSchema } from "./emoji-wire.js";
+import { glyphSchema } from "./glyph-wire.js";
 import { pinPositionSchema } from "./pin-order.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
@@ -32,10 +35,6 @@ export const TASK_SECTION_BOUNDS = {
   MAX_TITLE_CHARS: 60,
   /** The most sections one account may keep across its workspaces; a section past it is refused, and nothing is written. */
   MAX_SECTIONS: 100,
-  /** The most UTF-16 units one emoji may spell, a family or a flag with its joiners included. */
-  MAX_EMOJI_UNITS: 32,
-  /** The most characters a glyph's name may spell; Lucide's longest is about half of it. */
-  MAX_GLYPH_CHARS: 64,
 } as const;
 
 /** What a section's icon is: one emoji, or one Lucide glyph. */
@@ -92,29 +91,6 @@ export const TASK_SECTION_WRITE = {
   PLACE_AGENT: "place-agent",
 } as const;
 
-/** What reads as an emoji: a pictograph, a flag's letters, or a keycap. */
-const EMOJI_PART = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u;
-
-/** Whether a text is one grapheme, an emoji's, as a person sees one character. */
-function isOneEmoji(text: string): boolean {
-  if (!EMOJI_PART.test(text)) return false;
-  const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
-
-  return [...graphemes].length === 1;
-}
-
-/** One emoji, its ends trimmed. */
-export const taskSectionEmojiSchema = EffectSchema.Trim.check(
-  EffectSchema.isMaxLength(TASK_SECTION_BOUNDS.MAX_EMOJI_UNITS),
-  EffectSchema.makeFilter(isOneEmoji),
-);
-
-/** A glyph's name, as Lucide spells it: lower-case words and numbers joined by hyphens, bounded. */
-const glyphSchema = EffectSchema.String.check(
-  EffectSchema.isMaxLength(TASK_SECTION_BOUNDS.MAX_GLYPH_CHARS),
-  EffectSchema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
-);
-
 /** A glyph's color, one of `TASK_SECTION_ICON_COLOR`. */
 const iconColorSchema = EffectSchema.Literals(Object.values(TASK_SECTION_ICON_COLOR));
 
@@ -122,7 +98,7 @@ const isIconColor = EffectSchema.is(iconColorSchema);
 
 const emojiIconSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(TASK_SECTION_ICON_KIND.EMOJI),
-  emoji: taskSectionEmojiSchema,
+  emoji: emojiSchema,
 });
 
 const glyphIconSchema = EffectSchema.Struct({
@@ -137,26 +113,17 @@ export const taskSectionIconSchema = EffectSchema.Union([emojiIconSchema, glyphI
 export type TaskSectionIcon = typeof taskSectionIconSchema.Type;
 
 /**
- * A section's icon as an answer reads it. Note that a glyph's color is read
- * as text and one off the palette reads as none, so the glyph wears the
- * text's own, because a color a newer service added would otherwise fail
- * the section and the whole read it stands in. A write still takes only
- * `taskSectionIconSchema`.
+ * A section's icon as an answer reads it. Note that a glyph's color off the
+ * palette reads as none, so the glyph wears the text's own, because a color
+ * a newer service added would otherwise fail the section and the whole read
+ * it stands in. A write still takes only `taskSectionIconSchema`.
  */
 const taskSectionIconReadSchema = EffectSchema.Union([
   emojiIconSchema,
   EffectSchema.Struct({
     ...glyphIconSchema.fields,
-    color: EffectSchema.optionalKey(EffectSchema.String),
-  }).pipe(
-    EffectSchema.decodeTo(
-      glyphIconSchema,
-      SchemaTransformation.transform({
-        decode: ({ color, ...icon }) => (isIconColor(color) ? { ...icon, color } : icon),
-        encode: (icon) => icon,
-      }),
-    ),
-  ),
+    color: optionalReadingUnknown(iconColorSchema),
+  }),
 ]);
 
 /**
@@ -229,6 +196,11 @@ export type AgentSectionEntry = typeof agentSectionEntrySchema.Type;
 
 /** The account's sections and the tasks and agents in them (GET, and every PUT's answer). */
 export const taskSectionsAnswerSchema = EffectSchema.Struct({
+  /**
+   * Note that a section's icon kind reads strictly, because a rename sends
+   * back the icon it read, so a kind this build read as another would be
+   * saved over the one it did not know.
+   */
   sections: EffectSchema.Array(taskSectionSchema),
   entries: EffectSchema.Array(taskSectionEntrySchema),
   agentEntries: EffectSchema.Array(agentSectionEntrySchema),

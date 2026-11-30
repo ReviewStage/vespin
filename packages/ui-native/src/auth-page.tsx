@@ -1,9 +1,8 @@
 // auth-page.tsx -- a page a person signs in on: the Keel mark, the page's title, then its ways in at the foot and what went wrong, as Apple's own first screens lay them out.
 
-import { ScrollView, Text, VStack } from "@expo/ui/swift-ui";
+import { VStack } from "@expo/ui/swift-ui";
 import {
   accessibilityAddTraits,
-  font,
   foregroundStyle,
   frame,
   multilineTextAlignment,
@@ -13,7 +12,10 @@ import type { ReactNode } from "react";
 import { useWindowDimensions } from "react-native";
 import { useAccessibilitySize, useAnnounced } from "./accessibility.js";
 import { BrandMark } from "./brand-mark.js";
+import { font } from "./font.js";
 import { Spacer } from "./screen.js";
+import { SCROLL_BAR, Scroll } from "./scroll.js";
+import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
@@ -109,12 +111,12 @@ function AuthFoot({
  * the title in the system's title type in the middle,
  * and the buttons a person signs in with at the foot, in the thumb's reach,
  * as Apple's own first screens stand them, with a line under them where the
- * last attempt went wrong. At an accessibility size, or on a short window, the page scrolls, its
- * parts one after another, so nothing is cut off on a short window. It stands
+ * last attempt went wrong. At an accessibility size, or on a window too
+ * short for it, such as a landscape iPhone's or the folded Duo's, the page
+ * scrolls, its parts one after another, so its foot is never cut off. It stands
  * inside a `Screen`.
  */
 export function AuthPage({ title, children, error, footnote }: AuthPageProps) {
-  // Note that the page scrolls at an accessibility size and on a window too short for it, such as a landscape iPhone's or the folded Duo's, so its foot is never cut off.
   const { width, height } = useWindowDimensions();
   const large = useAccessibilitySize() || height < SHORT_WINDOW;
   useAnnounced(error);
@@ -135,12 +137,12 @@ export function AuthPage({ title, children, error, footnote }: AuthPageProps) {
 
   if (large) {
     return (
-      <ScrollView>
+      <Scroll bar={SCROLL_BAR.APART}>
         <VStack spacing={SPACE.PAGE * 2} modifiers={column}>
           {head}
           {foot}
         </VStack>
-      </ScrollView>
+      </Scroll>
     );
   }
 

@@ -12,6 +12,7 @@ import { afterEach, vi } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { type ModelCatalog, modelCatalogOf } from "../providers/model-catalog.js";
+import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { fixtureGitHubApp, overNoGitHub } from "../testing/github-app-fake.js";
 import { recordingSentry, type SentItem, sentOfType } from "../testing/sentry-transport.js";
 import { maintenanceApp } from "./maintenance-app.js";
@@ -40,7 +41,6 @@ function environment(cronSecret: string | undefined): HostedEnvironmentValues {
     posthogApiHost: undefined,
     posthogProjectApiKey: undefined,
     posthogIngestHost: undefined,
-    posthogDistinctIdKey: undefined,
     cronSecret: cronSecret === undefined ? undefined : Redacted.make(cronSecret),
     githubWebhookSecret: undefined,
     providerKeyEncryptionKeys: undefined,
@@ -80,6 +80,7 @@ const sweep = (
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       memorySandbox().layer,
+      memoryBlobStore().layer,
       database,
       reached,
       Layer.succeed(HostedEnvironment, environment(cronSecret)),

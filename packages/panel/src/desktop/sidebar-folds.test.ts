@@ -16,7 +16,7 @@ import { windowRouter } from "../testing/window-router.js";
 /**
  * sidebar-folds.test.ts -- every group that folds folds under one
  * header, `GroupHeader`: the sidebar's Pinned, My tasks, and repositories, alike but
- * for what each counts, each unrolling as it opens, and a
+ * for what each counts, each opening at once, and a
  * folded group leaving the task open standing.
  */
 
@@ -133,6 +133,19 @@ test("My tasks folds on its name, counts its tasks folded, leaves the task that 
 
   const relaunched = mountSidebar(control());
   assert.equal(fold(relaunched, "My tasks").getAttribute("aria-expanded"), "false");
+});
+
+test("folded My tasks still says its list could not be read, with Retry", () => {
+  const sidebar = mountSidebar(
+    tasksControl({ tasks: [task("p-1", "Invite expiry", "acme/relay")], listFailed: true }),
+  );
+
+  act(() => fold(sidebar, "My tasks").click());
+  assert.equal(fold(sidebar, "My tasks").getAttribute("aria-expanded"), "false");
+  const alert = sidebar.querySelector('[role="alert"]');
+  assert.equal(alert?.textContent?.includes("Your tasks could not be read."), true);
+  const presses = [...(alert?.querySelectorAll("button") ?? [])].map((press) => press.textContent);
+  assert.ok(presses.includes("Retry"), "Retry stands");
 });
 
 test("a folded repository leaves only the task that is open standing, one that needs you folded away with the rest, and unfolds to every task", () => {

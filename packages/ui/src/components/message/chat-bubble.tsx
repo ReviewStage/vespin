@@ -33,27 +33,12 @@
  * It is drawn in the Tailwind theme's utilities.
  */
 
+import { CHAT_RUN, CHAT_SIDE, type ChatRun, type ChatSide } from "@repo/features/chat-place";
 import type { ReactNode } from "react";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { type MessageLineInset, OPENING_INSET } from "./message-line.js";
 
-/** Which side of the chat sent the message: people, at the column's right, or the other side, at its left. */
-export const CHAT_SIDE = {
-  SENT: "sent",
-  RECEIVED: "received",
-} as const;
-
-export type ChatSide = (typeof CHAT_SIDE)[keyof typeof CHAT_SIDE];
-
-/** Where a message stands in its sender's run: alone, or its first, a middle one, or its last. */
-export const CHAT_RUN = {
-  ALONE: "alone",
-  FIRST: "first",
-  MIDDLE: "middle",
-  LAST: "last",
-} as const;
-
-export type ChatRun = (typeof CHAT_RUN)[keyof typeof CHAT_RUN];
+export { CHAT_RUN, CHAT_SIDE, type ChatRun, type ChatSide };
 
 /** The corners tightened on each side where the run goes on past the bubble: below it, above it, or both. */
 const RUN_CORNERS: Record<ChatSide, Record<ChatRun, string>> = {

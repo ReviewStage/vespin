@@ -11,17 +11,20 @@
 
 import { type AgentThreadsLine, agentThreadsLine } from "@repo/features/inbox-list-model";
 import { selectInboxReader } from "@repo/host/app-state-reads";
+import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
 import { useMinute } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxGroupsIn } from "./inbox-groups.js";
 import { useInboxShown } from "./inbox-shown.js";
-import { useSendsDrawn } from "./use-thread-answer.js";
+import { useSendsDrawnOnRows } from "./use-thread-answer.js";
 
 /** The line over the box of the agent `agentId`; none while it posted no thread the feed holds, or the Inbox is off. */
 export function useAgentThreadsLine(agentId: string): AgentThreadsLine | undefined {
-  const groups = useSendsDrawn(useInboxGroupsIn(undefined));
+  // Note that the line counts every thread the agent posted, so only that agent's are read, settled ones too.
+  const reach = useMemo((): InboxReach => ({ kind: INBOX_REACH.AGENT, agentId }), [agentId]);
+  const groups = useSendsDrawnOnRows(useInboxGroupsIn(undefined, reach));
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const shown = useInboxShown();
   // Note that the minute's tick lets a reminder that came due count the thread as waiting again, as the Inbox's own count does.

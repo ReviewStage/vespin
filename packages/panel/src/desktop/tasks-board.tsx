@@ -78,7 +78,6 @@ import {
   ProgressCount,
   RepositoryPicture,
   reachedKey,
-  SCROLL_FADE,
   SCROLL_GUTTER,
   SCROLL_OVERSCROLL,
   SCROLL_SIZE,
@@ -155,6 +154,7 @@ import { groupCount } from "./sidebar-fold.js";
 import {
   type OpenedTask,
   openedTaskOf,
+  TASK_MENU_KIND,
   type TaskRowTab,
   useTaskMenuItems,
   useTaskRowTab,
@@ -424,6 +424,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
   const actions = useTaskMenuItems(tasks, task.id, task.name, {
     rename: rename.begin,
     drawn: true,
+    kind: TASK_MENU_KIND.ROW,
     unread,
     chips: {
       status: drawn(TASK_PROPERTY.STATUS),
@@ -885,7 +886,6 @@ function TaskBoardColumnView({
           <ScrollArea
             ref={scroller}
             size={narrow ? SCROLL_SIZE.FILL : SCROLL_SIZE.CONTENT}
-            fade={SCROLL_FADE.BOTH}
             gutter={SCROLL_GUTTER.STABLE}
             overscroll={SCROLL_OVERSCROLL.CHAIN}
           >
