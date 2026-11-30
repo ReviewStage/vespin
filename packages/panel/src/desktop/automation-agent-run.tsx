@@ -6,6 +6,8 @@ import {
   automationRunLine,
   automationRunPlace,
 } from "@repo/features/automation-list-model";
+import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
+import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { automationRun } from "@repo/features/model-label";
 import { momentText, sinceText } from "@repo/features/time-format";
 import type { TaskListCollections } from "@repo/host/task-list-following";
@@ -29,6 +31,8 @@ import { automationsQuery } from "../live-reads.js";
 import type { AutomationsDoor } from "../places/routed-doors.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
+import { linkChip } from "../tasks/mention-chip.js";
+import { useMentionDoors } from "../tasks/task-mentions.js";
 import { type TaskAgentsControl, useTaskAgent } from "../tasks/use-agents.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useAutomationRuns } from "./use-automation-runs.js";
@@ -42,11 +46,12 @@ import { useAutomationRuns } from "./use-automation-runs.js";
  * automation's editor), each wearing its glyph, the automation the glyph of
  * what fires it as its row in the Automations list does, so the two are
  * drawn alike, the task's own name last. After the name, in the same row,
- * quiet words say where the agent stands, whose hint is the run's line as
- * the automation's runs panel reads it, when the run fired, and what fired
- * it, as that panel says it (the firing's glyph and words), so the run
- * adds no row of its own under the head; on a phone, whose
- * title row is hidden, they stand on their own bar over the column. At the bar's end two arrows step to the agents of the automation's runs
+ * what fired its run follows: a pull request's chip for a pull request's
+ * run, as a Code review's is, the firing's glyph and words for any other,
+ * so the run adds no row of its own under the head; on a phone, whose title
+ * row is hidden, what fired it, when, and where its agent stands, whose hint
+ * is the run's line as the automation's runs panel reads it, stand on their
+ * own bar over the column. At the bar's end two arrows step to the agents of the automation's runs
  * either side, older to the left and newer to the right, with "Run 3 of 5"
  * between them, counted from the oldest. Only runs that started an agent are
  * stepped through, each agent once, at its newest run. The runs are the
@@ -216,11 +221,12 @@ interface RunShown {
 }
 
 /**
- * The open task's run's words, its agent's status followed by its id alone,
- * so its steps draw the words and nothing more: after the task's name in its
+ * The open task's run's words: what fired it after the task's name in its
  * title row (`AutomationRunDetail`), or, on a phone, whose head has no room
- * for them and whose title row is hidden, on their own bar over the column
- * (`AutomationRunStrip`).
+ * for them and whose title row is hidden, what fired it, when, and where its
+ * agent stands on their own bar over the column (`AutomationRunStrip`), its
+ * agent's status followed by its id alone, so its steps draw the bar and
+ * nothing more.
  */
 export function TaskRunWords({
   agents,
@@ -236,13 +242,9 @@ export function TaskRunWords({
 }): React.JSX.Element | null {
   const status = useTaskAgent(agents, agentId)?.status;
 
-  if (status === undefined) return null;
+  if (!strip) return <AutomationRunDetail place={place} />;
 
-  return strip ? (
-    <AutomationRunStrip place={place} status={status} />
-  ) : (
-    <AutomationRunDetail place={place} status={status} />
-  );
+  return status === undefined ? null : <AutomationRunStrip place={place} status={status} />;
 }
 
 /** When the run fired, its hint the moment. */
@@ -271,25 +273,31 @@ function RunStatus({ place, status }: RunShown): React.JSX.Element {
 }
 
 /**
- * The run's words after the task's name in its title row (the toolbar's
- * `detail`), quiet and on one line that gives way before the name does:
- * the firing's glyph, where its agent stands, and when it fired first, since
- * they are what the head says nowhere else, then what fired it, as the
- * automation's runs panel says it, last, so it is what fades out once the
- * row runs short (a pull request's title, which its agent's tab under it
- * names too).
+ * What fired the run after the task's name in its title row (the toolbar's
+ * `detail`), on one line that gives way before the name does: a pull
+ * request's run, as a Code review's is, as that pull request's chip, the one
+ * a link to it draws in words (its state's mark and its number, hanging its
+ * card), opened as such a link opens; any other run as the firing's glyph
+ * and words, as the automation's runs panel says it. Where its agent stands
+ * and when the run fired are left to its tab and to the runs panel.
  */
-function AutomationRunDetail({ place, status }: RunShown): React.JSX.Element {
+function AutomationRunDetail({ place }: Pick<RunShown, "place">): React.JSX.Element {
+  const doors = useMentionDoors();
   const { firing } = place.run;
+  const url = firing.kind === AUTOMATION_FIRING.GITHUB ? firing.url : undefined;
+  const pullRequest = url === undefined ? undefined : pullRequestAddressOf(url);
+
+  const chip =
+    url === undefined || pullRequest === undefined
+      ? undefined
+      : linkChip(url, `#${pullRequest.number}`, doors);
 
   return (
-    <>
-      <FiringGlyph of={firing} /> <RunStatus place={place} status={status} />
-      {RUN_SEPARATOR}
-      <RunSince place={place} />
-      {RUN_SEPARATOR}
-      {automationFiringTitle(firing)}
-    </>
+    chip ?? (
+      <>
+        <FiringGlyph of={firing} /> {automationFiringTitle(firing)}
+      </>
+    )
   );
 }
 
