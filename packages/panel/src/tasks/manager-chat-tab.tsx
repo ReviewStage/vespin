@@ -31,7 +31,8 @@
  * given under its words (`manager-chat-reactions.tsx`). The first message
  * after the reader's mark, where the chat stood unread as the page opened
  * or where the reader marked one of its messages unread, stands under New
- * (`manager-chat-looks.ts`).
+ * (`manager-chat-looks.ts`). A thread opened in its own tab moves the
+ * reader's mark of that thread as they look at it (`useManagerThreadLooks`).
  * The reader's own message offers Edit, which writes its words again where
  * it stands, as a channel's edit does, marking it edited and telling the
  * Manager, and never takes the Manager back (`manager-chat-edit.tsx`). No
@@ -156,7 +157,7 @@ import {
   useMessageResolve,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
-import { useManagerChatLooks } from "./manager-chat-looks.js";
+import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import {
   THREAD_WORDS,
@@ -1557,6 +1558,14 @@ export function ManagerThreadTab({
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
   // The thread's messages by id, its root first, any of which may carry the ask its box holds.
   const replies = view.threads.get(root);
+  // Note that the reader's own mark of the thread moves as they look at it here, so the Inbox reads it read once they read it.
+  useManagerThreadLooks({
+    agentId: agent.id,
+    root,
+    readerId: control.me,
+    shown: shown && rootLine !== undefined,
+    newestAt: replies?.at(-1)?.message.createdAt ?? rootLine?.message.createdAt,
+  });
 
   const threadIds = useMemo(
     () => [root, ...(replies ?? NO_LINES).map((line) => line.message.id)],
