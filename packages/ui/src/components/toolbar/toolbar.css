@@ -63,8 +63,9 @@
   /* Only the desktop's window is dragged by its bar, and what stands on the
      bar keeps its presses: the actions, a title that opens what it names,
      a title holding the page's menu, a title being renamed, the buttons
-     of a lead, and the detail, whose words may hang hints, which a drag
-     region would never open. */
+     of a lead, the detail, whose words may hang hints, which a drag
+     region would never open, and the tag, a capsule that may take a press
+     or hang a card. */
   [data-ui-profile="desktop"] .ui-toolbar {
     -webkit-app-region: drag;
   }
@@ -73,7 +74,8 @@
   [data-ui-profile="desktop"] .ui-toolbar-title-press,
   [data-ui-profile="desktop"] .ui-toolbar-title-menu,
   [data-ui-profile="desktop"] .ui-toolbar-title-edit,
-  [data-ui-profile="desktop"] .ui-toolbar-detail {
+  [data-ui-profile="desktop"] .ui-toolbar-detail,
+  [data-ui-profile="desktop"] .ui-toolbar-tag {
     -webkit-app-region: no-drag;
   }
 
