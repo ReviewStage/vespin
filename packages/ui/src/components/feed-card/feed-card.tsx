@@ -48,9 +48,7 @@ function FeedCardFrame({
       padding={CARD_PADDING.FLUSH}
       inert={inert}
     >
-      <div
-        className={`ui-feed-card isolate rounded-[inherit] ${washed ? "bg-attention-wash" : ""}`}
-      >
+      <div className={`ui-feed-card isolate rounded-card ${washed ? "bg-attention-wash" : ""}`}>
         <div className="ui-feed-card-head relative z-2 flex min-w-0 items-center gap-icon-gap px-card-head-inline pt-card-head-block">
           {head}
         </div>
