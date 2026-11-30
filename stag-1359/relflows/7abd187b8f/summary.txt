@@ -1,0 +1,3 @@
+rel 7abd187b8f: iphone ipad x agent
+rel 7abd187b8f iphone-agent: fails 0 shots 35 
+rel 7abd187b8f ipad-agent: fails 0 shots 35 
