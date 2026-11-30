@@ -37,7 +37,16 @@ import {
   chatAskOf,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
-import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
+import {
+  CARD_CORNER,
+  CARD_LOOK,
+  CARD_PADDING,
+  CARD_SHADOW,
+  Card,
+  type MetaReasonValue,
+  STATUS_TONE,
+  useMinute,
+} from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Equal } from "effect";
 import {
@@ -50,6 +59,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery } from "../live-reads.js";
@@ -288,6 +298,7 @@ export function ItemReplyBox({
   replyScope,
   threadReply = false,
   onResolve,
+  askAt,
 }: {
   inbox: TaskInboxControl;
   agents: AgentsControl;
@@ -304,8 +315,21 @@ export function ItemReplyBox({
   threadReply?: boolean | undefined;
   /** The Inbox's Resolve, which the ask's × at its top end presses, as the Inbox's own pane offers it (`QuestionResolve`); none where the box offers none. */
   onResolve?: InboxResolver | undefined;
+  /** Where the ask's controls stand apart from the box, in the thread's own log, so they scroll with its words and the box alone stays docked; none where they stand in the box over its field, as they do while that place is not drawn (null), as while the thread is read or failed. */
+  askAt?: HTMLElement | null | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
+
+  // Note that the options are read where they are drawn, in the log where they stand apart, so the number keys pick them there too.
+  const options = useMemo(
+    () => ({
+      get current(): HTMLElement | null {
+        return askAt ?? pane.current;
+      },
+    }),
+    [askAt],
+  );
+
   // Note that an ask of words alone has no controls, so the box stands plain and its words answer it.
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
   // Note that the controls write the picks alone, never the words, which the box reads and writes where it stands.
@@ -314,7 +338,7 @@ export function ItemReplyBox({
   const keys = useContext(OptionKeysContext);
 
   useOptionNumbers({
-    box: pane,
+    box: options,
     ask: keys === undefined ? undefined : ask,
     draft: inbox.draftOf(item),
     onPicks: onDraft,
@@ -347,6 +371,22 @@ export function ItemReplyBox({
       </DraftQuestion>
     );
 
+  // Note that the controls apart stay the box's own child, through a portal, so their keys, picks, and Enter still reach the box as they do over its field.
+  const controls =
+    question === undefined || askAt === undefined || askAt === null
+      ? question
+      : createPortal(
+          <Card
+            look={CARD_LOOK.RAISED}
+            corner={CARD_CORNER.CONTROL}
+            padding={CARD_PADDING.NONE}
+            shadow={CARD_SHADOW.NONE}
+          >
+            {question}
+          </Card>,
+          askAt,
+        );
+
   return (
     <div ref={pane} className="min-w-0">
       <InboxAnswerBox
@@ -356,7 +396,8 @@ export function ItemReplyBox({
         agent={agent}
         agents={agents}
         thread={item.thread ?? []}
-        controls={question}
+        controls={controls}
+        controlsAt={askAt ?? undefined}
         skills={agents.readSkills}
         keywords={keywords}
         replyScope={replyScope}
@@ -391,6 +432,7 @@ function AskBox({
   agent,
   replyScope,
   inThread,
+  askAt,
 }: {
   asks: ManagerAsks;
   item: InboxItem;
@@ -398,6 +440,7 @@ function AskBox({
   agent: AgentSummary;
   replyScope: RefObject<HTMLElement | null>;
   inThread: ThreadSender;
+  askAt: HTMLElement | null | undefined;
 }): React.JSX.Element {
   const { inbox: asked, agents, readerId } = asks;
   const writer = useDraftWriter();
@@ -444,6 +487,7 @@ function AskBox({
         replyScope={replyScope}
         threadReply
         onResolve={asks.onResolve}
+        askAt={askAt}
       />
     </InboxPictures>
   );
@@ -493,6 +537,7 @@ export function ChatThreadBox({
   replyScope,
   chatBox,
   inThread,
+  askAt,
 }: {
   /** The thread's messages by id, its root first. */
   messages: readonly string[];
@@ -504,6 +549,8 @@ export function ChatThreadBox({
   chatBox: ReactNode;
   /** How `chatBox` sends words as the reader's message in the thread, which the ask's box sends words that answer nothing by. */
   inThread: ThreadSender;
+  /** Where in the thread's log an ask's controls stand apart from the box, as the thread's side pane draws them; none where they stand in the box (`ItemReplyBox`'s `askAt`). */
+  askAt?: HTMLElement | null | undefined;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
@@ -551,6 +598,7 @@ export function ChatThreadBox({
       agent={agent}
       replyScope={replyScope}
       inThread={inThread}
+      askAt={askAt}
     />
   );
 }
