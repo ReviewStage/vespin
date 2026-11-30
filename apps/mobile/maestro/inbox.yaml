@@ -55,6 +55,8 @@ env:
 - takeScreenshot: inbox-more
 - runFlow:
     file: subflows/dismiss.yaml
+- assertNotVisible: "Mark all as read"
+- assertVisible: "Recorded the invite flow"
 # The thread comes first, before the row's swipes and its long press: a row
 # a swipe opened takes the next tap to close its actions, and its files, the
 # PDF among them, are shot whatever the press below does.
