@@ -1,0 +1,43 @@
+# search-scope-chips.yaml -- RIG ONLY (STAG-5203): Search's scope chips on the Inbox fixture's synthetic data, "rounding" typed, shot with the keyboard up (`scope-chips-keyboard`), then with it lowered by the keyboard's Search key (`scope-chips-rest`), then with Tasks chosen (`scope-chips-tasks`).
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Inbox"
+    timeout: 30000
+- runFlow:
+    when:
+      visible:
+        id: "search-tab"
+    commands:
+      - tapOn:
+          id: "search-tab"
+# The iPad stands Search as a row of its sidebar, left of the Inbox column's own "Search inbox" field.
+- runFlow:
+    when:
+      notVisible: "Search Vespin"
+    commands:
+      - tapOn:
+          text: "Search"
+          leftOf: "Search inbox"
+- extendedWaitUntil:
+    visible: "Search Vespin"
+    timeout: 10000
+- tapOn: "Search Vespin"
+- inputText: "rounding"
+- extendedWaitUntil:
+    visible: "Ledger rounding"
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: scope-chips-keyboard
+- pressKey: Enter
+- waitForAnimationToEnd
+- takeScreenshot: scope-chips-rest
+- tapOn:
+    text: "Tasks"
+    below: "rounding"
+- waitForAnimationToEnd
+- takeScreenshot: scope-chips-tasks
