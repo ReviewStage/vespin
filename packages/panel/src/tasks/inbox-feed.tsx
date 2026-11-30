@@ -2186,24 +2186,25 @@ function OpenedFeed({
   );
 
   const [list, chooseList] = useKept(KEPT_LIST, FEED_LIST.NEEDS_YOU);
-  const heldListed = useRef<readonly string[]>([]);
+
+  // Note that the cards a list keeps in place are kept with that list, so a list chosen anywhere else, as in a Manager's Inbox, keeps none of another's.
+  const heldListed = useRef<{ readonly list: FeedList; readonly keys: readonly string[] }>({
+    list,
+    keys: [],
+  });
 
   // Note that the card a link asked for is the reader's to see though the list would leave it out.
   const focusKey = focus === undefined ? undefined : entryHolding(ordered.entries, focus)?.key;
 
-  const listed = useMemo(
-    () =>
-      feedListed(
-        ordered.entries,
-        list,
-        focusKey === undefined ? heldListed.current : [...heldListed.current, focusKey],
-      ),
-    [list, ordered, focusKey],
-  );
+  const listed = useMemo(() => {
+    const kept = heldListed.current.list === list ? heldListed.current.keys : [];
+
+    return feedListed(ordered.entries, list, focusKey === undefined ? kept : [...kept, focusKey]);
+  }, [list, ordered, focusKey]);
 
   useLayoutEffect(() => {
     held.current = landed ? ordered.order : undefined;
-    heldListed.current = listed.held;
+    heldListed.current = { list, keys: listed.held };
   });
 
   const cards = listed.entries;
@@ -2219,7 +2220,7 @@ function OpenedFeed({
   const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
 
   const showList = (next: FeedList) => {
-    heldListed.current = [];
+    heldListed.current = { list: next, keys: [] };
     chooseList(next);
   };
 
