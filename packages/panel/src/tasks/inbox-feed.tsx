@@ -83,6 +83,7 @@ import {
   feedListed,
   feedNeedsYouCount,
   feedOrder,
+  feedReminderMark,
   feedUnreadCount,
   inboxFeedEntries,
   itemMessageReminder,
@@ -834,6 +835,8 @@ interface TaskThreadProps {
   boxed: boolean;
   /** Draws the thread's messages and its box, handed the messages' keys, first to last, as a log counting those landing below its reader reads them. */
   frame: (messages: ReactNode, box: ReactNode, keys: readonly string[]) => ReactNode;
+  /** When the item's reminder that came due was for, as its feed entry kept it, which its message's mark says where the item no longer carries it. */
+  dueAt?: number | undefined;
 }
 
 /**
@@ -920,6 +923,7 @@ function TaskThreadBody({
   boxed,
   frame,
   inbox,
+  dueAt,
 }: TaskThreadProps & {
   /** The item's reply controller; none while nothing claims it, which draws no box. */
   inbox: TaskInboxControl | undefined;
@@ -1021,7 +1025,7 @@ function TaskThreadBody({
       />
     ) : null;
 
-  const standing = item === undefined ? undefined : itemMessageReminder(item, now);
+  const standing = item === undefined ? undefined : itemMessageReminder(item, now, dueAt);
 
   const remindOn = (until: number | null, messageId: string) =>
     void marks.onRemind(row, until, undefined, messageId);
@@ -1141,11 +1145,13 @@ function TaskThreadCard({
       onOpenPlace={openPlace}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+      reminder={feedReminderMark(entry)}
     >
       <TaskThread
         holder={holder}
         row={entry.item}
         unread={isUnread(entry.item)}
+        dueAt={entry.dueAt}
         whole={whole}
         tasks={tasks}
         agents={agents}
@@ -1255,6 +1261,7 @@ function ThreadMessageLine({
   onMarkUnread,
   remind,
   reminded,
+  remindedAt,
 }: {
   thread: ManagerThreadView;
   message: ManagerThreadMessage;
@@ -1269,6 +1276,8 @@ function ThreadMessageLine({
   remind: MessageRemind | undefined;
   /** Whether the reader's reminder on the thread stands on this message and came due. */
   reminded: boolean;
+  /** When that reminder was for. */
+  remindedAt?: number | undefined;
 }): React.JSX.Element {
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
 
@@ -1306,6 +1315,7 @@ function ThreadMessageLine({
       message={message}
       writer={writer}
       reminded={reminded}
+      remindedAt={remindedAt}
       actions={actions}
       under={
         <>
@@ -1619,6 +1629,7 @@ function ManagerThreadCard({
       onOpenPlace={openManager}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+      reminder={feedReminderMark(entry)}
     >
       {manager === undefined ? (
         body

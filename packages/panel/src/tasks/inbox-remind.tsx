@@ -197,10 +197,11 @@ export function messageRemindGroups({ holds, onRemind }: MessageRemind): MenuEnt
   ];
 }
 
-/** A message's reminder offer (`MessageRemind`), none where it offers none, and whether its thread's reminder came due on it, which marks it. */
+/** A message's reminder offer (`MessageRemind`), none where it offers none, whether its thread's reminder came due on it, which marks it, and when that reminder was for, which the mark says where known. */
 export interface MessageReminding {
   readonly remind: MessageRemind | undefined;
   readonly reminded: boolean;
+  readonly remindedAt?: number | undefined;
 }
 
 /** A message that offers no reminder of its own, such as one of a thread the reader's threads read does not carry. */
@@ -213,10 +214,12 @@ export function messageReminding(
   onRemind: (until: number | null, messageId: string) => void,
 ): MessageReminding {
   const holds = standing?.messageId === messageId;
+  const reminded = holds && standing?.due === true;
 
   return {
     remind: { holds, onRemind: (until) => onRemind(until, messageId) },
-    reminded: holds && standing?.due === true,
+    reminded,
+    remindedAt: reminded ? standing?.at : undefined,
   };
 }
 

@@ -136,6 +136,7 @@ export function FeedMessage({
   at,
   edited = false,
   reminded = false,
+  remindedAt,
   actions,
   under,
   children,
@@ -148,6 +149,8 @@ export function FeedMessage({
   edited?: boolean | undefined;
   /** Whether the reader's reminder on its thread stands on it and came due. */
   reminded?: boolean | undefined;
+  /** When that reminder was for, where known. */
+  remindedAt?: number | undefined;
   actions: ChatMessageActions;
   under?: ReactNode;
   children: ReactNode;
@@ -167,6 +170,7 @@ export function FeedMessage({
         under={under}
         edited={edited}
         reminded={reminded}
+        remindedAt={remindedAt}
       >
         {children}
       </ChannelMessage>
@@ -276,6 +280,7 @@ export function HeldItemMessage({
   onMarkUnread,
   remind,
   reminded = false,
+  remindedAt,
 }: {
   item: InboxItem;
   message: InboxMessage;
@@ -288,6 +293,8 @@ export function HeldItemMessage({
   remind?: MessageRemind | undefined;
   /** Whether the item's reminder stands on this message and came due. */
   reminded?: boolean | undefined;
+  /** When that reminder was for, where known. */
+  remindedAt?: number | undefined;
 }): React.JSX.Element {
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
@@ -314,6 +321,7 @@ export function HeldItemMessage({
       writer={writer}
       at={message.createdAt}
       reminded={reminded}
+      remindedAt={remindedAt}
       actions={actions}
       under={under}
     >
@@ -336,6 +344,7 @@ export function ChatThreadMessage({
   message,
   writer,
   reminded = false,
+  remindedAt,
   actions,
   under,
 }: {
@@ -343,6 +352,8 @@ export function ChatThreadMessage({
   writer: FeedWriter;
   /** Whether the reader's reminder on the thread stands on this message and came due. */
   reminded?: boolean | undefined;
+  /** When that reminder was for, where known. */
+  remindedAt?: number | undefined;
   actions: ChatMessageActions;
   under: ReactNode;
 }): React.JSX.Element {
@@ -355,6 +366,7 @@ export function ChatThreadMessage({
           at={message.createdAt}
           edited={message.editedAt !== null}
           reminded={reminded}
+          remindedAt={remindedAt}
           actions={actions}
           under={under}
         >
