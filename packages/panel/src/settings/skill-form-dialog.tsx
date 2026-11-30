@@ -47,6 +47,7 @@ import {
   FormField,
   GAP,
   Inline,
+  LabeledRule,
   SpinnerRegion,
   Stack,
   TEXT_FIELD_FONT,
@@ -490,6 +491,9 @@ export function SkillFormDialog({
             />
           )}
           {leftOutWords === undefined ? null : <FormLine text={leftOutWords} attention={false} />}
+          <LabeledRule>
+            <ReplayUnmask>{SKILLS_LINE.OR_BY_HAND}</ReplayUnmask>
+          </LabeledRule>
           <FormField
             label={SKILLS_LINE.NAME}
             error={replayMaskedError(inputProblem(nameProblem(form)))}

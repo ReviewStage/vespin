@@ -141,78 +141,43 @@ export * from "./components/dialog/dialog-actions.js";
 export * from "./components/disclosure/disclosure.js";
 
 export * from "./components/document-rule/document-rule.js";
-
 export * from "./components/draft-card/draft-card.js";
-
 export * from "./components/drawer-swipe/drawer-scrim.js";
-
 export * from "./components/drawer-swipe/use-drawer-swipe.js";
-
 export * from "./components/drop-line/drop-line.js";
-
 export * from "./components/drop-slot/drop-slot.js";
-
 export * from "./components/edge-clip/edge-clip.js";
-
 export * from "./components/edit-actions/edit-actions.js";
-
 export * from "./components/editable-block/editable-block.js";
-
 export * from "./components/editable-heading/editable-heading.js";
-
 export * from "./components/email-chips-field/email-chips-field.js";
-
 export * from "./components/empty-state/empty-state.js";
-
 export * from "./components/error-line/error-line.js";
-
 export * from "./components/error-state/error-state.js";
-
 export * from "./components/event-notes/event-notes.js";
-
 export * from "./components/facts/facts.js";
-
 export * from "./components/failure-note/failure-note.js";
-
 export * from "./components/feed-card/feed-card.js";
-
 export * from "./components/file-picker/file-picker.js";
-
 export * from "./components/file-text/file-text.js";
-
 export * from "./components/folding-button/folding-button.js";
-
 export * from "./components/form-field/form-field.js";
-
 export * from "./components/format-toolbar/format-toolbar.js";
-
 export * from "./components/glyph-slot/glyph-slot.js";
-
 export * from "./components/group-header/group-header.js";
-
 export * from "./components/hold-press/hold-press.js";
-
 export * from "./components/hover-card/hover-card.js";
-
 export * from "./components/icon-picker/icon-picker.js";
-
 export * from "./components/icon-picker/icon-picker-colors.js";
-
 export * from "./components/icon-picker/icon-picker-emoji.js";
-
 export * from "./components/icon-picker/icon-picker-glyphs.js";
-
 export * from "./components/inline-edit/inline-edit.js";
-
 export * from "./components/inline-edit/renamable-name.js";
-
 export * from "./components/inline-ref/inline-ref.js";
-
 export * from "./components/inline-ref/inline-ref-fit.js";
-
 export * from "./components/intro-card/intro-card.js";
-
 export * from "./components/keep-focus/keep-focus.js";
+export * from "./components/labeled-rule/labeled-rule.js";
 
 export * from "./components/landing/landing-page.js";
 

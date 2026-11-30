@@ -64,7 +64,9 @@ export const SKILLS_LINE = {
   AUTOMATIC: "Allow agents to use this skill automatically",
   INSTRUCTIONS: "Instructions",
   INSTRUCTIONS_PLACEHOLDER: "Write in Markdown, or paste a SKILL.md.",
-  SOURCE: "Or paste an npx skills command or GitHub link",
+  SOURCE: "Paste an npx skills command or GitHub link to prefill",
+  /** What parts the paste from the fields, saying the fields may be filled by hand. */
+  OR_BY_HAND: "or fill it in yourself",
   SOURCE_PLACEHOLDER: "npx skills add vercel-labs/agent-skills --skill frontend-design",
   FILL: "Fill",
   WRITE_TAB: "Edit",
