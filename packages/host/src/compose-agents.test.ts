@@ -562,7 +562,7 @@ it.effect(
         cursor: "2:0",
         word: { ...word, caughtUp: true },
         pages: 2,
-        read: UNMOVED_READ,
+        read: { ...UNMOVED_READ, newest: { askedAt: 0, answeredAt: 0, laidAt: 0, pastAskedAt: 0 } },
       });
       const reads = asked.filter((ask) => ask.startsWith("messages-"));
 
@@ -594,6 +594,69 @@ it.effect(
       yield* nextPoll;
       assert.equal(held().length, laidBefore, "a transcript let go moves no more");
       assert.equal(asked.length, askedBefore, "nor reads anything");
+    }),
+);
+
+it.effect(
+  "a transcript's reads say how long the process stood still, from the loop stalls the platform provided beside the composer, and a page read past a newest page says the newest page's own read",
+  () =>
+    Effect.gen(function* () {
+      const {
+        acts,
+        held,
+        sealTranscript,
+        pageNow: script,
+        pageNewest,
+        live,
+      } = yield* subject({
+        stalls: { worstWithin: () => 7 },
+      });
+
+      sealTranscript(LIVE_ANSWERED);
+      pageNewest(newestPage("1:0", "Reading the invites.", "40"));
+      script(pageNow("2:0", { holds: true, text: "Writing the expiry." }));
+      yield* holding(acts.AGENTS_TRANSCRIPT.hold(FOLLOWED));
+      yield* settled;
+      transcriptRows(live, 2);
+      yield* settled;
+
+      assert.deepEqual(
+        held().map((rows) => rows?.read),
+        [
+          { ...UNMOVED_READ, stalledMs: 7 },
+          {
+            ...UNMOVED_READ,
+            stalledMs: 7,
+            newest: { askedAt: 0, answeredAt: 0, laidAt: 0, pastAskedAt: 0 },
+          },
+        ],
+      );
+    }),
+);
+
+it.effect(
+  "a page read past a newest page after its first read failed says the wait on the live read's first rows ended as that first read was asked, not as it was asked again",
+  () =>
+    Effect.gen(function* () {
+      const { acts, held, sealTranscript, pageNow: script, pageNewest, live } = yield* subject();
+      sealTranscript(LIVE_ANSWERED);
+      pageNewest(newestPage("1:0", "Reading the invites.", "40"));
+      script(
+        { failure: "unanswered" },
+        pageNow("2:0", { holds: true, text: "Writing the expiry." }),
+      );
+      yield* holding(acts.AGENTS_TRANSCRIPT.hold(FOLLOWED));
+      yield* settled;
+      // The live read's first rows land at once, and the first read past the newest page gets no answer.
+      transcriptRows(live, 2);
+      yield* settled;
+      yield* TestClock.adjust("30 seconds");
+      yield* settled;
+      const read = held().at(-1)?.read;
+
+      assert.deepEqual(ids(held().at(-1)), ["m-1:0", "m-2:0"]);
+      assert.ok((read?.askedAt ?? 0) > 0, "the page that landed was asked again, after the wait");
+      assert.equal(read?.newest?.pastAskedAt, 0);
     }),
 );
 

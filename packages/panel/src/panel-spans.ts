@@ -82,6 +82,10 @@ export const PANEL_SPAN_ATTRIBUTE = {
   WINDOW: "transcript.window_ms",
   /** The longest the host's process stood still from its follow's start to the lay (`SENTRY_LOOP_STALL_ATTRIBUTE`); said only where its platform hears that, as the desktop's main does. */
   HOST_STALL: SENTRY_LOOP_STALL_ATTRIBUTE,
+  /** How long the service took to answer the newest page the hold's follow opened with, as the host timed it; said only for a hold that read one. */
+  NEWEST: "transcript.newest_ms",
+  /** From the newest page laid to the first page past it asked: the follow waiting on the live read's first rows, whatever retries came after. */
+  FIRST_ROWS: "transcript.first_rows_ms",
   /** The size of the description the task opened on, in characters. */
   DESCRIPTION_CHARS: "task.description_chars",
   /** How many tasks, of every workspace, the sidebar's first list read answered. */
