@@ -1773,7 +1773,11 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   // Note that a task landing at the top of the list holds a reader scrolled down it where they read and says how many landed, a change of workspace counting none.
   const newAbove = useMemo(
-    () => ({ keys: shownTaskIds(tree, hold), narrowing: [listing.workspace?.id] }),
+    () => ({
+      keys: treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
+      shown: shownTaskIds(tree, hold),
+      narrowing: [listing.workspace?.id],
+    }),
     [tree, hold, listing.workspace?.id],
   );
 

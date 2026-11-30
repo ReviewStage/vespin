@@ -226,8 +226,9 @@ export interface ListNewAbove {
  * read from the list's scroll phases (`scroll`), each drag's start and each
  * settling saying where it rested and the list opening at its top, so the
  * least resting offset seen is its top, a pull past it and its bounce never
- * read; a row counts where the list did not hold it as the reader
- * left the top, since a `List` says not which row the reader stands on, so
+ * read; a row counts where the list did not hold it as the reader left the
+ * top, read from every row it holds (`keys`), so a fold opened lands none,
+ * and only while the list draws it (`shown`), since a `List` says not which row the reader stands on, so
  * a row landing below them counts too, and the count lets go at the top, or
  * as what narrows the rows changes. Note that a `List` takes no
  * scroll of ours, so the way up draws the list anew (`drawn`), which stands
@@ -237,6 +238,7 @@ export interface ListNewAbove {
 export function useListNewAbove(
   keys: readonly string[] | undefined,
   narrowing: ListNarrowing,
+  shown: readonly string[] | undefined,
 ): ListNewAbove {
   // The least offset the list stood at, its top, and whether the reader stands further from it than `LIST_AWAY`.
   // How many drags started, too, so the rows held as each starts are taken then, before its glide ends.
@@ -306,8 +308,10 @@ export function useListNewAbove(
     }
 
     if (seen === undefined || keys === undefined) return;
-    const listed = new Set(keys);
-    const landed = keys.filter((key) => !seen.has(key));
+    // Note that a row counts once it landed and stands drawn: a fold opened shows rows that landed nowhere, and a row landing under a fold counts once the fold opens.
+    const drawn = new Set(shown ?? keys);
+    const listed = new Set(keys.filter((key) => drawn.has(key)));
+    const landed = keys.filter((key) => !seen.has(key) && drawn.has(key));
 
     setCounted((count) => {
       const kept = [...count].filter((key) => listed.has(key));
@@ -317,7 +321,7 @@ export function useListNewAbove(
         ? count
         : new Set([...kept, ...added]);
     });
-  }, [keys, narrowing, seen]);
+  }, [keys, narrowing, seen, shown]);
 
   const onShow = useCallback(() => {
     setCounted(NONE);

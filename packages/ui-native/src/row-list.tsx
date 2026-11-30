@@ -241,7 +241,12 @@ type RowListProps = {
    * none. None where nothing lands there.
    */
   readonly newAbove?:
-    | { readonly keys: readonly string[]; readonly narrowing: ListNarrowing }
+    | {
+        readonly keys: readonly string[];
+        readonly narrowing: ListNarrowing;
+        /** The rows it draws of those, where folds hide some; every row where none is handed. */
+        readonly shown?: readonly string[] | undefined;
+      }
     | undefined;
   readonly children: ReactNode;
 };
@@ -389,7 +394,13 @@ export function RowList({
   const chooses = choosing !== undefined;
   const sidebar = look === LIST_LOOK.SIDEBAR;
   const picked = useContext(RowPickContext);
-  const landed = useListNewAbove(newAbove?.keys, newAbove?.narrowing ?? NO_NARROWING);
+
+  const landed = useListNewAbove(
+    newAbove?.keys,
+    newAbove?.narrowing ?? NO_NARROWING,
+    newAbove?.shown,
+  );
+
   const holds = holdsRows || newAbove !== undefined;
 
   // Note that a pick list hands the list the row just tapped for one render and then none, because the native list keeps its own selection and lets it go only when the selection it is handed changes, so a second tap on the same row, or a tap on a row unpicked elsewhere, never reached the holder while it was handed none throughout.
