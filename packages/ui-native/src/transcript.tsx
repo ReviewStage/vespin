@@ -17,6 +17,7 @@ import {
   CHAT_THREAD_WORDS,
   chatReactionEmoji,
   chatReactionWords,
+  chatWorkWords,
   MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
 import { landedBelow } from "@repo/features/new-below-model";
@@ -385,9 +386,6 @@ function useOwnSend(items: readonly TranscriptItem[], onSent: () => void): void 
 
 type InsetResult = { readonly paddingLeft: number };
 
-/** A fold standing inside a channel row's words, which sets it in already. */
-const FOLD_IN_CHANNEL: InsetResult = { paddingLeft: 0 };
-
 /** The step a row stands in by, for the folds that hold it. */
 function inset(depth: number): InsetResult {
   return { paddingLeft: SPACE.EDGE + depth * DEPTH_INSET };
@@ -599,7 +597,7 @@ function ChannelSaid({
   // Note that a message's menu, and each thing it carried, ends with its reactions and then its reminder, as the panel's does.
   const reacting = [...reactionGroups(item, drawing), ...(drawing.messageGroups?.(item) ?? [])];
 
-  const threadAct: readonly HeldAct[] =
+  const replyAct: readonly HeldAct[] =
     thread === undefined || open === undefined
       ? []
       : [
@@ -609,6 +607,8 @@ function ChannelSaid({
             onPress: () => open(thread.root),
           },
         ];
+
+  const threadAct = [...replyAct, ...turnWorkActs(item, drawing)];
 
   const message = (
     <ChannelMessage
@@ -1858,6 +1858,30 @@ function ShownMediaView({
 }
 
 /**
+ * Show work, or Hide work while it stands open under the message, where the
+ * Manager's message, or the pictures it showed, opens a finished turn's work
+ * (`workShown`), as the panel's message menu offers it rather than a fold
+ * over the message; none where it opens none.
+ */
+function turnWorkActs(
+  item: Extract<
+    TranscriptItem,
+    { kind: typeof TRANSCRIPT_ITEM.SAID | typeof TRANSCRIPT_ITEM.MEDIA }
+  >,
+  drawing: RowDrawing,
+): readonly HeldAct[] {
+  if (item.workShown === undefined) return [];
+
+  return [
+    {
+      label: chatWorkWords(item.workShown),
+      symbol: GLYPH.SHOW_WORK,
+      onPress: () => drawing.onToggle(item),
+    },
+  ];
+}
+
+/**
  * The line a Manager's chat ends on while a turn runs, no row of the
  * Manager's: its face centered in the messages' faces' column, working while
  * it works and at rest while it waits on the reader, as an agent session
@@ -2276,18 +2300,7 @@ function TranscriptRow({
     case TRANSCRIPT_ITEM.TODOS:
       return <TodosRow item={item} onToggle={drawing.onToggle} />;
     case TRANSCRIPT_ITEM.FOLD:
-      // Note that a Manager's turn's work folded over the message that opens its run stands under the Manager's head, its words then going on the run under it, as the panel stands the fold under the name.
-      if (item.channel !== undefined && drawing.channel !== undefined && item.depth === 0) {
-        return (
-          <View style={[styles.row, { paddingTop: SPACE.ROW, paddingBottom: 0 }]}>
-            <ChannelMessage sender={item.channel} faces={drawing.channel} opens stamp={item.stamp}>
-              <FoldRow item={item} onToggle={drawing.onToggle} inset={FOLD_IN_CHANNEL} />
-            </ChannelMessage>
-          </View>
-        );
-      }
-
-      // Note that a Manager's turn's work folded over a message further on its run stands past the seat, in line with its words, as its pictures stand.
+      // Note that a fold in a Manager's chat stands past the seat, in line with its words, as its pictures stand.
       return (
         <FoldRow
           item={item}
@@ -2306,6 +2319,9 @@ function TranscriptRow({
           ? rowInset(item, drawing)
           : { paddingLeft: SPACE.EDGE + CHANNEL_SEAT };
 
+      // Note that each picture's long press leads with Show work where its message opens a turn's work, since a message of pictures alone joined to the run above draws no row of its own to hold.
+      const workActs = turnWorkActs(item, drawing);
+
       // Note that several pictures with no captions stand as one set side by side, as Messages groups photos; a recording, a sound clip, or a picture with its own caption, stands alone so its caption stays under it.
       if (
         item.media.length > 1 &&
@@ -2313,32 +2329,36 @@ function TranscriptRow({
       ) {
         return (
           <View style={[styles.row, mediaInset, styles.media]}>
-            <PictureSet
-              pictures={item.media.map((shown, index) => ({
-                key: shown.id ?? String(index),
-                source: shownSource(drawing, shown),
-                alt: shown.label,
-                onRetry: shownRetry(drawing, shown),
-              }))}
-            />
+            <HeldLeadProvider acts={workActs}>
+              <PictureSet
+                pictures={item.media.map((shown, index) => ({
+                  key: shown.id ?? String(index),
+                  source: shownSource(drawing, shown),
+                  alt: shown.label,
+                  onRetry: shownRetry(drawing, shown),
+                }))}
+              />
+            </HeldLeadProvider>
           </View>
         );
       }
 
       return (
         <View style={[styles.row, mediaInset, styles.media]}>
-          {item.media.map((shown, index) => (
-            // Note that a piece's place among its call's is its identity where it was not kept: a call never reorders.
-            <View key={shown.id ?? index} style={styles.shown}>
-              <ShownMediaView
-                shown={shown}
-                source={shownSource(drawing, shown)}
-                onOpenElsewhere={drawing.onOpenElsewhere}
-                onRetry={shownRetry(drawing, shown)}
-              />
-              <MediaCaption caption={shown.caption} />
-            </View>
-          ))}
+          <HeldLeadProvider acts={workActs}>
+            {item.media.map((shown, index) => (
+              // Note that a piece's place among its call's is its identity where it was not kept: a call never reorders.
+              <View key={shown.id ?? index} style={styles.shown}>
+                <ShownMediaView
+                  shown={shown}
+                  source={shownSource(drawing, shown)}
+                  onOpenElsewhere={drawing.onOpenElsewhere}
+                  onRetry={shownRetry(drawing, shown)}
+                />
+                <MediaCaption caption={shown.caption} />
+              </View>
+            ))}
+          </HeldLeadProvider>
         </View>
       );
     }
