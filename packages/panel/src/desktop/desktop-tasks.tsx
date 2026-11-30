@@ -279,6 +279,7 @@ function TaskPage({
       ref={areaRef}
       className="desktop-task relative flex min-h-0 flex-1"
       data-panel-open={String(panelOpen)}
+      data-panel-beside={panelOpen && !fullScreen ? "true" : undefined}
       data-barless={barless ? "true" : undefined}
     >
       {tabs}
