@@ -114,7 +114,7 @@ jobs:
           path: ${{ runner.temp }}/Vespin.app.tgz
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 30
 
   mobile:
     name: iOS app on ${{ matrix.name }} (${{ matrix.shard }}/${{ matrix.count }})
