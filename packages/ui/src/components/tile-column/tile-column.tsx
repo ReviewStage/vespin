@@ -5,7 +5,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
  * them down its left edge: one tile to a workspace, the one shown ringed.
  *
  * A TileColumn is a labeled navigation landmark holding its tiles from the
- * top, a frame's gap apart. A WorkspaceTilePress is a press around a mark
+ * top, a section's gap apart. A WorkspaceTilePress is a press around a mark
  * that is its own picture (a workspace's tile), a tile's size and named by
  * `label` alone, since its mark says nothing to a reader. The one shown
  * (`current`) is announced as the page and ringed: a gap of the frame's
@@ -14,7 +14,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
  */
 
 /** The column: its tiles from the top, centered on its axis. */
-const TILE_COLUMN = "ui-tile-column flex min-h-0 flex-col items-center gap-block-gap";
+const TILE_COLUMN = "ui-tile-column flex min-h-0 flex-col items-center gap-section-gap";
 
 /** A tile's press: the mark is its whole face, ringed while it is the one shown. */
 const WORKSPACE_TILE_PRESS =

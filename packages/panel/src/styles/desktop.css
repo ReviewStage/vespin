@@ -2023,7 +2023,8 @@ body,
    sidebar and the work beside it as one rounded panel, the sidebar on its
    own ground and the work on the sheet's, parted by a hairline. The frame
    round the panel is a sheet's gap wide at the window's end and foot, and
-   the tiles' column stands that gap off both the window and the panel.
+   the tiles' column keeps a section's gap round its tiles. On the Mac the
+   frame alone frosts with the window's material; the panel is solid.
 
    The pages inside the work lie flat in the panel: each row heading a page
    stands on the panel's ground, and the page under it is parted from that
@@ -2040,10 +2041,17 @@ body,
   /* The title bar's row: as tall as the traffic lights' row. */
   --frame-bar-height: calc(2 * var(--title-bar-middle));
   /* The workspaces' column: a tile (`--spacing-workspace-tile`) and a
-     frame's gap either side. */
-  --frame-workspaces: calc(var(--ui-space-32) + var(--ui-space-4) + 2 * var(--sheet-gap));
-  /* The panel's top row, which the sidebar's head, the work's title, and
-     the first tile share one middle of: as tall as the title bar's. */
+     section's gap either side, so the ring round the one shown keeps room
+     from both edges, as a chat app's column of workspaces does. */
+  --frame-workspace-inset: var(--ui-space-16);
+  --frame-workspaces: calc(
+    var(--ui-space-32) +
+    var(--ui-space-4) +
+    2 *
+    var(--frame-workspace-inset)
+  );
+  /* The panel's top row, which the sidebar's head and the work's title
+     share one middle of: as tall as the title bar's. */
   --frame-row-height: calc(2 * var(--title-bar-middle));
   --frame-radius: var(--ui-radius-10);
   /* The side panel's toggle stands in the work's top row, a column's inset
@@ -2104,12 +2112,13 @@ body,
   position: static;
 }
 
-/* The workspaces' tiles, their first on the panel's top row's middle. */
+/* The workspaces' tiles, the first as far down from the panel's top as
+   the column's sides stand from it. */
 .window-workspaces {
   display: flex;
   min-height: 0;
   justify-content: center;
-  padding-top: calc((var(--frame-row-height) - var(--ui-space-32) - var(--ui-space-4)) / 2);
+  padding-top: var(--frame-workspace-inset);
   overflow: clip;
   grid-column: 1;
   grid-row: 2;
@@ -2128,8 +2137,10 @@ body,
   grid-row: 2;
 }
 
-[data-ui-profile="desktop"]
-  :where(:root):not([data-ui-room="narrow"])
+/* On the Mac the sidebar is the panel's, solid on its own ground, rather
+   than the window's material the frame round it frosts with. Note that the
+   profile is the root's own attribute, so it is named on the root. */
+:where(:root)[data-ui-profile="desktop"]:not([data-ui-room="narrow"])
   .places-shell:not([data-sidebar-overlay="peek"], [data-sidebar-overlay="open"])
   > .desktop-sidebar {
   background: var(--ui-color-sidebar);
@@ -2145,7 +2156,7 @@ body,
 }
 
 /* The workspace's head is the panel's top row, its middle on the work's
-   title's and the first tile's. */
+   title's. */
 :where(:root):not([data-ui-room="narrow"]) .places-shell .sidebar-workspace {
   min-height: var(--frame-row-height);
   margin-top: 0;
