@@ -791,31 +791,37 @@ const LAPPING_MARK = /\.ui-working-mark(?![\w-])[^\s>+~]*\[data-lap(?![\w-])/u;
 
 /**
  * Whether a declaration sets a working mark moving outside the window's one
- * lap: motion or a mask on a selector reaching the mark or one of its cells
- * through no compound keyed to the lap's holder, so every repeated mark
- * stands on its still frame (#11151).
+ * lap: motion or a mask on a selector whose subject is the mark or one of
+ * its cells, or stands inside the mark, reached through no compound keyed to
+ * the lap's holder, so every repeated mark stands on its still frame
+ * (#11151). Note that a box beside the mark (`+`, `~`), as the working
+ * count's label after it, is no part of it and may move.
  */
 function movesMark(declaration: CssDeclaration, block: CssBlock): boolean {
   if (!MARK_MOTION_PROPERTY.test(declaration.property)) return false;
   return splitTopLevel(resolvedSelector(block), /,/u).some((selector) => {
-    const compounds = compoundsOf(selector).compounds.map(withoutNegations);
-    return (
-      compounds.some((compound) => WORKING_MARK.test(compound)) &&
-      !compounds.some((compound) => LAPPING_MARK.test(compound))
-    );
+    const { compounds, combinators } = compoundsOf(selector);
+    const bare = compounds.map(withoutNegations);
+    const mark = bare.findLastIndex((compound) => WORKING_MARK.test(compound));
+    if (mark === -1 || bare.slice(0, mark + 1).some((compound) => LAPPING_MARK.test(compound))) {
+      return false;
+    }
+    // Note that the subject stands in the mark only where every combinator after it goes down, never to a sibling.
+    return combinators.slice(mark).every((combinator) => combinator === " " || combinator === ">");
   });
 }
 
 /** The working mark's classes in a class string. */
 const WORKING_MARK_CLASS = /^ui-working-mark(?:-dot|-track)?$/u;
 
-/** A utility that sets a box moving or masks it, behind any variants. */
-const MARK_MOTION_UTILITY = /^(?:[\w-]+:)*(?:animate-|transition(?:-|$)|mask-)/u;
+/** A utility, its variants taken off, that sets a box moving or masks it: a named one, or an arbitrary property. */
+const MARK_MOTION_UTILITY =
+  /^(?:animate-|transition(?:-|$)|mask-|\[(?:transition|animation|(?:-webkit-)?mask)(?:-[a-z-]+)?:)/u;
 
-/** The motion or mask utility a class string naming the working mark wears; none elsewhere. */
+/** The motion or mask utility a class string naming the working mark wears, under any variant; none elsewhere. */
 function movingMarkClass(tokens: readonly string[]): string | undefined {
   if (!tokens.some((token) => WORKING_MARK_CLASS.test(token))) return undefined;
-  return tokens.find((token) => MARK_MOTION_UTILITY.test(token));
+  return tokens.find((token) => MARK_MOTION_UTILITY.test(utilityOf(token)));
 }
 
 /** What places a grid's items along its columns, which an `auto` column grows under. */

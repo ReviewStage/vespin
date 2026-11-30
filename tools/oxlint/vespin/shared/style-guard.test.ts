@@ -280,7 +280,8 @@ describe("a stylesheet", () => {
       .row .ui-working-mark-dot { animation: lap var(--ui-duration-pane) var(--ui-motion-pane); }
       .ui-working-mark > .ui-working-mark-track { transition: opacity var(--ui-duration-hover) var(--ui-motion-exit); }
       .glyph > .ui-working-mark { scale: calc(16 / 13); }
-      .glyph > svg:not(.ui-working-mark) { transition: opacity var(--ui-duration-hover) var(--ui-motion-exit); }`;
+      .glyph > svg:not(.ui-working-mark) { transition: opacity var(--ui-duration-hover) var(--ui-motion-exit); }
+      .ui-working-count > .ui-working-mark + span { transition: opacity var(--ui-duration-hover) var(--ui-motion-exit); }`;
     expect(sheetRules(sheet, "packages/ui/src/components/working-mark/working-mark.css")).toEqual([
       STYLE_RULE.STILL_MARK,
       STYLE_RULE.STILL_MARK,
@@ -421,9 +422,16 @@ describe("a module's class strings", () => {
   it("refuses a motion or mask utility on the working mark's own class list", () => {
     const source = `const MARK = "ui-working-mark relative inline-block hover:transition-opacity";
       const DOT = "ui-working-mark-dot absolute mask-[url(lap.png)]";
+      const ACTIVE = "ui-working-mark data-[active=true]:transition-opacity";
+      const ARBITRARY = "ui-working-mark-track [transition:opacity_var(--ui-duration-hover)]";
       const STILL = "ui-working-mark relative inline-block size-working-mark";
       const OTHER = "ui-chip transition-opacity";`;
-    expect(classRules(source)).toEqual([STYLE_RULE.STILL_MARK, STYLE_RULE.STILL_MARK]);
+    expect(classRules(source)).toEqual([
+      STYLE_RULE.STILL_MARK,
+      STYLE_RULE.STILL_MARK,
+      STYLE_RULE.STILL_MARK,
+      STYLE_RULE.STILL_MARK,
+    ]);
   });
 
   it("refuses a radius beside a bar's own class", () => {
