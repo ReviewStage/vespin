@@ -78,6 +78,8 @@ import {
   feedUnreadCount,
   feedUnreads,
   inboxFeedEntries,
+  itemMessageReminder,
+  threadMessageReminder,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -208,6 +210,7 @@ import { answerKeywords } from "./inbox-answer-box.js";
 import { HeldControls } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
+import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
 import {
   ChatMessageAsk,
   ItemReplyBox,
@@ -283,13 +286,28 @@ interface FeedActs {
     readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
     readonly thread?: string;
   }) => void;
+  /** Sets the reader's one reminder on a Manager's chat thread on its message `messageId`, or removes it where `until` is null. */
+  readonly remindThread: (input: {
+    readonly agentId: string;
+    readonly thread: string;
+    readonly until: number | null;
+    readonly messageId?: string;
+  }) => void;
 }
 
 /** The acts the feed reads through, each on its act's mutation. */
 function useFeedActs(marks: InboxReadMarks): FeedActs {
   const { mutate: markAgent } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
+  const { mutate: remindThread } = useMutation(actMutation(ACT_KIND.AGENTS_REMIND_THREAD));
 
-  return useMemo(() => ({ marks, markAgent: (input) => markAgent(input) }), [marks, markAgent]);
+  return useMemo(
+    () => ({
+      marks,
+      markAgent: (input) => markAgent(input),
+      remindThread: (input) => remindThread(input),
+    }),
+    [marks, markAgent, remindThread],
+  );
 }
 
 /** How an entry is read: by the reader viewing it, which reads it alone, or by their hand (opening its place, Mark all as read), which acknowledges a notice of theirs too, as marking it read in the Inbox does (`settledOnRead`). */
@@ -515,6 +533,7 @@ function ItemMessage({
   under,
   onView,
   onMarkUnread,
+  reminding,
 }: {
   item: InboxItem;
   line: ItemLine;
@@ -528,6 +547,8 @@ function ItemMessage({
   under?: ReactNode;
   onView: (() => void) | undefined;
   onMarkUnread: () => void;
+  /** A held message's reminder offer and mark, by its id; a reply still on its way takes none. */
+  reminding: (messageId: string) => MessageReminding;
 }): ReactNode {
   if (line.kind !== ITEM_LINE.HELD) {
     // Note that a reply held by the window is drawn by the row every channel-drawn thread draws one with, which stands it as its landed message will stand.
@@ -551,6 +572,7 @@ function ItemMessage({
       under={under}
       onView={onView}
       onMarkUnread={onMarkUnread}
+      {...reminding(line.message.id)}
     />
   );
 }
@@ -893,6 +915,7 @@ function TaskThreadBody({
 }): React.JSX.Element {
   const readerId = tasks.me;
   const reader = useReaderAuthor(readerId);
+  const now = useMinute();
   const { agents: listed } = useTaskListCollections();
   const agentRow = useTaskListRow(listed, row.agentId);
 
@@ -974,6 +997,11 @@ function TaskThreadBody({
       />
     ) : null;
 
+  const standing = item === undefined ? undefined : itemMessageReminder(item, now);
+
+  const remindOn = (until: number | null, messageId: string) =>
+    void marks.onRemind(row, until, undefined, messageId);
+
   const lineOf = (key: string, line: ItemLine) =>
     item === undefined ? null : (
       <ItemMessage
@@ -988,6 +1016,7 @@ function TaskThreadBody({
         under={line.kind === ITEM_LINE.HELD && line.message.id === askedAt ? askUnder : undefined}
         onView={onView}
         onMarkUnread={markUnread}
+        reminding={(messageId) => messageReminding(messageId, standing, remindOn)}
       />
     );
 
@@ -1198,6 +1227,8 @@ function ThreadMessageLine({
   onOpenManager,
   onView,
   onMarkUnread,
+  remind,
+  reminded,
 }: {
   thread: ManagerThreadView;
   message: ManagerThreadMessage;
@@ -1209,6 +1240,9 @@ function ThreadMessageLine({
   onOpenManager: () => void;
   onView: () => void;
   onMarkUnread: () => void;
+  remind: MessageRemind | undefined;
+  /** Whether the reader's reminder on the thread stands on this message and came due. */
+  reminded: boolean;
 }): React.JSX.Element {
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
 
@@ -1221,6 +1255,7 @@ function ThreadMessageLine({
     link: { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: message.id },
     onMarkUnread,
     resolve,
+    remind,
   });
 
   const writer: FeedWriter = byManager
@@ -1244,6 +1279,7 @@ function ThreadMessageLine({
     <ChatThreadMessage
       message={message}
       writer={writer}
+      reminded={reminded}
       actions={actions}
       under={
         <>
@@ -1398,6 +1434,7 @@ function ManagerThreadCard({
 }): React.JSX.Element {
   const { tasks, agents, acts, onViewThread } = doors;
   const readerId = tasks.me;
+  const now = useMinute();
   // Note that the chat is read only while the card stands near the screen, the follow its box holds then anyway.
   const chat = useQuery(managerChatQuery(near ? entry.thread.agentId : undefined)).data;
 
@@ -1454,6 +1491,16 @@ function ManagerThreadCard({
     (message) => message.id,
   );
 
+  const standing = threadMessageReminder(thread, now);
+
+  const remindOn = (until: number | null, messageId: string) =>
+    acts.remindThread({
+      agentId: thread.agentId,
+      thread: thread.rootId,
+      until,
+      ...(until === null ? undefined : { messageId }),
+    });
+
   const line = (message: ManagerThreadMessage) => (
     <ThreadMessageLine
       key={message.id}
@@ -1466,6 +1513,7 @@ function ManagerThreadCard({
       onOpenManager={openManager}
       onView={viewThread}
       onMarkUnread={() => markUnreadFrom(message)}
+      {...messageReminding(message.id, standing, remindOn)}
     />
   );
 

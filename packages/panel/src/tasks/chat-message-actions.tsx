@@ -14,6 +14,7 @@ import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
+import { type MessageRemind, messageRemindEntries } from "./inbox-remind.js";
 import {
   type ChatReact,
   ReactMessageActions,
@@ -22,7 +23,7 @@ import {
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 
 /**
- * chat-message-actions.tsx -- what a message of a Manager's chat offers, wherever it is drawn: the bar over its corner under the pointer (👍, 👎, Add reaction, Reply in thread, Copy, Show work, Edit on the reader's own, and ⋯), the menu its ⋯ opens (Copy link, Open in new tab where the window opens tabs, and Mark as unread), and the menu a right-click or a long press opens (every act: 👍, 👎, Add reaction ›, Reply in thread, Copy, Copy link, Edit, Mark as unread, Resolve, and Show work).
+ * chat-message-actions.tsx -- what a message of a Manager's chat offers, wherever it is drawn: the bar over its corner under the pointer (👍, 👎, Add reaction, Reply in thread, Copy, Show work, Edit on the reader's own, and ⋯), the menu its ⋯ opens (Copy link, Open in new tab where the window opens tabs, and Mark as unread), and the menu a right-click or a long press opens (every act: 👍, 👎, Add reaction ›, Reply in thread, Copy, Copy link, Edit, Mark as unread, Resolve, Remind me about this, and Show work).
  *
  * The chat, a thread's tab, and the Inbox feed's Manager cards draw every
  * message's actions from here, so a message offers the same wherever it
@@ -82,6 +83,8 @@ export interface MessageOffers {
   readonly work?: ChatWorkToggle | undefined;
   /** Resolves the open Inbox item the message carries without an answer, as the Inbox's Resolve does (`resolveAction`); none where it carries none open. */
   readonly resolve?: MenuAction | undefined;
+  /** Sets the thread's one reminder on the message, or changes or removes it where it stands there; none where no reminder is set from here. */
+  readonly remind?: MessageRemind | undefined;
 }
 
 /** What a chat message offers: what any message does, and its reactions where `react` is given. */
@@ -108,9 +111,11 @@ export interface ChatMessageActions {
  * message hands them down (`useMessageCopy`), then Copy link to the message
  * and Open in new tab, as Slack's menu offers it, where the surface hands
  * down a workspace to write it under; then apart Edit on the reader's own,
- * Mark as unread, Resolve where the message carries an open ask, and Show
- * work or Hide work where the message opens a turn that did work. The ⋯'s
- * menu is Copy link, with Open in new tab, and Mark as unread alone, what the bar leaves out.
+ * Mark as unread, Resolve where the message carries an open ask, Remind me
+ * about this (or Change reminder and Remove reminder on the message the
+ * thread's reminder stands on), and Show work or Hide work where the
+ * message opens a turn that did work. The ⋯'s menu is Copy link, with Open
+ * in new tab, and Mark as unread alone, what the bar leaves out.
  */
 export function useMessageActions({
   words,
@@ -122,6 +127,7 @@ export function useMessageActions({
   onMarkUnread,
   work,
   resolve,
+  remind,
 }: MessageOffers): ChatMessageActions {
   const menuCopy = useMenuCopy();
   const copyMessage = useMessageCopy(files);
@@ -178,6 +184,7 @@ export function useMessageActions({
     present(editItem),
     present(readItem),
     resolve === undefined ? [] : [resolve],
+    remind === undefined ? [] : messageRemindEntries(remind),
     present(workItem),
   ].filter((group) => group.length > 0);
 

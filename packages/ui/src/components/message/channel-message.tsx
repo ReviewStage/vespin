@@ -16,6 +16,10 @@
  * height; and while its menu stands open (`held`), the row stays lit and
  * its actions stay up, as a channel's do, wherever the pointer goes.
  *
+ * A message the reader's reminder stands on, come due (`reminded`), wears
+ * the attention tint and says Reminder over its name in the muted ink, as
+ * a channel's due reminder marks the message it was set on.
+ *
  * A message whose words were edited since it was sent says so right after
  * its last word (`edited`), in the muted ink, as a channel's do. One that
  * did not go wears its words and files faded (`faded`), while what stands
@@ -43,8 +47,10 @@
  */
 
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
+import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import { CHAT_EDIT_WORDS, CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
+import { GLYPH } from "../../icons/icons.js";
 import { ReplayUnmask } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { MetaReason, type MetaReasonValue } from "../meta-reason/meta-reason.js";
@@ -73,6 +79,7 @@ export function ChannelMessage({
   messageId,
   edited = false,
   faded = false,
+  reminded = false,
   children,
 }: {
   avatar: ReactNode;
@@ -95,13 +102,16 @@ export function ChannelMessage({
   edited?: boolean | undefined;
   /** Whether it did not go, which fades its words and files but not what stands under them. */
   faded?: boolean | undefined;
+  /** Whether the reader's reminder on its thread stands on it and came due, which tints it and says Reminder over it. */
+  reminded?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <MessageFrame
       revealActionsOnTap
-      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open"
+      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint"
       data-continues={continues ? "" : undefined}
+      data-reminded={reminded ? "" : undefined}
       data-held={held ? "" : undefined}
       data-open={open ? "" : undefined}
       data-message-id={messageId}
@@ -113,6 +123,12 @@ export function ChannelMessage({
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
         {...withContextMenu<HTMLDivElement>(contextMenu, {})}
       >
+        {reminded ? (
+          <span className="ui-channel-message-reminder flex items-center gap-icon-gap-compact text-caption text-muted-foreground [&_svg]:size-ui-12">
+            <GLYPH.TIME aria-hidden="true" />
+            <ReplayUnmask>{REMIND_WORDS.DUE}</ReplayUnmask>
+          </span>
+        ) : null}
         {continues ? null : (
           <div className="ui-channel-message-head flex min-w-0 items-baseline gap-ui-6">
             <OneLine className="font-ui-semibold text-body text-foreground">{name}</OneLine>

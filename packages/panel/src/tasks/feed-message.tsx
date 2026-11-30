@@ -9,7 +9,9 @@
  * their name, which hangs their card and opens their page (`ActorRef`). The
  * agent's face is its Manager's where it is one, else its glyph; a member's,
  * their picture. Its actions are a chat message's bar and menu
- * (`useMessageActions`), each where the message takes it.
+ * (`useMessageActions`), each where the message takes it. The message the
+ * reader's reminder on its thread stands on, come due, wears the reminder's
+ * mark (`ChannelMessage`'s `reminded`).
  */
 
 import { knownAsk } from "@repo/features/inbox-list-model";
@@ -31,6 +33,7 @@ import { filesByName } from "./file-chips.js";
 import { AnsweredCard } from "./inbox-ask-controls.js";
 import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
+import type { MessageRemind } from "./inbox-remind.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
@@ -132,6 +135,7 @@ export function FeedMessage({
   writer,
   at,
   edited = false,
+  reminded = false,
   actions,
   under,
   children,
@@ -142,6 +146,8 @@ export function FeedMessage({
   at: number;
   /** Whether its words were edited since it was sent. */
   edited?: boolean | undefined;
+  /** Whether the reader's reminder on its thread stands on it and came due. */
+  reminded?: boolean | undefined;
   actions: ChatMessageActions;
   under?: ReactNode;
   children: ReactNode;
@@ -160,6 +166,7 @@ export function FeedMessage({
         held={actions.held}
         under={under}
         edited={edited}
+        reminded={reminded}
       >
         {children}
       </ChannelMessage>
@@ -257,7 +264,7 @@ export interface ItemWriter {
   readonly onOpen: () => void;
 }
 
-/** One message an item's thread holds, in its card (`FeedMessage`), offering what a chat message offers that acts on an item: Reply in thread, its item's link, and Mark as unread, which marks the whole item. */
+/** One message an item's thread holds, in its card (`FeedMessage`), offering what a chat message offers that acts on an item: Reply in thread, its item's link, Mark as unread, which marks the whole item, and the item's reminder set on it (`remind`), where given. */
 export function HeldItemMessage({
   item,
   message,
@@ -267,6 +274,8 @@ export function HeldItemMessage({
   under,
   onView,
   onMarkUnread,
+  remind,
+  reminded = false,
 }: {
   item: InboxItem;
   message: InboxMessage;
@@ -276,6 +285,9 @@ export function HeldItemMessage({
   under?: ReactNode;
   onView: (() => void) | undefined;
   onMarkUnread: () => void;
+  remind?: MessageRemind | undefined;
+  /** Whether the item's reminder stands on this message and came due. */
+  reminded?: boolean | undefined;
 }): React.JSX.Element {
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
@@ -289,6 +301,7 @@ export function HeldItemMessage({
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
     onMarkUnread,
+    remind,
   });
 
   const writer: FeedWriter = byAgent
@@ -300,6 +313,7 @@ export function HeldItemMessage({
       messageId={message.id}
       writer={writer}
       at={message.createdAt}
+      reminded={reminded}
       actions={actions}
       under={under}
     >
@@ -321,11 +335,14 @@ export function HeldItemMessage({
 export function ChatThreadMessage({
   message,
   writer,
+  reminded = false,
   actions,
   under,
 }: {
   message: ManagerChatLiveMessage;
   writer: FeedWriter;
+  /** Whether the reader's reminder on the thread stands on this message and came due. */
+  reminded?: boolean | undefined;
   actions: ChatMessageActions;
   under: ReactNode;
 }): React.JSX.Element {
@@ -337,6 +354,7 @@ export function ChatThreadMessage({
           writer={writer}
           at={message.createdAt}
           edited={message.editedAt !== null}
+          reminded={reminded}
           actions={actions}
           under={under}
         >
