@@ -39,7 +39,7 @@ env:
     env:
       TAB: Tasks
 - extendedWaitUntil:
-    visible: "Teammate invitations"
+    visible: "Weekly digest email"
     timeout: 30000
 # The parent's sub-tasks stand open where its long press offers Show
 # sub-tasks, so its disclosure's rows are rows of the list inside its
@@ -92,7 +92,10 @@ env:
           optional: true
       - runFlow:
           file: ../subflows/switcher.yaml
-      - tapOn: "Ada Lovelace, Personal workspace"
+      # Note that the account's own workspace is found by its name alone,
+      # since its row says more while another is chosen, such as the
+      # threads waiting in it (lane vjwsc45b, r1).
+      - tapOn: "Ada Lovelace.*"
       - extendedWaitUntil:
           visible: "never-drawn-pause-marker"
           timeout: ${PAUSE}
@@ -107,7 +110,7 @@ env:
           env:
             TAB: Tasks
 - extendedWaitUntil:
-    visible: "Teammate invitations"
+    visible: "Weekly digest email"
     timeout: 30000
 - scroll
 - swipe:

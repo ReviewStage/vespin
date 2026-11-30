@@ -21,8 +21,11 @@ env:
     file: ../subflows/tab.yaml
     env:
       TAB: Tasks
+# Note that the list is waited on by its pinned task, near its top, since
+# Teammate invitations stands below the fold on today's main; the menu's
+# subflow scrolls to each row it presses.
 - extendedWaitUntil:
-    visible: "Teammate invitations"
+    visible: "Weekly digest email"
     timeout: 30000
 # The control: a task with no sub-tasks opens its menu.
 - runFlow:
@@ -42,8 +45,11 @@ env:
     file: ../subflows/tab.yaml
     env:
       TAB: Tasks
+# Note that the list is waited on by its pinned task, near its top, since
+# Teammate invitations stands below the fold on today's main; the menu's
+# subflow scrolls to each row it presses.
 - extendedWaitUntil:
-    visible: "Teammate invitations"
+    visible: "Weekly digest email"
     timeout: 30000
 # The parent: its long press opens a menu holding Show sub-tasks.
 - runFlow:
