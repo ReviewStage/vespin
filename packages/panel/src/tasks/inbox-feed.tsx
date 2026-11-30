@@ -313,8 +313,8 @@ function readSeen(
     case FEED_ENTRY.MANAGER_THREAD: {
       const { thread } = entry;
 
-      // Note that a thread's reminder stands due until its mark is read past it, so viewing a thread whose reminder came due leaves its mark, and its reminder, standing.
-      if (by === READ_BY.HAND || !entry.due) {
+      // Note that a thread's own reminder stands due until its mark is read past it, so viewing a thread whose reminder came due leaves its mark, and its reminder, standing; an ask's reminder is the ask's own, which the mark leaves.
+      if (by === READ_BY.HAND || !entry.threadDue) {
         acts.markAgent({
           agentId: thread.agentId,
           readMark: READ_MARK.READ,
