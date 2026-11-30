@@ -42,7 +42,8 @@
  * - `detail` follows the title on the row's middle: quiet words saying
  *   what the page is beside its name, a glyph among them drawn at a
  *   control's glyph's size, on one line
- *   that gives way, cut short, before the title does.
+ *   that gives way, cut short, before the title does; one holding a press
+ *   (a chip) keeps its width, and the title is cut instead.
  * - `tag` follows the title on its last baseline: a capsule naming the
  *   page's state (an experiment), or a switch of its view.
  * - `actions` end the bar, at the control gap.
@@ -166,9 +167,9 @@ const LEAD = "ui-toolbar-lead flex min-w-0 flex-initial items-center gap-control
 const ACTIONS = "ui-toolbar-actions relative flex flex-none items-center gap-control-gap";
 const TAG = "ui-toolbar-tag flex-none";
 
-/** Quiet words after the title, in the body's type, on one line cut short, fading, before the title is; a glyph among them stands at a control's glyph's size on their line. */
+/** Quiet words after the title, in the body's type, on one line cut short, fading, before the title is; a glyph among them stands at a control's glyph's size on their line. A detail holding a press, a chip say, never gives way, so it is never cut to a focusable nothing: the title is cut instead. */
 const DETAIL =
-  "ui-toolbar-detail min-w-0 flex-[0_1000_auto] text-body text-muted-foreground [&_svg]:inline-block [&_svg]:size-control-icon [&_svg]:align-middle";
+  "ui-toolbar-detail min-w-0 flex-[0_1000_auto] text-body text-muted-foreground [&_svg]:inline-block [&_svg]:size-control-icon [&_svg]:align-middle has-[a,button]:shrink-0";
 
 /** The title, in a bar title's type; its room reaches 6px left of the words, so its own hover fill and field ring, which start there, are not clipped. */
 const TITLE =
