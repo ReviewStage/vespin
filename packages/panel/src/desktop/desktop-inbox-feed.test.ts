@@ -44,6 +44,7 @@ import {
   settle,
   sidebarInboxCount,
   THRESHOLD,
+  threadMessage,
   world,
 } from "../testing/desktop-inbox.js";
 
@@ -648,6 +649,75 @@ test("a Manager's Inbox item that stands on no chat message draws its card's box
   await vi.waitFor(() => assert.ok(card.querySelector("form.inbox-answer"), "the Inbox's box"));
   await vi.waitFor(() => assert.ok(modelChip(task), "a task's box offers its agent's model"));
   assert.ok(modelChip(card) === undefined, "the Manager's box offers no model");
+});
+
+test("a plain reply on a Manager's ask written from another surface stands in the thread's card as its Inbox copy until its chat row, which names it, lands in its place", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [
+    AGENT,
+    { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER },
+  ];
+
+  // The Manager asked on the thread's root, and the reader replied on the ask's Inbox thread elsewhere, words that answer nothing.
+  const words = "Give me ten minutes on the notes.";
+  const replyId = "c1d2e3f4-0000-4000-8000-000000000001";
+  const base = item("b1c2d3e4-0000-4000-8000-000000000005", "Cut it now?", 6_000);
+
+  const asked = {
+    ...base,
+    agentId: MANAGER_ID,
+    key: ROOT,
+    thread: [...(base.thread ?? []), threadMessage(replyId, { member: READER }, words, 6_000)],
+  };
+
+  world.inboxes.set(MANAGER_ID, [asked]);
+  world.tasklessInboxes.set(MANAGER_ID, [asked]);
+  const { page } = mount({ drawnWhileOpen: true });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+    }),
+  );
+  await settle();
+
+  const card =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+    ) ?? assert.fail("the Manager's thread's card");
+
+  const times = () => (card.textContent ?? "").split(words).length - 1;
+  await vi.waitFor(() => assert.ok(card.querySelector("form.inbox-answer"), "the ask's box"));
+  assert.equal(
+    times(),
+    1,
+    "the reply stands as its Inbox copy while the threads read lacks its row",
+  );
+
+  // The threads read lands the chat row the service wrote beside it, which names its Inbox copy.
+  const twin: ManagerThreadMessage = {
+    ...chatMessage("6e7f8a9b", ROOT, 6_000),
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: READER.userId,
+    authorName: READER.name,
+    text: words,
+    inboxMessageId: replyId,
+  };
+
+  const caughtUp: ManagerThreadView = {
+    ...THREAD,
+    latestSeq: 6_000,
+    replyCount: 2,
+    replies: [...THREAD.replies, twin],
+  };
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [caughtUp] } } },
+    }),
+  );
+  await settle();
+  assert.equal(times(), 1, "the chat row stands in its place, once");
 });
 
 test("an archived Manager's thread card keeps its box's field, its note saying so beside Unarchive", async () => {

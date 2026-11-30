@@ -1387,7 +1387,8 @@ function AskThreadLine({
  * the Inbox thread of one of its asks laid in where it was written, so
  * what the reader sent stands where they sent it whatever message the ask
  * stands on. A plain reply on an ask's item stands as the chat row the
- * service writes beside it, never as its Inbox copy. Note that an answer
+ * service writes beside it, and as its Inbox copy only until that row lands,
+ * so a reply written elsewhere never leaves the card meanwhile. Note that an answer
  * written before the first reply drawn belongs among the folded replies,
  * unless the ask it answers stands on a message the card draws.
  */
@@ -1406,13 +1407,14 @@ function managerCardLines(
 
   const drawnIds = new Set(drawn.map((message) => message.id));
   const firstShown = thread.replies[0]?.createdAt;
+  const newest = Math.max(...drawn.map((message) => message.createdAt));
   const folding = thread.replyCount > thread.replies.length;
 
   return chatThreadLines(drawn, threadAsks, held).filter((line) => {
     if (line.kind === CHAT_THREAD_LINE.CHAT) return true;
 
-    // Note that a plain reply stands as its chat row, whose twin a folded row no longer names, so only an answer, which has no row, is laid in.
-    if (line.message.answers === undefined) return false;
+    // Note that a plain reply stands as its chat row, whose twin a folded row no longer names, so it is laid in only while written after every message drawn, its row not landed yet, which names it (`inboxMessageId`) and stands in its place.
+    if (line.message.answers === undefined) return line.message.createdAt >= newest;
 
     if (!folding || firstShown === undefined) return true;
     const asked = chatAskMessage(line.item);
