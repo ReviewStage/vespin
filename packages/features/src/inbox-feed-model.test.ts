@@ -7,8 +7,10 @@ import { AGENT_STATUS } from "./agent-wire.js";
 import { type InboxRow, inboxDigestOf } from "./inbox-digest.js";
 import {
   FEED_ENTRY,
+  FEED_LIST,
   FEED_NEED,
   type FeedAgent,
+  feedListed,
   feedNeedsYouCount,
   feedOrder,
   feedThreadPlace,
@@ -435,6 +437,19 @@ describe("feedUnreads", () => {
 
     const read = feedUnreads([{ ...unread, unread: false }], shown.held);
     expect(read.entries.map((each) => each.key)).toEqual(["a"]);
+  });
+});
+
+describe("feedListed", () => {
+  it("lists what needs the reader under Needs you, read or not, and keeps one answered while it stands", () => {
+    const settled = { key: "a", activityAt: 1, unread: false, due: false };
+    const asking = { ...settled, need: FEED_NEED.ASK };
+    const unread = { key: "b", activityAt: 2, unread: true, due: false };
+    const shown = feedListed([asking, unread], FEED_LIST.NEEDS_YOU, []);
+    expect(shown.entries.map((each) => each.key)).toEqual(["a"]);
+
+    const answered = feedListed([settled, unread], FEED_LIST.NEEDS_YOU, shown.held);
+    expect(answered.entries.map((each) => each.key)).toEqual(["a"]);
   });
 });
 

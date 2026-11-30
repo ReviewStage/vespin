@@ -62,6 +62,7 @@ import {
   feedFootOf,
   GLYPH,
   type Glyph,
+  type ListScopes,
   type MarkdownWordPicture,
   ROW_ACTION_TONE,
   THREAD_MEDIA,
@@ -975,12 +976,15 @@ export function InboxFeedList({
   onOpenItem,
   onRefresh,
   empty,
-  unreadsOnly,
+  narrowing,
+  scopes,
   messageMenu,
 }: {
   readonly entries: readonly PhoneFeedEntry[];
-  /** Whether the feed lists its unread threads alone, which brings in no card counted as new as it turns. */
-  readonly unreadsOnly: boolean;
+  /** Whether the feed lists what needs the reader or what is unread alone, which brings in no card counted as new as it turns. */
+  readonly narrowing: boolean;
+  /** The feed's lists, Needs you, Unread, and All, standing first under the title. */
+  readonly scopes: ListScopes;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly onOpenItem: (id: string) => void;
@@ -1015,7 +1019,8 @@ export function InboxFeedList({
       card={card}
       onRefresh={onRefresh}
       empty={empty}
-      narrowing={unreadsOnly}
+      narrowing={narrowing}
+      scopes={scopes}
     />
   );
 }

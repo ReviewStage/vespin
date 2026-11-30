@@ -34,7 +34,7 @@ import {
   useState,
 } from "react";
 import { useWindowDimensions } from "react-native";
-import { CHIP_LOOK, Chip } from "./button.js";
+import { CHIP_LOOK, Chip, type ListScopes, ScopeControl } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
@@ -102,11 +102,14 @@ export function FeedList<Entry>({
   onRefresh,
   empty,
   narrowing,
+  scopes,
 }: {
   /** The entries in the order they stand: the same array until they change. */
   readonly entries: readonly Entry[];
-  /** Whether the entries are narrowed, as Unreads narrows them; a turn of it brings in no entry counted as new. */
+  /** Whether the entries are narrowed, as Needs you or Unread narrows them; a turn of it brings in no entry counted as new. */
   readonly narrowing?: boolean | undefined;
+  /** The feed's lists as the system's segmented control, standing first under the title so they scroll away with the cards, and over the empty state where no card is; none where the feed offers none. */
+  readonly scopes?: ListScopes | undefined;
   /** Each entry's key, unique in the feed. */
   readonly keyOf: (entry: Entry) => string;
   /** Draws one entry's card, keyed by the entry; the same function until what it draws from changes, since a new one draws every card again. */
@@ -142,6 +145,7 @@ export function FeedList<Entry>({
           >
             {/* Note that the top's target stands first, so the scroll's position says when the reader stands at the very top. */}
             <NewAboveTop />
+            {scopes === undefined ? null : <ScopeControl {...scopes} />}
             {empty !== undefined && empty !== null ? (
               <InsidePageScroll>{empty}</InsidePageScroll>
             ) : (
@@ -267,7 +271,7 @@ export function FeedCard({
   readonly place: string;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
-  /** Why the thread needs the reader, which its head says after its place in copper; none where it needs nothing. */
+  /** Why the thread needs the reader, which its head says after its place in copper, the card standing on the attention wash; none where it needs nothing. */
   readonly need?: string | undefined;
   readonly thread: FeedCardThread;
   /** Opens the whole thread, as its fold of earlier replies does. */
@@ -282,9 +286,11 @@ export function FeedCard({
   const colors = useColors();
   const { root, earlier, replies, newAt } = thread;
   const viewed = useInViewModifiers(onInView);
+  // Note that a card that needs the reader stands on a faint wash of the attention ink, beside the words its head says, as the panel's feed card does.
+  const washed = need === undefined ? viewed : [...viewed, background(colors.ATTENTION_WASH)];
 
   return (
-    <VStack alignment="leading" spacing={SPACE.ROW} modifiers={viewed}>
+    <VStack alignment="leading" spacing={SPACE.ROW} modifiers={washed}>
       <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
       <FeedHead place={place} onOpenPlace={onOpenPlace} unread={unread} need={need} />
       {root === undefined ? null : <MessageView message={root} head {...drawing} />}
