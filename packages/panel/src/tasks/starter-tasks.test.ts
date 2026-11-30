@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftWithStarter, STARTER, STARTER_TASKS, startersFor } from "./starter-tasks.js";
+import { STARTER, STARTER_TASKS, draftWithStarter, startersFor } from "./starter-tasks.js";
 
 describe("startersFor", () => {
   it.each([
@@ -51,11 +51,7 @@ describe("draftWithStarter", () => {
   it.each([
     { typed: "  ", task: first, draft: first.prompt },
     { typed: first.prompt, task: second, draft: second.prompt },
-    {
-      typed: "Add a health check endpoint\n",
-      task: second,
-      draft: `Add a health check endpoint\n\n${second.prompt}`,
-    },
+    { typed: "Add a health check endpoint\n", task: second, draft: `Add a health check endpoint\n\n${second.prompt}` },
   ])("keeps what was typed and swaps a starter's own words", ({ typed, task, draft }) => {
     expect(draftWithStarter(typed, task)).toBe(draft);
   });
