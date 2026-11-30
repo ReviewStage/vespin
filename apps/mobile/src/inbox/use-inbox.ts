@@ -1110,12 +1110,15 @@ export function useInboxActs(): {
             }),
           {
             // Note that a resolve with closes no answer reached says how many went and offers Try again for the rest, since the one notice draws Try again or Undo, never both; the Undo once they go covers every close taken. One none of whose closes went says so, and one whose untaken closes were answered says how many in the notice that offers the Undo.
+            // Note that a batch whose only closes that went were asks, which offer no Undo, says how many went here instead, since no Undo's notice will.
             refused: () =>
               pending.length > 0
                 ? closedNote(taken.length, keyed.length - taken.length)
                 : taken.length === 0
                   ? closedNote(0, keyed.length)
-                  : undefined,
+                  : taken.length < keyed.length && taken.every(({ item }) => item.needsReply)
+                    ? closedNote(taken.length, keyed.length - taken.length)
+                    : undefined,
             retry: () => pending.length > 0,
             went: BUZZ.SUCCESS,
             // Note that the Undo takes back only the closes the service can, never one whose agent heard it (`needsReply`, every ask), while the note still counts every close that went.
