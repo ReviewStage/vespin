@@ -64,6 +64,8 @@ function recordingSlack() {
         return Effect.succeed({ ok: true, team_id: "T0001", team: "Team" });
       case "users.lookupByEmail":
         return Effect.succeed({ ok: true, user: { id: SLACK_USER } });
+      case "conversations.open":
+        return Effect.succeed({ ok: true, channel: { id: DM_CHANNEL } });
       case "chat.postMessage":
         posted.push(args);
 
@@ -175,7 +177,7 @@ it.layer(getTestDB())("an automation run's result sent on Slack", (it) => {
         const [message, ...more] = slack.posted;
         assert.equal(more.length, 0);
         assert.ok(message !== undefined);
-        assert.equal(message.channel, SLACK_USER);
+        assert.equal(message.channel, DM_CHANNEL);
         assert.match(message.text ?? "", /^Email digest: /u);
         const blocks = JSON.parse(message.blocks ?? "[]");
         assert.deepEqual(blocks[1], {
@@ -302,7 +304,7 @@ it.layer(getTestDB())("an automation run's result sent on Slack", (it) => {
           [notice?.channel, notice?.thread_ts, notice?.text],
           [DM_CHANNEL, digest, "The agent failed: model."],
         );
-        assert.equal(nextDigest?.channel, SLACK_USER);
+        assert.equal(nextDigest?.channel, DM_CHANNEL);
         assert.equal(nextDigest?.thread_ts, undefined);
         assert.match(nextDigest?.text ?? "", /^Email digest: Two threads/u);
       }),

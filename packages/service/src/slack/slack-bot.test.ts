@@ -72,6 +72,8 @@ const fakeSlack: SlackWebApi = (method, args, memberSubject) => {
       return args.email === KNOWN_EMAIL
         ? Effect.succeed({ ok: true, user: { id: "U0001" } })
         : Effect.fail(new SlackBotFailure({ method, code: "users_not_found" }));
+    case "conversations.open":
+      return Effect.succeed({ ok: true, channel: { id: POSTED.channel } });
     case "chat.postMessage":
       return Effect.succeed({ ok: true, ...POSTED });
     default:
