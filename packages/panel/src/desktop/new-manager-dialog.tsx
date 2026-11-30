@@ -152,7 +152,7 @@ function ManagerCard({
     readonly onToggle: (repository: string) => void;
     readonly onListed?: ((repositories: readonly string[]) => void) | undefined;
     readonly onClear: () => void;
-    readonly pending: boolean;
+    readonly owed: boolean;
   };
   machine: {
     readonly devices: readonly MacOffer[];
@@ -227,7 +227,7 @@ function ManagerCard({
               onToggle={repositories.onToggle}
               onListed={repositories.onListed}
               onClear={repositories.onClear}
-              pending={repositories.pending}
+              owed={repositories.owed}
             />
           )}
         </FormField>
@@ -429,8 +429,8 @@ export function useNewManagerDialog({
           setPicks([]);
           changed();
         },
-        // Note that no pick yet over a default still unread waits on the read rather than reading No repository.
-        pending: picks === undefined && repositoryDefault.repository === null,
+        // Note that no pick over a default of none owes one, so the chip asks for it rather than reading No repository.
+        owed: picks === undefined && repositoryDefault.repository === null,
       }}
       machine={{
         devices,

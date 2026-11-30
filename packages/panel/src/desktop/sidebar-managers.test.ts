@@ -830,7 +830,8 @@ test("with no repository to default to, Create asks for one or No repository, ev
   );
   assert.equal(created.length, 0, "a default of none makes no Manager on its own");
 
-  press("No repository");
+  // Note that the chip asks for the pick rather than reading No repository before one is made.
+  press("Choose a repository");
 
   const none = [
     ...document.querySelectorAll<HTMLElement>('[role="dialog"] [role="dialog"] *'),
