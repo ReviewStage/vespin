@@ -39,7 +39,7 @@ import { effortLabel } from "@repo/features/model-effort";
 import { modelLabel } from "@repo/features/model-label";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { scheduledText, sinceText } from "@repo/features/time-format";
-import type { Workspace } from "@repo/features/workspace-wire";
+import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
@@ -215,18 +215,36 @@ function automationMenu(
 }
 
 /**
- * One automation's page, by the id it is opened with, in the workspace the
- * app works in: the automation once the list holds it, the reading state
- * before, and that it is gone once the list holds it no more.
+ * The workspace an automation's route names by a link's slug
+ * (`workspaceOfSlug`), or the one the app works in where it names none or
+ * one the account holds no longer.
  */
-export function AutomationPageScreen({ automationId }: { readonly automationId: string }) {
+function useAutomationWorkspace(named: string | undefined): Workspace | undefined {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
 
-  if (chosen === undefined) return null;
+  return (named === undefined ? undefined : workspaceOfSlug(workspaces, named)) ?? chosen;
+}
+
+/**
+ * One automation's page, by the id it is opened with, in the workspace its
+ * link names, else the one the app works in: the automation once the list
+ * holds it, the reading state before, and that it is gone once the list
+ * holds it no more.
+ */
+export function AutomationPageScreen({
+  automationId,
+  workspace,
+}: {
+  readonly automationId: string;
+  readonly workspace?: string | undefined;
+}) {
+  const shown = useAutomationWorkspace(workspace);
+
+  if (shown === undefined) return null;
 
   // Note that the page is drawn anew for each workspace, so nothing of one workspace's automation stands over another's.
-  return <AutomationPage key={chosen.id} workspace={chosen} automationId={automationId} />;
+  return <AutomationPage key={shown.id} workspace={shown} automationId={automationId} />;
 }
 
 function AutomationPage({
@@ -279,7 +297,7 @@ function AutomationDetail({
   const now = useMinute();
   const maker = useAutomationMaker(automation, workspace.id);
   const [asking, setAsking] = useState(false);
-  const edit = () => router.push(editAutomationRoute(automation.id));
+  const edit = () => router.push(editAutomationRoute(automation.id, workspace.id));
   const menu = automationMenu(automation, workspace, acts, maker, () => setAsking(true), edit);
   const nextRuns = automationNextRuns(automation, now, NEXT_RUNS_SHOWN);
 
@@ -494,10 +512,15 @@ function RecentRuns({
  * which mounts only those near the screen, so a history of thousands of runs
  * opens as fast as one of ten.
  */
-export function AutomationRunsScreen({ automationId }: { readonly automationId: string }) {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { chosen } = useChosenWorkspace(workspaces);
-  const listed = useWorkspaceAutomations(chosen?.id);
+export function AutomationRunsScreen({
+  automationId,
+  workspace,
+}: {
+  readonly automationId: string;
+  readonly workspace?: string | undefined;
+}) {
+  const shown = useAutomationWorkspace(workspace);
+  const listed = useWorkspaceAutomations(shown?.id);
   const read = useAutomationRuns(automationId);
   const openAgent = useOpenRunAgent();
   const now = useMinute();

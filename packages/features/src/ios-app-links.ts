@@ -203,9 +203,8 @@ export function iosAppRouteOf(place: LinkDestination, workspace?: string): strin
     case LINK_DESTINATION.PERSON:
       return iosPersonRoute(place.userId);
     case LINK_DESTINATION.AUTOMATION:
-      return iosAutomationRoute(place.automationId);
     case LINK_DESTINATION.AUTOMATION_RUN:
-      return `${iosAutomationRoute(place.automationId)}/${IOS_ROUTE.AUTOMATION_RUNS}`;
+      return iosAutomationRoute(place, workspace);
     default:
       return undefined;
   }
@@ -234,13 +233,32 @@ function iosPersonRoute(userId: string): string {
   return `${IOS_ROUTE.PERSON}/${encodeURIComponent(userId)}`;
 }
 
+/** The query an automation's route names the workspace its link names it under by, for its page to find it there rather than in the workspace the phone stands in. */
+const IOS_AUTOMATION_WORKSPACE_PARAM = "workspace";
+
 /**
  * The app's route for an automation's page, on the Automations tab
- * (`automationRoute` in the app). Note that a link to one of its runs opens
- * every run it made, since the phone draws no run of its own.
+ * (`automationRoute` in the app), with the workspace its link names it
+ * under. Note that a link to one of its runs opens every run it made, since
+ * the phone draws no run of its own.
  */
-function iosAutomationRoute(automationId: string): string {
-  return `${IOS_ROUTE.AUTOMATION}/${encodeURIComponent(automationId)}`;
+function iosAutomationRoute(
+  place: Extract<
+    LinkDestination,
+    {
+      readonly kind: typeof LINK_DESTINATION.AUTOMATION | typeof LINK_DESTINATION.AUTOMATION_RUN;
+    }
+  >,
+  workspace: string | undefined,
+): string {
+  const own = `${IOS_ROUTE.AUTOMATION}/${encodeURIComponent(place.automationId)}`;
+
+  const route =
+    place.kind === LINK_DESTINATION.AUTOMATION_RUN ? `${own}/${IOS_ROUTE.AUTOMATION_RUNS}` : own;
+
+  return workspace === undefined
+    ? route
+    : `${route}?${new URLSearchParams({ [IOS_AUTOMATION_WORKSPACE_PARAM]: workspace })}`;
 }
 
 /** The app's route for an agent's page: its transcript and its composer. */
