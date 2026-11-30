@@ -64,20 +64,21 @@ export function isStoreModelModule(source: string): boolean {
   return STORE_MODEL_MODULE.test(source);
 }
 
-/** Whether a recovery's options ask it to log: an object whose `log` is anything but a literal `false`, as Effect logs only where it is truthy. */
+/** Whether a recovery's options ask it to log: an object whose `log` is spelled `true` or a severity, since Effect logs only where it is truthy and the syntax cannot vouch for any other value. */
 export function asksToLog(options: ESTree.Node): boolean {
   if (options.type !== "ObjectExpression") return false;
-  return options.properties.some(
-    (property) =>
-      property.type === "Property" &&
-      !property.computed &&
-      property.key.type === "Identifier" &&
-      property.key.name === "log" &&
-      !(
-        property.value.type === "Literal" &&
-        (property.value.value === false || property.value.value === null)
-      ),
-  );
+  return options.properties.some((property) => {
+    if (property.type !== "Property" || property.computed) return false;
+    const { key, value } = property;
+    const named =
+      (key.type === "Identifier" && key.name === "log") ||
+      (key.type === "Literal" && key.value === "log");
+    return (
+      named &&
+      value.type === "Literal" &&
+      (value.value === true || (typeof value.value === "string" && value.value.length > 0))
+    );
+  });
 }
 
 /** The recoveries whose handler is handed the failure, and so may write it down itself. */
@@ -88,6 +89,25 @@ const EFFECT_LOGGER = /^log(?:Debug|Info|Warning|Error|Fatal)?$/u;
 
 /** The keys of a node that lead back up the tree, never into it. */
 const UPWARD = new Set(["parent"]);
+
+/**
+ * Whether a node is a function the handler only defines, whose body need not
+ * run: one bound to a name or returned rather than handed to a call, as
+ * `Effect.suspend` and `Effect.andThen` run the callbacks they are handed, and
+ * never a generator, which `Effect.gen` runs.
+ */
+function isDeferredFunction(node: ESTree.Node): boolean {
+  if (
+    (node.type !== "ArrowFunctionExpression" &&
+      node.type !== "FunctionExpression" &&
+      node.type !== "FunctionDeclaration") ||
+    node.generator === true
+  ) {
+    return false;
+  }
+  const { parent } = node;
+  return !(parent?.type === "CallExpression" && parent.arguments.some((each) => each === node));
+}
 
 /** Whether a call writes something down: a store logger, or one of Effect's own. */
 function isLoggingCall(node: ESTree.Node, effects: ReadonlySet<string>): boolean {
@@ -121,6 +141,7 @@ export function handlerLogs(handler: ESTree.Node, effects: ReadonlySet<string>):
     // SAFETY: an object with a `type` key reached from an ESTree node's children is an ESTree node.
     const node = next as ESTree.Node;
     if (isLoggingCall(node, effects)) return true;
+    if (isDeferredFunction(node)) continue;
     for (const [key, child] of Object.entries(node)) if (!UPWARD.has(key)) pending.push(child);
   }
   return false;
