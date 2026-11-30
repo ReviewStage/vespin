@@ -575,9 +575,9 @@ function control<Answer>(step: string, call: () => Promise<Answer>) {
   );
 }
 
-/** A message's words, its text blocks one after another, as a `/goal` line is read. */
-function textOfContent(content: MessageContent): string {
-  return content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+/** The words Claude Code reads a command from: a message's last text block, which runs as a command where it opens with one; the words after a line handed as words (`harness-commands.ts`) leave it words. */
+function commandTextOf(content: MessageContent): string {
+  return content.flatMap((block) => (block.type === "text" ? [block.text] : [])).at(-1) ?? "";
 }
 
 /** What a launch whose CLI never answered the interrupt a mid-turn `/goal` line needs says it failed of. */
@@ -585,7 +585,7 @@ const GOAL_UNINTERRUPTED = "the CLI never answered the interrupt a goal line nee
 
 /** Whether a message is a `/goal` line that sets or clears the goal, rather than one that asks where it stands. */
 function movesGoal(content: MessageContent): boolean {
-  const ask = goalAskOf(textOfContent(content));
+  const ask = goalAskOf(commandTextOf(content));
 
   return ask !== undefined && ask.kind !== GOAL_ASK.NONE;
 }
@@ -615,7 +615,7 @@ const handToCli = Effect.fn("agent-runner/handToCli")(function* (
     ...(snapshot === undefined ? undefined : { snapshot }),
   });
   // A `/goal` line that sets or clears the goal moves it as the CLI takes it, as Claude Code documents the command, in the turn the line opens.
-  const move = goalLineMove(textOfContent(content), MutableRef.get(launch.goal));
+  const move = goalLineMove(commandTextOf(content), MutableRef.get(launch.goal));
 
   if (move !== undefined) {
     MutableRef.set(launch.goal, move.event === GOAL_EVENT.SET ? move.condition : undefined);

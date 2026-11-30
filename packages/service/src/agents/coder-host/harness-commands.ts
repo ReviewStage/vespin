@@ -26,6 +26,7 @@
  */
 
 import { SLASH_COMMAND } from "@repo/features/slash-command";
+import { GOAL_ASK, type GoalAsk, goalAskOf } from "@repo/wire/ui-messages";
 
 /** How a message whose first words name a command is handed to the harness. */
 export const COMMAND_ROUTE = {
@@ -85,8 +86,23 @@ const CLAUDE_CODE_HELD: ReadonlySet<string> = new Set([
   "doctor",
 ]);
 
-/** How Claude Code is handed a message opening with the command named. */
-export function claudeCodeCommandRoute(name: string): CommandRoute {
+/** The asks Claude Code's documented `/goal` has no word for: run, it would set a goal whose condition is the word. */
+const UNDOCUMENTED_GOAL_ASKS: ReadonlySet<GoalAsk["kind"]> = new Set([
+  GOAL_ASK.PAUSE,
+  GOAL_ASK.RESUME,
+]);
+
+/**
+ * How Claude Code is handed a message opening with the command named, its
+ * words `text`. Note that a `/goal` pause or resume goes as words, since
+ * Claude Code's documented `/goal` has neither and would set a goal of the
+ * word; the panel offers neither for a Claude Code agent.
+ */
+export function claudeCodeCommandRoute(name: string, text: string): CommandRoute {
+  const ask = name === SLASH_COMMAND.GOAL ? goalAskOf(text) : undefined;
+
+  if (ask !== undefined && UNDOCUMENTED_GOAL_ASKS.has(ask.kind)) return COMMAND_ROUTE.ESCAPED;
+
   return CLAUDE_CODE_HELD.has(name) ? COMMAND_ROUTE.ESCAPED : COMMAND_ROUTE.BARE;
 }
 

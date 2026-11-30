@@ -5,8 +5,8 @@
  * replacing any standing one, and clears it on `clear` or one of its aliases;
  * alone, it asks where the goal stands, which moves nothing. Note that its
  * documented grammar knows no pause or resume, so `/goal pause` would set a
- * goal whose condition is that word, which is why the service refuses such a
- * line to a Claude Code agent before it is sent (`goalLineRefused`). The evaluator's verdicts, and whether a goal
+ * goal whose condition is that word, which is why the service hands such a
+ * line to Claude Code as words (`harness-commands.ts`). The evaluator's verdicts, and whether a goal
  * was met or judged impossible, are said in no documented form, so a launch
  * posts neither: in a session such as ours, which is not interactive, the
  * goal's loop runs within the turn it was set in, and the panel reads the

@@ -11,6 +11,7 @@ import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { it } from "@effect/vitest";
 import type { WireValue } from "@repo/wire";
 import { type FakeResponder, fakeHttpClientLayer } from "@repo/wire/testing";
+import { GOAL_EVENT } from "@repo/wire/ui-messages";
 import {
   Cause,
   Clock,
@@ -357,6 +358,32 @@ it.effect(
         "result/success",
         RUNNER_EVENT.END,
       ]);
+    }),
+);
+
+it.effect.each([
+  { content: ["/goal every billing test passes"], goal: [GOAL_EVENT.SET] },
+  // Handed as words, the turn's words after it, the CLI runs no command, so the goal moves nowhere.
+  { content: ["/goal pause", "The turn's words."], goal: [] },
+])(
+  "posts a goal's move only for a /goal line the CLI runs as a command: $content",
+  ({ content, goal }) =>
+    Effect.gen(function* () {
+      const service = fakeService([], "Done.");
+      const { write, run } = yield* launch(SHORT_TURN, service);
+      yield* write(CONFIG);
+      yield* write({
+        type: INPUT_LINE.MESSAGE,
+        content: content.map((text) => ({ type: "text", text })),
+      });
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      assert.deepEqual(
+        service.applied.flatMap(({ message }) =>
+          "type" in message && message.type === RUNNER_EVENT.GOAL ? [message.event] : [],
+        ),
+        goal,
+      );
     }),
 );
 

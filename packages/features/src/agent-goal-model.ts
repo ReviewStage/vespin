@@ -12,8 +12,7 @@
  * where its condition is a goal's. A `/goal` line the developer sent moves the goal as shown at once,
  * ahead of the harness's word (`goalAsShown`). Cursor keeps no goal, and
  * the app builds none of its own, so a Cursor agent is offered no `/goal`,
- * draws no goal row, and is refused a `/goal` line (`goalRefusalWords`), as
- * a Claude Code agent is refused a pause or a resume.
+ * draws no goal row, and is refused a `/goal` line (`goalRefusalWords`).
  */
 
 import { MESSAGE_ROLE } from "@repo/wire";
@@ -76,31 +75,14 @@ export function runsGoal(runtime: AgentRuntime | undefined): boolean {
   return goalReachOf(runtime) !== GOAL_REACH.NONE;
 }
 
-/** The asks only a harness that pauses its goal takes: Claude Code's documented `/goal` has no pause, and would set a goal of the word. */
-const PAUSING_ASKS: ReadonlySet<GoalAsk["kind"]> = new Set([GOAL_ASK.PAUSE, GOAL_ASK.RESUME]);
-
-/** Whether a line is a `/goal` line the agent's harness cannot take, refused rather than sent: any to a harness that keeps no goal, and a pause or resume to one that only sets it. */
-export function goalLineRefused(runtime: AgentRuntime | undefined, text: string): boolean {
-  if (leadingCommand(text)?.name !== SLASH_COMMAND.GOAL) return false;
-  const reach = goalReachOf(runtime);
-  const ask = goalAskOf(text);
-
-  return (
-    reach === GOAL_REACH.NONE ||
-    (reach === GOAL_REACH.SETS && ask !== undefined && PAUSING_ASKS.has(ask.kind))
-  );
-}
-
-/** What a `/goal` line the agent's harness cannot take says as it is refused (`goalLineRefused`); none for any other line. */
+/** What a `/goal` line sent to an agent whose harness keeps no goal says as it is refused; none for any other line, or a harness that runs one. */
 export function goalRefusalWords(
   runtime: AgentRuntime | undefined,
   text: string,
 ): string | undefined {
-  if (!goalLineRefused(runtime, text)) return undefined;
+  if (runsGoal(runtime) || leadingCommand(text)?.name !== SLASH_COMMAND.GOAL) return undefined;
 
-  return runsGoal(runtime)
-    ? `${runtimeModelRule(runtime).name} goals can't be paused. /goal clear stops one.`
-    : `${runtimeModelRule(runtime).name} agents don't run goals.`;
+  return `${runtimeModelRule(runtime).name} agents don't run goals.`;
 }
 
 /** The agent's goal as its transcript says it stands. */

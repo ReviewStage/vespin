@@ -394,8 +394,8 @@ export interface RunnerHarness<E extends { readonly _tag: string }> {
   ) => Effect.Effect<RunnerConfig, E | LaunchRefused, RunnerServices>;
   /** What goes ahead of a message to a runner already running. */
   readonly ahead: (agent: Agent) => Effect.Effect<HarnessAhead, E | LaunchRefused, RunnerServices>;
-  /** How a message opening with the command named is handed to the harness (`harness-commands.ts`). */
-  readonly commandRoute: (name: string) => CommandRoute;
+  /** How a message opening with the command named is handed to the harness, its words `text` (`harness-commands.ts`). */
+  readonly commandRoute: (name: string, text: string) => CommandRoute;
 }
 
 /** How many hex characters of a launch's fingerprint its record keeps. */
@@ -1546,7 +1546,7 @@ export const runnerSessions = <
       const command = first === undefined ? undefined : leadingCommand(first.text);
 
       if (command === undefined) return COMMAND_ROUTE.WORDS;
-      const route = harness.commandRoute(command.name);
+      const route = harness.commandRoute(command.name, first?.text ?? "");
 
       return replaying ? routeBesideReplay(route) : route;
     };
