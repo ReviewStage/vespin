@@ -51,6 +51,7 @@ import {
   sidebarInboxCount,
   TEAMMATE,
   THRESHOLD,
+  takenCloses,
   threadMessage,
   world,
 } from "../testing/desktop-inbox.js";
@@ -1343,6 +1344,39 @@ test("an ask answered from a Manager thread card's box lets the box go to a plai
   await settle();
   assert.deepEqual(openOptions(card), [], "and holds no ask once the answer lands");
   await vi.waitFor(() => composerEditor(card));
+
+/** The key of the card the keyboard stands on, none where it stands on none. */
+function stoodOn(page: HTMLElement): string | undefined {
+  return page.querySelector('[aria-current="true"]')?.closest<HTMLElement>("[data-place-key]")
+    ?.dataset.placeKey;
+}
+
+test("J and K step between the cards, and E resolves the card stood on, closing its ask, and stands on the next", async () => {
+  // Note that each card asks the reader something still open, Expiry's the later.
+  world.inboxes = new Map([
+    [BILLING.id, [THRESHOLD]],
+    [INVITES.id, [EXPIRY]],
+  ]);
+  const sent = takenCloses();
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  const [first, second] = cardsOf(page).map((card) => card.dataset.placeKey);
+  assert.deepEqual([first, second], [EXPIRY.id, THRESHOLD.id]);
+  assert.equal(stoodOn(page), undefined, "the feed opens standing on no card");
+
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  assert.equal(stoodOn(page), second);
+  act(() => runAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM));
+  assert.equal(stoodOn(page), first);
+
+  act(() => runAppCommand(APP_COMMAND.RESOLVE));
+  await settle();
+  assert.deepEqual(
+    sent.closes.map((close) => close.itemId),
+    [first],
+  );
+  assert.equal(stoodOn(page), second, "E stands on the next card");
 });
 
 test("⌘F finds in the feed, its bar under the Inbox's head, and counts a match in a reply its card folds", async () => {

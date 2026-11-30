@@ -119,6 +119,7 @@ import {
 import { READ_MARK } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
+import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -174,11 +175,12 @@ import {
   useSyncExternalStore,
 } from "react";
 import { actMutation } from "../act-mutations.js";
+import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { managerChatQuery } from "../live-reads.js";
-import { centerWithin } from "../scroll-within.js";
+import { centerWithin, topWithin } from "../scroll-within.js";
 import {
   useFailedAgents,
   useNamedTask,
@@ -212,6 +214,7 @@ import { HeldControls } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
+import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
 import {
   ChatMessageAsk,
   ItemReplyBox,
@@ -1083,6 +1086,7 @@ function TaskThreadCard({
 }): React.JSX.Element {
   const { tasks, agents, acts, onViewThread } = doors;
   const { holder } = entry;
+  const current = useCurrentCard(entry.key);
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
@@ -1118,6 +1122,7 @@ function TaskThreadCard({
 
   return (
     <FeedCard
+      current={current}
       place={place}
       onOpenPlace={openPlace}
       unread={entry.unread}
@@ -1442,6 +1447,7 @@ function ManagerThreadCard({
   const { tasks, agents, acts, onViewThread } = doors;
   const readerId = tasks.me;
   const now = useMinute();
+  const current = useCurrentCard(entry.key);
   // Note that the chat is read only while the card stands near the screen, the follow its box holds then anyway.
   const chat = useQuery(managerChatQuery(near ? entry.thread.agentId : undefined)).data;
 
@@ -1577,6 +1583,7 @@ function ManagerThreadCard({
   // Note that the words and the box stand where the Manager's own chat stands them (`AgentPlaceMentions`), so a link reads under its workspace and a pull request's chip says where it stands.
   return (
     <FeedCard
+      current={current}
       place={
         thread.managerTitle ?? (manager === undefined ? "" : agentName(manager, agents.models))
       }
@@ -1603,6 +1610,7 @@ function AgentFailedCard({
 }): React.JSX.Element {
   const { tasks, agents, acts } = doors;
   const { agent } = entry;
+  const current = useCurrentCard(entry.key);
   const task = useNamedTask(agent.taskId ?? undefined, tasks.typedNames);
   const label = agentName(agent, agents.models);
 
@@ -1624,7 +1632,12 @@ function AgentFailedCard({
   });
 
   return (
-    <FeedCard place={task?.name ?? label} onOpenPlace={open} unread={entry.unread}>
+    <FeedCard
+      place={task?.name ?? label}
+      onOpenPlace={open}
+      unread={entry.unread}
+      current={current}
+    >
       <FeedMessage
         messageId={agent.id}
         writer={{
@@ -1758,6 +1771,230 @@ export function InboxFeedSkeleton(): React.JSX.Element {
       </FeedCards>
     </SkeletonRegion>
   );
+}
+
+/** What the Inbox shortcuts sheet names each of the feed's keys. */
+const TRIAGE_WORDS = {
+  GROUP: "Inbox",
+  NEXT: "Next card",
+  PREVIOUS: "Previous card",
+  RESOLVE: "Resolve and go to next",
+  TOGGLE_READ: APP_SHORTCUTS[APP_COMMAND.TOGGLE_READ].label,
+  REPLY: "Reply in the card",
+  SHOW: "Show shortcuts",
+} as const;
+
+/** The keys the feed answers, as its `?` sheet lists them, each the window's own chord for its command. */
+const TRIAGE_KEYS: readonly SheetGroup[] = [
+  {
+    title: TRIAGE_WORDS.GROUP,
+    keys: [
+      { label: TRIAGE_WORDS.NEXT, chord: APP_SHORTCUTS[APP_COMMAND.NEXT_INBOX_ITEM].chord },
+      { label: TRIAGE_WORDS.PREVIOUS, chord: APP_SHORTCUTS[APP_COMMAND.PREVIOUS_INBOX_ITEM].chord },
+      { label: TRIAGE_WORDS.RESOLVE, chord: APP_SHORTCUTS[APP_COMMAND.RESOLVE].chord },
+      { label: TRIAGE_WORDS.TOGGLE_READ, chord: APP_SHORTCUTS[APP_COMMAND.TOGGLE_READ].chord },
+      { label: TRIAGE_WORDS.REPLY, chord: APP_SHORTCUTS[APP_COMMAND.REPLY_TO_SELECTION].chord },
+      { label: TRIAGE_WORDS.SHOW, chord: APP_SHORTCUTS[APP_COMMAND.INBOX_SHORTCUTS].chord },
+    ],
+  },
+];
+
+/** How far under the feed's top edge the card the keyboard stands on is brought, so its head reads first. */
+const STOOD_ON_INSET = 12;
+
+/** The card the keyboard stands on, which each card reads for its ring alone, so a step draws only the two cards it moves between. */
+interface CurrentCard {
+  readonly key: () => string | undefined;
+  readonly subscribe: (heard: () => void) => () => void;
+}
+
+const NO_CURRENT_CARD: CurrentCard = { key: () => undefined, subscribe: () => () => undefined };
+
+const CurrentCardContext = createContext<CurrentCard>(NO_CURRENT_CARD);
+
+/** Whether the keyboard stands on the card of `key`. */
+function useCurrentCard(key: string): boolean {
+  const current = useContext(CurrentCardContext);
+
+  return useSyncExternalStore(current.subscribe, () => current.key() === key);
+}
+
+/** A card the keyboard stands on, kept where each card can hear it move. */
+function useCurrentCardStore(currentKey: string | undefined): CurrentCard {
+  const held = useRef(currentKey);
+  const heard = useRef(new Set<() => void>());
+
+  const store = useMemo<CurrentCard>(
+    () => ({
+      key: () => held.current,
+      subscribe: (listener) => {
+        heard.current.add(listener);
+
+        return () => heard.current.delete(listener);
+      },
+    }),
+    [],
+  );
+
+  useLayoutEffect(() => {
+    held.current = currentKey;
+
+    for (const listener of heard.current) listener();
+  }, [currentKey]);
+
+  return store;
+}
+
+/** Whether the keyboard is the feed's: nothing holds the focus, or what does stands in the feed, so a focused sidebar row's U answers over the feed's. */
+function feedHoldsKeys(frame: HTMLElement | null): boolean {
+  const focused = document.activeElement;
+
+  return focused === null || focused === document.body || (frame?.contains(focused) ?? false);
+}
+
+/** Whether words are selected on the page, whose R quotes them rather than going into the card's box. */
+function wordsSelected(): boolean {
+  const selection = window.getSelection();
+
+  return selection !== null && !selection.isCollapsed;
+}
+
+/** A feed card's element by its entry's key, as its slot marks it. */
+function cardElement(lines: HTMLElement | null, key: string): HTMLElement | undefined {
+  return [...(lines?.querySelectorAll<HTMLElement>("[data-place-key]") ?? [])].find(
+    (each) => each.dataset.placeKey === key,
+  );
+}
+
+/** Marks an entry unread again, as its card's own Mark as unread does. */
+function unreadEntry(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  acts: FeedActs,
+): void {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD:
+      void acts.marks.onMark(entry.item, true, { quiet: true });
+
+      return;
+    case FEED_ENTRY.MANAGER_THREAD:
+      acts.markAgent({
+        agentId: entry.thread.agentId,
+        readMark: READ_MARK.UNREAD,
+        thread: entry.thread.rootId,
+      });
+
+      return;
+    case FEED_ENTRY.AGENT_FAILED:
+      acts.markAgent({ agentId: entry.agent.id, readMark: READ_MARK.UNREAD });
+
+      return;
+    default:
+      absurd(entry);
+  }
+}
+
+/** The Inbox items of an entry that E resolves: its item, or the asks folded into its thread; none for an agent that failed. */
+function resolvedItems(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+): readonly InboxRow[] {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD:
+      return [entry.item];
+    case FEED_ENTRY.MANAGER_THREAD:
+      return entry.asks.map(({ item }) => item);
+    case FEED_ENTRY.AGENT_FAILED:
+      return [];
+    default:
+      return absurd(entry);
+  }
+}
+
+/** What the feed's keys hand the feed: the card they stand on, and whether their sheet stands. */
+interface FeedTriage {
+  readonly current: CurrentCard;
+  readonly sheet: boolean;
+  readonly onHideSheet: () => void;
+}
+
+/**
+ * The feed's keyboard triage, through the Inbox's own chords: J and K stand
+ * on the next and previous card, ringed and brought to the feed's top; E
+ * resolves it (an open ask closed unanswered, with Undo on its toast), reads
+ * it, and stands on the next; U marks it read or unread; R puts the caret in
+ * its box; and ? opens the sheet of these keys. Note that E, U, and J and K
+ * answer only while the keyboard is the feed's (`feedHoldsKeys`), and R
+ * gives way to Reply to selection while words are selected.
+ */
+function useFeedTriage({
+  cards,
+  lines,
+  frame,
+  shown,
+  acts,
+}: {
+  cards: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
+  lines: React.RefObject<HTMLDivElement | null>;
+  frame: React.RefObject<HTMLDivElement | null>;
+  shown: boolean;
+  acts: FeedActs;
+}): FeedTriage {
+  const [currentKey, setCurrentKey] = useState<string | undefined>(undefined);
+  const [sheet, setSheet] = useState(false);
+  const current = useCurrentCardStore(currentKey);
+  const resolve = useInboxResolver();
+  const at = currentKey === undefined ? -1 : cards.findIndex((entry) => entry.key === currentKey);
+  const stoodOn = cards[at];
+
+  // Note that the card is brought to the top of the feed's own scroller (`topWithin`) once it is drawn ringed, never through `scrollIntoView`, which would scroll every box around it.
+  const standOn = (key: string | undefined) => {
+    setCurrentKey(key);
+
+    if (key === undefined) return;
+    requestAnimationFrame(() => {
+      const scroller = lines.current;
+      const card = cardElement(scroller, key);
+
+      if (scroller !== null && card !== undefined) topWithin(scroller, card, STOOD_ON_INSET);
+    });
+  };
+
+  const step = (by: 1 | -1) => {
+    const next = at === -1 ? 0 : Math.min(Math.max(at + by, 0), cards.length - 1);
+    standOn(cards[next]?.key);
+  };
+
+  const resolveStoodOn = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => {
+    resolve(resolvedItems(entry));
+    readEntry(entry, acts);
+    standOn((cards[at + 1] ?? cards[at - 1])?.key);
+  };
+
+  const toggleRead = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) =>
+    entry.unread ? readEntry(entry, acts) : unreadEntry(entry, acts);
+
+  const reply = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) =>
+    cardElement(lines.current, entry.key)
+      ?.querySelector<HTMLElement>('textarea, [contenteditable="true"]')
+      ?.focus();
+
+  const holds = () => feedHoldsKeys(frame.current);
+  const keys = shown && cards.length > 0;
+
+  const on = (run: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => void) =>
+    shown && stoodOn !== undefined ? () => run(stoodOn) : undefined;
+
+  useAppCommand(APP_COMMAND.NEXT_INBOX_ITEM, keys ? () => step(1) : undefined, holds);
+  useAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM, keys ? () => step(-1) : undefined, holds);
+  useAppCommand(APP_COMMAND.RESOLVE, on(resolveStoodOn), holds);
+  useAppCommand(APP_COMMAND.TOGGLE_READ, on(toggleRead), holds);
+  useAppCommand(APP_COMMAND.REPLY_TO_SELECTION, on(reply), () => holds() && !wordsSelected());
+  useAppCommand(
+    APP_COMMAND.INBOX_SHORTCUTS,
+    shown ? () => setSheet(true) : undefined,
+    FOCUSED_OFFER,
+  );
+
+  return { current, sheet, onHideSheet: () => setSheet(false) };
 }
 
 /** How many times the feed has been opened since it was drawn, which a new opening's fresh order is keyed by. */
@@ -1990,6 +2227,8 @@ function OpenedFeed({
     holding: centering,
   });
 
+  const triage = useFeedTriage({ cards, lines: stream, frame: feedFrame, shown, acts });
+
   // Note that the card a link asked for is brought to the middle of the feed's own scroller as it lands, so the reader meets the item the link named, and held there as the cards take their size, each card's body drawn once its item's controller stands, until the reader scrolls themselves.
   useLayoutEffect(() => {
     const lines = stream.current;
@@ -2051,6 +2290,12 @@ function OpenedFeed({
       )}
       <div ref={feedFrame} className="inbox-feed-frame relative flex min-h-0 flex-1 flex-col">
         <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...newAbove} />
+        <KeysSheet
+          open={triage.sheet}
+          groups={TRIAGE_KEYS}
+          closer={APP_SHORTCUTS[APP_COMMAND.INBOX_SHORTCUTS].chord}
+          onDismiss={triage.onHideSheet}
+        />
         <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
           {/* Note that under the window's head the cards open a section's gap below its hairline, as a collection page's content opens under its toolbar (`CollectionPage`). */}
           <div
@@ -2078,21 +2323,23 @@ function OpenedFeed({
               )
             ) : (
               <FeedViewReadsProvider value={viewReads}>
-                <FeedCards>
-                  {drawn.map((entry, at) => (
-                    <FeedSlot
-                      key={entry.key}
-                      entry={entry}
-                      whole={whole}
-                      doors={doors}
-                      onNear={
-                        at === drawn.length - 1 && drawn.length < cards.length
-                          ? nextPage
-                          : undefined
-                      }
-                    />
-                  ))}
-                </FeedCards>
+                <CurrentCardContext.Provider value={triage.current}>
+                  <FeedCards>
+                    {drawn.map((entry, at) => (
+                      <FeedSlot
+                        key={entry.key}
+                        entry={entry}
+                        whole={whole}
+                        doors={doors}
+                        onNear={
+                          at === drawn.length - 1 && drawn.length < cards.length
+                            ? nextPage
+                            : undefined
+                        }
+                      />
+                    ))}
+                  </FeedCards>
+                </CurrentCardContext.Provider>
               </FeedViewReadsProvider>
             )}
           </div>
