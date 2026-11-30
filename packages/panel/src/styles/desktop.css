@@ -2113,13 +2113,16 @@ body,
 }
 
 /* The workspaces' tiles, the first as far down from the panel's top as
-   the column's sides stand from it. */
+   the column's sides stand from it. More than the window holds scroll in
+   the column, so the wheel and the keyboard's focus reach every one. */
 .window-workspaces {
-  display: flex;
+  display: grid;
   min-height: 0;
-  justify-content: center;
-  padding-top: var(--frame-workspace-inset);
-  overflow: clip;
+  align-items: start;
+  justify-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: var(--frame-workspace-inset);
+  overflow: clip auto;
   grid-column: 1;
   grid-row: 2;
 }
@@ -2144,6 +2147,16 @@ body,
   .places-shell:not([data-sidebar-overlay="peek"], [data-sidebar-overlay="open"])
   > .desktop-sidebar {
   background: var(--ui-color-sidebar);
+}
+
+/* The floating sidebar's top row is claimed back from the work's drags
+   where that row now stands, under the title bar beside the column, rather
+   than over the title bar, where it would take the pointer crossing the
+   frame to the sidebar. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell > .sidebar-float-claim {
+  top: var(--frame-bar-height);
+  left: var(--frame-workspaces);
+  height: var(--frame-row-height);
 }
 
 /* Folded, the sidebar floats over the work where it stands docked, flush
