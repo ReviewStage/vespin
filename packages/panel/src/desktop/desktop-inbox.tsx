@@ -312,30 +312,31 @@ function FeedInbox({
             data-panel-open={String(sidePanel.open)}
             data-page="inbox"
           >
-            {/* Hidden rather than left out while the panel fills the window, as a plan's column is, so the feed keeps its order and its drafts. */}
-            <Fill
-              as={FILL_ELEMENT.SECTION}
-              className="inbox-feed-page"
-              aria-label={INBOX_TITLE}
+            {/* Hidden rather than left out while the panel fills the window, as a plan's column is, so the feed keeps its order and its drafts; ⌘F finds in it while it holds the keys, as in the list. */}
+            <PageFind
+              page={FIND_PAGE.INBOX}
+              active={tasks.shown && !sideFocused}
               hidden={sidePanel.fullScreen}
             >
-              <InboxFeed
-                tasks={tasks}
-                agents={named}
-                groups={shownGroups}
-                whole={shownWhole}
-                marks={marks}
-                reading={reading}
-                failed={failed}
-                onRetry={onRetry}
-                shown={tasks.shown}
-                workspaceId={tasks.workspace?.id}
-                focus={chosen?.item.id}
-                head={head}
-                phone={phone}
-                onViewThread={viewThread}
-              />
-            </Fill>
+              <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_TITLE}>
+                <InboxFeed
+                  tasks={tasks}
+                  agents={named}
+                  groups={shownGroups}
+                  whole={shownWhole}
+                  marks={marks}
+                  reading={reading}
+                  failed={failed}
+                  onRetry={onRetry}
+                  shown={tasks.shown}
+                  workspaceId={tasks.workspace?.id}
+                  focus={chosen?.item.id}
+                  head={head}
+                  phone={phone}
+                  onViewThread={viewThread}
+                />
+              </Fill>
+            </PageFind>
             {/* Note that the panel stands while its toggle asks for its "+" with nothing to show, drawing the menu alone. */}
             {drawing.panel !== undefined || sidePanel.toggleAsked ? (
               <SidePanel

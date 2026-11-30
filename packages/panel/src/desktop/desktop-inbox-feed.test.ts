@@ -15,10 +15,12 @@ import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
 import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT } from "@repo/settings";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { experimentsOn } from "@repo/settings/testing";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { appBridge } from "../app-bridge.js";
+import { runAppCommand } from "../app-commands.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { type AnyAct, fakeActs, fakeActsAnswer } from "../testing/app-bridge.js";
 import { handState, readExperiments } from "../testing/app-state.js";
@@ -1341,4 +1343,49 @@ test("an ask answered from a Manager thread card's box lets the box go to a plai
   await settle();
   assert.deepEqual(openOptions(card), [], "and holds no ask once the answer lands");
   await vi.waitFor(() => composerEditor(card));
+});
+
+test("⌘F finds in the feed, its bar under the Inbox's head, and counts a match in a reply its card folds", async () => {
+  // jsdom paints no highlights and lays nothing out; the find's are kept as a browser keeps them.
+  vi.stubGlobal("CSS", { highlights: new Map() });
+  vi.stubGlobal("Highlight", Set);
+  vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect());
+
+  // The first of five replies is one of the earlier the card folds, under its three latest.
+  const replies = ["Quokka sighted", "two", "three", "four", "five"].map((words, at) =>
+    threadMessage(`f1a2b3c4-0000-4000-8000-00000000005${at}`, "agent", words, 4_000 + at),
+  );
+
+  world.inboxes = new Map([
+    [BILLING.id, [{ ...THRESHOLD, thread: [...(THRESHOLD.thread ?? []), ...replies] }]],
+  ]);
+
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  assert.equal(page.textContent?.includes("Quokka"), false, "the card folds its earliest reply");
+
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.FIND), "⌘F is offered on the feed");
+  });
+
+  const field =
+    page.querySelector<HTMLInputElement>('.page-find > .find-bar input[aria-label="Find"]') ??
+    assert.fail("the find bar stands over the feed");
+
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      field,
+      "Quokka",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await settle();
+  assert.equal(
+    page.querySelector('[role="search"][aria-label="Find"] .ui-search-field-tally')?.textContent,
+    "1 of 1",
+  );
+
+  // Closed while the stand-in highlights stand, since a find clears its matches as it goes.
+  press(page, "Close find");
 });

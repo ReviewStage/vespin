@@ -176,6 +176,7 @@ import {
 import { actMutation } from "../act-mutations.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
+import { useFindOpen } from "../find-in-tab.js";
 import { managerChatQuery } from "../live-reads.js";
 import { centerWithin } from "../scroll-within.js";
 import {
@@ -960,8 +961,14 @@ function TaskThreadBody({
   const undelivered =
     inbox === undefined || item === undefined ? [] : undeliveredRepliesOn(inbox, item);
 
+  // Note that a find open over the feed draws every reply, so it finds in those the card folds too.
+  const finding = useFindOpen();
+
   const [root, ...replies] = thread;
-  const earlier = earlierOpen ? [] : replies.slice(0, Math.max(0, replies.length - LATEST_REPLIES));
+
+  const earlier =
+    earlierOpen || finding ? [] : replies.slice(0, Math.max(0, replies.length - LATEST_REPLIES));
+
   const shown = replies.slice(earlier.length);
   const skipped = earlier.length;
 
