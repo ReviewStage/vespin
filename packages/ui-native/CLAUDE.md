@@ -463,9 +463,12 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   (`SCOPE_LOOK.MENU`). A list with rows stands them as its first row
   (`RowList`'s `scopes`), so they scroll away with the rows as Mail's
   categories do; one listing nothing stands them over its empty state
-  (`ScopePicker`), so another scope is one tap away. The Inbox stands its
-  scopes in its ⋯ menu instead, the one shown checked over its other acts,
-  as Mail's filter does, the checked one saying which is shown. `Chip` is a capsule an act or a choice stands in, such as a
+  (`ScopePicker`), so another scope is one tap away. The Inbox's list stands
+  its scopes in its ⋯ menu instead, the one shown checked over its other
+  acts, as Mail's filter does, the checked one saying which is shown; the
+  Inbox feed (`EXPERIMENT.INBOX_FEED`) stands its lists, Needs you, Unread,
+  and All, as the segmented control under its title, its ⋯ keeping Mark all
+  as read (the developer, Nov 29, 2026). `Chip` is a capsule an act or a choice stands in, such as a
   pull request card's acts; `FieldChip` and `StatusChip` read a task's
   status, priority and assignee, and where handed a `FieldMenu`, open the
   system's pull-down menu of the field's values, as Reminders' fields do.
