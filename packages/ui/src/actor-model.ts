@@ -400,8 +400,6 @@ export interface OriginAgent {
   /** The name of the task the agent works on, which a task it made is said to come from. */
   readonly taskName?: string | undefined;
   readonly automationName?: string | undefined;
-  /** The id of the automation whose run started it, which its card is read by. */
-  readonly automationId?: string | undefined;
 }
 
 /**
@@ -417,12 +415,7 @@ export function originActor(
   if (origin === undefined) return undefined;
 
   if (agent?.automationName !== undefined) {
-    return {
-      kind: ACTOR_KIND.AUTOMATION,
-      ...(agent.automationId === undefined ? undefined : { automationId: agent.automationId }),
-      name: agent.automationName,
-      state: ACTOR_STATE.REST,
-    };
+    return { kind: ACTOR_KIND.AUTOMATION, name: agent.automationName, state: ACTOR_STATE.REST };
   }
 
   return {
