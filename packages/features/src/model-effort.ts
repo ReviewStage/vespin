@@ -88,16 +88,6 @@ export function modelIdAtSpeed(standardId: string, speed: ModelSpeed): string {
   return speed === MODEL_SPEED.STANDARD ? standardId : `${standardId}${MODEL_SPEED_SUFFIX[speed]}`;
 }
 
-/** The speeds the catalog offers a standard model at, standard first; none for a model it does not offer. */
-export function speedsOffered(
-  models: readonly CatalogModel[],
-  standardId: string,
-): readonly ModelSpeed[] {
-  return Object.values(MODEL_SPEED).filter((speed) =>
-    models.some(({ id }) => id === modelIdAtSpeed(standardId, speed)),
-  );
-}
-
 /** The two windows the model offers, or nothing for a model with one, or one the catalog does not offer now. */
 export function contextWindowsOf(
   models: readonly CatalogModel[],
@@ -132,6 +122,28 @@ export function choiceOn(
     CONTEXT_WINDOW.STANDARD
     ? { ...choice, contextWindow: CONTEXT_WINDOW.STANDARD }
     : choice;
+}
+
+/**
+ * The choice at a catalog id, as every picker moves to one, a model's pick
+ * and a speed's alike: the effort the current choice runs where the model
+ * lists it, else the nearest it lists (`effortFor`), on the current window
+ * where the model offers two (`choiceOn`); none where the model lists no
+ * effort, so nothing is sent that the service would refuse.
+ */
+export function choiceAtModel(
+  models: readonly CatalogModel[],
+  modelId: string,
+  current: {
+    readonly effort?: string | undefined;
+    readonly contextWindow?: ContextWindow | undefined;
+  },
+): ModelChoice | undefined {
+  const effort = effortFor(effortsOf(models, modelId), current.effort);
+
+  return effort === undefined
+    ? undefined
+    : choiceOn(models, { model: modelId, effort }, current.contextWindow);
 }
 
 /** A choice as a request carries it: the model, the effort, and the window only where it is the standard one. */

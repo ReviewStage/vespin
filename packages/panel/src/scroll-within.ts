@@ -14,6 +14,11 @@ export function centerWithin(lines: HTMLElement, target: HTMLElement): void {
   lines.scrollTop += line.top + line.height / 2 - (box.top + box.height / 2);
 }
 
+/** Scrolls `lines` alone until `target`'s top stands `inset` under its own, as the Inbox feed brings the card its keys stood on to read from its head. */
+export function topWithin(lines: HTMLElement, target: HTMLElement, inset: number): void {
+  lines.scrollTop += target.getBoundingClientRect().top - lines.getBoundingClientRect().top - inset;
+}
+
 /** Scrolls `lines` alone, the least it can, until `target` stands whole in it, as a list keeps the row a key stepped to in view. */
 export function revealWithin(lines: HTMLElement, target: HTMLElement): void {
   const box = lines.getBoundingClientRect();

@@ -9,6 +9,7 @@
  * `?poll=true`, the rows inline at the poll address.
  */
 
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { refuses } from "./contract/base.js";
 import {
@@ -49,7 +50,8 @@ export const TASK_HISTORY_READ = liveRead({
        */
       row: EffectSchema.Struct({
         seq: descriptionRevisionSeqSchema,
-        actor: EffectSchema.Literals(Object.values(DESCRIPTION_ACTOR)),
+        /** A writer this build does not know reads as one nobody can be named for, as the revision's own line does. */
+        actor: literalsReadingUnknown(Object.values(DESCRIPTION_ACTOR), DESCRIPTION_ACTOR.EARLIER),
         editorId: EffectSchema.NullOr(EffectSchema.String),
         editorName: EffectSchema.NullOr(EffectSchema.String),
         liveSessionId: EffectSchema.NullOr(EffectSchema.String),

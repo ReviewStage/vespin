@@ -20,14 +20,15 @@ import {
   experimentsIn,
   NO_EXPERIMENTS,
 } from "@repo/settings";
-import { settingsSubNamed, settingsViewNamed } from "@repo/settings/settings-views";
-import { type QueryClient, useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
-import { useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
   settingsPageExperimentStands,
   settingsPageWaitsOnWorkspaces,
-} from "./settings/settings-rows.js";
+  settingsSubNamed,
+  settingsViewNamed,
+} from "@repo/settings/settings-views";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
   appStateIn,
   appStateQuery,

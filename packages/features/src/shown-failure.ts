@@ -36,7 +36,7 @@
  * their own, as `sentry-reporting.ts` takes them.
  */
 
-import { Predicate } from "effect";
+import { Record as EffectRecord, Predicate } from "effect";
 import { CALL_FAULT, DEADLINE_ERROR_NAME } from "./account-call.js";
 import { redactCredentials } from "./credential-redaction.js";
 import { PRODUCT_NAME } from "./product-name.js";
@@ -202,7 +202,7 @@ export const FAILURE_SURFACE = {
   SKILL_PREVIEW: "skill.preview",
   SKILL_READ: "skill.read",
   SKILL_REMOVE: "skill.remove",
-  /** The account's own sound clip kept or removed, from Settings (`sound-clip-row.tsx`). */
+  /** The account's own sound clip kept or removed, from Settings (`your-sounds.tsx`). */
   SOUND_CLIP_WRITE: "sound_clip.write",
   TASKS_READ: "tasks.read",
   TASKS_REFRESH: "tasks.refresh",
@@ -649,8 +649,7 @@ function factAttributes(
 ) {
   const attributes: FailureAttributes = {};
 
-  // SAFETY: `names` is keyed by every key of CauseFacts, and by nothing else.
-  for (const key of Object.keys(names) as (keyof CauseFacts)[]) {
+  for (const key of EffectRecord.keys(names)) {
     const value = facts[key];
 
     if (value !== undefined) attributes[names[key]] = value;
@@ -663,8 +662,7 @@ function factAttributes(
 function aboutAttributes(about: FailureAbout) {
   const attributes: FailureAttributes = {};
 
-  // SAFETY: ABOUT_ATTRIBUTE is a literal keyed by every key of FailureAbout, and by nothing else.
-  for (const key of Object.keys(ABOUT_ATTRIBUTE) as (keyof FailureAbout)[]) {
+  for (const key of EffectRecord.keys(ABOUT_ATTRIBUTE)) {
     const value = about[key];
 
     if (value !== undefined) attributes[ABOUT_ATTRIBUTE[key]] = value;

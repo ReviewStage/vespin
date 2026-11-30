@@ -2,15 +2,21 @@
 //
 // Note that it is drawn of React Native views, the faces alone SwiftUI's in a host of their own, because the transcript it stands in is React Native's own list (`AgentTranscript`) and no system piece draws a chat's row.
 
+import type { ThreadReason } from "@repo/features/inbox-feed-model";
+import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import { SymbolView } from "expo-symbols";
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
+import { GLYPH, glyphSymbol } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { Avatar, ManagerFace } from "./marks.js";
+import { MetaReason } from "./meta-reason.js";
+import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender, ChatThreadMark } from "./transcript-model.js";
 
@@ -32,18 +38,31 @@ const HOLD_OPENS_NOTHING = () => undefined;
 /** How many of a thread's repliers' faces its summary shows, the rest counted in its words alone, as the panel's shows three. */
 const REPLIER_FACES = 3;
 
-/** How far the summary's press reaches past its line, above and below, so a short line takes a press across the system's least target. */
-const SUMMARY_REACH = { top: 10, bottom: 10 } as const;
-
 const styles = StyleSheet.create({
   seated: { flexDirection: "row", alignItems: "flex-start" },
+  // Note that a reminded message's tint reaches a step past its seat and its words, as the panel's row wash does, so its face and words keep their places.
+  reminded: {
+    marginHorizontal: -SPACE.TIGHT,
+    paddingHorizontal: SPACE.TIGHT,
+    paddingVertical: SPACE.TIGHT,
+    borderRadius: RADIUS.BLOCK,
+  },
+  reminder: { flexDirection: "row", alignItems: "center", gap: 4 },
   seat: { width: CHANNEL_SEAT },
   body: { flex: 1, minWidth: 0, gap: SPACE.TIGHT },
   head: { flexDirection: "row", alignItems: "baseline", gap: SPACE.TIGHT + 2 },
   name: { flexShrink: 1, fontWeight: "600" },
   // Note that a name's press gives way as its words do, so a long name is cut rather than pushing its time out.
   sender: { flexShrink: 1 },
-  summary: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6 },
+  // Note that the bar is at least the system's least target tall, so it takes a finger's press without reaching past its own outline.
+  summary: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "stretch",
+    minHeight: PRESS_SIZE,
+    gap: 6,
+  },
+  summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.TIME },
   faces: { flexDirection: "row", gap: 2 },
   rule: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW },
   ruleLine: { flex: 1, height: StyleSheet.hairlineWidth },
@@ -57,21 +76,19 @@ export interface ChannelFaces {
   readonly picture?: ((userId: string | undefined) => string | undefined) | undefined;
 }
 
-/** A sender's face at `size`: the Manager's, livelier while it works, or a person's picture or letters, in a SwiftUI host of its own. */
+/** A sender's face at `size`: the Manager's, or a person's picture or letters, in a SwiftUI host of its own. */
 function SenderFace({
   sender,
   faces,
   size,
-  working,
 }: {
   readonly sender: ChatSender;
   readonly faces: ChannelFaces;
   readonly size: number;
-  readonly working: boolean;
 }) {
   const face =
     sender.manager && faces.manager !== undefined ? (
-      <ManagerFace face={faces.manager} size={size} working={working} />
+      <ManagerFace face={faces.manager} size={size} />
     ) : (
       <Avatar
         name={sender.name}
@@ -115,7 +132,6 @@ export function SenderPress({
 
   const open = () => onOpenLink(address);
 
-  // Note that a face stands beside the name that says it, so only the name is heard.
   return heard ? (
     <Press
       accessibilityRole="header"
@@ -146,14 +162,16 @@ export function SenderPress({
  * name in bold with when it was sent (`stamp`) over what it holds, where it
  * opens their run (`opens`); its words alone past the seat where it goes on
  * the run, so a run reads as one block, as the panel's channel stands it.
+ * The message the reader's reminder came due on (`reminded`) stands on the
+ * attention tint with Reminder over it, as the panel's does.
  */
 export function ChannelMessage({
   sender,
   faces,
   opens,
   stamp,
-  working = false,
   onOpenLink,
+  reminded = false,
   children,
 }: {
   readonly sender: ChatSender;
@@ -163,13 +181,13 @@ export function ChannelMessage({
   readonly onOpenLink?: ((address: string) => void) | undefined;
   /** When it was sent, as its head says it; none where it is not known. */
   readonly stamp?: string | undefined;
-  /** Whether the Manager works on, which its face says. */
-  readonly working?: boolean | undefined;
+  /** Whether the reader's reminder on its thread stands on it and came due. */
+  readonly reminded?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
 
-  return (
+  const seated = (
     <View style={styles.seated}>
       <View style={styles.seat}>
         {opens ? (
@@ -179,7 +197,7 @@ export function ChannelMessage({
             onOpenLink={onOpenLink}
             heard={false}
           >
-            <SenderFace sender={sender} faces={faces} size={CHANNEL_FACE.SIZE} working={working} />
+            <SenderFace sender={sender} faces={faces} size={CHANNEL_FACE.SIZE} />
           </SenderPress>
         ) : null}
       </View>
@@ -203,12 +221,45 @@ export function ChannelMessage({
       </View>
     </View>
   );
+
+  if (!reminded) return seated;
+
+  return (
+    <View style={[styles.reminded, { backgroundColor: colors.ATTENTION_TINT }]}>
+      <ReminderLine />
+      {seated}
+    </View>
+  );
+}
+
+/** The quiet line over a message the reader's reminder came due on: the clock and Reminder, in the muted ink, past the seat where the words start. */
+function ReminderLine() {
+  const colors = useColors();
+  const size = useScaledSize(ROLE_SIZE.TIME);
+
+  return (
+    <View style={[styles.reminder, { paddingStart: CHANNEL_SEAT }]}>
+      <SymbolView
+        name={glyphSymbol(GLYPH.TIME)}
+        size={size}
+        tintColor={colors.TEXT_MUTED}
+        accessibilityElementsHidden
+      />
+      <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{REMIND_WORDS.DUE}</Text>
+    </View>
+  );
 }
 
 /**
- * A thread's summary under the message it hangs on: up to three of its
- * repliers' faces and how many replies it holds, in the ink a link stands
- * in, which opens the thread (`onOpen`); none where no one answered it.
+ * A thread's summary under the message it hangs on, as the panel's thread
+ * bar stands at rest: a quiet row across the column, no outline, that opens
+ * the thread wherever it is pressed (`onOpen`), holding up to three of its
+ * repliers' faces, how many replies it holds in the accent's ink, and why it
+ * needs the reader or where its asks stand (`MetaReason`); Reply in thread
+ * in the count's place where no one answered yet, and none where no one
+ * answered and it says nothing. Note that a touch screen has no hover to
+ * show the panel's outline and last reply on, so the last reply's time is
+ * heard by VoiceOver alone.
  */
 export function ThreadReplies({
   thread,
@@ -222,29 +273,35 @@ export function ThreadReplies({
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.WRITER);
 
-  if (thread.replies === 0) return null;
+  if (thread.replies === 0 && thread.reason === undefined) return null;
+
+  const heard = [thread.words, thread.reason?.words, thread.last].filter(
+    (words) => words !== undefined,
+  );
 
   return (
     <Press
       accessibilityRole="button"
-      accessibilityLabel={thread.words}
-      hitSlop={SUMMARY_REACH}
+      accessibilityLabel={heard.join(", ")}
       style={styles.summary}
       onPress={() => onOpen(thread.root)}
     >
-      <View style={styles.faces}>
-        {thread.repliers.slice(0, REPLIER_FACES).map((sender) => (
-          <SenderFace
-            key={sender.manager ? "manager" : (sender.userId ?? sender.name)}
-            sender={sender}
-            faces={faces}
-            size={faceSize}
-            working={false}
-          />
-        ))}
-      </View>
-      <Text style={{ fontSize: ROLE_SIZE.TIME, fontWeight: "600", color: colors.TEXT }}>
-        {thread.words}
+      {thread.repliers.length === 0 ? null : (
+        <View style={styles.faces}>
+          {thread.repliers.slice(0, REPLIER_FACES).map((sender) => (
+            <SenderFace
+              key={sender.manager ? "manager" : (sender.userId ?? sender.name)}
+              sender={sender}
+              faces={faces}
+              size={faceSize}
+            />
+          ))}
+        </View>
+      )}
+      {/* Note that the count and the reason are one text that shrinks beside the faces, so it wraps inside the row at the largest sizes rather than running off its edge. */}
+      <Text style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}>
+        <Text style={{ fontWeight: "600", color: colors.ACCENT_TEXT }}>{thread.words}</Text>
+        {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
       </Text>
     </Press>
   );
@@ -264,13 +321,22 @@ export function NewRule({ words }: { readonly words: string }) {
   );
 }
 
-/** The rule under a thread's message on its own page, counting the replies after it, as the panel's thread tab draws it. */
-export function ThreadRule({ words }: { readonly words: string }) {
+/** The rule under a thread's message on its own page, counting the replies after it, then why the thread needs the reader or where its asks stand (`reason`), as the panel's thread tab draws it. */
+export function ThreadRule({
+  words,
+  reason,
+}: {
+  readonly words: string;
+  readonly reason?: ThreadReason | undefined;
+}) {
   const colors = useColors();
 
   return (
     <View style={styles.rule}>
-      <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{words}</Text>
+      <Text style={{ flexShrink: 1, fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
+        {words}
+        {reason === undefined ? null : <MetaReason reason={reason} />}
+      </Text>
       <View style={[styles.ruleLine, { backgroundColor: colors.CHIP_EDGE }]} />
     </View>
   );

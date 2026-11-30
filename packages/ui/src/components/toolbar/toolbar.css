@@ -167,6 +167,13 @@
     max-width: 100%;
   }
 
+  /* Note that a title stands its lead pad out past the heading's edge
+     (`-ml-ui-6 pl-ui-6`), so it is held to the heading's width and that pad,
+     or a heading as wide as its words (`TOOLBAR_CORNERS.FIT`) cuts them. */
+  .ui-toolbar[data-look="phone"] > .ui-toolbar-heading > .ui-toolbar-title {
+    max-width: calc(100% + var(--ui-space-6));
+  }
+
   .ui-toolbar[data-look="phone"]
     > .ui-toolbar-heading
     > :is(.ui-toolbar-title, .ui-toolbar-title-menu > .ui-toolbar-title) {

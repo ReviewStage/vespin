@@ -117,10 +117,17 @@ const SLACK_CODE_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
 /** One Block Kit block, as Slack's own docs spell it. */
 export type SlackBlock = WireRecord;
 
-/** What the bot writes: Block Kit blocks, and the plain text Slack shows in a notification and wherever blocks are not drawn. */
+/** Who a new message shows as written by, in the bot's place: a Manager's name and the address of its face's picture. */
+export interface SlackSender {
+  readonly name: string;
+  readonly iconUrl?: string;
+}
+
+/** What the bot writes: Block Kit blocks, the plain text Slack shows in a notification and wherever blocks are not drawn, and who a new message shows as written by, the bot where none is named. */
 export interface SlackMessageContent {
   readonly text: string;
   readonly blocks: readonly SlackBlock[];
+  readonly sender?: SlackSender;
 }
 
 /** A message the bot wrote, by the conversation it is in and its timestamp, which is what `update` names it by. */
@@ -387,6 +394,9 @@ const SINGLE_MESSAGE_READ = "2";
 /** The most pages a paged read of one thread takes before it answers what it has. */
 const THREAD_PAGES_READ = 10;
 
+/** The scope that lets a message show a sender's name and picture in the bot's place. */
+const CUSTOMIZE_SCOPE = "chat:write.customize";
+
 /** Any Web API answer: whether Slack did it, and its code where it did not. */
 const AnswerSchema = Schema.Struct({ ok: Schema.Boolean, error: Schema.optional(Schema.String) });
 
@@ -413,14 +423,21 @@ function contentArgs(content: SlackMessageContent) {
 
 /**
  * A new message's arguments: its content, with Slack's link and media
- * previews off. Note that we turn them off, because an agent's words name
- * many pull requests, and a preview of each buries the message itself.
+ * previews off, and its sender's name and picture where it names one and
+ * the install `customizes` (`chat:write.customize`). Note that we turn the
+ * previews off, because an agent's words name many pull requests, and a
+ * preview of each buries the message itself.
  */
-function postArgs(content: SlackMessageContent) {
-  return { ...contentArgs(content), unfurl_links: "false", unfurl_media: "false" } satisfies Record<
-    string,
-    string
-  >;
+function postArgs(content: SlackMessageContent, customizes: boolean) {
+  const sender = customizes ? content.sender : undefined;
+
+  return {
+    ...contentArgs(content),
+    unfurl_links: "false",
+    unfurl_media: "false",
+    ...(sender === undefined ? undefined : { username: sender.name }),
+    ...(sender?.iconUrl === undefined ? undefined : { icon_url: sender.iconUrl }),
+  } satisfies Record<string, string>;
 }
 
 /** Messages as `conversations.replies` and `conversations.history` answer them, as the bot reads them. */
@@ -678,11 +695,17 @@ function uploadFiles(
   });
 }
 
-/** The workspace's bot over one Web API on its token and the file transfer beside it, or over none where its token is not held; a bot handed no transfer moves no file. */
+/**
+ * The workspace's bot over one Web API on its token and the file transfer
+ * beside it, or over none where its token is not held; a bot handed no
+ * transfer moves no file, and one whose install was granted no
+ * `chat:write.customize` posts every message as itself.
+ */
 function slackWorkspaceBotOver(
   organizationId: string,
   api: SlackWebApi | undefined,
   transfer?: SlackFileTransfer,
+  customizes = true,
 ): SlackWorkspaceBot {
   if (api === undefined) {
     return {
@@ -745,7 +768,7 @@ function slackWorkspaceBotOver(
           ...(thread === undefined
             ? { channel: slackId.value }
             : { channel: thread.channel, thread_ts: thread.ts }),
-          ...postArgs(content),
+          ...postArgs(content, customizes),
         });
 
         const message = yield* readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(posted);
@@ -760,7 +783,7 @@ function slackWorkspaceBotOver(
         Effect.asVoid,
       ),
     post: (channel, content) =>
-      api(SLACK_METHOD.CHAT_POST_MESSAGE, { channel, ...postArgs(content) }).pipe(
+      api(SLACK_METHOD.CHAT_POST_MESSAGE, { channel, ...postArgs(content, customizes) }).pipe(
         Effect.flatMap((answer) =>
           readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(answer),
         ),
@@ -773,7 +796,7 @@ function slackWorkspaceBotOver(
       api(SLACK_METHOD.CHAT_POST_MESSAGE, {
         channel,
         thread_ts: threadTs,
-        ...postArgs(content),
+        ...postArgs(content, customizes),
       }).pipe(
         Effect.flatMap((answer) =>
           readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(answer),
@@ -1121,11 +1144,12 @@ export const slackBotFromEnvironment: Layer.Layer<
           Effect.map((opened) =>
             Option.match(opened, {
               onNone: () => slackWorkspaceBotOver(organizationId, undefined),
-              onSome: ({ token }) =>
+              onSome: ({ token, scopes }) =>
                 slackWorkspaceBotOver(
                   organizationId,
                   slackWebApi(token, members, client),
                   slackFileTransfer(token, client),
+                  scopes.includes(CUSTOMIZE_SCOPE),
                 ),
             }),
           ),

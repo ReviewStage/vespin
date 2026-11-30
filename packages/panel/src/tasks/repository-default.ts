@@ -2,9 +2,10 @@
  * repository-default.ts -- the repository a new start stands on before one is picked, as New task and New Manager both open on it.
  *
  * A pick stands as picked: a repository, or none (`null`, No repository
- * picked). Until one is made the card stands on the newest repository the
- * account's tasks were about lately that the chip's read lists, else the
- * first the read lists, else none. A pick, a preset, or the recent default a
+ * picked). Until one is made the card stands on the repository its draft
+ * kept beside its words, else the newest repository the account's tasks
+ * were about lately that the chip's read lists, else the first the read
+ * lists, else none. A pick, a preset, the draft's, or the recent default a
  * read does not list is dropped, so a later read listing it does not bring
  * it back and the default falls to the next; a read made before the
  * workspace resolved, or for the one before a switch still under way, judges
@@ -44,11 +45,12 @@ export interface RepositoryDefault {
   readonly onListed: (listed: readonly string[]) => void;
 }
 
-/** The card's repository over `repositories`, in `workspace`, starting on `preset` where one is given; see the module's head. */
+/** The card's repository over `repositories`, in `workspace`, starting on `preset` where one is given, else on the one its draft `kept`; see the module's head. */
 export function useRepositoryDefault(
   repositories: RepositoryChooser,
   workspace: Pick<Workspace, "github"> | undefined,
   preset: string | null | undefined,
+  kept?: string | undefined,
 ): RepositoryDefault {
   const [chosen, setChosen] = useState<string | null | undefined>(preset);
   // The repositories the chip's last read listed, an App's and a member's token's alike.
@@ -71,18 +73,23 @@ export function useRepositoryDefault(
   const isListed = (name: string) =>
     listed === undefined || listed.some((each) => sameRepository(each, name));
 
-  const kept = (name: string) => !dropped.some((each) => sameRepository(each, name));
+  const standing = (name: string) => !dropped.some((each) => sameRepository(each, name));
 
   // Note that a null chosen is No repository picked, and an undefined one is no pick yet, which
-  // falls to the newest recent repository still kept, then to the first the read lists.
+  // falls to the draft's repository still standing, then to the newest recent one, then to the first the read lists.
+  const drafted = kept !== undefined && standing(kept) ? kept : undefined;
+
   const fallback =
-    repositories.recent.find((each) => kept(each) && isListed(each)) ?? listed?.find(kept) ?? null;
+    drafted ??
+    repositories.recent.find((each) => standing(each) && isListed(each)) ??
+    listed?.find(standing) ??
+    null;
 
   const candidate = chosen === undefined ? fallback : chosen;
   const judged = repositories.scope !== undefined && repositories.scope === scope;
 
   const unlisted = [candidate, ...repositories.recent].filter(
-    (each): each is string => each !== null && kept(each) && !isListed(each),
+    (each): each is string => each !== null && standing(each) && !isListed(each),
   );
 
   if (judged && unlisted.length > 0) {

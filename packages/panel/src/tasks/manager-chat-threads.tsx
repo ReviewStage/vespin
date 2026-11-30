@@ -4,9 +4,14 @@
  * A Manager's chat is a team channel (`@repo/features/manager-chat-view`):
  * anyone may answer a message in its thread, the Manager with
  * `chat_send`'s `thread_ts` and a person from the thread's tab. Each
- * message of the chat offers Reply in thread beside its Copy, and one others
- * answered says so under its words with the faces of who answered
- * (`ThreadSummary`); either opens its thread in a Thread tab of the page's
+ * message of the chat offers Reply in thread among its actions
+ * (`chat-message-actions.tsx`), and one others
+ * answered says so under its words in Slack's thread bar, with the faces
+ * of who answered and when the last did (`ThreadSummary`), then why the thread needs the reader in the attention
+ * ink ("2 replies · Asked you", "Mentioned you", "Reminder"), by the rule
+ * the Inbox counts it by, so a thread asking them is not missed, else where
+ * its ask stands, muted ("Answered", "Waiting on Grace Hopper"); a root
+ * asking before anyone answered says it beside Reply in thread. Either opens its thread in a Thread tab of the page's
  * side panel (`ThreadDoorsProvider`), the panel every page opens beside it,
  * resized and kept as it is, whose box, the chat's own composer, sends the
  * reader's words and files to the chat as a reply in that thread
@@ -17,25 +22,15 @@
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import { ThreadReplies } from "@repo/ui";
-import { MessageSquareTextIcon } from "@repo/ui/icons";
+import { ThreadReplies, ThreadRule } from "@repo/ui";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { createContext, type ReactNode, use } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
-import { MessageAction } from "../ai-elements/message.js";
 import { usePerson } from "../member-directory.js";
+import { useThreadAnswers, useThreadMark } from "./manager-chat-ask.js";
 
 /** The words of a thread's presses and its box, as every client says them. */
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
-
-/** Reply in thread beside a message's Copy, which opens its thread (`onOpen`). */
-export function ThreadReplyAction({ onOpen }: { onOpen: () => void }): ReactNode {
-  return (
-    <MessageAction label={THREAD_WORDS.REPLY} tooltip={THREAD_WORDS.REPLY} onClick={onOpen}>
-      <MessageSquareTextIcon />
-    </MessageAction>
-  );
-}
 
 /** A person's face beside a thread's summary, as their account stands. */
 function PersonFace({ userId, name }: { userId: string | null; name: string }): ReactNode {
@@ -73,29 +68,67 @@ function replierFaces(
   return faces;
 }
 
-/** The summary of a thread under the message it stands on, which opens it; none where no one answered it. */
+/** The later of two moments, either of which may be missing. */
+function latestOf(a: number | undefined, b: number | undefined): number | undefined {
+  if (a === undefined) return b;
+
+  return b === undefined ? a : Math.max(a, b);
+}
+
+/** The summary of a thread under the message it stands on, which opens it, marked with where its asks stand; none where no one answered it and it asks nothing. */
 export function ThreadSummary({
+  agentId,
+  root,
   replies,
   face,
   open,
   onOpen,
 }: {
+  /** The id of the message the thread stands on. */
+  root: string;
+  /** The Manager whose chat the thread stands in. */
+  agentId: string;
   replies: readonly ManagerChatLine[] | undefined;
   /** The Manager's face, beside its replies. */
   face: ManagerFaceValue | undefined;
   open: boolean;
   onOpen: () => void;
 }): ReactNode {
-  if (replies === undefined || replies.length === 0) return null;
+  const answered = replies ?? [];
+  const messages = [root, ...answered.map(({ message }) => message.id)];
+  const mark = useThreadMark(agentId, messages);
+  const inbox = useThreadAnswers(messages);
+  // Note that an answer given in the Inbox stands among the thread's replies, so it counts as one and may be the latest, as the thread's tab lays it.
+  const count = answered.length + inbox.count;
+  const lastAt = latestOf(answered.at(-1)?.message.createdAt, inbox.lastAt);
 
+  if (count === 0 && mark === undefined) return null;
+
+  // Note that a thread asking something before anyone answered offers Reply in thread in the count's place, beside where its ask stands.
   return (
     <ThreadReplies
-      count={replies.length}
-      faces={replierFaces(replies, face)}
+      count={count}
+      lastAt={lastAt}
+      faces={replierFaces(answered, face)}
       open={open}
+      mark={mark}
       onOpen={onOpen}
     />
   );
+}
+
+/** The rule over a thread's replies in its tab, counting them, marked as its summary is (`useThreadMark`), by the thread's `messages`, its root first. */
+export function ThreadAskRule({
+  agentId,
+  count,
+  messages,
+}: {
+  /** The Manager whose chat the thread stands in. */
+  agentId: string;
+  count: number;
+  messages: readonly string[];
+}): ReactNode {
+  return <ThreadRule count={count} mark={useThreadMark(agentId, messages)} />;
 }
 
 /** Where the chat opens its threads: the one its page's side panel shows, and the press that opens one there. */

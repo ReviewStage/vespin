@@ -1,4 +1,4 @@
-// colors.ts -- the brand's colors for the window's color scheme, and the six status tones in them.
+// colors.ts -- the brand's colors for the window's color scheme, and the seven status tones in them.
 
 import { createContext, createElement, type ReactNode, useContext } from "react";
 import { useColorScheme } from "react-native";
@@ -11,8 +11,11 @@ export { STATUS_TONE, type StatusTone };
 /**
  * One theme's colors, by the role each names, and the roles derived from
  * them: the selected row's fill (`SELECTED`), a grouped form's ground
- * (`GROUPED`) and the raised fill its rows stand in (`RAISED`), and the fill
- * of a card standing on the page's own ground (`CARD`).
+ * (`GROUPED`) and the raised fill its rows stand in (`RAISED`), the fill
+ * of a card standing on the page's own ground (`CARD`), the attention
+ * ink's tint a post that needs the reader stands on (`ATTENTION_TINT`), and
+ * its fainter wash a feed card that needs the reader stands on
+ * (`ATTENTION_WASH`).
  */
 export type BrandColors = {
   readonly [Role in
@@ -20,13 +23,25 @@ export type BrandColors = {
     | "SELECTED"
     | "GROUPED"
     | "RAISED"
-    | "CARD"]: string;
+    | "CARD"
+    | "ATTENTION_TINT"
+    | "ATTENTION_WASH"]: string;
 };
+
+/** How much of the attention ink its tint holds, as the panel's `--ui-color-attention-tint` mixes it, written as a hex color's alpha. */
+const ATTENTION_TINT_ALPHA = "24";
+
+/** How much of the attention ink a needs-you feed card's wash holds, as the panel's `--ui-color-attention-wash` mixes it: 6% in the light, 4% in the dark, where amber over black turns brown under the boxes a card holds. */
+const ATTENTION_WASH_ALPHA = {
+  LIGHT: "0f",
+  DARK: "0a",
+} as const;
 
 /** The role each tone inks with. */
 const TONE_ROLE = {
   [STATUS_TONE.NEUTRAL]: "TEXT_MUTED",
   [STATUS_TONE.WORKING]: "WORKING",
+  [STATUS_TONE.STARTING]: "STARTING",
   [STATUS_TONE.ATTENTION]: "ATTENTION",
   [STATUS_TONE.COMPLETE]: "COMPLETE",
   [STATUS_TONE.MERGED]: "MERGED",
@@ -67,6 +82,7 @@ function theme(
   colors: (typeof BRAND_COLOR)[keyof typeof BRAND_COLOR],
   grouped: string,
   card: string,
+  wash: string,
 ): BrandColors {
   return {
     ...colors,
@@ -74,13 +90,25 @@ function theme(
     GROUPED: grouped,
     RAISED: colors.OVERLAY,
     CARD: card,
+    ATTENTION_TINT: `${colors.ATTENTION}${ATTENTION_TINT_ALPHA}`,
+    ATTENTION_WASH: `${colors.ATTENTION}${wash}`,
   };
 }
 
 // Note that the light theme's form ground is the chip's hover gray rather than the sidebar's, because the sidebar's #fafafa sits too near the cards' white to tell them apart.
 const THEME = {
-  LIGHT: theme(BRAND_COLOR.LIGHT, BRAND_COLOR.LIGHT.CHIP_HOVER, BRAND_COLOR.LIGHT.CHIP_HOVER),
-  DARK: theme(BRAND_COLOR.DARK, BRAND_COLOR.DARK.SIDEBAR, BRAND_COLOR.DARK.SURFACE),
+  LIGHT: theme(
+    BRAND_COLOR.LIGHT,
+    BRAND_COLOR.LIGHT.CHIP_HOVER,
+    BRAND_COLOR.LIGHT.CHIP_HOVER,
+    ATTENTION_WASH_ALPHA.LIGHT,
+  ),
+  DARK: theme(
+    BRAND_COLOR.DARK,
+    BRAND_COLOR.DARK.SIDEBAR,
+    BRAND_COLOR.DARK.SURFACE,
+    ATTENTION_WASH_ALPHA.DARK,
+  ),
 } as const;
 
 const STRONGER = {
@@ -120,10 +148,8 @@ export function useColors(elevated?: boolean): BrandColors {
   const dark = useColorScheme() === "dark";
   const stronger = useIncreaseContrast();
   const lifted = useContext(ElevatedContext) || elevated === true;
-  const onAccent = useContext(OnAccentContext);
-  const colors = baseColors(dark, stronger, lifted);
 
-  return onAccent ? onAccentOf(colors) : colors;
+  return baseColors(dark, stronger, lifted);
 }
 
 /** The theme by the window's scheme, the reader's contrast, and whether it stands lifted. */
@@ -133,60 +159,6 @@ function baseColors(dark: boolean, stronger: boolean, lifted: boolean): BrandCol
   if (stronger) return dark ? STRONGER.DARK : STRONGER.LIGHT;
 
   return dark ? THEME.DARK : THEME.LIGHT;
-}
-
-/** How much of the ink on the accent a fill inside it washes with, and an edge, as two hex digits of alpha. */
-const ON_ACCENT_WASH = {
-  FILL: "33",
-  EDGE: "59",
-} as const;
-
-/** Each theme as it reads on the accent, kept once per theme, so a bubble's words draw against one stable value. */
-const ON_ACCENT_THEMES = new WeakMap<BrandColors, BrandColors>();
-
-/**
- * A theme as words read on the accent's fill, as the reader's own bubble
- * stands in a Manager's chat, as Messages inks its blue bubble white: every
- * ink, a link's among them, the ink on the accent, and every fill and edge
- * a chip, a code block, or a card inside stands on a wash of that ink, so
- * nothing inside draws the page's gray on copper.
- */
-function onAccentOf(colors: BrandColors): BrandColors {
-  const kept = ON_ACCENT_THEMES.get(colors);
-
-  if (kept !== undefined) return kept;
-  const ink = colors.ON_ACCENT;
-  const fill = `${ink}${ON_ACCENT_WASH.FILL}`;
-  const edge = `${ink}${ON_ACCENT_WASH.EDGE}`;
-
-  const read: BrandColors = {
-    ...colors,
-    TEXT: ink,
-    TEXT_BODY: ink,
-    TEXT_MUTED: ink,
-    ACCENT_TEXT: ink,
-    SIDEBAR_INK: ink,
-    FILL_STRONG: fill,
-    WELL: fill,
-    CHIP: fill,
-    CHIP_HOVER: fill,
-    SURFACE: fill,
-    CARD: fill,
-    CHIP_EDGE: edge,
-    CHIP_EDGE_STRONG: edge,
-  };
-
-  ON_ACCENT_THEMES.set(colors, read);
-
-  return read;
-}
-
-/** Whether what is drawn stands on the accent's fill, such as the reader's own bubble. */
-const OnAccentContext = createContext(false);
-
-/** What stands on the accent's fill, its words, links, chips and code inked to read on it (`onAccentOf`). */
-export function OnAccentInk({ children }: { readonly children: ReactNode }) {
-  return createElement(OnAccentContext.Provider, { value: true }, children);
 }
 
 /**

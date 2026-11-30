@@ -657,7 +657,7 @@ test("a person the words mention is handed by their name and role in the workspa
 
   assert.equal(
     part,
-    `${MENTIONED_HEADING}\n\nThe developer pointed you at Dana Reyes, an admin of your workspace. No tool of yours reaches them, so where the work needs them, name them in what you write, as the developer's mention of them is written.`,
+    `${MENTIONED_HEADING}\n\nThe developer pointed you at Dana Reyes, an admin of your workspace. Where the work needs them, reach them with a tool of yours that takes a member, or name them in what you write, as the developer's mention of them is written.`,
   );
 });
 

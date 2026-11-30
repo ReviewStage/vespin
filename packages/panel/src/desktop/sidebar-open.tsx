@@ -14,6 +14,7 @@
 
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
+import { Struct } from "effect";
 import type React from "react";
 import {
   createContext,
@@ -128,8 +129,7 @@ function heldOf(tasks: TasksControl): SidebarTasksControl {
 
 /** Whether two of the column's tabs read the same: every field the same one, and of the side panel and the agents the parts it reads. */
 function sameHeld(was: SidebarTasksControl, now: SidebarTasksControl): boolean {
-  // SAFETY: a tab's own keys are the fields of its shape, the one both sides are drawn from.
-  const keys = Object.keys(now) as (keyof SidebarTasksControl)[];
+  const keys = Struct.keys(now);
 
   if (keys.length !== Object.keys(was).length) return false;
   const { sidePanel: panelWas } = was;

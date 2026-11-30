@@ -1,5 +1,5 @@
 /**
- * crash-reports.ts -- the app's crash and error reports: Sentry's React Native SDK, started as the bundle loads, on the desktop's and the web's terms.
+ * crash-reports.ts -- the app's crash and error reports and its masked session replay: Sentry's React Native SDK, started as the bundle loads, on the desktop's and the web's terms.
  *
  * The app reports to the project the desktop does, under the same DSN
  * (`SENTRY_DSN`), which `app.config.ts` writes into the build's `extra` as
@@ -13,8 +13,8 @@
  * (`useCrashReports`). The SDK
  * runs with its default data collection and the desktop renderer's filters:
  * a breadcrumb or an event that names an access token is dropped whole
- * (`@repo/features/sentry-breadcrumbs`), and no event names the account,
- * since the app sets no user (`PRIVACY.md`).
+ * (`@repo/features/sentry-breadcrumbs`), and each event names the account
+ * signed in by its id alone (`@repo/features/sentry-account`).
  *
  * It traces a launch, and after it every screen change and tap, never a
  * request. A launch is Sentry's app start, from the process's start through
@@ -45,6 +45,21 @@
  * a request's URL reaches a report only as the JavaScript `fetch` breadcrumb,
  * through the filter above.
  *
+ * It records every session as Sentry's mobile replay, fully masked, as the
+ * desktop's and the web's replays are
+ * (`packages/panel/src/session-replay.ts`): every word, field, symbol and
+ * vector, and every picture the app did not ship with, is drawn as a box of
+ * its color in its place, and a web view, a video, a PDF and a Safari sheet
+ * always are, so what leaves is the screens' layout and where they were
+ * touched, never a person's words or pictures (`REPLAY_MASKING`). Note that
+ * the SDK finds what to mask by the class iOS draws it with, so a way of
+ * drawing it does not know leaves unmasked: a new kind of view is checked in
+ * a replay before it ships. Nothing is unmasked, since `@repo/ui-native` has
+ * no mark for the app's own words as `@repo/ui`'s `ReplayUnmask` is; a
+ * request's details stay out of it, as no address is allowed one; and a
+ * replay, like every report, names no account. It stands and stops with the
+ * SDK, so the same switch holds it.
+ *
  * Every event names the build's release and build number, the names
  * `release-ios.yml` uploads the build's Hermes source maps and dSYMs under
  * (`<bundle id>@<version>+<build>`, as sentry-cli reads them from the app's
@@ -52,8 +67,9 @@
  */
 
 import { RENEWAL_REFUSED } from "@repo/credentials";
-import type { AccountProvider } from "@repo/credentials/snapshot";
+import { type AccountProvider, signedInAccountId } from "@repo/credentials/snapshot";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { sentryUser } from "@repo/features/sentry-account";
 import { eventWithoutAccessTokens, withoutAccessTokens } from "@repo/features/sentry-breadcrumbs";
 import { sentryReporterLayer } from "@repo/features/sentry-reporting";
 import { tapWithoutWords, transactionWithoutRouteKeys } from "@repo/features/sentry-screens";
@@ -72,11 +88,13 @@ import {
   getClient,
   getExtendedAppStartSpan,
   init,
+  mobileReplayIntegration,
   nativeCrash,
   type ReactNativeClient,
   reactNativeTracingIntegration,
   type Span,
   setTag,
+  setUser,
   spanToJSON,
   startInactiveSpan,
   withTouchEventBoundary,
@@ -152,6 +170,18 @@ const TAP_OP = "ui.action.touch";
 /** The span inside a tap's, from the tap to the first frame after it, which also keeps the tap's span from being dropped as empty. */
 const TAP_FRAME = { op: "ui.action.touch.frame", name: "First frame after the tap" } as const;
 
+/**
+ * The replay's masking, every kind named though each is the SDK's default, so
+ * a later default never unmasks one: text, pictures, and vectors drawn as
+ * boxes, a web view, a video, a PDF and a Safari sheet always. Note that the
+ * SDK masks SwiftUI's text, pictures and symbols by their layers on iOS 26,
+ * where SwiftUI draws them with no view of their own.
+ */
+const REPLAY_MASKING = { maskAllText: true, maskAllImages: true, maskAllVectors: true } as const;
+
+/** The name the SDK adds its own replay under where a replay rate is set, which `REPLAY_MASKING`'s takes the place of. */
+const MOBILE_REPLAY = "MobileReplay";
+
 /** The operation a launch phase's span names, inside the app start's extension. */
 const LAUNCH_PHASE_OP = "app.start.phase";
 
@@ -218,15 +248,20 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
     tracesSampleRate: 1,
     ...(launch ? { profilesSampleRate: 1 } : undefined),
     enableUserInteractionTracing: true,
+    // Note that every session is recorded, masked whole (`REPLAY_MASKING`).
+    replaysSessionSampleRate: 1,
+    replaysOnErrorSampleRate: 1,
     integrations: (defaults) => [
       ...defaults.flatMap((integration) => {
         if (integration.name === REPLACED_INTEGRATION.TRACING) return [tracing];
 
         return integration.name === REPLACED_INTEGRATION.SCREENS ||
-          integration.name === UNREGISTERED
+          integration.name === UNREGISTERED ||
+          integration.name === MOBILE_REPLAY
           ? []
           : [integration];
       }),
+      mobileReplayIntegration(REPLAY_MASKING),
       { name: "TapNames", setup: (client) => client.on("spanStart", nameTap) },
     ],
     tracePropagationTargets: [],
@@ -255,6 +290,9 @@ function nameTap(span: Span): void {
 
 /** Whether this launch traces its screens already, which it starts once and keeps across every start of the SDK (`tracing`). */
 let screensTraced = false;
+
+/** The account Sentry's user names now, kept so a restart of the SDK names it again (`shareCrashReports`). */
+let namedAccountId: string | undefined;
 
 /**
  * Traces each screen change from now on, through Expo Router's navigation,
@@ -328,8 +366,9 @@ function startCrashReports(): void {
  * Holds the SDK to this device's choice to share usage data, as the host
  * reads it: kept for the next launch's native start, and the SDK closed, its
  * native half with it, where it reads off, or started again where it reads
- * on after a close. Note that a close drops what the SDK holds unsent, such
- * as this launch's trace, since nothing goes out once the choice is off.
+ * on after a close. Note that a close records nothing more and drops this
+ * launch's trace, but the native half flushes as it closes, so a replay
+ * segment or report already queued may still go out.
  */
 function shareCrashReports(shares: boolean): void {
   crashReportsModule.keepSharesUsageData(shares);
@@ -338,7 +377,8 @@ function shareCrashReports(shares: boolean): void {
   standing = shares;
 
   if (shares) {
-    init(sentryOptions(true, false));
+    // Note that the native half starts again on a fresh scope, and takes a user only once its init has finished, so the account is named on it again from `onReady`.
+    init({ ...sentryOptions(true, false), onReady: () => setUser(sentryUser(namedAccountId)) });
     traceScreens();
   } else void close();
 }
@@ -353,6 +393,22 @@ export function useCrashReports(): void {
   useEffect(() => {
     if (shares !== undefined) shareCrashReports(shares);
   }, [shares]);
+}
+
+/**
+ * Names the account signed in as Sentry's user, by its id alone, for as long
+ * as it is, on the native half's scope too, so a native crash names it.
+ */
+export function useCrashReportAccount(): void {
+  const { data: accountId } = useQuery({
+    ...appStateQuery,
+    select: (state) => signedInAccountId(state.account),
+  });
+
+  useEffect(() => {
+    namedAccountId = accountId;
+    setUser(sentryUser(accountId));
+  }, [accountId]);
 }
 
 /**

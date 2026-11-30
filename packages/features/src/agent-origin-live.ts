@@ -3,7 +3,7 @@ import type { AgentOrigin } from "./agent-wire.js";
 import {
   AUTOMATION_FIRING,
   type AutomationFiring,
-  automationFiringSchema,
+  automationFiringReadSchema,
 } from "./automation-wire.js";
 import { refuses } from "./contract/base.js";
 import {
@@ -46,7 +46,7 @@ export const AGENT_ORIGIN_READ = liveRead({
       /** The run as the agent's row kept it, and the name of the member a "Run now" names, where their account stands. */
       row: EffectSchema.Struct({
         origin: EffectSchema.Struct({
-          firing: automationFiringSchema,
+          firing: automationFiringReadSchema,
           prompt: EffectSchema.String,
           body: EffectSchema.optionalKey(EffectSchema.String),
         }),

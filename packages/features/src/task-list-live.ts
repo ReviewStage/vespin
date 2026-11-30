@@ -1,7 +1,12 @@
-import { literalsReadingUnknown } from "@repo/wire";
+import {
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+  readingUnknownAs,
+} from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-approval-wire.js";
-import { WIRE_BOOT_PHASES } from "./agent-boot.js";
+import { BOOT_PHASE, WIRE_BOOT_PHASES } from "./agent-boot.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import {
   agentStatusOf,
@@ -165,7 +170,7 @@ const taskLiveRowSchema = EffectSchema.Struct({
 
 /** Who archived an agent as its row holds it. */
 const archiveLiveSchema = EffectSchema.Struct({
-  by: agentArchiverSchema,
+  by: itemKind(agentArchiverSchema),
   userId: EffectSchema.String,
   agentId: EffectSchema.optionalKey(EffectSchema.String),
   agentName: EffectSchema.optionalKey(EffectSchema.String),
@@ -203,7 +208,8 @@ const agentLiveRowSchema = EffectSchema.Struct({
   runId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   runAutomationId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   archivedAt: EffectSchema.NullOr(countedNumber),
-  archivedBy: EffectSchema.NullOr(archiveLiveSchema),
+  /** Who archived the agent; an archiver this build does not know reads as null, an archive whose banner names no one. */
+  archivedBy: readingUnknownAs(EffectSchema.NullOr(archiveLiveSchema), null),
   archiverName: EffectSchema.NullOr(EffectSchema.String),
   disabledServers: EffectSchema.NullOr(EffectSchema.Array(EffectSchema.String)),
   published: EffectSchema.NullOr(agentPullRequestSchema),
@@ -211,11 +217,11 @@ const agentLiveRowSchema = EffectSchema.Struct({
   pullRequests: EffectSchema.optionalKey(EffectSchema.Array(agentPullRequestSchema)),
   /** The agent this one continues or forks, as its summary's `from` says it. */
   startedFrom: EffectSchema.NullOr(agentSummarySchema.fields.from.schema),
-  /** What outside the app the agent was started from, as its summary's `source` says it; absent from a statement before it was carried. */
-  source: EffectSchema.optionalKey(EffectSchema.NullOr(agentSourceSchema)),
+  /** What outside the app the agent was started from, as its summary's `source` says it; absent from a statement before it was carried, and where it is a source this build does not know. */
+  source: optionalReadingUnknown(EffectSchema.NullOr(agentSourceSchema)),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinPosition: EffectSchema.NullOr(EffectSchema.String),
-  /** The reader's read mark (`read-mark.ts`): their look at a Manager's chat, else its start; absent from a service before read marks were kept. */
+  /** The reader's read mark (`read-mark.ts`): their look at the agent (a Manager's chat, or a coder marked read), else its start; absent from a service before read marks were kept. */
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   /** When a Manager last sent its chat a message (`send_to_user`); null before its first and for a coder, and absent from a statement before it was carried. */
@@ -264,8 +270,10 @@ const agentLiveRowSchema = EffectSchema.Struct({
   sandboxState: EffectSchema.optionalKey(EffectSchema.NullOr(agentSandboxSchema.fields.state)),
   sandboxStateAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   sandboxRunsUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
-  /** Where the agent's first launch stands while its boot record does (`agent-boot.ts`), which its status reads before its first turn; null for every other agent, and absent from a statement before it was carried. */
-  bootPhase: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Literals(WIRE_BOOT_PHASES))),
+  /** Where the agent's first launch stands while its boot record does (`agent-boot.ts`), which its status reads before its first turn; null for every other agent, and absent from a statement before it was carried. A phase this build does not know reads as starting, a boot still under way. */
+  bootPhase: EffectSchema.optionalKey(
+    EffectSchema.NullOr(literalsReadingUnknown(WIRE_BOOT_PHASES, BOOT_PHASE.STARTING)),
+  ),
   /** Whether that first launch waits on its workspace's drive being built, its phase said as starting meanwhile; null for every other agent, and absent from a statement before it was carried. */
   building: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Literal(true))),
 });
@@ -311,11 +319,7 @@ export function standsLive(
  * stands beside them, unarchived or archived since `liveSince`, carried only
  * to a build that reads a null `taskId` (`HOSTED_API_VERSION` 6 on), which
  * the service binds as `taskless` from the headers the build names itself
- * in. An agent on a machine its workspace owns is carried only to a build
- * that reads one (`HOSTED_API_VERSION` 7 on), which the service binds as
- * `workspaceMachines` the same way, as does every read below that answers
- * the list's agents. Past a sync id it answers what moved alone
- * (`LIVE_MODE.DELTA`).
+ * in. Past a sync id it answers what moved alone (`LIVE_MODE.DELTA`).
  * The service answers `unavailable` where its deployment's Realtime is
  * misconfigured.
  */
@@ -326,7 +330,6 @@ export const TASK_LIST_READ = liveRead({
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     liveSince: LIVE_PARAM.SERVED,
     taskless: LIVE_PARAM.SERVED,
-    workspaceMachines: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.DELTA,
   parts: {
@@ -384,11 +387,7 @@ export type TaskListLiveAnswer = LiveReadAnswer<typeof TASK_LIST_READ>;
 export const TASK_ROWS_READ = liveRead({
   name: "taskRows",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_ROWS,
-  params: {
-    id: LIVE_PARAM.ID,
-    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
-    workspaceMachines: LIVE_PARAM.SERVED,
-  },
+  params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
     tasks: TASK_LIST_READ.parts.tasks,
@@ -407,11 +406,7 @@ export const TASK_ROWS_READ = liveRead({
 export const TASK_RELATIONS_READ = liveRead({
   name: "taskRelations",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_RELATIONS,
-  params: {
-    id: LIVE_PARAM.ID,
-    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
-    workspaceMachines: LIVE_PARAM.SERVED,
-  },
+  params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
     tasks: TASK_LIST_READ.parts.tasks,
@@ -435,11 +430,7 @@ export const TASK_SEARCH_LIMIT = 20;
 export const TASK_SEARCH_READ = liveRead({
   name: "taskSearch",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_SEARCH,
-  params: {
-    query: LIVE_PARAM.TEXT,
-    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
-    workspaceMachines: LIVE_PARAM.SERVED,
-  },
+  params: { query: LIVE_PARAM.TEXT, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
     tasks: TASK_LIST_READ.parts.tasks,
@@ -478,7 +469,6 @@ export const TASK_PAGE_READ = liveRead({
     beforeAt: LIVE_PARAM.OPTIONAL_TEXT,
     beforeId: LIVE_PARAM.OPTIONAL_ID,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
-    workspaceMachines: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
@@ -539,7 +529,6 @@ export const PERSON_PAGE_READ = liveRead({
     workspaceId: LIVE_PARAM.TEXT,
     personId: LIVE_PARAM.TEXT,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
-    workspaceMachines: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
@@ -919,18 +908,11 @@ function continuationOf(row: AgentLiveRow, messageId: string | undefined): Conti
     : { agentId: row.id, title: row.title, forked: true, messageId };
 }
 
-/** Where the agent runs as its summary says it: a device or a workspace's machine, none for the cloud or a kind this build does not know. */
-function machineOf(row: AgentLiveRow): AgentSummary["machine"] {
-  return row.machine === AGENT_MACHINE.DEVICE || row.machine === AGENT_MACHINE.WORKSPACE
-    ? row.machine
-    : undefined;
-}
-
-/** The Mac a local agent, or the workspace's machine an agent on one, runs on as its summary names it, with no beat; none for one in a sandbox, or whose machine is gone. */
+/** The Mac a local agent runs on as its summary names it, with no beat; none for one in a sandbox, or whose Mac is gone. */
 function macOf(row: AgentLiveRow): AgentSummary["mac"] {
   const { deviceId, deviceName } = row;
 
-  if (machineOf(row) === undefined || deviceId == null || deviceName == null) {
+  if (row.machine !== AGENT_MACHINE.DEVICE || deviceId == null || deviceName == null) {
     return undefined;
   }
 
@@ -973,7 +955,6 @@ function agentSummaryOf(
     (each) => each === row.permissionMode,
   );
 
-  const machine = machineOf(row);
   const mac = macOf(row);
 
   const owner = agentOwnerOf({
@@ -1006,9 +987,9 @@ function agentSummaryOf(
     ...(row.kind === AGENT_KIND.MANAGER && row.saidAt !== undefined && row.saidAt !== null
       ? { saidAt: row.saidAt }
       : undefined),
-    ...(machine === undefined
-      ? { sandboxVcpus: row.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }
-      : { machine }),
+    ...(row.machine === AGENT_MACHINE.DEVICE
+      ? { machine: AGENT_MACHINE.DEVICE }
+      : { sandboxVcpus: row.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
     createdAt: row.createdAt,
     status,
@@ -1051,6 +1032,9 @@ export function listedAgentOf(
 
   return {
     ...agentSummaryOf(row, pastGrace, continuedBy),
+    // Note that the list carries a coder's read mark too, which its summary leaves out, since the Inbox feed reads an agent that failed by it (`inbox-feed-model.ts`).
+    ...(row.readThrough === undefined ? undefined : { readThrough: row.readThrough }),
+    ...(row.markedUnread === true ? { markedUnread: true as const } : undefined),
     workspaceId: row.workspaceId,
     repository: row.repository,
     ...(settledAt === null ? undefined : { settledAt }),

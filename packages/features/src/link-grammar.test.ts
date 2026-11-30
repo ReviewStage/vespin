@@ -156,6 +156,13 @@ test("every place is shared as its kind's address under its workspace, by its id
   }
 });
 
+test("a thread on no task, its task named as none, links to the workspace's Inbox thread", () => {
+  assert.equal(
+    linkOf({ kind: LINK_DESTINATION.INBOX_ITEM, taskId: undefined, itemId: OTHER }, "acme"),
+    `${HOME}/inbox/${OTHER}`,
+  );
+});
+
 test("every place's link, by the web's scheme or the desktop's, names that place in its workspace", () => {
   for (const [place, link] of LINKS) {
     assert.deepEqual(readLink(link), { workspace: "acme", place }, link);

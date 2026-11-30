@@ -280,7 +280,7 @@ test("an agent that ended stays held while its tab is shown, so the lines a call
   assert.deepEqual(telling.closed, [], "the ended agent's hold is never let go while shown");
 });
 
-test("a hold is timed to its first page drawn and to the page that caught it up, by what the transcript held and where the host's read of it spent the wait", async () => {
+test("a hold is timed to its first page drawn and to the page that caught it up, by what the transcript held, where the host's read of it spent the wait, and the newest page the follow opened with", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(1_000_000);
   const spans: PanelSpan[] = [];
@@ -291,20 +291,30 @@ test("a hold is timed to its first page drawn and to the page that caught it up,
   vi.setSystemTime(1_000_400);
 
   // The host asked 50 ms into the hold, the service answered 200 ms later, the host laid it 10 ms after, while its process stood still 120 ms.
+  const newestRead = { askedAt: 1_000_050, answeredAt: 1_000_250, laidAt: 1_000_260 };
+
   const first: ToldPage = {
     ...newestOf(["m-1"], "1"),
-    read: {
-      followedAt: 1_000_030,
-      askedAt: 1_000_050,
-      answeredAt: 1_000_250,
-      laidAt: 1_000_260,
-      stalledMs: 120,
-    },
+    read: { followedAt: 1_000_030, ...newestRead, stalledMs: 120 },
   };
 
   await push(AGENT, first);
   vi.setSystemTime(1_000_900);
-  const caughtUp: AgentTranscriptPage = { ...pageOf("m-1", "x"), messages: [], caughtUp: true };
+
+  // The page past the newest page's cursor was first asked 340 ms after it was laid, as the live read's first rows landed, asked again at 700 ms, and answered 150 ms later.
+  const caughtUp: ToldPage = {
+    ...pageOf("m-1", "x"),
+    messages: [],
+    caughtUp: true,
+    read: {
+      followedAt: 1_000_030,
+      askedAt: 1_000_700,
+      answeredAt: 1_000_850,
+      laidAt: 1_000_860,
+      newest: { ...newestRead, pastAskedAt: 1_000_600 },
+    },
+  };
+
   await push(AGENT, caughtUp);
   await push(AGENT, pageOf("m-2", "Writing the expiry."));
   uninstall();
@@ -338,6 +348,13 @@ test("a hold is timed to its first page drawn and to the page that caught it up,
           [PANEL_SPAN_ATTRIBUTE.MESSAGE_COUNT]: 1,
           [PANEL_SPAN_ATTRIBUTE.HELD_BYTES]: jsonBytes(transcriptTold([first, caughtUp]).rows),
           [PANEL_SPAN_ATTRIBUTE.CACHE_HIT]: 0,
+          [PANEL_SPAN_ATTRIBUTE.HOST_WAIT]: 700,
+          [PANEL_SPAN_ATTRIBUTE.REQUEST]: 150,
+          [PANEL_SPAN_ATTRIBUTE.LAY]: 10,
+          // Drawn at 900 ms, 40 ms after the host laid it.
+          [PANEL_SPAN_ATTRIBUTE.WINDOW]: 40,
+          [PANEL_SPAN_ATTRIBUTE.NEWEST]: 200,
+          [PANEL_SPAN_ATTRIBUTE.FIRST_ROWS]: 340,
         },
       },
     ],

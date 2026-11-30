@@ -3,6 +3,8 @@
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # The app is launched on the host's Inbox fixture (`src/host/launch-arguments.ts`),
 # so the Inbox lists the synthetic threads the panel's own fixture run lists
@@ -14,7 +16,7 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Activity"
     timeout: 30000
 - takeScreenshot: inbox
 # New task opens as a sheet over the tabs, from the Inbox bar's compose in
@@ -37,7 +39,7 @@ appId: dev.vespin.ios
 - tapOn: "Who can withdraw an invite?"
 - assertVisible: ".*withdrawing one deletes it.*"
 - takeScreenshot: inbox-ask
-# Note that pressing "Inbox" goes back to the list on a compact window, by its
+# Note that pressing "Activity" goes back to the list on a compact window, by its
 # back button or, where that is a bare chevron as on the folded Duo, its tab,
 # and is a no-op beside the split view on a regular one. A plain thread, a
 # notice, opens on its words; it may stand below the fold of a short window,
@@ -46,7 +48,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Inbox
+      TAB: Activity
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -66,7 +68,10 @@ appId: dev.vespin.ios
       TAB: Tasks
 - assertVisible: "Tasks"
 - takeScreenshot: tasks
-- tapOn: "Teammate invitations"
+- runFlow:
+    file: subflows/open-foot-row.yaml
+    env:
+      ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
 - takeScreenshot: task
 # The Search tab is tapped by its id, since a split view's search field is
@@ -78,14 +83,15 @@ appId: dev.vespin.ios
     commands:
       - tapOn:
           id: "search-tab"
-# The iPad's top tab bar carries no id, so there the tab is the Search right of Tasks.
+# An iPad stands no tabs, so there Search is its sidebar's row, as a reader picks it.
 - runFlow:
     when:
-      notVisible: "Search Vespin"
+      true: ${FLOATING_TABS == 'true'}
     commands:
-      - tapOn:
-          text: "Search"
-          rightOf: "Tasks"
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Search
 - assertVisible: "Search Vespin"
 - tapOn: "Search Vespin"
 - inputText: "invitations"

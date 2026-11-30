@@ -637,6 +637,38 @@ test("where an account kept a draft for one place under its id and a later one u
   assert.equal(app.box(), "Expire invites after a week");
 });
 
+test("a New task draft kept with its words alone restores, and one kept with its repository restores with it", async () => {
+  const before = { kind: DRAFT_PLACE.NEW_TASK, workspaceId: "workspace-personal" } as const;
+  const after = { kind: DRAFT_PLACE.NEW_TASK, workspaceId: "workspace-team" } as const;
+
+  window.localStorage.setItem(
+    "app.composerDrafts",
+    JSON.stringify([
+      { accountId: DEAN.id, place: before, text: "Export billing as CSV" },
+      { accountId: DEAN.id, place: after, text: "Fix the invite email", repository: "acme/web" },
+    ]),
+  );
+  const held: DraftControl[] = [];
+
+  function Boxes(): null {
+    useDraftsOwner(DEAN);
+    held[0] = useDraft(before);
+    held[1] = useDraft(after);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  await act(async () => root.render(windowRouter().provide(withQueryClient(createElement(Boxes)))));
+
+  const [old, kept] = held;
+  assert.equal(old?.draft.text, "Export billing as CSV");
+  assert.equal(old?.draft.repository, undefined);
+  assert.equal(kept?.draft.text, "Fix the invite email");
+  assert.equal(kept?.draft.repository, "acme/web");
+});
+
 test("the files attached to a draft while only the account's address was known stay with it once its identity learns its id", async () => {
   const place = { kind: DRAFT_PLACE.EDIT, agentId: "agent-1", messageId: "message-1" } as const;
   const picture = { name: "login.png", mediaType: "image/png", data: "iVBORw0KGgo=" } as const;
@@ -1084,11 +1116,12 @@ test("a task's inbox carries its own outdated answers' words to the item as it n
   assert.equal(kept.draftOf(theirs).note, "Weekly");
 });
 
-test("a pick kept by a build that stored its revision in the place still stands on the item at that revision", async () => {
+test("an entry storage holds in a shape no longer read is passed over, and the drafts beside it still stand", async () => {
   const mine = itemOn(INVITES, "b1b2c3d4-0000-4000-8000-000000000001", 1);
   window.localStorage.setItem(
     "app.composerDrafts",
     JSON.stringify([
+      { accountId: null, place: { kind: "chat" }, text: "A box long removed" },
       {
         accountId: null,
         place: {
@@ -1096,10 +1129,10 @@ test("a pick kept by a build that stored its revision in the place still stands 
           taskId: INVITES.plan.id,
           agentId: INVITES.agent.id,
           itemId: mine.id,
-          revision: 1,
         },
         text: "Only teammates",
         choices: ["Approve"],
+        revision: 1,
       },
     ]),
   );
@@ -1189,6 +1222,23 @@ test("words another panel's window writes for a box reach this window's box as t
   assert.equal(app.box(), "Fix logout");
 });
 
+test("a box opened on words naming a file another window holds leaves them in storage as they are, so that window keeps its file", async () => {
+  const words = "[File: header.png] Make the top look like this";
+  window.localStorage.setItem(
+    "app.composerDrafts",
+    JSON.stringify([keptEntry(DEAN.id, INVITES.plan.id, INVITES.agent.id, words)]),
+  );
+  const app = openWindow();
+  await app.show(INVITES, { account: DEAN });
+  leaveWindow();
+
+  const stored = JSON.parse(window.localStorage.getItem("app.composerDrafts") ?? "[]");
+  assert.deepEqual(
+    stored.map((entry: { text: string }) => entry.text),
+    [words],
+  );
+});
+
 test("words another window wrote for another box stand in storage when this window writes before it hears of them", async () => {
   const app = openWindow();
   await app.show(INVITES, { account: DEAN });
@@ -1262,8 +1312,11 @@ test("words another window writes for a box this window let go a moment before s
   assert.deepEqual(keptWords(), ["Fix logout"]);
 });
 
-test("files attached in this window stay as its draft when another window lets the words beside them go", async () => {
-  const notes = { name: "notes.md", mediaType: "text/plain", data: "IyBOb3Rlcw==" } as const;
+/** A file a box holds in this window alone. */
+const NOTES = { name: "notes.md", mediaType: "text/plain", data: "IyBOb3Rlcw==" } as const;
+
+/** An agent's box drawn on its own in this window, as Dean: what it holds, read as it stands. */
+async function heldComposer(): Promise<() => HeldComposer> {
   let composer: HeldComposer | undefined;
 
   function Box(): null {
@@ -1283,9 +1336,63 @@ test("files attached in this window stay as its draft when another window lets t
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
   await act(async () => root.render(windowRouter().provide(withQueryClient(createElement(Box)))));
-  const box = () => composer ?? assert.fail("the box is drawn");
+
+  return () => composer ?? assert.fail("the box is drawn");
+}
+
+test("a marker another window writes escaped, holding no file of its name, still names the file this window holds there", async () => {
+  const box = await heldComposer();
+  act(() => box().updateHeld((now) => ({ ...now, text: "[File: notes.md] Review this" })));
+  act(() => box().updateHeld((now) => ({ ...now, attachments: [...now.attachments, NOTES] })));
+  leaveWindow();
+
+  // The other window's box, which lays the marker in as words, writes it escaped as words typed after it.
+  window.localStorage.setItem(
+    "app.composerDrafts",
+    JSON.stringify([
+      keptEntry(
+        DEAN.id,
+        INVITES.plan.id,
+        INVITES.agent.id,
+        "\\[File: notes.md] Review this, please",
+      ),
+    ]),
+  );
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "app.composerDrafts" }));
+  });
+  await settle();
+  assert.deepEqual(
+    [box().heldNow().text, box().held.attachments],
+    ["[File: notes.md] Review this, please", [NOTES]],
+  );
+});
+
+test("a marker typed as words beside its file's chip stays words as another window writes another draft", async () => {
+  const words = "[File: notes.md] is what \\[File: notes.md] names";
+  const box = await heldComposer();
+  act(() => box().updateHeld((now) => ({ ...now, text: words })));
+  act(() => box().updateHeld((now) => ({ ...now, attachments: [...now.attachments, NOTES] })));
+  leaveWindow();
+
+  window.localStorage.setItem(
+    "app.composerDrafts",
+    JSON.stringify([
+      ...JSON.parse(window.localStorage.getItem("app.composerDrafts") ?? "[]"),
+      keptEntry(DEAN.id, BILLING.plan.id, BILLING.agent.id, "Ship the export"),
+    ]),
+  );
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "app.composerDrafts" }));
+  });
+  await settle();
+  assert.equal(box().heldNow().text, words);
+});
+
+test("files attached in this window stay as its draft when another window lets the words beside them go", async () => {
+  const box = await heldComposer();
   act(() => box().updateHeld((now) => ({ ...now, text: "Review this" })));
-  act(() => box().updateHeld((now) => ({ ...now, attachments: [...now.attachments, notes] })));
+  act(() => box().updateHeld((now) => ({ ...now, attachments: [...now.attachments, NOTES] })));
 
   // The other window, where the developer went, let the words go, which is all of the draft storage holds.
   leaveWindow();
@@ -1294,5 +1401,5 @@ test("files attached in this window stay as its draft when another window lets t
     window.dispatchEvent(new StorageEvent("storage", { key: "app.composerDrafts" }));
   });
   await settle();
-  assert.deepEqual([box().heldNow().text, box().held.attachments], ["", [notes]]);
+  assert.deepEqual([box().heldNow().text, box().held.attachments], ["", [NOTES]]);
 });

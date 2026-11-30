@@ -5,6 +5,7 @@ import { archiveThroughAgentChangeRule } from "./rules/archive-through-agent-cha
 import { askBesideScreenRule } from "./rules/ask-beside-screen.ts";
 import { asyncPressNeedsBusyRule } from "./rules/async-press-needs-busy.ts";
 import { barItemTitledRule } from "./rules/bar-item-titled.ts";
+import { endAnchoredRunInConversationRule } from "./rules/end-anchored-run-in-conversation.ts";
 import { enforceDeleteWithWhereRule } from "./rules/enforce-delete-with-where.ts";
 import { enforceUpdateWithWhereRule } from "./rules/enforce-update-with-where.ts";
 import { entityChoiceThroughHelperRule } from "./rules/entity-choice-through-helper.ts";
@@ -19,6 +20,7 @@ import { noHandWrittenArrowKeysRule } from "./rules/no-hand-written-arrow-keys.t
 import { noHandWrittenLiveRegionRule } from "./rules/no-hand-written-live-region.ts";
 import { noLucideOutsideDoorRule } from "./rules/no-lucide-outside-door.ts";
 import { noNodeTestRule } from "./rules/no-node-test.ts";
+import { noObjectKeysCastRule } from "./rules/no-object-keys-cast.ts";
 import { noOpenPageFromButtonRule } from "./rules/no-open-page-from-button.ts";
 import { noPlaceholderEllipsisRule } from "./rules/no-placeholder-ellipsis.ts";
 import { noProductNameRule } from "./rules/no-product-name.ts";
@@ -29,13 +31,16 @@ import { noReducedMotionQueryRule } from "./rules/no-reduced-motion-query.ts";
 import { noShadcnFocusRingRule } from "./rules/no-shadcn-focus-ring.ts";
 import { noShortcutFlagRule } from "./rules/no-shortcut-flag.ts";
 import { noSourceReadInTestRule } from "./rules/no-source-read-in-test.ts";
+import { oneMessageBodyRule } from "./rules/one-message-body.ts";
 import { oneMessageBoxRule } from "./rules/one-message-box.ts";
 import { retiredRule } from "./rules/retired.ts";
 import { rowBehaviorInRowRule } from "./rules/row-behavior-in-row.ts";
 import { sandboxDeleteInOnePlaceRule } from "./rules/sandbox-delete-in-one-place.ts";
+import { scrollNamesBarRule } from "./rules/scroll-names-bar.ts";
 import { settingsRowEndRule } from "./rules/settings-row-end.ts";
 import { settingsSectionDeclaredRule } from "./rules/settings-section-declared.ts";
 import { skeletonThroughComponentsRule } from "./rules/skeleton-through-components.ts";
+import { storeFailureLoggedRule } from "./rules/store-failure-logged.ts";
 import { writeThroughMutationRule } from "./rules/write-through-mutation.ts";
 
 /**
@@ -44,7 +49,7 @@ import { writeThroughMutationRule } from "./rules/write-through-mutation.ts";
  * forms the browser checks with its own bubble, loading skeletons that copy the surface they stand for, buttons that wait on a press without saying so, buttons that open a page, placeholders that end in an ellipsis,
  * popovers that close on a press through a listener of their own, view choices stored by hand rather than through `useKept`, a follow
  * opened beside the live reads' queries, a write sent outside a mutation that would draw it ahead of its answer, a vendored
- * shadcn component hiding the keyboard's ring, a script asking the OS whether to move rather than the motion tokens, a settings row's ⋯ or chevron standing among the controls that drop below its words, a box writing to a started agent reading that agent outside `useAgentBox`, a page handing a shared row the menu, rename, selection or state its row component builds, a menu item's key printed by a flag of its caller's rather than the shortcut target, an agent archived or brought back outside `agents/agent-change.ts`, an agent's sandbox deleted anywhere but the one place that owns deleting it, a request to GitHub's API sent around `@repo/github` or a member's saved GitHub token opened outside its `GitHubMemberTokens` implementation, and the classes, glyphs and patterns phase 2 retired coming back; and the testing policy's
+ * shadcn component hiding the keyboard's ring, a script asking the OS whether to move rather than the motion tokens, a settings row's ⋯ or chevron standing among the controls that drop below its words, a box writing to a started agent reading that agent outside `useAgentBox`, a page handing a shared row the menu, rename, selection or state its row component builds, a menu item's key printed by a flag of its caller's rather than the shortcut target, an agent archived or brought back outside `agents/agent-change.ts`, an agent's sandbox deleted anywhere but the one place that owns deleting it, a store read's failure passed over by an Effect recovery without being logged first, a request to GitHub's API sent around `@repo/github` or a member's saved GitHub token opened outside its `GitHubMemberTokens` implementation, a cast of `Object.keys` where Effect's `Record.keys` or `Struct.keys` answers the keys typed, and the classes, glyphs and patterns phase 2 retired coming back; and the testing policy's
  * guards against a test that mocks a module of this repository, runs less than it declares, or reads source text.
  */
 const antiSlopPlugin = eslintCompatPlugin({
@@ -55,6 +60,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "ask-beside-screen": askBesideScreenRule,
     "async-press-needs-busy": asyncPressNeedsBusyRule,
     "bar-item-titled": barItemTitledRule,
+    "end-anchored-run-in-conversation": endAnchoredRunInConversationRule,
     "enforce-delete-with-where": enforceDeleteWithWhereRule,
     "entity-choice-through-helper": entityChoiceThroughHelperRule,
     "enforce-update-with-where": enforceUpdateWithWhereRule,
@@ -69,6 +75,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "no-hand-written-live-region": noHandWrittenLiveRegionRule,
     "no-lucide-outside-door": noLucideOutsideDoorRule,
     "no-node-test": noNodeTestRule,
+    "no-object-keys-cast": noObjectKeysCastRule,
     "no-open-page-from-button": noOpenPageFromButtonRule,
     "no-placeholder-ellipsis": noPlaceholderEllipsisRule,
     "no-product-name": noProductNameRule,
@@ -79,13 +86,16 @@ const antiSlopPlugin = eslintCompatPlugin({
     "no-shadcn-focus-ring": noShadcnFocusRingRule,
     "no-shortcut-flag": noShortcutFlagRule,
     "no-source-read-in-test": noSourceReadInTestRule,
+    "one-message-body": oneMessageBodyRule,
     "one-message-box": oneMessageBoxRule,
     retired: retiredRule,
     "row-behavior-in-row": rowBehaviorInRowRule,
     "sandbox-delete-in-one-place": sandboxDeleteInOnePlaceRule,
+    "scroll-names-bar": scrollNamesBarRule,
     "settings-row-end": settingsRowEndRule,
     "settings-section-declared": settingsSectionDeclaredRule,
     "skeleton-through-components": skeletonThroughComponentsRule,
+    "store-failure-logged": storeFailureLoggedRule,
     "write-through-mutation": writeThroughMutationRule,
   },
 });

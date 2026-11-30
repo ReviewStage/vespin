@@ -40,6 +40,7 @@ import { CONVERSATION_PICTURE_BOUNDS } from "@repo/features/conversation-picture
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import type { InboxImageType } from "@repo/features/inbox-wire";
 import { Data, Effect, Option } from "effect";
+import { logStoreFailure } from "../http/store-failure.js";
 import { JOURNAL_IMAGE_MOVE } from "../maintenance/maintenance-bounds.js";
 import { attachmentBlobPath } from "./attachment-blob-paths.js";
 import { BLOB_STORE_FAILURE, BlobStore, BlobStoreFailure } from "./blob-store.js";
@@ -191,7 +192,9 @@ const moveRow = (messageId: string) =>
     return settlement.rewritten;
   }).pipe(
     // Note that the row is released after the settle's transaction has ended, whatever it answered; a release that fails leaves its uploads recorded for the next sweep.
-    Effect.ensuring(Effect.ignore(releaseJournalImageMove(messageId))),
+    Effect.ensuring(
+      releaseJournalImageMove(messageId).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
+    ),
   );
 
 /**

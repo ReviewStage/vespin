@@ -5,13 +5,14 @@ import {
   createContext,
   isValidElement,
   type ReactNode,
+  type Ref,
   useContext,
   useLayoutEffect,
   useState,
 } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { ImageOffIcon } from "../../icons/icons.js";
-import { RetryIcon } from "../../icons/lucide-glyphs.js";
+import { PlayIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import { PICTURE_STATE, type PictureState } from "../../picture-read.js";
 import type { ReportedFailure } from "../../reported-failure.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
@@ -20,6 +21,8 @@ import { PictureTile } from "../picture-tile/picture-tile.js";
 import { Spinner } from "../spinner/spinner.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
+import { isVideoDataUrl } from "../video-player/video-player.js";
+import { VideoStill } from "../video-player/video-still.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 /**
@@ -250,6 +253,27 @@ function TileFace({
     return <PictureStandIn state={state.kind} words={words} why={why} />;
   }
 
+  // Note that a video stands as its first frame under a play glyph, since the tile opens it in the viewer's player rather than playing in place.
+  if (isVideoDataUrl(state.url)) {
+    return (
+      <>
+        <VideoStill
+          dataUrl={state.url}
+          className="ui-picture-set-image block size-full object-cover"
+          onDrawn={onDrawn}
+        />
+        <span
+          className="ui-picture-set-play absolute inset-0 flex items-center justify-center"
+          aria-hidden="true"
+        >
+          <span className="flex items-center justify-center rounded-full bg-veil p-ui-6 text-on-veil">
+            <PlayIcon />
+          </span>
+        </span>
+      </>
+    );
+  }
+
   return (
     <img
       className="ui-picture-set-image block size-full"
@@ -279,6 +303,7 @@ export function PictureSetTile({
   caption = "",
   why,
   onOpen,
+  tileRef,
 }: {
   state: PictureState;
   /** The picture's size in pixels; none while it is not known. */
@@ -292,6 +317,8 @@ export function PictureSetTile({
   why?: string | undefined;
   /** Opens the picture; without one, the tile is no press. */
   onOpen?: (() => void) | undefined;
+  /** The tile's element, which a caller counting its pictures in the order they stand places it by. */
+  tileRef?: Ref<HTMLLIElement> | undefined;
 }): React.JSX.Element {
   const { many, more } = useContext(TilePlaceContext);
   const [drawn, setDrawn] = useState<number | undefined>(undefined);
@@ -335,6 +362,7 @@ export function PictureSetTile({
 
   return (
     <li
+      ref={tileRef}
       className={`${TILE} ${many ? TILE_MANY : TILE_FEW}`}
       style={cssCustomProperties({ "--ui-picture-ratio": ratio })}
     >

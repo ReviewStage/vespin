@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
@@ -148,7 +149,8 @@ export const memorySaveRequestSchema = EffectSchema.Struct({
 
 /** What a keep came to, and the memory as it then stands. */
 export const memorySaveAnswerSchema = EffectSchema.Struct({
-  outcome: EffectSchema.Literals(Object.values(MEMORY_SAVED)),
+  /** An outcome this build does not know reads as kept, which claims no more than that the memory stands as answered. */
+  outcome: literalsReadingUnknown(Object.values(MEMORY_SAVED), MEMORY_SAVED.KEPT),
   memory: memorySummarySchema,
 });
 

@@ -22,9 +22,10 @@
  * the transcript where it went, marked Not delivered, as the panel keeps it
  * rather than handing its words back to the field: Retry sends it again
  * under its key, Edit lays its words and pictures back in the field, ahead
- * of anything typed since, and Delete lets it go (`AGENTS_UNSEND`); the
- * refusal is said over the field in the panel's words, and the phone buzzes
- * as a refusal does. A queued message or a suggestion's send refused still
+ * of anything typed since, and Delete lets it go (`AGENTS_UNSEND`), a
+ * letting go the host refuses logged and its words and pictures laid back in
+ * the field, a Delete's too; the refusal is said over the field in the
+ * panel's words, and the phone buzzes as a refusal does. A queued message or a suggestion's send refused still
  * hands its words back, since the host keeps no line of it. A paste long
  * enough to bury the message is attached as a text file beside the
  * pictures (`useAttachedPictures`' `pasteText`). The field draws each
@@ -67,6 +68,7 @@ import {
   type AgentStatus,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
+import type { DraftEnd } from "@repo/features/inbox-draft";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import {
   QUEUE_EDIT_SEND,
@@ -74,6 +76,7 @@ import {
   queueEditChange,
   queueEditLeft,
 } from "@repo/features/queue-edit-model";
+import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
@@ -92,6 +95,7 @@ import {
   type ComposerSaving,
   type ComposerSend,
   type QueuedLine,
+  sentPictures,
   wordsHandedBack,
 } from "@repo/ui-native";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -100,12 +104,12 @@ import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { type HeldPicture, useAttachedPictures } from "../use-attached-pictures.js";
+import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
 import { type MentionsOffered, useMentionOffer } from "../use-mention-offer.js";
 import { usePillField } from "../use-pill-field.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
-import { keepDraft, keptDraft } from "./composer-drafts.js";
+import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
 
 /** What the field says before anything is typed, as the panel's box says it to a started agent. */
 const PLACEHOLDER = "Send a follow-up";
@@ -124,17 +128,28 @@ interface Sent {
  * they are held beside the screens, so a refusal that lands once the page
  * was left still finds them, and in memory alone, since pictures may run to
  * megabytes: a relaunch, or a line sent from another device, keeps its line
- * and words but none of its pictures' bytes (`undeliveredWhole`).
+ * and words but none of its pictures' bytes (`undeliveredWhole`). They are
+ * never written anywhere, and a sign-out lets them all go
+ * (`useHeldSendsSignOut`).
  */
-const heldSends = new Map<string, Sent>();
+const heldSends = sentPictures<Sent>();
 
-/** A file a chat message went with as the field holds it again: its picture drawn from its own bytes, a text file with no thumbnail. */
-function heldPictureOf(file: AgentAttachment): HeldPicture {
-  const address = file.mediaType.startsWith("image/")
-    ? `data:${file.mediaType};base64,${file.data}`
-    : undefined;
+/** Lets go of every line's pictures this phone holds when the account signs out, an account switch's sign-out among them, so they never outlive the account that sent them. */
+export function useHeldSendsSignOut(signedIn: boolean): void {
+  const wasSignedIn = useRef(signedIn);
 
-  return { id: randomUUID(), file, address };
+  useEffect(() => {
+    if (wasSignedIn.current && !signedIn) {
+      heldSends.clear();
+    }
+
+    wasSignedIn.current = signedIn;
+  }, [signedIn]);
+}
+
+/** The files this phone holds of a line it sent, by the id its line is drawn under, which the line draws as its row will; none for a line it holds nothing of, such as one sent from another device. */
+export function heldFiles(lineId: string): readonly AgentAttachment[] {
+  return heldSends.get(lineId)?.pictures.map(({ file }) => file) ?? [];
 }
 
 /** Whether this phone holds every file a refused line went with, so its Retry sends it as it went. */
@@ -219,6 +234,8 @@ export interface AgentComposer {
   readonly focusAsk: number;
   /** Retry, Edit, and Delete on a line of the member's the service refused. */
   readonly undelivered: UndeliveredActs;
+  /** The field's own words and pictures as a swap with the Inbox's box carries them out and back in (`useThreadBoxCarry`); nothing moves while it holds a queued or sent line's words. */
+  readonly carry: DraftEnd;
 }
 
 /** One of the member's sent lines opened to write again in its place: its id, its words, and what its send drops. */
@@ -342,7 +359,20 @@ export function useAgentComposer(
   useEffect(() => {
     editingNow.current = editing;
   }, [editing]);
-  const pictures = useAttachedPictures(setNote);
+
+  // Note that a thread's pictures are kept beside its words, so a thread handed between an iPad's inspector and a pushed page, which draws its box anew, keeps them.
+  const pictures = useAttachedPictures(
+    setNote,
+    undefined,
+    undefined,
+    thread === undefined
+      ? undefined
+      : {
+          held: keptThreadPictures(agentId, thread),
+          keep: (held) => keepThreadPictures(agentId, thread, held),
+        },
+  );
+
   const [stopping, setStopping] = useState(false);
   const writing = status !== undefined && agentStillWriting(status);
   // Note that an agent on the retired runtime keeps no queue, and only its starter changes one.
@@ -367,7 +397,7 @@ export function useAgentComposer(
   const pillField = usePillField(words, setWords, pictures);
 
   const mentions = useMentionOffer(
-    { workspaceId: agent?.workspaceId, taskId, agentId },
+    { workspaceId: agent?.workspaceId, taskId, agentId, repository: agent?.repository },
     pillField.mentions,
   );
 
@@ -380,6 +410,29 @@ export function useAgentComposer(
       mounted.current = false;
     };
   }, []);
+
+  // The member's lines the host draws on the agent's transcript now, against which a line's pictures are let go once it no longer stands; none until the transcript is read.
+  const drawn = transcript?.sending;
+
+  const drawnNow = useRef<{ readonly lines: readonly SendingMessage[] | undefined } | undefined>(
+    undefined,
+  );
+
+  useEffect(() => {
+    if (transcript === undefined) return;
+    drawnNow.current = { lines: drawn };
+    heldSends.drawn(agentId, drawn ?? []);
+  }, [agentId, transcript, drawn]);
+
+  // Note that a page that leaves draws nothing more, so the pictures of each line of its agent let go go with it, a refused line's staying for its Retry.
+  useEffect(() => () => heldSends.left(agentId), [agentId]);
+
+  /** Lets go of a line's pictures once the host drew it and no longer draws it, at once where its row already landed or no page of its agent stands. */
+  const letGo = (lineId: string) => {
+    // Note that what the page last drew stands for what the host draws only while the page stands.
+    const now = mounted.current ? drawnNow.current : undefined;
+    heldSends.letGo(agentId, lineId, now === undefined ? undefined : (now.lines ?? []));
+  };
 
   // A Stop stands pressed until the agent stops writing.
   useEffect(() => {
@@ -487,6 +540,9 @@ export function useAgentComposer(
       return true;
     }
 
+    // Note that the line's files are held before it goes, so the host's first drawing of it finds its pictures.
+    heldSends.set(sentLineId(sent.id), sent);
+
     const message = acts[ACT_KIND.AGENTS_MESSAGE]({
       agentId,
       text,
@@ -502,14 +558,13 @@ export function useAgentComposer(
         () => false,
       ),
     );
-    heldSends.set(sentLineId(sent.id), sent);
     write(() => message, {
       ...saying,
       // A refused message stays in the transcript marked Not delivered, the host keeping its line, so only the refusal is said over the field.
       inPlace: (words: string) => {
         if (mounted.current) setNote(words);
       },
-      done: () => heldSends.delete(sentLineId(sent.id)),
+      done: () => letGo(sentLineId(sent.id)),
       refused: (answer) => ("failure" in answer ? messageFailureWords(answer.failure) : undefined),
       unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
     });
@@ -626,7 +681,7 @@ export function useAgentComposer(
         inPlace: (refusal: string) => {
           if (mounted.current) setNote(refusal);
         },
-        done: () => heldSends.delete(sentLineId(sent.id)),
+        done: () => letGo(sentLineId(sent.id)),
         refused: (answer) =>
           "failure" in answer ? messageFailureWords(answer.failure) : undefined,
         unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
@@ -635,6 +690,17 @@ export function useAgentComposer(
 
     return true;
   };
+
+  /**
+   * A refused line let go (`unsend`), its words and pictures laid back in the
+   * field at once where `edits`. Note that an unsend the host refuses still
+   * lays them back in the field, a Delete's too, and is logged, so a line
+   * whose letting go did not land never leaves its words with nowhere to stand.
+   */
+  const unsent = (unsend: Promise<unknown>, sent: Sent, edits: boolean) =>
+    letRefusedLineGo(unsend, edits, () => {
+      if (mounted.current) handBack(sent, undefined);
+    });
 
   /** The line of the member's under `lineId` the service refused; none for any other. */
   const refusedLine = (lineId: string): SendingMessage | undefined =>
@@ -680,19 +746,15 @@ export function useAgentComposer(
     if (line === undefined) return;
     const held = heldSends.get(clientKey);
     heldSends.delete(clientKey);
-    void acts[ACT_KIND.AGENTS_CHAT_UNSEND]({ agentId, clientKey }).catch(() => undefined);
 
     // Note that the host keeps every file the message went with, so one this phone no longer holds, as after a relaunch, comes back into the field from those, each picture drawn from its bytes.
-    if (edits) {
-      handBack(
-        {
-          id: clientKey,
-          words: held?.words ?? line.text,
-          pictures: held?.pictures ?? (line.attachments ?? []).map(heldPictureOf),
-        },
-        undefined,
-      );
-    }
+    const sent: Sent = {
+      id: clientKey,
+      words: held?.words ?? line.text,
+      pictures: held?.pictures ?? (line.attachments ?? []).map(heldPictureOf),
+    };
+
+    unsent(acts[ACT_KIND.AGENTS_CHAT_UNSEND]({ agentId, clientKey }), sent, edits);
   };
 
   // Note that a refused line goes again under its key, so one whose answer was lost reaches the agent once, taking the agent back first where it was a line written again; the host draws it on its way in the refusal's place, and a refusal again marks it again.
@@ -701,7 +763,7 @@ export function useAgentComposer(
     const line = refusedLine(lineId);
 
     if (line === undefined || !undeliveredWhole(line)) return;
-    const files = heldSends.get(lineId)?.pictures.map(({ file }) => file) ?? [];
+    const files = heldFiles(lineId);
     setNote(undefined);
     write(
       () =>
@@ -726,7 +788,7 @@ export function useAgentComposer(
         inPlace: (refusal: string) => {
           if (mounted.current) setNote(refusal);
         },
-        done: () => heldSends.delete(lineId),
+        done: () => letGo(lineId),
         refused: (answer) =>
           "failure" in answer ? messageFailureWords(answer.failure) : undefined,
         unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
@@ -741,20 +803,26 @@ export function useAgentComposer(
 
     if (line === undefined) return;
     const held = heldSends.get(lineId);
-    heldSends.delete(lineId);
-    void acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }).catch(() => undefined);
-    handBack(
+    letGo(lineId);
+    unsent(
+      acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }),
       { id: line.clientKey, words: held?.words ?? line.text, pictures: held?.pictures ?? [] },
-      undefined,
+      true,
     );
   };
 
   const dropLine = (lineId: string) => {
     if (chat) return unsendChat(lineId, false);
+    const line = refusedLine(lineId);
 
-    if (refusedLine(lineId) === undefined) return;
-    heldSends.delete(lineId);
-    void acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }).catch(() => undefined);
+    if (line === undefined) return;
+    const held = heldSends.get(lineId);
+    letGo(lineId);
+    unsent(
+      acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }),
+      { id: line.clientKey, words: held?.words ?? line.text, pictures: held?.pictures ?? [] },
+      false,
+    );
   };
 
   /** What the field holds of its own, kept aside while it holds another message's words: what an edit standing kept aside, or else what it holds now, its pictures taken off. */
@@ -939,6 +1007,25 @@ export function useAgentComposer(
   // Note that an edit of a Manager chat message saves its words alone, so the field takes no file while it holds them.
   const takesFiles = !(chat && rewriting !== undefined);
 
+  // Note that only the field's own words and pictures move with a swap, never a queued or sent line's it holds to write again.
+  const own = editing === undefined && rewriting === undefined;
+  const holdsOwn = words !== "" || pictures.files !== undefined;
+
+  const carry: DraftEnd = {
+    room: () => own && !holdsOwn,
+    take: () => {
+      if (!own || !holdsOwn) return undefined;
+      const held = pictures.take();
+      setWords("");
+
+      return { words, files: held.map((picture) => picture.file) };
+    },
+    lay: (draft) => {
+      setWords(draft.words);
+      pictures.putBack(draft.files.map(heldPictureOf));
+    },
+  };
+
   return {
     placeholder: thread === undefined ? PLACEHOLDER : CHAT_THREAD_WORDS.BOX,
     sendQueues,
@@ -1018,6 +1105,7 @@ export function useAgentComposer(
       onDismiss: () => setAskingEdit(false),
     },
     focusAsk,
+    carry,
     undelivered: { retry: retryLine, edit: editLine, drop: dropLine },
   };
 }

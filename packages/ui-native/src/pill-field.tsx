@@ -106,7 +106,10 @@ interface PillFieldProps {
  * (`typedPillRuns`, `typedRunsMarkdown`); only a file's own pill names it. The field tells the `@` word the caret stands in, so a
  * mention offer opens on it, and `pick` puts the picked pill in its place.
  * It is UIKit's text view on TextKit 2 (`pill-field-native.ts`): the system's
- * edit menu, dictation, autocorrect, and Dynamic Type are its own.
+ * edit menu, dictation, autocorrect, and Dynamic Type are its own. Note that
+ * it sizes itself: the view sets its own height in React Native's tree as
+ * its words wrap, on the main thread, so it grows at once however busy
+ * JavaScript is, and nothing here hands it a height.
  */
 export function PillField({
   ref,
@@ -126,7 +129,6 @@ export function PillField({
 }: PillFieldProps) {
   const colors = useColors();
   const native = useRef<NativePillFieldDoors>(null);
-  const [height, setHeight] = useState<number | undefined>(undefined);
   // Whether the field has asked for the keyboard as it first stood, which `autoFocus` asks once.
   const focusedFirst = useRef(false);
   // How many changes the field has told, which the words handed it say were heard, so it never sets back words typed since.
@@ -248,7 +250,6 @@ export function PillField({
   return (
     <NativePillField
       ref={native}
-      style={height === undefined ? undefined : { height }}
       value={handed}
       look={look}
       placeholder={placeholder}
@@ -256,9 +257,7 @@ export function PillField({
       editable={editable}
       testID={testID}
       onWords={onWords}
-      onHeight={({ nativeEvent }) => {
-        setHeight(nativeEvent.height);
-
+      onHeight={() => {
         // Note that the field asks for the keyboard once it has first laid out, because UIKit grants it only to a view standing in a window, which its first measure says it is.
         if (autoFocus !== true || focusedFirst.current) return;
 

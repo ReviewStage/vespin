@@ -77,9 +77,10 @@ import { readerZone } from "@repo/features/date-mention";
 import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
-import { effortFor, effortsOf } from "@repo/features/model-effort";
+import { choiceAtModel } from "@repo/features/model-effort";
 import { agentName } from "@repo/features/model-label";
-import { type CatalogModel, type ModelChoice, standardModelIdOf } from "@repo/features/models-wire";
+import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
+import type { ModelChoice } from "@repo/features/models-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
@@ -92,6 +93,7 @@ import {
   selectIntegrations,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
+import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { SETTINGS_PAGE } from "@repo/settings";
 import {
   ActionRow,
@@ -118,6 +120,8 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
+  SpeedRow,
+  type SpeedRowChoice,
   ToggleRow,
   useAsyncAction,
   useColors,
@@ -145,11 +149,11 @@ import {
 } from "../automations/use-automations.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useListedAgents } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { openInSafari } from "../open-link.js";
+import { useAgentWindow } from "../tasks/task-windows.js";
 import {
-  atSpeed,
   effortOptions,
   modelOptions,
   useModelCatalog,
@@ -237,17 +241,6 @@ function nextRunsText(draft: AutomationDraft): string | undefined {
   const runs = draftNextRuns(draft, new Date(), NEXT_RUNS_SHOWN);
 
   return runs.length === 0 ? undefined : nextRunWords(runs.map(dayAndTimeText).join(", "));
-}
-
-/** The model and effort a picked model runs at: the effort the draft had where the model lists it, else the nearest it lists, as the panel's menu keeps it. */
-function choiceAt(
-  catalog: readonly CatalogModel[],
-  model: string,
-  shown: ModelChoice | undefined,
-): ModelChoice | undefined {
-  const effort = effortFor(effortsOf(catalog, model), shown?.effort);
-
-  return effort === undefined ? undefined : { model, effort };
 }
 
 /** The sheet's bar: its title, the system's ✕ (Cancel to VoiceOver), and its act, lit while none is out. */
@@ -401,7 +394,7 @@ function ScheduleRows({
   );
 }
 
-/** The model and effort a new agent runs on, from the catalog, the account's default until one is picked. */
+/** The model, effort and speed a new agent runs on, from the catalog, the account's default until one is picked: Fast, Speed for a model with an Ultrafast version, or Fast grayed out for one with none, as the panel's automation editor offers them (`speedRead`). */
 function ModelRows({
   choice,
   onChoice,
@@ -418,14 +411,30 @@ function ModelRows({
     return <LoadingRow words={AUTOMATION_EDITOR_WORDS.DEFAULT_MODEL} />;
   }
 
+  const speeds = speedRead(catalog, shown.model);
+
+  // Note that a move between speeds keeps the effort and window where the version lists them, as a pick of a model does.
+  const speed: SpeedRowChoice | undefined =
+    speeds === undefined || "resting" in speeds
+      ? speeds
+      : {
+          speeds: speeds.speeds,
+          picked: speeds.speed,
+          onPick: (picked) => {
+            const next = choiceAtModel(catalog, speeds.idAt(picked), shown);
+
+            if (next !== undefined && next.model !== shown.model) onChoice(next);
+          },
+        };
+
   return (
     <>
       <MenuPickRow
         label={AUTOMATION_EDITOR_WORDS.MODEL}
         options={models}
-        picked={standardModelIdOf(shown.model)}
+        picked={readModelChoice(catalog, shown.model).base}
         onPick={(model) => {
-          const picked = choiceAt(catalog, atSpeed(catalog, model, shown.model), shown);
+          const picked = choiceAtModel(catalog, pickedModelId(catalog, model, shown.model), shown);
 
           if (picked !== undefined) onChoice(picked);
         }}
@@ -436,6 +445,7 @@ function ModelRows({
         picked={shown.effort}
         onPick={(effort) => onChoice({ model: shown.model, effort })}
       />
+      {speed === undefined ? null : <SpeedRow speed={speed} />}
     </>
   );
 }
@@ -662,11 +672,9 @@ function SentrySections({
 
 /** The agents of the workspace the app lists, by name, as the `@` offer lists them, which a same-agent automation's runs may go to. */
 function useWorkspaceAgents(workspaceId: string): readonly { id: string; label: string }[] {
-  const agents = useListedAgents();
+  const agents = useAgentWindow({ kind: AGENT_WINDOW.WORKSPACE, workspaceId, archived: true });
 
-  return agents
-    .filter((agent) => agent.workspaceId === workspaceId)
-    .map((agent) => ({ id: agent.id, label: agentName(agent) }));
+  return agents.map((agent) => ({ id: agent.id, label: agentName(agent) }));
 }
 
 /** What the agent row says it holds: the one its first run starts, an agent the app lists by name, or one it no longer lists. */
@@ -774,7 +782,7 @@ interface MintedSecret {
 /**
  * A webhook's rows once it is saved as one: its address to copy, and New
  * secret, which asks first, since the new one stops the one a sender holds,
- * and then shows the new one once (`SecretRows`). Before it is saved as a
+ * and then shows the new one once (`SecretScreen`). Before it is saved as a
  * webhook, its footer says a save gives it both.
  */
 function WebhookRows({
@@ -1340,6 +1348,7 @@ export function AutomationEditorScreen() {
             <EmptyState
               title={AUTOMATION_PHONE_WORDS.FAILED}
               symbol={GLYPH.FAILED}
+              readFailed
               retry={read.retry}
             />
           ) : (

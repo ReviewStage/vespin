@@ -9,6 +9,7 @@ import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { UPDATE_STATUS } from "@repo/settings/update";
+import { relayout } from "@repo/ui/testing/resize-observer";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { act, createElement, type ReactElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -20,7 +21,6 @@ import { useStageRoom } from "../stage-room.js";
 import { fakeAppBridge } from "../testing/app-bridge.js";
 import { DESKTOP_CAPABILITIES } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
-import { relayout } from "../testing/resize-observer.js";
 import { SHELL_AT, shellRouterEachTest } from "../testing/shell-router.js";
 import { tasksControl } from "../testing/tasks-control.js";
 import { DesktopShell } from "./desktop-shell.js";
@@ -378,7 +378,7 @@ test("the pointer at the window's left edge peeks the folded sidebar out, which 
   assert.equal(standing(page), "pinned");
 });
 
-test("the pointer resting on the folded sidebar's toggle peeks the sidebar out, which stays as the pointer moves down into it and goes once it leaves for the work", () => {
+test("the pointer resting on the folded sidebar's toggle peeks the sidebar out, which stays as the pointer moves down into it or across the window's frame and goes once it leaves for the work", () => {
   const page = mount(1450);
   const main = page.querySelector("main.desktop-main");
   assert.ok(main);
@@ -395,6 +395,20 @@ test("the pointer resting on the folded sidebar's toggle peeks the sidebar out, 
   pointerCross(main, toggle(page));
   pointerCross(toggle(page), main);
   assert.equal(standing(page), "away", "the toggle left for the work leaves the peek");
+
+  // The window's frame stands between the toggle and the sidebar beside it, and crossing it is no way out.
+  const titleBar = page.querySelector("header.window-title-bar");
+  const workspaces = page.querySelector(".window-workspaces");
+  assert.ok(titleBar && workspaces);
+  pointerCross(main, toggle(page));
+  pointerCross(toggle(page), titleBar);
+  pointerCross(titleBar, workspaces);
+  pointerCross(workspaces, sidebarOf(page));
+  assert.equal(standing(page), "floating", "the frame crossed to the sidebar keeps the peek");
+  pointerCross(sidebarOf(page), workspaces);
+  assert.equal(standing(page), "floating", "the sidebar left for the frame keeps it too");
+  pointerCross(workspaces, main);
+  assert.equal(standing(page), "away", "the frame left for the work leaves it");
 });
 
 test("a floating sidebar left for Settings by its chord is away when the plans come back", async () => {

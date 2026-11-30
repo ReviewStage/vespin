@@ -157,7 +157,6 @@
     "./maintenance/maintenance-app": "./src/maintenance/maintenance-app.js",
     "./member-mcp/admission": "./src/member-mcp/admission.js",
     "./member-mcp/app": "./src/member-mcp/app.js",
-    "./member-mcp/client-consents": "./src/member-mcp/client-consents.js",
     "./member-mcp/resource": "./src/member-mcp/resource.js",
     "./maintenance/maintenance-bounds": "./src/maintenance/maintenance-bounds.js",
     "./maintenance/maintenance-sweep": "./src/maintenance/maintenance-sweep.js",
@@ -197,6 +196,7 @@
     "./storage/blob-store": "./src/storage/blob-store.js",
     "./tasks/description-comment-writes": "./src/tasks/description-comment-writes.js",
     "./storage/attachment-keeps": "./src/storage/attachment-keeps.js",
+    "./slack/manager-face-picture-app": "./src/slack/manager-face-picture-app.js",
     "./slack/slack-events-app": "./src/slack/slack-events-app.js",
     "./slack/slack-install-app": "./src/slack/slack-install-app.js",
     "./triggers/trigger-ingress-app": "./src/triggers/trigger-ingress-app.js",
@@ -231,8 +231,8 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.108",
-    "@ai-sdk/openai": "4.0.123",
+    "@ai-sdk/anthropic": "4.0.112",
+    "@ai-sdk/openai": "4.0.126",
     "@better-auth/cimd": "1.7.7",
     "@better-auth/drizzle-adapter": "1.7.7",
     "@better-auth/electron": "1.7.7",

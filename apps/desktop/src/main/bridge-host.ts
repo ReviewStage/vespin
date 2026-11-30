@@ -7,7 +7,7 @@ import {
   type BridgeMethod,
   type BridgeResultFor,
 } from "@repo/host/bridge";
-import type { Context } from "effect";
+import { type Context, Record } from "effect";
 import type { IpcMain, IpcMainEvent, IpcMainInvokeEvent, WebContents } from "electron";
 
 /** Which window a report came from, which is all a report's handler is told. */
@@ -85,8 +85,7 @@ export function registerBridgeHost(dependencies: BridgeHostDependencies): void {
     return snapshotFor(event.sender);
   });
 
-  // SAFETY: `reports` is keyed by ReportMethod; Object.keys erases those literal keys.
-  for (const method of Object.keys(reports) as ReportMethod[]) {
+  for (const method of Record.keys(reports)) {
     const definition = BRIDGE[method];
     // SAFETY: definition.args validates the erased IPC arguments before this typed handler runs.
     const handler = reports[method] as ErasedHandler;

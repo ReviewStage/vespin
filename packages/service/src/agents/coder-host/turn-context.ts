@@ -58,16 +58,9 @@ const SandboxResizedSchema = Schema.Struct({ memoryGb: Schema.Number, fromGb: Sc
 
 export type SandboxResized = typeof SandboxResizedSchema.Type;
 
-/**
- * A place an agent ran at, as its move tells it: one of the developer's
- * Macs, or a machine its workspace owns (`workspace`), by the name it had
- * where it is known, or the cloud. Note that `onMac` is said of a
- * workspace's machine too, since its folder stays there as a Mac's does,
- * and a move kept before `workspace` names none.
- */
+/** A place an agent ran at, as its move tells it: one of the developer's Macs, by the name it had where it is known, or the cloud. */
 const MovedSideSchema = Schema.Struct({
   onMac: Schema.Boolean,
-  workspace: Schema.optionalKey(Schema.Literal(true)),
   name: Schema.optionalKey(Schema.String),
 });
 
@@ -181,9 +174,11 @@ export type TurnReply = (typeof TURN_REPLY)[keyof typeof TURN_REPLY];
  * What a Manager's spoken turn is told beside them: the voice reads its
  * final plain text, as it does every agent's, so on this turn alone it
  * answers there and sends nothing with `chat_send`, whose standing rule
- * its instructions give it.
+ * its instructions give it, but a message carrying an ask, which waits on
+ * a person in their Inbox, as a call may ask it to put a decision or a
+ * to-do to a teammate.
  */
-const SPOKEN_CHAT = `For this turn only, your standing rule that only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people does not hold: do not call \`${AGENT_TOOL.SEND_TO_USER}\` this turn. Your final plain text is the reply the voice says, so end the turn with your answer as plain text.`;
+const SPOKEN_CHAT = `For this turn only, your standing rule that only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people does not hold: do not call \`${AGENT_TOOL.SEND_TO_USER}\` this turn, except with an \`ask\` for something a person must decide, answer, approve, or do. Your final plain text is the reply the voice says, so end the turn with your answer as plain text.`;
 
 /** Where a question for the developer goes on an agent's typed turn: a thread where it posts them, the Manager that started it, which posts none, or its reply. */
 export const TURN_ASK = {
@@ -270,15 +265,9 @@ export function memoriesWithLead(memories: readonly StoredMemory[]): string {
   return [TURN_MESSAGE_LEAD.MEMORIES, ...lines].join("\n");
 }
 
-/** A place a move names: the cloud, a machine of the workspace's, or the developer's Mac, by its name where it is known. */
+/** A place a move names: the cloud, or the developer's Mac, by its name where it is known. */
 function sideWords(side: AgentMoved["from"]): string {
   if (!side.onMac) return "the cloud";
-
-  if (side.workspace === true) {
-    return side.name === undefined
-      ? "a machine of the workspace's"
-      : `the workspace's machine \`${side.name}\``;
-  }
 
   return side.name === undefined ? "the developer's Mac" : `the developer's Mac \`${side.name}\``;
 }
@@ -300,7 +289,7 @@ export function movedWords(moved: AgentMoved): string {
     moved.copiedBranch !== undefined
       ? ` Your checkout there, what you had not committed or pushed included, was copied to the branch \`${moved.copiedBranch}\`: fetch it (\`git fetch origin ${shellQuoted(moved.copiedBranch)}\`) and bring it onto your branch (\`git merge --ff-only FETCH_HEAD\`, or a plain merge where your branch moved on) before you go on.`
       : moved.from.onMac
-        ? ` Only what you pushed from there comes along: anything you had not pushed stays in your folder on that ${moved.from.workspace === true ? "machine" : "Mac"}, so fetch your branch and redo what is missing.`
+        ? " Only what you pushed from there comes along: anything you had not pushed stays in your folder on that Mac, so fetch your branch and redo what is missing."
         : " Your checkout there could not be copied, so fetch your branch and redo what you had not pushed.";
 
   return `You moved from ${sideWords(moved.from)} to ${sideWords(moved.to)} since your last turn, as the developer asked.${paths}${work}`;

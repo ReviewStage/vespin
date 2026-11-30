@@ -205,9 +205,11 @@ export const tasksViewSchema = EffectSchema.Struct({
   /**
    * The tasks outside the list this run read one by one and drew, a task a
    * window opened or the Inbox named, and how long their drawing held the
-   * thread in all, in milliseconds, as the iOS app's `launch:load` counts
-   * them; absent before the first is drawn. Note that a drawing's time rides
-   * with the view's next telling, so the last one's may not be told yet.
+   * thread in all, those the Inbox's read carried the rows of among them, in
+   * milliseconds, as the iOS app's `launch:load` counts them; absent before
+   * the first is drawn. Note that a carried task is drawn but never counted
+   * as read, and that a drawing's time rides with the view's next telling,
+   * so the last one's may not be told yet.
    */
   coldReads: EffectSchema.optionalKey(
     EffectSchema.Struct({ count: countedNumber, drawMs: countedNumber }),
@@ -832,10 +834,12 @@ export const tasksFindParamsSchema = EffectSchema.Struct({
   number: taskNumberSchema,
 });
 
-/** The task a link names by its number, as the window hears it: its id, or that none was found or the service did not answer. */
+/** The task a link names by its number, as the window hears it: its id, that none the account reaches was found, or that the service did not answer. */
 export const tasksFindAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ taskId: EffectSchema.NonEmptyString }),
-  EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
+  EffectSchema.Struct({
+    failure: EffectSchema.Literals([TASK_CALL_FAILURE.NOT_FOUND, TASK_CALL_FAILURE.UNANSWERED]),
+  }),
 ]);
 
 /** The most characters a task search sends the service. */

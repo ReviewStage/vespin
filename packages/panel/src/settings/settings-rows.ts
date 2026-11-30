@@ -3,19 +3,15 @@ import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { workspaceExperimentChoices } from "@repo/host/app-state-reads";
 import {
-  EXPERIMENT,
-  type Experiment,
   type ExperimentChoices,
-  experimentOn,
   experimentsIn,
   HOST_CAPABILITY,
   type HostCapability,
-  isWorkspaceExperiment,
 } from "@repo/settings";
 import {
-  SETTINGS_PAGE_LIST,
   SETTINGS_VIEW,
   type SettingsView,
+  settingsPageExperimentStands,
 } from "@repo/settings/settings-views";
 import type { AppSettingsView } from "@repo/settings/wire";
 import type { SettingsSearchInput } from "../settings-search.js";
@@ -60,38 +56,6 @@ const PAGE_CAPABILITY = {
   // Each platform's own chords: a browser's tab lists its own for the ones its browser keeps, and none of the Mac app's alone.
   [SETTINGS_VIEW.SHORTCUTS]: null,
 } as const satisfies Record<SettingsView, HostCapability | null>;
-
-/**
- * The experiment a page stands on, for each page that is one experiment's:
- * while it is off, the account's own or, for Memory, the workspace's
- * Settings shows, the page is not listed, found, or drawn.
- */
-const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {
-  [SETTINGS_VIEW.SKILLS]: EXPERIMENT.SKILLS,
-  [SETTINGS_VIEW.MEMORY]: EXPERIMENT.MEMORY,
-};
-
-/** Whether a page stands for the experiments on where Settings shows: every page but one an experiment that is off holds. */
-export function settingsPageExperimentStands(
-  view: SettingsView,
-  experiments: ExperimentChoices,
-): boolean {
-  const experiment = PAGE_EXPERIMENT[view];
-
-  return experiment === undefined || experimentOn(experiments, experiment);
-}
-
-/** Whether a page is held by a workspace's experiment, which stands only once the reader's workspaces are read. */
-export function settingsPageWaitsOnWorkspaces(view: SettingsView): boolean {
-  const experiment = PAGE_EXPERIMENT[view];
-
-  return experiment !== undefined && isWorkspaceExperiment(experiment);
-}
-
-/** The pages an experiment holds, whose names find its row in the search while those pages stand nowhere. */
-export function experimentPages(experiment: Experiment): readonly SettingsView[] {
-  return SETTINGS_PAGE_LIST.filter((view) => PAGE_EXPERIMENT[view] === experiment);
-}
 
 /**
  * Whether a page stands on this platform, for the account's experiments, and

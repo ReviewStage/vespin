@@ -27,6 +27,8 @@ export interface MessageReveal {
   readonly agentId: string;
   readonly messageId: string;
   readonly ask: number;
+  /** Whether the message's thread opens beside the chat as it lands, as a row of a Manager's ask asks (`manager-chat-ask.tsx`). */
+  readonly thread?: boolean | undefined;
 }
 
 /** The attribute a message's element carries its id in, which a reveal finds it by. */
@@ -69,11 +71,11 @@ const MessageRevealContext = createContext<
 /** Hands down the standing ask to bring a message into view, and its letting go. */
 export const MessageRevealProvider = MessageRevealContext.Provider;
 
-/** The count of the standing ask to bring one of `agentId`'s messages into view, which a page showing the agent elsewhere than its messages goes back to them on; none while none stands. */
-export function useMessageAsked(agentId: string): number | undefined {
+/** The standing ask to bring one of `agentId`'s messages into view, which a page showing the agent elsewhere than its messages goes back to them on; none while none stands. */
+export function useMessageAsked(agentId: string): MessageReveal | undefined {
   const reveal = useContext(MessageRevealContext)?.reveal;
 
-  return reveal?.agentId === agentId ? reveal.ask : undefined;
+  return reveal?.agentId === agentId ? reveal : undefined;
 }
 
 /**
