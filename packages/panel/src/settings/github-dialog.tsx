@@ -261,7 +261,9 @@ export function GitHubTokenPaste({
  * the token is kept. Note that its foot holds Cancel alone, never Done,
  * because the paste saves from the field and the dialog closes itself once
  * the token is kept, so its one way out keeps nothing: a token GitHub
- * rejected, or one typed and not yet sent, is left unsaved.
+ * rejected, or one typed and not yet sent, is left unsaved. While a save is
+ * out the dialog is held, Cancel stilled and a dismissal let go, since the
+ * token may yet be kept after it closed.
  */
 export function GitHubTokenDialog({
   open,
@@ -275,6 +277,13 @@ export function GitHubTokenDialog({
 }): React.JSX.Element {
   const save = useGitHubTokenSave();
   const field = useRef<HTMLInputElement | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const saveHeld = (token: string) => {
+    setSaving(true);
+
+    return save(token).finally(() => setSaving(false));
+  };
 
   return (
     <Dialog
@@ -282,12 +291,15 @@ export function GitHubTokenDialog({
       title="Personal access token"
       size={DIALOG_SIZE.WIDE}
       replayUnmasked
+      busy={saving}
       initialFocus={field}
-      onDismiss={onClose}
+      onDismiss={() => {
+        if (!saving) onClose();
+      }}
       onExited={onExited}
-      actions={<DialogActions onCancel={onClose} />}
+      actions={<DialogActions busy={saving} onCancel={onClose} />}
     >
-      <GitHubTokenPaste field={field} onSave={save} />
+      <GitHubTokenPaste field={field} onSave={saveHeld} />
     </Dialog>
   );
 }

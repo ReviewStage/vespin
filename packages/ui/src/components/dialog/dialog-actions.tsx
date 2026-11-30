@@ -81,6 +81,8 @@ export type DialogActionsProps =
     }
   | {
       onCancel: () => void;
+      /** Whether the dialog's own work is under way, which stills Cancel until it answers. */
+      busy?: boolean | undefined;
       cancelRef?: undefined;
       other?: undefined;
       act?: undefined;
@@ -108,7 +110,11 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
 
   if (props.act === undefined) {
     return (
-      <Button variant={BUTTON_VARIANT.QUIET} onClick={props.onCancel}>
+      <Button
+        variant={BUTTON_VARIANT.QUIET}
+        disabled={props.busy === true}
+        onClick={props.onCancel}
+      >
         <ReplayUnmask>{CANCEL}</ReplayUnmask>
       </Button>
     );

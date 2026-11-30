@@ -63,6 +63,12 @@ let sent: { kind: PortActKind; payload: unknown }[] = [];
 /** Why the service keeps nothing of the next save, where it refuses one. */
 let refuseSave: GitHubTokenRejection | undefined;
 
+/** Where set, the next save is held unanswered until this is called with the service's answer. */
+let answerSave: ((refusal: GitHubTokenRejection) => void) | undefined;
+
+/** Whether the next save is held unanswered until `answerSave` is called. */
+let holdSave = false;
+
 /** How many of the next reads go unanswered. */
 let unansweredReads = 0;
 
@@ -82,6 +88,8 @@ beforeEach(() => {
   stored = null;
   sent = [];
   refuseSave = undefined;
+  holdSave = false;
+  answerSave = undefined;
   unansweredReads = 0;
   cleared = false;
   opened = [];
@@ -99,6 +107,12 @@ beforeEach(() => {
     ...fakeActPortCalls(),
     [ACT_KIND.GITHUB_TOKEN_SAVE]: (payload) => {
       sent.push({ kind: ACT_KIND.GITHUB_TOKEN_SAVE, payload });
+
+      if (holdSave) {
+        return new Promise((resolve) => {
+          answerSave = (rejected) => resolve({ token: stored, rejected });
+        });
+      }
 
       if (refuseSave !== undefined) return Promise.resolve({ token: stored, rejected: refuseSave });
       stored = KEPT;
@@ -295,6 +309,27 @@ test("each refused save says why and what to do next, and keeps the field", asyn
     unreachable: "GitHub could not be reached. Try again.",
     too_many_tries: "Too many tokens tried in the last hour. Try again later.",
   });
+});
+
+test("while a pasted token is checked, Cancel and Escape keep the dialog, which may yet keep the token, until GitHub answers", async () => {
+  await mountAndOpen();
+  holdSave = true;
+  await paste(PASTED);
+
+  assert.equal(
+    button("Cancel", dialog()).disabled,
+    true,
+    "Cancel is stilled while the save is out",
+  );
+  act(() => {
+    dialog().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await settle();
+  assert.ok(document.querySelector('[role="dialog"]'), "Escape leaves the dialog standing");
+
+  await act(async () => answerSave?.(GITHUB_TOKEN_REJECTION.INVALID));
+  await settle();
+  assert.equal(button("Cancel", dialog()).disabled, false, "Cancel is back once GitHub answered");
 });
 
 test("a paste too short to be a token says GitHub's invalid words, and is sent nowhere", async () => {
