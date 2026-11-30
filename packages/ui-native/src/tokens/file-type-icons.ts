@@ -7,7 +7,7 @@
 // app's catalog holds each type's icon, by its type's name, in its ink
 // (@repo/brand's file-type-icon-art.ts), in FILE_TYPE_ICONS_FOLDER.
 
-export const FILE_TYPES = [
+const FILE_TYPES = [
   "bash",
   "c",
   "cpp",
