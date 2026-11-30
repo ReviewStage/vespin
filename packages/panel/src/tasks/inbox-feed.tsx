@@ -1215,7 +1215,7 @@ function TaskThreadCard({
           frame={(messages, box) => (
             <>
               {messages}
-              {box}
+              <ReplyBoxPart>{box}</ReplyBoxPart>
             </>
           )}
         />
@@ -1675,15 +1675,17 @@ function ManagerThreadCard({
       </AgentPicturesProvider>
       {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}
       {manager === undefined || !near ? null : (
-        <ManagerThreadBox
-          agent={manager}
-          control={agents}
-          shown={false}
-          root={thread.rootId}
-          messages={messages}
-          replyScope={scope}
-          landed={landed}
-        />
+        <ReplyBoxPart>
+          <ManagerThreadBox
+            agent={manager}
+            control={agents}
+            shown={false}
+            root={thread.rootId}
+            messages={messages}
+            replyScope={scope}
+            landed={landed}
+          />
+        </ReplyBoxPart>
       )}
     </ManagerAsksProvider>
   );
@@ -1778,6 +1780,13 @@ function entryHolding(
       (entry.kind === FEED_ENTRY.TASK_THREAD && entry.item.id === itemId) ||
       (entry.kind === FEED_ENTRY.MANAGER_THREAD &&
         entry.asks.some(({ item }) => item.id === itemId)),
+  );
+}
+
+/** A card's box, marked as a part of its card the feed may hold the reader's place on (`useNewAbove`), so a reply laid in above it moves it nothing while the reader reads at it; none where no box stands. */
+function ReplyBoxPart({ children }: { children: ReactNode }): ReactNode {
+  return children === null || children === undefined ? null : (
+    <div data-place-part="box">{children}</div>
   );
 }
 
