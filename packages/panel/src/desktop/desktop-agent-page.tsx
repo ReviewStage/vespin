@@ -186,14 +186,14 @@ const MANAGER_VIEW = {
 
 type ManagerView = (typeof MANAGER_VIEW)[keyof typeof MANAGER_VIEW];
 
-/** A Manager's page's tabs, in their row's order, its Inbox counting the threads that stand open, none at nothing, as the sidebar's counts leave theirs out. */
+/** A Manager's page's tabs, in their row's order, each its glyph before its name, its Inbox counting the threads that stand open, none at nothing, as the sidebar's counts leave theirs out. */
 function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
   const count: readonly CountPart[] | undefined = open === 0 ? undefined : [{ text: String(open) }];
 
   return [
-    { value: MANAGER_VIEW.MESSAGES, label: "Messages" },
-    { value: MANAGER_VIEW.INBOX, label: TAB_WORDS.INBOX, count },
-    { value: MANAGER_VIEW.OVERVIEW, label: "Overview" },
+    { value: MANAGER_VIEW.MESSAGES, label: "Messages", icon: <GLYPH.COMMENT /> },
+    { value: MANAGER_VIEW.INBOX, label: TAB_WORDS.INBOX, count, icon: <GLYPH.INBOX /> },
+    { value: MANAGER_VIEW.OVERVIEW, label: "Overview", icon: <GLYPH.STATUS /> },
   ];
 }
 
@@ -844,7 +844,7 @@ function OwnAgentPage({
                       label={MANAGER_VIEWS_LABEL}
                       items={managerViews(openThreads)}
                       value={view}
-                      look={CHOICE_BAR_LOOK.FILL}
+                      look={CHOICE_BAR_LOOK.UNDERLINE}
                       panels={panels}
                       onChange={setView}
                     />
@@ -1002,7 +1002,7 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
                 label={MANAGER_VIEWS_LABEL}
                 items={managerViews(0)}
                 value={MANAGER_VIEW.MESSAGES}
-                look={CHOICE_BAR_LOOK.FILL}
+                look={CHOICE_BAR_LOOK.UNDERLINE}
                 disabled
                 onChange={holdView}
               />

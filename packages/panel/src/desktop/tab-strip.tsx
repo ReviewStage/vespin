@@ -9,6 +9,7 @@ import {
   Tabs,
   type TabsControls,
   type TabsGround,
+  type TabsMark,
   Tooltip,
   tabMenuPlacement,
   useMenu,
@@ -62,6 +63,7 @@ export function TabStrip({
   label,
   ground,
   sheet = false,
+  mark,
   onMove,
   children,
 }: {
@@ -70,6 +72,8 @@ export function TabStrip({
   ground?: TabsGround | undefined;
   /** Whether the strip stands on its sheet rather than the frame, as an agent's own tabs do inside its sheet. */
   sheet?: boolean;
+  /** How the chosen tab is marked: its pill where none is said. */
+  mark?: TabsMark | undefined;
   onMove?: TabMove | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -97,6 +101,7 @@ export function TabStrip({
         ground={
           room === SHELL_ROOM.NARROW ? ground : sheet ? TABS_GROUND.GROUND : TABS_GROUND.FRAME
         }
+        mark={mark}
         fold={finger ? TABS_FOLD.LABEL : TABS_FOLD.GLYPH}
         onMove={onMove}
         onFocusChange={setFocused}
