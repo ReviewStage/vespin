@@ -333,6 +333,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
             noSandbox,
           );
 
+        // Note that a session from before STAG-6962 may still send reply_broadcast, which is taken and ignored.
         const reply = yield* sent(agent, { thread_ts: "p1", reply_broadcast: true });
         assert.equal(reply.thread_ts, "p1");
         assert.ok(Predicate.isString(reply.message_id), JSON.stringify(reply));
@@ -352,14 +353,11 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
               )
             : [];
 
-        // The chat's top holds the person's message and the reply posted to it too, newest first.
+        // The chat's top holds the person's message alone, the reply sent with reply_broadcast standing in its thread.
         const top = yield* runReadChatMessages(callOf(agent), unparsedWire({}));
-        assert.deepEqual(idsOf(top), [
-          [reply.message_id, "p1"],
-          ["p1", null],
-        ]);
+        assert.deepEqual(idsOf(top), [["p1", null]]);
 
-        const counted = Array.isArray(top.messages) ? top.messages[1] : undefined;
+        const counted = Array.isArray(top.messages) ? top.messages[0] : undefined;
         assert.equal(isRecord(counted) ? counted.reply_count : undefined, 2);
 
         const thread = yield* runReadChatThread(

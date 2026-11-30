@@ -4,9 +4,10 @@
  * A Manager's chat is its own rows (`manager-chat-live.ts`), which a page
  * reads newest first and draws oldest first. A page with no thread view
  * draws every row in its `seq`'s place (`messages`); a channel draws its
- * top, each message that is no reply and each reply posted to the chat too
- * (`broadcast`), and opens each reply's root's thread beside it (`top`,
- * `threads`). Consecutive messages of
+ * top, each message that is no reply, and opens each reply's root's thread
+ * beside it (`top`, `threads`). A reply stands in its thread alone, one an
+ * older build posted to the chat too (`broadcast`) among them, since Dean
+ * took that out (STAG-6962). Consecutive messages of
  * one sender, the Manager or one person, none further from the one before
  * than `CHAT_RUN_GAP_MS`, are one run, within the chat's top or within one
  * thread, which a page draws under one head (`ChatRunPlace`). The reader's
@@ -433,7 +434,7 @@ export function managerChatView(
     });
   };
 
-  const top = ordered.filter((message) => message.threadRoot === null || message.broadcast);
+  const top = ordered.filter((message) => message.threadRoot === null);
   const replies = new Map<string, ManagerChatLiveMessage[]>();
   const repliesGoing = new Map<string, ChatSendingMark[]>();
 
@@ -450,13 +451,10 @@ export function managerChatView(
     ]);
   }
 
-  // Note that a reply posted to the chat too says so in its thread, as its copy at the top names the thread.
   const threads = new Map(
     [...replies].map(([root, thread]) => [
       root,
-      linesOf(thread, sending.channel, repliesGoing.get(root)).map(
-        (line): ManagerChatLine => (line.message.broadcast ? { ...line, alsoSent: true } : line),
-      ),
+      linesOf(thread, sending.channel, repliesGoing.get(root)),
     ]),
   );
 
@@ -466,30 +464,7 @@ export function managerChatView(
   }
 
   const topGoing = going.filter((message) => message.threadRoot === undefined);
-  const roots = new Map(ordered.map((message) => [message.id, message]));
-
-  // Note that a reply at the top names the thread it answers only where its root is read, since its words are what the line quotes.
-  const repliedTo = (message: ManagerChatLiveMessage): ChatRepliedTo | undefined => {
-    const root = message.threadRoot === null ? undefined : roots.get(message.threadRoot);
-
-    return root === undefined ? undefined : { root: root.id, excerpt: chatRootExcerpt(root.text) };
-  };
-
-  // Note that a reply at the top opens a run of its own under its sender's name, and closes the one before it, so the line naming its thread heads it, as Slack's does.
-  const topLines = linesOf(top, sending.channel, topGoing).map(
-    (line, index, lines): ManagerChatLine => {
-      const answers = repliedTo(line.message);
-      const next = lines[index + 1];
-
-      const closes =
-        line.place.closes || (next !== undefined && repliedTo(next.message) !== undefined);
-
-      if (answers === undefined)
-        return closes === line.place.closes ? line : { ...line, place: { ...line.place, closes } };
-
-      return { ...line, place: { opens: true, closes }, repliedTo: answers };
-    },
-  );
+  const topLines = linesOf(top, sending.channel, topGoing);
 
   return {
     messages: linesOf(ordered, sending.messages, going),

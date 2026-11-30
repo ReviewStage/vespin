@@ -123,53 +123,40 @@ test("a Manager's chat stands oldest first in runs by sender, a pause past ten m
   assert.deepEqual(heldWork(view.live), ["start_agent start-1"]);
 });
 
-test("a reply stands in its root's thread, in runs of its own, and one also posted to the chat stands at the chat's top too, opening a run of its own under the words of its root, where they are read, and saying in its thread that it went to the chat too", () => {
+test("a reply stands in its root's thread alone, in runs of its own, one an older build posted to the chat too among them", () => {
   const view = managerChatView(
     [
-      { ...row("older-too", 5, 5, { turn: "t" }), threadRoot: "unread", broadcast: true },
       { ...row("sent-too", 4, 4, { turn: "t" }), threadRoot: "ask", broadcast: true },
       { ...row("answer", 3, 3, { turn: "t" }), threadRoot: "ask" },
       row("plan", 2.5, 3, { turn: "t" }),
       { ...row("again", 2, 2, { person: "ada" }), threadRoot: "ask" },
-      { ...row("ask", 1, 1, { person: "ada" }), text: "**Cut** the release?\n\nIt is `v2`." },
+      row("ask", 1, 1, { person: "ada" }),
     ],
     [],
     { running: undefined },
   );
 
   assert.deepEqual(
-    view.top.map((line) => [line.message.id, line.place, line.repliedTo]),
+    view.top.map((line) => [line.message.id, line.place]),
     [
-      ["ask", { opens: true, closes: true }, undefined],
-      ["plan", { opens: true, closes: true }, undefined],
-      [
-        "sent-too",
-        { opens: true, closes: false },
-        { root: "ask", excerpt: "Cut the release? It is v2." },
-      ],
-      ["older-too", { opens: false, closes: true }, undefined],
+      ["ask", { opens: true, closes: true }],
+      ["plan", { opens: true, closes: true }],
     ],
   );
   assert.deepEqual(
-    view.messages.map((line) => line.message.id),
-    ["ask", "again", "plan", "answer", "sent-too", "older-too"],
-  );
-
-  assert.deepEqual(
-    view.threads.get("ask")?.map((line) => [line.message.id, line.place.opens, line.alsoSent]),
+    view.threads.get("ask")?.map((line) => [line.message.id, line.place.opens]),
     [
-      ["again", true, undefined],
-      ["answer", true, undefined],
-      ["sent-too", false, true],
+      ["again", true],
+      ["answer", true],
+      ["sent-too", false],
     ],
   );
 });
 
-// Note that the regression this catches is a link to a reply landing in the chat, where it does not stand, or a reply posted to the chat too being sent off to its thread.
-test("a link to a message lands on its row in the chat, a reply standing in its thread alone in that thread, and one not read nowhere yet", () => {
+// Note that the regression this catches is a link to a reply landing in the chat, where it does not stand.
+test("a link to a message lands on its row in the chat, a reply in its thread, and one not read nowhere yet", () => {
   const view = managerChatView(
     [
-      { ...row("sent-too", 3, 3, { turn: "t" }), threadRoot: "ask", broadcast: true },
       { ...row("answer", 2, 2, { turn: "t" }), threadRoot: "ask" },
       row("ask", 1, 1, { person: "ada" }),
     ],
@@ -178,9 +165,8 @@ test("a link to a message lands on its row in the chat, a reply standing in its 
   );
 
   assert.deepEqual(
-    ["ask", "sent-too", "answer", "older"].map((id) => chatMessageLanding(view, id)),
+    ["ask", "answer", "older"].map((id) => chatMessageLanding(view, id)),
     [
-      { kind: CHAT_LANDING.CHAT },
       { kind: CHAT_LANDING.CHAT },
       { kind: CHAT_LANDING.THREAD, root: "ask" },
       { kind: CHAT_LANDING.UNREAD },
