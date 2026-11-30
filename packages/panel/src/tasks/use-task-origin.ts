@@ -28,6 +28,7 @@ interface ListedAgent {
   readonly model: string;
   readonly status: AgentStatus;
   readonly automationName?: string | undefined;
+  readonly automationId?: string | undefined;
   readonly face?: ManagerFace | undefined;
 }
 
@@ -47,6 +48,7 @@ function originAgentOf(
     ...(taskId === null || taskId === undefined ? undefined : { taskId }),
     ...(taskName === undefined ? undefined : { taskName }),
     ...(agent.automationName === undefined ? undefined : { automationName: agent.automationName }),
+    ...(agent.automationId === undefined ? undefined : { automationId: agent.automationId }),
   };
 }
 
@@ -101,6 +103,7 @@ export function useTaskOrigin(asked: boolean): (task: OriginTask) => Actor | und
           model: agent.model,
           status: agent.status,
           automationName: agent.automationName,
+          automationId: agent.automationId,
           face: agent.face,
         }))
       : undefined,
