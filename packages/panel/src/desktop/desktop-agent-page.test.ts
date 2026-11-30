@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses; and a Manager's page on a phone stands on its chat with its threads. Synthetic throughout.
+ * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; and a Manager's page on a phone stands on its chat with its threads. Synthetic throughout.
  */
 
 import assert from "node:assert/strict";
@@ -69,7 +69,7 @@ import {
   typeInComposer,
 } from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
-import { ACME, menuItem, SHOW_KEY, WHOSE_KEY } from "../testing/desktop-inbox.js";
+import { ACME, menuItem, READER, SHOW_KEY, TEAMMATE, WHOSE_KEY } from "../testing/desktop-inbox.js";
 import { overListedTasks } from "../testing/desktop-sidebar.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import {
@@ -505,6 +505,47 @@ test("a Manager's Inbox tab counts its open threads, and the dock over its box o
     [...container.querySelectorAll("h2")].some((heading) => heading.textContent === OLDER.title),
     "the oldest waiting thread is shown",
   );
+});
+
+test("with the Inbox feed on, a Manager's Inbox tab counts the cards it lists that need the reader, not a teammate's ask it does not list", async () => {
+  handState(experimentsOn(EXPERIMENT.INBOX_FEED));
+  handInboxItems({
+    rows: {
+      [INBOX_SCOPE_KIND.TASK]: {},
+      agents: {
+        [MANAGER.id]: [
+          { ...NEWER, waitsOn: READER },
+          { ...OLDER, waitsOn: TEAMMATE },
+        ],
+      },
+    },
+  });
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+
+  const tasks = tasksControl({
+    shown: true,
+    me: READER.userId,
+    workspace: ACME,
+    listedAgents: [manager],
+  });
+
+  const container = await mountAgentPage(history, tasks);
+
+  const inboxTab =
+    [...container.querySelectorAll<HTMLElement>("[role='tab']")].find((tab) =>
+      /^Inbox/u.test(tab.textContent ?? ""),
+    ) ?? assert.fail("a Manager's page offers an Inbox tab");
+
+  assert.equal(inboxTab.textContent, "Inbox1", "it counts the reader's ask alone");
+  act(() => inboxTab.click());
+  await settleQueries();
+
+  const cards = [...container.querySelectorAll(".ui-feed-card-place")];
+  assert.equal(cards.length, 1, "the tab lists the one card it counts");
 });
 
 /** A Manager's chat message, said by the Manager, in the thread of `threadRoot` where one is named. */

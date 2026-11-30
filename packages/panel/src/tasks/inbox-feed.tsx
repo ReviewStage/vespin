@@ -63,7 +63,7 @@
 
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
+import type { InboxRow } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
   earlierRepliesWords,
@@ -222,6 +222,7 @@ import {
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
+import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
   AgentPlaceMentions,
   HolderPlaceMentions,
@@ -2134,10 +2135,7 @@ export function ManagerInboxFeed({
   const { open, settled } = inbox.board;
   const marks = useInboxReadMarks({ workspaceId, readerId: tasks.me });
 
-  const groups = useMemo(
-    () => [{ holder, items: [...open, ...settled].map(inboxRowOf) }],
-    [holder, open, settled],
-  );
+  const groups = useManagerFeedGroups(holder, open, settled);
 
   const whole = useMemo(
     () => new Map([...open, ...settled].map((item) => [item.id, item])),
