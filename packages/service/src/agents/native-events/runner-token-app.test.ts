@@ -35,7 +35,7 @@ import {
 } from "../../accounts/chatgpt-credentials.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../../http/http.js";
-import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
+import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { RUNNER_TOKEN_BRAKE, RUNNER_TOKEN_PATH, runnerTokenApp } from "./runner-token-app.js";
 
 /**
@@ -50,6 +50,10 @@ import { RUNNER_TOKEN_BRAKE, RUNNER_TOKEN_PATH, runnerTokenApp } from "./runner-
  */
 
 const ORIGIN = "https://app.test";
+
+/** The launch the agent's runner bearer is recorded as, its first, which every URL its runner is handed names (`launchUrl`). */
+const RECORDED_LAUNCH = 1;
+
 const KEK = `1:${Buffer.alloc(32, 7).toString("base64")}`;
 const MINUTE = 60 * 1000;
 
@@ -125,7 +129,10 @@ const standing = Effect.gen(function* () {
       if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
 
       const response = await web.handler(
-        new Request(`${ORIGIN}${RUNNER_TOKEN_PATH}`, { method, headers }),
+        new Request(launchUrl(`${ORIGIN}${RUNNER_TOKEN_PATH}`, RECORDED_LAUNCH), {
+          method,
+          headers,
+        }),
       );
 
       return {

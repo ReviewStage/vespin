@@ -309,13 +309,13 @@ export interface RunnerAlive {
   readonly sessionId: string | undefined;
 }
 
-/** A launch's end the batch applied: the conversation, the session it ran under, the number of its END event, why it ended where the END said, and the launch its post named, where it named one. */
+/** A launch's end the batch applied: the conversation, the session it ran under, the number of its END event, why it ended where the END said, and the launch its post named. */
 export interface RunnerEnded {
   readonly target: ConversationTarget;
   readonly sessionId: string | undefined;
   readonly sequence: number;
   readonly reason?: RunnerEnd | undefined;
-  readonly launch?: number | undefined;
+  readonly launch: number;
 }
 
 /** What the route reads a batch with and tells of a launch's end. */
@@ -1060,7 +1060,7 @@ function landedNothing(sequence: number | null): BatchResult {
 function landInOne<R>(
   applying: Applying,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
   apply: (
     held: NativeProjectionRow,
   ) => Effect.Effect<NativeProjectionApplied<BatchResult>, StoreFailure, R>,
@@ -1163,7 +1163,7 @@ function sayPassedOver(
 function passOver(
   applying: Applying,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
   event: RunnerEventBatch["events"][number],
   failure: StoreFailure,
 ) {
@@ -1201,7 +1201,7 @@ function landEventByEvent(
   applying: Applying,
   batch: RunnerEventBatch,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
 ) {
   return Effect.gen(function* () {
     let landed: Landed | undefined;
@@ -1235,7 +1235,7 @@ function landBatch(
   applying: Applying,
   batch: RunnerEventBatch,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
 ) {
   return landInOne(applying, bearerDigest, launch, (held) =>
     applyBatch(applying, batch, held),
@@ -1471,6 +1471,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
       target,
       sessionId: runner.runtimeSessionId,
       sequence: applied.idle,
+      launch: runner.launch,
     });
   }
 

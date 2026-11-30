@@ -40,7 +40,7 @@ import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { RUNNER_EVENTS_PATH, runnerEventsApp } from "../agents/native-events/runner-events-app.js";
-import { admitRunnerBearer, runnerTokenDigest } from "../agents/workspace-mcp/bearer.js";
+import { admitRunnerBearer, launchUrl, runnerTokenDigest } from "../agents/workspace-mcp/bearer.js";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
 import {
   CONNECTOR_ASKED_NOTHING,
@@ -86,6 +86,9 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 const LINEAR = INTEGRATION_PROVIDER.LINEAR;
 const NOTION = INTEGRATION_PROVIDER.NOTION;
+
+/** The launch the agent's runner bearer is recorded as, its first, which every URL its runner is handed names (`launchUrl`). */
+const RECORDED_LAUNCH = 1;
 
 /** A Claude Code agent on a task of a member who connected Linear, admitted on its runner's bearer. */
 const memberWithLinear = Effect.gen(function* () {
@@ -203,7 +206,7 @@ const postEvents = (bearer: string, events: readonly RunnerEvent[]) =>
 
     const response = yield* Effect.promise(() =>
       web.handler(
-        new Request(`https://app.test${RUNNER_EVENTS_PATH}`, {
+        new Request(launchUrl(`https://app.test${RUNNER_EVENTS_PATH}`, RECORDED_LAUNCH), {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${bearer}` },
           body: JSON.stringify({ events }),

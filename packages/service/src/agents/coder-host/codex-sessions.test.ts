@@ -17,6 +17,7 @@ import {
   createAgent,
   readAgentRouting,
   recordAgentNativeSession,
+  runnerLaunchOf,
   updateAgentChoice,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
@@ -1004,6 +1005,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 16,
+          launch: yield* runnerLaunchOf(agent.id),
         }).pipe(Effect.provide(services(api, openai)));
 
         assert.equal(ended, RUNNER_ENDED.LEFT);

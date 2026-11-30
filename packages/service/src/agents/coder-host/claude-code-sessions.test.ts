@@ -43,6 +43,7 @@ import {
   latestTurnsOfReached,
   readAgentRouting,
   recordAgentNativeSession,
+  recordAgentRunnerToken,
   runnerLaunchOf,
   updateAgentChoice,
   updateAgentPermissionModeCommitted,
@@ -2237,6 +2238,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         // The events route records the CLI's session from the runner's init, and the run ends.
         yield* recordHeldSession(userId, agent);
         const firstBearer = launchBearer(api, api.commands[0], SERVICE_HOST);
+        const firstLaunch = yield* runnerLaunchOf(agent.id);
         sequence.next = 42;
 
         yield* runnerTook(agent.id);
@@ -2245,6 +2247,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           target,
           sessionId: opened.sessionId,
           sequence: 41,
+          launch: firstLaunch,
         }).pipe(Effect.provide(api.layer));
 
         assert.equal(ended, RUNNER_ENDED.LEFT);
@@ -2298,6 +2301,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           target,
           sessionId: opened.sessionId,
           sequence: 41,
+          launch: firstLaunch,
         }).pipe(Effect.provide(api.layer));
 
         assert.equal(late, RUNNER_ENDED.STALE);
@@ -2748,9 +2752,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         });
         sequence.next = 42;
         yield* runnerTook(agent.id);
-        yield* runnerEnded({ target, sessionId: opened.sessionId, sequence: 41 }).pipe(
-          Effect.provide(api.layer),
-        );
+        yield* runnerEnded({
+          target,
+          sessionId: opened.sessionId,
+          sequence: 41,
+          launch: yield* runnerLaunchOf(agent.id),
+        }).pipe(Effect.provide(api.layer));
         api.idleStop();
         assert.equal(api.sandboxes[0]?.status, "stopped");
 
@@ -2801,6 +2808,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 41,
+          launch: yield* runnerLaunchOf(agent.id),
         }).pipe(Effect.provide(api.layer));
         api.idleStop();
         // The stop's snapshot is still being taken as the message arrives, past more than one try.
@@ -2874,9 +2882,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         placedAt: new Date(0),
         finishedAt: new Date(0),
       });
-      yield* runnerEnded({ target, sessionId: opened.sessionId, sequence: 41 }).pipe(
-        Effect.provide(api.layer),
-      );
+      yield* runnerEnded({
+        target,
+        sessionId: opened.sessionId,
+        sequence: 41,
+        launch: yield* runnerLaunchOf(agent.id),
+      }).pipe(Effect.provide(api.layer));
       api.idleStop();
 
       if (!moved && !turnEnd) {
@@ -3304,6 +3315,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 8,
+          launch: yield* runnerLaunchOf(agent.id),
           reason: RUNNER_END.TURN_ENDED,
         }).pipe(Effect.provide(Layer.merge(api.layer, Layer.succeed(HostedEnvironment, NO_KEYS))));
 
@@ -3364,6 +3376,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 8,
+          launch: yield* runnerLaunchOf(agent.id),
           reason: RUNNER_END.IDLED,
         }).pipe(Effect.provide(Layer.merge(api.layer, Layer.succeed(HostedEnvironment, NO_KEYS))));
 
@@ -3581,6 +3594,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             target: { userId, conversationId: agent.conversationId },
             sessionId: opened.sessionId,
             sequence: 41,
+            launch: yield* runnerLaunchOf(agent.id),
           }).pipe(Effect.provide(api.layer));
           api.idleStop();
           const [expired] = api.sandboxes;
@@ -3641,6 +3655,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 41,
+          launch: yield* runnerLaunchOf(agent.id),
         }).pipe(Effect.provide(api.layer));
         api.idleStop();
         const [expired] = api.sandboxes;
@@ -3699,6 +3714,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 41,
+          launch: yield* runnerLaunchOf(agent.id),
         }).pipe(Effect.provide(api.layer));
         api.idleStop();
         const [legacy] = api.sandboxes;
@@ -3747,6 +3763,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(first !== undefined);
         first.exitCode = 0;
         sequence.next = 42;
+        const firstLaunch = yield* runnerLaunchOf(agent.id);
         const lateEnds: Promise<string>[] = [];
         // The test's own database, which the END's lease is taken in beside the relaunch's.
         const context = yield* Effect.context<DatabaseServices>();
@@ -3755,9 +3772,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         api.hooks.onStart = async () => {
           lateEnds.push(
             Effect.runPromiseWith(context)(
-              runnerEnded({ target, sessionId: opened.sessionId, sequence: 41 }).pipe(
-                Effect.provide(api.layer),
-              ),
+              runnerEnded({
+                target,
+                sessionId: opened.sessionId,
+                sequence: 41,
+                launch: firstLaunch,
+              }).pipe(Effect.provide(api.layer)),
             ),
           );
         };
@@ -4235,6 +4255,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             target: { userId, conversationId: agent.conversationId },
             sessionId: opened.sessionId,
             sequence: 5,
+            launch: yield* runnerLaunchOf(agent.id),
           }).pipe(Effect.provide(api.layer)),
         );
 
@@ -4245,12 +4266,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         });
         yield* TestClock.adjust("5 seconds");
         assert.equal(sandbox.status, "running");
-        // The send's relaunch records its launch, past the END's sequence, and lets go.
-        const recorded = Option.getOrThrow(yield* readAgentRunnerRecord(userId, opened.sessionId));
-        yield* writeAgentRunnerRecord(userId, opened.sessionId, {
-          ...recorded,
-          firstSequence: 42,
-        });
+        // The send's relaunch records its launch, numbered past the one the END named, and lets go.
+        yield* recordAgentRunnerToken(userId, agent.id, runnerTokenDigest("relaunched"));
         yield* releaseAgentRunnerLease(agent.id, elsewhere);
         yield* TestClock.adjust(CODER.RUNNER_LEASE.POLL);
 
@@ -5182,6 +5199,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 0,
+          launch: yield* runnerLaunchOf(agent.id),
         }).pipe(Effect.provide(api.layer));
         api.idleStop();
 
@@ -5271,6 +5289,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 0,
+          launch: yield* runnerLaunchOf(agent.id),
         }).pipe(Effect.provide(api.layer));
         api.idleStop();
 
@@ -5538,6 +5557,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 19,
+          launch: yield* runnerLaunchOf(agent.id),
         }).pipe(Effect.provide(api.layer));
         api.idleStop();
         yield* sentAndDelivered(sessions, opened.sessionId, agent, "And the changelog.");

@@ -12,7 +12,7 @@ import { Clock, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
-import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
+import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { RUNNER_LINES_PATH, runnerLinesApp } from "./runner-lines-app.js";
 
 /**
@@ -24,6 +24,9 @@ import { RUNNER_LINES_PATH, runnerLinesApp } from "./runner-lines-app.js";
 
 const ORIGIN = "https://app.test";
 const LAUNCH = 3;
+
+/** The launch the agent's runner bearer is recorded as, its first, which every URL its runner is handed names (`launchUrl`). */
+const RECORDED_LAUNCH = 1;
 
 /** The route's group over the test's store, as a fetch. */
 const standing = Effect.gen(function* () {
@@ -41,7 +44,7 @@ const standing = Effect.gen(function* () {
 
   return (bearer: string, after: number) =>
     Effect.promise(async () => {
-      const url = new URL(`${ORIGIN}${RUNNER_LINES_PATH}`);
+      const url = new URL(launchUrl(`${ORIGIN}${RUNNER_LINES_PATH}`, RECORDED_LAUNCH));
       url.searchParams.set(RUNNER_LINES.QUERY.LAUNCH, String(LAUNCH));
       url.searchParams.set(RUNNER_LINES.QUERY.AFTER, String(after));
 

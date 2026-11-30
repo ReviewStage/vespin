@@ -3248,13 +3248,13 @@ export const runnerSessions = <
     return sessions;
   });
 
-/** What the events route names of a launch's end: the agent, its session, the END event's number, why it ended where the END said, and the launch its post named (`agent.runner_launch`), where it named one. */
+/** What the events route names of a launch's end: the agent, its session, the END event's number, why it ended where the END said, and the launch its post named (`agent.runner_launch`). */
 export interface RunnerEnding {
   readonly target: ConversationTarget;
   readonly sessionId: string;
   readonly sequence: number;
   readonly reason?: RunnerEnd | undefined;
-  readonly launch?: number | undefined;
+  readonly launch: number;
 }
 
 /**
@@ -3613,7 +3613,9 @@ export const runnerEnded = Effect.fn("web/runnerEnded")(function* (ending: Runne
  * the launch its place runs now.
  * Answers whether the runner was retired or its sandbox stopped.
  */
-export const runnerIdled = Effect.fn("web/runnerIdled")(function* (idle: RunnerEnding) {
+export const runnerIdled = Effect.fn("web/runnerIdled")(function* (
+  idle: Pick<RunnerEnding, "target" | "sessionId" | "sequence">,
+) {
   const machine = yield* deploymentLifecycle;
   const found = yield* machine.findPlace(idle.target.userId, idle.sessionId);
 
@@ -3654,11 +3656,8 @@ const leftAtEnd = Effect.fn("web/leftAtEnd")(function* (
   const { launch, running, agentId } = found.value;
 
   // An END is a newer launch's to stop only where it is that launch's own: by the launch its post
-  // named, read under the lease every launch records its number under, or, for a post that named
-  // none, by its event's number, which launches that posted nothing between them share.
-  if (ending.launch !== undefined && agentId !== undefined) {
-    if (ending.launch !== (yield* runnerLaunchOf(agentId))) return RUNNER_ENDED.STALE;
-  } else if (launch !== undefined && ending.sequence < launch.firstSequence) {
+  // named, read under the lease every launch records its number under.
+  if (agentId !== undefined && ending.launch !== (yield* runnerLaunchOf(agentId))) {
     return RUNNER_ENDED.STALE;
   }
 
