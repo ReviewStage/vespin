@@ -101,12 +101,7 @@ import {
 import { carryOnLineWords } from "@repo/features/carry-on-words";
 import { fileName } from "@repo/features/code-ref-words";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
-import {
-  fileMarkers,
-  isPictureName,
-  type MarkedPicturesOf,
-  markedPictures,
-} from "@repo/features/file-marker";
+import { fileMarkers, type MarkedPicturesOf, markedPictures } from "@repo/features/file-marker";
 import { githubAccountPage, isBotLogin } from "@repo/features/github-login";
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
 import {
@@ -503,6 +498,8 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly wordPictures?: ReadonlyMap<string, SaidPicture> | undefined;
       /** The files the line carried that are no picture, such as a PDF, drawn under its words as their chips; none where it carried none. */
       readonly files?: readonly SaidFile[] | undefined;
+      /** The words as drawn where they differ from the words sent, which Copy and Edit take: each picture a person put in that no marker names marked at their start (`markedPictures`); none where they are the words sent. */
+      readonly drawn?: string | undefined;
       /** What a Manager's message showed and kept, its pictures, recordings, and sound clips, drawn over its words as the panel's chat draws them; none for any other line. */
       readonly shown?: readonly ShownMedia[] | undefined;
       /** Who sent it, where the reader did not. */
@@ -1048,10 +1045,8 @@ function placedPictures<Placed extends { readonly name: string }>(
   words: string,
   all: readonly Placed[],
 ): PlacedPictures<Placed> {
-  // Note that only a picture's own marker, "[Picture 1]", draws as its chip, so a picture another marker names, "[File: sketch.png]", stays over the words.
-  const named = new Set(
-    fileMarkers(words).flatMap((marker) => (isPictureName(marker.name) ? [marker.name] : [])),
-  );
+  // Note that a picture a file's marker names by its own name, "[File: sketch.png]", draws as its chip there too, as the panel draws it.
+  const named = new Set(fileMarkers(words).map((marker) => marker.name));
 
   const wordPictures = new Map<string, Placed>();
 
@@ -1127,11 +1122,11 @@ const PERSON_FILES: MarkedPicturesOf<MessageFileChip> = {
 function personSaid(
   words: string,
   chips: readonly MessageFileChip[],
-): PlacedPictures & { readonly words: string; readonly files: readonly SaidFile[] } {
+): PlacedPictures & { readonly drawn: string | undefined; readonly files: readonly SaidFile[] } {
   const marked = markedPictures(words, chips, PERSON_FILES);
 
   return {
-    words: marked.words,
+    drawn: marked.words === words ? undefined : marked.words,
     ...placedPictures(marked.words, saidPictures(marked.files)),
     files: saidFiles(marked.files),
   };
@@ -1297,11 +1292,12 @@ function saidItem(
   const drawn =
     agentMessageOf(line) === undefined
       ? personSaid(shown, chips)
-      : { words: shown, ...placedPictures(shown, saidPictures(chips)), files: saidFiles(chips) };
+      : { ...placedPictures(shown, saidPictures(chips)), files: saidFiles(chips) };
 
   return {
     ...base,
     kind: TRANSCRIPT_ITEM.SAID,
+    words: shown,
     ...drawn,
     sender: started ? undefined : sender,
     senderAddress:
@@ -2507,7 +2503,8 @@ function chatStill(file: ManagerChatAttachment): boolean {
 /** How a person's chat files are read and renamed as pictures, as their words mark each (`markedPictures`). */
 const CHAT_FILES: MarkedPicturesOf<ManagerChatAttachment> = {
   nameOf: (file) => chatFileChip(file).name,
-  isPicture: chatStill,
+  // Note that a picture is marked as its chat marks it (`PERSON_FILES`), so a card and the chat it opens draw the same chips.
+  isPicture: (file) => chatStill(file) && PICTURE_TYPES.has(file.mediaType),
   renamed: (file, name) => ({ ...file, name }),
 };
 
@@ -2755,6 +2752,7 @@ function chatSendingItems(
       place: linePlace(line.clientKey, line.clientKey),
       depth: 0,
       kind: TRANSCRIPT_ITEM.SAID,
+      words: line.text,
       // Note that a line on its way carries its files' bytes, so its pictures stand as their chips as they will once its row lands, never its marker's words.
       ...personSaid(line.text, sendingChatAttachments(line.attachments).map(chatFileChip)),
       sender: undefined,

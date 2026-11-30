@@ -36,14 +36,14 @@ describe("markedPictures", () => {
       names: ["Picture 1"],
     },
     {
-      kind: "a picture the box named by its own name keeps its place, marked as a picture",
+      kind: "a picture the box named by its own name stands where its marker does, as named",
       words: "See [File: mockup.png] beside [File: spec.pdf].",
       files: [
         { name: "mockup.png", mediaType: PNG },
         { name: "spec.pdf", mediaType: PDF },
       ],
-      marked: "See [Picture 1] beside [File: spec.pdf].",
-      names: ["Picture 1", "spec.pdf"],
+      marked: "See [File: mockup.png] beside [File: spec.pdf].",
+      names: ["mockup.png", "spec.pdf"],
     },
     {
       kind: "a picture already marked as a picture stands as written",

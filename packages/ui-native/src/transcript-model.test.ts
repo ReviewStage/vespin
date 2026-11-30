@@ -385,7 +385,8 @@ describe("transcriptItems", () => {
 
     expect(items[0]).toMatchObject({
       kind: TRANSCRIPT_ITEM.SAID,
-      words: "[Picture 2] The button is cut off in [Picture 1].",
+      words: "The button is cut off in [Picture 1].",
+      drawn: "[Picture 2] The button is cut off in [Picture 1].",
       pictures: [],
       wordPictures: new Map([
         ["Picture 2", { key: "0", name: "Picture 2", url: shot, pictureId: undefined }],
@@ -1638,14 +1639,15 @@ describe("managerChatItems", () => {
       ["Fix the login.", "Pat", false, false],
       ["On it.", "Pat", true, false],
       ["", "Pat", true, true],
-      ["[Picture 1] And the signup.", "Grace", true, false],
+      ["And the signup.", "Grace", true, false],
       ["Thanks!", "Pat", false, false],
-      ["[Picture 1] One more thing.", "Ada", false, false],
+      ["One more thing.", "Ada", false, false],
       [TRANSCRIPT_ITEM.WORKING, "Pat is working…"],
     ]);
     // Note that what the Manager showed stands on its own line, over its words, as the panel's chat stands it.
     expect(items[3]).toMatchObject({ shown: [{ id: "shot", label: "Picture" }] });
     expect(items[4]).toMatchObject({
+      drawn: "[Picture 1] And the signup.",
       pictures: [],
       wordPictures: new Map([
         ["Picture 1", { key: "0", name: "Picture 1", pictureId: "kept-shot", url: undefined }],
@@ -2064,7 +2066,7 @@ describe("chatCardPictures", () => {
     ]);
   });
 
-  it("draws every picture a member put in as its chip in their words: one they named where its marker stands, one a file's marker names marked there as a picture, and one they never named at the start", () => {
+  it("draws every picture a member put in as its chip in their words: one they named where its marker stands, by a picture's name or its own, and one they never named at the start", () => {
     const { words, pictures, wordPictures } = chatCardPictures({
       text: "Like [Picture 1]? See [File: sketch.png].",
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
@@ -2075,14 +2077,14 @@ describe("chatCardPictures", () => {
       ],
     });
 
-    expect(words).toBe("[Picture 2] Like [Picture 1]? See [Picture 3].");
+    expect(words).toBe("[Picture 2] Like [Picture 1]? See [File: sketch.png].");
     expect(pictures).toEqual([]);
     expect(
       [...(wordPictures?.entries() ?? [])].map(([name, { source }]) => [name, source]),
     ).toEqual([
       ["Picture 1", { url: "data:image/png;base64,AA==" }],
       ["Picture 2", { url: "data:image/png;base64,AB==" }],
-      ["Picture 3", { url: "data:image/png;base64,AC==" }],
+      ["sketch.png", { url: "data:image/png;base64,AC==" }],
     ]);
   });
 });

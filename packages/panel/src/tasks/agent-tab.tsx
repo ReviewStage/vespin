@@ -2117,7 +2117,8 @@ export function AgentMessage({
           >
             {received ? <MessageHead sender={named}>{subject}</MessageHead> : subject}
             {body.files}
-            {shown !== "" ? (
+            {/* Note that a line of pictures alone draws them as their chips in its words (`SentMessage`), so its bubble stands wherever it draws words. */}
+            {body.words !== null ? (
               <ChatBubble
                 side={received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
                 run={CHAT_RUN.ALONE}

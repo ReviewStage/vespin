@@ -2055,10 +2055,8 @@ export function inboxThreadMessages(
 
     const files = inboxCommentFiles(sent, text, item.id);
 
-    // Note that a member's marker names a picture by its name, the first of that name alone, and an agent's words write none, as the panel reads them.
-    const markers = new Set(
-      agent ? [] : fileMarkers(text).flatMap(({ name }) => (isPictureName(name) ? [name] : [])),
-    );
+    // Note that a member's marker names a picture by its name, a picture's or its file's own, the first of that name alone, and an agent's words write none, as the panel reads them.
+    const markers = new Set(agent ? [] : fileMarkers(text).map(({ name }) => name));
 
     const named = new Map<string, InboxMessageMedia>();
 

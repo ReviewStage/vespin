@@ -993,12 +993,17 @@ test("an image a line's row names by the picture it was kept as is read through 
 });
 
 test.each([
-  { words: "Make this [Picture 1] bigger.", name: "Picture 1" },
-  { words: "Make this [File: IMG_1234.png] bigger.", name: "IMG_1234.png" },
-  { words: "Name it `[Picture 1]` in the code.", name: "Picture 1" },
+  { words: "Make this [Picture 1] bigger.", name: "Picture 1", chip: "Open Picture 1" },
+  {
+    words: "Make this [File: IMG_1234.png] bigger.",
+    name: "IMG_1234.png",
+    chip: "Open IMG_1234.png",
+  },
+  { words: "Name it `[Picture 1]` in the code.", name: "Picture 1", chip: "Open Picture 1" },
+  { words: "", name: "image.png", chip: "Open Picture 1" },
 ])(
-  "a person's picture is its chip in their words wherever they name it, by its own name or a picture's, or at their start where only code names it: $words",
-  async ({ words, name }) => {
+  "a person's picture is its chip in their words wherever they name it, by its own name or a picture's, at their start where only code names it, or alone on a line of no words: $words",
+  async ({ words, name, chip }) => {
     const { container } = await drawn({
       id: "line",
       role: MESSAGE_ROLE.USER,
@@ -1013,7 +1018,7 @@ test.each([
       ],
     });
 
-    assert.deepEqual(wordChips(container), [["Open Picture 1", "data:image/png;base64,AAAA"]]);
+    assert.deepEqual(wordChips(container), [[chip, "data:image/png;base64,AAAA"]]);
     assert.deepEqual(rowChips(container), []);
   },
 );

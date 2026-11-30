@@ -345,7 +345,7 @@ export function SentMessage({
   const marked = useMemo(() => markedPictureFiles(words, files), [words, files]);
 
   return (
-    <WordFilesOf files={marked.files} words={marked.words} sending={sending} moved={marked.moved}>
+    <WordFilesOf files={marked.files} words={marked.words} sending={sending}>
       {children({
         files: <KeptFileChips files={marked.files} sending={sending} />,
         words: marked.words === "" ? null : <SentWords text={marked.words} />,

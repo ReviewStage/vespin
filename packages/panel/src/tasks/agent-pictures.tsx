@@ -758,18 +758,16 @@ export function WordFilesOf({
   files,
   words,
   sending = false,
-  moved,
   children,
 }: {
   files: readonly MessageFileChip[];
   words: string;
   /** Whether the line is still on its way, its files going up with it. */
   sending?: boolean;
-  /** The picture's name each marker the words were sent with names it by now, where they were marked anew (`markedPictures`). */
-  moved?: ReadonlyMap<string, string> | undefined;
   children: ReactNode;
 }): ReactNode {
-  const shown = useWordFiles(useKeptChips(files), words, sending, moved);
+  // Note that a picture its words draw opens with Add to description where the row's would, as the transcript is drawn on a task's page.
+  const shown = useWordFiles(useKeptChips(files), words, sending, useAddToDescription());
 
   if (shown.named === undefined) return children;
 

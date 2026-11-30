@@ -132,11 +132,14 @@ export function ItemWords({
 function CommentFiles({
   itemId,
   files,
+  named,
   words,
   reads,
 }: {
   itemId: string;
   files: NonNullable<InboxMessage["files"]>;
+  /** The files a member's words draw as their chips, whose chip offers no Retry, so a read of one that did not answer is said here. */
+  named: NonNullable<InboxMessage["files"]>;
   /** The comment's words, whose own pictures stand where they name them; none where it wrote none. */
   words: string | undefined;
   /** Each file's read, by its id (`MessageWords`). */
@@ -147,8 +150,8 @@ function CommentFiles({
     [files, words, itemId],
   );
 
-  // Note that a picture's tile says itself where its read did not answer (`InboxPictureTile`), so only the other files' are said here.
-  const failed = others.flatMap((file) => {
+  // Note that a picture's tile says itself where its read did not answer (`InboxPictureTile`), so only the other files' are said here, the words' chips among them.
+  const failed = [...others, ...named].flatMap((file) => {
     const read = reads.get(file.attachmentId);
 
     return read?.isError === true && !read.isFetching ? [read] : [];
@@ -251,20 +254,20 @@ export function MessageWords({
   // Note that an agent's words write no markers, so they name none of its files, and that each picture a member put in is marked in their words, so it draws as its chip there (`markedPictureFiles`).
   const marked = useMemo(
     () =>
-      fromAgent
-        ? { words: message.text, files: chips, moved: undefined }
-        : markedPictureFiles(message.text, chips),
+      fromAgent ? { words: message.text, files: chips } : markedPictureFiles(message.text, chips),
     [fromAgent, message.text, chips],
   );
 
-  const shown = useWordFiles(marked.files, fromAgent ? "" : marked.words, false, marked.moved);
+  const shown = useWordFiles(marked.files, fromAgent ? "" : marked.words);
   const { named, viewer } = shown;
+  const besides = (at: number) => shown.beside.some((chip) => chip === marked.files[at]);
 
   return (
     <WordFilesContext value={named}>
       <CommentFiles
         itemId={itemId}
-        files={files.filter((_, at) => shown.beside.some((chip) => chip === marked.files[at]))}
+        files={files.filter((_, at) => besides(at))}
+        named={files.filter((_, at) => !besides(at))}
         words={message.text}
         reads={reads}
       />
@@ -364,7 +367,7 @@ export function SendingReplyWords({
   uploading?: boolean;
 }): React.JSX.Element {
   const marked = markedPictureFiles(text, attachmentChips(attachments));
-  const shown = useWordFiles(marked.files, marked.words, uploading, marked.moved);
+  const shown = useWordFiles(marked.files, marked.words, uploading);
 
   return (
     <WordFilesContext value={shown.named}>

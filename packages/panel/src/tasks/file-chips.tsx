@@ -8,7 +8,7 @@ import {
 import { AttachmentRef } from "@repo/ui";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactNode, useState } from "react";
-import { AttachmentViewer } from "./attachment-viewer.js";
+import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 
 /**
@@ -125,8 +125,11 @@ type UseWordFileViewerResult = {
   readonly viewer: ReactNode;
 };
 
-/** The viewer a message's files open in: open one by its name, walking `files` from it, and the viewer while one is open. */
-function useWordFileViewer(files: readonly FileChip[]): UseWordFileViewerResult {
+/** The viewer a message's files open in: open one by its name, walking `files` from it, and the viewer while one is open, offering `action` beside Download where it is given. */
+function useWordFileViewer(
+  files: readonly FileChip[],
+  action: ViewerAction | undefined,
+): UseWordFileViewerResult {
   // The file open, by its name, so a file taken off meanwhile closes it rather than opening its neighbor.
   const [viewing, setViewing] = useState<string | undefined>(undefined);
   const at = viewing === undefined ? -1 : files.findIndex((file) => file.name === viewing);
@@ -138,6 +141,7 @@ function useWordFileViewer(files: readonly FileChip[]): UseWordFileViewerResult 
         at={at}
         onAt={(next) => setViewing(files[next]?.name)}
         onClose={() => setViewing(undefined)}
+        action={action}
       />
     );
 
@@ -190,12 +194,16 @@ export function useWordFiles(
   files: readonly FileChip[],
   words: string,
   uploading = false,
-  moved?: ReadonlyMap<string, string>,
+  action?: ViewerAction | undefined,
 ): ShownWordFiles {
   const placed = filesInWords(files, words);
-  const viewer = useWordFileViewer(placed.filter((file) => file.url !== ""));
-  // Note that a marker its words were sent with still finds its picture once marked as one (`markedPictures`), so a copy of the words carries it.
-  const file = (name: string) => files.find((each) => namedBy(each, moved?.get(name) ?? name));
+
+  const viewer = useWordFileViewer(
+    placed.filter((file) => file.url !== ""),
+    action,
+  );
+
+  const file = (name: string) => files.find((each) => namedBy(each, name));
 
   const chip = (name: string) => (
     <WordFileChip name={name} file={file(name)} onOpen={viewer.open} uploading={uploading} />

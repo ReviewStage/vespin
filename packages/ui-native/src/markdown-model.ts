@@ -10,7 +10,7 @@ import {
   entityOfMention,
   entityWordHeard,
 } from "@repo/features/entity-kind";
-import { escapedMarkers, isPictureName, writtenMarkers } from "@repo/features/file-marker";
+import { escapedMarkers, writtenMarkers } from "@repo/features/file-marker";
 import { githubAutolinks } from "@repo/features/github-autolinks";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import {
@@ -606,8 +606,7 @@ function wordsWithPictures(
   let at = 0;
 
   for (const [index, marker] of markers.entries()) {
-    if (escaped[index] === true || !isPictureName(marker.name) || !pictures.has(marker.name))
-      continue;
+    if (escaped[index] === true || !pictures.has(marker.name)) continue;
     runs.push(...wordsOrLinks(text.slice(at, marker.start), marks, reader));
     runs.push({ kind: MARKDOWN_RUN.PICTURE, name: marker.name });
     at = marker.end;

@@ -634,7 +634,9 @@ function ChannelSaid({
   const width = rowWidth(drawing.column) - CHANNEL_SEAT;
   const open = drawing.onOpenChatThread;
   const thread = open === undefined ? undefined : item.thread;
-  const wordless = item.words.trim() === "";
+  // Note that a line's words are drawn as marked, each picture its sender put in standing as its chip (`drawn`), while its menu copies the words sent.
+  const words = item.drawn ?? item.words;
+  const wordless = words.trim() === "";
   // Note that a member's message laid in from an ask's Inbox thread draws as the classic thread draws it, and a chat message carrying an ask that waits on another member stands it under its words.
   const inboxReply = item.inbox === undefined ? undefined : drawing.inboxReply?.(item.inbox);
   const chatAsk = item.inbox === undefined ? drawing.chatAsk?.(item.place.row) : undefined;
@@ -710,7 +712,7 @@ function ChannelSaid({
             {/* Note that Select text selects the words in the row itself (`MessageWords`). */}
             <MessageWords>
               <Markdown
-                words={item.words}
+                words={words}
                 typed={!sender.manager}
                 repository={drawing.repository}
                 onOpenLink={drawing.onOpenLink}
@@ -2221,7 +2223,7 @@ function TranscriptRow({
           {/* Note that a line of no words, files alone or another agent's message whose words were only its head, draws no empty bubble, as the panel's draws none, and an automation's prompt or an agent's description stands in its card rather than a bubble. */}
           {item.card !== undefined ? (
             <OpeningCard item={item} card={item.card} drawing={drawing} />
-          ) : item.words.trim() === "" ? null : (
+          ) : (item.drawn ?? item.words).trim() === "" ? null : (
             <MessageMenu
               words={item.words}
               at={item.at}
@@ -2239,7 +2241,7 @@ function TranscriptRow({
                   {/* Note that Select text selects the words in the bubble itself, as Messages does (`MessageWords`). */}
                   <MessageWords>
                     <Markdown
-                      words={item.words}
+                      words={item.drawn ?? item.words}
                       typed
                       repository={drawing.repository}
                       onOpenLink={drawing.onOpenLink}
