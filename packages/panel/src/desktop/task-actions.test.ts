@@ -793,7 +793,7 @@ test("a task's card says who created it where others share its workspace, the re
   // A service that names no creator leaves the card as it was.
   assert.deepEqual(details(OTHER, STAGE), []);
 
-  // A task an agent made for the reader says so in a workspace of one too.
+  // A task an agent made for the reader says who it is for and, on its own line, the agent, in a workspace of one too.
   const byAgent = {
     ...charles,
     ownerId: DEAN.userId,
@@ -801,7 +801,7 @@ test("a task's card says who created it where others share its workspace, the re
     origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: "agent-gone" },
   } as const;
 
-  assert.deepEqual(details(byAgent, PERSONAL), ["Created by Agent for you"]);
+  assert.deepEqual(details(byAgent, PERSONAL), ["Created for you", "by Agent"]);
 });
 
 test("a task's card's creator line opens the creator's page in the window, and is words outside it", () => {
@@ -825,7 +825,7 @@ test("a task's card's creator line opens the creator's page in the window, and i
     );
 
     return [...view.querySelectorAll<HTMLElement>('.ui-hover-card-row[data-look="detail"]')].find(
-      (each) => each.textContent?.includes("Created by"),
+      (each) => each.textContent?.includes("Created"),
     );
   };
 
@@ -836,14 +836,15 @@ test("a task's card's creator line opens the creator's page in the window, and i
   unmountAll();
   assert.equal(drawn(false)?.tagName, "SPAN");
 
-  // A task an agent made for Charles still opens Charles's page, the member it names.
-  const byAgent = drawn(true, {
+  // A task an agent made for Charles names him on a line of its own, which opens his page.
+  const forLine = drawn(true, {
     ...charles,
     origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: "agent-gone" },
   });
 
-  assert.equal(byAgent?.tagName, "BUTTON");
-  act(() => byAgent?.click());
+  const charlesRef = forLine?.querySelector<HTMLElement>('[data-actor-ref][data-kind="person"]');
+  assert.ok(charlesRef, "the line names Charles");
+  act(() => charlesRef.click());
   assert.deepEqual(opened, [CHARLES.userId, CHARLES.userId]);
   unmountAll();
 });
