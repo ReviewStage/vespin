@@ -42,11 +42,20 @@ describe("feedCardBody", () => {
       readThrough: null,
       newAt: 0,
     },
-  ])("stands New $name", ({ readThrough, newAt }) => {
+    {
+      name: "over the first reply someone else sent where the thread keeps no mark of its own and the one the read leaves out is the reader's",
+      readThrough: null,
+      held: [sent("b", 2, true), sent("c", 3), sent("d", 4, true)],
+      count: 4,
+      newAt: 1,
+    },
+  ])("stands New $name", ({ readThrough, newAt, ...read }) => {
+    const held = "held" in read ? read.held : replies;
+
     const body = drawn({
       root,
-      replies,
-      replyCount: replies.length,
+      replies: held,
+      replyCount: "count" in read ? read.count : held.length,
       unread: true,
       readThrough: readThrough === null ? null : readThrough * 60_000,
     });

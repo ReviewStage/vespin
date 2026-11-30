@@ -24,6 +24,7 @@ import {
   type InboxAnyHolder,
   type InboxThreadMessage,
   inboxThreadMessages,
+  isUnread,
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
@@ -461,7 +462,8 @@ function TaskThreadCard({
     root: whole ? first : undefined,
     replies: whole ? rest : weighed,
     replyCount: whole ? rest.length : undefined,
-    unread: entry.unread,
+    // Note that New reads the item's own unread, never a reminder come due, which makes no reply new.
+    unread: isUnread(item),
   };
 
   const body = feedCardBody(
@@ -867,7 +869,8 @@ function ManagerThreadCard({
     replies,
     // Note that the Inbox lines laid in count among the thread's replies, so the fold counts what the card leaves out of the whole log.
     replyCount: thread.replyCount + laidIn,
-    unread: entry.unread,
+    // Note that New reads the thread's own unread, never a reminder come due or a folded ask's, which makes no reply new.
+    unread: thread.unread,
     readThrough: thread.readThrough,
   };
 

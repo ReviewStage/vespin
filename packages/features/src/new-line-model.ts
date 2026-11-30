@@ -39,7 +39,7 @@ export interface NewLineThread {
   readonly replies: readonly NewLineMessage[];
   /** How many replies the thread holds in all, those the view does not hold among them; none where the read does not say. */
   readonly replyCount?: number | undefined;
-  /** Whether something of the thread is new to the reader. */
+  /** Whether a message of the thread itself is new to the reader, never a reminder of theirs come due, which reads no reply new. */
   readonly unread: boolean;
   /** The instant the reader read the thread through, null where they keep no mark of it of its own; none where the thread keeps no such mark at all, as an Inbox item keeps only whether it is unread. */
   readonly readThrough?: number | null | undefined;
@@ -70,8 +70,8 @@ export function newLineOf(thread: NewLineThread): NewLine {
 
   if (readThrough === undefined) return lineAt(others.at(-1));
 
-  // Note that a thread with no mark of its own is unread from its replies alone, its root read with the chat, so New stands before every reply: over the first someone else sent, or over every one drawn where the view does not hold them all.
-  if (readThrough === null) return lineAt(unheld ? replies[0] : others[0]);
+  // Note that a thread with no mark of its own is unread from its replies alone, its root read with the chat, so New stands over the first reply someone else sent that the view holds, folded or not, and over every one drawn only where it holds none of theirs but not every reply.
+  if (readThrough === null) return lineAt(others[0] ?? (unheld ? replies[0] : undefined));
 
   if (root !== undefined && root.at > readThrough) return null;
   const first = others.find((reply) => reply.at > readThrough);

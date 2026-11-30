@@ -812,7 +812,7 @@ export function FeedThreadsProvider({
 interface TaskThreadProps {
   holder: InboxAnyHolder;
   row: InboxRow;
-  /** Whether New stands, before the newest reply someone else wrote. */
+  /** Whether the item itself is unread, which New stands by, before the newest reply someone else wrote; never a reminder of the reader's come due, which makes no reply new. */
   unread: boolean;
   whole: InboxItem | undefined;
   tasks: TasksControl;
@@ -1135,7 +1135,7 @@ function TaskThreadCard({
       <TaskThread
         holder={holder}
         row={entry.item}
-        unread={entry.unread}
+        unread={isUnread(entry.item)}
         whole={whole}
         tasks={tasks}
         agents={agents}
