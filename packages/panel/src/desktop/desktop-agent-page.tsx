@@ -116,6 +116,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { unreadShown } from "../failure-report.js";
 import { FindScope } from "../find-in-tab.js";
+import { focusSeek } from "../focus-seek.js";
 import { HERE } from "../places/pressed-address.js";
 import { useInboxDoor } from "../places/routed-doors.js";
 import { useShortcutTarget } from "../shortcut-target.js";
@@ -565,6 +566,17 @@ function OwnAgentPage({
   useShellMark(SHELL_MARK.TASK_PAGE);
   const { sidePanel } = tasks;
   const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.onTabKeysTaken);
+  // The page's own box, which the thread beside its chat is found in.
+  const area = useRef<HTMLDivElement | null>(null);
+
+  const holdArea = useCallback(
+    (element: HTMLDivElement | null) => {
+      area.current = element;
+      onArea(element);
+    },
+    [onArea],
+  );
+
   const { workspaceId, repository } = agent;
 
   // What the page's words name opens through the window's one door for a press, the panel taking the keys, so ⌘W closes the tab it opened (`tab-press.ts`).
@@ -737,9 +749,14 @@ function OwnAgentPage({
 
   // The thread open beside a wider page's chat, by the message it stands on, and the width its pane was last dragged to, as the page was left.
   const besideThread = useSelector(held.besideThread);
+  // The thread that stood beside the chat as the page opened, until another is opened or it is closed, whose box leaves the caret to the chat's, as a task's page opens on its box.
+  const reopened = useRef(held.besideThread.state);
 
   const setBesideThread = useCallback(
-    (root: string | undefined) => held.besideThread.setState(() => root),
+    (root: string | undefined) => {
+      reopened.current = undefined;
+      held.besideThread.setState(() => root);
+    },
     [held],
   );
 
@@ -789,6 +806,50 @@ function OwnAgentPage({
 
     if (!asksThread && threadAlone.current) setBesideThread(undefined);
   }, [askedAt]);
+  // Note that the reader putting the caret into a thread that stood again makes it theirs, so a box it mounts later, as the reply box replacing an answered ask, takes the caret as one they opened would.
+  useEffect(() => {
+    const root = area.current;
+
+    if (root === null) return undefined;
+
+    const claim = (event: FocusEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest(".manager-thread-pane") !== null
+      ) {
+        reopened.current = undefined;
+      }
+    };
+
+    root.addEventListener("focusin", claim);
+
+    return () => root.removeEventListener("focusin", claim);
+  }, []);
+  // Note that a thread standing alone over its chat, as a narrow Messages stands it, takes the caret into its box where none the reader can see holds it, since the chat's box it was left to is hidden.
+  // A box mounting while it stands alone takes it as it mounts (`takesFocus`); this is for one mounted before how wide Messages is landed, read again as the box shows, so a caret the reader put elsewhere meanwhile, as in Find, stays.
+  const alone = split.alone;
+  useEffect(() => {
+    const root = area.current;
+
+    /** Whether nothing the reader can see holds the caret: nothing does, or the hidden chat does. */
+    const lost = () => {
+      const active = document.activeElement;
+      const column = root?.querySelector(".desktop-task-column");
+
+      return active === null || active === document.body || column?.contains(active) === true;
+    };
+
+    const pane = root?.querySelector(".manager-thread-pane");
+
+    if (!alone || !tasks.shown || pane === null || pane === undefined || !lost()) return undefined;
+
+    return focusSeek({
+      find: () => pane.querySelector<HTMLElement>(".composer-editor"),
+      act: (editor) => {
+        if (lost()) editor.focus();
+      },
+    });
+  }, [alone, besideThread, tasks.shown]);
   // Note that Escape closes the thread while it stands, the page shown and its keys not the panel's, as the window's Escape closes the nearest thing open.
   useAppCommand(
     APP_COMMAND.CLOSE_THREAD,
@@ -841,6 +902,7 @@ function OwnAgentPage({
           onGone={() => closeGone(besideThread)}
           // Note that the thread opens where it was left scrolled, as the chat beside it does.
           place={held.threadPlace(besideThread)}
+          takesFocus={besideThread !== reopened.current || split.alone}
         />
       </FindScope>
     );
@@ -865,7 +927,7 @@ function OwnAgentPage({
       <ManagerAsksProvider value={manager ? asks : undefined}>
         <OpenAddressesHere value={openHere}>
           <div
-            ref={onArea}
+            ref={holdArea}
             className="desktop-task relative flex min-h-0 flex-1"
             data-panel-open={String(sidePanel.open)}
           >
