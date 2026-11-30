@@ -341,8 +341,8 @@ export interface MarkedPictures<T> {
   readonly files: readonly T[];
 }
 
-/** Whether the words open on a Markdown block of their own, indented code, a heading, a list, a quote, a fence, or a table, which a marker written before it on its line would turn into words. */
-const OPENS_BLOCK = /^(?: {4}|\t|\s*(?:[#>*+|`~-]|\d+[.)]\s))/u;
+/** Whether the words open on a Markdown block of their own, indented code, a heading, a list, a quote, a fence, a table, or a link's definition, which a marker written before it on its line would turn into words. */
+const OPENS_BLOCK = /^(?: {4}|\t|\s*(?:[#>*+|`~-]|\d+[.)]\s|\[[^\]\n]+\]:))/u;
 
 /**
  * A person's words and files with each picture they put in named by a
@@ -374,13 +374,13 @@ export function markedPictures<T>(
     if (index !== -1) placed.add(index);
   }
 
-  // Note that every name a marker or a placed file holds is taken, and every picture's name the files hold, so a new one names nothing else.
+  // Note that every name a marker, a placed file, or a file that is no picture holds is taken, and every picture's name the files hold, so a new one names nothing else.
   const taken = new Set([
     ...markers.map((marker) => marker.name),
     ...files.flatMap((file, index) => {
       const name = of.nameOf(file);
 
-      return placed.has(index) || isPictureName(name) ? [name] : [];
+      return placed.has(index) || isPictureName(name) || !of.isPicture(file) ? [name] : [];
     }),
   ]);
 

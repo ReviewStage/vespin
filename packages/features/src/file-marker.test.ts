@@ -46,6 +46,23 @@ describe("markedPictures", () => {
       names: ["mockup.png", "mockup 2.png"],
     },
     {
+      kind: "a picture of a name another file holds takes one of its own",
+      words: "",
+      files: [
+        { name: "scan", mediaType: PDF },
+        { name: "scan", mediaType: PNG },
+      ],
+      marked: "[File: scan 2]",
+      names: ["scan", "scan 2"],
+    },
+    {
+      kind: "words opening on a link's definition stand on a line after the markers",
+      words: "[guide]: /guide\n\nRead [guide].",
+      files: [{ name: "image.png", mediaType: PNG }],
+      marked: "[Picture 1]\n\n[guide]: /guide\n\nRead [guide].",
+      names: ["Picture 1"],
+    },
+    {
       kind: "a line of a picture alone is its marker alone",
       words: "",
       files: [{ name: "Picture 1", mediaType: PNG }],
