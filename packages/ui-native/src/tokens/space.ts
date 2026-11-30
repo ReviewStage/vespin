@@ -170,8 +170,8 @@ export const ROW_INSET = {
 export const LEAD_COLUMN = {
   /** A task's or a thread's row: past the unread dot's gutter (`useRowInset`'s `lead`), its 16 pt mark centered in a 20 pt column, a header's a little smaller beside its small words. */
   ROW: { gutter: ROW_INSET.GUTTER, width: MARK_SIZE.LEAD, mark: MARK_SIZE.GLYPH - 2 },
-  /** A task's, a Manager's or an agent's row on Home, in DMs, and in the iPad's sidebar (`TaskRow`): past the same gutter, its 24 pt mark filling its column. */
-  TASK: { gutter: ROW_INSET.GUTTER, width: MARK_SIZE.ROW_MARK, mark: MARK_SIZE.ROW_MARK },
+  /** A task's, a Manager's or an agent's row on Home, in DMs, and in the iPad's sidebar (`TaskRow`): at the layout margin, as Slack's channel rows stand their marks, its 24 pt mark filling its column. */
+  TASK: { gutter: 0, width: MARK_SIZE.ROW_MARK, mark: MARK_SIZE.ROW_MARK },
   /** A form's row, such as an automation's: at the layout margin, the row's 17 pt glyph filling its column. */
   FORM: { gutter: 0, width: MARK_SIZE.FORM_GLYPH, mark: MARK_SIZE.FORM_GLYPH },
 } as const;

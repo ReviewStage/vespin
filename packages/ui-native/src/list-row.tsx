@@ -1396,8 +1396,9 @@ const NO_ASSIGNEE_HEARD = "No assignee";
 /** What a blocked task's row says, the panel's word for its mark (`@repo/ui`'s `BLOCKED_WORDS`). */
 const BLOCKED_WORDS = "Blocked";
 
-/** The marks of a task row's end it lets go before its name is cut, in the order it lets them go: its agents' mark, then its sub-tasks' progress, as Mail's rows keep the sender's name over their marks. */
+/** The marks of a task row it lets go before its name is cut, in the order it lets them go: a Manager's or an agent's kind badge after its name, then its agents' mark, then its sub-tasks' progress, as Mail's rows keep the sender's name over their marks. */
 const SPARED_MARK = {
+  BADGE: "badge",
   AGENTS: "agents",
   SUB_TASKS: "subTasks",
 } as const;
@@ -1406,6 +1407,13 @@ type SparedMark = (typeof SPARED_MARK)[keyof typeof SPARED_MARK];
 
 /** The gap between the marks of a task row's end, in points. */
 const END_GAP = SPACE.TIGHT + 2;
+
+/** The gap before each mark a row lets go, in points: the badge's after its name (`RowHead`'s `after`), and an end mark's beside the others. */
+const SPARED_GAP = {
+  [SPARED_MARK.BADGE]: SPACE.TIGHT,
+  [SPARED_MARK.AGENTS]: END_GAP,
+  [SPARED_MARK.SUB_TASKS]: END_GAP,
+} as const satisfies Record<SparedMark, number>;
 
 /** What a task row measured of its line, for the task it last drew, since a recycled row holds another task's. */
 type RowFitState = {
@@ -1427,7 +1435,9 @@ type SparedMarks = {
  * Which of a task row's lesser marks stand aside so its name reads whole, as
  * the row measures its line (`sparedMarksDropped`), and what its title and
  * each mark are measured by; none stands aside, and nothing is measured,
- * where the row has none to let go.
+ * where the row has none to let go. Note that the kind badge stands inside
+ * the room its title is measured in, so the room the name has is that room
+ * less the badge while it stands.
  */
 function useSparedMarks(id: string, spared: readonly SparedMark[]): SparedMarks {
   const [state, setState] = useState<RowFitState>({
@@ -1447,9 +1457,11 @@ function useSparedMarks(id: string, spared: readonly SparedMark[]): SparedMarks 
 
       if (next.name === undefined || next.room === undefined) return next;
 
+      const badgeStands = spared.includes(SPARED_MARK.BADGE) && base.dropped === 0;
+
       const dropped = sparedMarksDropped({
         name: next.name,
-        room: next.room,
+        room: next.room - (badgeStands ? (next.widths[SPARED_MARK.BADGE] ?? 0) : 0),
         marks: spared.map((mark, at) => ({ width: next.widths[mark], dropped: at < base.dropped })),
       });
 
@@ -1464,7 +1476,7 @@ function useSparedMarks(id: string, spared: readonly SparedMark[]): SparedMarks 
       spared.length === 0
         ? undefined
         : { onName: (name) => measure({ name }), onRoom: (room) => measure({ room }) },
-    measured: (mark) => (width) => measure({ widths: { [mark]: width + END_GAP } }),
+    measured: (mark) => (width) => measure({ widths: { [mark]: width + SPARED_GAP[mark] } }),
   };
 }
 
@@ -1763,6 +1775,7 @@ export function TaskRow(props: TaskRowProps) {
 
   // Note that a narrow column, such as an iPad's 320 pt list, cut a long name to its first word while its marks kept their room, so the agents' mark and then the sub-tasks' progress step aside first.
   const spared = useSparedMarks(id, [
+    ...(props.agent === undefined ? [] : [SPARED_MARK.BADGE]),
     ...(agentsMarked ? [SPARED_MARK.AGENTS] : []),
     ...(props.subTasks === undefined ? [] : [SPARED_MARK.SUB_TASKS]),
   ]);
@@ -1792,7 +1805,17 @@ export function TaskRow(props: TaskRowProps) {
           )
         }
         title={name}
-        after={props.agent === undefined ? undefined : <KindBadge kind={props.agent.kind} />}
+        after={
+          props.agent === undefined || spared.aside.has(SPARED_MARK.BADGE) ? undefined : (
+            <HStack
+              modifiers={[
+                onGeometryChange(({ width }) => spared.measured(SPARED_MARK.BADGE)(width)),
+              ]}
+            >
+              <KindBadge kind={props.agent.kind} />
+            </HStack>
+          )
+        }
         ink={titleInk(colors, unread, finished)}
         fit={spared.fit}
         end={
