@@ -48,7 +48,7 @@ import { trimmedText } from "./text-schema.js";
 export const MEMORY_BOUNDS = {
   /** The longest memory kept: a fact or a convention in a sentence or three, never a document. */
   MAX_CHARS: 400,
-  /** The most memories one workspace keeps; past it a new one is refused until one is corrected or forgotten. */
+  /** The most memories one workspace keeps; a new one kept at it displaces the workspace's least recently used. */
   MAX_MEMORIES: 1_000,
   /** The longest search read; a search is a few words, never a passage. */
   MAX_QUERY_CHARS: 300,

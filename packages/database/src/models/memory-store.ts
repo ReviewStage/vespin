@@ -8,7 +8,7 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { organization } from "../schemas/auth.js";
-import { memory } from "../schemas/memory.js";
+import { memory, memoryRecall } from "../schemas/memory.js";
 import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
 import { agentVisibleTo } from "./workspace-store.js";
@@ -38,6 +38,12 @@ import { agentVisibleTo } from "./workspace-store.js";
  * The workspace's bound counts every memory, so a recall's read of one
  * workspace's rows stays bounded, and so does the live read Settings holds
  * (`packages/service/src/live/reads/workspace-memories.ts`), which answers every one of them.
+ * A new memory at the bound is still kept: in the same transaction, under
+ * the same lock, the workspace's least recently used memory is deleted to
+ * make room for it, so the bound never refuses a save and is never passed.
+ * A memory was last used at the latest of its last recall
+ * (`memory-recall-store.ts`) and its last keep or correction, so the memory
+ * just kept is never the one deleted; below the bound nothing is deleted.
  *
  * Every read and write takes a scope (`MemoryScope`): the workspace's own
  * memories, which every agent recalls; one Manager's own, kept for it
@@ -64,8 +70,6 @@ export const MEMORY_OUTCOME = {
   CORRECTED: "corrected",
   /** The memory named for correction is not the workspace's, or was forgotten; nothing was written. */
   NOT_FOUND: "not_found",
-  /** The workspace holds as many memories as it may; nothing was written. */
-  FULL: "full",
 } as const;
 
 /** What a forget came to. */
@@ -136,9 +140,14 @@ export interface StoredMemory {
   readonly updatedAt: number;
 }
 
+/** What a keep or a correction came to: the memory written, and the least recently used memories deleted to make room for it, of every scope, none but for a new memory at the bound. */
 export type MemoryOutcome =
-  | { readonly kind: MemoryWritten; readonly memory: StoredMemory }
-  | { readonly kind: typeof MEMORY_OUTCOME.NOT_FOUND | typeof MEMORY_OUTCOME.FULL };
+  | {
+      readonly kind: MemoryWritten;
+      readonly memory: StoredMemory;
+      readonly evicted: readonly StoredMemory[];
+    }
+  | { readonly kind: typeof MEMORY_OUTCOME.NOT_FOUND };
 
 /** Where a memory's words came from as one reader may see it: the agent, the line that opened its turn, and the task the agent works on, or the Manager, which works on none, by its name. */
 export type MemorySourceRead = MemorySource &
@@ -222,6 +231,42 @@ const countMemories = SqlSchema.findAll({
   execute: (organizationId) =>
     Database.use((db) =>
       db.select({ count: count() }).from(memory).where(eq(memory.organizationId, organizationId)),
+    ),
+});
+
+/**
+ * The workspace's least recently used memories, whoever may recall them,
+ * least recent first, as many as the limit: each was last used at the
+ * latest of its last recall and its last keep or correction, and of two
+ * used at once the one kept first goes first.
+ */
+const findLeastRecentlyUsed = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, limit: Schema.Number }),
+  Result: MemoryRowSchema,
+  execute: (key) =>
+    Database.use((db) => {
+      // Note that the latest recall is read per memory, because `memory_recall_memory_recalled` answers each in one step where a join would read every recall the workspace logged.
+      const lastRecalled = sql`(select max(${memoryRecall.recalledAt}) from ${memoryRecall} where ${memoryRecall.memoryId} = ${memory.id})`;
+
+      return db
+        .select(ROW_COLUMNS)
+        .from(memory)
+        .where(eq(memory.organizationId, key.organizationId))
+        .orderBy(sql`greatest(${memory.updatedAt}, ${lastRecalled})`, memory.createdAt, memory.id)
+        .limit(key.limit);
+    }),
+});
+
+/** The workspace's memories named, deleted whatever their scope, as they stood. */
+const deleteMemories = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, ids: Schema.Array(Schema.String) }),
+  Result: MemoryRowSchema,
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .delete(memory)
+        .where(and(eq(memory.organizationId, key.organizationId), inArray(memory.id, [...key.ids])))
+        .returning(ROW_COLUMNS),
     ),
 });
 
@@ -420,14 +465,38 @@ function storedOf(row: typeof MemoryRowSchema.Type): StoredMemory {
   };
 }
 
-/** What a write came to, by the row it answered; a row the lock should have held but that is gone reads as not found. */
+/** What a write came to, by the row it answered and the memories deleted to make room for it; a row the lock should have held but that is gone reads as not found. */
 function outcomeOf(
   kind: MemoryWritten,
   row: Option.Option<typeof MemoryRowSchema.Type>,
+  evicted: readonly StoredMemory[] = [],
 ): MemoryOutcome {
   return Option.match(row, {
     onNone: () => ({ kind: MEMORY_OUTCOME.NOT_FOUND }),
-    onSome: (kept) => ({ kind, memory: storedOf(kept) }),
+    onSome: (kept) => ({ kind, memory: storedOf(kept), evicted }),
+  });
+}
+
+/**
+ * Deletes the workspace's least recently used memories, whoever may recall
+ * them, so one more may be kept within the bound, and answers them; none
+ * below it. It runs under the workspace's lock, so two keeps at once never
+ * pass the bound nor delete twice.
+ */
+function makeRoom(organizationId: string): MemoryStoreEffect<readonly StoredMemory[]> {
+  return Effect.gen(function* () {
+    const [held] = yield* countMemories(organizationId);
+    const over = (held?.count ?? 0) - MEMORY_BOUNDS.MAX_MEMORIES + 1;
+
+    if (over <= 0) return [];
+    const least = yield* findLeastRecentlyUsed({ organizationId, limit: over });
+
+    const deleted = yield* deleteMemories({
+      organizationId,
+      ids: least.map((row) => row.id),
+    });
+
+    return deleted.map(storedOf);
   });
 }
 
@@ -466,8 +535,10 @@ export function listMemories(
  * Keeps one memory in the workspace as the member's words, or corrects the
  * one `replaces` names, and answers what that came to. The words are taken
  * as handed: the caller holds them to the bound and to what may be kept at
- * all. A new memory past the bound, or a correction of a memory the
- * workspace does not hold, writes nothing. `source` is the coding agent
+ * all. A new memory at the bound deletes the workspace's least recently
+ * used memory, of any scope, in the same transaction, and answers it as
+ * evicted; a correction of a memory the workspace does not hold writes
+ * nothing. `source` is the coding agent
  * keeping them and the line that opened its turn; a member's own keep hands
  * none. `scope` is where the memory lands, the workspace's own unless
  * handed a Manager's: the same words and the memory `replaces` names are
@@ -547,11 +618,7 @@ export function rememberMemory(
           return outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, kept);
         }
 
-        const [held] = yield* countMemories(organizationId);
-
-        if ((held?.count ?? 0) >= MEMORY_BOUNDS.MAX_MEMORIES) {
-          return { kind: MEMORY_OUTCOME.FULL } as const;
-        }
+        const evicted = yield* makeRoom(organizationId);
 
         const kept = yield* insertMemory({
           organizationId,
@@ -561,7 +628,7 @@ export function rememberMemory(
           now,
         });
 
-        return outcomeOf(MEMORY_OUTCOME.KEPT, kept);
+        return outcomeOf(MEMORY_OUTCOME.KEPT, kept, evicted);
       }),
     ),
   );

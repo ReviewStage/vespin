@@ -222,8 +222,6 @@ export const HOSTED_REFUSAL = {
   MEMORY_OFF: { error: HOSTED_API_ERROR.MEMORY_OFF },
   /** A memory's words look like a credential; nothing was written. */
   MEMORY_CREDENTIAL: { error: HOSTED_API_ERROR.MEMORY_CREDENTIAL },
-  /** The workspace holds as many memories as it may; nothing was written. */
-  MEMORY_FULL: { error: HOSTED_API_ERROR.MEMORY_FULL },
   /** An answer named an ask that no longer waits (`approvalSettled`, which names how it stands); nothing reached the agent. */
   APPROVAL_SETTLED: { error: HOSTED_API_ERROR.APPROVAL_SETTLED },
   /** A mode that asks named for an agent whose harness never asks; nothing was written. */
