@@ -8,6 +8,7 @@ import {
   Text,
 } from "@repo/ui";
 import { PICTURE_STATE, type PictureState } from "@repo/ui/picture-read";
+import { Predicate } from "effect";
 import { useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
@@ -60,11 +61,11 @@ function PictureSets(): React.JSX.Element {
   const [opened, setOpened] = useState(0);
   const open = () => setOpened((was) => was + 1);
   const standIn = useStandIn();
+
   // Note that the recording stands as a tile once this browser has made it, and as a screenshot until then.
-  const recording: PictureState =
-    typeof standIn === "string"
-      ? screenshot(1280, 800, "#7af4b3", "#3dc87e")
-      : { kind: PICTURE_STATE.READY, url: standIn.url };
+  const recording: PictureState = Predicate.isString(standIn)
+    ? screenshot(1280, 800, "#7af4b3", "#3dc87e")
+    : { kind: PICTURE_STATE.READY, url: standIn.url };
 
   return (
     <>

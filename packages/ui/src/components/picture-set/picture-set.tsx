@@ -263,10 +263,10 @@ function TileFace({
           onDrawn={onDrawn}
         />
         <span
-          className="ui-picture-set-play absolute inset-0 grid place-items-center"
+          className="ui-picture-set-play absolute inset-0 flex items-center justify-center"
           aria-hidden="true"
         >
-          <span className="grid place-items-center rounded-full bg-veil p-ui-6 text-on-veil">
+          <span className="flex items-center justify-center rounded-full bg-veil p-ui-6 text-on-veil">
             <PlayIcon />
           </span>
         </span>
