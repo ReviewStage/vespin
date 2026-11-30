@@ -195,7 +195,14 @@ pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/emoji-data.ts --c
 # Every hosted answer a client decodes reads its closed sets through
 # @repo/wire's tolerant readers (lenient-read.ts), so a word the service
 # gains never fails a released build's read; --check fails on a strict set
-# beyond scripts/strict-read-sets.json, and on one in it that no longer is.
+# beyond scripts/strict-read-sets.json, on one in it that no longer is, and,
+# with STRICT_READ_SETS_BASE set, on one the base lacked. On GitHub Actions the
+# base is the merge commit's first parent, fetched here because the checkout
+# is shallow; a laptop sets none and skips that comparison.
+if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_SHA:-}" ] && [ -z "${STRICT_READ_SETS_BASE:-}" ]; then
+  git -C "$APP_REPO_ROOT" fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA"
+  export STRICT_READ_SETS_BASE="$GITHUB_SHA^1"
+fi
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/strict-read-sets.ts --check
 
 # The loopback sign-in page the desktop and the CLI serve is @repo/ui's

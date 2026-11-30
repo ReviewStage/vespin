@@ -1,7 +1,8 @@
 // strict-read-sets.ts -- checks that no hosted answer a client decodes holds a strict closed set beyond the baseline, or writes the baseline with `--write`.
 
+import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
-import { argv, exit } from "node:process";
+import { argv, env, exit } from "node:process";
 import { fileURLToPath } from "node:url";
 import { ProcedureContract, type RouterContract } from "@orpc/contract";
 import { arrayReadingKnown, strictReadSets } from "@repo/wire";
@@ -18,7 +19,11 @@ import { type AnyLiveRows, getLiveRows } from "../src/live-read.js";
  * tolerant readers (`lenient-read.ts`). The baseline holds the sets that
  * read strictly before this check stood, by procedure, and only shrinks:
  * a set not in it fails, and so does one in it that no longer reads
- * strictly, until the baseline is written again.
+ * strictly, until the baseline is written again. With
+ * `STRICT_READ_SETS_BASE` naming a git revision, as CI does, a line the
+ * baseline holds that the revision's baseline did not fails too, so a
+ * `--write` cannot grow it; with none, as on a laptop, that comparison is
+ * skipped.
  *
  * Note that the walk reads the schemas the contract declares rather than
  * their source, because a set reaches an answer through modules and
@@ -80,6 +85,29 @@ function strictSetsBeneath(router: RouterContract): ReadSetTree {
   return tree;
 }
 
+/** The base revision's baseline, or undefined with no base or none there. */
+function baseBaseline(): ReadSetTree | undefined {
+  const base = env.STRICT_READ_SETS_BASE;
+
+  if (base === undefined || base === "") return undefined;
+
+  const object = `${base}:./strict-read-sets.json`;
+
+  const git = (args: ReadonlyArray<string>) =>
+    execFileSync("git", args, {
+      cwd: fileURLToPath(new URL(".", import.meta.url)),
+      encoding: "utf8",
+    });
+
+  try {
+    git(["cat-file", "-e", object]);
+  } catch {
+    return undefined;
+  }
+
+  return Schema.decodeUnknownSync(Schema.fromJsonString(readSetTreeSchema))(git(["show", object]));
+}
+
 /** Whether a node of the tree is a procedure's paths rather than more keys. */
 function isPaths(node: ReadSetTree | ReadonlyArray<string>): node is ReadonlyArray<string> {
   return Array.isArray(node);
@@ -121,5 +149,16 @@ if (argv.includes("--write")) {
     );
   }
 
-  if (added.length > 0 || gone.length > 0) exit(1);
+  const before = baseBaseline();
+
+  const grown =
+    before === undefined ? [] : [...held].filter((line) => !new Set(lines(before)).has(line));
+
+  for (const line of grown) {
+    console.error(
+      `strict-read-sets: ${line} was added to the baseline, which only shrinks; read it through a reader of @repo/wire's lenient-read.ts instead`,
+    );
+  }
+
+  if (added.length > 0 || gone.length > 0 || grown.length > 0) exit(1);
 }
