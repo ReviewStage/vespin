@@ -196,7 +196,7 @@ export function useManagerThreadLooks({
   shown,
   newestAt,
 }: ThreadLooking): void {
-  const { mutate: markThread } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
+  const { mutateAsync: markThread } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
   const looked = useWindowLooked();
 
   const { data: markedUnread = false } = useQuery({
@@ -225,17 +225,26 @@ export function useManagerThreadLooks({
 
     if (!looked) return;
     const last = lastLook.current;
+    const opening = last === undefined || last.agentId !== agentId || last.root !== root;
 
-    if (last === undefined || last.agentId !== agentId || last.root !== root) {
-      lastLook.current = { agentId, root, newestAt };
-      markThread({ agentId, readMark: READ_MARK.READ, thread: root });
-
+    // Note that a look reads through the service's own clock, so one goes only once the thread drew a message past the last look, never on the reader looking back alone, which would read past a reply still on its way.
+    if (!opening && (newestAt === undefined || newestAt === last.newestAt || handMarked.current)) {
       return;
     }
 
-    // Note that a look reads through the service's own clock, so one goes only once the thread drew a message past the last look, never on the reader looking back alone, which would read past a reply still on its way.
-    if (newestAt === undefined || newestAt === last.newestAt || handMarked.current) return;
-    lastLook.current = { agentId, root, newestAt };
-    markThread({ agentId, readMark: READ_MARK.SEEN, thread: root });
+    const look = { agentId, root, newestAt };
+    lastLook.current = look;
+
+    // Note that a look the service did not take leaves what it read to be looked at again as the reader next looks back: the stay's opening read, or the messages it saw.
+    const missed = () => {
+      if (lastLook.current !== look) return;
+      lastLook.current = opening ? undefined : { agentId, root, newestAt: undefined };
+    };
+
+    void markThread({
+      agentId,
+      readMark: opening ? READ_MARK.READ : READ_MARK.SEEN,
+      thread: root,
+    }).then((answer) => ("failure" in answer ? missed() : undefined), missed);
   }, [agentId, root, shown, looked, newestAt, markThread]);
 }

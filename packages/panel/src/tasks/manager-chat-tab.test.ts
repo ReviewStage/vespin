@@ -191,6 +191,8 @@ async function drawChat(
     readonly reactAnswer?: Promise<FakeActAnswer>;
     /** The message whose Mark as unread the service refuses, by its id. */
     readonly unreadRefused?: string;
+    /** Whether the service refuses a move of a thread's own mark as it is asked, as one it does not reach. */
+    readonly threadMarksRefused?: () => boolean;
     /** The workspace the page writes its links under, by slug; none where it hands down none. */
     readonly linkedUnder?: string;
   } = {},
@@ -227,9 +229,12 @@ async function drawChat(
       if (request.kind === ACT_KIND.AGENTS_MARK_READ) {
         marks.push(request.payload);
 
-        if (request.payload.unreadFrom?.messageId === held.unreadRefused) {
-          return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
-        }
+        const refused =
+          (held.unreadRefused !== undefined &&
+            request.payload.unreadFrom?.messageId === held.unreadRefused) ||
+          (request.payload.thread !== undefined && held.threadMarksRefused?.() === true);
+
+        if (refused) return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
 
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { agent: manager } });
       }
@@ -649,7 +654,7 @@ test("a Mark as unread the service refuses lets New go back to where it stood: t
   );
 });
 
-test("a thread opened beside the chat moves the reader's own mark of it while they look at it: read as it opens, seen as a reply lands, nothing while the window is away, seen as they look back at a reply that landed meanwhile, and nothing as they look back at nothing new or as it closes", async () => {
+test("a thread opened beside the chat moves the reader's own mark of it while they look at it: read as it opens, seen as a reply lands, nothing while the window is away, seen as they look back at a reply that landed meanwhile, nothing as they look back at nothing new or as it closes, and seen again on a look back where the service did not take one", async () => {
   const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
 
   const thread = [
@@ -657,7 +662,12 @@ test("a thread opened beside the chat moves the reader's own mark of it while th
     { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
   ];
 
-  const { root, marks } = await drawChat(thread, { opened: "first" });
+  let refusing = false;
+
+  const { root, marks } = await drawChat(thread, {
+    opened: "first",
+    threadMarksRefused: () => refusing,
+  });
 
   /** The moves of the thread's own mark, as the window asked them. */
   const threadMarks = () =>
@@ -700,12 +710,23 @@ test("a thread opened beside the chat moves the reader's own mark of it while th
   // The reader looks away and back with nothing new drawn, which reads nothing past what the thread showed.
   look(false);
   look(true);
+
+  // A reply lands while the service cannot be reached, and the reader looks back once it can.
+  refusing = true;
+  await reply("unreached", 5);
+  refusing = false;
+  look(false);
+  look(true);
+  await settleQueries();
+
   act(() => root.unmount());
   roots.splice(roots.indexOf(root), 1);
   await settleQueries();
 
   assert.deepEqual(threadMarks(), [
     [READ_MARK.READ, "first"],
+    [READ_MARK.SEEN, "first"],
+    [READ_MARK.SEEN, "first"],
     [READ_MARK.SEEN, "first"],
     [READ_MARK.SEEN, "first"],
   ]);
