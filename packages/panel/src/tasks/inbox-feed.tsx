@@ -71,9 +71,9 @@ import {
   type FeedManagerThread,
   type FeedOrder,
   type FeedTaskThread,
+  feedNeedsYouCount,
   feedOrder,
   feedUnreadCount,
-  feedUnreads,
   inboxFeedEntries,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -121,7 +121,10 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  CHOICE_BAR_LOOK,
+  CHOICE_BAR_SIZE,
   ChannelMessage,
+  ChoiceBar,
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
@@ -192,6 +195,20 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { managerChatQuery } from "../live-reads.js";
 import { centerWithin } from "../scroll-within.js";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
+import {
+  CaughtUp,
+  FEED_LIST,
+  type FeedList,
+  FeedKeysSheet,
+  firstList,
+  PROTO_FILTER,
+  PROTO_WORDS,
+  ProtoSwitcher,
+  useProtoOptions,
+} from "./inbox-prototype.js";
+import type { FeedCardTint } from "@repo/ui";
 import {
   useFailedAgents,
   useNamedTask,
@@ -257,6 +274,19 @@ export const FEED_WORDS = {
   NOTHING_UNREAD: "Nothing unread.",
   READING: "Reading your inbox…",
 } as const;
+
+/** PROTOTYPE: how the feed's cards are set apart: the tint a card needing the reader wears, and the card the keyboard stands on. */
+const FeedLookContext = createContext<{ tint: FeedCardTint | undefined; currentKey: string | undefined }>({
+  tint: undefined,
+  currentKey: undefined,
+});
+
+/** PROTOTYPE: the look a card of `key` wears, handed to its `FeedCard`. */
+function useFeedLook(key: string): { tint: FeedCardTint | undefined; current: boolean } {
+  const { tint, currentKey } = useContext(FeedLookContext);
+
+  return { tint, current: currentKey === key };
+}
 
 /** Unreads, named with how many cards are unread, as a glyph alone names it. */
 function unreadsLabel(count: number): string {
@@ -1148,8 +1178,11 @@ function TaskThreadCard({
           readEntry(entry, acts);
         };
 
+  const look = useFeedLook(entry.key);
+
   return (
     <FeedCard
+      {...look}
       place={place}
       onOpenPlace={openPlace}
       unread={entry.unread}
@@ -1540,6 +1573,7 @@ function ManagerThreadCard({
   const scope = useRef<HTMLDivElement>(null);
   const pictures = useAgentPictureDoor(thread.agentId);
   const react = useChatReact(thread.agentId);
+  const look = useFeedLook(entry.key);
 
   // Note that the thread opens beside the feed where the feed's holder takes it; else the Manager's page opens first, since a reveal lands on a chat already drawn, as a row of its ask opens it (`useOpenManagerAsk`).
   const viewThread = () => {
@@ -1641,6 +1675,7 @@ function ManagerThreadCard({
   // Note that the words and the box stand where the Manager's own chat stands them (`AgentPlaceMentions`), so a link reads under its workspace and a pull request's chip says where it stands.
   return (
     <FeedCard
+      {...look}
       place={
         thread.managerTitle ?? (manager === undefined ? "" : agentName(manager, agents.models))
       }
@@ -1685,8 +1720,11 @@ function AgentFailedCard({
     else tasks.onShowAgent(agent.taskId, agent.id);
   };
 
+  const look = useFeedLook(entry.key);
+
   return (
     <FeedCard
+      {...look}
       place={task?.name ?? label}
       onOpenPlace={open}
       unread={entry.unread}
@@ -1889,7 +1927,9 @@ function OpenedFeed({
   head,
   phone = false,
   onViewThread,
+  shown,
 }: InboxFeedProps): React.JSX.Element {
+  const proto = useProtoOptions();
   const now = useMinute();
   const readerId = tasks.me;
   const { threads, pending: threadsPending } = useFeedThreads(readerId, workspaceId);
@@ -1921,22 +1961,38 @@ function OpenedFeed({
     [landed, entries],
   );
 
-  const [unreadsOnly, setUnreadsOnly] = useState(false);
+  // PROTOTYPE: what the feed lists, Needs you, Unread, or All, opened on the filter's first list.
+  const [list, setListNow] = useState<FeedList>(() => firstList(proto.filter));
+  const [listFilter, setListFilter] = useState(proto.filter);
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const heldUnreads = useRef<readonly string[]>([]);
+
+  if (listFilter !== proto.filter) {
+    setListFilter(proto.filter);
+    setListNow(firstList(proto.filter));
+  }
+
+  const unreadsOnly = list === FEED_LIST.UNREAD;
+  const narrowed = list !== FEED_LIST.ALL;
 
   // Note that the card a link asked for is the reader's to see though Unreads would leave it out.
   const focusKey = focus === undefined ? undefined : entryHolding(ordered.entries, focus)?.key;
 
-  const listed = useMemo(
-    () =>
-      unreadsOnly
-        ? feedUnreads(
-            ordered.entries,
-            focusKey === undefined ? heldUnreads.current : [...heldUnreads.current, focusKey],
-          )
-        : undefined,
-    [unreadsOnly, ordered, focusKey],
-  );
+  // Note that a card read, answered, or resolved while a list stands keeps its place in it until the reader changes the list, as Unreads keeps one; a card E resolved leaves it at once.
+  const listed = useMemo(() => {
+    if (!narrowed) return undefined;
+
+    if (list === FEED_LIST.NEEDS_YOU && proto.caughtUp) return { held: [], entries: [] };
+    const kept = new Set(focusKey === undefined ? heldUnreads.current : [...heldUnreads.current, focusKey]);
+    const entries = ordered.entries.filter(
+      (entry) =>
+        !dismissed.has(entry.key) &&
+        (kept.has(entry.key) ||
+          (list === FEED_LIST.UNREAD ? entry.unread : entry.need !== undefined)),
+    );
+
+    return { held: entries.map((entry) => entry.key), entries };
+  }, [narrowed, list, proto.caughtUp, ordered, focusKey, dismissed]);
 
   useLayoutEffect(() => {
     held.current = landed ? ordered.order : undefined;
@@ -1945,6 +2001,7 @@ function OpenedFeed({
 
   const cards = listed?.entries ?? ordered.entries;
   const unread = feedUnreadCount(ordered.entries);
+  const needing = proto.caughtUp ? 0 : feedNeedsYouCount(ordered.entries);
   // The cards drawn: the first pages, and as far down as the card a link asked for, however far it stands.
   const [paged, setPaged] = useState(FEED_PAGE);
   const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
@@ -1954,10 +2011,14 @@ function OpenedFeed({
   const drawn = cards.slice(0, Math.max(paged, focusAt + 1));
   const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
 
-  const toggleUnreads = () => {
+  const setList = (next: FeedList) => {
     heldUnreads.current = [];
-    setUnreadsOnly((was) => !was);
+    setDismissed(new Set());
+    setListNow(next);
   };
+
+  const toggleList = (next: FeedList) => setList(list === next ? FEED_LIST.ALL : next);
+  const toggleUnreads = () => toggleList(FEED_LIST.UNREAD);
 
   // Note that Mark all as read marks every item of the feed, which the service takes to settle the reader's chat threads too, and draws each thread and agent read at once.
   const markAll = () => {
@@ -1980,9 +2041,48 @@ function OpenedFeed({
     }
   };
 
+  // PROTOTYPE: the head's filter, as the option chosen draws it.
+  const listSwitch = (
+    <ChoiceBar
+      label={PROTO_WORDS.FILTER}
+      items={[
+        {
+          value: FEED_LIST.NEEDS_YOU,
+          label: PROTO_WORDS.NEEDS_YOU,
+          count: needing === 0 ? undefined : String(needing),
+        },
+        {
+          value: FEED_LIST.UNREAD,
+          label: PROTO_WORDS.UNREAD,
+          count: unread === 0 ? undefined : String(unread),
+        },
+        { value: FEED_LIST.ALL, label: PROTO_WORDS.ALL },
+      ]}
+      value={list}
+      look={CHOICE_BAR_LOOK.SEGMENTED}
+      size={CHOICE_BAR_SIZE.COMPACT}
+      stretch={phone}
+      onChange={setList}
+    />
+  );
+
+  const needsYouToggle = (
+    <Button
+      variant={BUTTON_VARIANT.QUIET}
+      size={BUTTON_SIZE.COMPACT}
+      pressed={list === FEED_LIST.NEEDS_YOU}
+      trailing={needing === 0 ? undefined : String(needing)}
+      onClick={() => toggleList(FEED_LIST.NEEDS_YOU)}
+    >
+      {PROTO_WORDS.NEEDS_YOU}
+    </Button>
+  );
+
   const headActions = (
     <>
-      {phone ? (
+      {proto.filter === PROTO_FILTER.SWITCH && !phone ? listSwitch : null}
+      {proto.filter === PROTO_FILTER.TOGGLE ? needsYouToggle : null}
+      {proto.filter === PROTO_FILTER.SWITCH ? null : phone ? (
         <IconButton
           icon={<MailIcon />}
           label={unreadsLabel(unread)}
@@ -2028,9 +2128,142 @@ function OpenedFeed({
   const newAbove = useNewAbove({
     scroller: stream,
     keys: drawnKeys,
-    narrowing: unreadsOnly,
+    narrowing: narrowed,
     holding: centering,
   });
+
+  // PROTOTYPE: keyboard triage. J and K stand on the next and previous card, E resolves it and goes on, U marks it read or unread, R goes into its box, Escape comes back out, and ? lists the keys.
+  const [currentKey, setCurrentKey] = useState<string | undefined>(undefined);
+  const [sheet, setSheet] = useState(false);
+  const keysOn = proto.keys && shown;
+  const resolveItems = useInboxResolver();
+
+  const cardElement = (key: string): HTMLElement | undefined =>
+    [...(stream.current?.querySelectorAll<HTMLElement>("[data-place-key]") ?? [])].find(
+      (each) => each.dataset.placeKey === key,
+    );
+
+  // Note that the card stood on is brought to the top of the feed's own scroller, a hair under its edge, so its head and its first message read first.
+  const reveal = (key: string) =>
+    requestAnimationFrame(() => {
+      const lines = stream.current;
+      const card = cardElement(key);
+
+      if (lines === null || card === undefined) return;
+      const top =
+        card.getBoundingClientRect().top - lines.getBoundingClientRect().top + lines.scrollTop - 12;
+      lines.scrollTo({ top, behavior: "smooth" });
+    });
+
+  const standOn = (key: string | undefined) => {
+    setCurrentKey(key);
+
+    if (key !== undefined) reveal(key);
+  };
+
+  const currentAt = currentKey === undefined ? -1 : cards.findIndex((entry) => entry.key === currentKey);
+  const current = currentAt === -1 ? undefined : cards[currentAt];
+
+  const step = (by: 1 | -1) => {
+    if (cards.length === 0) return;
+    const next = currentAt === -1 ? 0 : Math.min(Math.max(currentAt + by, 0), cards.length - 1);
+    standOn(cards[next]?.key);
+  };
+
+  const resolveCurrent = () => {
+    if (current === undefined) return;
+
+    if (current.kind === FEED_ENTRY.TASK_THREAD) resolveItems([current.item]);
+
+    if (current.kind === FEED_ENTRY.MANAGER_THREAD) resolveItems(current.asks.map(({ item }) => item));
+    readEntry(current, acts);
+    const next = cards[currentAt + 1] ?? cards[currentAt - 1];
+
+    if (narrowed) setDismissed((was) => new Set(was).add(current.key));
+    standOn(next?.key);
+  };
+
+  const toggleCurrentRead = () => {
+    if (current === undefined) return;
+
+    if (current.unread) {
+      readEntry(current, acts);
+
+      return;
+    }
+
+    switch (current.kind) {
+      case FEED_ENTRY.TASK_THREAD:
+        void acts.marks.onMark(current.item, true, { quiet: true });
+
+        return;
+      case FEED_ENTRY.MANAGER_THREAD:
+        acts.markAgent({
+          agentId: current.thread.agentId,
+          readMark: READ_MARK.UNREAD,
+          thread: current.thread.rootId,
+        });
+
+        return;
+      case FEED_ENTRY.AGENT_FAILED:
+        acts.markAgent({ agentId: current.agent.id, readMark: READ_MARK.UNREAD });
+
+        return;
+      default:
+        absurd(current);
+    }
+  };
+
+  const replyToCurrent = () => {
+    const card = current === undefined ? undefined : cardElement(current.key);
+    const box = card?.querySelector<HTMLElement>('textarea, [contenteditable="true"]');
+    box?.focus();
+  };
+
+  useAppCommand(APP_COMMAND.NEXT_INBOX_ITEM, keysOn ? () => step(1) : undefined, FOCUSED_OFFER);
+  useAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM, keysOn ? () => step(-1) : undefined, FOCUSED_OFFER);
+  useAppCommand(APP_COMMAND.RESOLVE, keysOn && current !== undefined ? resolveCurrent : undefined, FOCUSED_OFFER);
+  useAppCommand(APP_COMMAND.TOGGLE_READ, keysOn && current !== undefined ? toggleCurrentRead : undefined, FOCUSED_OFFER);
+  useAppCommand(APP_COMMAND.REPLY_TO_SELECTION, keysOn && current !== undefined ? replyToCurrent : undefined, FOCUSED_OFFER);
+
+  // Note that ? and Escape out of a card's box are heard on the window while no field or dialog holds the keys, as the keymap's plain letters are.
+  useEffect(() => {
+    if (!keysOn) return undefined;
+
+    const heard = (event: KeyboardEvent) => {
+      const target = event.target;
+      const typing =
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.matches("input, textarea, select"));
+
+      if (event.key === "Escape" && typing && target.closest("[data-place-key]") !== null) {
+        const key = (target.closest("[data-place-key]") as HTMLElement).dataset.placeKey;
+        target.blur();
+        setCurrentKey(key);
+        event.stopPropagation();
+
+        return;
+      }
+
+      if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
+
+      if (document.querySelector('[aria-modal="true"]') !== null) return;
+
+      if (event.key === "?") {
+        event.preventDefault();
+        setSheet(true);
+      }
+    };
+
+    window.addEventListener("keydown", heard, { capture: true });
+
+    return () => window.removeEventListener("keydown", heard, { capture: true });
+  }, [keysOn]);
+
+  const look = useMemo(
+    () => ({ tint: proto.tint, currentKey: keysOn ? currentKey : undefined }),
+    [proto.tint, keysOn, currentKey],
+  );
 
   // Note that the card a link asked for is brought to the middle of the feed's own scroller as it lands, so the reader meets the item the link named, and held there as the cards take their size, each card's body drawn once its item's controller stands, until the reader scrolls themselves.
   useLayoutEffect(() => {
@@ -2093,6 +2326,8 @@ function OpenedFeed({
       )}
       <div ref={feedFrame} className="inbox-feed-frame relative flex min-h-0 flex-1 flex-col">
         <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...newAbove} />
+        {managerId === undefined ? <ProtoSwitcher /> : null}
+        <FeedKeysSheet open={sheet} onDismiss={() => setSheet(false)} />
         <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
           {/* Note that under the window's head the cards open a section's gap below its hairline, as a collection page's content opens under its toolbar (`CollectionPage`). */}
           <div
@@ -2110,8 +2345,13 @@ function OpenedFeed({
                 </ErrorState>
               </ReplayUnmask>
             ) : null}
+            {proto.filter === PROTO_FILTER.SWITCH && phone ? (
+              <div className="pb-section-gap">{listSwitch}</div>
+            ) : null}
             {waiting && !readFailed ? (
               <InboxFeedSkeleton />
+            ) : cards.length === 0 && list === FEED_LIST.NEEDS_YOU && !readFailed ? (
+              <CaughtUp unread={unread} onShow={setList} />
             ) : cards.length === 0 ? (
               readFailed ? null : (
                 <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
@@ -2119,6 +2359,7 @@ function OpenedFeed({
                 </EmptyState>
               )
             ) : (
+              <FeedLookContext.Provider value={look}>
               <FeedCards>
                 {drawn.map((entry, at) => (
                   <FeedSlot
@@ -2132,6 +2373,7 @@ function OpenedFeed({
                   />
                 ))}
               </FeedCards>
+              </FeedLookContext.Provider>
             )}
           </div>
         </div>

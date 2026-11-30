@@ -29,14 +29,43 @@ import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { MetaReason } from "../meta-reason/meta-reason.js";
 import { Skeleton } from "../skeleton/skeleton.js";
 
+/**
+ * PROTOTYPE (agent/prototype-inbox-ergonomics, never merged): how a card that
+ * needs the reader is set apart beyond its reason words: an amber rail down
+ * its leading edge, or a faint amber wash over its ground.
+ */
+export const FEED_CARD_TINT = {
+  NONE: "none",
+  RAIL: "rail",
+  WASH: "wash",
+} as const;
+
+export type FeedCardTint = (typeof FEED_CARD_TINT)[keyof typeof FEED_CARD_TINT];
+
+/** PROTOTYPE: each tint's classes on the card's inner frame. */
+const TINT_CLASS = {
+  [FEED_CARD_TINT.NONE]: "",
+  [FEED_CARD_TINT.RAIL]:
+    "before:pointer-events-none before:absolute before:inset-y-ui-12 before:left-0 before:w-[3px] before:rounded-r-full before:bg-attention before:content-['']",
+  [FEED_CARD_TINT.WASH]: "bg-[color-mix(in_srgb,var(--ui-color-attention)_7%,transparent)]",
+} as const satisfies Record<FeedCardTint, string>;
+
+/** PROTOTYPE: the ring the keyboard's current card wears. */
+const CURRENT_CLASS =
+  "after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_0_0_1.5px_var(--ui-color-text-muted)] after:content-['']";
+
 /** A feed card's frame: its head's row, and its body under it, which the card and its skeleton both stand in. */
 function FeedCardFrame({
   head,
   inert,
+  tint = FEED_CARD_TINT.NONE,
+  current = false,
   children,
 }: {
   head: ReactNode;
   inert?: boolean | undefined;
+  tint?: FeedCardTint | undefined;
+  current?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -45,8 +74,11 @@ function FeedCardFrame({
       look={CARD_LOOK.SURFACE}
       padding={CARD_PADDING.FLUSH}
       inert={inert}
+      data-current={current ? "true" : undefined}
     >
-      <div className="ui-feed-card isolate">
+      <div
+        className={`ui-feed-card relative isolate rounded-[inherit] ${TINT_CLASS[tint]} ${current ? CURRENT_CLASS : ""}`}
+      >
         <div className="ui-feed-card-head relative z-2 flex min-w-0 items-center gap-icon-gap px-card-head-inline pt-card-head-block">
           {head}
         </div>
@@ -70,8 +102,14 @@ export function FeedCard({
   unread = false,
   need,
   actions,
+  tint,
+  current,
   children,
 }: {
+  /** PROTOTYPE: how the card is set apart while it needs the reader; none where it is not. */
+  tint?: FeedCardTint | undefined;
+  /** PROTOTYPE: whether the keyboard's j/k stand on this card. */
+  current?: boolean | undefined;
   /** Where the entry stands: the Manager's name, or the task's. */
   place: string;
   /** Opens where the entry stands: the Manager's chat, or the task. */
@@ -87,6 +125,8 @@ export function FeedCard({
 }): React.JSX.Element {
   return (
     <FeedCardFrame
+      tint={need === undefined ? FEED_CARD_TINT.NONE : tint}
+      current={current}
       head={
         <>
           <span className="ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption">

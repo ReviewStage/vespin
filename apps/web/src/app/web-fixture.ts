@@ -24,7 +24,8 @@ const FIXTURE_PARAMETER = "fixture";
  * with no change in this file.
  */
 export function developmentFixtureProfile(search: string): RunProfile | undefined {
-  if (!import.meta.env.DEV) return undefined;
+  // PROTOTYPE (agent/prototype-inbox-ergonomics, never merged): the fixture is open in a production build too, so its Preview stands on synthetic data with no backend.
+  if (!import.meta.env.DEV && import.meta.env.VITE_PROTOTYPE_FIXTURE !== "1") return undefined;
   const named = new URLSearchParams(search).get(FIXTURE_PARAMETER);
 
   return Object.values(RUN_PROFILE).find((profile) => profile === named);

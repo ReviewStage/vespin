@@ -367,6 +367,8 @@ const STAGED_EXPERIMENTS = {
   [EXPERIMENT.MOVE_AGENTS]: true,
   [EXPERIMENT.MERGE_QUEUE]: true,
   [EXPERIMENT.GOALS]: true,
+  // Prototype (agent/prototype-inbox-ergonomics): the Inbox feed on, so the fixture's Inbox draws its cards.
+  [EXPERIMENT.INBOX_FEED]: true,
 } as const;
 
 /** Main's settings with the staged experiments on, one object for each of main's, so a staging that moves nothing of them hands nothing new. */
