@@ -15,6 +15,7 @@
 import { knownAsk } from "@repo/features/inbox-list-model";
 import { INBOX_MESSAGE_AUTHOR, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { ChannelMessage, LineClamp, TIME_LOOK, Time } from "@repo/ui";
@@ -25,10 +26,12 @@ import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
+import { ChatMessageBody } from "./chat-message-body.js";
 import { filesByName } from "./file-chips.js";
 import { AnsweredCard } from "./inbox-ask-controls.js";
 import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
+import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
 /** Who wrote a feed card's message. */
@@ -171,7 +174,7 @@ export function FeedMessage({
  * item's thread, its picks checked; none for a reply that answers nothing,
  * or answers an ask the read no longer carries or this build does not know.
  */
-export function AnswerHead({
+function AnswerHead({
   item,
   message,
 }: {
@@ -305,5 +308,48 @@ export function HeldItemMessage({
         <MessageWords itemId={item.id} message={message} images={images} />
       </Clamped>
     </FeedMessage>
+  );
+}
+
+/**
+ * One message of a Manager's chat thread in a feed card: its writer, and
+ * its files and words as the chat draws them (`ChatMessageBody`), so a
+ * picture a member's words name stands where its marker does; its words
+ * stopped at six lines with Show more, and quoted into the card's box by
+ * Reply over them, as the thread's tab offers.
+ */
+export function ChatThreadMessage({
+  message,
+  writer,
+  actions,
+  under,
+}: {
+  message: ManagerChatLiveMessage;
+  writer: FeedWriter;
+  actions: ChatMessageActions;
+  under: ReactNode;
+}): React.JSX.Element {
+  return (
+    <ChatMessageBody message={message}>
+      {(body) => (
+        <FeedMessage
+          messageId={message.id}
+          writer={writer}
+          at={message.createdAt}
+          edited={message.editedAt !== null}
+          actions={actions}
+          under={under}
+        >
+          {body.files}
+          {body.words === null ? null : (
+            <LineClamp>
+              <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+                {body.words}
+              </div>
+            </LineClamp>
+          )}
+        </FeedMessage>
+      )}
+    </ChatMessageBody>
   );
 }

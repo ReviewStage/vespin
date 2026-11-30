@@ -128,7 +128,6 @@ import {
   FeedCard,
   FeedCardSkeleton,
   IconButton,
-  LineClamp,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
   NewMessagesRule,
@@ -191,6 +190,7 @@ import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import {
   AskAnswerMessage,
+  ChatThreadMessage,
   FEED_WRITER,
   FeedMessage,
   type FeedWriter,
@@ -216,9 +216,8 @@ import {
   useMessageResolve,
 } from "./manager-chat-ask.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
-import { ChatMessageBody, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
+import { ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
-import { REPLY_SCOPE } from "./reply-to-selection.js";
 import {
   AgentPlaceMentions,
   HolderPlaceMentions,
@@ -1241,35 +1240,18 @@ function ThreadMessageLine({
             : { userId: message.authorUserId, name: message.authorName },
       };
 
-  // Note that the message's files and words are the chat's own (`ChatMessageBody`), so a picture a member's words name stands where its marker does.
   return (
-    <ChatMessageBody message={message}>
-      {(body) => (
-        <FeedMessage
-          messageId={message.id}
-          writer={writer}
-          at={message.createdAt}
-          edited={message.editedAt !== null}
-          actions={actions}
-          under={
-            <>
-              <ChatMessageAsk messageId={message.id} />
-              <ChatReactions message={message} react={react} />
-            </>
-          }
-        >
-          {body.files}
-          {/* Note that the words may be quoted into the card's box by Reply over them, as the thread's tab offers. */}
-          {body.words === null ? null : (
-            <LineClamp>
-              <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
-                {body.words}
-              </div>
-            </LineClamp>
-          )}
-        </FeedMessage>
-      )}
-    </ChatMessageBody>
+    <ChatThreadMessage
+      message={message}
+      writer={writer}
+      actions={actions}
+      under={
+        <>
+          <ChatMessageAsk messageId={message.id} />
+          <ChatReactions message={message} react={react} />
+        </>
+      }
+    />
   );
 }
 

@@ -123,7 +123,7 @@ const THREAD_ASK_WORDS = {
 } as const;
 
 /** Words for whom an ask waits on: "Waiting on Grace Hopper". */
-export function waitingOnWords(name: string): string {
+function waitingOnWords(name: string): string {
   return `Waiting on ${name}`;
 }
 
