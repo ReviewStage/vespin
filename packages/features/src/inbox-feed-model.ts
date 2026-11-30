@@ -658,7 +658,7 @@ export function feedThreadPlace(
 /** Where the reader's reminder stands on one message of its thread: the message it was set on, and whether its time has come. */
 export interface MessageReminder {
   readonly messageId: string;
-  /** Whether its time has come, which marks the message until the reminder is removed or set again, however the thread is read. */
+  /** Whether its time has come, which marks the message until the reminder is removed or set again, or, on a Manager's thread, the thread is read after it. */
   readonly due: boolean;
 }
 
@@ -680,18 +680,26 @@ export function itemMessageReminder(
   return { messageId: remindMessageId, due: remindAt === undefined || remindAt <= now };
 }
 
-/** The message of a Manager's chat thread the reader's reminder stands on, at `now`; none where it stands on the thread as a whole, none stands, or a change since it was set ended it, as the feed weighs the thread's reminder (`threadReminder`). */
+/** The message of a Manager's chat thread the reader's reminder stands on, at `now`; none where it stands on the thread as a whole, none stands, a change since it was set ended it, or it came due and the reader read the thread after, which settles it, as the feed weighs the thread's reminder (`threadReminder`). */
 export function threadMessageReminder(
   thread: Pick<
     ManagerThreadView,
-    "remindAt" | "remindThrough" | "remindMessageId" | "lastActivityAt"
+    "remindAt" | "remindThrough" | "remindMessageId" | "lastActivityAt" | "readThrough"
   >,
   now: number,
 ): MessageReminder | undefined {
-  const { remindAt, remindThrough, remindMessageId, lastActivityAt } = thread;
+  const { remindAt, remindThrough, remindMessageId, lastActivityAt, readThrough } = thread;
   const ended = remindThrough !== null && lastActivityAt > remindThrough;
+  const settled =
+    remindAt !== null && remindAt <= now && readThrough !== null && readThrough >= remindAt;
 
-  if (remindAt === null || ended || remindMessageId === undefined || remindMessageId === null) {
+  if (
+    remindAt === null ||
+    ended ||
+    settled ||
+    remindMessageId === undefined ||
+    remindMessageId === null
+  ) {
     return undefined;
   }
 

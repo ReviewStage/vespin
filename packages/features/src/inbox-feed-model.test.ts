@@ -393,9 +393,14 @@ describe("the message a reminder stands on", () => {
       { messageId: REPLY, due: false },
     ],
     [
-      "come due, and still marked once the thread is read after it",
-      thread({ remindAt: 9_000, remindThrough: 5_000, readThrough: 9_500, remindMessageId: REPLY }),
+      "come due",
+      thread({ remindAt: 9_000, remindThrough: 5_000, remindMessageId: REPLY }),
       { messageId: REPLY, due: true },
+    ],
+    [
+      "come due and settled by the thread read after it",
+      thread({ remindAt: 9_000, remindThrough: 5_000, readThrough: 9_500, remindMessageId: REPLY }),
+      undefined,
     ],
     [
       "set on the thread as a whole",
