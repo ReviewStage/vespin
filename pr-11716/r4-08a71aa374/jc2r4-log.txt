@@ -1,0 +1,22 @@
+pinned to 08a71aa374
+== bundle PJjc2r4 base 08a71aa374b
+  built 08a71aa374b base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+after-iphone-light-managers: fails 1 shots 19 Assert that "Teal" is visible... FAILED
+after-iphone-dark-managers: fails 2 shots 5   Swiping in RIGHT direction on "Release manager"... FAILED
+after-ipad27-light-landscape-managers: fails 1 shots 16 Assert that "Teal" is visible... FAILED
+after-ipad27-dark-landscape-managers: fails 1 shots 16 Assert that "Teal" is visible... FAILED
+before: main 429e68bd57
+== bundle PJjc2r4main base 429e68bd57e
+  built 429e68bd57e base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+before-iphone-light-managers: fails 1 shots 19 Assert that "Teal" is visible... FAILED
+before-iphone-dark-managers: fails 1 shots 19 Assert that "Teal" is visible... FAILED
+before-ipad27-light-landscape-managers: fails 1 shots 16 Assert that "Teal" is visible... FAILED
+before-ipad27-dark-landscape-managers: fails 1 shots 16 Assert that "Teal" is visible... FAILED
