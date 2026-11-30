@@ -1421,7 +1421,7 @@ const AgentConversation = memo(function AgentConversation({
     resolveOf,
   });
 
-  const reminders = useChatReminders({ agentId: id, chatMessages });
+  const reminders = useChatReminders({ agentId: id, chatMessages, rows: chatPage?.messages });
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   // Note that a regular window's bar stands Pin and Archive as glyphs before ⋯, as Mail stands its acts, and ⋯ keeps the rest; a compact window keeps them all in ⋯.

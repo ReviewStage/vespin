@@ -579,7 +579,7 @@ function ChannelSaid({
       {repliedTo === undefined || open === undefined ? null : (
         <RepliedTo excerpt={repliedTo.excerpt} onOpen={() => open(repliedTo.root)} />
       )}
-      {/* Note that a message's pictures name who sent it and when in their viewer's bar, and each of them and its files leads its long press with Reply in thread, as Messages leads a photo's with Reply, and ends it with Add reaction, so a message of files alone opens its thread and takes a reaction too. */}
+      {/* Note that a message's pictures name who sent it and when in their viewer's bar, and each of them and its files leads its long press with Reply in thread, as Messages leads a photo's with Reply, and ends it with Add reaction and Remind me about this, so a message of files alone opens its thread, takes a reaction, and holds a reminder too. */}
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
           <PictureSet

@@ -395,7 +395,12 @@ export function ManagerThread({
     resolveOf,
   });
 
-  const reminders = useChatReminders({ agentId: id, chatMessages, root });
+  const reminders = useChatReminders({
+    agentId: id,
+    chatMessages,
+    rows: chatPage?.messages,
+    root,
+  });
 
   // A reply of the reader's the service refused, marked Not delivered where it went, with Retry, Edit, and Delete, by the key it went under.
   const sending = chatPage?.sending;
