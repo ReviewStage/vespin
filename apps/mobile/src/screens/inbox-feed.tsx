@@ -1286,8 +1286,13 @@ function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
                   label: RESOLVE,
                   symbol: GLYPH.RESOLVED,
                   tone: ROW_ACTION_TONE.DONE,
-                  // Note that the card's open items close as one write with one Undo, which a notice per item would each replace (`resolveMany`).
-                  onPress: () => acts.resolveMany(open),
+                  // Note that one open item resolves as a row's does, its Undo standing as it is pressed, so a later swipe's stands over it; several close as one write with one Undo, which a notice per item would each replace (`resolveMany`).
+                  onPress: () => {
+                    const [only] = open;
+
+                    if (open.length === 1 && only !== undefined) acts.resolve(only);
+                    else acts.resolveMany(open);
+                  },
                 },
               ],
       };
