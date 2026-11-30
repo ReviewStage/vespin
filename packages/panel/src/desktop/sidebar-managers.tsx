@@ -60,6 +60,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useMemo, useRef } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { useSteadyDoor } from "../steady-door.js";
 import { type ManagerSortControl, useManagerSort } from "../tasks/manager-sort.js";
 import {
   sameForManagers,
@@ -171,6 +172,8 @@ export function SidebarManagerRow({
   const more = !useCoarsePointer();
   // Note that the row acts through the window's agents control as it stands, which moves as a task opens, so it reads it itself rather than the sidebar handing it on (`sidebar-open.tsx`).
   const agents = useManagerAgents(useSidebarOpen((open) => open.tasks.agents, sameForManagers));
+  // Note that the press stands across draws, because the column hands one made anew on each, and the row holds while what it is handed does (`ManagerRow`).
+  const open = useSteadyDoor(onOpen);
 
   return (
     <ManagerRow
@@ -184,7 +187,7 @@ export function SidebarManagerRow({
       place={place}
       nest={nest}
       look={AGENT_ROW_LOOK.SIDEBAR}
-      onOpen={onOpen}
+      onOpen={open}
     />
   );
 }
