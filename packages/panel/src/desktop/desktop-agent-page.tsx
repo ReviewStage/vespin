@@ -82,6 +82,7 @@ import {
   NO_BACK_KEY,
   NOT_FOUND_THING,
   NotFound,
+  PANE_BAR_SIZE,
   PaneBar,
   SideSplit,
   SKELETON_KIND,
@@ -768,6 +769,7 @@ function OwnAgentPage({
         subject={{ task: "", tab: threadTab(besideThread, agent.id) }}
       >
         <PaneBar
+          size={PANE_BAR_SIZE.HEAD}
           start={
             split.alone ? (
               <BackButton
