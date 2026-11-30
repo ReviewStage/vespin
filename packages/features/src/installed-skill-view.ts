@@ -79,15 +79,11 @@ export const installedSkillDraftParamsSchema = installedSkillDraftRequestSchema;
 /** A skill created from the form, as the service takes it. */
 export const installedSkillCreateParamsSchema = installedSkillCreateRequestSchema;
 
-export type InstalledSkillCreateParams = typeof installedSkillCreateParamsSchema.Type;
-
 /** A skill written over from the form, by id. */
 export const installedSkillUpdateParamsSchema = EffectSchema.Struct({
   skillId: wireUuidSchema,
   form: skillFormSchema,
 });
-
-export type InstalledSkillUpdateParams = typeof installedSkillUpdateParamsSchema.Type;
 
 /** One skill's folder read from a Mac, installed as the service takes it. */
 export const installedSkillImportParamsSchema = installedSkillImportRequestSchema;
@@ -124,15 +120,11 @@ export const installedSkillDraftViewSchema = EffectSchema.Union([
   pasteFailed,
 ]);
 
-export type InstalledSkillDraftView = typeof installedSkillDraftViewSchema.Type;
-
 /** A skill created or changed, or why it was not. */
 export const installedSkillWrittenViewSchema = EffectSchema.Union([
   installedSkillWrittenAnswerSchema,
   pasteFailed,
 ]);
-
-export type InstalledSkillWrittenView = typeof installedSkillWrittenViewSchema.Type;
 
 /** A skill removed, or why it stands. */
 export const installedSkillRemovedViewSchema = answerView(installedSkillsContract.remove, {

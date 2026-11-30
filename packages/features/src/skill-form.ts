@@ -27,7 +27,7 @@ import {
 } from "./skill-file.js";
 
 /** The bounds on a form's fields. */
-export const SKILL_FORM_BOUNDS = {
+const SKILL_FORM_BOUNDS = {
   /** The Agent Skills convention's longest description. */
   MAX_DESCRIPTION_CHARS: 1024,
   /** The other keys a pasted `SKILL.md` carries beside the form's, which fit in one. */
@@ -71,7 +71,7 @@ export const EMPTY_SKILL_FORM: SkillForm = {
 };
 
 /** The description a form's skill is written with: its own, else its instructions' first non-empty line, within the bound. */
-export function formDescription(form: Pick<SkillForm, "description" | "instructions">): string {
+function formDescription(form: Pick<SkillForm, "description" | "instructions">): string {
   const own = form.description.trim();
   const line = form.instructions.split(/\r?\n/u).find((each) => each.trim() !== "") ?? "";
 

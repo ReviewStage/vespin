@@ -193,8 +193,6 @@ const draftChoiceSchema = EffectSchema.Struct({
   path: EffectSchema.String,
 });
 
-export type InstalledSkillDraftChoice = typeof draftChoiceSchema.Type;
-
 const draftChooseSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(SKILL_DRAFT_KIND.CHOOSE),
   owner: EffectSchema.String,
