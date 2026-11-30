@@ -74,6 +74,7 @@ import {
   FOLLOW_UP_TURNS,
   GOAL_CLEARED_TURN,
   GOAL_REFUSED_TURN,
+  GOAL_REPLACED_PAST_UNRECOVERABLE,
   GOAL_UNRECOVERABLE_TURN,
   SHORT_TURN,
   STOPPED_COMMAND,
@@ -396,6 +397,31 @@ it.effect.each([
           "type" in message && message.type === RUNNER_EVENT.GOAL ? [message.event] : [],
         ),
         goal,
+      );
+    }),
+);
+
+it.effect(
+  "sets a goal whose line interrupted a turn an error cleared the goal in, the warning being that turn's",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([], "Working toward the goal.");
+      const { prompted, write, run } = yield* launch(GOAL_REPLACED_PAST_UNRECOVERABLE, service);
+      yield* write(CONFIG);
+      yield* write(FIRST_MESSAGE);
+      yield* service.seen;
+      yield* Queue.take(prompted);
+      yield* write({
+        type: INPUT_LINE.MESSAGE,
+        content: [{ type: "text", text: "/goal every billing test passes" }],
+      });
+
+      yield* Fiber.join(run);
+      assert.deepEqual(
+        service.applied.flatMap(({ message }) =>
+          "type" in message && message.type === RUNNER_EVENT.GOAL ? [message.event] : [],
+        ),
+        [GOAL_EVENT.CLEARED, GOAL_EVENT.SET],
       );
     }),
 );

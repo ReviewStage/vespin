@@ -65,6 +65,8 @@ export function goalLineMove(text: string, standing: string | undefined): Runner
 export interface GoalAsked {
   readonly prompt: string;
   readonly move: RunnerGoal;
+  /** Whether the documented warning of an error that cleared the goal came while it was held, which, should the `result` answering it follow, cleared it in its own turn. */
+  readonly warned?: true;
 }
 
 /** The name the SDK's `result` gives a turn `/goal` completed without entering the agent loop (`local_command`). */
@@ -92,7 +94,7 @@ export function goalSetIn(
   if (prompts === undefined || !prompts.includes(asked.prompt)) return undefined;
   const refused = result.subtype === "success" && result.local_command === GOAL_COMMAND;
 
-  return { set: refused ? undefined : asked.move };
+  return { set: refused || asked.warned === true ? undefined : asked.move };
 }
 
 /** The goal a message of the CLI's says it cleared, where it is the documented warning of an error that clears it, said as the SDK's banner for a warning (`SDKInformationalMessage`); none for any other message. */

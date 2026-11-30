@@ -826,6 +826,11 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
 
     if (set !== undefined) MutableRef.set(launch.goalAsked, undefined);
 
+    // Note that a warning ahead of a `result` answering another line was that turn's, so the line held goes on unwarned.
+    if (set === undefined && asked?.warned === true) {
+      MutableRef.set(launch.goalAsked, { prompt: asked.prompt, move: asked.move });
+    }
+
     if (set?.set !== undefined) {
       MutableRef.set(launch.goal, set.set.condition);
       yield* launch.sink.emit(set.set);
@@ -833,15 +838,14 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
   }
 
   // The documented warning of an error that cleared the goal is said ahead of the banner itself.
-  // Note that a goal the warning cleared in the turn its line opened, still held, is the one it names, and is set no more.
-  const cleared = goalClearedBy(
-    message,
-    MutableRef.get(launch.goal) ?? MutableRef.get(launch.goalAsked)?.move.condition,
-  );
+  // Note that a goal line still held is marked warned, since the warning may be its own turn's, which its `result` then says (`goalSetIn`), or an earlier turn's.
+  const held = MutableRef.get(launch.goalAsked);
+  const cleared = goalClearedBy(message, MutableRef.get(launch.goal) ?? held?.move.condition);
 
   if (cleared !== undefined) {
     MutableRef.set(launch.goal, undefined);
-    MutableRef.set(launch.goalAsked, undefined);
+
+    if (held !== undefined) MutableRef.set(launch.goalAsked, { ...held, warned: true });
     yield* launch.sink.emit(cleared);
   }
 
