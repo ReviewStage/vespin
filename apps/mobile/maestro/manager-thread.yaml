@@ -24,7 +24,7 @@ env:
 # under the message they answer; the replies themselves stand in the thread
 # alone.
 - assertVisible: "On it. The invitations agent has its pull request open.*"
-- assertVisible: "2 replies"
+- assertVisible: "2 replies.*"
 - assertNotVisible: "Which pull request is it?"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -33,7 +33,7 @@ env:
 # its replies, and the replies in their runs; on its own page in a compact
 # window, and on an iPad in the inspector beside the chat, whose own
 # messages still stand, with the chat's bar offering to hide it.
-- tapOn: "2 replies"
+- tapOn: "2 replies.*"
 - extendedWaitUntil:
     visible: "Which pull request is it?"
     timeout: 10000
@@ -82,7 +82,7 @@ env:
     visible: "Thanks, reviewing it now."
     timeout: 10000
 - extendedWaitUntil:
-    visible: "3 replies"
+    visible: "3 replies.*"
     timeout: 10000
 - runFlow: subflows/lower-keyboard.yaml
 - takeScreenshot: manager-thread-replied
@@ -91,7 +91,7 @@ env:
 - runFlow:
     file: subflows/leave-thread.yaml
 - extendedWaitUntil:
-    visible: "3 replies"
+    visible: "3 replies.*"
     timeout: 10000
 - assertNotVisible: "Thanks, reviewing it now."
 # A message no one answered offers Reply in thread from its long press, which
@@ -109,7 +109,7 @@ env:
 - runFlow:
     file: subflows/leave-thread.yaml
 - extendedWaitUntil:
-    visible: "3 replies"
+    visible: "3 replies.*"
     timeout: 10000
 - scrollUntilVisible:
     element: "invite-preview.png"

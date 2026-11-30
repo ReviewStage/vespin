@@ -1763,7 +1763,7 @@ describe("managerChatItems", () => {
     expect(managerThreadItems(view, "gone", [], reading)).toBeUndefined();
   });
 
-  it("says each thread's reason after its summary and over its replies, and beside Reply in thread on a root asking before anyone answered", () => {
+  it("says each thread's reason after its summary and over its replies, beside Reply in thread on a root asking before anyone answered, and when its last reply came", () => {
     const rows = [
       row("r1", 2, {
         authorKind: MANAGER_CHAT_AUTHOR.PERSON,
@@ -1793,12 +1793,14 @@ describe("managerChatItems", () => {
     };
 
     const summaries = managerChatItems(view, [], reading).flatMap((item) =>
-      item.kind === TRANSCRIPT_ITEM.SAID ? [[item.thread?.words, item.thread?.reason]] : [],
+      item.kind === TRANSCRIPT_ITEM.SAID
+        ? [[item.thread?.words, item.thread?.reason, item.thread?.last]]
+        : [],
     );
 
     expect(summaries).toEqual([
-      ["Reply in thread", asked],
-      ["1 reply", answered],
+      ["Reply in thread", asked, undefined],
+      ["1 reply", answered, expect.stringMatching(/^Last reply today at \d{1,2}:\d{2} [AP]M$/)],
     ]);
 
     const rule = managerThreadItems(view, "q1", [], reading)?.find(

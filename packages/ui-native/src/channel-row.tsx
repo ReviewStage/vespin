@@ -16,7 +16,7 @@ import { MetaReason } from "./meta-reason.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender, ChatThreadMark } from "./transcript-model.js";
 
@@ -38,9 +38,6 @@ const HOLD_OPENS_NOTHING = () => undefined;
 /** How many of a thread's repliers' faces its summary shows, the rest counted in its words alone, as the panel's shows three. */
 const REPLIER_FACES = 3;
 
-/** How far the summary's press reaches past its line, above and below, so a short line takes a press across the system's least target. */
-const SUMMARY_REACH = { top: 10, bottom: 10 } as const;
-
 const styles = StyleSheet.create({
   seated: { flexDirection: "row", alignItems: "flex-start" },
   // Note that a reminded message's tint reaches a step past its seat and its words, as the panel's row wash does, so its face and words keep their places.
@@ -57,13 +54,19 @@ const styles = StyleSheet.create({
   name: { flexShrink: 1, fontWeight: "600" },
   // Note that a name's press gives way as its words do, so a long name is cut rather than pushing its time out.
   sender: { flexShrink: 1 },
+  // Note that the bar is at least the system's least target tall, so it takes a finger's press without reaching past its own outline.
   summary: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
-    maxWidth: "100%",
-    gap: 6,
+    alignSelf: "stretch",
+    minHeight: PRESS_SIZE,
+    gap: 8,
+    paddingHorizontal: SPACE.ROW,
+    paddingVertical: 6,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    borderRadius: RADIUS.BLOCK,
   },
+  summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.TIME },
   faces: { flexDirection: "row", gap: 2 },
   rule: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW },
   ruleLine: { flex: 1, height: StyleSheet.hairlineWidth },
@@ -252,12 +255,14 @@ function ReminderLine() {
 }
 
 /**
- * A thread's summary under the message it hangs on: up to three of its
- * repliers' faces and how many replies it holds, in the ink a link stands
- * in, which opens the thread (`onOpen`), then why it needs the reader or
- * where its asks stand (`MetaReason`), as the panel's summary says it; Reply
- * in thread beside the reason where no one answered yet, and none where no
- * one answered and it says nothing.
+ * A thread's summary under the message it hangs on, drawn as the panel's
+ * thread bar, after Slack's: one rounded, outlined row across the column
+ * that opens the thread wherever it is pressed (`onOpen`), holding up to
+ * three of its repliers' faces, how many replies it holds in the accent's
+ * ink, why it needs the reader or where its asks stand (`MetaReason`), when
+ * the last reply came, and a chevron at its end; Reply in thread in the
+ * count's place where no one answered yet, and none where no one answered
+ * and it says nothing.
  */
 export function ThreadReplies({
   thread,
@@ -270,36 +275,45 @@ export function ThreadReplies({
 }) {
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.WRITER);
+  const chevronSize = useScaledSize(ROLE_SIZE.TIME);
 
   if (thread.replies === 0 && thread.reason === undefined) return null;
+
+  const heard = [thread.words, thread.reason?.words, thread.last].filter(
+    (words) => words !== undefined,
+  );
 
   return (
     <Press
       accessibilityRole="button"
-      accessibilityLabel={
-        thread.reason === undefined ? thread.words : `${thread.words}, ${thread.reason.words}`
-      }
-      hitSlop={SUMMARY_REACH}
-      style={styles.summary}
+      accessibilityLabel={heard.join(", ")}
+      style={[styles.summary, { borderColor: colors.CHIP_EDGE }]}
       onPress={() => onOpen(thread.root)}
     >
-      <View style={styles.faces}>
-        {thread.repliers.slice(0, REPLIER_FACES).map((sender) => (
-          <SenderFace
-            key={sender.manager ? "manager" : (sender.userId ?? sender.name)}
-            sender={sender}
-            faces={faces}
-            size={faceSize}
-          />
-        ))}
-      </View>
-      {/* Note that the count and the reason are one text that shrinks beside the faces, so a long reason wraps inside the row at the largest sizes rather than running off its edge. */}
-      <Text
-        style={{ flexShrink: 1, fontSize: ROLE_SIZE.TIME, fontWeight: "600", color: colors.TEXT }}
-      >
-        {thread.words}
+      {thread.repliers.length === 0 ? null : (
+        <View style={styles.faces}>
+          {thread.repliers.slice(0, REPLIER_FACES).map((sender) => (
+            <SenderFace
+              key={sender.manager ? "manager" : (sender.userId ?? sender.name)}
+              sender={sender}
+              faces={faces}
+              size={faceSize}
+            />
+          ))}
+        </View>
+      )}
+      {/* Note that the count, the reason, and the last reply are one text that shrinks beside the faces, so it wraps inside the bar at the largest sizes rather than running off its edge. */}
+      <Text style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}>
+        <Text style={{ fontWeight: "600", color: colors.ACCENT_TEXT }}>{thread.words}</Text>
         {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
+        {thread.last === undefined ? null : `  ${thread.last}`}
       </Text>
+      <SymbolView
+        name={glyphSymbol(GLYPH.DISCLOSURE)}
+        size={chevronSize}
+        tintColor={colors.TEXT_MUTED}
+        accessibilityElementsHidden
+      />
     </Press>
   );
 }
