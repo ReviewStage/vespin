@@ -1430,7 +1430,7 @@ const AgentConversation = memo(function AgentConversation({
   const talk = useAgentTalk(id, shown?.taskId);
   // Note that an agent started blank says what it waits on rather than that it holds nothing, as the panel's does: the reader's call into it connecting, a call listening for its first words, or its first message.
   const blank = shown?.brief === AGENT_BRIEF.BLANK && origin === undefined;
-  const callStands = (transcript?.word?.calls?.length ?? 0) > 0;
+  const callStands = (calls?.length ?? 0) > 0;
   const emptyLine = blank ? blankAgentLine(callStands, talk.stage) : TRANSCRIPT_WORDS.EMPTY;
   const otherCall = useStandingCallCard(id);
 
