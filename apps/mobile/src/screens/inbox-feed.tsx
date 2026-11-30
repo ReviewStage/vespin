@@ -28,7 +28,6 @@ import {
   type InboxAnyHolder,
   type InboxThreadMessage,
   inboxThreadMessages,
-  isUnread,
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
@@ -1233,9 +1232,9 @@ function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
         });
       };
 
-      // Note that the card's own unread items are marked one by one (`markMany`), since Mark all as read's one write reads every item of the account.
+      // Note that the card's own items are marked one by one (`markMany`), since Mark all as read's one write reads every item of the account, and every one of them, a read one among them, so a read notice whose reminder came due is acknowledged too.
       const read = () => {
-        acts.markMany(itemsOf(entry).filter(isUnread), false);
+        acts.markMany(itemsOf(entry), false);
         clearDue(dueItemIds(entry), acts.remindMany);
 
         if (entry.kind === FEED_ENTRY.MANAGER_THREAD)
