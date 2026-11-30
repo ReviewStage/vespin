@@ -54,12 +54,14 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { type NewLineHolds, newLineHolds, newLineOf } from "@repo/features/new-line-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { READ_MARK } from "@repo/features/read-mark";
+import { type ShownHolds, shownHolds } from "@repo/features/shown-replies-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectManagerChat, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   type ChatCardPicture,
   chatCardPictures,
   FEED_FOOT,
+  FEED_REPLIES_SHOWN,
   FeedCard,
   FeedList,
   FeedNotice,
@@ -283,6 +285,8 @@ interface FeedDoors {
   readonly remind: Pick<ReturnType<typeof useRemind>, "messageMenu" | "removeDue">;
   /** Where each card's New stands while the feed stays in front, as the card was first drawn (`@repo/features/new-line-model`). */
   readonly newLines: NewLineHolds;
+  /** The replies each card drew while the feed stays in front, so a reply landing adds under them (`@repo/features/shown-replies-model`). */
+  readonly shownReplies: ShownHolds;
   /** The reminder come due each card marked while the feed stays in front, once viewing it let that go (`@repo/features/held-reminder-model`). */
   readonly reminders: HeldReminders;
 }
@@ -561,6 +565,10 @@ function TaskThreadCard({
   const body = feedCardBody(
     drawnThread,
     doors.newLines.line(entry.key, true, newLineOf(drawnThread)),
+    doors.shownReplies.shown(entry.key, true, drawnThread.replies, {
+      count: FEED_REPLIES_SHOWN,
+      partial: !whole,
+    }),
   );
 
   const openPlace = () =>
@@ -1001,7 +1009,15 @@ function ManagerThreadCard({
     readThrough: thread.readThrough,
   };
 
-  const body = feedCardBody(weighed, doors.newLines.line(entry.key, true, newLineOf(weighed)));
+  // Note that the threads read carries only the latest replies, so one the card drew stands from its last copy as a reply lands.
+  const body = feedCardBody(
+    weighed,
+    doors.newLines.line(entry.key, true, newLineOf(weighed)),
+    doors.shownReplies.shown(entry.key, true, weighed.replies, {
+      count: FEED_REPLIES_SHOWN,
+      partial: true,
+    }),
+  );
 
   const open = () => {
     doors.opened(entry.key);
@@ -1150,11 +1166,14 @@ export function InboxFeedList({
   const [newLines, setNewLines] = useState(newLineHolds);
   // Note that each card keeps the reminder come due it marked for as long as the feed stays in front, and draws what stands as the feed comes back to it.
   const [reminders, setReminders] = useState(heldReminders);
+  // Note that each card keeps the replies it drew for as long as the feed stays in front, so a reply landing folds none away, and weighs the latest afresh as the feed comes back to it.
+  const [shownReplies, setShownReplies] = useState(shownHolds);
 
   useFocusEffect(
     useCallback(() => {
       setNewLines(newLineHolds());
       setReminders(heldReminders());
+      setShownReplies(shownHolds());
     }, []),
   );
 
@@ -1174,6 +1193,7 @@ export function InboxFeedList({
           remind,
           newLines,
           reminders,
+          shownReplies,
         }}
       />
     ),
@@ -1188,6 +1208,7 @@ export function InboxFeedList({
       remind,
       newLines,
       reminders,
+      shownReplies,
     ],
   );
 

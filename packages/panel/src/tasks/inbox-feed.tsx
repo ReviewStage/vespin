@@ -42,7 +42,9 @@
  *
  * The order holds while the feed stands: a card read or written on in place
  * keeps its place until the Inbox is opened again, and a card new to the
- * feed, or whose reminder came due, stands first (`feedOrder`). The head's
+ * feed, or whose reminder came due, stands first (`feedOrder`). So do a
+ * card's replies: a reply landing adds under those it drew, folding none
+ * away above it (`@repo/features/shown-replies-model`). The head's
  * switch narrows it to what needs the reader (Needs you, which it opens on,
  * the sidebar's count) or what is unread, keeping a card read or answered
  * while the list stands, and the window keeps the list last chosen
@@ -139,6 +141,7 @@ import {
 } from "@repo/features/new-line-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -577,6 +580,30 @@ function lettingGo(letGo: () => void, act: (() => void) | undefined): (() => voi
         letGo();
         act();
       };
+}
+
+/** The replies the feed's cards hold while it stays open, by their cards' keys; none outside a feed, where a thread draws its latest. */
+const ShownRepliesContext = createContext<ShownHolds | undefined>(undefined);
+
+/**
+ * The replies a card of `key` draws of `replies`: the latest
+ * `LATEST_REPLIES` until it is `ready` for the reader, then those it drew
+ * and every one landing after them while the feed stays open
+ * (`@repo/features/shown-replies-model`), so a reply landing folds none
+ * away above it; the latest alone outside a feed.
+ */
+function useShownReplies<Reply extends ShownReply>(
+  key: string,
+  ready: boolean,
+  replies: readonly Reply[],
+  /** Whether the read carries only the thread's latest replies, as the Manager threads read does, rather than every one. */
+  partial: boolean,
+): readonly Reply[] {
+  const feed = useContext(ShownRepliesContext);
+
+  return feed === undefined
+    ? replies.slice(-LATEST_REPLIES)
+    : feed.shown(key, ready, replies, { count: LATEST_REPLIES, partial });
 }
 
 /**
@@ -1079,9 +1106,9 @@ function TaskThreadBody({
   const finding = useFindOpen();
 
   const [root, ...replies] = thread;
-
-  const earlier =
-    earlierOpen || finding ? [] : replies.slice(0, Math.max(0, replies.length - LATEST_REPLIES));
+  // Note that the card keeps the replies it drew while the feed stays open, so a reply landing adds under them rather than folding the oldest away.
+  const latest = useShownReplies(row.id, item !== undefined && boxed, replies, false);
+  const earlier = earlierOpen || finding ? [] : replies.slice(0, replies.length - latest.length);
 
   const shown = replies.slice(earlier.length);
   const skipped = earlier.length;
@@ -1610,10 +1637,21 @@ function ManagerThreadCard({
   const chat = useQuery(managerChatQuery(near ? entry.thread.agentId : undefined)).data;
 
   // Note that the reader's replies the chat already holds stand in the card from the draw their line on its way goes in, ahead of the threads read (`withChatReplies`).
-  const thread = useMemo(
+  const read = useMemo(
     () => withChatReplies(entry.thread, chat?.messages, readerId),
     [entry.thread, chat?.messages, readerId],
   );
+
+  // Note that the card keeps the replies it drew while the feed stays open, those the read lets go as a reply lands among them, so a reply landing adds under them rather than folding the oldest away.
+  const carried = [...read.askedEarlier, ...read.replies];
+  const shown = useShownReplies(entry.key, near, carried, true);
+  const shownIds = new Set(shown.map((reply) => reply.id));
+
+  const thread: ManagerThreadView = {
+    ...read,
+    replies: shown,
+    askedEarlier: carried.filter((reply) => !shownIds.has(reply.id)),
+  };
 
   const { manager, asks } = useManagerAsks(thread.agentId, tasks, agents);
   const scope = useRef<HTMLDivElement>(null);
@@ -1674,7 +1712,7 @@ function ManagerThreadCard({
   );
 
   const newAt = newLineAt(replied, newLine);
-  const earlier = thread.replyCount - thread.replies.length;
+  const earlier = Math.max(0, thread.replyCount - thread.replies.length);
 
   // Note that the box reads the older replies the thread's asks are keyed by too, so an ask folded in from one is still answered here.
   const messages = [thread.root, ...thread.askedEarlier, ...thread.replies].map(
@@ -1721,7 +1759,7 @@ function ManagerThreadCard({
   );
 
   const replyAt = new Map(thread.replies.map((reply, at) => [reply.id, at] as const));
-  const landed = useMemo(() => threadClientKeys(thread), [thread]);
+  const landed = useMemo(() => threadClientKeys(read), [read]);
 
   const body = (
     <ManagerAsksProvider value={asks}>
@@ -2520,6 +2558,8 @@ function OpenedFeed({
   const [newLines] = useState(newLineHolds);
   // Note that each card keeps the reminder come due it marked while this opening stands, once viewing it lets that go (`useHeldReminder`).
   const [reminders] = useState(heldReminders);
+  // Note that each card keeps the replies it drew as it first stood near the screen while this opening stands, so a reply landing adds under them and folds none away (`useShownReplies`).
+  const [shownReplies] = useState(shownHolds);
 
   const viewReads = useFeedViewReads({
     root: stream,
@@ -2654,25 +2694,27 @@ function OpenedFeed({
               <FeedViewReadsProvider value={viewReads}>
                 <NewLinesContext.Provider value={newLines}>
                   <HeldRemindersContext.Provider value={reminders}>
-                    <CurrentCardContext.Provider value={triage.current}>
-                      <KeysAsideContext.Provider value={keysAside}>
-                        <FeedCards>
-                          {drawn.map((entry, at) => (
-                            <FeedSlot
-                              key={entry.key}
-                              entry={entry}
-                              whole={whole}
-                              doors={doors}
-                              onNear={
-                                at === drawn.length - 1 && drawn.length < cards.length
-                                  ? nextPage
-                                  : undefined
-                              }
-                            />
-                          ))}
-                        </FeedCards>
-                      </KeysAsideContext.Provider>
-                    </CurrentCardContext.Provider>
+                    <ShownRepliesContext.Provider value={shownReplies}>
+                      <CurrentCardContext.Provider value={triage.current}>
+                        <KeysAsideContext.Provider value={keysAside}>
+                          <FeedCards>
+                            {drawn.map((entry, at) => (
+                              <FeedSlot
+                                key={entry.key}
+                                entry={entry}
+                                whole={whole}
+                                doors={doors}
+                                onNear={
+                                  at === drawn.length - 1 && drawn.length < cards.length
+                                    ? nextPage
+                                    : undefined
+                                }
+                              />
+                            ))}
+                          </FeedCards>
+                        </KeysAsideContext.Provider>
+                      </CurrentCardContext.Provider>
+                    </ShownRepliesContext.Provider>
                   </HeldRemindersContext.Provider>
                 </NewLinesContext.Provider>
               </FeedViewReadsProvider>
