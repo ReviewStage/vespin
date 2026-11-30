@@ -385,7 +385,13 @@ function itemCardMessages(
   const standing = itemMessageReminder(item, Date.now(), actions.dueAt);
 
   // Note that a reminder come due stays marked while the feed stays in front, once viewing the card lets it go, so its line does not drop out from under the reader; one set again on the whole item lets it go.
-  const held = doors.reminders.held(item.id, true, standing, item.remindAt !== undefined);
+  // Note that a reminder come due on the whole item stands in the entry's `dueAt` alone, its item no longer carrying its time, so it counts as standing too.
+  const held = doors.reminders.held(
+    item.id,
+    true,
+    standing,
+    item.remindAt !== undefined || actions.dueAt !== undefined,
+  );
 
   // Note that a message's mark stands for its item's own reminder, so its × removes that alone, whatever else of the card came due.
   const removeOwn = lettingGo(

@@ -1132,7 +1132,8 @@ function TaskThreadBody({
     row.id,
     item !== undefined && boxed,
     standing,
-    item?.remindAt !== undefined,
+    // Note that a reminder come due on the whole item stands in the entry's `dueAt` alone, its item no longer carrying its time.
+    item?.remindAt !== undefined || dueAt !== undefined,
   );
 
   const letGo = useReminderLetGo(row.id);
