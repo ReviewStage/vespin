@@ -39,7 +39,7 @@ function agent(
   };
 }
 
-test("leads with the unread, then the pinned in pin order, then the rest by name, each agent once", () => {
+test("leads with the unread, then the pinned in pin order, then the rest by name, each agent once, a Manager only from the workspace's Managers", () => {
   const saidUnread = agent("manager-said", {
     manager: true,
     movedAt: 5,
@@ -55,11 +55,13 @@ test("leads with the unread, then the pinned in pin order, then the rest by name
   const zulu = agent("coder-zulu", { movedAt: 8, title: "Zulu" });
   const alpha = agent("coder-alpha", { movedAt: 1, title: "Alpha" });
   const archived = agent("coder-archived", { movedAt: 9, archivedAt: 9, markedUnread: true });
+  // Note that a Manager the reader started stands nowhere while the workspace's Managers list holds it not, as with Managers turned off.
+  const hidden = agent("manager-hidden", { manager: true, movedAt: 9, saidAt: 9, readThrough: 1 });
 
   const list = dmsListOf({
     managers: [saidUnread, saidRead],
     // Note that the reader started the read Manager too, which is listed once.
-    started: [saidRead, asking, marked, pinnedFirst, pinnedSecond, zulu, alpha, archived],
+    started: [saidRead, hidden, asking, marked, pinnedFirst, pinnedSecond, zulu, alpha, archived],
     pins: [
       { agentId: "coder-pinned-b", taskId: "task-1", pinnedAt: 10, pinPosition: "a1" },
       { agentId: "coder-pinned-a", taskId: "task-1", pinnedAt: 20, pinPosition: "a0" },

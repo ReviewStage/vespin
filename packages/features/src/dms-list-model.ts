@@ -3,7 +3,8 @@
  *
  * A DM is a conversation the reader holds with one agent: a Manager of the
  * workspace (`workspace-managers-model.ts`), or an agent they started, on a
- * task or not. A Manager the reader started is listed once. A row reads
+ * task or not. A Manager stands only among the workspace's Managers, so none
+ * stands while the workspace has Managers off, whoever started it. A row reads
  * unread while its chat said something past the reader's mark of it
  * (`managerChatUnread`), while the reader marked it unread, or while it
  * waits on the reader (its threads needing them), so a coder, whose row
@@ -17,7 +18,12 @@ import type { ListedAgent } from "./agent-wire.js";
 import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
 import type { TaskAgentPin } from "./task-wire.js";
-import { type ManagerSort, managerChatUnread, sortedManagers } from "./workspace-managers-model.js";
+import {
+  isManager,
+  type ManagerSort,
+  managerChatUnread,
+  sortedManagers,
+} from "./workspace-managers-model.js";
 
 /** An agent as the DMs list reads it. */
 type DmAgent = Pick<
@@ -74,7 +80,8 @@ function dmUnread(agent: DmAgent, needsYou: number): boolean {
 export function dmsListOf<Agent extends DmAgent>(input: DmsListInput<Agent>): DmsList<Agent> {
   const byId = new Map<string, Agent>();
 
-  for (const agent of [...input.managers, ...input.started])
+  // Note that a Manager is taken from the workspace's Managers alone, which stand empty while its Managers experiment is off, so one the reader started stays hidden then too.
+  for (const agent of [...input.managers, ...input.started.filter((each) => !isManager(each))])
     if (agent.archivedAt === undefined && !byId.has(agent.id)) byId.set(agent.id, agent);
 
   const pinPlaces = new Map<string, PinPlace>(

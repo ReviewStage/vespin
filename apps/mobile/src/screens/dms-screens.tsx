@@ -30,7 +30,7 @@ import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sideb
 import { DmTaskRow, useAgentRowAsk } from "./task-screens.js";
 
 /** The DMs tab's words: its title, its ⋯, and what it says while it lists nothing or nothing is picked beside it. */
-export const DMS_WORDS = {
+const DMS_WORDS = {
   TITLE: "DMs",
   MORE: "More",
   NEW_MANAGER: "New Manager",
