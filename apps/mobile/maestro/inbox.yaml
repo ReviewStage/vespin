@@ -1,4 +1,4 @@
-# inbox.yaml -- the Inbox's list, the workspace's button in its bar, its ⋯ menu with its scopes, its search, a row's swipes and its long press preview, a thread with a picture opened full screen, a video in the system's player, and a PDF's chip opening its viewer, Remind me from its ⋯ menu, and Remind me putting a thread away under Reminders.
+# inbox.yaml -- the Inbox's list, the workspace's button in its bar, its scopes under the title, its ⋯ menu, its search, a row's swipes and its long press preview, a thread with a picture opened full screen, a video in the system's player, and a PDF's chip opening its viewer, Remind me from its ⋯ menu, and Remind me putting a thread away under Reminders.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -22,6 +22,17 @@ env:
     file: subflows/show-sidebar.yaml
 - assertVisible:
     id: "workspace-switcher"
+# The scopes stand under the title as the system's segmented control, All,
+# Needs you, and Reminders, All chosen for the account's Open, which a phone
+# reads as All; an iPad's narrow list column stands them as the menu picker,
+# its button naming All alone.
+- assertVisible: "All"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible: "Needs you"
+      - assertVisible: "Reminders"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-list
 # Note that an upright iPad's sidebar, shown for the switcher, stands over
@@ -37,11 +48,10 @@ env:
           text: "Hide Sidebar"
           index: -1
       - waitForAnimationToEnd
-# The ⋯ menu: the scopes, Open checked, then Mark all as read. A tap off the
-# menu closes it.
+# The ⋯ menu: Select and Mark all as read, the scopes standing under the
+# title instead. A tap off the menu closes it.
 - tapOn: "More"
 - assertVisible: "Mark all as read"
-- assertVisible: "Questions.*"
 - takeScreenshot: inbox-more
 - runFlow:
     file: subflows/dismiss.yaml
@@ -138,7 +148,7 @@ env:
 # submenu, and a regular window's detail bar stands it as its own clock
 # (`bar-act.yaml`). Each time says when it comes due, and Pick a date and
 # time… stands last. A tap off the menu closes it unchanged, so the row's
-# Remind me below still finds the thread under Open.
+# Remind me below still finds the thread under All.
 - runFlow:
     file: subflows/bar-act.yaml
     env:
@@ -239,9 +249,9 @@ env:
           direction: UP
 # Remind me, which a row's trailing swipe and its long press both open, offers
 # the panel's times in a submenu, Tomorrow and Next week saying when; In 1 hour puts
-# the thread away, out of Open and under Reminders, its time in the row's
+# the thread away, out of All and under Reminders, its time in the row's
 # time's place. The long press is used, since a regular window's sidebar
-# stands its rows elsewhere. Open is chosen again for the search below.
+# stands its rows elsewhere. All is chosen again for the scroll below.
 - runFlow:
     file: subflows/row-menu.yaml
     env:
@@ -255,7 +265,7 @@ env:
 - waitForAnimationToEnd
 # Note that a compact window goes back to the list, which no longer holds
 # the reminded thread, while an iPad's split view keeps it standing, still
-# picked beside its thread, with its reminder's time, Open's count one less.
+# picked beside its thread, with its reminder's time.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -266,21 +276,22 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - assertVisible: "Reminder .*"
-- tapOn: "More"
-- tapOn: "Reminders"
+- runFlow:
+    file: subflows/inbox-scope.yaml
+    env:
+      SHOWN: "All"
+      SCOPE: "Reminders"
 - assertVisible: "Recorded the invite flow"
 - assertVisible: "Reminder .*"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-reminders
-- tapOn: "More"
-- tapOn: "Open.*"
-- waitForAnimationToEnd
-# The scopes stand in the ⋯ menu, on every window, as Mail's filter does:
+- runFlow:
+    file: subflows/inbox-scope.yaml
+    env:
+      SHOWN: "Reminders"
+      SCOPE: "All"
 # All lists the settled threads too. It comes after every press on a row,
-# since it scrolls the list down. Note that All is picked while Open
-# stands, so the bar names no scope yet and its "All" is the menu's alone.
-- tapOn: "More"
-- tapOn: "All"
+# since it scrolls the list down.
 - scrollUntilVisible:
     element: "Which day the digest goes out"
     direction: DOWN
@@ -298,8 +309,6 @@ env:
       ROW: "Older thread 9.*"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-all-older
-- tapOn: "More"
-- tapOn: "Open.*"
 # The search, a round glass button in the bar, narrows the list to
 # the threads whose words hold every word typed. It comes last, since its
 # keyboard stands over the rows.

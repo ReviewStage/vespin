@@ -22,11 +22,9 @@ import {
   INBOX_NOT_READ,
   INBOX_READ_MARK,
   INBOX_RUN_LABEL,
-  INBOX_SCOPES,
   INBOX_SETTLED_STANDING,
   INBOX_SHOW,
   INBOX_SHOW_EMPTY,
-  INBOX_SHOW_LABEL,
   INBOX_VIEW_WORDS,
   INBOX_WHOSE,
   type InboxAnyHolder,
@@ -48,6 +46,7 @@ import {
   MARK_ALL_READ,
   MINE,
   narrowedByWhose,
+  PHONE_INBOX_SCOPES,
   READING_INBOX,
   READING_OLDER_INBOX,
   SEARCH_INBOX,
@@ -282,8 +281,15 @@ const TRY_AGAIN = "Try again";
 /** What a pushed thread's screen says where the feed, once read, holds no such thread, such as one a link names that was deleted. */
 const THREAD_NOT_FOUND = "This thread isn't in your inbox";
 
-/** The scopes whose pill carries its count, the two that say how much waits. */
-const COUNTED_SCOPES: ReadonlySet<InboxShow> = new Set([INBOX_SHOW.NEEDS_ME, INBOX_SHOW.OPEN]);
+/** What Activity's scope control is heard as by VoiceOver, before the scope chosen. */
+const SCOPE_LABEL = "Show";
+
+/** What Activity's scopes are called on a phone, as its segments name them. */
+const SCOPE_WORDS = {
+  [INBOX_SHOW.ALL]: "All",
+  [INBOX_SHOW.NEEDS_ME]: "Needs you",
+  [INBOX_SHOW.REMINDERS]: "Reminders",
+} as const satisfies Record<(typeof PHONE_INBOX_SCOPES)[number], string>;
 
 /** The bar's menu of the Inbox's other acts, a round glass ⋯ as iOS draws a toolbar's menu. */
 const MORE = { label: "More", symbol: GLYPH.MORE } as const;
@@ -343,7 +349,7 @@ type InboxRowsProps = {
   readonly onResolve: (item: InboxFields) => void;
   /** The list's Select mode, while it stands in one. */
   readonly choosing?: RowChoosing | undefined;
-  /** The Inbox's scopes, standing as the list's first row. */
+  /** Activity's scopes, standing as the list's first row (`scopeSegments`). */
   readonly scopes?: ListScopes | undefined;
   /** What stands over the list while it lists no thread: why, and the way on. */
   readonly empty?: ReactNode | undefined;
@@ -740,7 +746,7 @@ function InboxEmpty({
     );
   }
 
-  const instead = inboxScopeInstead(show, counts);
+  const instead = inboxScopeInstead(show, counts, PHONE_INBOX_SCOPES);
 
   return (
     <EmptyState
@@ -759,33 +765,33 @@ function InboxEmpty({
   );
 }
 
-/** The Inbox's scopes as its pills, the one shown filled, Questions and Open with their counts. */
-function scopePills(
+/**
+ * Activity's scopes as the system's control under its title (`ScopeControl`):
+ * All, Needs you, and Reminders, the one shown chosen, standing as the
+ * list's first row in `look`. Note that the segments are plain words with no
+ * count, as round 4's Activity draws them, since the tab's badge already
+ * says how many need the reader.
+ */
+function scopeSegments(
   show: InboxShow,
   choose: (show: InboxShow) => void,
-  counts: InboxCounts,
-): readonly Scope[] {
-  return INBOX_SCOPES.map((scope) => ({
-    label: INBOX_SHOW_LABEL[scope],
-    count: COUNTED_SCOPES.has(scope) ? counts[scope] : undefined,
-    selected: scope === show,
-    onPress: () => choose(scope),
-  }));
+  look: ScopeLook,
+): ListScopes {
+  return {
+    label: SCOPE_LABEL,
+    look,
+    scopes: PHONE_INBOX_SCOPES.map(
+      (scope): Scope => ({
+        label: SCOPE_WORDS[scope],
+        selected: scope === show,
+        onPress: () => choose(scope),
+      }),
+    ),
+  };
 }
 
-/** The scopes as the ⋯ menu's checked choices, each worded with its count as its pill was, the one shown checked, as Mail's menu checks its filter. */
-function scopeChoices(scopes: readonly Scope[]): BarMenu["choices"] {
-  return scopes.map((scope) => ({
-    id: scope.label,
-    label: scope.count === undefined ? scope.label : `${scope.label} ${scope.count}`,
-    on: scope.selected,
-    onPress: scope.onPress,
-  }));
-}
-
-/** The Inbox's ⋯ menu: its scopes, the one shown checked, then Select, which turns the list to Select mode as Mail's menu does, and Mark all as read; then Addressed to and Pinned tasks first, as the panel's View options offers them (`viewEntries`). */
+/** The Inbox's ⋯ menu: Select, which turns the list to Select mode as Mail's menu does, and Mark all as read; then Addressed to and Pinned tasks first, as the panel's View options offers them (`viewEntries`). Its scopes stand under the title instead (`scopeSegments`). */
 function moreMenu(
-  scopes: readonly Scope[],
   view: Pick<BarMenu, "submenus" | "groups">,
   listed: readonly InboxListed<InboxAnyHolder>[],
   markAll: (items: readonly ListedRow[]) => void,
@@ -794,7 +800,7 @@ function moreMenu(
   return {
     ...MORE,
     ...view,
-    choices: scopeChoices(scopes),
+    choices: [],
     actions: [
       {
         label: SELECTION_WORDS.SELECT,
@@ -1595,9 +1601,10 @@ function useInboxLandingDrawn(listed: boolean, feed: InboxFeed): void {
   useEffect(() => releaseSplashForLanding, []);
 }
 
-/** What the list screens share: the scope and its pills, the search, the listing under both, and the acts on it. */
+/** What the list screens share: the scope and its control in `look`, the search, the listing under both, and the acts on it. */
 function useInboxScreen(
   { agent, search, setSearch, remind, scope }: InboxHeld,
+  look: ScopeLook,
   chosen?: string | undefined,
 ) {
   const { show, choose } = scope;
@@ -1624,10 +1631,10 @@ function useInboxScreen(
   useAppReadyCount(listing.listed.length > 0 || listing.feed === INBOX_FEED.ANSWERED);
   useInboxLandingDrawn(listing.listed.length > 0, listing.feed);
   const acts = useInboxActs();
-  const scopes = scopePills(show, choose, listing.counts);
+  const scopes = scopeSegments(show, choose, look);
   const selecting = useInboxChoosing();
 
-  const menu = moreMenu(scopes, viewEntries(show, addressed, runs), listing.listed, acts.markAll, {
+  const menu = moreMenu(viewEntries(show, addressed, runs), listing.listed, acts.markAll, {
     listed: listing.listed.length > 0,
     onSelect: selecting.start,
   });
@@ -1672,6 +1679,7 @@ function useInboxScreen(
     listing,
     acts,
     menu,
+    scopes,
     remind,
     choosing,
     chooseStart: selecting.choose,
@@ -1680,8 +1688,9 @@ function useInboxScreen(
 
 // A compact window: the list, the account's photo opening Settings and the
 // workspace switcher beside it at the bar's leading edge, and its search and
-// its ⋯ menu, which holds the scopes, as round glass buttons at its trailing
-// one, each row pushing its thread as the Stack's next screen.
+// its ⋯ menu as round glass buttons at its trailing one, its scopes as the
+// system's segmented control under the title, each row pushing its thread
+// as the Stack's next screen.
 /** What an agent's own Inbox is headed by: the agent's name in the bar, "Inbox" under it, led by a Manager's face or the agent's harness mark, as its page heads it. */
 type InboxHeading = {
   readonly title: string;
@@ -1705,10 +1714,11 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
     listing,
     acts,
     menu,
+    scopes,
     remind,
     choosing,
     chooseStart,
-  } = useInboxScreen(held);
+  } = useInboxScreen(held, SCOPE_LOOK.SEGMENTED);
 
   const { field, placement } = useListSearchField(search, setSearch);
   const words = heading === undefined ? LIST_WORDS.ACTIVITY : LIST_WORDS.AGENT_INBOX;
@@ -1840,6 +1850,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
           remindMenu={remind.itemMenu}
           onResolve={acts.resolve}
           choosing={choosing?.rows}
+          scopes={scopes}
           onChooseStart={chooseStart}
           olderPages={listing.olderPages}
           empty={
@@ -1883,6 +1894,7 @@ function inboxListColumn(
     listing,
     acts,
     menu,
+    scopes,
     remind,
     choosing,
     chooseStart,
@@ -1901,6 +1913,7 @@ function inboxListColumn(
       remindMenu={remind.itemMenu}
       onResolve={acts.resolve}
       choosing={choosing?.rows}
+      scopes={scopes}
       onChooseStart={chooseStart}
       olderPages={listing.olderPages}
       empty={
@@ -1956,7 +1969,8 @@ function InboxSplitScreen({
   readonly select: (id: string) => void;
   readonly held: InboxHeld;
 }) {
-  const screen = useInboxScreen(held, selected);
+  // Note that a split view's 320 pt list column cuts the segments' words short, so it stands the scopes as the system's menu picker.
+  const screen = useInboxScreen(held, SCOPE_LOOK.MENU, selected);
   const { listing, remind } = screen;
 
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.THREAD, selected);
@@ -2423,7 +2437,7 @@ function InboxRowsColumn({
   readonly selected: string | undefined;
   readonly pick: (id: string) => void;
 }) {
-  const list = inboxListColumn(useInboxScreen(held, selected), selected, pick);
+  const list = inboxListColumn(useInboxScreen(held, SCOPE_LOOK.MENU, selected), selected, pick);
 
   return <ListColumn view={list.view} bar={list.bar} />;
 }

@@ -19,7 +19,7 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - runFlow:
     when:
-      visible: "Questions.*"
+      visible: "Needs you"
     commands:
       - tapOn: "acceptInvite can add a member twice"
 - assertVisible: "Reply"

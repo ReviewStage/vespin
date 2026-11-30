@@ -6,11 +6,15 @@ import {
   agentInboxGroups,
   agentThreadsLine,
   INBOX_MEDIA,
+  INBOX_SHOW,
   inboxKeptSearchWordsOf,
+  inboxScopeInstead,
   inboxThreadEventsShown,
   inboxThreadMessages,
   inboxWaitingAt,
   inboxWaitingKept,
+  PHONE_INBOX_SCOPES,
+  phoneInboxShow,
 } from "./inbox-list-model.js";
 import {
   INBOX_MESSAGE_AUTHOR,
@@ -473,5 +477,27 @@ describe("inboxKeptSearchWordsOf", () => {
       "kept",
       "the invoice rounds up",
     ]);
+  });
+});
+
+describe("a phone's scopes", () => {
+  it("shows the account's Open, the scope kept by default, as All, which its segments offer", () => {
+    expect(phoneInboxShow(INBOX_SHOW.OPEN)).toBe(INBOX_SHOW.ALL);
+    expect(phoneInboxShow(INBOX_SHOW.REMINDERS)).toBe(INBOX_SHOW.REMINDERS);
+  });
+
+  it("turns an empty Needs you to All rather than to Open, which a phone never draws", () => {
+    const counts = {
+      [INBOX_SHOW.NEEDS_ME]: 0,
+      [INBOX_SHOW.OPEN]: 2,
+      [INBOX_SHOW.ALL]: 5,
+      [INBOX_SHOW.REMINDERS]: 0,
+    };
+
+    expect(inboxScopeInstead(INBOX_SHOW.NEEDS_ME, counts)?.show).toBe(INBOX_SHOW.OPEN);
+    expect(inboxScopeInstead(INBOX_SHOW.NEEDS_ME, counts, PHONE_INBOX_SCOPES)).toEqual({
+      show: INBOX_SHOW.ALL,
+      label: "Show all",
+    });
   });
 });

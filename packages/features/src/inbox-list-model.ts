@@ -1763,6 +1763,23 @@ export const INBOX_SCOPES = [
   INBOX_SHOW.REMINDERS,
 ] as const satisfies readonly InboxShow[];
 
+/**
+ * The scopes a phone's Activity offers, as segments under its title, in
+ * their order: All, Needs you, and Reminders. Note that a phone offers no
+ * Open, so it reads the account's Open, the scope kept by default, as All
+ * (`phoneInboxShow`).
+ */
+export const PHONE_INBOX_SCOPES = [
+  INBOX_SHOW.ALL,
+  INBOX_SHOW.NEEDS_ME,
+  INBOX_SHOW.REMINDERS,
+] as const satisfies readonly InboxShow[];
+
+/** The scope a phone shows for the account's: the same where it offers it, else All, so one of its segments always stands chosen. */
+export function phoneInboxShow(show: InboxShow): InboxShow {
+  return PHONE_INBOX_SCOPES.some((scope) => scope === show) ? show : INBOX_SHOW.ALL;
+}
+
 /** What each scope is called, in a view's menu and the list's region's name. */
 export const INBOX_SHOW_LABEL = {
   [INBOX_SHOW.NEEDS_ME]: "Questions",
@@ -1795,13 +1812,20 @@ export interface InboxScopeInstead {
 /**
  * The scope an empty one offers instead: from Questions, Open where it holds
  * anything; else All where it holds anything; none from All, or where nothing
- * else holds anything. Every client's empty Inbox offers the same way on.
+ * else holds anything. Every client's empty Inbox offers the same way on,
+ * among the scopes it offers (`offered`), so a phone, which offers no Open,
+ * turns Questions to All.
  */
 export function inboxScopeInstead(
   show: InboxShow,
   counts: InboxCounts,
+  offered: readonly InboxShow[] = INBOX_SCOPES,
 ): InboxScopeInstead | undefined {
-  if (show === INBOX_SHOW.NEEDS_ME && counts[INBOX_SHOW.OPEN] > 0) {
+  if (
+    show === INBOX_SHOW.NEEDS_ME &&
+    offered.includes(INBOX_SHOW.OPEN) &&
+    counts[INBOX_SHOW.OPEN] > 0
+  ) {
     return { show: INBOX_SHOW.OPEN, label: INBOX_SHOW_INSTEAD[INBOX_SHOW.OPEN] };
   }
 
