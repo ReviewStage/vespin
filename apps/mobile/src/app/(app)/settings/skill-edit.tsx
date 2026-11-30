@@ -295,6 +295,8 @@ function SkillForms({
     setSending(true);
     setNote(undefined);
     const sent = sentForm(form);
+    // Note that a draft standing as the write goes is let go, so nothing it lands can change the form under what was sent.
+    setDrafting(undefined);
 
     void write(
       () =>
@@ -347,7 +349,9 @@ function SkillForms({
             hint: skill.description,
           }))}
           picked={undefined}
-          onPick={(skill) => setDrafting({ text: drafting?.text ?? source.trim(), skill })}
+          onPick={(skill) => {
+            if (!sending) setDrafting({ text: drafting?.text ?? source.trim(), skill });
+          }}
         />
       </ListSection>
     ) : null;
