@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; and a Manager's page on a phone stands on its chat with its threads. Synthetic throughout.
+ * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread. Synthetic throughout.
  */
 
 import assert from "node:assert/strict";
@@ -79,6 +79,7 @@ import {
   tasksControl,
 } from "../testing/tasks-control.js";
 import { AgentRoutePage } from "./desktop-agent-page.js";
+import { ManagerPagesHeld } from "./manager-page-held.js";
 
 const MANAGER: ListedAgent = {
   id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
@@ -164,8 +165,10 @@ function agentRouter(
 async function mountAgentPage(
   history: ReturnType<typeof createMemoryHistory>,
   tasks: ReturnType<typeof tasksControl>,
-  Page: () => React.ReactNode = () => createElement(AgentRoutePage, { tasks }),
+  Page?: () => React.ReactNode,
 ): Promise<HTMLElement> {
+  const held = new ManagerPagesHeld();
+  const Drawn = Page ?? (() => createElement(AgentRoutePage, { tasks, held }));
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
@@ -175,7 +178,7 @@ async function mountAgentPage(
         createElement(
           RoutedExitsProvider,
           null,
-          createElement(RouterProvider, { router: agentRouter(history, tasks, Page) }),
+          createElement(RouterProvider, { router: agentRouter(history, tasks, Drawn) }),
         ),
       ),
     ),
@@ -442,6 +445,7 @@ test("a page a Manager's words link opens in the panel beside its chat, read on 
   const at = `/acme/agent/${MANAGER.id}`;
   const history = createMemoryHistory({ initialEntries: [at] });
   const listed = tasksControl({ shown: true, workspace: ACME, listedAgents: [MANAGER] });
+  const held = new ManagerPagesHeld();
 
   // The window's own panel, held at the Manager's stop and standing for no task, as the window holds it on its page (`use-tasks-tab.ts`).
   function Paneled() {
@@ -452,7 +456,7 @@ test("a page a Manager's words link opens in the panel beside its chat, read on 
       stop: MANAGER.id,
     });
 
-    return createElement(AgentRoutePage, { tasks: { ...listed, sidePanel } });
+    return createElement(AgentRoutePage, { tasks: { ...listed, sidePanel }, held });
   }
 
   const container = await mountAgentPage(history, listed, Paneled);
@@ -605,9 +609,10 @@ test("a Manager's page on a phone stands on its chat, a message's thread summed 
   const manager = managerWithThread();
   const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
   const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const held = new ManagerPagesHeld();
 
   const container = await mountAgentPage(history, tasks, () =>
-    createElement(AgentRoutePage, { tasks, away: { label: "Home", onPress: () => {} } }),
+    createElement(AgentRoutePage, { tasks, held, away: { label: "Home", onPress: () => {} } }),
   );
 
   const page = container.querySelector(".agent-page") ?? assert.fail("the Manager's page stands");
@@ -939,6 +944,7 @@ test("while a Manager's thread stands alone over its chat, ⌘F finds in the thr
   const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
   const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
   let ask: (reveal: MessageReveal) => void = () => undefined;
+  const held = new ManagerPagesHeld();
 
   /** The page under a link's standing ask, which `ask` raises. */
   function Asked(): React.ReactNode {
@@ -948,7 +954,7 @@ test("while a Manager's thread stands alone over its chat, ⌘F finds in the thr
     return createElement(
       MessageRevealProvider,
       { value: { reveal, onRevealed: () => undefined } },
-      createElement(AgentRoutePage, { tasks }),
+      createElement(AgentRoutePage, { tasks, held }),
     );
   }
 
@@ -1228,4 +1234,101 @@ test("a Manager's open ask in its chat's thread is resolved without an answer as
   await settleQueries();
 
   assert.deepEqual(closed, [{ itemId: CHAT_ASKING.id, revision: CHAT_ASKING.revision }]);
+});
+
+/** Leaves the agent's page standing in `history` for the Inbox and comes back to it by Back, as the window's own Back does. */
+async function leaveAndComeBack(history: ReturnType<typeof createMemoryHistory>): Promise<void> {
+  act(() => history.push(`/acme/inbox/${OLDER.id}`));
+  await settleQueries();
+  act(() => history.back());
+  await settleQueries();
+}
+
+test("a Manager's page left and come back to stands on the tab and the thread it was left on, in its Inbox tab and beside its chat alike", async () => {
+  const manager = managerWithThread();
+  handInboxItems({
+    rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [NEWER, OLDER] } },
+  });
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const held = new ManagerPagesHeld();
+
+  const container = await mountAgentPage(history, tasks, () =>
+    createElement(AgentRoutePage, { tasks, held }),
+  );
+
+  await openThread(container);
+  await leaveAndComeBack(history);
+  assert.match(
+    threadShown(container)?.textContent ?? "",
+    /The web app's\./u,
+    "the thread beside the chat stands again",
+  );
+
+  const dock =
+    container.querySelector<HTMLElement>(
+      ".agent-threads-dock [role='button'], .agent-threads-dock button",
+    ) ?? assert.fail("the Manager's box docks its threads");
+
+  act(() => dock.click());
+  await settleQueries();
+  await leaveAndComeBack(history);
+
+  const inboxTab =
+    [...container.querySelectorAll<HTMLElement>("[role='tab']")].find((tab) =>
+      /^Inbox/u.test(tab.textContent ?? ""),
+    ) ?? assert.fail("a Manager's page offers an Inbox tab");
+
+  assert.equal(inboxTab.getAttribute("aria-selected"), "true", "the Inbox tab stands chosen");
+  assert.ok(
+    [...container.querySelectorAll("h2")].some((heading) => heading.textContent === OLDER.title),
+    "the thread it showed is shown again",
+  );
+});
+
+test("a Manager's page come back to after the thread left open beside its chat was deleted stands on its chat alone, saying nothing of the thread", async () => {
+  const manager = managerWithThread();
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const held = new ManagerPagesHeld();
+  // The page was left on a thread whose root a rewind has since dropped from the chat.
+  held.of(MANAGER.id).besideThread.setState(() => "dropped");
+
+  const container = await mountAgentPage(history, tasks, () =>
+    createElement(AgentRoutePage, { tasks, held }),
+  );
+
+  assert.equal(threadShown(container)?.textContent, undefined, "no thread stands");
+  assert.match(
+    container.querySelector(".agent-page")?.textContent ?? "",
+    /On it\./u,
+    "the chat stands",
+  );
+});
+
+test("a link to a reply that brings the reader back to a Manager whose kept thread was deleted lands in the reply's thread", async () => {
+  const manager = managerWithThread();
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const held = new ManagerPagesHeld();
+  held.of(MANAGER.id).besideThread.setState(() => "dropped");
+
+  // The page under the link's standing ask for the reply.
+  function Asked(): React.ReactNode {
+    const reveal: MessageReveal = { agentId: manager.id, messageId: "reply", ask: 1 };
+
+    return createElement(
+      MessageRevealProvider,
+      { value: { reveal, onRevealed: () => undefined } },
+      createElement(AgentRoutePage, { tasks, held }),
+    );
+  }
+
+  const container = await mountAgentPage(history, tasks, Asked);
+
+  assert.match(
+    threadShown(container)?.textContent ?? "",
+    /The web app's\./u,
+    "the reply's thread stands",
+  );
 });
