@@ -296,7 +296,7 @@ it.layer(getTestDB())("an agent's Slack tools as the bot", (it) => {
         [
           "D0001",
           "Release captain",
-          "https://vespin.test/api/slack/manager-face?character=ghost&color=yellow&v=1",
+          "https://vespin.test/api/slack/manager-face?character=ghost&color=yellow&v=2",
         ],
       );
     }),
