@@ -347,7 +347,7 @@ import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
   COMPOSE_FLOATS,
-  NewTaskFloatingAction,
+  NewTaskFloats,
   useComposeAction,
   useDetailColumnBar,
   useListColumn,
@@ -4129,19 +4129,20 @@ function TasksStackList({
           </Stack.Toolbar.Button>
         )}
       </Stack.Toolbar>
-      <Screen>
-        <TasksTree
-          listing={listing}
-          hold={hold}
-          look={LIST_LOOK.PLAIN}
-          search={search}
-          onSelect={(id) =>
-            router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: id })))
-          }
-          onRefresh={refreshTasks}
-        />
-      </Screen>
-      <NewTaskFloatingAction />
+      <NewTaskFloats>
+        <Screen>
+          <TasksTree
+            listing={listing}
+            hold={hold}
+            look={LIST_LOOK.PLAIN}
+            search={search}
+            onSelect={(id) =>
+              router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: id })))
+            }
+            onRefresh={refreshTasks}
+          />
+        </Screen>
+      </NewTaskFloats>
     </>
   );
 }

@@ -35,6 +35,7 @@ import {
 } from "react";
 import { useWindowDimensions } from "react-native";
 import { CHIP_LOOK, Chip, type ListScopes, ScopeControl } from "./button.js";
+import { useFloatingRoom } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
@@ -122,6 +123,7 @@ export function FeedList<Entry>({
   const draw = useCallback(({ item }: { readonly item: Entry }) => card(item), [card]);
   const keys = useMemo(() => entries.map(keyOf), [entries, keyOf]);
   const { scroll, ...newAbove } = useNewAbove(keys, narrowing === true);
+  const floatingRoom = useFloatingRoom();
 
   return (
     <PictureSetProvider>
@@ -140,7 +142,8 @@ export function FeedList<Entry>({
               scrollTargetLayout(),
               frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
               frame({ maxWidth: Number.POSITIVE_INFINITY }),
-              padding({ bottom: SPACE.PAGE }),
+              // Note that a round floating over the feed leaves its room under the last card, so the card's Send scrolls clear of it.
+              padding({ bottom: SPACE.PAGE + floatingRoom }),
             ]}
           >
             {/* Note that the top's target stands first, so the scroll's position says when the reader stands at the very top. */}

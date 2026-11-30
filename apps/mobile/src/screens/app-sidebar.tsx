@@ -6,7 +6,7 @@ import {
   AccountBarItem,
   type BarAction,
   type ColumnBar,
-  FloatingAction,
+  FloatingActionDock,
   GLYPH,
   LIST_LOOK,
   ListSection,
@@ -242,7 +242,7 @@ export function useComposeAction(): BarAction {
 }
 
 /**
- * Whether New task floats over the tab bar as a round (`NewTaskFloatingAction`)
+ * Whether New task floats over the tab bar as a round (`NewTaskFloats`)
  * on a compact tab root's list, in place of the compose its bar ends with:
  * on an iPhone, whose tab bar it floats over, and never on an iPad, which
  * stands no tab bar and keeps New task's compose, as Mail stands it.
@@ -253,26 +253,34 @@ export const COMPOSE_FLOATS = !APP_SIDEBAR;
 const NEW_TASK_FLOATING_ID = "new-task-floating";
 
 /**
- * New task on Home's, DMs' and Activity's own lists in a compact window:
- * the round of the system's glass floating over an iPhone's tab bar, as
- * Slack stands its compose over its tabs (round 4, Nov 28, 2026), in place
- * of the compose those roots' bars ended with (Nov 23); nothing on an iPad,
- * whose bar keeps the compose (`COMPOSE_FLOATS`). A screen draws it after
- * its `Screen`, so it stands over the list.
+ * Home's, DMs' and Activity's own lists in a compact window, with New task
+ * floating over them as a round of the system's glass over an iPhone's tab
+ * bar, as Slack stands its compose over its tabs (round 4, Nov 28, 2026), in
+ * place of the compose those roots' bars ended with (Nov 23), the list
+ * leaving the round's room at its foot; the list alone on an iPad, whose bar
+ * keeps the compose (`COMPOSE_FLOATS`), and wherever `floats` is false, such
+ * as in Select mode.
  */
-export function NewTaskFloatingAction() {
+export function NewTaskFloats({
+  floats = true,
+  children,
+}: {
+  readonly floats?: boolean | undefined;
+  readonly children: ReactNode;
+}) {
   const compose = useComposeAction();
 
-  if (!COMPOSE_FLOATS) return null;
+  const act =
+    COMPOSE_FLOATS && floats
+      ? {
+          label: compose.label,
+          symbol: GLYPH.NEW_TASK,
+          onPress: compose.onPress,
+          testId: NEW_TASK_FLOATING_ID,
+        }
+      : undefined;
 
-  return (
-    <FloatingAction
-      label={compose.label}
-      symbol={GLYPH.NEW_TASK}
-      onPress={compose.onPress}
-      testId={NEW_TASK_FLOATING_ID}
-    />
-  );
+  return <FloatingActionDock act={act}>{children}</FloatingActionDock>;
 }
 
 /**
