@@ -62,7 +62,7 @@ import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT, type Experiment, experimentOn, INTRO } from "@repo/settings";
+import { type Experiment, experimentOn, INTRO } from "@repo/settings";
 import {
   BackButton,
   BUTTON_VARIANT,
