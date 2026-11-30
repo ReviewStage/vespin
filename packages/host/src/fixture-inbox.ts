@@ -497,6 +497,9 @@ const RECORDED = {
   PLAN: "b4058d71-90c2-4dea-85a2-3c4d5e6f7182",
 } as const;
 
+/** The picture the account sent on the digest's day thread, which its words name, by the attachment it is read by. */
+const DIGEST_PICTURE = "d7e8f9a0-1b2c-4d3e-8f4a-5b6c7d8e9f0a";
+
 /** The turn-end thread's option files, by the attachment each is read by: a still of the card, one of the dock, and a recording of it. */
 const TURN_END = {
   ITEM: fixtureId(6),
@@ -868,6 +871,21 @@ const DIGEST_ITEMS: readonly InboxItem[] = [
         reply: INBOX_REPLY.CHOSE,
         choices: ["Monday"],
       }),
+      // Note that the account's later reply names the picture it sent, which every surface draws as its chip where the marker stands.
+      {
+        ...adaSaid(
+          205,
+          3 * DAY - 3 * HOUR,
+          "This is the digest Monday's would replace: [Picture 1]",
+        ),
+        files: [
+          {
+            attachmentId: DIGEST_PICTURE,
+            name: "Picture 1",
+            mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+          },
+        ],
+      },
     ],
     {
       status: INBOX_STATUS.ANSWERED,
@@ -970,6 +988,9 @@ const INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
   [TASK.ROUNDING, [...ROUNDING_ITEMS, NEWER_ASK_ITEM]],
 ]);
 
+/** The release Manager's message the account answered in its thread, which the chat's thread opens on. */
+const MANAGER_THREAD_ROOT = "7b2d40e8";
+
 /** The release Manager's chat message that carries its ask on the audit log line, the key of the Inbox item it asks in (`manager-chat-ask.ts`). */
 const MANAGER_ASK_ROOT = "a3c9e1f4";
 
@@ -978,7 +999,9 @@ const MANAGER_ASK_ROOT = "a3c9e1f4";
  * questions, which the Inbox lists under the Manager rather than a task, as
  * the account's feed carries it (`AppInboxItems`' `agents`): one keyed by a
  * name, and one keyed by its chat message, which that message's thread holds
- * in its box.
+ * in its box; one on a reply of the thread the account wrote in, answered in
+ * the Inbox, whose answer the thread lays among its messages as the
+ * account's own; and one on that thread's root, waiting on Grace.
  */
 const AGENT_INBOXES = {
   [AGENT.MANAGER]: [
@@ -994,6 +1017,40 @@ const AGENT_INBOXES = {
         },
       ),
     ]),
+    item(
+      62,
+      AGENT.MANAGER,
+      "c81f0b37",
+      "Merge #128 now?",
+      [
+        agentSaid(620, 114 * MINUTE, "Merge #128 now, or wait for the audit log line?", {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Merge now" }, { label: "Wait" }],
+          status: INBOX_ASK_STATUS.ANSWERED,
+        }),
+        adaSaid(621, 112 * MINUTE, "Merge it, the dialog looks right.", {
+          ask: fixtureId(620),
+          reply: INBOX_REPLY.CHOSE,
+          choices: ["Merge now"],
+        }),
+      ],
+      { status: INBOX_STATUS.ANSWERED, answeredBy: ADA, settledAt: LANDED - 112 * MINUTE },
+    ),
+    item(
+      63,
+      AGENT.MANAGER,
+      MANAGER_THREAD_ROOT,
+      "Who reviews #128?",
+      [
+        // Note that it is asked after the account answered the merge ask, since a newer ask in a thread replaces its open one.
+        agentSaid(630, 110 * MINUTE, "Grace, can you review #128 before it ships?", {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "I'll review it" }, { label: "Ask someone else" }],
+          ...OPEN,
+        }),
+      ],
+      { waitsOn: GRACE },
+    ),
     item(60, AGENT.MANAGER, "cut-the-release", "Cut the release?", [
       agentSaid(
         600,
@@ -2785,9 +2842,6 @@ const DONE_WORKER_TRANSCRIPT = fixtureDoneWorkerTranscript(LANDED - WORKER_AGENT
 
 /** The release Manager's turn, which its two messages were sent in (`fixtureManagerTranscript`). */
 const MANAGER_TURN = "fixture-manager-turn";
-
-/** The release Manager's message the account answered in its thread, which the chat's thread opens on. */
-const MANAGER_THREAD_ROOT = "7b2d40e8";
 
 /**
  * The release Manager's chat as its rows stand, newest first as the host
@@ -4670,6 +4724,10 @@ const ANSWERS: StagedAnswers = {
   // Note that the recording is answered as its MP4 copy to a reader that plays MP4, as the service answers one it keeps a copy of.
   [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: ({ itemId, attachmentId, playable }) => {
     if (itemId === TURN_END.ITEM) return turnEndFile(attachmentId, playable);
+
+    if (itemId === fixtureId(13) && attachmentId === DIGEST_PICTURE) {
+      return { contentType: AGENT_ATTACHMENT_TYPE.PNG, base64: FIXTURE_PICTURE_PNG };
+    }
 
     if (itemId !== RECORDED.ITEM) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 

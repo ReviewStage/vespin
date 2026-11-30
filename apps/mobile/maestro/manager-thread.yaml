@@ -81,8 +81,10 @@ env:
 - extendedWaitUntil:
     visible: "Thanks, reviewing it now."
     timeout: 10000
+# Note that the thread's rule counts the account's answer to its ask in the
+# Inbox among its replies, which the chat's summary leaves to the thread.
 - extendedWaitUntil:
-    visible: "3 replies.*"
+    visible: "4 replies.*"
     timeout: 10000
 - runFlow: subflows/lower-keyboard.yaml
 - takeScreenshot: manager-thread-replied
