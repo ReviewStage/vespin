@@ -248,19 +248,24 @@ interface FeedDoors {
   readonly remind: Pick<ReturnType<typeof useRemind>, "messageMenu">;
 }
 
-/** A message's long press menu offering Mark as unread from it alone, which `onPress` marks, and Remind me about this on it (`remind`). */
-function messageMenu(onPress: () => void, remind: RemindMenu): ThreadMessage["menu"] {
-  return [
-    [
-      {
-        label: INBOX_READ_MARK.UNREAD,
-        symbol: GLYPH.MARK_UNREAD,
-        tone: ROW_ACTION_TONE.READ,
-        onPress,
-      },
-      remind,
-    ],
-  ];
+/** A message's long press menu offering Mark as unread from it alone, which `onPress` marks, and Remind me about this on it (`remind`) where it offers one. */
+function messageMenu(onPress: () => void, remind: RemindMenu | undefined): ThreadMessage["menu"] {
+  const markUnread = {
+    label: INBOX_READ_MARK.UNREAD,
+    symbol: GLYPH.MARK_UNREAD,
+    tone: ROW_ACTION_TONE.READ,
+    onPress,
+  };
+
+  return [remind === undefined ? [markUnread] : [markUnread, remind]];
+}
+
+/** Whether a Manager thread's reminder stands on its message `messageId`: one set there that no change of the thread since has ended, as the feed weighs it. */
+function threadHolds(thread: ManagerThreadView, messageId: string): boolean {
+  const { remindAt, remindThrough, remindMessageId, lastActivityAt } = thread;
+  const ended = remindThrough !== null && lastActivityAt > remindThrough;
+
+  return remindAt !== null && !ended && remindMessageId === messageId;
 }
 
 /**
@@ -269,13 +274,16 @@ function messageMenu(onPress: () => void, remind: RemindMenu): ThreadMessage["me
  * reply carries stamped at its head, as the thread stamps it ("Chose
  * Both"); and Mark as unread in its long press, which marks the whole item,
  * since an item keeps one read mark, as the panel's card marks it, beside
- * Remind me about this, which sets the item's reminder on that message.
+ * Remind me about this, which sets the item's reminder on that message,
+ * where `reminds`: a task's card offers it, while a Manager's card, whose one
+ * reminder is its chat thread's, offers it on the thread's own messages
+ * alone, as the panel's Manager card does.
  */
 function itemCardMessages(
   item: InboxRow,
   agent: { readonly name: string; readonly harness: ModelProvider | undefined },
   doors: FeedDoors,
-  markUnread: () => void,
+  actions: { readonly markUnread: () => void; readonly reminds: boolean },
 ): readonly ThreadMessage[] {
   const { readerId, pictureOf, writerOpen, remind } = doors;
   // Note that the latest answer is stamped by the ask its whole thread holds (`digest.answeredAsk`), since its ask may stand before the tail the row carries.
@@ -306,12 +314,14 @@ function itemCardMessages(
           onOpen: writerOpen(item.agentId, message.writer),
         },
         menu: messageMenu(
-          markUnread,
-          remind.messageMenu({
-            item,
-            messageId: message.id,
-            holds: item.remindMessageId === message.id,
-          }),
+          actions.markUnread,
+          actions.reminds
+            ? remind.messageMenu({
+                item,
+                messageId: message.id,
+                holds: item.remindMessageId === message.id,
+              })
+            : undefined,
         ),
       };
     },
@@ -361,7 +371,10 @@ function TaskThreadCard({
 
   const messages = useMemo(
     () =>
-      itemCardMessages(item, { name: agentName, harness }, doors, () => inboxActs.mark(item, true)),
+      itemCardMessages(item, { name: agentName, harness }, doors, {
+        markUnread: () => inboxActs.mark(item, true),
+        reminds: true,
+      }),
     [item, agentName, harness, doors, inboxActs],
   );
 
@@ -557,9 +570,10 @@ function ManagerThreadCard({
 
   const inboxMessages = new Map(
     asks.flatMap(({ item }) =>
-      itemCardMessages(item, { name, harness: undefined }, doors, () =>
-        inboxActs.mark(item, true),
-      ).map((message) => [message.id, message] as const),
+      itemCardMessages(item, { name, harness: undefined }, doors, {
+        markUnread: () => inboxActs.mark(item, true),
+        reminds: false,
+      }).map((message) => [message.id, message] as const),
     ),
   );
 
@@ -586,7 +600,7 @@ function ManagerThreadCard({
               doors.remind.messageMenu({
                 thread: reminder,
                 messageId: line.message.id,
-                holds: thread.remindAt !== null && thread.remindMessageId === line.message.id,
+                holds: threadHolds(thread, line.message.id),
               }),
             ),
           )
