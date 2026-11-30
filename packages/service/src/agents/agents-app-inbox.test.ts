@@ -344,7 +344,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a Manager's chat_send with an ask writes one chat message carrying the ask's picture as its own file and one Inbox thread keyed by its id keeping its own copy; a member's plain reply there lands in that message's thread as their chat message too, naming the Inbox message it was written as, at the chat's top as well where they sent it there, and reaches the Manager once; and their answer reaches the Manager naming that message as thread_ts",
+    "a Manager's chat_send with an ask writes one chat message carrying the ask's picture as its own file and one Inbox thread keyed by its id keeping its own copy; a member's plain reply there lands in that message's thread as their chat message too, naming the Inbox message it was written as, never at the chat's top though a released client sends broadcast, and reaches the Manager once; and their answer reaches the Manager naming that message as thread_ts",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -452,7 +452,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           ]),
           [
             [null, null, row.text, null, false],
-            [owner, messageId, reply.text, written.id, true],
+            [owner, messageId, reply.text, written.id, false],
           ],
         );
 

@@ -1465,7 +1465,7 @@ export const inboxMessageRequestSchema = EffectSchema.Struct({
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
   /** The revision of the notice the reply was written on, which it settles where the notice still stands there; absent where it settles none, as from a client before it. */
   revision: EffectSchema.optionalKey(countedNumber),
-  /** Whether a plain reply on a Manager's ask in its chat also stands at the chat's top, as Slack's "Also send to channel"; ignored on any other reply. */
+  /** Taken and ignored: a released client's "Also send to chat", which Dean took out (STAG-6962); kept named since a request frame refuses a key it did not name. */
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(
   EffectSchema.makeFilter(

@@ -1674,7 +1674,7 @@ describe("managerChatItems", () => {
     ]);
   });
 
-  it("stands a thread's replies on its own page, the channel summing them under the message they answer: the root alone, a rule counting them, the replies, and the reader's reply on its way; a reply also sent to the chat standing at the channel's top under its root's words, and saying so in its thread", () => {
+  it("stands a thread's replies on its own page, the channel summing them under the message they answer: the root alone, a rule counting them, the replies, and the reader's reply on its way; a reply an older build also sent to the chat standing in its thread alone", () => {
     const rows = [
       row("r2", 4, {
         authorKind: MANAGER_CHAT_AUTHOR.AGENT,
@@ -1728,12 +1728,11 @@ describe("managerChatItems", () => {
     // Note that a message of what the Manager showed alone still stands as a line, which sums its thread's replies.
     expect(
       channel.map((item) => (item.kind === TRANSCRIPT_ITEM.SAID ? item.words : item.kind)),
-    ).toEqual(["", TRANSCRIPT_ITEM.MEDIA, "Shipped.", "Done."]);
+    ).toEqual(["", TRANSCRIPT_ITEM.MEDIA, "Shipped."]);
     expect(channel[0]).toMatchObject({ thread: { root: "p1", replies: 1, words: "1 reply" } });
     expect(channel[2]).toMatchObject({
       thread: { root: "q1", replies: 2, words: "2 replies" },
     });
-    expect(channel[3]).toMatchObject({ repliedTo: { root: "q1", excerpt: "Shipped." } });
     expect(
       channel[2]?.kind === TRANSCRIPT_ITEM.SAID
         ? channel[2].thread?.repliers.map((sender) => sender.name)
@@ -1741,13 +1740,6 @@ describe("managerChatItems", () => {
     ).toEqual(["Grace", "Pat"]);
 
     const thread = managerThreadItems(view, "q1", [], reading);
-
-    // Note that the reply also sent to the chat says so under its words in its thread.
-    expect(
-      thread?.flatMap((item) =>
-        item.kind === TRANSCRIPT_ITEM.SAID && item.alsoSent === true ? [item.words] : [],
-      ),
-    ).toEqual(["Done."]);
 
     expect(
       thread?.map((item) =>

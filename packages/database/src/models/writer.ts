@@ -492,8 +492,6 @@ export interface AwaitingChatMessage {
   readonly authorName: string;
   readonly id: string;
   readonly inReplyTo: string | null;
-  /** Whether a reply stands at the chat's top too, as Slack's "Also send to channel". */
-  readonly broadcast?: boolean;
   /** The message's words where they are not the line's; the line's otherwise. */
   readonly text?: string | undefined;
   /** The Inbox message whose words it carries; none for a line of the chat's own. */
@@ -2582,7 +2580,7 @@ const chatMessageOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
     text: chat.text ?? line.text,
     attachments,
     inReplyTo: chat.inReplyTo,
-    broadcast: chat.inReplyTo !== null && chat.broadcast === true,
+    broadcast: false,
     turnId: awaited?.turnId ?? null,
     lineId,
     inboxMessageId: chat.inboxMessageId ?? null,

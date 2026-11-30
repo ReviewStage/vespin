@@ -2509,7 +2509,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a file sent with a reply in one of a Manager's chat's threads lands on the reply's own row, in that thread, and a reply also sent to the chat is kept as broadcast",
+    "a file sent with a reply in one of a Manager's chat's threads lands on the reply's own row, in that thread, and a released client's broadcast is taken and ignored",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -2565,7 +2565,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           },
           {
             threadRoot: root.messageId,
-            broadcast: true,
+            broadcast: false,
             attachments: [
               {
                 name: "invites.txt",

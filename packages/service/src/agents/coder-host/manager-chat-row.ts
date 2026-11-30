@@ -27,13 +27,12 @@ import { agentName } from "@repo/features/model-label";
 import { Clock, Effect, Option } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 
-/** What the Manager says in one message: its words, the files it shows, and the message whose thread it replies in, posted to the chat too where `broadcast`. */
+/** What the Manager says in one message: its words, the files it shows, and the message whose thread it replies in. */
 export interface ManagerChatSaid {
   readonly clientKey: string;
   readonly text: string;
   readonly attachments: readonly ManagerChatAttachment[];
   readonly inReplyTo?: string | undefined;
-  readonly broadcast?: boolean | undefined;
 }
 
 /** What writing the Manager's message came to: kept, under its id, in its thread's root's thread where it is a reply; refused, naming no message of the chat to reply to; or not kept, no id of its key free, or no chat its starter reaches. */
@@ -89,7 +88,7 @@ export function writeManagerSaid(
         text: said.text,
         attachments: said.attachments,
         inReplyTo: said.inReplyTo ?? null,
-        broadcast: said.inReplyTo !== undefined && said.broadcast === true,
+        broadcast: false,
         turnId,
         lineId: null,
         now,
