@@ -20,11 +20,10 @@ import type { ConversationTarget } from "./writer.js";
  * through a worker's conversation to the agent it was delegated from. A
  * member's line answers that member (`messages.sender_user_id`), an
  * automation's run answers the automation's creator
- * (`messages.sender_automation_id`), and another coding agent's line, such
- * as the report of one the agent started, answers that agent's starter
+ * (`messages.sender_automation_id`), and another agent's line, such as the
+ * report of one the agent started, answers that agent's starter
  * (`messages.sender_agent_id`), each while they are still a member of the
- * agent's workspace. A turn GitHub, a wakeup, another Manager, or the app
- * opened, a line from
+ * agent's workspace. A turn GitHub, a wakeup, or the app opened, a line from
  * before lines named their sender, a deleted automation or agent, and an
  * account that since left the workspace have no asker, so the agent's
  * starter, its owner, stands in. Every place that acts for whoever asked
@@ -35,6 +34,13 @@ import type { ConversationTarget } from "./writer.js";
  * agent it starts on a wakeup or a GitHub event belongs to the member whose
  * work it carries on; its owner stands in only where no member ever wrote.
  * Note that a wakeup's line is the agent's own, which asks nothing.
+ *
+ * A Manager's ask that names no one waits on the turn's asker too
+ * (`askAddressee`), but never on the starter of another Manager whose line
+ * opened the turn: that Manager is shared and was most likely answering
+ * this one, so the agent's own starter stands in. Note that only the ask's
+ * addressee reads it so, since what a turn may reach or act with (its
+ * integrations, its machines) still answers the member behind that line.
  */
 
 /** The conversation a worker was delegated from, through which its own agent is read. */
@@ -55,6 +61,7 @@ const findAsker = SqlSchema.findOneOption({
     starter: Schema.String,
     asker: Schema.NullOr(Schema.String),
     lastMember: Schema.NullOr(Schema.String),
+    byManager: Schema.Boolean,
   }),
   execute: ({ userId, conversationId }) =>
     Database.use((db) => {
@@ -107,6 +114,7 @@ const findAsker = SqlSchema.findOneOption({
             starter: agentTable.userId,
             asker: member.userId,
             lastMember: sql<string | null>`(${lastMemberLine})`,
+            byManager: sql<boolean>`coalesce(${sendingAgent.kind} = ${AGENT_KIND.MANAGER}, false)`,
           })
           .from(conversations)
           .leftJoin(parent, eq(parent.id, conversations.parentConversationId))
@@ -129,8 +137,6 @@ const findAsker = SqlSchema.findOneOption({
               eq(sendingAgent.id, opener.senderAgentId),
               // A wakeup's line is the agent's own, which asks nothing.
               ne(sendingAgent.id, agentTable.id),
-              // Note that another Manager's line asks nothing either, because a Manager is shared and speaks for no one member, least of all its starter.
-              ne(sendingAgent.kind, AGENT_KIND.MANAGER),
             ),
           )
           // Note that a former member asks nothing, so their line hands the turn to the starter rather than to an account outside the workspace.
@@ -185,6 +191,23 @@ export function startAsker(
     Option.match({
       onNone: () => target.userId,
       onSome: ({ starter, asker, lastMember }) => asker ?? lastMember ?? starter,
+    }),
+  );
+}
+
+/**
+ * Whom a Manager's ask that names no one waits on, as the module says: the
+ * turn's asker, but its starter where another Manager's line opened the
+ * turn; the conversation's own account where it is no agent's.
+ */
+export function askAddressee(
+  target: ConversationTarget,
+): Effect.Effect<string, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findAsker(target),
+    Option.match({
+      onNone: () => target.userId,
+      onSome: ({ starter, asker, byManager }) => (byManager ? starter : (asker ?? starter)),
     }),
   );
 }
