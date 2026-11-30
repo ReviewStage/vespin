@@ -11,7 +11,7 @@ import { liveRowsInSlices } from "@repo/features/live-read";
 import { ACCOUNT_INBOX_ITEMS } from "@repo/features/live-wire";
 import { type TaskSummary, taskSummarySchema } from "@repo/features/task-wire";
 import type { EntityPool, HeldRows } from "@repo/sync";
-import { Clock, Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option, Record, Schema } from "effect";
 import { followStoredItems } from "./account-items-stored.js";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
 import {
@@ -145,8 +145,7 @@ export interface AccountItemsDependencies {
 export type AccountItemsPart = keyof typeof INBOX_ITEMS_READ.parts;
 
 /** Every part of the account's items read, each counted where its reading drops any rows. */
-// SAFETY: the keys of the read's own parts are its parts, every one of them.
-const ACCOUNT_ITEMS_PARTS = Object.keys(INBOX_ITEMS_READ.parts) as readonly AccountItemsPart[];
+const ACCOUNT_ITEMS_PARTS: readonly AccountItemsPart[] = Record.keys(INBOX_ITEMS_READ.parts);
 
 /** The items read's rows decoded a slice at a time, since a busy account's whole Inbox runs to tens of thousands of rows (`liveRowsInSlices`). */
 const INBOX_ITEMS_ROWS = liveRowsInSlices(INBOX_ITEMS_READ.parts);

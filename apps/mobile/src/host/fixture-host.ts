@@ -87,7 +87,7 @@ import {
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
-import { Predicate } from "effect";
+import { Predicate, Struct } from "effect";
 
 /** The one workspace a fixture run's account is in. */
 const FIXTURE_WORKSPACE_IDS: readonly string[] = [FIXTURE_IDS.WORKSPACE];
@@ -104,8 +104,7 @@ type KeptReadMarks = ReadonlyMap<string, KeptReadMark>;
 /** A task with a kept read mark laid on it: the very task where it stands so already. */
 function markedTask<Task extends ReadMarked>(task: Task, kept: KeptReadMark): Task {
   const marked = markedAs(kept.mark, task, kept.at);
-  // SAFETY: the keys of a mark are the fields of `ReadMarked` it sets.
-  const keys = Object.keys(marked) as (keyof ReadMarked)[];
+  const keys = Struct.keys(marked);
 
   return keys.every((key) => task[key] === marked[key]) ? task : { ...task, ...marked };
 }
@@ -249,8 +248,7 @@ type StorePatch = Parameters<AppStateStore["update"]>[0];
 
 /** The slices of the document as staged that differ from the document as held, which is what the store is handed. */
 function stagedPatch(held: AppStateSnapshot, staged: AppStateSnapshot): StorePatch {
-  // SAFETY: the keys of a snapshot are its slices beside the window's facts and the version, which are the store's own to keep and are left out here.
-  const names = Object.keys(staged) as (keyof AppStateSnapshot)[];
+  const names = Struct.keys(staged);
 
   // SAFETY: each entry carries a slice's own name with the staged value of that slice.
   return Object.fromEntries(

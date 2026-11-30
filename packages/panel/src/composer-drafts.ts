@@ -13,7 +13,7 @@ import { type DraftSuggestion, draftSuggestionSchema } from "@repo/features/sugg
 import { createRest, type Rest } from "@repo/ui";
 import { EXCESS_KEYS } from "@repo/wire";
 import { createStore, type ReadonlyStore, Store, useSelector } from "@tanstack/react-store";
-import { Duration, Equal, Option, Schema } from "effect";
+import { Duration, Record as EffectRecord, Equal, Option, Schema } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { readKept, readKeptText, writeKept, writeKeptText } from "./kept-storage.js";
 import type { BoxWords } from "./tasks/box-words.js";
@@ -1229,8 +1229,7 @@ const BESIDE_WORDS: Readonly<Record<BesideWords, true>> = {
 /** Whether two drafts hold the very same but for their words, each field by identity, as a change through `update` keeps every field it does not set. */
 function sameBesideWords(one: Draft, other: Draft): boolean {
   if (one === other) return true;
-  // SAFETY: `BESIDE_WORDS` is typed as a record of exactly the fields beside the words, so its keys are those fields.
-  const fields = Object.keys(BESIDE_WORDS) as BesideWords[];
+  const fields = EffectRecord.keys(BESIDE_WORDS);
 
   return fields.every((field) => one[field] === other[field]);
 }
