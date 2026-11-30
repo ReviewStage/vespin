@@ -802,7 +802,10 @@ export function useAgentComposer(input: {
     const line = refusedLine(id);
 
     if (line === undefined) return;
-    letRefusedLineGo(latest.current.unsend(agentId, id), false, () => handBack(line));
+    // Note that a Delete the host refused goes back within the box's bound, kept on a toast where it would not fit, since the box may have filled since.
+    letRefusedLineGo(latest.current.unsend(agentId, id), false, () =>
+      putBackRefused({ went: line, most: AGENT_BOUNDS.MAX_MESSAGE_CHARS, update: updateHeld }),
+    );
   };
 
   /** Takes a refused line back into the box to be written again, ahead of what the box holds, which is newer. */
