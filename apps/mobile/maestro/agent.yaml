@@ -376,21 +376,30 @@ env:
 # A compact window's sheet closes on its Done; a regular window stands Model
 # as a popover from the composer's chip, as the panel's menu stands, which
 # has no Done and closes on a tap off it, at the window's leading edge, which
-# the popover from the chip at the composer's end never reaches.
+# the popover from the chip at the composer's end never reaches. Note that
+# the popover is known by the permissions' note the flow just scrolled to,
+# not by Effort, because the scroll took Effort off its top: a close gated on
+# Effort was skipped, the popover stayed over the bar, and ⋯ was never found
+# (run 46376965990's iPad).
 - runFlow:
     when:
       visible: "Done"
     commands:
       - tapOn: "Done"
+      - waitForAnimationToEnd:
+          timeout: 5000
 - runFlow:
     when:
-      visible: "Effort.*"
+      visible: "Takes effect from the next turn."
+      notVisible: "Done"
     commands:
       - runFlow:
           file: subflows/dismiss.yaml
           env:
             POINT: "5%, 50%"
-- assertNotVisible: "Effort.*"
+- extendedWaitUntil:
+    notVisible: "Takes effect from the next turn."
+    timeout: 5000
 # Rename asks for the name in the system's alert, holding the name as it
 # stands; the new one is drawn in the bar at once.
 - tapOn: "More"
