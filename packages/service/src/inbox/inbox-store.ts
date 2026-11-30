@@ -1,4 +1,4 @@
-import { LIVE_COUNT, liveKeysIn } from "@repo/database/core/live-statement";
+import { LIVE_COUNT, liveKeysBound, liveKeysIn } from "@repo/database/core/live-statement";
 import {
   Database,
   type DatabaseServices,
@@ -6,6 +6,7 @@ import {
   type StoreFailure,
 } from "@repo/database/core/query";
 import { CURRENT_TXID } from "@repo/database/core/txid";
+import { AGENT_SHOWN_NAME, containing } from "@repo/database/models/agent-store";
 import {
   type AttachmentBody,
   attachmentBodyFields,
@@ -30,6 +31,7 @@ import { automation } from "@repo/database/schemas/automation";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { task } from "@repo/database/schemas/task";
 import { INBOX_ATTACHMENT_KIND } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -52,8 +54,16 @@ import {
   inboxAttachmentAddress,
   inboxPictureDestination,
 } from "@repo/features/inbox-attachment-link";
-import { ACCOUNT_INBOX_READ, INBOX_ITEMS_READ, SCOPE_INBOX_PARTS } from "@repo/features/inbox-live";
 import {
+  ACCOUNT_INBOX_READ,
+  INBOX_ITEMS_READ,
+  INBOX_OLDER_PAGE_SIZE,
+  INBOX_SEARCH_LIMIT,
+  SCOPE_INBOX_PARTS,
+} from "@repo/features/inbox-live";
+import {
+  fieldValueWords,
+  INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_ASK_STATUS_MOVES,
   INBOX_BOUNDS,
@@ -73,6 +83,7 @@ import {
   type InboxStatus,
   inboxAnswersRefusal,
   inboxAnswersSchema,
+  inboxFileOfRow,
   inboxReadAskSchema,
   knownAsk,
   standingAsk,
@@ -80,6 +91,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { insideCode } from "@repo/features/mention-link";
+import { searchTokens } from "@repo/features/search-tokens";
 import {
   MP4_TYPE,
   PLAYABLE_VIDEO_TYPE,
@@ -94,6 +106,7 @@ import {
   exists,
   getTableName,
   gte,
+  ilike,
   inArray,
   isNotNull,
   isNull,
@@ -135,6 +148,10 @@ import type { SyncMoved } from "../sync/live-query.js";
  * a post is the agent's message on it: its words, and the ask they end
  * with, held open by the item (`open_ask_message_id`), any ask held open
  * before replaced, only the standing keys of an ask's JSON ever rewritten.
+ * A Manager's ask on a message of its chat is an item keyed by that
+ * message, and a thread of the chat holds one open ask as an item does: an
+ * ask posted on one of its messages replaces the ask an item keyed by
+ * another of them holds open, that item closed as its agent closes one.
  * The row keeps the title, blocks, and response beside the thread as the
  * view of that ask a desktop before version 5 reads, as the wire's own JSON
  * under the version of the vocabulary that wrote them, decoded on every
@@ -322,8 +339,8 @@ const MESSAGE = {
   createdAt: qualified(inboxMessage, inboxMessage.createdAt),
 };
 
-/** The files one message of the thread carried, in the order they were attached, each named as an answer's file is. */
-const MESSAGE_FILES = sql`(select coalesce(jsonb_agg(jsonb_build_object('attachmentId', ${attachment.id}, 'name', ${attachment.name}, 'mediaType', ${attachment.contentType}) order by ${attachment.position}), '[]'::jsonb) from ${attachment} where ${attachment.inboxMessageId} = ${MESSAGE.id})`;
+/** The files one message of the thread carried, in the order they were attached, each named as an answer's file is, with a picture's size where it was kept. */
+const MESSAGE_FILES = sql`(select coalesce(jsonb_agg(jsonb_build_object('attachmentId', ${attachment.id}, 'name', ${attachment.name}, 'mediaType', ${attachment.contentType}, 'width', ${attachment.width}, 'height', ${attachment.height}) order by ${attachment.position}), '[]'::jsonb) from ${attachment} where ${attachment.inboxMessageId} = ${MESSAGE.id})`;
 
 /** As many messages as a read carries. */
 const MESSAGES_READ = sql.raw(String(INBOX_BOUNDS.MAX_MESSAGES_READ));
@@ -386,6 +403,7 @@ const READ = {
   markedUnread: qualified(inboxItemRead, inboxItemRead.markedUnread),
   remindAt: qualified(inboxItemRead, inboxItemRead.remindAt),
   remindThrough: qualified(inboxItemRead, inboxItemRead.remindThrough),
+  remindMessageId: qualified(inboxItemRead, inboxItemRead.remindMessageId),
 };
 
 /**
@@ -407,6 +425,9 @@ function markedUnreadFor(readerId: string): SQL<boolean> {
   return sql<boolean>`coalesce((select ${READ.markedUnread} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), false)`;
 }
 
+/** Whether the reader's marker holds a reminder no change of the item ended (`remindAtFor`), inside a read of their marker. */
+const REMINDER_STANDS = sql`coalesce(${READ.remindThrough} >= ${ITEM_UPDATED_AT}, not ${READ.markedUnread} and ${READ.readThrough} >= ${ITEM_UPDATED_AT})`;
+
 /**
  * When the reader's reminder on the item comes due, as their marker holds
  * it, while the item has not changed since they set it; null where they
@@ -419,7 +440,14 @@ function markedUnreadFor(readerId: string): SQL<boolean> {
  * database for a while.
  */
 function remindAtFor(readerId: string): SQL<Date | null> {
-  return sql<Date | null>`(select ${READ.remindAt} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId} and coalesce(${READ.remindThrough} >= ${ITEM_UPDATED_AT}, not ${READ.markedUnread} and ${READ.readThrough} >= ${ITEM_UPDATED_AT}))`;
+  return sql<Date | null>`(select ${READ.remindAt} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId} and ${REMINDER_STANDS})`;
+}
+
+/** The message of the item's thread the reader's reminder stands on, while it stands as `remindAtFor` reads it; null where it stands on the item as a whole or none stands. */
+function remindMessageIdFor(readerId: string): SQL<string | null> {
+  return sql<
+    string | null
+  >`(select ${READ.remindMessageId} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId} and ${REMINDER_STANDS})`;
 }
 
 /** `remindAtFor` in epoch milliseconds, as the wire carries an instant; null where the reader set no reminder on the item. */
@@ -479,6 +507,7 @@ function inboxColumns(readerId: string) {
     unread: unreadFor(readerId),
     markedUnread: markedUnreadFor(readerId),
     remindAt: remindAtMillisFor(readerId),
+    remindMessageId: remindMessageIdFor(readerId),
   };
 }
 
@@ -521,6 +550,8 @@ const FileRowSchema = Schema.Struct({
   attachmentId: Schema.String,
   name: Schema.String,
   mediaType: Schema.String,
+  width: Schema.NullOr(Schema.Number),
+  height: Schema.NullOr(Schema.Number),
 });
 
 const MessageRowSchema = Schema.Struct({
@@ -553,7 +584,9 @@ function storedMessage(
       ? undefined
       : { member: { userId: row.userId, name: row.name } }),
     text: row.text,
-    ...(row.files.length === 0 ? undefined : { files: row.files }),
+    ...(row.files.length === 0
+      ? undefined
+      : { files: row.files.map((file) => inboxFileOfRow(file)) }),
     ...(row.ask === null ? undefined : { ask: standingAsk(row.ask, row.id, item) }),
     ...(row.answers === null ? undefined : { answers: row.answers }),
     ...(row.addresseeId === null || row.addresseeName === null
@@ -594,6 +627,7 @@ const InboxRowSchema = Schema.Struct({
   unread: Schema.Boolean,
   markedUnread: Schema.Boolean,
   remindAt: Schema.NullOr(Schema.Number),
+  remindMessageId: Schema.NullOr(Schema.String),
 });
 
 type InboxRow = typeof InboxRowSchema.Type;
@@ -641,6 +675,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
       ...(row.remindAt === null
         ? undefined
         : { remindAt: row.remindAt, snoozedUntil: row.remindAt }),
+      ...(row.remindMessageId === null ? undefined : { remindMessageId: row.remindMessageId }),
     },
     answerKey: row.answerKey,
   };
@@ -1038,8 +1073,9 @@ const findAnsweringMessage = SqlSchema.findOneOption({
  * before the instant was kept keeps its last change as that instant first,
  * because the change is what a read took it for until now.
  */
-const touchItem = SqlSchema.void({
+const touchItem = SqlSchema.findOneOption({
   Request: Schema.Struct({ itemId: Schema.String, now: Schema.Date }),
+  Result: Schema.Struct({ txid: Schema.String }),
   execute: ({ itemId, now }) =>
     Database.use((db) =>
       db
@@ -1048,7 +1084,8 @@ const touchItem = SqlSchema.void({
           settledAt: sql`case when ${SETTLED} then coalesce(${inboxItem.settledAt}, ${inboxItem.updatedAt}) end`,
           updatedAt: now,
         })
-        .where(eq(inboxItem.id, itemId)),
+        .where(eq(inboxItem.id, itemId))
+        .returning({ txid: CURRENT_TXID }),
     ),
 });
 
@@ -1202,6 +1239,75 @@ const closeItem = SqlSchema.findOneOption({
         )
         .returning({ id: inboxItem.id }),
     ),
+});
+
+/** Why an item whose ask a later ask in its chat thread replaced was closed, in the words its reader and its agent read. */
+const REPLACED_IN_THREAD = "Asked again later in this thread.";
+
+/** A Manager's chat message, and another of the same chat beside it, each under a name of its own. */
+const CHAT_NAMED = alias(managerChatMessage, "chat_named_message");
+const CHAT_SIBLING = alias(managerChatMessage, "chat_sibling_message");
+
+/** The thread a chat message stands in: the root it replies in, or its own id where it is the root. */
+function chatThreadOf(message: {
+  readonly threadRoot: AnyPgColumn;
+  readonly id: AnyPgColumn;
+}): SQL {
+  return sql`coalesce(${message.threadRoot}, ${message.id})`;
+}
+
+/**
+ * The agent's items still asking whose key is another message of the chat
+ * thread the message named stands in, closed as the agent closes one, with
+ * why: what an ask posted on that message replaces. Note that both the
+ * items and the chat's messages are read under the agent alone, and the
+ * items under the account it was started by, so no other chat's or
+ * account's item is touched.
+ */
+const closeThreadAsks = SqlSchema.findAll({
+  Request: Schema.Struct({ ...AgentKeySchema.fields, messageId: Schema.String, now: Schema.Date }),
+  Result: Schema.Struct({ id: Schema.String, key: Schema.String }),
+  execute: ({ userId, agentId, messageId, now }) =>
+    Database.use((db) => {
+      const siblings = db
+        .select({ id: CHAT_SIBLING.id })
+        .from(CHAT_SIBLING)
+        .innerJoin(
+          CHAT_NAMED,
+          and(
+            eq(CHAT_NAMED.agentId, CHAT_SIBLING.agentId),
+            sql`${chatThreadOf(CHAT_NAMED)} = ${chatThreadOf(CHAT_SIBLING)}`,
+          ),
+        )
+        .where(
+          and(
+            eq(CHAT_NAMED.agentId, agentId),
+            eq(CHAT_NAMED.id, messageId),
+            ne(CHAT_SIBLING.id, messageId),
+          ),
+        );
+
+      return db
+        .update(inboxItem)
+        .set({
+          status: INBOX_STATUS.CLOSED,
+          closedReason: REPLACED_IN_THREAD,
+          closedBy: null,
+          revision: sql`${inboxItem.revision} + 1`,
+          settledAt: now,
+          openAskMessageId: null,
+        })
+        .where(
+          and(
+            eq(inboxItem.userId, userId),
+            eq(inboxItem.agentId, agentId),
+            inArray(inboxItem.key, siblings),
+            ASKING,
+            itemMovesTo(INBOX_STATUS.CLOSED),
+          ),
+        )
+        .returning({ id: inboxItem.id, key: inboxItem.key });
+    }),
 });
 
 /** The agent's item under the key, whatever it stands at; nothing where the agent has none under it. */
@@ -1536,6 +1642,20 @@ const findTasksWithItems = SqlSchema.findAll({
 });
 
 /**
+ * The tasks the account's read of what waits names, as a select of their
+ * ids: every task holding an item the account may read, as its `tasks`
+ * statement groups them (`accountInboxLiveStatements`), which the read
+ * carries the list's rows of where the live list holds them not.
+ */
+export function accountInboxTaskIds(userId: string): SQL {
+  return queryBuilder
+    .select({ taskId: inboxItem.taskId })
+    .from(inboxItem)
+    .where(and(isNotNull(inboxItem.taskId), itemVisibleTo(userId)))
+    .getSQL();
+}
+
+/**
  * What waits on the developer across the account, written for Neon Realtime:
  * the same rows, joins, and rule of who may read them as `accountWaitingItems`
  * and `accountInboxTasks`, each item unread or not for the account as they say it, each
@@ -1785,6 +1905,7 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined) {
         openAskMessageId: inboxItem.openAskMessageId,
         unread: unreadFor(readerId),
         markedUnread: markedUnreadFor(readerId),
+        remindMessageId: remindMessageIdFor(readerId),
       },
       instants: {
         postedAt: inboxItem.postedAt,
@@ -1831,6 +1952,8 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined) {
         messageId: attachment.inboxMessageId,
         name: columnAs<string>(attachment.name),
         mediaType: attachment.contentType,
+        width: attachment.width,
+        height: attachment.height,
         position: attachment.position,
       },
     },
@@ -1891,12 +2014,135 @@ export function accountItemsCarried({ userId, settledSince, taskless }: AccountI
       itemVisibleTo(userId),
       // Note that an item on no task is carried only where the build reads one, because a build before `HOSTED_API_VERSION` 6 fails its whole answer on one null task.
       taskless ? undefined : isNotNull(inboxItem.taskId),
-      // Note that a settled item stands by the latest of its last change, its settling, and the time the reader's reminder brings it back, since a nod on an old notice settles it without moving its last change, and a reminder must find it still carried when it comes back.
-      or(
-        eq(inboxItem.status, INBOX_STATUS.OPEN),
-        sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`,
-      ),
+      withinWindow(userId, settledSince),
     ) ?? sql`true`
+  );
+}
+
+/**
+ * Whether an account-wide read carries an item by its standing: open, or
+ * settled and moved at or after `settledSince`. Note that a settled item
+ * stands by the latest of its last change, its settling, and the time the
+ * reader's reminder brings it back, since a nod on an old notice settles it
+ * without moving its last change, and a reminder must find it still carried
+ * when it comes back.
+ */
+function withinWindow(userId: string, settledSince: Date): SQL {
+  return (
+    or(
+      eq(inboxItem.status, INBOX_STATUS.OPEN),
+      sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`,
+    ) ?? sql`true`
+  );
+}
+
+/**
+ * Where a page of the account's older items ends, past which the next
+ * reads: its last item's last change, as the text Postgres reads it as so
+ * an instant keeps its microseconds, and its id, which breaks a tie.
+ */
+export interface OlderItemsPast {
+  readonly updatedAt: string;
+  readonly id: string;
+}
+
+/**
+ * The items an account-wide read leaves out by the clock alone: those the
+ * account may read, on no task only where `taskless`, that its window does
+ * not carry (`withinWindow`), so every item the reader may read stands in
+ * exactly one of the two.
+ */
+function accountOlderItems({ userId, settledSince, taskless }: AccountItemsReader): SQL {
+  return (
+    and(
+      itemVisibleTo(userId),
+      taskless ? undefined : isNotNull(inboxItem.taskId),
+      not(withinWindow(userId, settledSince)),
+    ) ?? sql`false`
+  );
+}
+
+/** The account's older items past `past`, where it names one. */
+function olderItemsPast(reader: AccountItemsReader, past: OlderItemsPast | undefined): SQL {
+  const beyond =
+    past === undefined
+      ? undefined
+      : sql`(${inboxItem.updatedAt}, ${inboxItem.id}) < (${past.updatedAt}::timestamptz, ${past.id}::uuid)`;
+
+  return and(accountOlderItems(reader), beyond) ?? sql`false`;
+}
+
+/** The order a page of older items stands in: the latest changed first, and by id between those changed at one instant. */
+const OLDER_FIRST = [desc(inboxItem.updatedAt), desc(inboxItem.id)] as const;
+
+/** An older item's place in that order, its last change as the text Postgres reads it as. */
+const OLDER_PLACE = {
+  id: inboxItem.id,
+  updatedAt: sql<string>`${inboxItem.updatedAt}::text`.as("updated_at_text"),
+};
+
+/** One page of the account's older items: their ids, in the order they stand, and where it ends, which the page after it reads past; none where it is the last. */
+export interface OlderItemsPage {
+  readonly keys: readonly string[];
+  readonly end: OlderItemsPast | undefined;
+}
+
+/**
+ * The page of the account's older items past `past`, or from the first
+ * where it names none, at most `INBOX_OLDER_PAGE_SIZE` of them. It reads
+ * one more item than a page holds, so a page that leaves more is told by
+ * its length, and ends at its own last item.
+ */
+export function accountOlderItemsPage(
+  reader: AccountItemsReader,
+  past: OlderItemsPast | undefined,
+): InboxStoreEffect<OlderItemsPage> {
+  const read = Database.use((db) =>
+    db
+      .select(OLDER_PLACE)
+      .from(inboxItem)
+      .where(olderItemsPast(reader, past))
+      .orderBy(...OLDER_FIRST)
+      .limit(INBOX_OLDER_PAGE_SIZE + 1),
+  );
+
+  return Effect.map(read, (rows) => {
+    const page = rows.slice(0, INBOX_OLDER_PAGE_SIZE);
+    const last = rows.length > INBOX_OLDER_PAGE_SIZE ? page.at(-1) : undefined;
+
+    return {
+      keys: page.map((row) => row.id),
+      end: last === undefined ? undefined : { updatedAt: last.updatedAt, id: last.id },
+    };
+  });
+}
+
+/**
+ * The older items among `keys` the account may read, as a statement
+ * selects their ids. Note that the keys are a bookmark, never a grant: an
+ * item stands only where the rule that found it still keeps it.
+ */
+export function accountOlderItemsKeyed(reader: AccountItemsReader, keys: readonly string[]): SQL {
+  return sql`${queryBuilder
+    .select({ id: inboxItem.id })
+    .from(inboxItem)
+    .where(and(liveKeysBound(inboxItem.id, keys), accountOlderItems(reader)))}`;
+}
+
+/**
+ * One page of the account's older items (`INBOX_OLDER_READ`), those among
+ * `keys` the account may read (`accountOlderItemsKeyed`): each whole, its
+ * stamp, its row, and the messages and files its thread draws, as the
+ * account-wide read answers an item, so an item the account may not read
+ * reads no row.
+ */
+export function accountOlderItemsPageStatements(
+  reader: AccountItemsReader,
+  keys: readonly string[],
+) {
+  return stampsAndItemsOf(
+    reader.userId,
+    and(liveKeysBound(inboxItem.id, keys), accountOlderItems(reader)),
   );
 }
 
@@ -1905,6 +2151,15 @@ function accountItemsOf(reader: AccountItemsReader, narrowed: SQL, changed: SQL)
   const { userId } = reader;
   const carried = and(accountItemsCarried(reader), narrowed);
 
+  return stampsAndItemsOf(userId, carried, and(carried, changed));
+}
+
+/** The stamps of the items `stamped` names, and those `whole` names whole, with their threads and files, each as the reader reads it. */
+function stampsAndItemsOf(
+  userId: string,
+  stamped: SQL | undefined,
+  whole: SQL | undefined = stamped,
+) {
   const stamps = liveRowsStatement(
     INBOX_ITEMS_READ.parts.stamps,
     {
@@ -1920,13 +2175,14 @@ function accountItemsOf(reader: AccountItemsReader, narrowed: SQL, changed: SQL)
         waitsOn: WAITS_ON,
         channelId: inboxItem.organizationId,
         messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID})`,
+        remindMessageId: remindMessageIdFor(userId),
       },
       instants: { updatedAt: inboxItem.updatedAt, ...liveReminderFor(userId) },
     },
-    (selection) => queryBuilder.select(selection).from(inboxItem).where(carried),
+    (selection) => queryBuilder.select(selection).from(inboxItem).where(stamped),
   );
 
-  return { stamps, ...itemsLiveStatements(userId, and(carried, changed)) };
+  return { stamps, ...itemsLiveStatements(userId, whole) };
 }
 
 /** The tables whose moved rows name the tasks and agents whose items they move. */
@@ -1990,6 +2246,201 @@ export function accountItemsPageStatements(
   keys: readonly string[],
 ) {
   return accountItemsOf(reader, liveKeysIn(inboxItem.id, keys), gte(inboxItem.updatedAt, since));
+}
+
+/** A jsonb value as an array of its elements, none where it is no array, so a message of another shape reads as offering no words rather than failing the statement. */
+function jsonArray(value: SQL): SQL {
+  return sql`(case when jsonb_typeof(${value}) = 'array' then ${value} else '[]'::jsonb end)`;
+}
+
+/** Whether any text element of a jsonb array holds `pattern`. */
+function anyTextHolding(array: SQL, pattern: string): SQL {
+  return sql`exists (select 1 from jsonb_array_elements_text(${jsonArray(array)}) as said(words) where said.words ilike ${pattern})`;
+}
+
+/** Whether any object of a jsonb array holds `pattern` in what `words` reads of it, which names the object `each`. */
+function anyObjectHolding(array: SQL, words: (each: SQL) => SQL): SQL {
+  return sql`exists (select 1 from jsonb_array_elements(${jsonArray(array)}) as listed(each) where ${words(sql`listed.each`)})`;
+}
+
+/** The words a boolean form value reads as, as `fieldValueWords` writes them, which no jsonb text of it holds. */
+const BOOLEAN_WORDS = { TRUE: fieldValueWords(true), FALSE: fieldValueWords(false) } as const;
+
+/** Whether a form value that is a boolean reads as words holding `pattern` (`BOOLEAN_WORDS`). */
+function booleanValueHolding(value: SQL, pattern: string): SQL {
+  return sql`(jsonb_typeof(${value}) = 'boolean' and (case when ${value} = 'true'::jsonb then ${BOOLEAN_WORDS.TRUE} else ${BOOLEAN_WORDS.FALSE} end) ilike ${pattern})`;
+}
+
+/**
+ * Characters jsonb's text may write escaped, a quote, a backslash, or a
+ * control character, so a word holding one is found in a path but not in the text.
+ */
+const JSON_ESCAPED = /["\\\p{Cc}]/u;
+
+/**
+ * Whether a jsonb value's whole text holds `pattern`, which it does wherever
+ * any path of it does: a cheap guard before its arrays are unpacked. Note
+ * that a token holding a character the text escapes (`JSON_ESCAPED`) takes
+ * no guard, since its text would hold the escape rather than the character.
+ */
+function jsonTextMayHold(value: SQL, token: string, pattern: string): SQL {
+  return JSON_ESCAPED.test(token) ? sql`true` : sql`(${value}::text ilike ${pattern})`;
+}
+
+/**
+ * The condition that the message a statement reads holds `pattern` in what
+ * it says, as the client's search reads a message (`inboxItemWords`): its
+ * text; its ask's words, a decision's options and the trade-off under each,
+ * a to-do's steps, and a form's field labels and a select's options, for an
+ * ask of a type this build knows; and its answer's choices and each value's
+ * label and words. Each is read from its own path in the jsonb, never the
+ * whole of it, so a key, an id, or a type matches nothing.
+ *
+ * Note that each jsonb path is read only once the whole of its jsonb's
+ * text holds the pattern (`jsonTextMayHold`), because a word any path
+ * holds its text holds too, but for a boolean value's words, read apart, and the text is read in a scan where unpacking
+ * every message's arrays is not: some four times as slow on the account
+ * measured.
+ *
+ * Note too that the text and the steps are matched as stored, their markdown
+ * and files' markers included, where the client reads the plain words they
+ * draw (`plainWords`, `markersAsNames`), since SQL cannot read markdown as
+ * the client does and no column keeps the plain words. So a word only a
+ * link's address, a fence's language, or a marker's lead holds is found
+ * too, which costs one of the search's hits and no more, because a client
+ * runs its own search (`searchedItem`) over the hits it joins, and a word a
+ * mark or an escape breaks (`foo**bar**` searched as "foobar") is not.
+ */
+function messageHolding(token: string, pattern: string): SQL {
+  const ask = sql`${inboxMessage.ask}`;
+  const answers = sql`${inboxMessage.answers}`;
+  const askType = sql`(${ask} ->> 'type')`;
+
+  const asked = sql`(
+    (${askType} = ${INBOX_ASK.DECIDE} and ${anyObjectHolding(sql`(${ask} -> 'options')`, (each) => sql`(${each} ->> 'label' ilike ${pattern} or ${each} ->> 'detail' ilike ${pattern})`)})
+    or (${askType} = ${INBOX_ASK.DO} and ${anyTextHolding(sql`(${ask} -> 'steps')`, pattern)})
+    or (${askType} = ${INBOX_ASK.ANSWER} and ${anyObjectHolding(sql`(${ask} -> 'fields')`, (each) => sql`(${each} ->> 'label' ilike ${pattern} or ${anyTextHolding(sql`(${each} -> 'options')`, pattern)})`)})
+  )`;
+
+  const values = sql`(${answers} -> 'values')`;
+
+  // A value that is no boolean is read as its own text, as `fieldValueWords` reads it.
+  const answered = sql`(
+    ${anyTextHolding(sql`(${answers} -> 'choices')`, pattern)}
+    or ${anyObjectHolding(values, (each) => sql`(${each} ->> 'label' ilike ${pattern} or (jsonb_typeof(${each} -> 'value') <> 'boolean' and ${each} -> 'value' #>> '{}' ilike ${pattern}))`)}
+  )`;
+
+  // Note that a boolean's words stand in no jsonb text, so they are read past the guard, and only for a word they can hold.
+  const yesOrNo = Object.values(BOOLEAN_WORDS).some((words) => words.includes(token))
+    ? anyObjectHolding(values, (each) => booleanValueHolding(sql`(${each} -> 'value')`, pattern))
+    : sql`false`;
+
+  return sql`(${inboxMessage.text} ilike ${pattern} or (${jsonTextMayHold(ask, token, pattern)} and ${asked}) or (${jsonTextMayHold(answers, token, pattern)} and ${answered}) or ${yesOrNo})`;
+}
+
+/**
+ * The condition that the item a statement reads holds `token` in its
+ * title, in a message of its thread (`messageHolding`), or in its holder's
+ * name: its task's, or, for an item on no task, the name its agent is shown
+ * by, as the client's search reads an item's words beside its holder's
+ * (`inboxItemWords`, `holderName`). Note that every message of the thread is
+ * read, where a client holds only the messages its thread draws.
+ */
+function itemHolding(token: string): SQL | undefined {
+  const pattern = containing(token);
+
+  const inThread = exists(
+    queryBuilder
+      .select({ one: inboxMessage.id })
+      .from(inboxMessage)
+      .where(and(eq(inboxMessage.itemId, inboxItem.id), messageHolding(token, pattern))),
+  );
+
+  const inTaskName = exists(
+    queryBuilder
+      .select({ one: task.id })
+      .from(task)
+      .where(and(eq(task.id, inboxItem.taskId), ilike(task.name, pattern))),
+  );
+
+  const inAgentName = and(
+    isNull(inboxItem.taskId),
+    exists(
+      queryBuilder
+        .select({ one: agentTable.id })
+        .from(agentTable)
+        .where(and(eq(agentTable.id, inboxItem.agentId), ilike(AGENT_SHOWN_NAME, pattern))),
+    ),
+  );
+
+  return or(ilike(inboxItem.title, pattern), inThread, inTaskName, inAgentName);
+}
+
+/** Whose items an Inbox search finds: the reader's, those on no task only where `taskless`, as `AccountItemsReader` names them, of any age. */
+export interface InboxSearchReader {
+  readonly userId: string;
+  readonly taskless: boolean;
+}
+
+/**
+ * The inbox items a search's `query` finds, by id, the latest changed first:
+ * every item the account may read (`itemVisibleTo`), those on no task only
+ * where `taskless`, of any age, every word of the query (`searchTokens`, as
+ * the client splits one) held by its title, its thread, or its holder's name
+ * (`itemHolding`), each word by any of them, at most `INBOX_SEARCH_LIMIT`. A
+ * query of no words finds none, and reads nothing. Note that the words are
+ * bound as parameters, never written into the statement's text, so a span
+ * naming the statement names no word searched; and that the text is matched
+ * by a scan of the reader's items' messages, with no index of its own, which
+ * is why it is read once, by the read's `serve`, rather than within each of
+ * its parts' statements.
+ */
+export function findInboxSearchHits(
+  { userId, taskless }: InboxSearchReader,
+  query: string,
+): InboxStoreEffect<readonly string[]> {
+  const tokens = searchTokens(query);
+
+  if (tokens.length === 0) return Effect.succeed([]);
+
+  return Effect.map(findSearchHits({ userId, taskless, tokens }), (rows) =>
+    rows.map((row) => row.id),
+  );
+}
+
+const findSearchHits = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    taskless: Schema.Boolean,
+    tokens: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, taskless, tokens }) =>
+    Database.use((db) =>
+      db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(
+          and(
+            itemVisibleTo(userId),
+            taskless ? undefined : isNotNull(inboxItem.taskId),
+            ...tokens.map(itemHolding),
+          ),
+        )
+        .orderBy(...LATEST_FIRST)
+        .limit(INBOX_SEARCH_LIMIT),
+    ),
+});
+
+/**
+ * The inbox items a search found (`findInboxSearchHits`), written for a
+ * live read as the account's inbox items are (`accountItemsLiveStatements`):
+ * each with its stamp, and whole, with its thread and files, read again on
+ * the rule of who may read an item, so an id the account does not reach is
+ * never answered.
+ */
+export function inboxSearchStatements(userId: string, found: readonly string[]) {
+  return stampsAndItemsOf(userId, and(itemVisibleTo(userId), liveKeysBound(inboxItem.id, found)));
 }
 
 /** One plan's inbox written for Neon Realtime, as `taskInboxItems` reads it. */
@@ -2195,16 +2646,22 @@ const upsertUnread = SqlSchema.findOneOption({
  * unread by no one, which reads the item as having none does
  * (`unreadFor`). A change after it ends the reminder (`remindAtFor`). A
  * reminder canceled is none, so the item stands where it stood before it
- * was set, never as come due.
+ * was set, never as come due; a cancel naming the instant the reminder it
+ * saw came due at (`dueAt`) writes nothing where the marker holds another,
+ * so a reminder set again since stands. A reminder set on a message of the
+ * item's thread names it, and one set on a message of no such thread
+ * writes nothing, as an item the account does not reach does.
  */
 const upsertReminder = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
     itemId: Schema.String,
     until: Schema.NullOr(Schema.Date),
+    messageId: Schema.NullOr(Schema.String),
+    dueAt: Schema.NullOr(Schema.Date),
   }),
   Result: MarkedSchema,
-  execute: ({ userId, itemId, until }) =>
+  execute: ({ userId, itemId, until, messageId, dueAt }) =>
     Database.use((db) =>
       db
         .insert(inboxItemRead)
@@ -2221,16 +2678,31 @@ const upsertReminder = SqlSchema.findOneOption({
                 ? sql<Date | null>`null::timestamptz`
                 : sql<Date | null>`${inboxItem.updatedAt}`
               ).as(inboxItemRead.remindThrough.name),
+              remindMessageId: sql<string | null>`${messageId}::text`.as(
+                inboxItemRead.remindMessageId.name,
+              ),
             })
             .from(inboxItem)
-            .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
+            .where(
+              and(
+                eq(inboxItem.id, itemId),
+                itemVisibleTo(userId),
+                messageId === null
+                  ? undefined
+                  : sql`exists (select 1 from ${inboxMessage} where ${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID} and ${qualified(inboxMessage, inboxMessage.id)}::text = ${messageId})`,
+              ),
+            ),
         )
         .onConflictDoUpdate({
           target: [inboxItemRead.itemId, inboxItemRead.userId],
           set: {
             remindAt: excluded(inboxItemRead.remindAt),
             remindThrough: excluded(inboxItemRead.remindThrough),
+            remindMessageId: excluded(inboxItemRead.remindMessageId),
           },
+          ...(until === null && dueAt !== null
+            ? { setWhere: eq(inboxItemRead.remindAt, dueAt) }
+            : undefined),
         })
         .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
     ),
@@ -2563,6 +3035,52 @@ function pathFilesOf(
   );
 }
 
+/** An item whose open ask a later ask in its chat thread replaced: its id, and the key its agent names it by, the message it stands on. */
+interface ReplacedAsk {
+  readonly id: string;
+  readonly key: string;
+}
+
+/** A post as the store wrote it: the item as its agent's starter reads it, and the items whose open asks it replaced. */
+export interface InboxThreadPosted {
+  readonly item: InboxItem;
+  readonly replaced: readonly ReplacedAsk[];
+}
+
+/**
+ * Every item of the agent's keyed by another message of the chat thread
+ * the message named stands in, and still asking, closed with why, and the
+ * ask it held open replaced, as a later ask on one item replaces its
+ * earlier one: a thread holds one open ask. Nothing where the message is
+ * no message of the agent's chat. Note that it runs in its caller's
+ * transaction, under the lock on the agent.
+ */
+function replaceThreadAsksIn(
+  agent: Pick<InboxAgent, "userId" | "agentId">,
+  messageId: string,
+  now: Date,
+): InboxStoreEffect<readonly ReplacedAsk[]> {
+  return Effect.gen(function* () {
+    const { userId, agentId } = agent;
+    const replaced = yield* closeThreadAsks({ userId, agentId, messageId, now });
+
+    yield* Effect.forEach(
+      replaced,
+      ({ id }) =>
+        settleOpenAsks({
+          itemId: id,
+          except: null,
+          status: INBOX_ASK_STATUS.REPLACED,
+          withdrawnReason: null,
+          withdrawnAt: null,
+        }),
+      { discard: true },
+    );
+
+    return replaced;
+  });
+}
+
 /**
  * The columns a post writes on the item, which it opens: an ask's, with
  * whether its agent waits on the answer; a notice's, which asks nothing and
@@ -2579,15 +3097,17 @@ function postColumns(view: PostView, ask: InboxAsk | undefined) {
  * key written for it, the agent's message with the
  * post's words and its ask written on the thread, every ask the thread held
  * open before replaced, the new one held open, and the message's pictures
- * kept as its files; the item as
- * its agent's starter then reads it.
+ * kept as its files, and where it asks, every ask the agent's items keyed by
+ * other messages of its chat thread held open replaced
+ * (`replaceThreadAsksIn`); the item as its agent's starter then reads it,
+ * and those it replaced.
  */
 function keepPost(
   agent: InboxAgent,
   workspace: LockedWorkspace,
   post: PostWrite,
   now: Date,
-): InboxStoreEffect<InboxItem> {
+): InboxStoreEffect<InboxThreadPosted> {
   const { organizationId } = workspace;
 
   return Effect.gen(function* () {
@@ -2623,6 +3143,7 @@ function keepPost(
     });
 
     if (ask !== null) yield* holdAsk({ itemId, messageId: message.id });
+    const replaced = ask === null ? [] : yield* replaceThreadAsksIn(agent, post.key, now);
     yield* writeMessageFiles(
       post.pictures.map((picture, position) => ({
         ...picture,
@@ -2636,7 +3157,7 @@ function keepPost(
       })),
     );
 
-    return yield* itemAsWritten(agent.userId, itemId);
+    return { item: yield* itemAsWritten(agent.userId, itemId), replaced };
   });
 }
 
@@ -2762,6 +3283,19 @@ export function postInboxThread(
   bodyPictures: readonly InboxBodyPicture[] = [],
   optionPictures: readonly PostPicture[] = [],
 ): InboxFileWriteEffect<Result.Result<InboxItem, InboxPostRefusal>> {
+  return Effect.map(
+    postInboxThreadWithReplaced(agent, post, bodyPictures, optionPictures),
+    Result.map((posted) => posted.item),
+  );
+}
+
+/** A post written as `postInboxThread` writes one, answered with the items whose open asks it replaced beside the item (`replaceThreadAsksIn`). */
+export function postInboxThreadWithReplaced(
+  agent: InboxAgent,
+  post: InboxThreadPost,
+  bodyPictures: readonly InboxBodyPicture[] = [],
+  optionPictures: readonly PostPicture[] = [],
+): InboxFileWriteEffect<Result.Result<InboxThreadPosted, InboxPostRefusal>> {
   return withAttachmentUploads(
     Effect.gen(function* () {
       const pictures = yield* pathFilesOf(bodyPictures);
@@ -2778,7 +3312,7 @@ function postThreadWrite(
   post: InboxThreadPost,
   pictures: readonly PathFile[],
   optionFiles: readonly MessageFile[],
-): InboxStoreEffect<Result.Result<InboxItem, InboxPostRefusal>> {
+): InboxStoreEffect<Result.Result<InboxThreadPosted, InboxPostRefusal>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
@@ -2794,7 +3328,9 @@ function postThreadWrite(
           const itemId = standing.value.id;
           yield* replaceItem(itemId, placed.success);
 
-          return Result.succeed(yield* followUp(agent, locked.value, itemId, post, pictures));
+          const item = yield* followUp(agent, locked.value, itemId, post, pictures);
+
+          return Result.succeed({ item, replaced: [] });
         }
 
         const title = post.title ?? Option.getOrUndefined(standing)?.title;
@@ -3015,9 +3551,19 @@ function scopeStamps(scope: InboxScope): InboxStoreEffect<readonly InboxStamp[]>
   );
 }
 
-/** Whether the item is open, an ask not answered or a notice not acknowledged, waits on the reader, and is not its agent's turn (`AGENTS_TURN`): what a to-do count counts. */
+/** Whether the item is open, an ask not answered or a notice not acknowledged, waits on the reader, and is not its agent's turn (`AGENTS_TURN`): what a to-do count counts, and what puts the reader in the Manager chat thread an item is keyed by (`manager-threads.ts`). */
 function waitingOnReader(userId: string): SQL<boolean> {
   return sql<boolean>`(${inboxItem.status} = ${INBOX_STATUS.OPEN} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
+}
+
+/**
+ * Whether the item waits on the reader or was answered by them, however it
+ * now stands: what keeps the reader in the Manager chat thread an ask is
+ * keyed by once it is answered (`manager-threads.ts`). Note that it puts
+ * the reader in the thread alone; what waits on them is `waitingOnReader`'s.
+ */
+export function askedOrAnsweredBy(userId: string): SQL<boolean> {
+  return sql<boolean>`(${WAITS_ON} = ${userId} or ${inboxItem.answeredBy} = ${userId})`;
 }
 
 /** The item, with the key its answer was taken under; nothing for one of a workspace the account is not in. */
@@ -3160,20 +3706,39 @@ export function markInboxItemUnread(
 }
 
 /**
- * The item's reminder set for the member for `until`, or canceled
- * where `until` is null, leaving whether it is read alone; the transaction that
- * wrote it and whether the item is unread for them, or false where the
- * account reaches no such item. Another member's marker is never touched.
+ * The item's reminder set for the member for `until`, on the message of
+ * its thread `messageId` names or on the item as a whole where none is
+ * named, or canceled where `until` is null, leaving whether it is read
+ * alone; the transaction that wrote it and whether the item is unread for
+ * them, or false where the account reaches no such item, or its thread
+ * holds no such message. The member's one reminder on the item moves to
+ * wherever it is set last. A cancel naming `dueAt` cancels the reminder
+ * that came due then alone, leaving one set again since. Another member's
+ * marker is never touched.
  */
 export function remindInboxItem(
   userId: string,
   itemId: string,
   until: Date | null,
+  messageId: string | null = null,
+  dueAt?: Date,
 ): InboxStoreEffect<(InboxMarked & { readonly unread: boolean }) | false> {
   const request = { userId, itemId };
 
   return Effect.gen(function* () {
-    const marked = yield* markerFound(yield* upsertReminder({ ...request, until }), request);
+    // Note that a reminder canceled stands on no message, whichever one the caller named.
+    const on = until === null ? null : messageId;
+
+    const written = yield* upsertReminder({
+      ...request,
+      until,
+      messageId: on,
+      dueAt: until === null ? (dueAt ?? null) : null,
+    });
+
+    // Note that a message of no thread of the item writes nothing, which reads as no such item rather than a reminder already standing.
+    if (Option.isNone(written) && on !== null) return false;
+    const marked = yield* markerFound(written, request);
 
     if (marked === false) return false;
     const read = yield* findReaderUnread(request);
@@ -3800,10 +4365,11 @@ export const INBOX_MESSAGE_OUTCOME = {
 
 type InboxMessageOutcome = (typeof INBOX_MESSAGE_OUTCOME)[keyof typeof INBOX_MESSAGE_OUTCOME];
 
-/** What a message came to: the item as it then stands, and what this write did. */
+/** What a message came to: the item as it then stands, what this write did, and the transaction it wrote the message in; none where it wrote nothing. */
 export interface InboxMessageWritten {
   readonly item: InboxItem;
   readonly outcome: InboxMessageOutcome;
+  readonly txid?: string;
 }
 
 const KeyedMessageSchema = Schema.Struct({
@@ -3887,6 +4453,43 @@ function sameMessage(
 }
 
 /**
+ * The rest of a message's write once its row stands: its files in the order
+ * given, the item's last change moved to now, and, for a member's, the item
+ * read for them and the notice they were shown settled. It answers the
+ * transaction it wrote in, which the item's touch names.
+ */
+function wroteMessage(
+  itemId: string,
+  messageId: string,
+  files: readonly MessageFile[],
+  member:
+    | Extract<InboxMessageWriter, { readonly author: typeof INBOX_MESSAGE_AUTHOR.MEMBER }>
+    | undefined,
+  now: Date,
+): InboxStoreEffect<string | undefined> {
+  return Effect.gen(function* () {
+    const scope = yield* itemScope({ itemId });
+    yield* writeMessageFiles(
+      files.map((file, position) => ({ ...scope, itemId, messageId, ...file, position, now })),
+    );
+    const touched = yield* touchItem({ itemId, now });
+
+    if (member !== undefined) {
+      // A member's own message leaves the item read for them, and unread for every other member.
+      yield* upsertRead({ userId: member.userId, itemId });
+      // Their words on the notice they were shown are their nod to it, as Got it is.
+      const { userId, clientKey: answerKey, revision } = member;
+
+      if (revision !== undefined) {
+        yield* acknowledgeNotice({ userId, itemId, revision, answerKey, now });
+      }
+    }
+
+    return Option.getOrUndefined(touched)?.txid;
+  });
+}
+
+/**
  * The message written on the item's thread, the item standing open or
  * settled, with the files it carried in the order given, and the item's
  * last change moved to now, all in one write: the item's status, answer,
@@ -3897,7 +4500,9 @@ function sameMessage(
  * with other words or files, is refused as the key reused, so the thread
  * never names one message while the agent hears another. A member's
  * message marks the item read for them in the same write. The item comes
- * back as the reader named reads it: the member, or the agent's starter.
+ * back as the reader named reads it: the member, or the agent's starter,
+ * with the transaction the message was written in, which a window following
+ * the item's reads waits for before it lets go of the message it drew.
  * The caller has read the item as the writer may reach it, so the
  * item named is one that stands.
  */
@@ -3927,31 +4532,11 @@ function writeInboxMessage(
           now,
         });
 
-        if (Option.isSome(written)) {
-          const scope = yield* itemScope({ itemId });
-          yield* writeMessageFiles(
-            files.map((file, position) => ({
-              ...scope,
-              itemId,
-              messageId: written.value.id,
-              ...file,
-              position,
-              now,
-            })),
-          );
-          yield* touchItem({ itemId, now });
-
-          if (member !== undefined) {
-            // A member's own message leaves the item read for them, and unread for every other member.
-            yield* upsertRead({ userId: member.userId, itemId });
-            // Their words on the notice they were shown are their nod to it, as Got it is.
-            const { userId, clientKey: answerKey, revision } = member;
-
-            if (revision !== undefined) {
-              yield* acknowledgeNotice({ userId, itemId, revision, answerKey, now });
-            }
-          }
-        }
+        // Note that the transaction's id is named only where the message was written, since a repeat wrote nothing to wait for.
+        const txid = yield* Option.match(written, {
+          onNone: () => Effect.succeed(undefined),
+          onSome: (message) => wroteMessage(itemId, message.id, files, member, now),
+        });
 
         const outcome = Option.isSome(written)
           ? INBOX_MESSAGE_OUTCOME.WRITTEN
@@ -3962,6 +4547,7 @@ function writeInboxMessage(
         return Option.map(found, (row) => ({
           item: storedItem(row, member?.userId).item,
           outcome,
+          ...(txid === undefined ? undefined : { txid }),
         }));
       }),
     ),

@@ -1,3 +1,4 @@
+import { TRY_AGAIN_LABEL, TRYING_AGAIN_LABEL } from "@repo/features/agent-end-line";
 import {
   BANNER_GLYPH,
   BANNER_LOOK,
@@ -17,11 +18,10 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useRef, useState } from "react";
-import { TRY_AGAIN_LABEL, TRYING_AGAIN_LABEL } from "./agent-model.js";
 import { OnMachine } from "./transcript-blocks.js";
 
 /**
- * github-sign-in-card.tsx -- the card a transcript ends on where a Mac could not start its agent because the Mac's own GitHub sign-in cannot reach the repository: the command that signs in, to copy, then Try again, and Move to cloud where Move to would offer it.
+ * github-sign-in-card.tsx -- the card a transcript ends on where a Mac could not start its agent because the Mac's own GitHub sign-in cannot reach the repository: the command that signs in, to copy, then Try again.
  *
  * A repository reached on the member's own token runs on a Mac through that
  * Mac's own git and gh login, which its host checks before it clones; where
@@ -34,8 +34,7 @@ import { OnMachine } from "./transcript-blocks.js";
  * line's Try again, since it is the same act: the lines the launch never took, or, where none was lost, a line of the developer's own
  * (`RETRY_LINE`), so the same agent launches anew with its first message;
  * the press holds off a second send while it is out, and a refused one is
- * offered again. Move to cloud is Move to's Cloud (`move-agent.tsx`), wearing
- * its cloud. The failure is marked as a failed turn's end line marks one,
+ * offered again. The failure is marked as a failed turn's end line marks one,
  * the bare failed glyph in the danger ink (`BANNER_GLYPH.MARK`).
  */
 
@@ -47,11 +46,7 @@ const GITHUB_SIGN_IN_WORDS = {
   COMMAND: "gh auth login",
   COMMAND_LABEL: "Sign-in command",
   COMMAND_WHAT: "command",
-  MOVE_TO_CLOUD: "Move to cloud",
 } as const;
-
-/** The line Try again sends the agent, which reads in the transcript as the developer's own. */
-export const RETRY_LINE = "Try again";
 
 /** What the card draws and presses: the Mac and the repository by name where known, and its acts. */
 export interface GitHubSignInDoors {
@@ -61,8 +56,6 @@ export interface GitHubSignInDoors {
   readonly repository: string | undefined;
   /** Sends the agent again what its launch lost, launching it anew; answers whether the service took it. */
   readonly onRetry: () => Promise<boolean>;
-  /** Moves the agent to the cloud; none where Move to would not offer it. */
-  readonly onMoveToCloud: (() => void) | undefined;
   /** Puts the command on the clipboard; a rejection is a refused copy. */
   readonly copy: (text: string) => Promise<void>;
 }
@@ -72,7 +65,6 @@ export function GitHubSignInCard({
   host,
   repository,
   onRetry,
-  onMoveToCloud,
   copy,
 }: GitHubSignInDoors): React.JSX.Element {
   // Note that a retry taken is kept in a ref as well as drawn, so a press before the draw sends nothing.
@@ -97,22 +89,15 @@ export function GitHubSignInCard({
       glyph={<GLYPH.FAILED />}
       glyphLook={BANNER_GLYPH.MARK}
       actions={
-        <>
-          {onMoveToCloud === undefined ? null : (
-            <Button variant={BUTTON_VARIANT.OUTLINE} icon={<GLYPH.CLOUD />} onClick={onMoveToCloud}>
-              {GITHUB_SIGN_IN_WORDS.MOVE_TO_CLOUD}
-            </Button>
-          )}
-          <Button
-            variant={BUTTON_VARIANT.PRIMARY}
-            busy={retry.running}
-            busyLabel={TRYING_AGAIN_LABEL}
-            disabled={retried}
-            onClick={pressRetry}
-          >
-            {TRY_AGAIN_LABEL}
-          </Button>
-        </>
+        <Button
+          variant={BUTTON_VARIANT.PRIMARY}
+          busy={retry.running}
+          busyLabel={TRYING_AGAIN_LABEL}
+          disabled={retried}
+          onClick={pressRetry}
+        >
+          {TRY_AGAIN_LABEL}
+        </Button>
       }
     >
       <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.LABEL}>

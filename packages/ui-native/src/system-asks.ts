@@ -2,7 +2,6 @@
 
 import { Alert, Share } from "react-native";
 
-/** What the name alert offers beside its act, and the role the system draws it in. */
 const CANCEL = { LABEL: "Cancel", STYLE: "cancel" } as const;
 
 /** What the name alert asks: its question, the act that keeps the name, and the name it opens on. */
@@ -51,6 +50,8 @@ export interface WordsAsk {
   readonly kind: WordsKind;
   /** Its acts, the last the one Return presses. */
   readonly acts: readonly WordsAct[];
+  /** Told once the alert goes, whichever of its buttons let it go, after that act's words. */
+  readonly onClosed?: (() => void) | undefined;
 }
 
 /**
@@ -62,12 +63,19 @@ export interface WordsAsk {
  * cannot promise; UIKit's stands centered over whatever raised it, a menu
  * dismissed among it.
  */
-export function askForWords({ title, message, initial = "", kind, acts }: WordsAsk): void {
+export function askForWords({
+  title,
+  message,
+  initial = "",
+  kind,
+  acts,
+  onClosed,
+}: WordsAsk): void {
   Alert.prompt(
     title,
     message,
     [
-      { text: CANCEL.LABEL, style: CANCEL.STYLE },
+      { text: CANCEL.LABEL, style: CANCEL.STYLE, onPress: () => onClosed?.() },
       ...acts.map((act, at) => ({
         text: act.label,
         isPreferred: at === acts.length - 1,
@@ -75,6 +83,7 @@ export function askForWords({ title, message, initial = "", kind, acts }: WordsA
           const kept = typed?.trim() ?? "";
 
           if (kept !== "" || act.takesBlank === true) act.onWords(kept);
+          onClosed?.();
         },
       })),
     ],

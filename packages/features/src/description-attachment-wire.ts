@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema, Result } from "effect";
 import { Base64 } from "effect/encoding";
 import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS } from "./agent-wire.js";
@@ -120,6 +121,10 @@ export const DESCRIPTION_ATTACHMENT_STATUS = {
 export const descriptionAttachmentAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ id: wireUuidSchema }),
   EffectSchema.Struct({
-    refused: EffectSchema.Literals(Object.values(DESCRIPTION_ATTACHMENT_REFUSAL)),
+    /** A refusal this build does not know reads as too many, the one it knows. */
+    refused: literalsReadingUnknown(
+      Object.values(DESCRIPTION_ATTACHMENT_REFUSAL),
+      DESCRIPTION_ATTACHMENT_REFUSAL.TOO_MANY,
+    ),
   }),
 ]);

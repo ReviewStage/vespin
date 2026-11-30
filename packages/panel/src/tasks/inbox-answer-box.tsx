@@ -1,8 +1,19 @@
-import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
-import { INBOX_BOX_WORDS, type InboxMissing, missingWords } from "@repo/features/inbox-ask-words";
+import { AGENT_KIND, type AgentAttachment, type AgentSummary } from "@repo/features/agent-wire";
+import { dictationKeywords } from "@repo/features/dictation-keywords";
+import {
+  INBOX_BOX_WORDS,
+  INBOX_MISSING,
+  type InboxMissing,
+  missingWords,
+} from "@repo/features/inbox-ask-words";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { type InboxDraft, inboxMissing, inboxThreadSend } from "@repo/features/inbox-draft";
-import { acknowledgedOnOpen, awaitsNod } from "@repo/features/inbox-list-model";
+import {
+  acknowledgedOnOpen,
+  awaitsNod,
+  holderRepository,
+  type InboxAnyHolder,
+} from "@repo/features/inbox-list-model";
 import { INBOX_BOUNDS, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { Checkbox, type ComposerNote, STATUS_TONE } from "@repo/ui";
@@ -13,8 +24,9 @@ import { useDraftWords } from "../composer-drafts.js";
 import { useConnected } from "../connection.js";
 import { failureShown } from "../failure-report.js";
 import { useToast } from "../toast.js";
-import { type AgentBox, useAgentBox } from "./agent-box.js";
+import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { AgentComposer } from "./agent-composer.js";
+import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
 import { useWordsOf } from "./box-words.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
 import { focusMissing } from "./inbox-ask-controls.js";
@@ -152,9 +164,6 @@ function sameSendFacts(one: SendFacts, other: SendFacts): boolean {
   );
 }
 
-/** What the press after an archived agent's note says. */
-const UNARCHIVE = "Unarchive";
-
 /** The checkbox under the card that turns the next send into a new thread, to the agent's chip. */
 function NewThreadChoice({
   offer,
@@ -199,6 +208,8 @@ interface AnswerBoxProps {
   thread: readonly InboxMessage[];
   /** The open ask's controls, the card's body over its foot; nothing where none waits, or the ask is of words alone. */
   controls: React.ReactNode;
+  /** Where the open ask's controls stand apart from the box, in the thread's log, which a missing option or field is looked for in; none where they stand in the box. */
+  controlsAt?: HTMLElement | undefined;
   /** Where the item's repository's skills are read from; nothing where none can be. */
   skills: SkillSource | undefined;
   /** The words a dictation into the box is likely to say (`dictation-keywords.ts`). */
@@ -213,6 +224,8 @@ interface AnswerBoxProps {
   onUnarchiveAgent: () => Promise<ActionResult>;
   /** The new thread the checkbox under the card starts instead of a reply; none where the page offers none. */
   newThread?: AnswerNewThread | undefined;
+  /** Whether the box replies in one of a Manager's chat threads, which says the Manager is archived before any send, as the thread's own box does. */
+  threadReply?: boolean | undefined;
 }
 
 /** A new thread's first message, as the box hands it: its words and files, and the key the start goes under. */
@@ -239,6 +252,7 @@ function AnswerCard({
   agentBox,
   thread,
   controls,
+  controlsAt,
   skills,
   keywords,
   replyScope,
@@ -246,6 +260,7 @@ function AnswerCard({
   onQuoted,
   onUnarchiveAgent,
   newThread,
+  threadReply,
 }: Omit<AnswerBoxProps, "agents"> & { agentBox: AgentBox }): React.JSX.Element {
   const connected = useConnected();
   const toast = useToast();
@@ -278,7 +293,11 @@ function AnswerCard({
 
   const refuse = (lacks: InboxMissing) => {
     setWanting(true);
-    focusMissing(box.current, lacks);
+    // Note that the words are written in the box, while an option or a field stands with the controls, wherever they stand.
+    focusMissing(
+      lacks.kind === INBOX_MISSING.WORDS ? box.current : (controlsAt ?? box.current),
+      lacks,
+    );
   };
 
   const placeholder = starts
@@ -320,7 +339,10 @@ function AnswerCard({
             about: { inboxItemId: item.id },
             refused: true,
           }),
-          remedy: noted?.unarchive === true ? { label: UNARCHIVE, onClick: unarchive } : undefined,
+          remedy:
+            noted?.unarchive === true
+              ? { label: ARCHIVED_AGENT_WORDS.UNARCHIVE, onClick: unarchive }
+              : undefined,
         };
 
   const message = () => {
@@ -411,6 +433,12 @@ function AnswerCard({
         }}
         maxLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
         takesFocus={false}
+        // Note that a reply in a Manager's thread says its Manager is archived before any send, as the thread's own box does, unless a refused send already says so.
+        onUnarchive={
+          threadReply === true && agent?.archivedAt !== undefined && noted?.unarchive !== true
+            ? unarchive
+            : undefined
+        }
         answer={{
           question: asks ? controls : undefined,
           under:
@@ -439,6 +467,14 @@ function AnswerCard({
   );
 }
 
+/** The words a dictation into an item's box is likely to say, wherever the box stands: its task's repository's, its title's, and its thread's. */
+export function answerKeywords(holder: InboxAnyHolder, item: InboxItem): readonly string[] {
+  const repository = holderRepository(holder);
+  const body = (item.thread ?? []).map((message) => message.text).join("\n");
+
+  return dictationKeywords({ repository, title: item.title, body });
+}
+
 /**
  * The box under every item, replying on its thread, open or settled, as
  * above. Each item gets a card of its own, so a dictation, its note, and the
@@ -457,5 +493,11 @@ export function InboxAnswerBox(props: AnswerBoxProps): React.JSX.Element {
 function ItemAnswerBox({ agents, ...props }: AnswerBoxProps): React.JSX.Element {
   const agentBox = useAgentBox({ agentId: props.item.agentId, agent: props.agent, agents });
 
-  return <AnswerCard {...props} agentBox={agentBox} />;
+  // Note that a Manager's box leaves out what acts on the Manager itself, as its thread's own box does, whether or not its item stands on a chat message.
+  return (
+    <AnswerCard
+      {...props}
+      agentBox={props.agent?.kind === AGENT_KIND.MANAGER ? threadReplyBox(agentBox) : agentBox}
+    />
+  );
 }

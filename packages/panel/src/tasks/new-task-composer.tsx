@@ -110,13 +110,17 @@ import type { TasksControl } from "./use-tasks-tab.js";
  * agent runs, its glyph alone where the card is too narrow for its words:
  * Cloud and the member's
  * devices, which the agent it starts runs on (`runs-on.tsx`); an automation's
- * card draws none. Note that the card reads the member's devices as it opens and, where the last
+ * card draws none. Note that the card holds Start while the account's last pick is unread, saying
+ * so with Retry where its read failed, and
+ * reads the member's devices as it opens and, where the last
  * pick is a device, holds Start, saying so, until that read lands, a list read before it opened not
  * counting, and says a read that failed, or one still out past its bound,
  * with Retry, because a start sent before the list is read names no device, and
  * the service starts such an agent in the cloud for good: Cloud is only ever
  * where an agent runs because the chip said Cloud. The repository chip starts on the one the press chose
- * (a repository group's +), else the newest the workspace's tasks were about
+ * (a repository group's +), else the one its draft kept beside its words, as
+ * iOS's does, which the card writes there as the words or the pick change,
+ * else the newest the workspace's tasks were about
  * that its GitHub reaches, else the first its read lists, and stands on none
  * only where it reaches none or No repository was picked. A repository a read
  * does not list is dropped, so a later read listing it does not bring it back.
@@ -267,6 +271,12 @@ const DEVICES_UNREAD: Failure = {
   text: `Couldn't read your devices, so ${PRODUCT_NAME} can't tell where this task should run.`,
 };
 
+/** What the card says where the account's last Runs on pick could not be read, with Retry, rather than starting the task in the cloud. */
+const LAST_PICK_UNREAD: Failure = {
+  reason: FAILURE_REASON.OTHER,
+  text: `Couldn't read where you last ran an agent, so ${PRODUCT_NAME} can't tell where this task should run.`,
+};
+
 /** The servers a card switches off as it opens: none, as an agent started with none named runs with every one on. */
 const NONE_OFF: readonly string[] = [];
 
@@ -316,6 +326,13 @@ function newTaskPlace(workspaceId: string | undefined, purpose: NewTaskPurpose):
     purpose === NEW_TASK_PURPOSE.AUTOMATION ? DRAFT_PLACE.NEW_AUTOMATION : DRAFT_PLACE.NEW_TASK;
 
   return { kind, workspaceId: workspaceId ?? null };
+}
+
+/** `draft` set to keep `repository` beside its words, or none; the very draft where it keeps that already. */
+function withRepository(draft: Draft, repository: string | null | undefined): Draft {
+  const next = repository ?? undefined;
+
+  return draft.repository === next ? draft : { ...draft, repository: next };
 }
 
 /** The section a card files its task in, its icon and name, whose × files it in none. */
@@ -420,6 +437,8 @@ export function NewTaskComposer({
       : presetRelation !== undefined && treeKind(presetRelation.kind)
         ? presetRelation.task.repository
         : preset?.repository,
+    // Note that the draft's repository is its workspace's, so a chooser over another's stands on none of it.
+    repositories.scope === workspaceId ? draft.draft.repository : undefined,
   );
 
   const { chosen, choose: setChosen } = repositoryDefault;
@@ -544,15 +563,16 @@ export function NewTaskComposer({
     if (runsOnStands) readModels.current();
   }, [runsOnStands]);
   const devices = (runsOnStands ? newTask.devices : undefined) ?? NO_DEVICES;
-  const [device, chooseDevice, keptDevice] = useNewTaskRunsOn(devices);
+  const runsOnPick = useNewTaskRunsOn(devices);
+  const { device, choose: chooseDevice } = runsOnPick;
 
   // Start is held until a read made since the card opened lands, where the member's last pick is a device (`useDevicesRead`).
   const { modelsRead } = useNewTaskShown();
-
-  const { unread: devicesUnread, failed: devicesFailed } = useDevicesRead(
-    modelsRead,
-    runsOnStands && keptDevice,
-  );
+  const devicesRead = useDevicesRead(modelsRead, runsOnStands && runsOnPick.onDevice);
+  // Note that Start waits on the account's last pick too, since it may name a device.
+  const devicesUnread = devicesRead.unread || (runsOnStands && runsOnPick.unread);
+  const devicesFailed = devicesRead.failed;
+  const pickFailed = runsOnStands && runsOnPick.failed;
 
   // Note that a model nothing of the account's pays for runs all the same on a picked device that runs its harness, on the device's own sign-in.
   const models = useMemo(() => modelsRunOn(newTask.models, device), [newTask.models, device]);
@@ -751,9 +771,19 @@ export function NewTaskComposer({
       align={POPOVER_ALIGN.START}
       value={repository}
       chooser={repositories}
-      onChoose={setChosen}
+      onChoose={(next) => {
+        setChosen(next);
+        draft.update((was) => withRepository(was, tree ? undefined : next));
+      }}
       onUnreached={judged && repository !== null ? () => drop(repository) : undefined}
-      onClear={tree ? undefined : () => setChosen(null)}
+      onClear={
+        tree
+          ? undefined
+          : () => {
+              setChosen(null);
+              draft.update((was) => withRepository(was, null));
+            }
+      }
       onListed={repositoryDefault.onListed}
       pending={!tree && chosen !== null && repository === null}
       held={tree ? REPOSITORY_HELD : undefined}
@@ -768,7 +798,12 @@ export function NewTaskComposer({
       // words it holds, as the field's of a refused card's, is no edit.
       heldUpdateOver<Draft>((move) =>
         draft.update((was) => {
-          const moved = move(was);
+          // Note that the words carry the card's pick into the draft, a pick made before them included, and leave the draft's own where none is made, because the chip stands on none until a read lists it.
+          const moved = withRepository(
+            move(was),
+            tree ? undefined : chosen === undefined ? was.repository : chosen,
+          );
+
           edited = moved.text !== was.text;
 
           return moved;
@@ -781,11 +816,11 @@ export function NewTaskComposer({
       starts.clear();
     },
     sending: starting,
-    // Note that a read of the devices that failed is said over any note before it, and read again by its Retry.
-    note: devicesFailed ? DEVICES_UNREAD : note,
+    // Note that a read of the last pick or the devices that failed is said over any note before it, and read again by its Retry.
+    note: pickFailed ? LAST_PICK_UNREAD : devicesFailed ? DEVICES_UNREAD : note,
     closed: undefined,
     send: start,
-    retry: devicesFailed ? () => readModels.current() : start,
+    retry: pickFailed ? runsOnPick.retry : devicesFailed ? () => readModels.current() : start,
     sent: [],
   };
 

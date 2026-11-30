@@ -12,8 +12,7 @@ import {
 import { pageFrameUrl } from "@repo/features/page-frame";
 import type { Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import {
   agentTab,
   changesTab,
@@ -93,7 +92,7 @@ const roots: Root[] = [];
 
 beforeEach(() => {
   installScrollIntoView();
-  handCapabilities(DESKTOP_CAPABILITIES, experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handCapabilities(DESKTOP_CAPABILITIES, NO_EXPERIMENTS);
 });
 
 afterEach(() => {
@@ -196,7 +195,7 @@ async function mountEveryTab(
     root.render(
       windowRouter().provide(
         withExperiments(
-          experimentsOn(EXPERIMENT.DESCRIPTIONS),
+          NO_EXPERIMENTS,
           onSideBundles(
             unlandedBundles(),
             createElement(DesktopTasks, {

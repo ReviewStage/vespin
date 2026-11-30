@@ -17,7 +17,7 @@
  * last handed it, so the history grows by what is new rather than by the
  * same words every turn.
  *
- * An agent's first turn, where its workspace has Memory on, is also handed
+ * An agent's first turn is also handed
  * the few memories its task and words find (`memoriesWithLead`), here rather
  * than in the instructions, since what it finds differs from turn to turn
  * and the instructions lead every request the cache holds.
@@ -65,8 +65,9 @@ const MovedSideSchema = Schema.Struct({
 });
 
 /**
- * A move of the agent to another place since its last turn (`move.ts`),
- * its next turn told of it once: the place it left and the place it runs at
+ * A move of the agent to another place since its last turn, made before
+ * Move agents was removed and kept on its conversation's row until its next
+ * turn, which is told of it once: the place it left and the place it runs at
  * now, the checkout path its earlier tool results name where the new
  * place's stands elsewhere, and the branch its work was copied to where the
  * place it left was the cloud.
@@ -91,8 +92,10 @@ export const TurnHandedSchema = Schema.Struct({
   /** The workspace's experiments the session's instructions and tools were composed on as it opened, which a message arriving after they changed opens a fresh session for (`runner-sessions.ts`); none for a session opened before they were kept, which takes up the ones standing. */
   experiments: Schema.optionalKey(
     Schema.Struct({
-      descriptionsOn: Schema.Boolean,
-      memoryOn: Schema.Boolean,
+      /** False on a session opened while its workspace had Task descriptions off, which was offered no description and its tools, so a message to it opens a fresh session; true on any other, absent on none this build writes. */
+      descriptionsOn: Schema.optionalKey(Schema.Boolean),
+      /** Whether the workspace had Memory on as the session opened: false only on one opened before Memory left Experimental, which is not opened afresh for it, since every memory tool answers at its door now and only a first turn is handed memories; true on any since, written for a service from before then, which requires it. */
+      memoryOn: Schema.optionalKey(Schema.Boolean),
       /** True on a session opened with Done and follow-ups on, which told the agent to end every turn with the removed `end_turn`, so a message to it opens a fresh session; false or absent on any other. */
       turnEndOn: Schema.optionalKey(Schema.Boolean),
       /** Absent for a session opened before Reply buttons was kept, which opened with it off. */
@@ -137,20 +140,13 @@ function contentKey(text: string): string {
  * thread's own fields, hands the task again no sooner. Note that the saved
  * document and the agents' notes are left out, because every save of the description
  * changes them, the agent's own among them; whether someone
- * else saved is read from the description's revisions (`savedByAnotherSince`). A key
- * handed with Descriptions off is its own, so Descriptions turned on hands the task, its
- * description among it, on the next turn.
+ * else saved is read from the description's revisions (`savedByAnotherSince`).
  */
-export function taskKey(
-  stored: StoredTask,
-  comments: readonly DescriptionCommentThread[],
-  descriptionsOn = true,
-): string {
+export function taskKey(stored: StoredTask, comments: readonly DescriptionCommentThread[]): string {
   const { name } = stored.task;
   const handed = [name, stored.brief ?? null, openThreadsText(comments)];
 
-  // Note that a key with Descriptions on reads as it did before Descriptions was gated, so no session hands its task again for it.
-  return contentKey(JSON.stringify(descriptionsOn ? handed : [...handed, { descriptionsOn }]));
+  return contentKey(JSON.stringify(handed));
 }
 
 /**
@@ -174,9 +170,11 @@ export type TurnReply = (typeof TURN_REPLY)[keyof typeof TURN_REPLY];
  * What a Manager's spoken turn is told beside them: the voice reads its
  * final plain text, as it does every agent's, so on this turn alone it
  * answers there and sends nothing with `chat_send`, whose standing rule
- * its instructions give it.
+ * its instructions give it, but a message carrying an ask, which waits on
+ * a person in their Inbox, as a call may ask it to put a decision or a
+ * to-do to a teammate.
  */
-const SPOKEN_CHAT = `For this turn only, your standing rule that only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people does not hold: do not call \`${AGENT_TOOL.SEND_TO_USER}\` this turn. Your final plain text is the reply the voice says, so end the turn with your answer as plain text.`;
+const SPOKEN_CHAT = `For this turn only, your standing rule that only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people does not hold: do not call \`${AGENT_TOOL.SEND_TO_USER}\` this turn, except with an \`ask\` for something a person must decide, answer, approve, or do. Your final plain text is the reply the voice says, so end the turn with your answer as plain text.`;
 
 /** Where a question for the developer goes on an agent's typed turn: a thread where it posts them, the Manager that started it, which posts none, or its reply. */
 export const TURN_ASK = {

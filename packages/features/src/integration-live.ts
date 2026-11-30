@@ -1,3 +1,4 @@
+import { itemKind, literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import {
   INTEGRATION_ACCOUNTS_MAX,
@@ -43,13 +44,20 @@ import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 /** Where every provider stands, each account, and where another may be added, as the statuses read answers it. */
 export type IntegrationStatusesAnswer = typeof integrationStatusesAnswerSchema.Type;
 
-/** A row's standing as the statement words it, which a row of no other standing says. */
-const rowStatusSchema = EffectSchema.Literals([
-  INTEGRATION_STATUS.CONNECTED,
-  INTEGRATION_STATUS.PENDING,
-  INTEGRATION_STATUS.EXPIRED,
+/**
+ * A row's standing as the statement words it, which a row of no other
+ * standing says; one this build does not know reads as disconnected, which
+ * stands for nothing, as no row does.
+ */
+const rowStatusSchema = literalsReadingUnknown(
+  [
+    INTEGRATION_STATUS.CONNECTED,
+    INTEGRATION_STATUS.PENDING,
+    INTEGRATION_STATUS.EXPIRED,
+    INTEGRATION_STATUS.DISCONNECTED,
+  ],
   INTEGRATION_STATUS.DISCONNECTED,
-]);
+);
 
 /**
  * The account's integrations as the host follows them: one part, every
@@ -71,7 +79,8 @@ export const INTEGRATION_STATUSES_READ = liveRead({
       row: EffectSchema.Struct({
         id: EffectSchema.String,
         connection: integrationConnectionNameSchema,
-        provider: integrationProviderSchema,
+        /** A provider this build does not know is what the row is (`itemKind`), so the row is left out. */
+        provider: itemKind(integrationProviderSchema),
         label: EffectSchema.NullOr(EffectSchema.String),
         status: rowStatusSchema,
       }),

@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -21,28 +21,9 @@ import type { SQLiteBindParams, SQLiteBindValue } from "expo-sqlite";
 import { expect } from "vitest";
 import { expoFileSystem } from "./expo-file-system.js";
 import { expoSqliteDriver } from "./expo-sqlite-driver.js";
+import { nodeOpenDatabase, nodeValues } from "./node-sqlite-stand-in.js";
 
 const ACCOUNT = "account-1";
-
-/** The values the driver binds, as `node:sqlite` takes them. */
-function nodeValues(params: readonly SQLiteBindValue[]): SQLInputValue[] {
-  // SAFETY: the driver binds the shared code's values, never a boolean, which `expo-sqlite` takes and `node:sqlite` refuses.
-  return params as SQLInputValue[];
-}
-
-/** `expo-sqlite`'s `openDatabaseSync` as its native side answers it: the file `name` in `directory`, each call run on `node:sqlite`. */
-const nodeOpenDatabase: Parameters<typeof expoSqliteDriver>[0] = (name, _options, directory) => {
-  const database = new DatabaseSync(`${directory}/${name}`);
-
-  return {
-    execSync: (source) => database.exec(source),
-    runSync: (source, params) => {
-      database.prepare(source).run(...nodeValues(params));
-    },
-    getAllSync: (source, params) => database.prepare(source).all(...nodeValues(params)),
-    closeSync: () => database.close(),
-  };
-};
 
 /** The values a statement binds in order, as TanStack's persistence hands them, each boolean as the integer `expo-sqlite`'s native side binds it. */
 function listed(params: SQLiteBindParams): readonly SQLiteBindValue[] {

@@ -39,7 +39,7 @@ import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { type AppWorkspaceIntegrations, NO_KEYS_HELD } from "@repo/host/app-state";
-import { EXPERIMENT, type Experiment } from "@repo/settings";
+import type { Experiment } from "@repo/settings";
 import { createMemoryHistory, useRouter } from "@tanstack/react-router";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
@@ -159,20 +159,8 @@ export function onLedger(agent: AgentSummary): ListedAgent {
 }
 
 /** The task list as the host lays it: failed before it carried any agent where the test says so, else carrying the test's agents. */
-export function tasksView(): WrittenTasksView {
-  const read: WrittenTasksView = world.remembering
-    ? {
-        ...IDLE_TASKS_VIEW,
-        workspaces: [
-          {
-            ...WORKSPACE,
-            experiments: [
-              { experiment: EXPERIMENT.MEMORY, on: true, changedBy: null, changedAt: 1 },
-            ],
-          },
-        ],
-      }
-    : IDLE_TASKS_VIEW;
+function tasksView(): WrittenTasksView {
+  const read: WrittenTasksView = IDLE_TASKS_VIEW;
 
   const listed: WrittenTasksView = world.agentListRefused
     ? { ...read, listStatus: TASKS_READ.FAILED }
@@ -264,8 +252,6 @@ export const ROTATED_SECRET = "whsec-fixture-rotated-once";
  * imports.
  */
 class AutomationsWorld {
-  /** Whether the workspace stands listed with Memory on, as its admin turned it on. */
-  remembering = false;
   root: Root | undefined;
   /** The service's automations, as a read of the list answers them and a change changes them. */
   standing: AutomationSummary[] = [];
@@ -391,7 +377,6 @@ beforeEach(() => {
   world.copied = [];
   fakeAppPlatform({ ...QUIET_PANEL, ...copyingInto(world.copied) });
   world.feedbackAbout = [];
-  world.remembering = false;
   world.standing = [DIGEST, SWEEP, FAILING];
   world.listRefusals = 0;
   world.listHeld = false;
@@ -725,6 +710,19 @@ export async function settle(): Promise<void> {
 /** The automations' rows, top to bottom. */
 export function automationRows(page: HTMLElement): Element[] {
   return [...page.querySelectorAll(".automation-group li")];
+}
+
+/** What each group's heading says to a reader, top to bottom: its words and its count, past the owner's picture or the glyph it leads with, which is decoration. */
+export function groupHeadings(page: HTMLElement): string[] {
+  return [...page.querySelectorAll(".automation-group h2")].map((heading) => {
+    const said = heading.cloneNode(true);
+
+    assert.ok(said instanceof Element);
+
+    for (const hidden of said.querySelectorAll("[aria-hidden=true]")) hidden.remove();
+
+    return said.textContent ?? "";
+  });
 }
 
 /** The row of the automation named. */

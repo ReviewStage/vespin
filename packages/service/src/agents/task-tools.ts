@@ -21,7 +21,6 @@ import {
   taskPrioritySchema,
   taskStatusSchema,
 } from "@repo/features/task-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Match, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../core.js";
@@ -34,7 +33,6 @@ import {
 } from "../tasks/task-create-relation.js";
 import { followerReadingsOf } from "../tasks/task-following.js";
 import {
-  AGENT_CALLER,
   AGENT_TOOL_REFUSAL,
   type AgentCall,
   type AgentReadCall,
@@ -62,11 +60,6 @@ import {
   taskIdOfRef,
   taskIdsOfInput,
 } from "./task-ref.js";
-import {
-  EVERY_EXPERIMENT_ON,
-  type ExperimentsOn,
-  experimentOnIn,
-} from "./workspace-experiment-on.js";
 import { workspaceNamingOf } from "./written-mentions.js";
 
 /**
@@ -129,37 +122,18 @@ const READ_TASK_INPUT = Schema.Struct({
 
 const readTaskAsked = Schema.decodeUnknownResult(READ_TASK_INPUT);
 
-/** What `read_task` answers beyond the task's own fields, as a workspace with Task descriptions on or off words it. */
-const READ_TASK_DESCRIPTION_WORDS = {
-  on:
-    ", " +
+/** `read_task`: its name, its words, and its input schema. */
+export const READ_TASK_TOOL = {
+  name: AGENT_TOOL.READ_TASK,
+  description:
+    "Read one task of your workspace by its id or its key, a teammate's included: its " +
+    "key, name, status, priority, repository, who started it (startedBy, and startedByUserId to " +
+    "link them by), whether it is the task you work on, the brief the developer started it with, " +
+    "the tasks it is blocked by and the tasks it blocks, its followers, " +
     `and its description as last saved, cut on a line at ${DESCRIPTION_TEXT_READ_CHARS} characters with how many were ` +
-    "left out.",
-  off: ".",
+    "left out. Read one before you start an agent on it, or to learn what another task is about.",
+  inputSchema: READ_TASK_INPUT,
 } as const;
-
-/** `read_task` in the words of the workspace's experiments: its name, its words, and its input schema. */
-export function readTaskToolOf(on: Pick<ExperimentsOn, "descriptionsOn">) {
-  return {
-    name: AGENT_TOOL.READ_TASK,
-    description:
-      "Read one task of your workspace by its id or its key, a teammate's included: its " +
-      "key, name, status, priority, repository, who started it (startedBy, and startedByUserId to " +
-      "link them by), whether it is the task you work on, the brief the developer started it with, " +
-      "the tasks it is blocked by and the tasks it blocks, its followers" +
-      `${READ_TASK_DESCRIPTION_WORDS[on.descriptionsOn ? "on" : "off"]} Read one before you start an agent on it, or to learn what another task is about.`,
-    inputSchema: READ_TASK_INPUT,
-  } as const;
-}
-
-export const READ_TASK_TOOL = readTaskToolOf(EVERY_EXPERIMENT_ON);
-
-/** Whether the caller reaches tasks' descriptions: as the coding agent's standing read its workspace's Task descriptions, or as the workspace the member's call is about has them (`experimentOnIn`). */
-function callerDescriptionsOn(caller: AgentCall["caller"]) {
-  return caller.kind === AGENT_CALLER.AGENT
-    ? Effect.succeed(caller.descriptionsOn)
-    : experimentOnIn(caller.workspaceId, EXPERIMENT.DESCRIPTIONS);
-}
 
 /** The refusal a task ref that found nothing reads as. */
 function readTaskMissRefusal(miss: TaskRefMiss): WireRecord {
@@ -174,7 +148,7 @@ function readTaskMissRefusal(miss: TaskRefMiss): WireRecord {
   );
 }
 
-/** One call of `read_task`: a task of the caller's workspace, its description cut to the bound, or why there is none; no description where the caller has Task descriptions off. */
+/** One call of `read_task`: a task of the caller's workspace, its description cut to the bound, or why there is none. */
 export function runReadTask(
   call: AgentReadCall,
   input: UnparsedWireValue,
@@ -210,7 +184,6 @@ export function runReadTask(
       const { task, text, saved, brief } = stored.value;
       const { step, name } = yield* workspaceNamingOf(userId, workspace.value);
       const description = cutOnLine(text, DESCRIPTION_TEXT_READ_CHARS);
-      const descriptionsOn = yield* callerDescriptionsOn(call.caller);
       const blocks = yield* taskBlockReadings(userId, task);
 
       const followers = yield* followerReadingsOf(userId, [task.id]);
@@ -229,15 +202,11 @@ export function runReadTask(
           ...blocks,
           followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
         },
-        ...(descriptionsOn
-          ? {
-              description: {
-                text: description.text,
-                saved,
-                leftOutChars: description.leftOutChars,
-              },
-            }
-          : undefined),
+        description: {
+          text: description.text,
+          saved,
+          leftOutChars: description.leftOutChars,
+        },
       };
     }),
   );
@@ -357,8 +326,8 @@ const CREATE_TASK_FIELDS_AFTER = {
   ),
 };
 
-/** `create_task`'s starting description, offered only where the workspace has Task descriptions on. */
-const CREATE_TASK_DESCRIPTION_FIELD = {
+const CREATE_TASK_INPUT = Schema.Struct({
+  ...CREATE_TASK_FIELDS_BEFORE,
   description: Schema.optionalKey(
     describeWire(
       Schema.String.check(Schema.isMaxLength(TASK_BOUNDS.MAX_BODY_CHARS)),
@@ -367,20 +336,6 @@ const CREATE_TASK_DESCRIPTION_FIELD = {
         "it. Left out, it starts empty.",
     ),
   ),
-};
-
-/** `create_task`'s input in the words of the workspace's experiments: its description where it has Task descriptions on. */
-function createTaskInputOf(on: Pick<ExperimentsOn, "descriptionsOn">) {
-  return Schema.Struct({
-    ...CREATE_TASK_FIELDS_BEFORE,
-    ...(on.descriptionsOn && CREATE_TASK_DESCRIPTION_FIELD),
-    ...CREATE_TASK_FIELDS_AFTER,
-  });
-}
-
-const CREATE_TASK_INPUT = Schema.Struct({
-  ...CREATE_TASK_FIELDS_BEFORE,
-  ...CREATE_TASK_DESCRIPTION_FIELD,
   ...CREATE_TASK_FIELDS_AFTER,
 });
 
@@ -395,37 +350,17 @@ const namesRetiredRelation = Schema.is(Schema.Struct({ relation: Schema.Unknown 
 /** A make that names a status, which every make must. */
 const namesStatus = Schema.is(Schema.Struct({ status: Schema.Unknown }));
 
-/** What a made task starts with, as a workspace with Task descriptions on or off words it. */
-const CREATE_TASK_STARTS_WITH = {
-  on: "with their brief and a description to start from where given",
-  off: "with their brief where given",
-} as const;
-
-/** `create_task` in the words of the workspace's experiments: its name, its words, and its input schema. */
-export function createTaskToolOf(on: Pick<ExperimentsOn, "descriptionsOn">) {
-  return {
-    name: AGENT_TOOL.CREATE_TASK,
-    description: createTaskWords(on),
-    inputSchema: createTaskInputOf(on),
-  } as const;
-}
-
-function createTaskWords(on: Pick<ExperimentsOn, "descriptionsOn">): string {
-  return (
+export const CREATE_TASK_TOOL = {
+  name: AGENT_TOOL.CREATE_TASK,
+  description:
     "Make a task in your workspace for the developer you work for, as the sidebar's New task " +
     "would: owned by them, on the repository named, " +
-    `${CREATE_TASK_STARTS_WITH[on.descriptionsOn ? "on" : "off"]}, and no agent on it, for work that ` +
+    "with their brief and a description to start from where given, and no agent on it, for work that " +
     "should stand as a task of its own where the developer asked for one; " +
     `start an agent on it with ${AGENT_TOOL.START_AGENT}'s taskId. ` +
     "Give it a status, a priority, and an assignee where the developer said them. Its parent, " +
     "sub-tasks, and blocks are all written in the same call: a child always works in its parent's " +
-    "repository, and a child that waits on a sibling takes a parentTaskId and a blockedBy."
-  );
-}
-
-export const CREATE_TASK_TOOL = {
-  name: AGENT_TOOL.CREATE_TASK,
-  description: createTaskWords(EVERY_EXPERIMENT_ON),
+    "repository, and a child that waits on a sibling takes a parentTaskId and a blockedBy.",
   inputSchema: CREATE_TASK_INPUT,
 } as const;
 
@@ -678,8 +613,6 @@ export function runCreateTask(
       if (Result.isFailure(named)) return agentToolRejected(named.failure);
       const { parentTaskId } = named.success;
       const relations = relationsOf(named.success);
-      // Note that a description is written only for a caller with Task descriptions on; the schema takes one alike, so the tool's words stay the same.
-      const descriptionsOn = yield* callerDescriptionsOn(call.caller);
       const startedAs = yield* startedFor(call);
       // A task named as no one's stays no one's; one naming no assignee takes the starter's default.
       const assigned = assignee === undefined ? startedAs.assignee : assigneeId;
@@ -698,7 +631,7 @@ export function runCreateTask(
           assigneeId: assigned ?? null,
           ...(parentTaskId === undefined ? undefined : { parentTaskId }),
           ...originOf(call),
-          text: descriptionsOn ? descriptionTextOf(description ?? "") : "",
+          text: descriptionTextOf(description ?? ""),
           writer: revisionWriterOf(call),
           relations,
         },

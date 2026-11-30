@@ -256,6 +256,32 @@ body {
   position: relative;
 }
 
+/* A feed's frame the "N new" pill floats over, holding a scroller short
+   enough that its cards scroll. */
+.catalog-new-above-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  height: 384px;
+}
+
+.catalog-new-above-frame-short {
+  height: 64px;
+}
+
+.catalog-new-above-scroller {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.catalog-new-above-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-12);
+}
+
 .catalog-popover-stage {
   max-width: 760px;
   padding-top: 120px;
@@ -904,21 +930,6 @@ body {
    scroll bar stands at the area's edge. */
 .catalog-scroll-body {
   padding: var(--ui-space-8) var(--ui-space-12);
-}
-
-/* A log whose groups each open on a band stuck to the area's top, the
-   band's height the role the area's fade inset begins beneath. */
-.catalog-scroll-banded {
-  padding: 0 var(--ui-space-12) var(--ui-space-8);
-}
-
-.catalog-scroll-band {
-  position: sticky;
-  top: 0;
-  display: flex;
-  height: var(--ui-scroll-band);
-  align-items: center;
-  background: var(--ui-color-ground);
 }
 
 .catalog-scroll-board {

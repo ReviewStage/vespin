@@ -1,0 +1,35 @@
+# composer-grows-busy.yaml -- the composer's field grows with its words at once while JavaScript is behind it: words typed past three lines while the page is held stand the field as tall as they wrap, before JavaScript has drawn any of them.
+#
+# It lives under maestro/rig/ rather than maestro/, so the screenshot run,
+# which runs every flow at maestro/'s top, never runs it. `-busyRender`
+# holds each render of the agent's page for twenty seconds while its composer
+# holds words (`rig-busy-render.ts`), as a launch's catch-up holds JavaScript,
+# so the long words land while JavaScript is still drawing the first one, and
+# the shot is taken before it lets go.
+appId: dev.vespin.ios
+---
+# Launched on the host's Inbox fixture and opened on its release Manager's
+# chat by `-agent <id>`; nothing reaches a server.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+      busyRender: "20000"
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 60000
+- tapOn:
+    id: "composer-field"
+# The first word lands and is drawn, so every render after it is held.
+- inputText: "Note"
+- extendedWaitUntil:
+    visible:
+      text: "Send"
+      enabled: true
+    timeout: 120000
+# The rest is typed while the page draws the first word, held, so the field
+# must grow on its own to show it.
+- inputText: " that the release waits on the migration, which the queue holds until the floor is raised, so every client must be released first and each tag's build must reach testers before step three"
+- takeScreenshot: composer-grows-busy

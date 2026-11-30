@@ -76,7 +76,7 @@ function landed(outcome: ManagerChatOutcome) {
 
 it.layer(getTestDB())("a Manager's chat", (it) => {
   it.effect(
-    "a write sent again lands once, and a reply to a reply stands in its root's thread",
+    "a write sent again lands once, and a reply to a reply stands in its root's thread, keeping the Inbox message it carries",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
@@ -98,10 +98,12 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
           ),
         );
 
+        const inboxMessageId = randomUUID();
+
         landed(
           yield* writeManagerChatMessage(
             owner,
-            personSays(agentId, owner, "Thanks", { inReplyTo: reply.id }),
+            personSays(agentId, owner, "Thanks", { inReplyTo: reply.id, inboxMessageId }),
           ),
         );
 
@@ -114,11 +116,12 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
           (yield* readManagerChatThread(owner, agentId, root.id)).map((message) => [
             message.text,
             message.threadRoot,
+            message.inboxMessageId,
           ]),
           [
-            ["Ship the table?", null],
-            ["Yes", root.id],
-            ["Thanks", root.id],
+            ["Ship the table?", null, null],
+            ["Yes", root.id, null],
+            ["Thanks", root.id, inboxMessageId],
           ],
         );
       }),

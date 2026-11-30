@@ -1,5 +1,5 @@
 /**
- * installed-skills.ts -- the skills members install into the app (`installed-skill-route-wire.ts`), as procedures: list them, read one, preview a paste, install from it, bring one in from a Mac, and remove one.
+ * installed-skills.ts -- the skills members install into the app (`installed-skill-route-wire.ts`), as procedures: list them, read one, draft a paste into the form, create one from it, change one, and remove one; and preview a paste, install from it, and bring one in from a Mac, as released clients ask.
  *
  * Every output is its wire schema flipped, so oRPC's output check encodes
  * the handler's value into the bytes the wire carries. A body refuses a key
@@ -17,7 +17,11 @@
  * skill's folder brought in from a Mac answers 201 for the one skill it
  * made, refused as an install's are but for GitHub, which it never reads. A
  * paste with nothing to install, or a workspace skill in a personal
- * workspace, is an invalid request, as any procedure may answer.
+ * workspace, is an invalid request, as any procedure may answer. A draft is
+ * refused as a preview is; a create answers 201 for the skill it made and
+ * is refused as an install is but for GitHub, which it never reads; a
+ * change is refused as a create is, and as a removal is for a skill the
+ * account may not manage.
  */
 
 import { openapi } from "@orpc/openapi";
@@ -27,6 +31,9 @@ import {
   INSTALLED_SKILL_LIST_QUERY,
   INSTALLED_SKILL_PASTE_MAX_CHARS,
   installedSkillContentSchema,
+  installedSkillCreateRequestSchema,
+  installedSkillDraftRequestSchema,
+  installedSkillDraftSchema,
   installedSkillImportRequestSchema,
   installedSkillInstallAnswerSchema,
   installedSkillInstallRequestSchema,
@@ -34,10 +41,12 @@ import {
   installedSkillPreviewRequestSchema,
   installedSkillPreviewSchema,
   installedSkillRemovedAnswerSchema,
+  installedSkillUpdateBodySchema,
+  installedSkillWrittenAnswerSchema,
 } from "../installed-skill-route-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
-import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
+import { bodyCap, declaredProcedure, exactBodyInput, exactInput, refuses } from "./base.js";
 
 /**
  * A body past this is no paste: the paste's bound at six bytes a character,
@@ -131,6 +140,58 @@ export const installedSkillsContract = {
     )
     .input(exactInput(installedSkillImportRequestSchema))
     .output(EffectSchema.flip(installedSkillInstallAnswerSchema)),
+  draft: declaredProcedure
+    .errors(
+      refuses(
+        HOSTED_API_ERROR.NOT_FOUND,
+        HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE,
+        HOSTED_API_ERROR.GITHUB_UNANSWERED,
+        HOSTED_API_ERROR.SKILL_FILES_REFUSED,
+      ),
+    )
+    .meta(bodyCap(PASTE_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: `${HOSTED_SERVICE_PATH.INSTALLED_SKILLS}/draft` as const,
+      }),
+    )
+    .input(exactInput(installedSkillDraftRequestSchema))
+    .output(EffectSchema.flip(installedSkillDraftSchema)),
+  create: declaredProcedure
+    .errors(
+      refuses(
+        HOSTED_API_ERROR.NOT_FOUND,
+        HOSTED_API_ERROR.NOT_PERMITTED,
+        HOSTED_API_ERROR.SKILL_FILES_REFUSED,
+        HOSTED_API_ERROR.SKILL_NAME_TAKEN,
+      ),
+    )
+    .meta(bodyCap(PASTE_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: `${HOSTED_SERVICE_PATH.INSTALLED_SKILLS}/create` as const,
+        successStatus: CREATED_STATUS,
+      }),
+    )
+    .input(exactInput(installedSkillCreateRequestSchema))
+    .output(EffectSchema.flip(installedSkillWrittenAnswerSchema)),
+  update: declaredProcedure
+    .errors(
+      refuses(
+        HOSTED_API_ERROR.NOT_FOUND,
+        HOSTED_API_ERROR.NOT_PERMITTED,
+        HOSTED_API_ERROR.SKILL_FILES_REFUSED,
+        HOSTED_API_ERROR.SKILL_NAME_TAKEN,
+      ),
+    )
+    .meta(bodyCap(PASTE_BODY_BYTES))
+    .meta(
+      openapi({ method: HTTP_METHOD.PUT, path: INSTALLED_SKILL_PATH, inputStructure: "detailed" }),
+    )
+    .input(exactBodyInput(EffectSchema.Struct(pathId), installedSkillUpdateBodySchema))
+    .output(EffectSchema.flip(installedSkillWrittenAnswerSchema)),
   remove: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))
     .meta(bodyCap(SMALL_BODY_BYTES))

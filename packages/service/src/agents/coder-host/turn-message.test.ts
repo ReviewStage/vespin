@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { type Agent, createAgent, recordNativeHanded } from "@repo/database/models/agent-store";
@@ -12,20 +13,17 @@ import {
 import { tallyMemoryRecalls } from "@repo/database/models/memory-recall-store";
 import { type MemoryOutcome, rememberMemory } from "@repo/database/models/memory-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import {
-  experimentInTestWorkspace,
-  getTestDB,
-  openWorkspace,
-  startTask,
-} from "@repo/database/testing";
+import { getTestDB, openWorkspace, startTask } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
-import { EXPERIMENT } from "@repo/settings";
-import { Clock, Effect, Option, Predicate } from "effect";
+import { GRADUATED_WORKSPACE_EXPERIMENT } from "@repo/settings";
+import { eq } from "drizzle-orm";
+import { Clock, DateTime, Effect, Option, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import {
   ACTION_RESULT_STATUS,
@@ -76,13 +74,14 @@ import { coderTurnMessage } from "./turn-message.js";
  * keeps, and in UTC, said to be so, only where it keeps none; and a
  * Manager's spoken turn is told to answer in plain text, and its
  * `chat_send` refused, until the typed turn after it, whose message is
- * written to the chat under the id it answers. Synthetic accounts, tasks,
+ * written to the chat under the id it answers, though a spoken turn may
+ * still send a message carrying an ask. Synthetic accounts, tasks,
  * and words throughout.
  */
 
 const DESCRIPTION_TEXT = "# Teammate invitations\n\n## Goal\n\nInvite a teammate by email.\n";
 
-/** What a turn is told of a description last edited before Task descriptions was last turned on. */
+/** What a turn is told of a description last edited before its workspace's descriptions are dated from. */
 const STALE_WORDS = "before the most recent work; check it against the code before relying on it.";
 
 /** When the agent's first turn starts, which a test reads against its own clock, which starts at nothing. */
@@ -94,11 +93,29 @@ const DEVELOPER: DescriptionWriter = { actor: DESCRIPTION_ACTOR.DEVELOPER };
 /** A sandbox door no call of notes alone opens: one that fails if it is. */
 const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
 
-/** An account with one agent on Claude Code on a task, admitted as the MCP door admits it. */
+/**
+ * Task descriptions as a workspace turned it on while it was an experiment,
+ * at the clock's now, kept as an older build stored it. Note that the test
+ * clock starts long before the graduation, so a workspace with no such row
+ * dates every description it writes as stale.
+ */
+const descriptionsTurnedOn = (organizationId: string, by: string) =>
+  Effect.gen(function* () {
+    const changedAt = yield* DateTime.nowAsDate;
+    const experiment = GRADUATED_WORKSPACE_EXPERIMENT.DESCRIPTIONS;
+
+    yield* Database.use((db) =>
+      db
+        .insert(workspaceExperiment)
+        .values({ organizationId, experiment, on: true, changedBy: by, changedAt }),
+    );
+  });
+
+/** An account with one agent on Claude Code on a task, admitted as the MCP door admits it, its workspace having turned Task descriptions on. */
 const openAgent = Effect.gen(function* () {
   const userId = yield* openGithubUser();
-  yield* experimentInTestWorkspace(userId, EXPERIMENT.DESCRIPTIONS);
   const task = yield* startTask(userId, { name: "Teammate invitations", repository: "acme/relay" });
+  yield* descriptionsTurnedOn(task.workspaceId, userId);
 
   const started = yield* createAgent(userId, {
     taskId: task.id,
@@ -237,20 +254,24 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           );
 
         // A send as the runner leaves the session's row once the turn's message is composed.
-        const sentOn = (handed: TurnHanded) =>
+        const sentOn = (handed: TurnHanded, ask?: WireRecord) =>
           Effect.gen(function* () {
             yield* recordNativeHanded(opened.admitted.target, handed);
             const agentSessions = fakeAgentSessions().agentSessions("deployment");
 
             return yield* runSendToUser(
               {
-                caller: { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: true },
+                caller: { kind: AGENT_CALLER.AGENT, agent },
                 agentSessions,
                 agentSessionsAs: () => agentSessions,
                 writer: storeWriter({ tools: CODER_TOOL_SET }),
                 clientKey: randomUUID(),
               },
-              unparsedWire({ text: "The invite email is sent." }),
+              unparsedWire({
+                text: "The invite email is sent.",
+                ...(ask === undefined ? undefined : { ask }),
+              }),
+              noSandbox,
             );
           });
 
@@ -259,8 +280,17 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         assert.ok(spokenText.includes("do not call `chat_send` this turn"), spokenText);
         assert.deepEqual(yield* sentOn(spoken.handed), {
           status: ACTION_RESULT_STATUS.REJECTED,
-          reason: "You're on a call: answer in plain text; the voice will say it.",
+          reason:
+            "You're on a call: answer in plain text; the voice will say it. Send only a message with an ask for a person here.",
         });
+
+        // A call may still put a to-do to a person, as an ask that waits on them in their Inbox.
+        const asked = yield* sentOn(spoken.handed, {
+          type: "do",
+          steps: ["Turn on the invite flag in staging."],
+        });
+
+        assert.equal(asked.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(asked));
 
         const typed = yield* turnOn(false, spoken.handed);
         const typedText = typed.text ?? "";
@@ -304,7 +334,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           const agentSessions = fakeAgentSessions().agentSessions("deployment");
 
           return {
-            caller: { kind: AGENT_CALLER.AGENT, agent: caller, descriptionsOn: true },
+            caller: { kind: AGENT_CALLER.AGENT, agent: caller },
             agentSessions,
             agentSessionsAs: () => agentSessions,
             writer: storeWriter({ tools: CODER_TOOL_SET }),
@@ -316,8 +346,10 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           runSendToUser(
             callOf(caller),
             unparsedWire({ text: "All green, nightly too.", ...input }),
+            noSandbox,
           );
 
+        // Note that a session from before STAG-6962 may still send reply_broadcast, which is taken and ignored.
         const reply = yield* sent(agent, { thread_ts: "p1", reply_broadcast: true });
         assert.equal(reply.thread_ts, "p1");
         assert.ok(Predicate.isString(reply.message_id), JSON.stringify(reply));
@@ -337,14 +369,11 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
               )
             : [];
 
-        // The chat's top holds the person's message and the reply posted to it too, newest first.
+        // The chat's top holds the person's message alone, the reply sent with reply_broadcast standing in its thread.
         const top = yield* runReadChatMessages(callOf(agent), unparsedWire({}));
-        assert.deepEqual(idsOf(top), [
-          [reply.message_id, "p1"],
-          ["p1", null],
-        ]);
+        assert.deepEqual(idsOf(top), [["p1", null]]);
 
-        const counted = Array.isArray(top.messages) ? top.messages[1] : undefined;
+        const counted = Array.isArray(top.messages) ? top.messages[0] : undefined;
         assert.equal(isRecord(counted) ? counted.reply_count : undefined, 2);
 
         const thread = yield* runReadChatThread(
@@ -410,15 +439,29 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         );
 
         yield* runReactChat(callOf(agent), unparsedWire({ message_id: "p1", name: "thumbsup" }));
+        // Note that any emoji is given by a name Slack gives it, its colons or none.
+        yield* runReactChat(callOf(agent), unparsedWire({ message_id: "p1", name: ":tada:" }));
+
+        const unnamed = yield* runReactChat(
+          callOf(agent),
+          unparsedWire({ message_id: "p1", name: "no_such_emoji" }),
+        );
+
         assert.equal(reacted.status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.equal(unnamed.status, ACTION_RESULT_STATUS.REJECTED);
         assert.deepEqual(reactionsOn(yield* runReadChatMessages(callOf(agent), unparsedWire({}))), [
-          [{ name: "thumbsup", count: 1, users: ["you"] }],
+          [
+            { name: "thumbsup", count: 1, users: ["you"] },
+            { name: "tada", count: 1, users: ["you"] },
+          ],
         ]);
 
-        yield* runReactChat(
-          callOf(agent),
-          unparsedWire({ message_id: "p1", name: "thumbsup", remove: true }),
-        );
+        for (const name of ["thumbsup", "tada"]) {
+          yield* runReactChat(
+            callOf(agent),
+            unparsedWire({ message_id: "p1", name, remove: true }),
+          );
+        }
 
         assert.deepEqual(
           reactionsOn(yield* runReadChatThread(callOf(agent), unparsedWire({ message_id: "p1" }))),
@@ -508,7 +551,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
   );
 
   it.effect(
-    "a typed turn's message hands the task as it stands once after the agent's first turn, then only once someone other than the agent saved the description after its previous turn started, even where the agent then wrote over the same section, and never on its first turn, for its own notes, or once its workspace turned Task descriptions off, and says so where its last edit predates Task descriptions going back on",
+    "a typed turn's message hands the task as it stands once after the agent's first turn, then only once someone other than the agent saved the description after its previous turn started, even where the agent then wrote over the same section, and never on its first turn, or for its own notes, and says so where its last edit predates the day its workspace's descriptions are dated from",
     () =>
       Effect.gen(function* () {
         const { userId, agent, admitted } = yield* openAgent;
@@ -534,7 +577,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
               handed = message.handed;
               const text = message.text ?? "";
 
-              // Note that the task is read as handed by its lead, since with Descriptions off it is handed without its document.
               return text.includes(taskWithLead("")) ? text : undefined;
             },
           );
@@ -586,30 +628,26 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         assert.ok(!changed.includes(STALE_WORDS), changed);
         assert.ok(!changed.includes("## This turn is spoken"), changed);
 
-        // With Task descriptions off a save hands nothing, and the description is never what a turn reads.
-        yield* experimentInTestWorkspace(userId, EXPERIMENT.DESCRIPTIONS, false);
+        // A workspace that never turned Task descriptions on dates its descriptions from the day they graduated, so a description last edited before it is said to predate the work since.
+        yield* Database.use((db) =>
+          db
+            .delete(workspaceExperiment)
+            .where(eq(workspaceExperiment.organizationId, agent.organizationId)),
+        );
         yield* TestClock.adjust("1 minute");
         yield* saveNotes(
           binding,
           [added("Approach", "- Only admins withdraw invites.")],
           DEVELOPER,
         );
-        assert.equal(yield* typedAt(nextTurn), undefined);
-
-        // A turn runs after that save, and Task descriptions goes back on: the next turn is handed the description it was not.
-        yield* TestClock.adjust("1 minute");
-        yield* ranTurn(admitted, nextTurn, yield* Clock.currentTimeMillis);
-        yield* TestClock.adjust("1 minute");
-        yield* experimentInTestWorkspace(userId, EXPERIMENT.DESCRIPTIONS);
-        const back = (yield* typedAt(randomUUID())) ?? "";
-        assert.ok(back.includes("Only admins withdraw invites."), back);
-        // Its last edit came while Task descriptions was off, so it is said to predate the work since.
-        assert.ok(back.includes(STALE_WORDS), back);
+        const undated = (yield* typedAt(nextTurn)) ?? "";
+        assert.ok(undated.includes("Only admins withdraw invites."), undated);
+        assert.ok(undated.includes(STALE_WORDS), undated);
       }),
   );
 
   it.effect(
-    "an agent's first turn, with Memory on, is handed the memories of its own workspace its task and words find, never another workspace's, one that matches nothing, or any on a later turn, and nothing at all with Memory off",
+    "an agent's first turn is handed the memories of its own workspace its task and words find, never another workspace's, one that matches nothing, or any on a later turn",
     () =>
       Effect.gen(function* () {
         const { userId, agent, admitted } = yield* openAgent;
@@ -649,11 +687,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
             (message) => message.text ?? "",
           );
 
-        const off = yield* typedAt(firstTurn);
-        assert.ok(!off.includes("What the workspace remembers"), off);
-        assert.deepEqual(yield* recalls, [0, 0]);
-
-        yield* experimentInTestWorkspace(userId, EXPERIMENT.MEMORY);
         const first = yield* typedAt(firstTurn);
         assert.ok(first.includes("Invitation emails go out through the mail queue."), first);
         assert.ok(!first.includes("Eastern time"), first);

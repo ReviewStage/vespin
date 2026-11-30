@@ -2,8 +2,7 @@
 
 import assert from "node:assert/strict";
 import { DESCRIPTION_ACTOR, type Task } from "@repo/features/task-wire";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { TimeTicks } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -15,7 +14,7 @@ import { DescriptionBody } from "./description-body.js";
 import { type DescriptionEditSend, descriptionEditMutation } from "./description-edit-mutation.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 /**
  * description-body-memo.test.ts -- a section's byline moves its edit time on with

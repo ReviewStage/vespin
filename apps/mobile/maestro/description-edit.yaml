@@ -20,9 +20,10 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- scrollUntilVisible:
-    element: "Teammate invitations"
-- tapOn: "Teammate invitations"
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
 # A press on the description's words puts them in its field where the page
 # read them, the caret where the press landed, the sections around it

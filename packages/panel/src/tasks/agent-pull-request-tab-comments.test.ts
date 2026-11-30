@@ -28,9 +28,7 @@ import {
   PULL_REQUEST_WRITE_OUTCOME,
   REVIEW_COMMENT_MODE,
 } from "@repo/features/pull-request-write-wire";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
-import { appSettingsWire, experimentsOn, settingsView } from "@repo/settings/testing";
+import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { TextSelection } from "@tiptap/pm/state";
 import { act, createElement, useState } from "react";
 import { test, vi } from "vitest";
@@ -47,7 +45,6 @@ import {
   CHARLES_ON_GITHUB,
   CHECKS,
   CONVERSATION,
-  changesOf,
   checksGlyph,
   choose,
   controlAnswering,
@@ -66,7 +63,6 @@ import {
   PAGE,
   PULL_REQUEST,
   PULL_REQUEST_KEY,
-  partsOf,
   pillOf,
   pressAction,
   pressBox,
@@ -88,13 +84,12 @@ import {
   world,
   writeBox,
 } from "../testing/agent-pull-request-tab.js";
-import { fakeAppBridge, fakeAppBridgeCalls } from "../testing/app-bridge.js";
 import { copyingInto, DESKTOP_LINKS, fakeAppPlatform } from "../testing/app-platform.js";
 import { handSettings } from "../testing/app-state.js";
 import { restOn } from "../testing/hint-rest.js";
 import { chooseMenuItem } from "../testing/phone-head.js";
 import { newestToastAction, newestToastSays } from "../testing/toast.js";
-import { windowRouter } from "../testing/window-router.js";
+import { keepViewChoices } from "../testing/view-choices.js";
 import { PullRequestTab } from "./agent-pull-request-tab.js";
 import { PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-model.js";
 import { type ThreadReveal, ThreadRevealProvider } from "./thread-reveal.js";
@@ -591,55 +586,6 @@ test("an open pull request GitHub holds in its merge queue says Queued and its p
     assert.equal(standing(open), "Open", "out of the queue the pill says where it stands"),
   );
   assert.deepEqual(offered(open), ["Convert to draft", "Close pull request"]);
-});
-
-test("with the Merge queue experiment on, a queued pull request's pill offers View merge queue first, which opens the listed workspace's Merge queue page on that pull request", async () => {
-  const earlier = fakeAppBridgeCalls().requestAppState ?? assert.fail("the document is handed");
-
-  const acme = {
-    id: "workspace-acme",
-    name: "Acme",
-    slug: "acme",
-    role: WORKSPACE_ROLE.MEMBER,
-    github: null,
-  };
-
-  fakeAppBridge({
-    ...fakeAppBridgeCalls(),
-    requestAppState: async () => {
-      const state = await earlier();
-
-      return {
-        ...state,
-        settings: appSettingsWire(
-          settingsView({ experiments: experimentsOn(EXPERIMENT.MERGE_QUEUE) }),
-        ),
-        tasks: { ...state.tasks, workspaces: [acme] },
-      };
-    },
-  });
-  const router = windowRouter();
-
-  const control = merging(MERGE_STATE.CLEAN, {
-    queue: true,
-    queued: { position: 2 },
-    autoMerge: { method: null },
-  });
-
-  world.drawnParts = partsOf.get(control) ?? world.drawnParts;
-  world.drawnChanges = changesOf.get(control) ?? world.drawnChanges;
-
-  const tab = await drawn(
-    router.provide(createElement(Switching, { control, first: PULL_REQUEST_VIEW.CONVERSATION })),
-  );
-
-  await vi.waitFor(() =>
-    assert.deepEqual(offered(tab), ["View merge queue", "Close pull request"]),
-  );
-  await pressAction(tab, "View merge queue");
-
-  const { pathname, search } = router.history.location;
-  assert.deepEqual([pathname, new URLSearchParams(search).get("pr")], ["/acme/merge-queue", PAGE]);
 });
 
 test("a pull request published as queued says Queued in the pill while its own read is out, and its place once it lands", async () => {
@@ -2085,10 +2031,19 @@ test("a thread on a line no hunk shows, and one a later push outdated, land on t
 });
 
 test("a link to a thread opens a folded Conversation to land on it, centering it in the room under the heading stuck at the top, and a card taller than that room landing with its top just under the heading", async () => {
-  window.localStorage.setItem(
-    "app.conversation-filters",
-    JSON.stringify({ hideBots: false, hideResolved: false, conversationOpen: false }),
-  );
+  keepViewChoices([
+    {
+      id: "0a1b2c3d-0000-4000-8000-0000000000c2",
+      key: VIEW_CHOICE_KEY.CONVERSATION_FILTERS,
+      workspaceId: null,
+      value: {
+        hideBots: false,
+        hideResolved: false,
+        descriptionOpen: true,
+        conversationOpen: false,
+      },
+    },
+  ]);
   const heard: ReadLink[] = [];
 
   const tab = await drawn(
@@ -2253,7 +2208,6 @@ test("every review thread's head leads with its chevron and ends with its ⋯, i
 });
 
 test("a thread's ⋯ in Files changed shows it in the Conversation in the tab itself, standing through Hide resolved, ringed and focused there", async () => {
-  window.localStorage.clear();
   const heard: ReadLink[] = [];
   const resolved = thread({ id: JUMPED, resolved: true });
 
@@ -2379,6 +2333,57 @@ test("a link in the pull request's words to one of its own comments on GitHub op
     [`${PAGE}#issuecomment-99`],
     "only the note the read did not reach leaves for GitHub",
   );
+});
+
+test("a folded Conversation opens for each link that lands in it, a comment's after a thread's", async () => {
+  const links = [
+    `<a href="${PAGE}#discussion_r1">the thread</a>`,
+    `<a href="${PAGE}#issuecomment-2">the note</a>`,
+  ].join(" ");
+
+  const conversation = reviewWith([thread({ id: JUMPED })]);
+
+  const tab = await drawn(
+    createElement(Routed, {
+      control: controlAnswering({
+        pullRequest: () =>
+          Promise.resolve({ pullRequest: { ...PULL_REQUEST, html: `<p>See ${links}.</p>` } }),
+        conversation: () =>
+          Promise.resolve({
+            pullRequest: {
+              ...conversation,
+              conversation: [...conversation.conversation, ...CONVERSATION.conversation.slice(-1)],
+            },
+          }),
+      }),
+      heard: [],
+    }),
+  );
+
+  const opened = () => sectionHead(tab, "Conversation").getAttribute("aria-expanded");
+
+  const press = async (words: string) => {
+    const link =
+      [...tab.querySelectorAll<HTMLElement>(".pull-request-words a")].find(
+        (each) => each.textContent === words,
+      ) ?? assert.fail(`the description links ${words}`);
+
+    await act(async () => link.click());
+    await settle();
+    await frames();
+  };
+
+  act(() => sectionHead(tab, "Conversation").click());
+  assert.equal(opened(), "false");
+  await press("the thread");
+  assert.equal(opened(), "true", "the thread's link opens it");
+  ringEnds(tab.querySelector(".pull-request-thread") ?? assert.fail("the thread is drawn"));
+  await settle();
+
+  act(() => sectionHead(tab, "Conversation").click());
+  assert.equal(opened(), "false");
+  await press("the note");
+  assert.equal(opened(), "true", "the note's link opens it too");
 });
 
 test("a thread on a changed image a filter left out lands above its picture once the filter is cleared, the list scrolled to the file's header rather than a line the picture draws none of", async () => {

@@ -1,5 +1,5 @@
 /**
- * installed-skills-procedures.ts -- the skills members install into the app, as hosted procedures: list the ones a workspace offers the account, read one, preview a paste, install from it, bring one in from a Mac, and remove one.
+ * installed-skills-procedures.ts -- the skills members install into the app, as hosted procedures: list the ones a workspace offers the account, read one, draft a paste into the form, create one from it, change one, preview a paste, install from it, bring one in from a Mac, and remove one.
  *
  * Every procedure resolves the caller (`accountMiddleware`, on the
  * resource so it runs before an input is read) and runs the one operation
@@ -11,12 +11,15 @@
 import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
+  createSkill,
+  draftSkillPaste,
   importSkill,
   installSkills,
   listSkills,
   previewSkillPaste,
   readSkill,
   removeSkill,
+  updateSkill,
 } from "./installed-skills.js";
 
 export interface InstalledSkillsProcedureSeams {
@@ -51,6 +54,21 @@ export function installedSkillsProcedures(seams: InstalledSkillsProcedureSeams) 
     /** One skill's folder read from the member's Mac, installed under the name asked, else its own. */
     importFolder: skills.importFolder.effect(function* ({ input, context: { userId } }) {
       return yield* importSkill(userId, input);
+    }),
+
+    /** What a paste fills Create skill's form with; nothing is written. */
+    draft: skills.draft.effect(function* ({ input, context: { userId } }) {
+      return yield* draftSkillPaste(userId, input);
+    }),
+
+    /** The skill a form makes, created in the scope asked. */
+    create: skills.create.effect(function* ({ input, context: { userId } }) {
+      return yield* createSkill(userId, input);
+    }),
+
+    /** A skill the account manages written over from a form. */
+    update: skills.update.effect(function* ({ input: { params, body }, context: { userId } }) {
+      return yield* updateSkill(userId, params.id, body.form);
     }),
 
     /** One skill removed with its files. */

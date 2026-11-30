@@ -12,6 +12,7 @@
 import { ADMIN_LINK_SECTION, type AdminLinkSection } from "@repo/features/link-grammar";
 import { type NavigateOptions, useNavigate, useRouter } from "@tanstack/react-router";
 import { useRoutedExits } from "../places/routed-exits.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { ROUTED_PLACE, useWindowPlace } from "../places/routed-places.js";
 import { ADMIN_TAB, type AdminView, adminLinkFields, adminViewOfLink } from "./routing.js";
 

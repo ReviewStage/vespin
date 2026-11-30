@@ -141,8 +141,8 @@ import {
   useTreeEdge,
 } from "./file-view.js";
 import { useFileViewSettings } from "./file-view-settings.js";
-import { FilesChangedKeysSheet } from "./files-changed-keys.js";
 import { ImageDiff, type ImageSides, imageDrawable } from "./image-diff.js";
+import { FilesChangedKeysSheet } from "./keys-sheet.js";
 import { LineComment, type PendingReview } from "./line-comment.js";
 import { MinimizedThreads } from "./minimized-threads.js";
 import { useOpenFileTab } from "./open-file-tab.js";

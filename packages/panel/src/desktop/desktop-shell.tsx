@@ -12,7 +12,6 @@ import {
   CALL_CARD_SURFACE,
   COLLECTION_STATE,
   CollectionPage,
-  DetailPage,
   DrawerScrim,
   IconButton,
   joinRefs,
@@ -56,9 +55,7 @@ import { OffersLeft, useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
-import { MERGE_QUEUE_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
-import { useMergeQueueOn } from "../merge-queue-route.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
 import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
@@ -67,7 +64,6 @@ import {
   useAutomationsDoor,
   useBoardDoor,
   useInboxDoor,
-  useMergeQueueDoor,
   useVersionHistoryDoor,
 } from "../places/routed-doors.js";
 import { ROUTED_PLACE, type RoutedPlace } from "../places/routed-places.js";
@@ -97,7 +93,7 @@ import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
 import { DesktopHomePage, DesktopTasks } from "./desktop-tasks.js";
 import { KEY_LAYERS, useFloatDismiss } from "./hover-pane.js";
-import { MergeQueueSkeleton } from "./merge-queue-frame.js";
+import { ManagerPagesHeld } from "./manager-page-held.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewTaskButton } from "./new-task-button.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
@@ -108,11 +104,12 @@ import { PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
 import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import { ShellMarks, useShellMarks } from "./shell-marks.js";
 import { SidePanelChord, SidePanelToggle, usePanelToggleRoom } from "./side-panel.js";
-import { SIDEBAR_OVERLAY, type SidebarCollapse } from "./sidebar-collapse.js";
+import { SIDEBAR_OVERLAY, type SidebarCollapse, WINDOW_FRAME } from "./sidebar-collapse.js";
 import { homeTaskCardOf } from "./task-card.js";
 import { awayBack } from "./task-pane-switcher.js";
 import { TasksPagesHeld } from "./tasks-page-held.js";
 import { UpdateNeeded, useUpdateNeeded } from "./update-needed.js";
+import { WindowTitleBar, WorkspaceColumn } from "./window-frame.js";
 import { useWindowTitle } from "./window-title.js";
 
 /** What stands while the Tasks page's chunk loads: its frame and title over quiet blocks. */
@@ -408,20 +405,28 @@ function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Ele
 }
 
 /**
- * Puts a peek away as the pointer leaves the title bar's buttons for anywhere
- * but the sidebar floating under them or a layer they raised, so a peek the
- * toggle opened goes as the pointer moves off it, as one the edge opened does.
+ * Puts a peek away as the pointer leaves the window's frame (its title bar,
+ * the toggle's own, and its column of workspaces) for anywhere but the
+ * sidebar floating beside it, the frame itself, or a layer it raised, so a
+ * peek the toggle or the window's edge opened goes as the pointer moves off
+ * to the work, and stays while it crosses the frame to the sidebar.
  * Note that where the pointer went is read against the sidebar's box where it
  * names no element, because a drag strip in the sidebar's title row may
  * answer none.
  */
-function leaveTitleBar(sidebar: SidebarCollapse, event: React.PointerEvent<HTMLElement>): void {
+function leaveFrame(sidebar: SidebarCollapse, event: React.PointerEvent<HTMLElement>): void {
   if (sidebar.overlay !== SIDEBAR_OVERLAY.PEEK) return;
-  const pane = event.currentTarget.parentElement?.querySelector(".desktop-sidebar");
+  const pane = event.currentTarget.closest(".desktop-shell")?.querySelector(".desktop-sidebar");
   const to = event.relatedTarget;
 
   if (to instanceof Element) {
-    if (pane?.contains(to) || to.closest(KEY_LAYERS) !== null) return;
+    if (
+      pane?.contains(to) ||
+      to.closest(KEY_LAYERS) !== null ||
+      to.closest(WINDOW_FRAME) !== null
+    ) {
+      return;
+    }
   } else {
     const box = pane?.getBoundingClientRect();
 
@@ -550,8 +555,6 @@ function usePlaceCommands(
   const board = useBoardDoor(tasks);
   const admin = useAdminDoor(tasks);
   const automations = useAutomationsDoor(tasks);
-  const mergeQueue = useMergeQueueDoor(tasks);
-  const mergeQueueOn = useMergeQueueOn();
   const inbox = useInboxDoor(tasks);
 
   // A chord's door moves the window first and the Tasks tab is brought forward once it lands, so the one move a page's
@@ -600,11 +603,6 @@ function usePlaceCommands(
   useAppCommand(
     APP_COMMAND.AUTOMATIONS,
     pastGate && tasks.signedIn ? () => automations.open() : undefined,
-  );
-  // The Merge queue page stands behind the account's experiment, so ⌘K offers it only while that is on.
-  useAppCommand(
-    APP_COMMAND.MERGE_QUEUE,
-    pastGate && tasks.signedIn && mergeQueueOn ? () => mergeQueue.open() : undefined,
   );
   const { onReopenClosedTab } = tasks;
   useAppCommand(
@@ -660,10 +658,6 @@ function titleSubject(
 
   if (place === ROUTED_PLACE.BOARD) {
     return { signedIn, subject: "Tasks", workspace: tasks.workspace };
-  }
-
-  if (place === ROUTED_PLACE.MERGE_QUEUE) {
-    return { signedIn, subject: MERGE_QUEUE_WORDS, workspace: tasks.workspace };
   }
 
   // A workspace not there for the reader names none, the listed one least of all.
@@ -761,6 +755,8 @@ interface ShellPlacesInput {
   readonly inboxKept: boolean;
   /** What each workspace's Tasks page holds across its visits (`tasks-page-held.ts`). */
   readonly tasksPagesHeld: TasksPagesHeld;
+  /** What each Manager's page holds across its visits (`manager-page-held.ts`). */
+  readonly managerPagesHeld: ManagerPagesHeld;
   readonly adminAccess: boolean;
   readonly adminPending: boolean;
   readonly setToggleRoom: ReturnType<typeof usePanelToggleRoom>;
@@ -850,6 +846,7 @@ export function DesktopShell({
   const bar = useBarStanding(tasks);
   const inboxKept = usePageKept(bar.inbox.open, tasks.workspace?.id, keptStanding);
   const [tasksPagesHeld] = useState(() => new TasksPagesHeld());
+  const [managerPagesHeld] = useState(() => new ManagerPagesHeld());
   const focusHolder = useSettingsFocusHolder(tab === PANEL_TAB.SETTINGS);
   const keepOverlay = useFloatDismiss({ state: sidebar.overlay, onState: sidebar.onOverlay });
   const { place } = bar;
@@ -896,7 +893,6 @@ export function DesktopShell({
     place === ROUTED_PLACE.PERSON ||
     inAutomations ||
     place === ROUTED_PLACE.BOARD ||
-    place === ROUTED_PLACE.MERGE_QUEUE ||
     place === ROUTED_PLACE.ADMIN ||
     place === ROUTED_PLACE.UNKNOWN_WORKSPACE;
 
@@ -1094,6 +1090,7 @@ export function DesktopShell({
     standingIn,
     inboxKept,
     tasksPagesHeld,
+    managerPagesHeld,
     adminAccess,
     adminPending,
     setToggleRoom,
@@ -1170,7 +1167,7 @@ export function ShellPlaces(): React.JSX.Element {
   return (
     <div
       ref={shellRef}
-      className="desktop-shell"
+      className="desktop-shell places-shell"
       data-room={room}
       data-sidebar-collapsed={String(placed.collapsed)}
       data-sidebar-overlay={placed.overlay}
@@ -1178,9 +1175,12 @@ export function ShellPlaces(): React.JSX.Element {
       data-mobile-bar={String(barShown)}
     >
       <ShellMarks hold={marks.hold}>
+        {/* A wide room stands the sidebar and the work as one panel beside the workspaces' column, under the title bar (`window-frame.tsx`). */}
+        {room === SHELL_ROOM.NARROW ? null : (
+          <WorkspaceColumn tasks={tasks} onPointerLeave={(event) => leaveFrame(sidebar, event)} />
+        )}
         <DesktopSidebar
           sidebar={placed}
-          history={history}
           tasks={tasks}
           tab={tab}
           onTabChange={onTabChange}
@@ -1238,23 +1238,25 @@ export function ShellPlaces(): React.JSX.Element {
         {room === SHELL_ROOM.NARROW ? (
           <SidebarChord sidebar={sidebar} />
         ) : (
-          <PanePin
-            as={PANE_PIN_ELEMENT.DIV}
-            className="title-bar-controls"
-            onPin={keepOverlay}
-            onPointerLeave={(event) => leaveTitleBar(sidebar, event)}
-          >
-            <SidebarToggle sidebar={sidebar} />
-            {/* While the sidebar floats over the work, its workspace row's New task is the one in sight. */}
-            {sidebar.collapsed && sidebar.overlay === SIDEBAR_OVERLAY.CLOSED ? (
-              <NewTaskButton tasks={tasks} />
-            ) : null}
-            {sidebar.collapsed ? (
-              <ReplayUnmask>
-                <OfflineMark />
-              </ReplayUnmask>
-            ) : null}
-          </PanePin>
+          <WindowTitleBar
+            history={history}
+            workspaceName={tasks.workspace?.name}
+            onPointerLeave={(event) => leaveFrame(sidebar, event)}
+            lead={
+              <PanePin as={PANE_PIN_ELEMENT.DIV} className="title-bar-controls" onPin={keepOverlay}>
+                <SidebarToggle sidebar={sidebar} />
+                {/* While the sidebar floats over the work, its workspace row's New task is the one in sight. */}
+                {sidebar.collapsed && sidebar.overlay === SIDEBAR_OVERLAY.CLOSED ? (
+                  <NewTaskButton tasks={tasks} />
+                ) : null}
+                {sidebar.collapsed ? (
+                  <ReplayUnmask>
+                    <OfflineMark />
+                  </ReplayUnmask>
+                ) : null}
+              </PanePin>
+            }
+          />
         )}
         {/* A phone's page offers the panel from its ⋯, and the panel, open, heads itself with its way out. */}
         {panelToggle && room === SHELL_ROOM.NARROW ? (
@@ -1297,12 +1299,19 @@ export function InboxPlace(): null {
  * Changes', or a message's, which a step on a task's tab is written at.
  */
 export function AgentPlace(): React.JSX.Element {
-  const { tasks, room, away, sidebar } = useShellPlaces();
+  const { tasks, room, away, sidebar, managerPagesHeld } = useShellPlaces();
   const ownPage = useMatch({ from: "/places/$workspace/agent/$agentId/", shouldThrow: false });
 
   if (ownPage === undefined) return <StatePlace />;
 
-  return <AgentRoutePage tasks={tasks} away={phoneAway(room, away)} staged={sidebar.staged} />;
+  return (
+    <AgentRoutePage
+      tasks={tasks}
+      held={managerPagesHeld}
+      away={phoneAway(room, away)}
+      staged={sidebar.staged}
+    />
+  );
 }
 
 /**
@@ -1442,15 +1451,6 @@ export function AutomationsRouteLoading(): React.JSX.Element {
   const { room } = useShellPlaces();
 
   return <AutomationsLoading room={room} />;
-}
-
-/** The Merge queue page's frame while its chunk loads. */
-export function MergeQueueRouteLoading(): React.JSX.Element {
-  return (
-    <DetailPage frame={PAGE_FRAME.PAGE} title={MERGE_QUEUE_WORDS}>
-      <MergeQueueSkeleton />
-    </DetailPage>
-  );
 }
 
 /** A person's page's frame while its chunk loads. */

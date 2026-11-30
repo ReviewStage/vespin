@@ -2,7 +2,7 @@
  * workspace-experiments.ts -- whether a workspace has one of its experiments on, as its owners and admins chose it for everyone in it.
  *
  * Task descriptions and Memory are each workspace's choice, carried
- * on its entry in the account's workspaces (`workspacesLive`), so a switch an
+ * on its entry in the account's workspaces (`workspacesRead`), so a switch an
  * admin flips reaches every member's window as the list moves. A surface
  * about one task reads that task's workspace; one about no task, ⌘K, a
  * chord, or a Settings page, reads the workspace the window lists or Settings
@@ -14,8 +14,10 @@
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { workspaceExperimentChoices, workspaceExperimentOnIn } from "@repo/host/app-state-reads";
 import {
+  DESCRIPTIONS_GRADUATED_AT,
   type ExperimentChoices,
   experimentsIn,
+  GRADUATED_WORKSPACE_EXPERIMENT,
   NO_EXPERIMENTS,
   type WorkspaceExperiment,
 } from "@repo/settings";
@@ -41,26 +43,27 @@ export function useWorkspaceExperiment(
 }
 
 /**
- * When a workspace last turned one experiment on, in epoch milliseconds,
- * while it stands on; none while it is off, never chosen, or the workspace
- * is not read.
+ * The instant a workspace's descriptions are dated from, in epoch
+ * milliseconds, as the service dates them for its agents
+ * (`descriptionsDatedFrom`): when the workspace last turned Task descriptions
+ * on while that was an experiment, where its stored choice still stands on,
+ * else the day it graduated.
  */
-export function useWorkspaceExperimentOnSince(
-  workspaceId: string | undefined,
-  experiment: WorkspaceExperiment,
-): number | undefined {
+export function useDescriptionsDatedFrom(workspaceId: string | undefined): number {
   const select = useCallback(
     (state: AppStateSnapshot) => {
       const choice = state.tasks.workspaces
         .find((each) => each.id === workspaceId)
-        ?.experiments?.find((each) => each.experiment === experiment);
+        ?.experiments?.find(
+          (each) => each.experiment === GRADUATED_WORKSPACE_EXPERIMENT.DESCRIPTIONS,
+        );
 
-      return choice?.on === true ? choice.changedAt : undefined;
+      return choice?.on === true ? choice.changedAt : DESCRIPTIONS_GRADUATED_AT;
     },
-    [workspaceId, experiment],
+    [workspaceId],
   );
 
-  return useQuery({ ...appStateQuery, select }).data;
+  return useQuery({ ...appStateQuery, select }).data ?? DESCRIPTIONS_GRADUATED_AT;
 }
 
 /**

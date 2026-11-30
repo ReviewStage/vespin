@@ -2,7 +2,7 @@
 
 import { requireNativeView } from "expo";
 import type { ComponentType, ReactElement, ReactNode } from "react";
-import type { NativeSyntheticEvent } from "react-native";
+import { type NativeSyntheticEvent, useColorScheme } from "react-native";
 import { longPressTree } from "./list-row.js";
 import { filledGroups, type LongPressGroup, menuPressAt } from "./row-menu-model.js";
 import { useColors } from "./tokens/colors.js";
@@ -22,9 +22,12 @@ interface NativeContextMenuProps {
 /** The name the native module registers under, which its Swift names too. */
 const MODULE = "NativeInteractions";
 
+/** The view's name in the module, which holds more than one (`ScrollCancelsPressesView` beside it). */
+const VIEW = "ContextMenuView";
+
 /** The native view, the app's own local module, autolinked into every build of the app (`ContextMenuView.swift`). */
 const NativeContextMenu: ComponentType<NativeContextMenuProps> =
-  requireNativeView<NativeContextMenuProps>(MODULE);
+  requireNativeView<NativeContextMenuProps>(MODULE, VIEW);
 
 /**
  * React Native views a long press opens the system's menu on, built
@@ -49,12 +52,13 @@ export function ContextMenu({
   readonly children: ReactElement;
 }) {
   const colors = useColors();
+  const dark = useColorScheme() === "dark";
 
   if (filledGroups(groups).length === 0) return children;
 
   return (
     <NativeContextMenu
-      menu={longPressTree(groups, title, colors)}
+      menu={longPressTree(groups, title, colors, dark)}
       onPressPlace={(event) => menuPressAt(groups, event.nativeEvent.path)?.()}
     >
       {children}

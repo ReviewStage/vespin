@@ -68,7 +68,7 @@ const REFUSAL_ROWS: Readonly<Record<keyof typeof WORKSPACE_ACTS, RefusalRow>> = 
   },
   WORKSPACE_EXPERIMENT_SET: {
     refusal: "Could not change that experiment on this system.",
-    payload: { ...WORKSPACE, experiment: "memory", on: true },
+    payload: { ...WORKSPACE, experiment: "reply-buttons", on: true },
   },
   WORKSPACE_SLUG_SET: {
     refusal: "Could not change that workspace's link on this system.",
@@ -169,10 +169,6 @@ const REFUSAL_ROWS: Readonly<Record<keyof typeof WORKSPACE_ACTS, RefusalRow>> = 
   WORKSPACE_SANDBOX_SIZE_PUT: {
     refusal: "Could not save that sandbox size on this system.",
     payload: { ...WORKSPACE, vcpus: 4 },
-  },
-  WORKSPACE_MERGE_QUEUE_READ: {
-    refusal: "Could not read that workspace's merge queues on this system.",
-    payload: WORKSPACE,
   },
   WORKSPACE_MACHINES_READ: {
     refusal: "Could not read that workspace's machines on this system.",

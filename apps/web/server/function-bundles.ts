@@ -263,8 +263,8 @@ export async function functionBundlePlan(web: string): Promise<FunctionBundlePla
       metafile: true,
       logLevel: "warning",
       plugins: [dispatcherPlugin(web, functions), zodEntryPlugin(), profilerBinaryPlugin()],
-      // A shell script a route imports `?raw` is inlined as its text, as Vite answers it to a test: the host's install script (`server/routes/hosts/install-script.ts`).
-      loader: { ".sh": "text" },
+      // A shell script a route imports `?raw` is inlined as its text, as Vite answers it to a test: the host's install script (`server/routes/hosts/install-script.ts`). A WebAssembly module a route imports is inlined as its bytes: resvg's, which draws a Manager's face (`server/routes/slack/manager-face.ts`).
+      loader: { ".sh": "text", ".wasm": "binary" },
       external: exceptions,
       banner: { js: REQUIRE_BANNER },
     },

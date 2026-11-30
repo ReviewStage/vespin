@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { RepositoryChangesAnswerView } from "@repo/features/pull-request-view";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -162,14 +163,6 @@ function sidebarOver(tasks: TasksControl): React.ReactElement {
       onResize: ignore,
       staged: false,
     },
-    history: {
-      canGoBack: false,
-      canGoForward: false,
-      onBack: ignore,
-      onForward: ignore,
-      steps: { back: [], forward: [] },
-      onGoTo: ignore,
-    },
     tasks,
     tab: PANEL_TAB.TASKS,
     onTabChange: ignore,
@@ -216,6 +209,12 @@ test("the sidebar's plans that could not be read say so, and Retry reads the lis
   assertSaidAlike(failure, "Your tasks could not be read.");
   failure.retry();
   assert.equal(retried, 1);
+});
+
+test("a signed-in sidebar whose workspace could not be read never names the app in the workspace's place", async () => {
+  const page = await mount(sidebarOver(tasksControl({ listFailed: true, workspace: undefined })));
+  assertSaidAlike(readFailure(page), "Your tasks could not be read.");
+  assert.equal(page.textContent?.includes(PRODUCT_NAME), false);
 });
 
 test("the sidebar's tasks that could not be read again while the app is offline stand with no line over them", async () => {

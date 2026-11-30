@@ -1,5 +1,6 @@
 import { ServiceReach } from "@repo/features";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import type { SlicedLiveRows } from "@repo/features/live-read";
 import {
   LIVE_SIGNED_OUT,
   liveDigestOf,
@@ -562,7 +563,7 @@ function liveAnswers<Part extends string>(
       /** The sync id the last answer named, past which the next poll reads; kept through a failed poll, and a whole answer that names none. */
       let sync = syncStandingOf(first)?.next;
       const foreground = yield* ForegroundClock;
-      /** When the sync id is taken as stalled unless it moves first: `SYNC_STALL` past when it last moved, or a stall was last asked around, in foreground time. */
+      /** When the sync id is taken as stalled unless it moves first: `SYNC_STALL` past when it last moved, a stall was last asked around, or a poll last failed, in foreground time. */
       let stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
       /** How many polls have failed in a row since the last answer. */
       let failures = 0;
@@ -586,6 +587,8 @@ function liveAnswers<Part extends string>(
           seen = undefined;
           // Note that one failure is not yet behind, because a poll a sleep or a backgrounded tab cut off fails once and its retry answers.
           failures += 1;
+          // Note that a failed poll arms the stall again, because it says nothing of the sync id, and a held poll fails only once its hold has run, past the stall, so its retry would otherwise ask whole.
+          stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
 
           if (failures > 1) dependencies.behind?.();
 
@@ -660,6 +663,19 @@ export function decodedLiveRows<Part extends string, Rows>(
   );
 }
 
+/** How an answer's rows are decoded: whole under `schema`, or a slice at a time where it is a read's sliced rows (`liveRowsInSlices`). */
+function rowsDecoder<Rows>(
+  schema: Schema.Decoder<Rows> | SlicedLiveRows<Rows>,
+): (carried: Readonly<Record<string, readonly unknown[]>>) => Effect.Effect<Option.Option<Rows>> {
+  if ("decodeInSlices" in schema) {
+    return (carried) => Effect.map(schema.decodeInSlices(carried), Option.some);
+  }
+
+  const decode = Schema.decodeUnknownOption(schema);
+
+  return (carried) => Effect.sync(() => decode(carried));
+}
+
 /**
  * A read followed until it is gone, each answer's rows, every part's,
  * decoded under `schema` and handed to `take` the moment its poll answers,
@@ -685,10 +701,10 @@ export function followTakingRows<
     ) => Effect.Effect<Read | LiveFailure>;
   },
   first: Read,
-  schema: Schema.Decoder<Rows>,
+  schema: Schema.Decoder<Rows> | SlicedLiveRows<Rows>,
   take: (rows: Rows, standing: SyncStanding | undefined, read: Read) => Effect.Effect<void>,
 ): Effect.Effect<void, LiveBroken> {
-  const decode = Schema.decodeUnknownOption(schema);
+  const decode = rowsDecoder(schema);
   const parts = Object.keys(first.queries).filter((part): part is Part => part in first.queries);
 
   /** Takes the answer's rows where it carries them, answering whether they decoded. */
@@ -697,10 +713,12 @@ export function followTakingRows<
 
     if (carried === undefined) return Effect.succeed(true);
 
-    return Option.match(decode(carried), {
-      onNone: () => Effect.succeed(false),
-      onSome: (rows) => Effect.as(take(rows, syncStandingOf(read), read), true),
-    });
+    return Effect.flatMap(decode(carried), (decoded) =>
+      Option.match(decoded, {
+        onNone: () => Effect.succeed(false),
+        onSome: (rows) => Effect.as(take(rows, syncStandingOf(read), read), true),
+      }),
+    );
   };
 
   return Effect.gen(function* () {

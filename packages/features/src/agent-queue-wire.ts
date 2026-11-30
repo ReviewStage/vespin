@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 
 /**
@@ -81,7 +82,8 @@ export type QueuedMessage = typeof queuedMessageSchema.Type;
  * words for.
  */
 const queuePausedSchema = EffectSchema.Struct({
-  because: EffectSchema.Literals(Object.values(QUEUE_PAUSE)),
+  /** A reason this build does not know reads as a refused hand-off, which says the next message could not be sent. */
+  because: literalsReadingUnknown(Object.values(QUEUE_PAUSE), QUEUE_PAUSE.REFUSED),
   refusal: EffectSchema.optionalKey(
     EffectSchema.String.check(EffectSchema.isMaxLength(AGENT_QUEUE_BOUNDS.MAX_REFUSAL_CHARS)),
   ),

@@ -353,7 +353,7 @@ it.effect(
 
       const elsewhere = fakeCloudApi({
         "POST /api/workspaces/members/remove": {
-          answer: () => ({ members: [{ ...ADA, role: "guest" }] }),
+          answer: () => ({ members: [{ ...ADA, role: 7 }] }),
         },
         "POST /api/workspaces/leave": { answer: () => ({ workspaceId: PERSONAL.id }) },
       });

@@ -7,7 +7,7 @@ import { useEvent } from "expo";
 import { SymbolView } from "expo-symbols";
 import { useVideoPlayer, type VideoPlayer, type VideoSource, VideoView } from "expo-video";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { GLYPH, glyphSymbol } from "./glyph.js";
 import { HeldMenu, useKeptActs } from "./held-menu.js";
@@ -15,6 +15,7 @@ import { KEPT_KIND } from "./keep-model.js";
 import { MediaBox } from "./media-box.js";
 import { MediaFailed } from "./media-failed.js";
 import { mediaFrame } from "./media-frame.js";
+import { NativeText as Text } from "./native-text.js";
 import {
   type PictureRef,
   type PictureSource,
@@ -118,9 +119,8 @@ type VideoProps = {
 
 /**
  * A video in the system's own player, standing paused on its first frame
- * with the system's own controls over it from the start, its play button,
- * scrubber, full screen, and Picture in Picture, as a message's video stands
- * in Messages and Photos; no mark or control of ours stands over it. Note
+ * under the system's play mark, a tap opening it full screen with the
+ * system's own controls, as a message's video opens in Messages. Note
  * that one the player cannot read, such as the WebM an agent's browser
  * records, says so in its place and offers where it plays, rather than
  * standing as a player that never starts; and one whose bytes are not yet

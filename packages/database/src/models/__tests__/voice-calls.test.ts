@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { TASK_PRIORITY } from "@repo/features/task-wire";
 import { MESSAGE_AUTHOR, MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { eq } from "drizzle-orm";
@@ -212,6 +213,44 @@ it.layer(getTestDB())("the row a voice call keeps", (it) => {
         assert.equal((yield* standing(first.agent.id, sharedTask.id)).agent, true);
         yield* endVoiceCall(callerId, second.id);
         assert.equal((yield* standing(first.agent.id, sharedTask.id)).agent, false);
+      }),
+  );
+
+  it.effect(
+    "a silent call into the caller's Manager, started blank on no task, ends its row and leaves the Manager",
+    () =>
+      Effect.gen(function* () {
+        const callerId = yield* openAccount;
+        const { workspaceId } = yield* startTask(callerId, { name: "Invitations" });
+
+        const started = yield* createAgent(callerId, {
+          taskId: null,
+          workspaceId,
+          ...HANDED.BLANK,
+          kind: AGENT_KIND.MANAGER,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const manager = Option.getOrThrow(started).agent;
+
+        const call = yield* insertVoiceCall({
+          liveSessionId: `live-${randomUUID()}`,
+          callerId,
+          agentId: manager.id,
+          voice: "marin",
+          startedAt: STARTED_AT,
+          leaseUntil: LEASE_UNTIL,
+        });
+
+        assert.equal(yield* endVoiceCall(callerId, call.id), true);
+        assert.equal(Option.isNone(yield* readVoiceCall(callerId, call.id)), true);
+        const db = yield* Database;
+        const managers = yield* db.select().from(agentTable).where(eq(agentTable.id, manager.id));
+        assert.equal(managers.length, 1);
       }),
   );
 

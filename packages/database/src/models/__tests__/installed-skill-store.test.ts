@@ -28,6 +28,7 @@ import {
   readInstalledSkill,
   removeInstalledSkill,
   sessionInstalledSkills,
+  updateInstalledSkill,
 } from "../installed-skill-store.js";
 
 /**
@@ -360,6 +361,59 @@ it.layer(getTestDB())("the installed skill store", (it) => {
           noWorkspace.map((row) => row.name),
           ["alpha"],
         );
+      }),
+  );
+
+  it.effect(
+    "a skill is changed by those who may remove it, its files replaced whole, and never onto a name its scope holds",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate, WORKSPACE_ROLE.MEMBER);
+        const script = { path: "scripts/run.sh", bytes: text("echo hi\n") };
+
+        const id = yield* installed(
+          owner,
+          skill(inWorkspace(workspace), "release-notes", [skillFile("release-notes"), script]),
+        );
+
+        yield* installed(owner, skill(inWorkspace(workspace), "sentry-triage"));
+        yield* installed(teammate, skill(PERSONAL, "notes"));
+        const { owner: _owner, ...renamed } = skill(PERSONAL, "notes");
+
+        assert.deepEqual(
+          yield* updateInstalledSkill(teammate, id, renamed),
+          Option.none(),
+          "a member changes no skill another installed",
+        );
+
+        const taken = yield* Effect.result(
+          updateInstalledSkill(owner, id, { ...renamed, name: "sentry-triage" }),
+        );
+
+        assert.ok(
+          Result.isFailure(taken) && Predicate.isTagged(taken.failure, "InstalledSkillNameTaken"),
+        );
+
+        const changed = yield* updateInstalledSkill(owner, id, renamed);
+        assert.equal(
+          Option.getOrThrow(changed).name,
+          "notes",
+          "a teammate's personal name is no clash",
+        );
+
+        const read = Option.getOrThrow(yield* readInstalledSkill(teammate, id));
+        assert.deepEqual(
+          read.files.map((file) => file.path),
+          ["SKILL.md"],
+        );
+        assert.deepEqual(yield* namesSeen(teammate, workspace), [
+          "workspace:notes",
+          "workspace:sentry-triage",
+          "personal:notes",
+        ]);
       }),
   );
 });

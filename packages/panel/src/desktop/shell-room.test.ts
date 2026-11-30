@@ -3,12 +3,11 @@
 import assert from "node:assert/strict";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
-import { EXPERIMENT } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { experimentsOn } from "@repo/settings/testing";
 import { UPDATE_STATUS } from "@repo/settings/update";
 import { draftTab } from "@repo/ui/tab-strip-model";
 import { relayout } from "@repo/ui/testing/resize-observer";
@@ -207,7 +206,7 @@ function mount(width: number, onTask = true): HTMLElement {
   act(() =>
     root?.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         // The task stands at its own route, and Home at its.
         underRouter(createElement(Window, { onTask }), onTask ? SHELL_AT.TASK : SHELL_AT.PLACES),
       ),
@@ -317,7 +316,7 @@ for (const { zoom, width } of ZOOMED_LEAST_WINDOW) {
       fullScreenButton: false,
     });
     assert.equal(
-      page.querySelector(".desktop-shell > .title-bar-controls"),
+      page.querySelector(".window-title-bar .title-bar-controls"),
       null,
       "the task's header stands for the sidebar's toggle",
     );
@@ -360,7 +359,7 @@ test("an open side panel on a narrow stage fills the window, with no edge to dra
     "the header stands for the toggle",
   );
   assert.equal(
-    page.querySelector(".desktop-shell > .title-bar-controls"),
+    page.querySelector(".window-title-bar .title-bar-controls"),
     null,
     "the header's way back stands for the sidebar's toggle and New task",
   );
@@ -408,7 +407,7 @@ test("the sidebar on a narrow stage is a drawer: no edge peeks it out and no tit
   );
 
   assert.equal(
-    page.querySelector(".desktop-shell > .title-bar-controls"),
+    page.querySelector(".window-title-bar .title-bar-controls"),
     null,
     "a phone's page heads itself, so no toggle stands over it",
   );
@@ -426,7 +425,7 @@ test("the sidebar on a narrow stage is a drawer: no edge peeks it out and no tit
   assert.equal(sidebarStanding(page), "pinned", "the desktop's width pins it as before");
   assert.deepEqual(
     [getComputedStyle(shell).gridTemplateColumns, getComputedStyle(sidebarOf(page)).position],
-    ["var(--sidebar-width) minmax(0, 1fr)", "relative"],
+    ["var(--frame-workspaces) var(--sidebar-width) minmax(0, 1fr)", "relative"],
     "pinned, it takes its column beside the work again",
   );
   sheets.remove();

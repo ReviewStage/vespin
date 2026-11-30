@@ -23,6 +23,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import type { DescriptionEditAnswer } from "@repo/features/description-edit";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import type { GitHubConnection } from "@repo/features/github-connection-wire";
 import { WRITE_UNTAKEN, type WriteUntaken } from "@repo/features/keyed-write";
 import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
@@ -315,7 +316,10 @@ export interface FakeService extends TasksClient, WorkspacesClient {
     >;
     readonly list: PolledLive<
       "tasks" | "agents" | "issues",
-      { readonly failure: typeof TASK_CALL_FAILURE.UNANSWERED | typeof LIVE_SIGNED_OUT.failure }
+      {
+        readonly failure: typeof TASK_CALL_FAILURE.UNANSWERED | typeof LIVE_SIGNED_OUT.failure;
+        readonly cause?: FailureFacts;
+      }
     >;
   };
   /** Each workspace's members, by its id. */
@@ -582,7 +586,10 @@ export function fakeService(tasks: Task[]): FakeService {
     >(["sentryInstallations", "slackInstallation", "slackChannelRepositories"]),
     list: polledLive<
       "tasks" | "agents" | "issues",
-      { readonly failure: typeof TASK_CALL_FAILURE.UNANSWERED | typeof LIVE_SIGNED_OUT.failure }
+      {
+        readonly failure: typeof TASK_CALL_FAILURE.UNANSWERED | typeof LIVE_SIGNED_OUT.failure;
+        readonly cause?: FailureFacts;
+      }
     >(["tasks", "agents", "issues"]),
   };
 
@@ -704,7 +711,7 @@ export function fakeService(tasks: Task[]): FakeService {
     history: undefined,
     olderHistory: {},
     revisions: {},
-    find: () => Effect.succeed(undefined),
+    find: () => Effect.succeed({ ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND } as const),
     readRevisions: (_taskId, before) =>
       Effect.sync(() => (before === undefined ? service.history : service.olderHistory[before])),
     readRevision: (_taskId, seq) => Effect.sync(() => service.revisions[seq]),
@@ -877,7 +884,6 @@ export function fakeService(tasks: Task[]): FakeService {
       saveVariables: () => Effect.succeed(UNANSWERED_WORKSPACE),
       deleteVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
       sandboxSetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      mergeQueue: () => Effect.succeed(UNANSWERED_WORKSPACE),
       machines: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putInstallScript: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putRepositorySetup: () => Effect.succeed(UNANSWERED_WORKSPACE),

@@ -19,6 +19,12 @@ const HOUR_MS = 60 * 60 * 1000;
 /** The words a Remind me menu says, wherever it stands. */
 export const REMIND_WORDS = {
   REMIND_ME: "Remind me",
+  /** What a message's menu offers where its thread's reminder stands on no message of it, or on another. */
+  ABOUT_THIS: "Remind me about this",
+  /** What a message's menu offers in its place where the thread's reminder stands on that message. */
+  CHANGE: "Change reminder",
+  /** What a message holding its thread's reminder offers to take it away. */
+  REMOVE: "Remove reminder",
   IN_AN_HOUR: "In 1 hour",
   TOMORROW: "Tomorrow",
   NEXT_WEEK: "Next week",
