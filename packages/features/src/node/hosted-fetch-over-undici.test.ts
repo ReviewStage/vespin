@@ -240,6 +240,37 @@ test("a GOAWAY under twelve held reads lets each finish on the drained connectio
   assert.deepEqual(afterSlot.connection, { protocolVersion: 2, reused: false });
 });
 
+test("a read canceled as it is asked again on the same path leaves the read in its place told its connection", async (t) => {
+  const served = await serving(t);
+  const { fetch } = fetching();
+  const stop = followConnections();
+  closers.push(async () => stop());
+  const canceled: ConnectionSlot = {};
+  const replacement: ConnectionSlot = {};
+  const asking = new AbortController();
+
+  const first = asked(fetch, `${served.origin}/hold-again`, {
+    ...withConnectionSlot(undefined, canceled),
+    signal: asking.signal,
+  });
+
+  await served.heard(1);
+
+  const second = asked(
+    fetch,
+    `${served.origin}/hold-again`,
+    withConnectionSlot(undefined, replacement),
+  );
+
+  await served.heard(2);
+  // The first read is let go only once the read in its place has been sent.
+  asking.abort();
+
+  assert.ok((await first).failed !== undefined);
+  assert.equal((await second).body, "/hold-again");
+  assert.deepEqual(replacement.connection, { protocolVersion: 2, reused: true });
+});
+
 test("a connection that stops answering costs no held read once the network comes back: each is asked again on a new one", async (t) => {
   const served = await serving(t);
   const { fetch, networkSaid } = fetching();
