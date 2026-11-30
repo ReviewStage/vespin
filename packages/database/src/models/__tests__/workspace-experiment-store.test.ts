@@ -37,11 +37,11 @@ it.layer(getTestDB())("a workspace's experiments", (it) => {
         const [ada, bob] = [yield* openAccount, yield* openAccount];
         const acme = yield* openWorkspace(ada);
         const beta = yield* openWorkspace(bob);
-        const before = yield* workspaceExperimentOn(acme, EXPERIMENT.MEMORY);
+        const before = yield* workspaceExperimentOn(acme, EXPERIMENT.REPLY_BUTTONS);
 
         yield* setWorkspaceExperiment({
           organizationId: acme,
-          experiment: EXPERIMENT.MEMORY,
+          experiment: EXPERIMENT.REPLY_BUTTONS,
           on: true,
           by: ada,
         });
@@ -59,15 +59,15 @@ it.layer(getTestDB())("a workspace's experiments", (it) => {
         });
         yield* setWorkspaceExperiment({
           organizationId: acme,
-          experiment: EXPERIMENT.MEMORY,
+          experiment: EXPERIMENT.REPLY_BUTTONS,
           on: true,
           by: bob,
         });
 
         const read = {
-          acmeMemory: yield* workspaceExperimentOn(acme, EXPERIMENT.MEMORY),
+          acmeReplyButtons: yield* workspaceExperimentOn(acme, EXPERIMENT.REPLY_BUTTONS),
           acmeDescriptions: yield* workspaceExperimentOn(acme, EXPERIMENT.DESCRIPTIONS),
-          betaMemory: yield* workspaceExperimentOn(beta, EXPERIMENT.MEMORY),
+          betaReplyButtons: yield* workspaceExperimentOn(beta, EXPERIMENT.REPLY_BUTTONS),
         };
 
         const betaStandings = yield* workspaceExperimentsOf(beta);
@@ -75,7 +75,11 @@ it.layer(getTestDB())("a workspace's experiments", (it) => {
         const standings = yield* workspaceExperimentsOf(acme);
 
         assert.equal(before, false);
-        assert.deepEqual(read, { acmeMemory: true, acmeDescriptions: false, betaMemory: false });
+        assert.deepEqual(read, {
+          acmeReplyButtons: true,
+          acmeDescriptions: false,
+          betaReplyButtons: false,
+        });
         assert.deepEqual(betaStandings, []);
         assert.deepEqual(
           standings
@@ -83,7 +87,7 @@ it.layer(getTestDB())("a workspace's experiments", (it) => {
             .toSorted((a, b) => a.experiment.localeCompare(b.experiment)),
           [
             { experiment: EXPERIMENT.DESCRIPTIONS, on: false, changedBy: undefined },
-            { experiment: EXPERIMENT.MEMORY, on: true, changedBy: ada },
+            { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: ada },
           ],
         );
       }),

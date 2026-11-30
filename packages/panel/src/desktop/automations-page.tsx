@@ -198,9 +198,8 @@ import { resetViewAction, VIEW_OPTIONS, ViewOptions } from "./view-options.js";
  * Under the list, or under the line saying there is none yet, stand the
  * suggested automations: a press opens a new automation's page filled in
  * from the suggestion's preset (`@repo/features/automation-presets`), to
- * look over and Create. A suggestion behind an experiment, as Memory digest
- * stands behind the workspace's Memory, is offered only while it is on, and
- * one the reader already made, or the workspace already holds, is offered
+ * look over and Create. A suggestion behind an experiment is offered only
+ * while it is on, and one the reader already made, or the workspace already holds, is offered
  * no more.
  * Beside New automation, Create with an agent opens New task's own card for
  * the agent that makes one: what to automate in the member's own words, the
@@ -1034,7 +1033,6 @@ const SUGGESTIONS: readonly {
   {
     preset: AUTOMATION_PRESET.MEMORY_DIGEST,
     glyph: <GLYPH.MEMORY />,
-    experiment: EXPERIMENT.MEMORY,
   },
   {
     preset: AUTOMATION_PRESET.RED_MAIN_TRIAGE,

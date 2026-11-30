@@ -294,10 +294,6 @@ const DESCRIPTION_NOTE = { kind: NOTE_KIND.ADD, section: "Problem", text: "Seats
 const descriptionsIn = (organizationId: string, by: string, on: boolean) =>
   setWorkspaceExperiment({ organizationId, experiment: EXPERIMENT.DESCRIPTIONS, on, by });
 
-/** Memory turned on for everyone in the workspace by the admin named, as Settings › Experimental turns it on. */
-const memoryIn = (organizationId: string, by: string) =>
-  setWorkspaceExperiment({ organizationId, experiment: EXPERIMENT.MEMORY, on: true, by });
-
 /** An agent on the task, on Claude Code, its session standing, so a comment handed to it is taken by the recording harness. */
 const standingAgent = (userId: string, taskId: string) =>
   Effect.gen(function* () {
@@ -808,7 +804,6 @@ it.effect(
       const rows = yield* Effect.gen(function* () {
         const own = yield* openWorkspace(member.userId);
         // The member's own workspace has its experiments on, so their tools are listed to be refused elsewhere.
-        yield* memoryIn(own, member.userId);
         yield* descriptionsIn(own, member.userId, true);
         const elsewhere = yield* openWorkspace(stranger.userId);
 
@@ -2182,18 +2177,13 @@ it.effect(
 );
 
 it.effect(
-  "a member keeps a memory in a workspace with Memory on that Settings › Memory lists as theirs, finds it, corrects it, and forgets it; in one with Memory off nothing runs, while another of theirs has it on",
+  "a member keeps a memory in a workspace that Settings › Memory lists as theirs, finds it, corrects it, and forgets it",
   () =>
     Effect.gen(function* () {
       const { auth, fetch, services } = yield* standing;
       const member = yield* Effect.promise(() => signUp(auth));
 
-      const workspaceId = yield* Effect.gen(function* () {
-        const own = yield* openWorkspace(member.userId);
-        yield* memoryIn(yield* openWorkspace(member.userId), member.userId);
-
-        return own;
-      }).pipe(Effect.provide(services));
+      const workspaceId = yield* openWorkspace(member.userId).pipe(Effect.provide(services));
 
       const workspace = `workspace-${workspaceId}`;
 
@@ -2217,13 +2207,6 @@ it.effect(
       const settings = readWorkspaceMemories(member.userId, workspaceId).pipe(
         Effect.provide(services),
       );
-
-      const off = yield* call(MEMBER_MCP_TOOL.SAVE_MEMORY, {
-        workspace,
-        text: "Tests run on PGlite.",
-      });
-
-      yield* memoryIn(workspaceId, member.userId).pipe(Effect.provide(services));
 
       const kept = decodeKept(
         (yield* call(MEMBER_MCP_TOOL.SAVE_MEMORY, { workspace, text: "Tests run on PGlite." }))
@@ -2251,7 +2234,6 @@ it.effect(
       const forgotten = yield* settings;
       yield* Effect.promise(() => client.close());
 
-      assert.equal(off.refused, true);
       assert.ok(listed.kind === WORKSPACE_MEMORY.READ);
       assert.deepEqual(
         listed.memories.map(({ id, text, keptBy }) => ({ id, text, keptBy: keptBy?.userId })),

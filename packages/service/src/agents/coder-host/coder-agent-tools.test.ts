@@ -221,7 +221,7 @@ import {
 import { AgentSandbox } from "../terminal/agent-sandbox.js";
 import { callTool, type ServedTool } from "../tool-catalog/catalog.js";
 import { AGENT_LIST_FILTER_REFUSAL, WORKSPACE_AGENTS_LIST_LIMIT } from "../workspace-agents.js";
-import { EXPERIMENT_OFF_REFUSAL, NO_EXPERIMENT_ON } from "../workspace-experiment-on.js";
+import { NO_EXPERIMENT_ON } from "../workspace-experiment-on.js";
 import { LIST_WORKSPACE_MEMBERS_TOOL } from "../workspace-member-tool.js";
 import type { AgentDoorSeams } from "./agent-doors.js";
 import {
@@ -6146,11 +6146,6 @@ async function turnDescriptions(organizationId: string, by: string, on: boolean)
   await turnExperiment(organizationId, by, EXPERIMENT.DESCRIPTIONS, on);
 }
 
-/** Turns Memory on for everyone in the workspace, whose agents are refused memory otherwise. */
-async function turnMemoryOn(organizationId: string, by: string): Promise<void> {
-  await turnExperiment(organizationId, by, EXPERIMENT.MEMORY, true);
-}
-
 /** The words of the memories a recall answered. */
 function recalledWords(answer: WireRecord): readonly unknown[] {
   assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
@@ -6164,8 +6159,6 @@ test("a coding agent remembers for its workspace, as its starter's words: a team
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
   const fact = "Every hosted route is an oRPC procedure declared in the features contract.";
-  await turnMemoryOn(workspaceId, agents.caller.userId);
-  await turnMemoryOn(elsewhere, agents.otherWorkspaces.userId);
   const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
 
   const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, {
@@ -6197,7 +6190,6 @@ test("a teammate's agent corrects a memory in place as its own starter's words, 
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
-  await turnMemoryOn(workspaceId, agents.caller.userId);
   const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
   const asTeammate = await peerCaller(host, agents.teammates, agentSessions.services);
   const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." });
@@ -6217,31 +6209,6 @@ test("a teammate's agent corrects a memory in place as its own starter's words, 
   assert.deepEqual(
     (await database.run(listMemories(workspaceId))).map((memory) => [memory.text, memory.userId]),
     [["Deploys go out from the release branch.", agents.teammates.userId]],
-  );
-});
-
-test("while its workspace has Memory off, a coding agent's remember and recall are refused at the catalog's gate and nothing is kept", async () => {
-  const { workspaceId, agents } = await openWorkspaces();
-  const agentSessions = await fakeCoderSessions(workspaceId);
-  const host = hostOf();
-  await turnMemoryOn(workspaceId, agents.teammates.userId);
-  const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
-  const asTeammate = await peerCaller(host, agents.teammates, agentSessions.services);
-  await asTeammate(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." });
-  await turnExperiment(workspaceId, agents.teammates.userId, EXPERIMENT.MEMORY, false);
-
-  const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, {
-    text: "Every route is an oRPC procedure.",
-  });
-
-  const recalled = await asCaller(AGENT_TOOL.SEARCH_MEMORY, { query: "deploys" });
-
-  const refused = { status: ACTION_RESULT_STATUS.REJECTED, reason: EXPERIMENT_OFF_REFUSAL };
-  assert.deepEqual(kept, refused);
-  assert.deepEqual(recalled, refused);
-  assert.deepEqual(
-    (await database.run(listMemories(workspaceId))).map((memory) => memory.text),
-    ["Deploys go out from main."],
   );
 });
 
@@ -6267,8 +6234,6 @@ test("list_memories answers only the memories of the agent's own workspace kept 
   const { workspaceId, elsewhere, plans, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
-  await turnMemoryOn(workspaceId, agents.caller.userId);
-  await turnMemoryOn(elsewhere, agents.otherWorkspaces.userId);
   const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
   const asOtherWorkspace = await peerCaller(host, agents.otherWorkspaces, agentSessions.services);
   await asCaller(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." });
@@ -6294,7 +6259,6 @@ test("forget_memory is refused for a memory in another member's words where the 
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
-  await turnMemoryOn(workspaceId, agents.caller.userId);
   const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
   const asTeammate = await peerCaller(host, agents.teammates, agentSessions.services);
   const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." });

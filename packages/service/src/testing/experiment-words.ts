@@ -1,16 +1,16 @@
 import { Predicate } from "effect";
 
 /**
- * experiment-words.ts -- what of a tool's words and input would tell an agent of Task descriptions, Memory, or Reply buttons, for a test that holds them to telling nothing of one that is off.
+ * experiment-words.ts -- what of a tool's words and input would tell an agent of Task descriptions or Reply buttons, for a test that holds them to telling nothing of one that is off.
  */
 
-/** Words that name Task descriptions, Memory, or Reply buttons to an agent: a task's description or its comments, the workspace's memory, or the tool that puts a button in a reply. */
+/** Words that name Task descriptions or Reply buttons to an agent: a task's description or its comments, or the tool that puts a button in a reply. */
 const EXPERIMENT_WORDS =
-  /\b(?:task's description|its description|the description|description's|descriptions?\b(?! of)|memor(?:y|ies)|add_suggestion)/iu;
+  /\b(?:task's description|its description|the description|description's|descriptions?\b(?! of)|add_suggestion)/iu;
 
-/** Words that say the same of something else: a pull request's own description, and the conversation an automation's runs share. */
+/** Words that say the same of something else: a pull request's own description. */
 const ELSEWHERE_WORDS =
-  /body its description in Markdown|adds nothing to the description|edit-description|an edit of the description|runs share its memory/gu;
+  /body its description in Markdown|adds nothing to the description|edit-description|an edit of the description/gu;
 
 /** Every string a value holds: a tool's description, and each description and string its JSON Schema names, keys aside. */
 function wordsIn<Value>(value: Value): readonly string[] {

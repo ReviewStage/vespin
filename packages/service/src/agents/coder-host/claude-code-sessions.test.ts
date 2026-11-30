@@ -2857,7 +2857,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       yield* recordNativeTurnHanded(target, {
         experiments: {
           descriptionsOn: false,
-          memoryOn: false,
           ...(turnEnd && { turnEndOn: true }),
         },
         ...(moved ? { moved: { from: { onMac: true }, to: { onMac: false } } } : undefined),
@@ -3013,7 +3012,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         // The session opened on what the workspace now has: Task descriptions on alone.
         yield* recordNativeTurnHanded(
           { userId, conversationId: agent.conversationId },
-          { experiments: { descriptionsOn: true, memoryOn: false } },
+          { experiments: { descriptionsOn: true } },
         );
         const db = yield* Database;
         const line = yield* writtenLine(agent, "Now the emails.");

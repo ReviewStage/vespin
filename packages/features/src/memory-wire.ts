@@ -27,8 +27,7 @@ import { trimmedText } from "./text-schema.js";
  * A member's own client, such as the command-line tool, also keeps a memory
  * in their own words (POST, `memorySaveRequestSchema`) and searches the
  * workspace's memories by a few words (`ACCOUNT_MEMORIES_SEARCH`), as the
- * member MCP server's `save_memory` and `search_memory` do, and only while
- * the member has Memory on, as those tools are. A memory that looks like it
+ * member MCP server's `save_memory` and `search_memory` do. A memory that looks like it
  * holds a credential is refused before the store is reached, as an agent's
  * is.
  *

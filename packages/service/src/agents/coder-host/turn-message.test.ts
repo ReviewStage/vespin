@@ -636,7 +636,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
   );
 
   it.effect(
-    "an agent's first turn, with Memory on, is handed the memories of its own workspace its task and words find, never another workspace's, one that matches nothing, or any on a later turn, and nothing at all with Memory off",
+    "an agent's first turn is handed the memories of its own workspace its task and words find, never another workspace's, one that matches nothing, or any on a later turn",
     () =>
       Effect.gen(function* () {
         const { userId, agent, admitted } = yield* openAgent;
@@ -676,11 +676,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
             (message) => message.text ?? "",
           );
 
-        const off = yield* typedAt(firstTurn);
-        assert.ok(!off.includes("What the workspace remembers"), off);
-        assert.deepEqual(yield* recalls, [0, 0]);
-
-        yield* experimentInTestWorkspace(userId, EXPERIMENT.MEMORY);
         const first = yield* typedAt(firstTurn);
         assert.ok(first.includes("Invitation emails go out through the mail queue."), first);
         assert.ok(!first.includes("Eastern time"), first);

@@ -809,7 +809,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       Effect.gen(function* () {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
-        yield* experimentInTestWorkspace(agent.userId, EXPERIMENT.MEMORY);
         yield* writeAccountPreferences(agent.userId, {
           experiments: { [EXPERIMENT.COMPUTER_USE]: true },
         });
@@ -831,7 +830,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
           open: new Set<ToolGate>([TOOL_GATE.SLACK]),
           experiments: {
             descriptionsOn: true,
-            memoryOn: true,
             replyButtonsOn: true,
             computerUseOn: true,
             inboxOn: true,
@@ -849,7 +847,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "tools/list names no task description or memory in any tool's words or input where the agent's workspace has every experiment off",
+    "tools/list names no task description in any tool's words or input where the agent's workspace has every experiment off",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -939,7 +937,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       withheld: ["show_page", "browser"],
     },
   ])(
-    "tools/list leaves out what the catalog's gates offer no agent $why, the memory, the description's, the reply buttons', and the computer tools where its starter has Memory, Task descriptions, Reply buttons, and Computer use off, and the Slack tools, named in no tool's words, where its workspace has not connected the Slack bot",
+    "tools/list leaves out what the catalog's gates offer no agent $why, the description's, the reply buttons', and the computer tools where its starter has Task descriptions, Reply buttons, and Computer use off, and the Slack tools, named in no tool's words, where its workspace has not connected the Slack bot",
     ({ agent: made, withheld }) =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -951,10 +949,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         const left = [
           ...withheld,
-          "save_memory",
-          "search_memory",
-          "list_memories",
-          "forget_memory",
           "edit_description",
           "add_suggestion",
           "computer",
@@ -1405,7 +1399,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
         // Every gate stands open, so each call reaches its door.
-        yield* experimentInTestWorkspace(agent.userId, EXPERIMENT.MEMORY);
         yield* writeAccountPreferences(agent.userId, {
           experiments: { [EXPERIMENT.COMPUTER_USE]: true },
         });

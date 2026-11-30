@@ -854,6 +854,44 @@ Deletes an automation.
 | --- | --- | --- |
 | `automationId` | string, required | The automation's id, as list_automations or create_automation answered it. (1–36 characters) |
 
+## Memory
+
+### search_memory
+
+Searches the workspace's [memory](/memory) for the memories some words find, best first.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string, required | The workspace whose shared memory to act on, by the slug list_workspaces answered. (1–48 characters) |
+| `query` | string, required | A few words naming what to look for, such as the area, tool, or convention at hand. (1–300 characters) |
+
+### save_memory
+
+Keeps a fact or convention in the workspace's memory as your own words. A memory that looks like it holds a credential is refused.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string, required | The workspace whose shared memory to act on, by the slug list_workspaces answered. (1–48 characters) |
+| `text` | string, required | The fact or convention, as one self-contained statement a later task can read without this call. (1–400 characters) |
+| `replaces` | string | The id of the memory this one corrects, as search_memory answered it; leave it out for a new memory. |
+
+### list_memories
+
+Lists every memory in the workspace, most recently kept or corrected first, with who kept each and whether you may delete it.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string, required | The workspace whose shared memory to act on, by the slug list_workspaces answered. (1–48 characters) |
+
+### forget_memory
+
+Deletes one memory for good. You may delete your own, and an owner or admin may delete anyone's.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string, required | The workspace whose shared memory to act on, by the slug list_workspaces answered. (1–48 characters) |
+| `memoryId` | string, required | The memory to forget, by the id search_memory answered it. |
+
 ## Integrations, Slack, and Sentry
 
 ### list_integrations

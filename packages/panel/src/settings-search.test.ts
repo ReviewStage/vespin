@@ -201,8 +201,8 @@ function experimentalFound(
 test("an experiment is found by its name, what it brings, and what other apps call the page, while signed in", () => {
   assert.deepEqual(experimentalFound("on a schedule", true), [], "Automations is no experiment");
 
-  for (const query of ["how your team works", "later tasks"]) {
-    assert.deepEqual(experimentalFound(query, true), ["Memory"], query);
+  for (const query of ["keeps working", "until it holds"]) {
+    assert.deepEqual(experimentalFound(query, true), ["Goals"], query);
   }
 
   const experiments = [
@@ -215,7 +215,6 @@ test("an experiment is found by its name, what it brings, and what other apps ca
     "Computer use",
     "Task descriptions",
     "Skills",
-    "Memory",
   ];
 
   for (const query of ["beta", "labs"]) {
@@ -224,7 +223,7 @@ test("an experiment is found by its name, what it brings, and what other apps ca
 
   // The page's own name finds its group of the reader's own experiments too.
   assert.deepEqual(experimentalFound("Experimental", true), ["Just for you", ...experiments]);
-  assert.deepEqual(experimentalFound("Memory", false), []);
+  assert.deepEqual(experimentalFound("Goals", false), []);
 });
 
 test("Experimental's two groups are found by whom they reach: everyone in the workspace Settings shows, and just the reader", () => {
@@ -422,7 +421,7 @@ test("a page is found by its own name and leads its rows, the best page first, e
       [SETTINGS_VIEW.HOSTS, "Your machines"],
     ],
   );
-  const throughRow = searchSettings(settingsSearchCorpus(FULL_INPUT), "how your team works");
+  const throughRow = searchSettings(settingsSearchCorpus(FULL_INPUT), "keeps working");
   assert.ok(
     (throughRow === undefined ? [] : settingsSearchStops(throughRow)).some(
       (stop) => stop.page === SETTINGS_VIEW.EXPERIMENTAL && stop.entry === undefined,

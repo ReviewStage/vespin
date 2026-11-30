@@ -17,7 +17,7 @@
  * last handed it, so the history grows by what is new rather than by the
  * same words every turn.
  *
- * An agent's first turn, where its workspace has Memory on, is also handed
+ * An agent's first turn is also handed
  * the few memories its task and words find (`memoriesWithLead`), here rather
  * than in the instructions, since what it finds differs from turn to turn
  * and the instructions lead every request the cache holds.
@@ -93,7 +93,8 @@ export const TurnHandedSchema = Schema.Struct({
   experiments: Schema.optionalKey(
     Schema.Struct({
       descriptionsOn: Schema.Boolean,
-      memoryOn: Schema.Boolean,
+      /** Whether the workspace had Memory on as the session opened: false only on one opened before Memory left Experimental, which is not opened afresh for it, since every memory tool answers at its door now and only a first turn is handed memories; true on any since, written for a service from before then, which requires it. */
+      memoryOn: Schema.optionalKey(Schema.Boolean),
       /** True on a session opened with Done and follow-ups on, which told the agent to end every turn with the removed `end_turn`, so a message to it opens a fresh session; false or absent on any other. */
       turnEndOn: Schema.optionalKey(Schema.Boolean),
       /** Absent for a session opened before Reply buttons was kept, which opened with it off. */
