@@ -212,14 +212,15 @@ export function InboxPictureTile({
 
   if (door === undefined) return null;
 
-  // Note that a tile is one size wherever it stands, so away from the screen it lets its bytes' drawing go and keeps its place.
+  // Note that a tile is one size wherever it stands, so away from the screen it lets its bytes' drawing go and keeps its place, pressing nothing.
+  if (!near) {
+    const away = state.kind === PICTURE_STATE.READY ? { kind: PICTURE_STATE.READING } : state;
+
+    return <PictureSetTile state={away} words={name} tileRef={placed} />;
+  }
+
   return (
-    <PictureSetTile
-      state={near ? state : { kind: PICTURE_STATE.READING }}
-      words={name}
-      onOpen={() => door.open(key)}
-      tileRef={placed}
-    />
+    <PictureSetTile state={state} words={name} onOpen={() => door.open(key)} tileRef={placed} />
   );
 }
 
