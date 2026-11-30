@@ -89,7 +89,7 @@ export const THREADS_READ = {
   FAILED: "failed",
 } as const;
 
-export type ThreadsRead = (typeof THREADS_READ)[keyof typeof THREADS_READ];
+type ThreadsRead = (typeof THREADS_READ)[keyof typeof THREADS_READ];
 
 /** The feed's entries before any list narrows them, and what they were read from. */
 interface FeedEntriesRead {
