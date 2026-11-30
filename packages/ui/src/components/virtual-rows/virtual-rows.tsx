@@ -27,6 +27,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { afterPaint } from "../../after-paint.js";
 import { joinRefs } from "../../join-refs.js";
 import { offsetWithin } from "../../offset-within.js";
@@ -781,25 +782,31 @@ export function VirtualRows({
   // The run's place in the scroller as last read, so a read that finds the block where it stood draws nothing.
   const marginRead = useRef(margin);
 
-  // Reads where the rows' block stands below whatever the scroller draws above it, its padding among it (`scrollMargin`), and lays the run by it where it moved.
-  const placeBlock = useCallback(() => {
-    const element = block.current;
-    const box = scroller.current;
+  // Reads where the rows' block stands below whatever the scroller draws above it, its padding among it (`scrollMargin`), and lays the run by it where it moved, through `lay`.
+  const placeBlock = useCallback(
+    (lay: (at: number) => void) => {
+      const element = block.current;
+      const box = scroller.current;
 
-    if (element === null || box === null) return;
-    const at = Math.round(offsetWithin(element, box));
+      if (element === null || box === null) return;
+      const at = Math.round(offsetWithin(element, box));
 
-    if (at === marginRead.current) return;
-    marginRead.current = at;
-    setMargin(at);
-  }, [scroller]);
+      if (at === marginRead.current) return;
+      marginRead.current = at;
+      lay(at);
+    },
+    [scroller],
+  );
 
   // How often the run has been drawn again for its scroller's size: as it first finds its scroller, and as it is sized while a run anchored to its end waits to open.
   const [sized, setSized] = useState(0);
+  // The observer that reads the block's place once a layout is done, which the rows' moving asks for again (below).
+  const watching = useRef<ResizeObserver | null>(null);
   // Note that the run draws again as it first finds its scroller, because the scroller is the caller's, whose ref is set only after the run's own layout effects, and the virtualizer takes it as it draws.
-  // Note that where the block stands is read as the layout that moved it is done, as the scroller, the box that moves the run, or the block itself is sized anew,
-  // never as the rows change or on a scroll's draw, because reading it then lays the whole window out again mid-frame, once for every run whose rows moved;
-  // and only a size can move it, a box above it growing, shrinking, or folding, which the scroller's or the moving box's size says.
+  // Note that where the block stands is read once the layout that moved it is done, in the observer's callback, never mid-commit as the rows change or on a scroll's draw,
+  // because reading it then lays the whole window out again, once for every run whose rows moved. The observer hears the scroller, the box that moves the run, and the
+  // block sized anew, and the block observed anew as the rows move, which a run moved past another without a size changing needs. A place that moved is drawn before the
+  // frame is painted (`flushSync`), as the commit that moved the block would have drawn it.
   useEffect(() => {
     const box = scroller.current;
 
@@ -807,7 +814,7 @@ export function VirtualRows({
     setSized((count) => count + 1);
 
     const heard = new ResizeObserver(() => {
-      placeBlock();
+      placeBlock((at) => flushSync(() => setMargin(at)));
 
       if (fromEnd && !opened.current) setSized((count) => count + 1);
     });
@@ -819,13 +826,26 @@ export function VirtualRows({
     const element = block.current;
 
     if (element !== null) heard.observe(element);
+    watching.current = heard;
 
-    return () => heard.disconnect();
+    return () => {
+      watching.current = null;
+      heard.disconnect();
+    };
   }, [scroller, shiftedBy, placeBlock, fromEnd]);
   // Note that the block is read before the screen is drawn as the run is first drawn and as it first finds its scroller, so its first frame lays the rows where they stand.
   useLayoutEffect(() => {
-    placeBlock();
+    placeBlock(setMargin);
   }, [sized, placeBlock]);
+  // As the rows move, the block is observed anew, which the observer answers once the layout is done, so a run whose list moved it past another is read where it now stands.
+  useLayoutEffect(() => {
+    const heard = watching.current;
+    const element = block.current;
+
+    if (heard === null || element === null || steady.length === 0) return;
+    heard.unobserve(element);
+    heard.observe(element);
+  }, [steady]);
   const bringing = useRef<Bringing | undefined>(undefined);
 
   const rowElement = useCallback(
