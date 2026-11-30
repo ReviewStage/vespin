@@ -156,9 +156,16 @@ function EditSkill({
       ? read.data
       : undefined;
 
-  if (summary !== undefined && content !== undefined) {
-    return <SkillForms workspace={workspace} editing={{ summary, content }} />;
+  // Note that the form is filled from the first fresh read and kept through later ones, such as the app coming back to the front, which would otherwise wipe what was typed.
+  const [held, setHeld] = useState<
+    { readonly summary: InstalledSkillSummary; readonly content: InstalledSkillContent } | undefined
+  >(undefined);
+
+  if (held === undefined && summary !== undefined && content !== undefined) {
+    setHeld({ summary, content });
   }
+
+  if (held !== undefined) return <SkillForms workspace={workspace} editing={held} />;
 
   const failed = read.isError || (read.data !== undefined && "failure" in read.data);
 
