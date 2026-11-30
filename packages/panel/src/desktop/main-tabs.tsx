@@ -28,6 +28,7 @@ import {
   type ToolbarPlace,
   Tooltip,
   useMenu,
+  WORKING_MARK_MOTION,
 } from "@repo/ui";
 import {
   agentTab,
@@ -499,9 +500,24 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
           onSelect: () => onChoose(tab),
         };
 
+  // Note that the switcher is handed the still look, because a copy of the lap drawn on its card would take the window's one lap from the tab it names.
   useTabLook(LOOK_STRIP.COLUMN, taskId, tab, look);
 
   if (agent === undefined || look === undefined) return null;
+
+  // The shown page's chosen tab asks for the window's one lap, as the page's head; every other mark stands still.
+  const lapping =
+    chosen && shown
+      ? {
+          ...look,
+          icon: tabLook({
+            kind: TAB_KIND.AGENT,
+            name: label,
+            agent,
+            motion: WORKING_MARK_MOTION.LAP,
+          }).icon,
+        }
+      : look;
 
   const doors: TabDoors = {
     chosen,
@@ -520,7 +536,7 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
   const drawn = {
     agent,
     agents,
-    look,
+    look: lapping,
     doors,
     shown,
     keys,

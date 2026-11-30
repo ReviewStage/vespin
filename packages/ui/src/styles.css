@@ -92,6 +92,7 @@
 @import "./components/zoom-image/zoom-image.css";
 @import "./components/remote-surface/remote-surface.css";
 @import "./components/agent-pointer/agent-pointer.css";
+@import "./components/working-mark/working-mark.css";
 @import "./components/manager-face/manager-face.css";
 @import "./components/editable-block/editable-block.css";
 @import "./components/editable-heading/editable-heading.css";
