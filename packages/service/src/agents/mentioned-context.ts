@@ -651,14 +651,12 @@ export function mentionedServers(words: string, repository: string | null): read
  * task as the send read it, each of its pages and each of the workspace's
  * agents and people they mention, as the send read them into `reads`, and a note for
  * each MCP server or tool they mention; nothing where they mention none of
- * these. An agent whose workspace has Task descriptions off (`workspace-experiment-on.ts`) is handed no excerpt of the description,
- * and one whose Mac owner has Computer use off is handed nothing of an app on a Mac, since it has no tool that reaches one.
+ * these. An agent whose Mac owner has Computer use off is handed nothing of an app on a Mac, since it has no tool that reaches one.
  */
 export function mentionedContext(
   words: string,
   task: Task | undefined,
   reads: MentionedReads = NO_MENTIONED_READS,
-  descriptionsOn = true,
   computerUseOn = true,
 ): string | undefined {
   const named: HandedMention[] = [];
@@ -669,13 +667,6 @@ export function mentionedContext(
     const handed = handedMention(mention, target, task);
 
     if (handed === undefined) continue;
-
-    if (
-      !descriptionsOn &&
-      (handed.kind === MENTION_KIND.TASK || handed.kind === MENTION_KIND.SECTION)
-    ) {
-      continue;
-    }
 
     if (
       !computerUseOn &&

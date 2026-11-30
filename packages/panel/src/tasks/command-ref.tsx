@@ -86,10 +86,8 @@ export function chippedCommands(reach: CommandReach): ReadonlySet<string> {
   );
 }
 
-/** The commands a sent message's bubble draws as their chip, `/goal` only while the Goals experiment is on. */
-export function sentCommands(goalsOn: boolean): ReadonlySet<string> {
-  return new Set(SENT_COMMANDS.filter((name) => goalsOn || name !== SLASH_COMMAND.GOAL));
-}
+/** The commands a sent message's bubble draws as their chip. */
+export const SENT_COMMAND_NAMES: ReadonlySet<string> = new Set(SENT_COMMANDS);
 
 /** The listed commands the box reaches that the `/` word's query finds, by name or by alias. */
 export function matchingCommands(query: string, reach: CommandReach): readonly SlashCommand[] {

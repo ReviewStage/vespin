@@ -30,7 +30,6 @@ import {
   type TaskMark,
 } from "@repo/features/tasks-model";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
@@ -150,7 +149,6 @@ import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import {
   actingCommand,
   type MenuAction,
@@ -783,17 +781,15 @@ function taskActionGroups(
     relationId: string;
     /** The open task, where it is this one. */
     opened: OpenedTask | undefined;
-    /** Whether the account has Descriptions on, without which there is no description to copy and no version history. */
-    descriptions: boolean;
     /** How the menu is grouped: a phone's row's as the iOS app's long press groups it. */
     grouping: TaskMenuGrouping;
   },
 ): MenuEntry[][] {
-  const { opened, descriptions, subject } = doors;
+  const { opened, subject } = doors;
 
   // Note that Copy description copies the description drawn, so only the open task offers it.
   const copy: MenuAction[] =
-    opened !== undefined && descriptions
+    opened !== undefined
       ? [commandAction(PANEL_COMMAND.COPY_DESCRIPTION, tasks.onCopyDescription, subject)]
       : [];
 
@@ -827,9 +823,7 @@ function taskActionGroups(
           ),
         ];
 
-  const versions: MenuAction[] = descriptions
-    ? [versionHistoryItem(() => tasks.onOpenHistory(taskId), subject)]
-    : [];
+  const versions: MenuAction[] = [versionHistoryItem(() => tasks.onOpenHistory(taskId), subject)];
 
   const change = commandAction(
     PANEL_COMMAND.CHANGE_REPOSITORY,
@@ -909,9 +903,8 @@ function TaskMenuFooter({
   const account = useAppStateSlice(selectAccount);
   const you = account?.status === ACCOUNT_STATUS.SIGNED_IN ? accountActor(account) : undefined;
   const origin = useTaskMaker(task)?.actor;
-  // Note that the open task's last editor is its description's, so while its workspace has Descriptions off it is said only by when the task last changed, as another task is.
-  const descriptions = useWorkspaceExperiment(task.workspaceId, EXPERIMENT.DESCRIPTIONS);
-  const edit = opened === undefined || !descriptions ? undefined : lastEditOf(opened.task);
+  // Note that the open task's last editor is its description's, so another task is said only by when it last changed.
+  const edit = opened === undefined ? undefined : lastEditOf(opened.task);
 
   const place: EditPlace = {
     reader,
@@ -1057,7 +1050,6 @@ export function useTaskMenuItems(
   const pins = usePinWrites(tasks.typedNamesNow);
   const relationId = useId();
   const writes = useTaskRelationWrites();
-  const descriptions = useWorkspaceExperiment(task?.workspaceId, EXPERIMENT.DESCRIPTIONS);
   const assignees = useAssigneeRows(task?.assignee);
   const follow = followAction(task, tasks.me, useFollowerWrites(taskId));
 
@@ -1080,7 +1072,6 @@ export function useTaskMenuItems(
         standing,
         relationId,
         opened,
-        descriptions,
         grouping:
           phone && doors.kind === TASK_MENU_KIND.ROW
             ? TASK_MENU_GROUPING.PHONE_ROW
@@ -1171,12 +1162,7 @@ export function TaskActions({
   useShortcutTarget(shortcutSubject(SHORTCUT_SUBJECT.TASK, task.id), OPEN_TASK_KEYS);
   useAppCommand(APP_COMMAND.DELETE, asking || deletion.busy ? undefined : deletion.ask);
   useAppCommand(APP_COMMAND.MARK_TASK_DONE, actions.markDone);
-  useAppCommand(
-    APP_COMMAND.VERSION_HISTORY,
-    useWorkspaceExperiment(task.workspaceId, EXPERIMENT.DESCRIPTIONS)
-      ? () => tasks.onOpenHistory(task.id)
-      : undefined,
-  );
+  useAppCommand(APP_COMMAND.VERSION_HISTORY, () => tasks.onOpenHistory(task.id));
 
   return actions.dialog;
 }

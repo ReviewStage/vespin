@@ -21,7 +21,7 @@ import { reachAcrossRuns } from "@repo/ui/virtual-rows";
 import { useContext, useMemo, useRef, useState } from "react";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
-import { unreadShown } from "../failure-report.js";
+import { readFailedShown, unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory } from "../member-directory.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -228,7 +228,7 @@ function HomeRecent({
   const refused = saysFailure ? (
     <div className="home-note my-tight-gap">
       <ErrorState
-        failure={unreadShown(FAILURE_SURFACE.HOME_TASKS_READ)}
+        failure={readFailedShown(FAILURE_SURFACE.HOME_TASKS_READ, tasks.listFailure)}
         onRetry={tasks.onRetryList}
       >
         {TASKS_NOT_READ}

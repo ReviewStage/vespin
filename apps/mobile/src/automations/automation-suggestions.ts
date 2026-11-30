@@ -10,7 +10,6 @@
 import { AUTOMATION_PRESET, type AutomationPresetName } from "@repo/features/automation-presets";
 import { AUTOMATION_SCOPE, type AutomationSummary } from "@repo/features/automation-wire";
 import type { WorkspaceExperiment } from "@repo/settings";
-import { EXPERIMENT } from "@repo/settings";
 import { GLYPH, type Glyph } from "@repo/ui-native";
 
 /** One suggestion: its preset, its glyph, the workspace experiment it stands behind where it does, and whether Sentry's events fire it. */
@@ -23,7 +22,7 @@ export interface AutomationSuggestion {
 
 /** The suggestions in the desktop's order. */
 export const AUTOMATION_SUGGESTIONS: readonly AutomationSuggestion[] = [
-  { preset: AUTOMATION_PRESET.MEMORY_DIGEST, symbol: GLYPH.MEMORY, experiment: EXPERIMENT.MEMORY },
+  { preset: AUTOMATION_PRESET.MEMORY_DIGEST, symbol: GLYPH.MEMORY },
   { preset: AUTOMATION_PRESET.RED_MAIN_TRIAGE, symbol: GLYPH.BRANCH },
   { preset: AUTOMATION_PRESET.SENTRY_ALERT_INVESTIGATION, symbol: GLYPH.FAILED, sentry: true },
 ];

@@ -283,7 +283,7 @@ const SLACK_REPLY = {
  */
 const SLACK_REPLY_GUIDE = [
   "Your first act, before reading or running anything, is `react_slack` with `eyes` on that message, so the member sees you are on it.",
-  "Later, react `+1` to a message where a reply would add nothing, and `white_check_mark` on that message once its work is done or its pull request merged.",
+  "Later, an acknowledgment with nothing new to add is a `+1` reaction, never a message, and `white_check_mark` on that message once its work is done or its pull request merged.",
   "That thread sees only what you send there with `send_slack_message`; your final message is not posted.",
   "Reply as `send_slack_message`'s description says: like a coworker, briefly, and only where you add something, one call per message.",
   "Where the work opens a pull request, close with one message that holds the repository, the root cause, and the pull request's link, and names the owner of the changed code from the repository's CODEOWNERS for review: as `<@USER_ID>` where the thread shows their Slack user id, and otherwise by name in plain words.",
@@ -292,7 +292,7 @@ const SLACK_REPLY_GUIDE = [
 
 /** What each later message in the thread reminds the agent of, so the rule rides with the message it bears on rather than piling up. */
 const SLACK_REPLY_REMINDER =
-  "Your first act is `react_slack` with `eyes` on this message, or `+1` where a reply would add nothing. " +
+  "Your first act is `react_slack` with `eyes` on this message, or `+1` for an acknowledgment with nothing new to add, never a message. " +
   "That thread sees only what you send there with `send_slack_message`, as its description says; your final message is not posted. " +
   "You hear every reply in that thread, not only those that mention you: answer only where you add something, and stay out where people in the thread are talking to each other.";
 

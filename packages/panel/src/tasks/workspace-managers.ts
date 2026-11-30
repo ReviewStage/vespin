@@ -33,8 +33,7 @@ interface WorkspaceManagers {
 }
 
 /**
- * The Managers of `workspaceId` while `listed` (the Managers experiment on
- * for it) and the window's live task list carries its agents (`carried`).
+ * The Managers of `workspaceId` while `listed` (the reader signed in) and the window's live task list carries its agents (`carried`).
  * Note that the live query holds the workspace's unarchived Managers alone,
  * so a step of any other agent's turn tells it nothing.
  */

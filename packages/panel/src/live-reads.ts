@@ -22,7 +22,10 @@
  *   read the document holds into that read's query with `setQueryData`
  *   (`useLiveReadSubscription`), as the docs' guide to data pushed over a
  *   socket does, so a surface mounted after they landed draws them in its
- *   first frame, and the query is never stale (`staleTime: Infinity`) and
+ *   first frame. It is laid over what the query holds by the document's own
+ *   structural sharing (`shareAppState`), so the query holds the document's
+ *   rows themselves and a push that left the read alone passes it by
+ *   identity. The query is never stale (`staleTime: Infinity`) and
  *   never read again, not even a failed one as another reader mounts
  *   (`retryOnMount: false`). A read the host could not answer before it ever had
  *   is the query's error (`LiveReadFailed`); one that holds rows keeps them
@@ -94,6 +97,7 @@ import {
   READ_KEY_DEPTH,
   WORKSPACE_OWN_MEMORIES,
 } from "@repo/host/app-state";
+import { shareAppState } from "@repo/host/app-state-reads";
 import {
   type Query,
   type QueryClient,
@@ -539,6 +543,7 @@ function liveReadQuery<Read extends LiveReadName>(
       ),
     enabled: ids !== undefined,
     staleTime: Infinity,
+    structuralSharing: shareAppState,
     retry: false,
     // Note that a failed read is not read again as another reader mounts, because that read goes pending for every reader, and only the host says a read failed no more (`writeLiveReads`).
     retryOnMount: false,
@@ -890,7 +895,9 @@ function writeLiveReads(client: QueryClient): void {
       const rows = (held as AppHostRead<AppHostReads[typeof read]>).rows;
       const queryKey = [read, ...idsOf(read, ids)];
 
+      // Note that the query is built with the document's sharing where no reader built it first, because Query's own answers a copy for rows that moved, and a query holding a copy never again holds the document's rows, so every push after walked the whole read again, whatever it moved.
       if (rows !== undefined && rows !== client.getQueryData(queryKey)) {
+        client.getQueryCache().build(client, { queryKey, structuralSharing: shareAppState });
         client.setQueryData(queryKey, rows);
       }
     }

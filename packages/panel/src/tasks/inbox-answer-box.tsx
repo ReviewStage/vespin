@@ -1,6 +1,11 @@
 import { AGENT_KIND, type AgentAttachment, type AgentSummary } from "@repo/features/agent-wire";
 import { dictationKeywords } from "@repo/features/dictation-keywords";
-import { INBOX_BOX_WORDS, type InboxMissing, missingWords } from "@repo/features/inbox-ask-words";
+import {
+  INBOX_BOX_WORDS,
+  INBOX_MISSING,
+  type InboxMissing,
+  missingWords,
+} from "@repo/features/inbox-ask-words";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { type InboxDraft, inboxMissing, inboxThreadSend } from "@repo/features/inbox-draft";
 import {
@@ -203,6 +208,8 @@ interface AnswerBoxProps {
   thread: readonly InboxMessage[];
   /** The open ask's controls, the card's body over its foot; nothing where none waits, or the ask is of words alone. */
   controls: React.ReactNode;
+  /** Where the open ask's controls stand apart from the box, in the thread's log, which a missing option or field is looked for in; none where they stand in the box. */
+  controlsAt?: HTMLElement | undefined;
   /** Where the item's repository's skills are read from; nothing where none can be. */
   skills: SkillSource | undefined;
   /** The words a dictation into the box is likely to say (`dictation-keywords.ts`). */
@@ -245,6 +252,7 @@ function AnswerCard({
   agentBox,
   thread,
   controls,
+  controlsAt,
   skills,
   keywords,
   replyScope,
@@ -285,7 +293,11 @@ function AnswerCard({
 
   const refuse = (lacks: InboxMissing) => {
     setWanting(true);
-    focusMissing(box.current, lacks);
+    // Note that the words are written in the box, while an option or a field stands with the controls, wherever they stand.
+    focusMissing(
+      lacks.kind === INBOX_MISSING.WORDS ? box.current : (controlsAt ?? box.current),
+      lacks,
+    );
   };
 
   const placeholder = starts

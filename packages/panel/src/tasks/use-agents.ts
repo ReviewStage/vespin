@@ -4,7 +4,6 @@ import {
   ARCHIVE_NOT_READY,
   CLEAR_FAILED,
   DELETE_FAILED,
-  MOVE_FAILED,
   STOP_FAILED,
   STOP_NOTHING_YET,
 } from "@repo/features/agent-refusal-words";
@@ -952,8 +951,6 @@ export interface AgentsControl {
   onUnsend: MessageUnsender;
   /** Starts one agent's harness on a fresh session in the same agent (`/clear`), answering whether the service did; a refusal is said in a toast. */
   onClear: (agentId: string) => Promise<boolean>;
-  /** Moves one agent to another place in the same agent (`coder-host/move.ts`), answering whether the service did; a refusal is said in a toast. */
-  onMove: (agentId: string, runsOn: AgentRunsOnRequest) => Promise<boolean>;
   /** Sends one agent a message under the key the composer made. */
   onMessage: MessageSender;
   /**
@@ -1227,8 +1224,7 @@ interface PendingStart {
 /**
  * Starts a new agent on the open task from one of its agents' whole
  * transcript, with the developer's words and the files attached to them as
- * its note where given, where `runsOn` names, which moves the agent
- * there (`move-agent.tsx`), and on `choice` where one is given, which a
+ * its note where given, and on `choice` where one is given, which a
  * refused turn's offer names (`refusal-offer.ts`), else on the source's
  * own; answers why it did not start, or nothing once it did.
  */
@@ -1236,26 +1232,16 @@ export type AgentContinuer = (
   agentId: string,
   note?: string,
   attachments?: readonly AgentAttachment[],
-  runsOn?: AgentRunsOnRequest,
   choice?: ModelChoice,
 ) => Promise<Failure | undefined>;
 
-/** A continue on its way or asked again: the task or the page's agent it was pressed on, the key the press minted, the note and files it carried, where it moves the agent, if anywhere, and the choice it runs on, if one was named. */
+/** A continue on its way or asked again: the task or the page's agent it was pressed on, the key the press minted, the note and files it carried, and the choice it runs on, if one was named. */
 interface PendingContinue {
   on: string;
   key: string;
   note: string | undefined;
   attachments: readonly AgentAttachment[];
-  runsOn: AgentRunsOnRequest | undefined;
   choice: ModelChoice | undefined;
-}
-
-/** Whether two presses name the same place, or both none. */
-function samePlace(a: AgentRunsOnRequest | undefined, b: AgentRunsOnRequest | undefined): boolean {
-  const deviceOf = (place: AgentRunsOnRequest | undefined) =>
-    place !== undefined && "deviceId" in place ? place.deviceId : undefined;
-
-  return a?.machine === b?.machine && deviceOf(a) === deviceOf(b);
 }
 
 /** Whether two presses carry the same files, the same ones in the same order. */
@@ -1360,7 +1346,6 @@ export function useAgents(input: {
   const { mutateAsync: sendRewind } = useMutationCalls(actMutation(ACT_KIND.AGENTS_REWIND));
   const { mutateAsync: sendUnsend } = useMutationCalls(actMutation(ACT_KIND.AGENTS_UNSEND));
   const { mutateAsync: sendClear } = useMutationCalls(actMutation(ACT_KIND.AGENTS_CLEAR));
-  const { mutateAsync: sendMove } = useMutationCalls(actMutation(ACT_KIND.AGENTS_MOVE));
 
   const { mutateAsync: sendMessage } = useMutationCalls(
     sendMutation(ACT_KIND.AGENTS_MESSAGE, () => SENTRY_SEND_SPAN.AGENT_SEND),
@@ -1651,15 +1636,9 @@ export function useAgents(input: {
   };
 
   // Note that a press carries the key its agent's last press minted while the
-  // service has not answered it and the words, files, and place are the same,
+  // service has not answered it and the words, files, and choice are the same,
   // so a press asked again opens the agent the first may already have started.
-  const continueAgent: AgentContinuer = async (
-    sourceId,
-    note,
-    attachments = [],
-    runsOn,
-    choice,
-  ) => {
+  const continueAgent: AgentContinuer = async (sourceId, note, attachments = [], choice) => {
     if (taskId === undefined) return undefined;
     const held = continues.current.get(sourceId);
     const carried = note !== undefined || attachments.length > 0 ? (note ?? "") : undefined;
@@ -1669,7 +1648,6 @@ export function useAgents(input: {
       held.on === taskId &&
       held.note === carried &&
       sameFiles(held.attachments, attachments) &&
-      samePlace(held.runsOn, runsOn) &&
       sameChoice(held.choice, choice)
         ? held.key
         : mintKey();
@@ -1679,12 +1657,11 @@ export function useAgents(input: {
       key,
       note: carried,
       attachments,
-      runsOn,
       choice,
     });
 
-    // Note that only this press's own key is let go, because another press of the agent, to another
-    // place or with other words, may have replaced it while this one was out.
+    // Note that only this press's own key is let go, because another press of the agent, with other
+    // words, may have replaced it while this one was out.
     const forgetPress = () => {
       if (continues.current.get(sourceId)?.key === key) continues.current.delete(sourceId);
     };
@@ -1694,7 +1671,6 @@ export function useAgents(input: {
       from: { agentId: sourceId },
       ...(carried === undefined ? undefined : { note: carried }),
       ...(attachments.length === 0 ? undefined : { attachments }),
-      ...(runsOn === undefined ? undefined : { runsOn }),
       ...(choice === undefined ? undefined : choiceRequest(choice)),
     });
 
@@ -1709,15 +1685,13 @@ export function useAgents(input: {
         about: { agentId: sourceId },
       };
 
-      // Note that a move is chosen from a menu, which has no line beside it to say why, so its
-      // refusal is said in a toast wherever the developer stands.
+      // Note that a refusal is said in a toast only where the developer left the task it was pressed on.
       const away = latest.current.taskId !== taskId;
 
       // A plan's reached limit is said calmly in its own words, never as a failure to start.
       if (answer.failure === AGENT_CALL_FAILURE.AGENT_PLAN_LIMIT_REACHED) {
-        if (runsOn !== undefined || away) limitReached(refused.text);
-      } else if (runsOn !== undefined) failed(refused.text, shown);
-      else if (away) failed(START_FAILED_AWAY, shown);
+        if (away) limitReached(refused.text);
+      } else if (away) failed(START_FAILED_AWAY, shown);
 
       return refused;
     }
@@ -2264,19 +2238,6 @@ export function useAgents(input: {
     return false;
   };
 
-  const onMove = async (agentId: string, runsOn: AgentRunsOnRequest): Promise<boolean> => {
-    const answer = await sendMove({ agentId, runsOn }).catch(agentUnreached);
-
-    if (!("failure" in answer)) return true;
-    failed(MOVE_FAILED, {
-      surface: FAILURE_SURFACE.AGENT_MOVE,
-      cause: answer,
-      about: { agentId },
-    });
-
-    return false;
-  };
-
   // Note that a message that opens the agent's sandbox anew while its image is prepared is
   // taken at once, its relaunch waiting on the image in the service, so it is asked once.
   // A send that never reached the host fails, so the box takes its words back.
@@ -2601,7 +2562,6 @@ export function useAgents(input: {
     onRewind,
     onUnsend,
     onClear,
-    onMove,
     onMessage,
     onRetry,
     onChoose,

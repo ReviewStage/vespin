@@ -22,7 +22,13 @@
  */
 
 import { GLYPH_STATE, type GlyphState, glyphStateWords } from "@repo/features/glyph-state";
-import { FailedMark as FailedRowMark, Tooltip, WorkingMark } from "@repo/ui";
+import {
+  FailedMark as FailedRowMark,
+  Tooltip,
+  WORKING_MARK_MOTION,
+  WorkingMark,
+  type WorkingMarkMotion,
+} from "@repo/ui";
 import type { ReactNode } from "react";
 
 /**
@@ -33,9 +39,12 @@ import type { ReactNode } from "react";
 export function StateGlyph({
   glyph,
   state,
+  motion = WORKING_MARK_MOTION.STILL,
 }: {
   glyph?: ReactNode;
   state: GlyphState;
+  /** Whether its working mark asks for the window's one lap; still unless named (`working-mark.tsx`). */
+  motion?: WorkingMarkMotion | undefined;
 }): React.JSX.Element {
   if (state !== GLYPH_STATE.WORKING) {
     return (
@@ -52,7 +61,7 @@ export function StateGlyph({
       role="img"
       aria-label={glyphStateWords(state, false)}
     >
-      <WorkingMark />
+      <WorkingMark motion={motion} />
     </span>
   );
 }

@@ -143,6 +143,19 @@ export function newerGoal(said: GoalSeen | undefined, awaited: GoalSeen | undefi
   );
 }
 
+/** The GOAL event a clear asked where the launch knows no goal moves the transcript by, as one a move to a fresh thread left behind: whatever goal the transcript shows, unnamed. */
+export function goalClearedUnnamed(): RunnerGoal {
+  return {
+    type: RUNNER_EVENT.GOAL,
+    event: GOAL_EVENT.CLEARED,
+    condition: "",
+    reason: null,
+    turns: null,
+    tokens: null,
+    tokenBudget: null,
+  };
+}
+
 /** The GOAL event a cleared goal moves the transcript by; none where the launch knew of no goal. */
 export function goalCleared(before: GoalSeen | undefined): RunnerGoal | undefined {
   return before === undefined ? undefined : moveOf(GOAL_EVENT.CLEARED, before);

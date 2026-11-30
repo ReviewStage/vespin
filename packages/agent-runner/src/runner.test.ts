@@ -11,6 +11,7 @@ import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { it } from "@effect/vitest";
 import type { WireValue } from "@repo/wire";
 import { type FakeResponder, fakeHttpClientLayer } from "@repo/wire/testing";
+import { GOAL_EVENT } from "@repo/wire/ui-messages";
 import {
   Cause,
   Clock,
@@ -72,10 +73,14 @@ import {
   CREDENTIAL_REFUSED_TURN,
   FOLLOW_UP_TURNS,
   GOAL_CLEARED_TURN,
+  GOAL_REFUSED_TURN,
+  GOAL_REPLACED_PAST_UNRECOVERABLE,
+  GOAL_UNRECOVERABLE_TURN,
   SHORT_TURN,
   STOPPED_COMMAND,
   STOPPED_TURN,
   STRAY_RESULT,
+  STRAY_RESULT_THEN_GOAL_REFUSED,
   STRAY_RESULT_THEN_SILENCE,
   STRAY_RESULT_THEN_TURN,
   type Step,
@@ -357,6 +362,67 @@ it.effect(
         "result/success",
         RUNNER_EVENT.END,
       ]);
+    }),
+);
+
+it.effect.each([
+  { content: ["/goal every billing test passes"], steps: SHORT_TURN, goal: [GOAL_EVENT.SET] },
+  // Handed as words, the turn's words after it, the CLI runs no command, so the goal moves nowhere.
+  { content: ["/goal pause", "The turn's words."], steps: SHORT_TURN, goal: [] },
+  // A /goal the CLI answers without entering the agent loop set no goal.
+  { content: ["/goal every billing test passes"], steps: GOAL_REFUSED_TURN, goal: [] },
+  // A stray result names no line, so it answers none.
+  { content: ["/goal every billing test passes"], steps: STRAY_RESULT_THEN_GOAL_REFUSED, goal: [] },
+  // An error that cleared the goal in its own turn leaves it cleared.
+  {
+    content: ["/goal every billing test passes"],
+    steps: GOAL_UNRECOVERABLE_TURN,
+    goal: [GOAL_EVENT.CLEARED],
+  },
+])(
+  "posts a goal set only for a /goal line the CLI runs as a command and takes: $content",
+  ({ content, steps, goal }) =>
+    Effect.gen(function* () {
+      const service = fakeService([], "Done.");
+      const { write, run } = yield* launch(steps, service);
+      yield* write(CONFIG);
+      yield* write({
+        type: INPUT_LINE.MESSAGE,
+        content: content.map((text) => ({ type: "text", text })),
+      });
+
+      yield* Fiber.join(run);
+      assert.deepEqual(
+        service.applied.flatMap(({ message }) =>
+          "type" in message && message.type === RUNNER_EVENT.GOAL ? [message.event] : [],
+        ),
+        goal,
+      );
+    }),
+);
+
+it.effect(
+  "sets a goal whose line interrupted a turn an error cleared the goal in, the warning being that turn's",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([], "Working toward the goal.");
+      const { prompted, write, run } = yield* launch(GOAL_REPLACED_PAST_UNRECOVERABLE, service);
+      yield* write(CONFIG);
+      yield* write(FIRST_MESSAGE);
+      yield* service.seen;
+      yield* Queue.take(prompted);
+      yield* write({
+        type: INPUT_LINE.MESSAGE,
+        content: [{ type: "text", text: "/goal every billing test passes" }],
+      });
+
+      yield* Fiber.join(run);
+      assert.deepEqual(
+        service.applied.flatMap(({ message }) =>
+          "type" in message && message.type === RUNNER_EVENT.GOAL ? [message.event] : [],
+        ),
+        [GOAL_EVENT.CLEARED, GOAL_EVENT.SET],
+      );
     }),
 );
 

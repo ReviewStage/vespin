@@ -50,6 +50,7 @@ import {
   launchRefusesWrites,
   launchResetCredits,
   launchSetupOwed,
+  launchStreamTurn,
   launchStubsAuthServer,
   launchUpdateNeeded,
 } from "./launch-arguments.js";
@@ -198,7 +199,7 @@ export function useTaskListHoldsAny<Row extends object>(
 ): boolean {
   const subscribe = useCallback(
     (heard: () => void) => {
-      const subscription = collection.subscribeChanges(heard);
+      const subscription = collection.subscribeChanges(heard, { includeInitialState: false });
 
       return () => subscription.unsubscribe();
     },
@@ -310,6 +311,7 @@ function launchOptions(): MobileHostStartOptions {
     fixtureResetCredits: launchResetCredits(),
     fixtureRefusesWrites: launchRefusesWrites(),
     fixtureMediaOrigin: launchMediaOrigin(),
+    fixtureStreamTurn: launchStreamTurn(),
     appVersion: APP_VERSION,
     stateRoot: hostStateRoot(),
   };

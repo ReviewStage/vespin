@@ -9,7 +9,13 @@
  * scrolls; and, before the screen is drawn, it puts that entry back at that
  * offset each time the entries change or anything inside the scroller
  * changes size, each entry heard on its own, as an entry above taking its
- * full height does while another lets its box go. A reader at
+ * full height does while another lets its box go. Where that entry begins
+ * above the top, the reader reads somewhere inside it, so the feed holds on
+ * the first of its parts standing at the top instead (a message,
+ * `data-message-id`, or a box that marks itself one, `data-place-part`),
+ * and a part above it changing size, or a reply laid in above the part
+ * read, moves nothing the reader sees; a part gone puts the entry back
+ * where it stood. A reader at
  * the very top is held on nothing, so an entry landing there is simply seen
  * at the top. Note that the browser's own scroll anchoring is turned off on
  * the scroller, because Chromium's would correct the same move a second
@@ -71,10 +77,25 @@ function showLabel(count: number): string {
   return `Scroll up to ${count} new`;
 }
 
-/** The entry the feed holds on: its key, and how far its top stands below the scroller's. */
+/** Where an entry's part stands: its own mark, or the id a message of its wears. */
+const PART_SELECTOR = "[data-place-part], [data-message-id]";
+
+/** The key the box of an entry's part wears. */
+function partKeyOf(part: HTMLElement): string | undefined {
+  return part.dataset.placePart ?? part.dataset.messageId;
+}
+
+/** A part of the held entry the feed holds on: its key, and how far its top stands below the scroller's. */
+interface HeldPart {
+  readonly key: string;
+  readonly offset: number;
+}
+
+/** The entry the feed holds on: its key, how far its top stands below the scroller's, and the part of it standing at the top where it begins above it. */
 interface Held {
   readonly key: string;
   readonly offset: number;
+  readonly part?: HeldPart | undefined;
 }
 
 /** What a feed's place keeping answers: how many entries landed above the reader, and the way up to them. */
@@ -86,6 +107,25 @@ export interface NewAbove {
 /** The entries' boxes inside `box`, first to last. */
 function placesIn(box: HTMLElement): HTMLElement[] {
   return [...box.querySelectorAll<HTMLElement>(PLACE_KEY_SELECTOR)];
+}
+
+/** The first of `place`'s parts whose bottom stands below `top`; none where it holds none. */
+function partAt(place: HTMLElement, top: number): HeldPart | undefined {
+  for (const part of place.querySelectorAll<HTMLElement>(PART_SELECTOR)) {
+    const { top: partTop, bottom } = part.getBoundingClientRect();
+    const key = partKeyOf(part);
+
+    if (bottom > top && key !== undefined) return { key, offset: partTop - top };
+  }
+
+  return undefined;
+}
+
+/** The part of `place` keyed `key`; none where it holds it no more. */
+function partIn(place: HTMLElement, key: string): HTMLElement | undefined {
+  return [...place.querySelectorAll<HTMLElement>(PART_SELECTOR)].find(
+    (part) => partKeyOf(part) === key,
+  );
 }
 
 /** The entry standing at `box`'s top: the first whose bottom is below it, found by halves since the entries stand one under another. */
@@ -107,8 +147,10 @@ function heldAt(box: HTMLElement): Held | undefined {
   const key = place === undefined ? undefined : placeKeyOf(place);
 
   if (place === undefined || key === undefined) return undefined;
+  const offset = place.getBoundingClientRect().top - top;
 
-  return { key, offset: place.getBoundingClientRect().top - top };
+  // Note that an entry beginning above the top is read somewhere inside it, so the part standing there is held too.
+  return { key, offset, part: offset < 0 ? partAt(place, top) : undefined };
 }
 
 /** The keys standing before `key` in `keys`; none where `key` is not among them. */
@@ -159,7 +201,14 @@ export function useNewAbove({
       return;
     }
 
-    const drift = place.getBoundingClientRect().top - box.getBoundingClientRect().top - at.offset;
+    const top = box.getBoundingClientRect().top;
+    // Note that the part read is put back where it stood, and the entry where its part is gone.
+    const part = at.part === undefined ? undefined : partIn(place, at.part.key);
+
+    const drift =
+      part === undefined || at.part === undefined
+        ? place.getBoundingClientRect().top - top - at.offset
+        : part.getBoundingClientRect().top - top - at.part.offset;
 
     if (Math.abs(drift) >= DRIFT) box.scrollTop += drift;
   }, [scroller, holding]);
