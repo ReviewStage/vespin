@@ -8,8 +8,7 @@ import { TASK_TREE_ENTRY, type Task } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { ACTOR_KIND, ACTOR_STATE } from "@repo/ui/actor-model";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
@@ -90,7 +89,7 @@ async function opened(page?: TaskMentionsValue, task: Task = TASK) {
   const root = createRoot(container);
   roots.push(root);
   // The people of `acme`, the workspace the page's mentions are written under, which the `@` list reads as it opens, are nobody here.
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS), {
+  writeExperiments(NO_EXPERIMENTS, {
     [LIVE_READ.WORKSPACE_MEMBERS]: { "workspace-1": { rows: { members: [] } } },
   });
 
@@ -401,7 +400,7 @@ test("a section's address pasted whole into the description is laid in as its ch
 });
 
 test("a section's address naming its task by its number, pasted whole into the description, is laid in as the chip its id lays in, found among the window's tasks", async () => {
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS), {
+  handState(NO_EXPERIMENTS, {
     tasks: {
       ...IDLE_TASKS_VIEW,
       workspaces: [

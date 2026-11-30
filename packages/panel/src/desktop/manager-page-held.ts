@@ -7,10 +7,13 @@
  * the page drawn again finds it as it stood, as a workspace's Tasks page
  * finds its own (`tasks-page-held.ts`): the tab shown, the thread the Inbox
  * tab showed beside its list, the thread open beside the chat, and the
- * width that thread's pane was dragged to. A thread since deleted is the
- * page's to let go of as it finds it gone.
+ * width that thread's pane was dragged to, and where the chat and each
+ * thread beside it were left scrolled, as a chat app keeps a channel's
+ * place (`@repo/ui/conversation`'s `ConversationPlace`). A thread since
+ * deleted is the page's to let go of as it finds it gone.
  */
 
+import { ConversationPlace } from "@repo/ui/conversation";
 import { Store } from "@tanstack/react-store";
 
 /** The views a Manager's page offers on its tab row. */
@@ -35,6 +38,17 @@ export class ManagerPageHeld {
   readonly besideThread = new Store<string | undefined>(undefined);
   /** The width the thread's pane beside the chat was last dragged to. */
   readonly threadWidth = new Store<number>(THREAD_PANE_OPENS_AT);
+  /** Where the chat was left scrolled. */
+  readonly chat = new ConversationPlace();
+  readonly #threads = new Map<string, ConversationPlace>();
+
+  /** Where the thread on the message `root` was left scrolled beside the chat, kept from its first opening. */
+  threadPlace(root: string): ConversationPlace {
+    const place = this.#threads.get(root) ?? new ConversationPlace();
+    this.#threads.set(root, place);
+
+    return place;
+  }
 }
 
 /** Each Manager's page holdings in one window, by the Manager's id, made at its first visit. */

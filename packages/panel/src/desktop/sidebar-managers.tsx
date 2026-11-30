@@ -22,8 +22,7 @@
  * out, dragged back here or onto Tasks, as a task leaves Tasks for a
  * section. While the reader keeps sections, a row here is dragged into one,
  * or into Pinned, which pins it, as a row of Tasks is. It stands
- * only where the workspace has the Managers experiment on, and says so
- * where it holds none; until the live list carries its agents it stands as
+ * while the reader is signed in, and says so where it holds none; until the live list carries its agents it stands as
  * its head alone.
  */
 
@@ -37,7 +36,6 @@ import {
   pinnedManagersOf,
   sortedManagers,
 } from "@repo/features/workspace-managers-model";
-import { EXPERIMENT } from "@repo/settings";
 import {
   BUTTON_SIZE,
   GROUP_ACTION_STATE,
@@ -60,6 +58,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useMemo, useRef } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { useSteadyDoor } from "../steady-door.js";
 import { type ManagerSortControl, useManagerSort } from "../tasks/manager-sort.js";
 import {
   sameForManagers,
@@ -67,7 +66,6 @@ import {
   useWorkspaceManagers,
 } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectFixtureStaged } from "../use-app-state.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { ActionMenu, type MenuSubmenu } from "./action-menu.js";
 import { AGENT_ROW_LOOK } from "./agent-list-row.js";
 import type { FoldedGroups } from "./folded-groups.js";
@@ -95,12 +93,12 @@ const NO_LISTED: readonly ListedAgent[] = [];
 /** The zone Managers is as a drop zone, which takes a Manager out of every section. */
 export const MANAGERS_DROP_ZONE = "managers";
 
-/** The workspace's Managers, while its Managers experiment is on and the reader is signed in; none while it is off. */
+/** The workspace's Managers, while the reader is signed in; none while signed out. */
 function useListedManagers(tasks: SidebarTasksControl): ReturnType<typeof useWorkspaceManagers> & {
   readonly listed: boolean;
 } {
   const workspaceId = tasks.workspace?.id;
-  const listed = useWorkspaceExperiment(workspaceId, EXPERIMENT.MANAGERS) && tasks.signedIn;
+  const listed = tasks.signedIn;
 
   return {
     listed,
@@ -116,10 +114,10 @@ export interface ManagersByPin {
   readonly unpinned: readonly ListedAgent[];
 }
 
-/** No Manager, pinned or not, while the Managers experiment is off or the list is still read. */
+/** No Manager, pinned or not, while signed out or the list is still read. */
 const NO_MANAGERS_BY_PIN: ManagersByPin = { pinned: NO_MANAGERS, unpinned: NO_LISTED };
 
-/** The workspace's Managers split by `taskAgentPins`, the reader's pins of agents, read once for Pinned and the sections alike; none while the Managers experiment is off. */
+/** The workspace's Managers split by `taskAgentPins`, the reader's pins of agents, read once for Pinned and the sections alike; none while signed out. */
 export function useManagersByPin(
   tasks: SidebarTasksControl,
   taskAgentPins: readonly TaskAgentPin[],
@@ -171,6 +169,8 @@ export function SidebarManagerRow({
   const more = !useCoarsePointer();
   // Note that the row acts through the window's agents control as it stands, which moves as a task opens, so it reads it itself rather than the sidebar handing it on (`sidebar-open.tsx`).
   const agents = useManagerAgents(useSidebarOpen((open) => open.tasks.agents, sameForManagers));
+  // Note that the press stands across draws, because the column hands one made anew on each, and the row holds while what it is handed does (`ManagerRow`).
+  const open = useSteadyDoor(onOpen);
 
   return (
     <ManagerRow
@@ -184,7 +184,7 @@ export function SidebarManagerRow({
       place={place}
       nest={nest}
       look={AGENT_ROW_LOOK.SIDEBAR}
-      onOpen={onOpen}
+      onOpen={open}
     />
   );
 }
@@ -307,7 +307,7 @@ function NewManagerCard({
   return newManager.dialog;
 }
 
-/** The Managers section; see the module's head. Nothing while the workspace listed has the Managers experiment off. */
+/** The Managers section; see the module's head. Nothing while signed out. */
 export function SidebarManagers({
   tasks,
   taskAgentPins,

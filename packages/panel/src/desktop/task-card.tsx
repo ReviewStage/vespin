@@ -41,11 +41,11 @@ import {
   Time,
   Tooltip,
 } from "@repo/ui";
-import { ACTOR_KIND, actorName, SOMEONE_REASON } from "@repo/ui/actor-model";
+import { ACTOR_KIND, type Actor, actorName, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { Fragment, useEffect } from "react";
 import { tellAct } from "../act.js";
-import { ACTOR_SIZE, ActorMark, actorCard, UnassignedMark } from "../actor-ref.js";
+import { ACTOR_SIZE, ActorMark, ActorRef, actorCard, UnassignedMark } from "../actor-ref.js";
 import { useCreator, useMemberDirectory, usePerson } from "../member-directory.js";
 import { useActorDoor } from "../person-door.js";
 import {
@@ -55,13 +55,14 @@ import {
   useTaskListRows,
 } from "../task-list-collections.js";
 import { agentName, pullRequestNumberLabel } from "../tasks/agent-model.js";
+import { SendingAgent } from "../tasks/agent-ref.js";
 import { WorkspaceDirectory } from "../tasks/chip-cards.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
 import { TaskRelationIcon } from "../tasks/task-relation-menu.js";
 import { TaskKey } from "../tasks/task-standing.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
-import { useTaskMaker } from "../tasks/use-task-origin.js";
+import { type TaskMadeBy, useTaskMaker } from "../tasks/use-task-origin.js";
 import { useTaskPullRequests, useTaskWork } from "../tasks/use-task-work.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { strandedHome } from "./move-task-dialog.js";
@@ -86,7 +87,8 @@ import { WorkspaceRef } from "./workspace-ref.js";
  * stands, its tab's label, and a failure's mark at its end, with no word for where it stands, since no
  * agent anywhere else in the window says one. Then a row for each of its
  * pull requests, its mark, and its size, and at its foot, in a workspace
- * others share, who created it, and where its repository belongs to
+ * others share, who created it (for a task an agent made, who it was made
+ * for and, on a row under it, the agent), and where its repository belongs to
  * another of the reader's workspaces, that workspace.
  * Each list names every one, scrolling past a few rows' height rather than
  * counting the rest. Everything is read from the task list and what the
@@ -173,12 +175,10 @@ export function RepositoryDetail({
 
 /**
  * Who created the task, at the card's foot: their face and "Created by
- * Charles Pan · 3d ago", "Created by you", or a member who left saying so;
- * or, for a task the app or an agent made, its square with the member's face on
- * its corner and "Created by Invite emails for you · from Teammate
- * invitations",
+ * Charles Pan · 3d ago", "Created by you", or a member who left saying so,
  * read against the members of the directory around the card, a press
- * opening their page where the window offers one.
+ * opening their page where the window offers one. A task the app or an
+ * agent made for a member says it on two lines instead (`MadeForDetail`).
  */
 function CreatorDetail({
   task,
@@ -191,31 +191,85 @@ function CreatorDetail({
 }): React.JSX.Element {
   const creator = useCreator(task, readerId);
   const maker = useTaskMaker(task);
-  // Note that the line opens the member it names, whoever made the task for them, since the app and an agent have no page.
   const door = useActorDoor(creator);
   const left = creator.kind === ACTOR_KIND.SOMEONE && creator.reason === SOMEONE_REASON.FORMER;
   const by = `${actorName(creator, { sentence: true })}${left ? ", who left" : ""}`;
 
+  if (maker !== undefined)
+    return <MadeForDetail task={task} creator={creator} maker={maker} now={now} />;
+
   return (
     <HoverCardRow
       look={HOVER_CARD_ROW_LOOK.DETAIL}
-      glyph={
-        <ActorMark
-          actor={maker?.actor ?? creator}
-          size={ACTOR_SIZE.MARK}
-          forWhom={maker === undefined ? undefined : creator}
-        />
-      }
+      glyph={<ActorMark actor={creator} size={ACTOR_SIZE.MARK} />}
       label={
         <>
-          {maker === undefined
-            ? `Created by ${by} · `
-            : `Created by ${actorName(maker.actor)} for ${by}${maker.fromTask === undefined ? "" : ` · from ${maker.fromTask}`} · `}
+          {`Created by ${by} · `}
           <Time at={task.createdAt} now={now} hint={false} look={TIME_LOOK.PROVENANCE} />
         </>
       }
       onPress={door}
     />
+  );
+}
+
+/**
+ * Who a task the app or an agent made was made for, and who made it, as a
+ * pull request's card says who opened it and the agent it came through
+ * (`pull-request-card.tsx`'s `OpenedFoot`): the member first, their face and
+ * "Created for Dean Stratakos · 3d ago", then a row under it naming the
+ * maker by its tile, "by Invite emails", so the member's name is never cut
+ * short for the agent's; the task the agent works on is its card's to say. Every face is the PR
+ * card's one size (`ACTOR_SIZE.INLINE`), and each name hangs its card and
+ * opens what it names: the member their page, an agent its tab.
+ */
+function MadeForDetail({
+  task,
+  creator,
+  maker,
+  now,
+}: {
+  task: TaskSummary;
+  creator: Actor;
+  maker: Pick<TaskMadeBy, "actor">;
+  now: number | undefined;
+}): React.JSX.Element {
+  const { actor } = maker;
+
+  const makerRef =
+    actor.kind === ACTOR_KIND.AGENT && actor.agentId !== undefined ? (
+      <SendingAgent actor={actor} agentId={actor.agentId} nameOnly />
+    ) : (
+      <ActorRef actor={actor} nameOnly />
+    );
+
+  return (
+    <>
+      <HoverCardRow
+        data-task-card-for=""
+        look={HOVER_CARD_ROW_LOOK.DETAIL}
+        glyph={<ActorMark actor={creator} size={ACTOR_SIZE.INLINE} />}
+        label={
+          <>
+            {"Created for "}
+            <ActorRef actor={creator} sentence nameOnly />
+            {" · "}
+            <Time at={task.createdAt} now={now} hint={false} look={TIME_LOOK.PROVENANCE} />
+          </>
+        }
+      />
+      <HoverCardRow
+        data-task-card-maker=""
+        look={HOVER_CARD_ROW_LOOK.DETAIL}
+        glyph={<ActorMark actor={actor} size={ACTOR_SIZE.INLINE} />}
+        label={
+          <>
+            {"by "}
+            {makerRef}
+          </>
+        }
+      />
+    </>
   );
 }
 

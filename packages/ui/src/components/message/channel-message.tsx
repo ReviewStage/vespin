@@ -48,7 +48,6 @@
  */
 
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
-import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import {
   CHAT_EDIT_WORDS,
   CHAT_NEW_WORDS,
@@ -56,7 +55,6 @@ import {
   repliesWords,
 } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
-import { GLYPH } from "../../icons/icons.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayUnmask } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
@@ -64,15 +62,15 @@ import { MetaReason, type MetaReasonValue } from "../meta-reason/meta-reason.js"
 import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 import { MessageActions, MessageFrame } from "./message.js";
+import { ReminderMark } from "./reminder-mark.js";
 
 /**
  * What of a thread bar stands only while it is pointed at, focused by the
- * keyboard, or its thread is open: when the last reply came and the ›, as
- * Slack's bar shows them. Note that they fade rather than leave, so the bar
+ * keyboard: when the last reply came and the ›, as Slack's bar shows them. Note that they fade rather than leave, so the bar
  * keeps its height and a screen reader still hears the last reply's time.
  */
 const SHOWN_ON_HOVER =
-  "opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/thread-bar:opacity-100 group-focus-visible/thread-bar:opacity-100 group-data-[open]/thread-bar:opacity-100";
+  "opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/thread-bar:opacity-100 group-focus-visible/thread-bar:opacity-100";
 
 /** How many of a thread's repliers' faces its summary shows, the rest counted in its words alone. */
 const REPLIER_FACES = 3;
@@ -97,6 +95,8 @@ export function ChannelMessage({
   edited = false,
   faded = false,
   reminded = false,
+  remindedAt,
+  onRemoveReminder,
   children,
 }: {
   avatar: ReactNode;
@@ -121,6 +121,10 @@ export function ChannelMessage({
   faded?: boolean | undefined;
   /** Whether the reader's reminder on its thread stands on it and came due, which tints it and says Reminder over it. */
   reminded?: boolean | undefined;
+  /** When the reminder that came due on it was for, which its mark says after Reminder; none says Reminder alone. */
+  remindedAt?: number | undefined;
+  /** Removes that reminder, which a × after its mark presses; none draws no ×. */
+  onRemoveReminder?: (() => void) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -141,9 +145,8 @@ export function ChannelMessage({
         {...withContextMenu<HTMLDivElement>(contextMenu, {})}
       >
         {reminded ? (
-          <span className="ui-channel-message-reminder flex items-center gap-icon-gap-compact text-caption text-muted-foreground [&_svg]:size-ui-12">
-            <GLYPH.TIME aria-hidden="true" />
-            <ReplayUnmask>{REMIND_WORDS.DUE}</ReplayUnmask>
+          <span className="ui-channel-message-reminder flex">
+            <ReminderMark at={remindedAt} onRemove={onRemoveReminder} />
           </span>
         ) : null}
         {continues ? null : (
@@ -205,15 +208,14 @@ export function ThreadReplies({
   lastAt?: number | undefined;
   /** One face to each replier, the first to answer first. */
   faces: readonly ReactNode[];
-  /** Whether the thread stands open in its pane. */
+  /** Whether the thread stands open in its pane, which its press says to a screen reader and draws no differently: the message it stands under wears the open tint. */
   open?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
   return (
     <ButtonPrimitive
       type="button"
-      className="ui-thread-replies group/thread-bar flex w-full min-w-0 items-center gap-ui-8 rounded-ui-8 border border-transparent bg-transparent px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground cursor-press hover:border-border hover:bg-ground focus-visible:border-border focus-visible:bg-ground data-[open]:border-border data-[open]:bg-muted"
-      data-open={open ? "" : undefined}
+      className="ui-thread-replies group/thread-bar flex w-full min-w-0 items-center gap-ui-8 rounded-ui-8 border border-transparent bg-transparent px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground cursor-press hover:border-border hover:bg-ground focus-visible:border-border focus-visible:bg-ground"
       aria-expanded={open}
       onClick={onOpen}
     >

@@ -1992,9 +1992,15 @@ function readThread(call: TargetedCall): ToolTarget {
   return { kind: TOOL_TARGET.INBOX, key, item };
 }
 
-/** The agent a call names in its input, as a read of or a message to one does. */
+/**
+ * The agent a call names, as a read of or a message to one does: the id its
+ * answer gives, else the one its input does. Note that the answer's id comes
+ * first, because an input may name the agent by its id's first characters
+ * alone, which opens no tab.
+ */
 function namedAgent(call: TargetedCall): ToolTarget | undefined {
-  const agent = stringAt(call.input, "agentId");
+  const answer = isRecord(call.output) ? call.output.agent : undefined;
+  const agent = stringAt(answer, "id") ?? stringAt(call.input, "agentId");
 
   if (agent === undefined || onAnotherTask(call)) return undefined;
 

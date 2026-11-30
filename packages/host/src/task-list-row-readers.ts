@@ -42,9 +42,12 @@ export function listenToRow<Row extends object>(
   const { readers } = held;
 
   if (held.stop === undefined) {
-    const subscription = collection.subscribeChanges((changes) => {
-      for (const change of changes) for (const hear of readers.get(change.key) ?? []) hear();
-    });
+    const subscription = collection.subscribeChanges(
+      (changes) => {
+        for (const change of changes) for (const hear of readers.get(change.key) ?? []) hear();
+      },
+      { includeInitialState: false },
+    );
 
     held.stop = () => subscription.unsubscribe();
   }

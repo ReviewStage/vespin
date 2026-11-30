@@ -3,6 +3,8 @@ import type { HostedServiceOptions } from "./account-call.js";
 import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
 import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.js";
 import type {
+  InstalledSkillCreateRequest,
+  InstalledSkillDraftRequest,
   InstalledSkillImportRequest,
   installedSkillRefusedDataSchema,
 } from "./installed-skill-route-wire.js";
@@ -14,6 +16,7 @@ import {
 import type { InstalledSkillRefusal } from "./installed-skill-wire.js";
 import type { AnyLiveRead, LiveReadAsked } from "./live-read.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
+import type { SkillForm } from "./skill-form.js";
 
 /**
  * installed-skill-client.ts -- the window's side of the skills members install into the app, as the host asks the service for them.
@@ -26,7 +29,7 @@ import { HOSTED_API_ERROR } from "./service-wire.js";
  * does the same with one: says why, and offers to try again. A skill's
  * files refused are answered by the store's reason, with its name where
  * the service said.
- * A preview and an install read GitHub on the service before
+ * A draft, a preview, and an install read GitHub on the service before
  * they answer, so they wait as long as a Start does. Each write answers the
  * service's answer whole, the transaction it committed in among it, which
  * the host waits for on the skills it holds live (`INSTALLED_SKILLS_READ`).
@@ -102,6 +105,37 @@ export class HostedInstalledSkillClient {
         this.#hosted.installedSkills.preview,
         { workspaceId, text },
         { as: INSTALLED_SKILL_RENAMES, deadline: HOSTED_DEADLINE.START },
+      ),
+      spelledBySkill,
+    );
+  }
+
+  /** What a paste fills Create skill's form with, read in the workspace whose GitHub installation reaches its source; nothing is written. */
+  draft(params: InstalledSkillDraftRequest) {
+    return Effect.map(
+      hostedCall(this.#hosted.installedSkills.draft, params, {
+        as: INSTALLED_SKILL_RENAMES,
+        deadline: HOSTED_DEADLINE.START,
+      }),
+      spelledBySkill,
+    );
+  }
+
+  /** The skill a form makes, created in the scope asked. */
+  create(params: InstalledSkillCreateRequest) {
+    return Effect.map(
+      hostedCall(this.#hosted.installedSkills.create, params, { as: INSTALLED_SKILL_RENAMES }),
+      spelledBySkill,
+    );
+  }
+
+  /** A skill the account manages written over from a form. */
+  update(skillId: string, form: SkillForm) {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.installedSkills.update,
+        { params: { id: skillId }, body: { form } },
+        { as: INSTALLED_SKILL_RENAMES },
       ),
       spelledBySkill,
     );

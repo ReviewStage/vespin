@@ -12,7 +12,7 @@ import {
 } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { ImageOffIcon } from "../../icons/icons.js";
-import { PlayIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
+import { RetryIcon } from "../../icons/lucide-glyphs.js";
 import { PICTURE_STATE, type PictureState } from "../../picture-read.js";
 import type { ReportedFailure } from "../../reported-failure.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
@@ -21,8 +21,6 @@ import { PictureTile } from "../picture-tile/picture-tile.js";
 import { Spinner } from "../spinner/spinner.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
-import { isVideoDataUrl } from "../video-player/video-player.js";
-import { VideoStill } from "../video-player/video-still.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 /**
@@ -102,10 +100,19 @@ const FAILED_RETRY =
  * A tile's frame, filling the tile's room at the picture's shape, what stands
  * in for the picture centered in it: a gone one's words, inset, a file's long
  * name wrapping rather than running out of the frame, or a failed one's glyph
- * and Retry.
+ * and Retry. A box sized by its shape grows to fit what it holds, which
+ * lets a short frame grow to its Retry.
  */
 const FRAME =
   "ui-picture-set-frame grid w-full place-items-center aspect-picture text-muted-foreground [&>.ui-picture-stand-in]:p-ui-8";
+
+/**
+ * A drawn picture's frame, whose height is its shape's alone (`min-h-0`).
+ * Note that a video's player stands 150 pixels tall until its first frame is
+ * read, which grew a thumbnail taller for a moment and moved everything under
+ * it, while a picture fills its frame rather than sizing it.
+ */
+const FRAME_DRAWN = `${FRAME} min-h-0`;
 
 /**
  * A tile's room in the row: a few grow by their shape from a common height,
@@ -253,27 +260,6 @@ function TileFace({
     return <PictureStandIn state={state.kind} words={words} why={why} />;
   }
 
-  // Note that a video stands as its first frame under a play glyph, since the tile opens it in the viewer's player rather than playing in place.
-  if (isVideoDataUrl(state.url)) {
-    return (
-      <>
-        <VideoStill
-          dataUrl={state.url}
-          className="ui-picture-set-image block size-full object-cover"
-          onDrawn={onDrawn}
-        />
-        <span
-          className="ui-picture-set-play absolute inset-0 flex items-center justify-center"
-          aria-hidden="true"
-        >
-          <span className="flex items-center justify-center rounded-full bg-veil p-ui-6 text-on-veil">
-            <PlayIcon />
-          </span>
-        </span>
-      </>
-    );
-  }
-
   return (
     <img
       className="ui-picture-set-image block size-full"
@@ -338,7 +324,7 @@ export function PictureSetTile({
       dashed={gone}
       role={gone ? "img" : undefined}
       aria-label={gone ? goneWords(words, why ?? MEDIA_READ_WORDS.NOT_AVAILABLE) : undefined}
-      className={FRAME}
+      className={state.kind === PICTURE_STATE.READY ? FRAME_DRAWN : FRAME}
     >
       <TileFace state={state} words={words} why={why} onDrawn={setDrawn} />
       {/* Note that a failed tile wears no veil, because the veil would cover its Retry, and the words under the set still say how many it holds. */}

@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { MOTION_DELAY_MS } from "@repo/brand";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { MOTION_TOKEN } from "../../motion-timing.js";
 import { holdExits } from "../../testing/held-exits.js";
 import { POPOVER_SIDE, type PopoverSide } from "../anchored-popover/popover-place.js";
+import { Tooltip } from "../tooltip/hint.js";
 import { RectFloat } from "./rect-float.js";
 
 /**
@@ -234,4 +236,48 @@ test("a fading layer hears no press away", () => {
   document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
 
   assert.equal(pressed.away, 1, "the press while it stood is heard, the one while it fades is not");
+});
+
+test("a press on the card a row inside the layer hangs is the layer's own, though the card stands apart from it", () => {
+  const pressed = { away: 0 };
+  const owner = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(owner);
+  roots.push(root);
+
+  act(() =>
+    root.render(
+      createElement(RectFloat, {
+        open: true,
+        anchor: () => boxAt(200, 300),
+        onPressAway: () => {
+          pressed.away += 1;
+        },
+        children: createElement(Tooltip, {
+          label: "Prorate seat changes",
+          card: createElement("p", { "data-card": "" }, "On Billing by seat"),
+          children: createElement(
+            "p",
+            { "data-row": "", "aria-describedby": undefined },
+            "Prorate seat changes",
+          ),
+        }),
+      }),
+    ),
+  );
+  const row = owner.querySelector("[data-row]") ?? assert.fail("the row");
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  act(() => {
+    row.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+  });
+  act(() => {
+    vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+  });
+  vi.useRealTimers();
+  const card = document.querySelector("[data-card]") ?? assert.fail("the row hangs its card");
+
+  card.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+
+  assert.equal(pressed.away, 1, "the press on the card is the layer's, the one on the page is not");
 });

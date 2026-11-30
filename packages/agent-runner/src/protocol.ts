@@ -1065,12 +1065,10 @@ export interface RunnerWaiting {
 }
 
 /**
- * The GOAL event: the agent's goal moved where nothing the harness puts out
- * on its own stream says so. Claude Code's `/goal` settling, met or judged
- * impossible, which the CLI writes only to its transcript (a `goal_status`
- * attachment), posted just ahead of the `result` that ends the turn it
- * settled in (`claude-goals.ts`); the checker's verdicts before it are on the
- * stream itself, as the CLI's `Stop hook feedback` lines.
+ * The GOAL event: the agent's goal moved, as the launch reads its harness's
+ * documented signals: for Claude Code, a `/goal` line handed to the CLI and
+ * the warning of an error that cleared it (`claude-goals.ts`); for Codex,
+ * app-server's thread goal (`codex-goals.ts`).
  */
 export interface RunnerGoal extends GoalNotice {
   readonly type: typeof RUNNER_EVENT.GOAL;

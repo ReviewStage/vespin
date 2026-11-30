@@ -1,4 +1,4 @@
-// index.tsx -- Settings' main list, as iOS's own Settings stands it, its groups untitled and each row led by the panel's glyph for its page, in the panel's sidebar order: the account at its head pushing to Account; the workspace the app works in pushing to its page, then its Cloud environment, and its Memory while the workspace has it on; Notifications pushing to its own page, Agents, Machines, Integrations, MCP, and Skills while the account has it on; Experimental; and the build, What's new, Help, Send feedback, and Email us.
+// index.tsx -- Settings' main list, as iOS's own Settings stands it, its groups untitled and each row led by the panel's glyph for its page, in the panel's sidebar order: the account at its head pushing to Account; the workspace the app works in pushing to its page, then its Cloud environment and its Memory; Notifications pushing to its own page, Agents, Machines, Integrations, MCP, and Skills while the account has it on; Experimental; and the build, What's new, Help, Send feedback, and Email us.
 
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
@@ -75,7 +75,6 @@ function openInSheet(address: string, tint: string): void {
 
 /** The pages an experiment holds, whether each stands for the experiments on in the workspace the app works in: hidden while it is off, as the panel's sidebar hides them. */
 interface ExperimentPages {
-  readonly memory: boolean;
   readonly skills: boolean;
 }
 
@@ -88,7 +87,6 @@ function experimentPagesIn(workspaceId: string | undefined) {
     );
 
     return {
-      memory: settingsPageExperimentStands(SETTINGS_VIEW.MEMORY, on),
       skills: settingsPageExperimentStands(SETTINGS_VIEW.SKILLS, on),
     };
   };
@@ -167,14 +165,12 @@ export default function SettingsScreen() {
                 onPress={() => router.push(SETTINGS_ROUTE.CLOUD_ENVIRONMENT)}
                 testId="settings-cloud-environment"
               />
-              {pages?.memory === true ? (
-                <PushRow
-                  symbol={GLYPH.MEMORY}
-                  label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MEMORY]}
-                  goes={PUSH_ROW_GOES.PAGE}
-                  onPress={() => router.push(SETTINGS_ROUTE.MEMORY)}
-                />
-              ) : null}
+              <PushRow
+                symbol={GLYPH.MEMORY}
+                label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MEMORY]}
+                goes={PUSH_ROW_GOES.PAGE}
+                onPress={() => router.push(SETTINGS_ROUTE.MEMORY)}
+              />
             </ListSection>
           )}
           {/* Note that the account's pages stand in the panel's order, Notifications in the place of its Preferences page, which holds the desktop's notifications. */}
