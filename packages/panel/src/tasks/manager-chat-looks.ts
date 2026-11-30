@@ -19,19 +19,21 @@
  * they marked it unread, or over the message Mark unread was pressed on.
  *
  * A thread opened in a tab of its own moves the reader's mark of that thread
- * alone (`useManagerThreadLooks`): read as it is shown, and seen as a reply
- * lands in it while it stands shown, so the Inbox reads a thread read once
- * the reader has read it in the Manager's chat.
+ * alone (`useManagerThreadLooks`): read as it is looked at, and seen as a
+ * reply lands in it while it is, so the Inbox reads a thread read once the
+ * reader has read it in the Manager's chat.
  */
 
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
+import { managerThreadsQuery } from "../live-reads.js";
+import { useWindowLooked } from "../use-page-visible.js";
 
 /** What the page reads of the reader's mark: where New stands, and Mark unread from a message. */
 export interface ManagerChatMark {
@@ -160,42 +162,89 @@ export function useManagerChatLooks(
   };
 }
 
+/** What a thread's looks are moved by: the thread, the reader whose threads read marks it, whether its tab stands shown with the thread drawn, and when its newest message was written. */
+export interface ThreadLooking {
+  readonly agentId: string;
+  readonly root: string;
+  readonly readerId: string | undefined;
+  /** Whether the thread's tab stands shown with the thread's own messages drawn, not a skeleton while they are read. */
+  readonly shown: boolean;
+  readonly newestAt: number | undefined;
+}
+
 /**
  * Moves the reader's own mark of one thread of a Manager's chat, the one
- * rooted at `root`, while its tab stands shown: read through as the thread
- * is shown, which takes back a mark of it as unread, and seen each time a
- * message of it lands while it stands shown (`newestAt` moving), so what it
- * showed the reader, and nothing after, is read. Note that it sends nothing
- * as it stops being shown or closes, unlike the whole chat's
- * (`useManagerChatLooks`), because a look reads through the service's own
- * clock, past a reply on its way that the reader never saw. Each look goes
- * quietly, since no person pressed for it. Note too that a thread's own
- * mark, once it holds one, is what the Inbox reads it by over the whole
- * chat's (`thread_read`), so only a look at the thread itself reads it, as
- * Slack's thread reads its replies.
+ * rooted at `root`, while its tab stands shown with the thread drawn and the
+ * reader can be looking at the window (`useWindowLooked`): read through as
+ * the thread is first looked at in a stay, which takes back a mark of it as
+ * unread; seen each time a message of it lands while it stays looked at
+ * (`newestAt` moving), and as the reader looks back at the window, so what
+ * it showed them, and nothing after, is read. A mark the reader set by hand
+ * (Mark as unread, from its card beside it) stands for the rest of the stay:
+ * nothing but a new stay reads it. Note that it sends nothing as it stops
+ * being shown or closes, unlike the whole chat's (`useManagerChatLooks`),
+ * because a look reads through the service's own clock, past a reply on its
+ * way that the reader never saw. Each look goes quietly, since no person
+ * pressed for it. Note too that a thread's own mark, once it holds one, is
+ * what the Inbox reads it by over the whole chat's (`thread_read`), so only a
+ * look at the thread itself reads it, as Slack's thread reads its replies.
  */
-export function useManagerThreadLooks(
-  agentId: string,
-  root: string,
-  shown: boolean,
-  newestAt: number | undefined,
-): void {
+export function useManagerThreadLooks({
+  agentId,
+  root,
+  readerId,
+  shown,
+  newestAt,
+}: ThreadLooking): void {
   const { mutate: markThread } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
+  const looked = useWindowLooked();
+
+  const { data: markedUnread = false } = useQuery({
+    ...managerThreadsQuery(readerId),
+    select: (page) =>
+      page.threads.some(
+        (thread) => thread.agentId === agentId && thread.rootId === root && thread.markedUnread,
+      ),
+  });
+
+  // Note that whether the reader marked the thread unread is read as each look goes, so their mark set mid-stay holds without a look of its own.
+  const handMarked = useRef(markedUnread);
+  handMarked.current = markedUnread;
+  // The thread a stay's first look read, which a look back at the window sees rather than reads.
+  const opened = useRef<{ agentId: string; root: string }>(undefined);
 
   useEffect(() => {
-    if (shown) markThread({ agentId, readMark: READ_MARK.READ, thread: root });
-  }, [agentId, root, shown, markThread]);
+    if (!shown) {
+      opened.current = undefined;
 
-  // Note that what the thread held as it was shown, its messages landing after the look too, is read by the look showing it, so only a message landing while it stands is a look of its own.
+      return;
+    }
+
+    if (!looked) return;
+    const stay = opened.current;
+
+    if (stay === undefined || stay.agentId !== agentId || stay.root !== root) {
+      opened.current = { agentId, root };
+      markThread({ agentId, readMark: READ_MARK.READ, thread: root });
+
+      return;
+    }
+
+    if (!handMarked.current) markThread({ agentId, readMark: READ_MARK.SEEN, thread: root });
+  }, [agentId, root, shown, looked, markThread]);
+
+  // Note that what the thread held as it was looked at, its messages landing after the look too, is read by that look, so only a message landing while it stays looked at is a look of its own.
   const seen = useRef<{ agentId: string; root: string; newestAt: number | undefined }>(undefined);
 
   useEffect(() => {
     const was = seen.current;
     seen.current = shown ? { agentId, root, newestAt } : undefined;
 
-    if (!shown || was === undefined || was.agentId !== agentId || was.root !== root) return;
+    if (!shown || !looked || handMarked.current || was === undefined) return;
+
+    if (was.agentId !== agentId || was.root !== root) return;
 
     if (was.newestAt === undefined || was.newestAt === newestAt) return;
     markThread({ agentId, readMark: READ_MARK.SEEN, thread: root });
-  }, [agentId, root, shown, newestAt, markThread]);
+  }, [agentId, root, shown, looked, newestAt, markThread]);
 }

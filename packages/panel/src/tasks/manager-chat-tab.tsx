@@ -1550,12 +1550,13 @@ export function ManagerThreadTab({
   // The thread's messages by id, its root first, any of which may carry the ask its box holds.
   const replies = view.threads.get(root);
   // Note that the reader's own mark of the thread moves as they look at it here, so the Inbox reads it read once they read it.
-  useManagerThreadLooks(
-    agent.id,
+  useManagerThreadLooks({
+    agentId: agent.id,
     root,
-    shown,
-    replies?.at(-1)?.message.createdAt ?? rootLine?.message.createdAt,
-  );
+    readerId: control.me,
+    shown: shown && rootLine !== undefined,
+    newestAt: replies?.at(-1)?.message.createdAt ?? rootLine?.message.createdAt,
+  });
 
   const threadIds = useMemo(
     () => [root, ...(replies ?? NO_LINES).map((line) => line.message.id)],

@@ -649,45 +649,61 @@ test("a Mark as unread the service refuses lets New go back to where it stood: t
   );
 });
 
-test("a thread opened beside the chat moves the reader's own mark of it: read as it opens, seen as a reply lands in it, and left as it closes, so nothing it never showed is read", async () => {
-  const rows = [
+test("a thread opened beside the chat moves the reader's own mark of it while they look at it: read as it opens, seen as a reply lands, nothing while the window is away, seen as they look back, and nothing as it closes", async () => {
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+
+  const thread = [
     row("first", 1, "On it."),
     { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
   ];
 
-  const { root, marks } = await drawChat(rows, { opened: "first" });
+  const { root, marks } = await drawChat(thread, { opened: "first" });
 
   /** The moves of the thread's own mark, as the window asked them. */
   const threadMarks = () =>
     marks.flatMap((mark) => (mark.thread === undefined ? [] : [[mark.readMark, mark.thread]]));
 
+  /** A teammate's reply landing in the thread, the `seq`th message of the chat. */
+  const reply = async (id: string, seq: number) => {
+    thread.push({ ...row(id, seq, "The web app's.", CHARLES), threadRoot: "first" });
+
+    act(() =>
+      testQueryClientNow().setQueryData(managerChatQuery(MANAGER.id).queryKey, {
+        messages: thread.toReversed(),
+        sending: [],
+      }),
+    );
+    await settleQueries();
+  };
+
+  /** The window losing or taking focus, as the reader looks away from it or back. */
+  const look = (back: boolean) => {
+    focused.mockReturnValue(back);
+    act(() => window.dispatchEvent(new FocusEvent(back ? "focus" : "blur")));
+  };
+
   assert.deepEqual(threadMarks(), [[READ_MARK.READ, "first"]]);
 
-  // A teammate replies while the thread stands open.
-  const replied = [
-    ...rows,
-    { ...row("answered", 3, "The web app's.", CHARLES), threadRoot: "first" },
-  ];
-
-  act(() =>
-    testQueryClientNow().setQueryData(managerChatQuery(MANAGER.id).queryKey, {
-      messages: replied.toReversed(),
-      sending: [],
-    }),
+  await reply("answered", 3);
+  look(false);
+  await reply("away", 4);
+  assert.deepEqual(
+    threadMarks(),
+    [
+      [READ_MARK.READ, "first"],
+      [READ_MARK.SEEN, "first"],
+    ],
+    "a reply landing while the reader looks away reads nothing",
   );
-  await settleQueries();
 
-  assert.deepEqual(threadMarks(), [
-    [READ_MARK.READ, "first"],
-    [READ_MARK.SEEN, "first"],
-  ]);
-
+  look(true);
   act(() => root.unmount());
   roots.splice(roots.indexOf(root), 1);
   await settleQueries();
 
   assert.deepEqual(threadMarks(), [
     [READ_MARK.READ, "first"],
+    [READ_MARK.SEEN, "first"],
     [READ_MARK.SEEN, "first"],
   ]);
 });
