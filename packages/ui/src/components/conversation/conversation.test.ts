@@ -45,10 +45,14 @@ let floated = 0;
 /** The height, in pixels, of the box the logs laid out scroll in. */
 let boxHeight = 600;
 
-/** Lays out every log drawn from now on as 2000px of lines in a `boxHeight` box, its rows' block 16px down it, and the room past them `floated` says. */
-function logsLaidOut(): void {
+/** Whether the logs laid out are hidden, as a pane drawn over one hides it, which reads no height and no scroll. */
+let hidden = false;
+
+/** Lays out every log drawn from now on as 2000px of lines in a box `height` tall, its rows' block 16px down it, and the room past them `floated` says. */
+function logsLaidOut(height: number): void {
   floated = 0;
-  boxHeight = 600;
+  boxHeight = height;
+  hidden = false;
   const tops = new WeakMap<Element, number>();
   const isLog = (element: Element) => element.getAttribute("role") === "log";
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
@@ -59,7 +63,7 @@ function logsLaidOut(): void {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
     this: HTMLElement,
   ) {
-    return isLog(this) ? boxHeight : 0;
+    return isLog(this) && !hidden ? boxHeight : 0;
   });
   vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
     this: HTMLElement,
@@ -67,7 +71,7 @@ function logsLaidOut(): void {
     return this.classList.contains("ui-virtual-rows") ? 16 : 0;
   });
   vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) {
-    return tops.get(this) ?? 0;
+    return hidden ? 0 : (tops.get(this) ?? 0);
   });
   vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (
     this: Element,
@@ -89,8 +93,8 @@ function scroll(box: HTMLElement, top: number): void {
 }
 
 /** Draws a long log of ten lines, asking for older lines through `onNearTop` where one is handed and keeping where it is left in `place` where one is handed, and answers its box, ways to draw it again with room floating over its end or with other lines, and its leaving. */
-function mountLog(onNearTop?: () => void, place?: ConversationPlace) {
-  logsLaidOut();
+function mountLog(onNearTop?: () => void, place?: ConversationPlace, height = 600) {
+  logsLaidOut(height);
   // jsdom has no `scrollTo` on an element, which the virtualizer writes through.
   Object.defineProperty(HTMLElement.prototype, "scrollTo", {
     configurable: true,
@@ -179,6 +183,38 @@ test("a log drawn again with its place kept opens on the line the reader left it
   scroll(atEnd.box, atEnd.box.scrollTop);
   assert.equal(atEnd.box.scrollTop, 1400, "left at its end, it opens at its end");
   assert.equal(atEnd.container.querySelector(WAY_BACK), null);
+});
+
+test("a log let go while hidden, as a thread drawn over a chat hides it, keeps the line it was last shown scrolled to", () => {
+  const place = new ConversationPlace();
+  const first = mountLog(undefined, place);
+  act(() => {
+    first.box.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+  });
+  scroll(first.box, 300);
+  hidden = true;
+  first.leave();
+
+  const again = mountLog(undefined, place);
+  assert.equal(again.box.scrollTop, 300, "it opens where it was last shown");
+});
+
+test("a log opened on its kept place keeps to its end where its lines all fit its box", () => {
+  const place = new ConversationPlace();
+  const first = mountLog(undefined, place);
+  act(() => {
+    first.box.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+  });
+  scroll(first.box, 300);
+  first.leave();
+
+  // The window has grown tall enough for every line, so the box's scroll can only stand at its top.
+  const again = mountLog(undefined, place, 2000);
+  act(() => relayout());
+  assert.ok(
+    again.container.querySelector(WAY_BACK) === null,
+    "it keeps to its end, offering no way back",
+  );
 });
 
 test("lines landing below a reader scrolled up the log are counted on the way back, older lines read in above are not", () => {

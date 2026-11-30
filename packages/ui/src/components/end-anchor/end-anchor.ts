@@ -62,6 +62,11 @@ function gapOf(box: HTMLElement): number {
   return box.scrollHeight - box.clientHeight - box.scrollTop;
 }
 
+/** Whether a log's box stands at its end, or near enough that a scroll there rounds to it. */
+export function standsAtEnd(box: HTMLElement): boolean {
+  return gapOf(box) <= END_PX;
+}
+
 /** Whether `shown`, an element or a range, stands within what `box` shows. */
 function inView(box: HTMLElement, shown: Element | Range): boolean {
   const view = box.getBoundingClientRect();
@@ -150,8 +155,14 @@ export function useEndAnchor({
 
     if (box === null) return undefined;
 
+    // Note that a log opened let go of its end that stands at it once its box is first laid out, as one whose lines all fit its box does, keeps to it, as reaching it by a scroll does.
+    let opening = true;
+
     const heard = new ResizeObserver(() => {
       if (held.current) pin();
+      else if (opening && box.clientHeight > 0 && standsAtEnd(box)) hold(true);
+
+      if (box.clientHeight > 0) opening = false;
     });
 
     // Note that what it holds is heard by its border box, so its padding growing, as room at its end does, moves the end too.
@@ -161,7 +172,7 @@ export function useEndAnchor({
     if (inside !== null) heard.observe(inside, { box: "border-box" });
 
     return () => heard.disconnect();
-  }, [scroller, content, pin]);
+  }, [scroller, content, pin, hold]);
 
   // The reader's input, and the scrolls it makes, let go of the end or reach it again; any other scroll off the end is undone while the log is stuck.
   useEffect(() => {
@@ -252,7 +263,7 @@ export function useEndAnchor({
       const up = top < last;
       last = top;
       const reading = pressed || keyed || touchY !== undefined;
-      const atEnd = gapOf(box) <= END_PX;
+      const atEnd = standsAtEnd(box);
       const selection = selectionNow();
 
       if ((reading && up) || (!atEnd && !reading && broughtIn(selection))) away();

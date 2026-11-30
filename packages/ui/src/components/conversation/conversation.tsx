@@ -16,7 +16,7 @@ import {
 } from "react";
 import { cn } from "../../cn.js";
 import { cssCustomProperties } from "../../css.js";
-import { useEndAnchor } from "../end-anchor/end-anchor.js";
+import { standsAtEnd, useEndAnchor } from "../end-anchor/end-anchor.js";
 import { Fill } from "../layout/layout.js";
 import { NEW_ITEMS_TOWARD, NewItemsPill } from "../new-above/new-above.js";
 import { ScrollArea } from "../scroll-area/scroll-area.js";
@@ -423,15 +423,23 @@ export function ConversationRows({
 
   const run = useRef<VirtualRowsHandle>(null);
   useLayoutEffect(() => hold(run), [hold]);
-  // Note that where the log stands is kept as its lines are let go, before the run lets go of its rows: none while it keeps to its end, else the line the reader left it scrolled to.
+  // Note that where the log stands is kept each time it scrolls, never as it is let go: by then its box may be hidden, as a thread drawn over a chat hides it, and read no scroll, so the place it was last shown at stands. None while it keeps to its end, else the line it stands scrolled to.
+  // The box is heard once it stands, after the run's own layout effects, since its ref is an ancestor's.
   const keepsEnd = useRef(stuck);
   keepsEnd.current = stuck;
-  useLayoutEffect(
-    () => () => {
-      if (place !== undefined) place.at = keepsEnd.current ? undefined : run.current?.placeAt();
-    },
-    [place],
-  );
+  useEffect(() => {
+    const box = list.current;
+
+    if (place === undefined || box === null) return undefined;
+
+    const keep = () => {
+      place.at = keepsEnd.current || standsAtEnd(box) ? undefined : run.current?.placeAt();
+    };
+
+    box.addEventListener("scroll", keep, { passive: true });
+
+    return () => box.removeEventListener("scroll", keep);
+  }, [place, list]);
 
   const keepMeasured = useCallback(
     (measured: VirtualRowMeasurements) => {
