@@ -25,6 +25,7 @@ import {
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
+import { sameFailureFacts } from "@repo/features/failure-facts";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { issueAddressOf, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
@@ -1843,8 +1844,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         }),
       // A list that could not be read says so beside the tasks it already drew rather than emptying them. Note that it says nothing of the service's reach, which the network watch hears from every call, because a read the service refused was still answered.
       failed: (cause) => {
-        // Note that the first failure of a run names it, so a window shows, and reports, the one failure until the list is read again.
-        if (view.listStatus === TASKS_READ.FAILED) return;
+        // Note that a failure the list already stands failed with leaves it as it is, so a window reports a run of the same failure once, and another failure, as the service's own after a read the network cut off, anew.
+        if (view.listStatus === TASKS_READ.FAILED && sameFailureFacts(view.listFailure, cause)) {
+          return;
+        }
+
         const { listFailure: _earlier, ...held } = view;
         view = {
           ...held,

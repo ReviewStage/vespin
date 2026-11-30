@@ -3412,6 +3412,13 @@ it.effect(
       // A read that failed leaves whether the service answers to the network watch, since a refused read was still answered.
       assert.equal(last()?.live, undefined);
 
+      // The service's own failure on the retry takes its place, so the window reports it as the app's.
+      const errored = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 503 };
+      service.live.list.refuse({ failure: TASK_CALL_FAILURE.UNANSWERED, cause: errored });
+      yield* TestClock.adjust(Duration.seconds(5));
+      yield* settled;
+      assert.deepEqual(last()?.listFailure, errored);
+
       service.live.list.refuse(undefined);
       yield* TestClock.adjust(Duration.seconds(5));
       yield* listAnswers(service, {
