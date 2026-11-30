@@ -891,19 +891,6 @@ test("a phone's Recent keeps an agent's tab only while its task's page stands, n
   assert.ok(!rows().includes(RECENT_AGENT_ROW), "Home stands, so the agent's tab was not opened");
 });
 
-test("a phone's Recent lists a Manager opened only while its workspace's Managers are on", () => {
-  const manager: ListedAgent = {
-    ...RECENT_AGENT,
-    id: "manager-1",
-    taskId: null,
-    kind: AGENT_KIND.MANAGER,
-    title: "Relay Manager",
-  };
-
-  openPhoneSearch("user-ada", manager.id, { listedAgents: [RECENT_AGENT, manager] });
-  assert.ok(!rows().includes("Relay Manager"), "the Managers are off for the workspace");
-});
-
 test("⌘K's Agents lists the workspace's Managers first, then its agents beside their tasks, and one chosen opens where it lives", async () => {
   const manager: ListedAgent = {
     ...RECENT_AGENT,
@@ -917,8 +904,6 @@ test("⌘K's Agents lists the workspace's Managers first, then its agents beside
 
   const opened: string[] = [];
   const shown: [string, string][] = [];
-  handState(experimentsOn(EXPERIMENT.MANAGERS));
-  writeExperiments(experimentsOn(EXPERIMENT.MANAGERS));
   openPalette(
     tasksControl({
       me: "user-ada",

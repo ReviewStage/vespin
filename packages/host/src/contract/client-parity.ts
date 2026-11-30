@@ -619,7 +619,6 @@ export const CLIENT_PARITY = {
  */
 const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.INBOX_FEED]: EVERYWHERE,
-  [EXPERIMENT.MANAGERS]: EVERYWHERE,
   [EXPERIMENT.CURSOR]: panel(
     notYet(
       "iOS's Agents page adds Claude's and Codex's plans and keys; Cursor's stay the desktop's and the web's",

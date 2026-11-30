@@ -272,7 +272,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
         });
         yield* setWorkspaceExperiment({
           organizationId: acme.id,
-          experiment: EXPERIMENT.MANAGERS,
+          experiment: EXPERIMENT.REPLY_BUTTONS,
           on: false,
           by: teammate,
         });
@@ -291,10 +291,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
             on,
             changedBy: changedBy?.name,
           })),
-          [
-            { experiment: EXPERIMENT.MANAGERS, on: false, changedBy: "Teammate" },
-            { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: "Owner" },
-          ],
+          [{ experiment: EXPERIMENT.REPLY_BUTTONS, on: false, changedBy: "Teammate" }],
         );
         assert.deepEqual(yield* workspaceGitHubAccountId(teammate, acme.id), Option.some(902));
         assert.deepEqual(yield* workspaceGitHubAccountId(outsider, acme.id), Option.none());

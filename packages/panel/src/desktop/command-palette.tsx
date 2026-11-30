@@ -127,12 +127,7 @@ import type {
   WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
-import {
-  EXPERIMENT,
-  type ExperimentChoices,
-  HOST_CAPABILITY,
-  type HostCapability,
-} from "@repo/settings";
+import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
@@ -295,7 +290,7 @@ import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
-import { useExperimentsIn, useWorkspaceExperiment } from "../workspace-experiments.js";
+import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
 import { inboxEntries } from "./main-tabs.js";
@@ -2571,13 +2566,10 @@ export function CommandPalette({
   const agentsAsked =
     open && tasks.signedIn && (filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
 
-  // Note that a phone's page lists the workspace's Managers before anything is typed, and the Agents filter lists them, while its Managers experiment is on.
-  const managersListed =
-    useWorkspaceExperiment(tasks.workspace?.id, EXPERIMENT.MANAGERS) && tasks.signedIn;
-
+  // Note that a phone's page lists the workspace's Managers before anything is typed, and the Agents filter lists them.
   const { managers } = useWorkspaceManagers(
     tasks.workspace?.id,
-    managersListed && open && (pageEmpty || agentsAsked),
+    tasks.signedIn && open && (pageEmpty || agentsAsked),
     tasks.agentsCarried,
   );
 

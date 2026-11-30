@@ -37,18 +37,20 @@ describe("a choice of experiments read from the store or the wire", () => {
 
 describe("the experiments on where a member works in a workspace", () => {
   test("take the account's own from the account and a workspace experiment only from the workspace, whatever the account's store still holds", () => {
-    const account = { [EXPERIMENT.SKILLS]: true, [EXPERIMENT.MANAGERS]: true };
+    const account = { [EXPERIMENT.SKILLS]: true, [EXPERIMENT.REPLY_BUTTONS]: true };
 
-    const workspace = workspaceExperimentChoicesFrom([
-      { experiment: EXPERIMENT.REPLY_BUTTONS, on: true },
+    const off = workspaceExperimentChoicesFrom([
+      { experiment: EXPERIMENT.REPLY_BUTTONS, on: false },
       { experiment: EXPERIMENT.SKILLS, on: true },
     ]);
 
-    const choices = experimentsIn(account, workspace);
+    const on = workspaceExperimentChoicesFrom([{ experiment: EXPERIMENT.REPLY_BUTTONS, on: true }]);
+
+    const choices = experimentsIn(account, off);
 
     assert.equal(experimentOn(choices, EXPERIMENT.SKILLS), true);
-    assert.equal(experimentOn(choices, EXPERIMENT.REPLY_BUTTONS), true);
-    assert.equal(experimentOn(choices, EXPERIMENT.MANAGERS), false);
-    assert.equal(experimentOn(experimentsIn({}, workspace), EXPERIMENT.SKILLS), false);
+    assert.equal(experimentOn(choices, EXPERIMENT.REPLY_BUTTONS), false);
+    assert.equal(experimentOn(experimentsIn({}, on), EXPERIMENT.REPLY_BUTTONS), true);
+    assert.equal(experimentOn(experimentsIn({}, off), EXPERIMENT.SKILLS), false);
   });
 });

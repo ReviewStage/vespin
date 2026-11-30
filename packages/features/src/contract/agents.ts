@@ -309,7 +309,7 @@ export const agentsContract = {
     )
     .input(exactBodyInput(idParams, agentStartRequestSchema))
     .output(EffectSchema.flip(startAnswerSchema)),
-  /** A Manager made in the workspace the body names, where it has the Managers experiment on, or the one a retry under the same key already made: refused as not permitted where the experiment is off. */
+  /** A Manager made in the workspace the body names, or the one a retry under the same key already made. */
   createManager: declaredProcedure
     .errors(refuses(...START_REFUSALS))
     .meta(bodyCap(MANAGER_CREATE_BODY_BYTES))

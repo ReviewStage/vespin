@@ -62,7 +62,7 @@ import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT, type Experiment, experimentOn, INTRO } from "@repo/settings";
+import { type Experiment, experimentOn, INTRO } from "@repo/settings";
 import {
   BackButton,
   BUTTON_VARIANT,
@@ -146,7 +146,7 @@ import { useToast } from "../toast.js";
 import { appStateQuery, selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
 import { useAccountChoice, useDeviceFold } from "../view-choices.js";
-import { useExperimentsIn, useWorkspaceExperiment } from "../workspace-experiments.js";
+import { useExperimentsIn } from "../workspace-experiments.js";
 import { useWorkspacesRead } from "../workspaces-read.js";
 import { type MenuAction, type MenuEntry, rowMenu } from "./action-menu.js";
 import { openRunAgent } from "./automation-agent-run.js";
@@ -1236,13 +1236,10 @@ function ListPage({
     useKeptLeaving(KEPT_ORDER),
   );
 
-  const managersListed =
-    useWorkspaceExperiment(workspace?.id, EXPERIMENT.MANAGERS) && tasks.signedIn;
-
   // Note that the column stands whether or not the Managers are read yet, so the rows do not move as they land.
   const { managers = NO_MANAGERS } = useWorkspaceManagers(
     workspace?.id,
-    managersListed,
+    tasks.signedIn,
     tasks.agentsCarried,
   );
 

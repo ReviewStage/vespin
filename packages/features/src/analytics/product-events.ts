@@ -446,6 +446,7 @@ export const PRODUCT_EXPERIMENT = {
   /** Removed with Move agents, so no build sends it now; kept because an older build's batch still may, and one unread value refuses the batch. */
   MOVE_AGENTS: "move-agents",
   CURSOR: "cursor",
+  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MANAGERS: "managers",
   INBOX_FEED: "inbox-feed",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
