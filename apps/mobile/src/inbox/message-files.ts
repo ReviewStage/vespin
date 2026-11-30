@@ -6,13 +6,19 @@ import {
   type InboxMessageMedia,
   type InboxThreadMessage,
 } from "@repo/features/inbox-list-model";
+import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   type MarkdownWordPicture,
   THREAD_MEDIA,
   type ThreadMedia,
   type ThreadMessage,
 } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
+import { useCallback } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
+import { openInSafari } from "../open-link.js";
 import type { ThreadFiles } from "./use-inbox.js";
 
 /** The size a file's row carries of its picture, in pixels, which it stands at before its bytes land; none where the row carries none. */
@@ -115,4 +121,27 @@ export function messageFiles(
     wordPictures: message.named.size === 0 ? undefined : message.named,
     wordPicture,
   };
+}
+
+/**
+ * Opens an Inbox thread on vespin.dev in Safari, by its task and its id,
+ * named through the workspace `workspaceId` it stands in: where a video
+ * the system's player cannot read plays, wherever the thread's messages
+ * stand.
+ */
+export function useOpenThreadOnWeb(
+  workspaceId: string,
+): (thread: { readonly taskId: string | undefined; readonly itemId: string }) => void {
+  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
+
+  return useCallback(
+    ({ taskId, itemId }) =>
+      openInSafari(
+        linkOf(
+          { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId },
+          linkWorkspaceStep(workspaceId, workspaces ?? []),
+        ),
+      ),
+    [workspaceId, workspaces],
+  );
 }

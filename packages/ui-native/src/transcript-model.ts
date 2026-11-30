@@ -101,7 +101,7 @@ import {
 import { carryOnLineWords } from "@repo/features/carry-on-words";
 import { fileName } from "@repo/features/code-ref-words";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
-import { fileMarkers } from "@repo/features/file-marker";
+import { fileMarkers, isPictureName } from "@repo/features/file-marker";
 import { githubAccountPage, isBotLogin } from "@repo/features/github-login";
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
 import { threadLineTitle, threadLineWords } from "@repo/features/inbox-wire";
@@ -1020,7 +1020,11 @@ function placedPictures<Placed extends { readonly name: string }>(
   words: string,
   all: readonly Placed[],
 ): PlacedPictures<Placed> {
-  const named = new Set(fileMarkers(words).map((marker) => marker.name));
+  // Note that only a picture's own marker, "[Picture 1]", draws as its chip, so a picture another marker names, "[File: sketch.png]", stays over the words.
+  const named = new Set(
+    fileMarkers(words).flatMap((marker) => (isPictureName(marker.name) ? [marker.name] : [])),
+  );
+
   const wordPictures = new Map<string, Placed>();
 
   const pictures = all.filter((picture) => {

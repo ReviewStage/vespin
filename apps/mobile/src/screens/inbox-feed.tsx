@@ -20,6 +20,7 @@ import {
   holderName,
   holderRepository,
   holderTask,
+  holderWorkspaceId,
   INBOX_READ_MARK,
   type InboxAnyHolder,
   type InboxThreadMessage,
@@ -78,7 +79,7 @@ import { THREAD_BOX, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { messageFiles, messagesMedia } from "../inbox/message-files.js";
+import { messageFiles, messagesMedia, useOpenThreadOnWeb } from "../inbox/message-files.js";
 import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
 import {
   type ThreadFiles,
@@ -87,6 +88,7 @@ import {
   useThreadMedia,
 } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
+import { pendingThreadFile } from "../inbox/use-thread-answer.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { useOpenLink } from "../open-link.js";
@@ -422,9 +424,18 @@ function TaskThreadCard({
 
   // Note that the card reads its messages' files as the thread it opens reads them, so its pictures stand over its words and a member's marker as its picture's chip.
   const media = useMemo(() => messagesMedia(thread), [thread]);
-  const files = useThreadMedia(item.id, media);
+  const { tail } = item.digest;
+
+  // Note that a reply's files sent from the phone are drawn from their own bytes until the read carries it, as its thread draws them.
+  const pending = useCallback(
+    (itemId: string, attachmentId: string) => pendingThreadFile(itemId, attachmentId, tail),
+    [tail],
+  );
+
+  const files = useThreadMedia(item.id, media, pending);
   const { onOpenItem } = doors;
   const open = useCallback(() => onOpenItem(item.id), [onOpenItem, item.id]);
+  const openThreadOnWeb = useOpenThreadOnWeb(holderWorkspaceId(holder));
   const repository = holderRepository(holder);
   const { onOpenLink } = doors.drawing;
 
@@ -434,10 +445,25 @@ function TaskThreadCard({
         markUnread: () => inboxActs.mark(item, true),
         reminds: true,
         links: { repository, openLink: onOpenLink },
-        // Note that a video the system's player cannot read opens its thread, which offers it on the web.
-        files: { files, openElsewhere: open },
+        // Note that a video the system's player cannot read opens its thread on vespin.dev in Safari, which plays it, as the thread's own does.
+        files: {
+          files,
+          openElsewhere: () => openThreadOnWeb({ taskId: task?.id, itemId: item.id }),
+        },
       }),
-    [item, thread, agentName, harness, doors, inboxActs, repository, onOpenLink, files, open],
+    [
+      item,
+      thread,
+      agentName,
+      harness,
+      doors,
+      inboxActs,
+      repository,
+      onOpenLink,
+      files,
+      openThreadOnWeb,
+      task?.id,
+    ],
   );
 
   const words = useMemo(() => messages.map((message) => message.words), [messages]);

@@ -160,7 +160,12 @@ import {
   useInboxScope,
   useInboxWhose,
 } from "../inbox/inbox-view-choices.js";
-import { carriedSize, messageFiles, messagesMedia } from "../inbox/message-files.js";
+import {
+  carriedSize,
+  messageFiles,
+  messagesMedia,
+  useOpenThreadOnWeb,
+} from "../inbox/message-files.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
 import {
   type InboxThreadHeld,
@@ -184,7 +189,7 @@ import { useKeeping } from "../keeping.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { NotificationAsk } from "../notification-ask.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
-import { openInSafari, useOpenLink } from "../open-link.js";
+import { useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
@@ -1172,11 +1177,8 @@ function ThreadDetail({
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
 
   // A video the system's player cannot read opens with its thread on vespin.dev in Safari, which plays it.
-  const openOnWeb = () => {
-    const place = { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id } as const;
-
-    openInSafari(linkOf(place, workspaceStep));
-  };
+  const openThreadOnWeb = useOpenThreadOnWeb(workspaceId);
+  const openOnWeb = () => openThreadOnWeb({ taskId: task?.id, itemId: item.id });
 
   // Note that a reply's files sent from the phone are drawn from their own bytes until the read carries it and after, so a sent photo never waits on a read of itself.
   const pending = useCallback(
