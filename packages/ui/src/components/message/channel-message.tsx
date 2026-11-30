@@ -67,12 +67,11 @@ import { MessageActions, MessageFrame } from "./message.js";
 
 /**
  * What of a thread bar stands only while it is pointed at, focused by the
- * keyboard, or its thread is open: when the last reply came and the ›, as
- * Slack's bar shows them. Note that they fade rather than leave, so the bar
+ * keyboard: when the last reply came and the ›, as Slack's bar shows them. Note that they fade rather than leave, so the bar
  * keeps its height and a screen reader still hears the last reply's time.
  */
 const SHOWN_ON_HOVER =
-  "opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/thread-bar:opacity-100 group-focus-visible/thread-bar:opacity-100 group-data-[open]/thread-bar:opacity-100";
+  "opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/thread-bar:opacity-100 group-focus-visible/thread-bar:opacity-100";
 
 /** How many of a thread's repliers' faces its summary shows, the rest counted in its words alone. */
 const REPLIER_FACES = 3;
@@ -88,7 +87,6 @@ export function ChannelMessage({
   name,
   at,
   continues = false,
-  open = false,
   actions,
   contextMenu,
   held = false,
@@ -105,8 +103,6 @@ export function ChannelMessage({
   at?: ReactNode;
   /** Whether it goes on its sender's run, drawn with no picture, name, or time. */
   continues?: boolean | undefined;
-  /** Whether its thread stands open beside the channel, which holds the row in a steady tint. */
-  open?: boolean | undefined;
   actions?: ReactNode;
   /** The menu a right-click or a long press on it opens; none where it has none. */
   contextMenu?: ContextMenuProps | undefined;
@@ -126,11 +122,10 @@ export function ChannelMessage({
   return (
     <MessageFrame
       revealActionsOnTap
-      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint"
+      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[reminded]:bg-attention-tint"
       data-continues={continues ? "" : undefined}
       data-reminded={reminded ? "" : undefined}
       data-held={held ? "" : undefined}
-      data-open={open ? "" : undefined}
       data-message-id={messageId}
     >
       <span className="ui-channel-message-avatar inline-flex w-channel-avatar flex-none items-start justify-center">
@@ -205,15 +200,14 @@ export function ThreadReplies({
   lastAt?: number | undefined;
   /** One face to each replier, the first to answer first. */
   faces: readonly ReactNode[];
-  /** Whether the thread stands open in its pane. */
+  /** Whether the thread stands open in its pane, which its press says to a screen reader and draws no differently. */
   open?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
   return (
     <ButtonPrimitive
       type="button"
-      className="ui-thread-replies group/thread-bar flex w-full min-w-0 items-center gap-ui-8 rounded-ui-8 border border-transparent bg-transparent px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground cursor-press hover:border-border hover:bg-ground focus-visible:border-border focus-visible:bg-ground data-[open]:border-border data-[open]:bg-muted"
-      data-open={open ? "" : undefined}
+      className="ui-thread-replies group/thread-bar flex w-full min-w-0 items-center gap-ui-8 rounded-ui-8 border border-transparent bg-transparent px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground cursor-press hover:border-border hover:bg-ground focus-visible:border-border focus-visible:bg-ground"
       aria-expanded={open}
       onClick={onOpen}
     >

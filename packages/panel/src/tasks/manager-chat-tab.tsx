@@ -224,8 +224,6 @@ interface RowThread {
   readonly summary: ReactNode;
   /** Opens the thread, which its actions' Reply in thread presses; none in a thread's tab. */
   readonly onOpen: (() => void) | undefined;
-  /** Whether this message's thread stands open beside the chat. */
-  readonly open: boolean;
 }
 
 /**
@@ -270,13 +268,12 @@ function useChatReminders(agentId: string, readerId: string | undefined): ChatRe
 function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread {
   const { thread } = doors;
 
-  if (thread === undefined) return { summary: null, onOpen: undefined, open: false };
+  if (thread === undefined) return { summary: null, onOpen: undefined };
   const root = message.threadRoot ?? message.id;
   const onOpen = () => thread.onOpen(root);
 
   return {
     onOpen,
-    open: thread.open === root,
     summary: (
       <ThreadSummary
         agentId={doors.agentId}
@@ -390,7 +387,6 @@ function ManagerMessage({
             name={doors.manager.name}
             at={sentTime(message.createdAt)}
             continues={!place.opens}
-            open={thread.open}
             reminded={reminded}
             contextMenu={actions.contextMenu}
             held={actions.held}
@@ -530,7 +526,6 @@ function PersonMessageRow({
         name={name}
         at={sentTime(message.createdAt)}
         continues={!place.opens}
-        open={thread.open}
         reminded={reminded}
         contextMenu={actions.contextMenu}
         held={actions.held}
