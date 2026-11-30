@@ -67,11 +67,7 @@ import { setWorkspaceExperiment } from "@repo/database/models/workspace-experime
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace, listWorkspaces } from "@repo/database/models/workspace-store";
 import { WORKSPACE_MEMBERS_QUERY } from "@repo/features/workspace-wire";
-import {
-  isExperiment,
-  isGraduatedWorkspaceExperiment,
-  isWorkspaceExperiment,
-} from "@repo/settings";
+import { isExperiment, isWorkspaceExperiment } from "@repo/settings";
 import { Clock, Duration, Effect } from "effect";
 import { ONLINE_WITHIN } from "../agents/machine-routing.js";
 import {
@@ -166,20 +162,15 @@ export function workspacesProcedures(seams: WorkspacesProcedureSeams) {
     /**
      * Note that the choice is written by the store rather than the plugin,
      * because an experiment is the app's state and not the plugin's, and an
-     * owner or admin may make it, which `managedWorkspace` holds. A graduated
-     * key an older build's switch still sends writes nothing and answers the
-     * workspace as it stands (`GRADUATED_WORKSPACE_EXPERIMENT`); any other key
-     * this build does not list as a workspace's experiment is refused.
+     * owner or admin may make it, which `managedWorkspace` holds. A key this
+     * build does not list as a workspace's experiment is refused, a graduated
+     * one an older build's switch still sends among them, because that build
+     * takes its drawn change back at once on a refusal, where an answer that
+     * changed nothing would leave the switch drawn as flipped.
      */
     setExperiment: account.setExperiment.effect(function* ({ context, input }) {
       const { userId } = context;
       const { workspaceId, experiment, on } = input;
-
-      if (isGraduatedWorkspaceExperiment(experiment)) {
-        const workspace = yield* managedWorkspace(userId, workspaceId);
-
-        return { workspace: yield* answeredWorkspace(userId, workspace.id) };
-      }
 
       if (!isExperiment(experiment) || !isWorkspaceExperiment(experiment)) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
