@@ -230,7 +230,7 @@ export function ThreadReplies({
       {/* Note that what stands between the faces and the › gives way on a narrow column, the last reply's time taking only the room left over, so it is gone before the reason clips, and the › always stays inside the bar. */}
       <span className="flex min-w-0 flex-1 items-center gap-ui-8">
         <span className="flex min-w-0 shrink items-center gap-icon-gap-compact">
-          <span className="flex-none font-ui-semibold text-accent-ink">
+          <span className="ui-thread-replies-count flex-none font-ui-semibold text-accent-ink">
             {count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count)}
           </span>
           {mark === undefined ? null : (

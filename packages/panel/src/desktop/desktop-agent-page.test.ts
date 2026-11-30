@@ -624,7 +624,7 @@ test("a Manager's chat says Asked you after the summary of a thread whose ask wa
 
   // Each thread's summary, and the mark inside its bar where one stands.
   const summaries = [...container.querySelectorAll(".ui-thread-replies")].map((summary) => [
-    summary.textContent?.startsWith("1 reply") === true ? "1 reply" : summary.textContent,
+    summary.querySelector(".ui-thread-replies-count")?.textContent ?? null,
     summary.querySelector(".ui-meta-reason")?.textContent ?? null,
   ]);
 
@@ -701,7 +701,7 @@ test("a Manager's chat sums an answer given in the Inbox among its thread's repl
   const container = await mountAgentPage(history, tasks);
 
   assert.deepEqual(
-    [...container.querySelectorAll(".ui-thread-replies")].map((summary) => summary.textContent),
+    [...container.querySelectorAll(".ui-thread-replies-count")].map((count) => count.textContent),
     ["2 replies"],
   );
 });
