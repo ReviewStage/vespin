@@ -1,8 +1,10 @@
 /**
- * voice-call-words.ts -- what a voice call's presses and lines say, the same on every client: Talk, the mutes, End call, where the call stands, and what its agent does.
+ * voice-call-words.ts -- what a voice call's presses and lines say, the same on every client: Talk, the mutes, End call, where the call stands, what its agent does, and the marks a call leaves in its agent's transcript.
  */
 
 import type { CallAgentLine } from "./call-agent-line.js";
+import { workingTime } from "./time-format.js";
+import type { CallSpan } from "./voice-call-lines.js";
 import { VOICE_CALL_STAGE, type VoiceCallStage } from "./voice-wire.js";
 
 /** Talk's name for a reader and its hover: what it does, or, with no OpenAI API key saved, what a call needs first. */
@@ -33,6 +35,19 @@ export const CALL_AGENT_WORD = {
   THINKING: "Thinking",
   WORKING: "Working",
 } as const;
+
+/** What a call's marks in its agent's transcript say: "Call started" and "Call ended" for the reader's own call, and what follows a teammate's name for theirs. */
+export const CALL_MARK_WORDS = {
+  STARTED: "Call started",
+  TEAMMATE_STARTED: "started a call",
+  ENDED: "Call ended",
+  TEAMMATE_ENDED: "ended a call",
+} as const;
+
+/** How long a call ran, as its end mark says it (`CallSpan`'s `lengthMs`); none where its rows say no time, or no time passed. */
+export function callLengthWords(span: CallSpan): string | undefined {
+  return span.lengthMs === undefined || span.lengthMs <= 0 ? undefined : workingTime(span.lengthMs);
+}
 
 /**
  * The call's line in words, as the call card's status line says it:

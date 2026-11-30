@@ -204,6 +204,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
+import { useMemberFaces } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
@@ -991,6 +992,9 @@ const AgentConversation = memo(function AgentConversation({
   const run = useAgentOrigin(id, automated);
   const automationAddress = useAutomationAddress(shown?.automationId, shown?.workspaceId);
   const placeAddress = usePlaceAddress(shown?.workspaceId);
+  // Note that a teammate whose call no line of theirs names yet is named from the agent's workspace's members, as the panel's call mark names them.
+  const memberFace = useMemberFaces(shown?.workspaceId);
+  const memberName = useCallback((userId: string) => memberFace(userId)?.name, [memberFace]);
 
   // Note that the run's card stands on the transcript's first line, so it waits until no older page is left to read.
   const origin = useMemo(
@@ -1117,6 +1121,8 @@ const AgentConversation = memo(function AgentConversation({
   // Where each of the agent's workers stands as its own session reads, and when each its newest turn waits on began, by the call that started it, which its row says over the call's own state.
   const subagents = transcript?.word?.subagents;
   const workerStarts = transcript?.word?.delegations;
+  // The voice calls standing on the agent, each marking its start from the moment it opens, as the panel's do.
+  const calls = transcript?.word?.calls;
 
   const workers = useMemo(
     () =>
@@ -1153,6 +1159,8 @@ const AgentConversation = memo(function AgentConversation({
             waitingCalls,
             workers,
             delegations,
+            calls,
+            memberName,
           }),
     [
       chat,
@@ -1170,6 +1178,8 @@ const AgentConversation = memo(function AgentConversation({
       placeAddress,
       workers,
       delegations,
+      calls,
+      memberName,
     ],
   );
 

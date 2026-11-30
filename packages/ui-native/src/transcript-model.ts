@@ -57,6 +57,7 @@ import {
   isTodos,
   messageWords,
   nativeSubagent,
+  type PlacedMessage,
   placedMessages,
   thoughtPreview,
   thoughtWords,
@@ -83,6 +84,7 @@ import {
   type AgentOrigin,
   type AgentPullRequest,
   type AgentSender,
+  type AgentStandingCall,
   type AgentSubagentStanding,
   type AgentTodos,
   type AgentTranscriptMessage,
@@ -215,7 +217,15 @@ import {
   usageLimitPauseStanding,
   usageLimitTitle,
 } from "@repo/features/usage-limit-words";
-import { delegatedTurnsOf, isAgentTurn } from "@repo/features/voice-call-lines";
+import {
+  CALL_ITEM,
+  type CallSpan,
+  callMarksOf,
+  delegatedTurnsOf,
+  isAgentTurn,
+  isVoiceLine,
+} from "@repo/features/voice-call-lines";
+import { CALL_MARK_WORDS, callLengthWords } from "@repo/features/voice-call-words";
 import { isRecord, isWireNumber, isWireString, MESSAGE_ROLE } from "@repo/wire";
 import { GOAL_EVENT, type UsageLimitNotice } from "@repo/wire/ui-messages";
 
@@ -255,6 +265,8 @@ export const TRANSCRIPT_ITEM = {
   NOTICE: "notice",
   /** The line the transcript ends on once its turn was stopped or failed, and the press that goes on from it. */
   END: "end",
+  /** The rule where a voice call into the agent began or ended, as the panel's call mark: "Call started" and when, or "Call ended" and how long it ran. */
+  CALL_MARK: "call-mark",
 } as const;
 
 /** Which notice a notice item draws: a quiet line led by its glyph, the card a lost connection stands in, the card a goal's verdict folds its reason in, or a usage limit's card. */
@@ -325,6 +337,8 @@ export const TRANSCRIPT_PIECE = {
   RULE: "rule",
   NOTICE: "notice",
   END: "end",
+  CALL_START: "call-start",
+  CALL_END: "call-end",
 } as const;
 
 type TranscriptPiece = (typeof TRANSCRIPT_PIECE)[keyof typeof TRANSCRIPT_PIECE];
@@ -635,6 +649,21 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly words: string;
       /** The turn's words, which its row's Copy and Share take, as the panel's turn foot copies them (`messageWords`). */
       readonly copy: string;
+      /** Whether it ends a line the voice said on a call, no turn of the agent's, which says when it was said and offers its words alone, as the panel's voice line does (`VoiceLineRow`). */
+      readonly spoken?: boolean | undefined;
+    }
+  | {
+      readonly kind: typeof TRANSCRIPT_ITEM.CALL_MARK;
+      /** Which end of the call it marks, which its glyph says: where it began, or where it ended. */
+      readonly end: typeof CALL_ITEM.START | typeof CALL_ITEM.END;
+      /** The teammate whose call it was, named before the words; none for the reader's own. */
+      readonly caller: { readonly name: string; readonly address: string | undefined } | undefined;
+      /** "Call started" or "Call ended", or after a teammate's name, "started a call" or "ended a call". */
+      readonly words: string;
+      /** When it began, on a start ("Today, 3:42 PM"), or how long it ran, on an end ("4m 12s"); none where its rows say no time. */
+      readonly detail: string | undefined;
+      /** When it began on the wall clock, on a start, so the line after it stands under no time of its own; none on an end. */
+      readonly at: number | undefined;
     }
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.WORKING;
@@ -758,6 +787,10 @@ interface TranscriptReading {
   readonly workers?: ReadonlyMap<string, AgentSubagentStanding> | undefined;
   /** When each worker the newest turn still waits on began, by the call that started it (`delegations`), which its row counts from where its standing says nothing. */
   readonly delegations?: ReadonlyMap<string, number> | undefined;
+  /** The voice calls standing on the agent (`calls`), each of which marks its start from the moment it opens, before anyone speaks, as the panel's does; none from a page that says none. */
+  readonly calls?: readonly AgentStandingCall[] | undefined;
+  /** A member's name by their account, which names a teammate whose call no line of theirs has named yet; none where the members are not read. */
+  readonly memberName?: ((userId: string) => string | undefined) | undefined;
 }
 
 /** How a Manager's chat is read for its list: as a transcript is, and the greeting it opens on. */
@@ -2143,6 +2176,9 @@ function inRuns(
   let lastSent: number | undefined;
 
   const timed = items.map((item, index): TranscriptItem => {
+    // Note that a call's start says when it began, so a line said soon after it stands under no time of its own.
+    if (item.kind === TRANSCRIPT_ITEM.CALL_MARK && item.at !== undefined) lastSent = item.at;
+
     if (item.kind !== TRANSCRIPT_ITEM.SAID) return item;
 
     const before = items[index - 1];
@@ -2256,6 +2292,116 @@ function greetingItems(
   ];
 }
 
+/** No voice calls standing, for a page that says none. */
+const NO_CALLS: readonly AgentStandingCall[] = [];
+
+/** Who a teammate's call names where neither a line of theirs nor the members read names them, as the panel's mark names someone unnamed. */
+const UNNAMED_CALLER = "Someone";
+
+/** Which end of a call a mark stands at. */
+type CallMarkEnd = typeof CALL_ITEM.START | typeof CALL_ITEM.END;
+
+/**
+ * The teammate whose call a span was, as its mark names them: by the name
+ * a line of theirs carries, else the members' read, and their page; none for
+ * the reader's own call, one only the voice's lines stand for, or while the
+ * reader is not known, as the panel's mark reads its caller (`lineSender`).
+ */
+function callerOf(
+  span: CallSpan,
+  reading: TranscriptReading,
+): { readonly name: string; readonly address: string | undefined } | undefined {
+  const { caller } = span;
+
+  if (caller === undefined) return undefined;
+  const { userId } = caller;
+
+  if (userId !== undefined && (reading.readerId === undefined || userId === reading.readerId)) {
+    return undefined;
+  }
+
+  const listed = userId === undefined ? undefined : reading.memberName?.(userId);
+  const name = caller.name === "" ? listed : caller.name;
+
+  return { name: name ?? UNNAMED_CALLER, address: senderAddressOf(caller, reading) };
+}
+
+/**
+ * A call's mark, as the panel's `CallStarts` and `CallEnds` draw it: who
+ * called where a teammate did, and when it began or how long it ran. Note
+ * that it stands by its call and its end alone, never the row it hangs on,
+ * so a standing call's start keeps its place in the list as its first line
+ * lands and moves it, rather than counting as a row landed anew.
+ */
+function callMarkItem(
+  span: CallSpan,
+  end: CallMarkEnd,
+  reading: TranscriptReading,
+): TranscriptItem {
+  const caller = callerOf(span, reading);
+  const start = end === CALL_ITEM.START;
+  const at = start ? span.startedAt : undefined;
+  const own = start ? CALL_MARK_WORDS.STARTED : CALL_MARK_WORDS.ENDED;
+  const teammate = start ? CALL_MARK_WORDS.TEAMMATE_STARTED : CALL_MARK_WORDS.TEAMMATE_ENDED;
+  const since = at === undefined ? undefined : callHeading(at, reading.now);
+
+  return {
+    place: {
+      ...linePlace(span.callId, span.callId),
+      piece: start ? TRANSCRIPT_PIECE.CALL_START : TRANSCRIPT_PIECE.CALL_END,
+    },
+    depth: 0,
+    kind: TRANSCRIPT_ITEM.CALL_MARK,
+    end,
+    caller,
+    words: caller === undefined ? own : teammate,
+    detail: start ? since : callLengthWords(span),
+    at,
+  };
+}
+
+/**
+ * Each row's items with the marks of the calls among the rows, as the
+ * panel hangs them on its rows (`callMarksOf`): a call's start before the
+ * row its first line stands in, its end after the row its last does once
+ * it no longer stands, and the start of a call that stands with no line yet
+ * after every row. A transcript with no row marks nothing, as the panel's
+ * empty transcript stands its lead line alone, so a blank agent's empty
+ * state still says what it waits on.
+ */
+function withCallMarks(
+  placed: readonly PlacedMessage[],
+  reading: TranscriptReading,
+  itemsOf: (row: PlacedMessage, index: number) => readonly TranscriptItem[],
+): readonly TranscriptItem[] {
+  const marks = callMarksOf(placed, reading.calls ?? NO_CALLS);
+
+  const at = (spans: readonly CallSpan[] | undefined, end: CallMarkEnd) =>
+    (spans ?? []).map((span) => callMarkItem(span, end, reading));
+
+  const rows = placed.flatMap((row, index) => [
+    ...at(marks.opens.get(row.message.id), CALL_ITEM.START),
+    ...itemsOf(row, index),
+    ...at(marks.closes.get(row.message.id), CALL_ITEM.END),
+  ]);
+
+  if (rows.length === 0) return rows;
+
+  return [...rows, ...at(marks.opening, CALL_ITEM.START)];
+}
+
+/** The foot under a line the voice said on a call: when it was said, and its words, which Copy and Share take, as the panel's voice line ends (`VoiceLineRow`). */
+function spokenFoot(message: AgentTranscriptMessage, now: number): TranscriptItem {
+  return {
+    place: { ...linePlace(message.id, message.id), piece: TRANSCRIPT_PIECE.FOOT },
+    depth: 0,
+    kind: TRANSCRIPT_ITEM.FOOT,
+    words: message.sentAt === undefined ? "" : callHeading(message.sentAt, now),
+    copy: messageWords(message),
+    spoken: true,
+  };
+}
+
 /**
  * The transcript as the list's items, oldest first: each line sent, and each
  * of the agent's turns as the panel folds it, its newest moving while the
@@ -2299,7 +2445,8 @@ export function transcriptItems(
     ),
   );
 
-  const items = placed.flatMap(({ message, arrived }, index): readonly TranscriptItem[] => {
+  // Note that a call's start and end stand between the rows, as the panel's marks do, and a line the voice said ends on when it was said rather than on a turn's foot.
+  const items = withCallMarks(placed, reading, ({ message, arrived }, index) => {
     if (message.role === MESSAGE_ROLE.USER) {
       const base = { place: linePlace(message.id, message.id), depth: 0 };
 
@@ -2336,6 +2483,7 @@ export function transcriptItems(
           ],
     );
 
+    if (isVoiceLine(message)) return [...turn, spokenFoot(message, reading.now)];
     const { startedAt, finishedAt } = message;
 
     // Note that a turn that finished ends on how long it worked, as the panel's turn does.
