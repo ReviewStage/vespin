@@ -38,12 +38,21 @@ function namesOf(fullName: string): readonly string[] {
   return [full, full.split(" ")[0] ?? full];
 }
 
-/** The name a Manager is shown by: its own, with the product's beside it where it is a member's, within Slack's bound. */
+/** The product's name as it follows a Manager's that is a member's. */
+const PRODUCT_SUFFIX = ` (${PRODUCT_NAME})`;
+
+/**
+ * The name a Manager is shown by: its own within Slack's bound, or, where
+ * that is a member's, its own cut to leave room for the product's beside it,
+ * so the bound never cuts the product's name away.
+ */
 function shownName(title: string, memberNames: readonly string[]): string {
   const taken = new Set(memberNames.flatMap(namesOf));
-  const name = taken.has(nameKey(title)) ? `${title} (${PRODUCT_NAME})` : title;
+  const bounded = title.slice(0, SLACK_NAME_CHARS);
 
-  return name.slice(0, SLACK_NAME_CHARS);
+  if (!taken.has(nameKey(bounded))) return bounded;
+
+  return `${title.slice(0, SLACK_NAME_CHARS - PRODUCT_SUFFIX.length).trimEnd()}${PRODUCT_SUFFIX}`;
 }
 
 /** Who the agent's message shows as written by: a named Manager's name and face, or none, which is the bot. */

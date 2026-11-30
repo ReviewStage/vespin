@@ -133,19 +133,27 @@ function twemojiName(emoji: string): string {
   return kept.map((point) => point.toString(16)).join("-");
 }
 
-/** Twemoji's SVG of an emoji, or nothing where it cannot be fetched in time. */
+/** An SVG's text as its address answers it, or nothing where it answers no success. */
+async function fetchedText(address: string, signal: AbortSignal): Promise<string | undefined> {
+  const answer = await fetch(address, { signal });
+
+  return answer.ok ? await answer.text() : undefined;
+}
+
+/** Twemoji's SVG of an emoji, or nothing where it cannot be fetched, its body read in, in time. */
 const twemojiSvg = Effect.fn("web/twemojiSvg")(function* (emoji: string) {
   const address = `${TWEMOJI_SVG_BASE}${twemojiName(emoji)}.svg`;
 
-  const answer = yield* Effect.tryPromise((signal) => fetch(address, { signal })).pipe(
+  // Note that the one timeout holds the body's read as well, which a slow answer would otherwise hold past it.
+  const svg = yield* Effect.tryPromise((signal) => fetchedText(address, signal)).pipe(
     Effect.timeout(TWEMOJI_TIMEOUT),
     Effect.option,
   );
 
-  if (Option.isNone(answer) || !answer.value.ok) return Option.none<string>();
-  const svg = yield* Effect.tryPromise(() => answer.value.text()).pipe(Effect.option);
-
-  return Option.filter(svg, (text) => text.length <= TWEMOJI_MAX_CHARS);
+  return Option.filter(
+    Option.flatMap(svg, Option.fromNullishOr),
+    (text) => text.length <= TWEMOJI_MAX_CHARS,
+  );
 });
 
 /** GET: the face its query names, as a PNG; any other method refused, and a face not read not found. */
