@@ -1,8 +1,8 @@
-P1-1x (1x, 190 s, main 62c8eae291 on Vprof-main): rc 1, profile via the script's --hermes-profile (#11536): MISSING, trace MISSING, Tasks flow pass , stub cpu  ms
-  P1-1x holds 60-180 s:  | per minute: 
-  P1-1x hprof: 
-  P1-1x app-ready:  | launch stages: 
-P1-3x (3x, 190 s, main 62c8eae291 on Vprof-main): rc 1, profile via the script's --hermes-profile (#11536): MISSING, trace MISSING, Tasks flow pass , stub cpu  ms
-  P1-3x holds 60-180 s:  | per minute: 
-  P1-3x hprof: 
-  P1-3x app-ready:  | launch stages: 
+P1-1x (1x, 190 s, main 62c8eae291 on Vprof-main): rc 0, profile via the script's --hermes-profile (#11536): 17105134 bytes, trace ok, Tasks flow pass , stub cpu 1783 ms
+  P1-1x holds 60-180 s: JS thread: 12603 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 27, total 5128 ms, longest 344 ms | per minute:   60-120 s: 13 holds, median 292 ms, p95 314 ms, total 2748 ms;  120-180 s: 14 holds, median 58 ms, p95 337 ms, total 2380 ms;
+  P1-1x hprof: profile /Users/deanstratakos/vespin-ipad-agent/out/sjprofb3/P1-1x/hermes-profile.json: 91141 samples 60-180 s after the first (6317 busy), ~1.30 ms each holds over 50 ms: 35, total 3803 ms, longest 235 ms 
+  P1-1x app-ready: {"launch_ms":2229.6188328266144,"process_ms":5327.622983217239,"local_ms":590.8074997663498,"started_ms":1171.315624833107,"screens_ms":2026.8251657485962,"inbox_ms":1700.0360827445984,"active_ms":398.95120775699615,"first_rows":"kept"} | launch stages: {"evaluated":498.09987485408783,"account":578.5663328170776,"local":590.8074997663498,"kept":598.0681247711182,"started":1171.315624833107,"inbox":1700.0360827445984,"screens":2026.8251657485962,"keptTold":2227.858582854271,"keptRows":2371.613040804863,"inboxSent":2591.4817497730255,"inboxAnswered":7691.333999752998}
+P1-3x (3x, 190 s, main 62c8eae291 on Vprof-main): rc 0, profile via the script's --hermes-profile (#11536): 17818429 bytes, trace ok, Tasks flow pass , stub cpu 3692 ms
+  P1-3x holds 60-180 s: JS thread: 21614 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 41, total 12401 ms, longest 1212 ms | per minute:   60-120 s: 20 holds, median 209 ms, p95 1018 ms, total 7306 ms;  120-180 s: 21 holds, median 127 ms, p95 567 ms, total 5095 ms;
+  P1-3x hprof: profile /Users/deanstratakos/vespin-ipad-agent/out/sjprofb3/P1-3x/hermes-profile.json: 91621 samples 60-180 s after the first (14640 busy), ~1.29 ms each holds over 50 ms: 69, total 8020 ms, longest 307 ms 
+  P1-3x app-ready: {"launch_ms":4869.278415679932,"process_ms":7217.651462554932,"local_ms":475.14616572856903,"started_ms":2454.391374707222,"screens_ms":4484.558665752411,"inbox_ms":4172.149832725525,"active_ms":329.5007907152176,"first_rows":"kept"} | launch stages: {"evaluated":403.77154076099396,"account":466.5714157819748,"local":475.14616572856903,"kept":482.46412467956543,"started":2454.391374707222,"inbox":4172.149832725525,"screens":4484.558665752411,"keptTold":4867.570957779884,"keptRows":5118.569915771484,"inboxSent":6043.1369997262955,"inboxAnswered":11065.033832788467}

@@ -1,0 +1,29 @@
+JS thread: 12410 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 21, total 5350 ms, longest 1102 ms
+holds over 50 ms (start s after first JS sample, ms): 16.13s 1102, 19.43s 636, 19.07s 315, 14.72s 302, 49.35s 294, 43.52s 290, 32.15s 289, 11.60s 278, 18.50s 271, 15.87s 256, 26.36s 236, 18.77s 205
+longest hold at 16.13s, 1102 ms, 1102 samples; top self:
+    575 hermes::vm::CallResult<hermes::vm::HermesValue, (hermes::vm::detail::CallResultSpecialize)2> hermes::vm::Interpreter::interpretFunction<fals
+     60 hermes::vm::strictEqualityTest(hermes::vm::HermesValue, hermes::vm::HermesValue)
+     29 hermes::vm::JSObject::getNamedDescriptorUnsafe(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::SymbolID, hermes:
+     26 hermes::vm::JSObject::getComputedPrimitiveDescriptor(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::Handle<herm
+     19 hermes::vm::toBoolean(hermes::vm::HermesValue)
+     14 _platform_memmove
+     14 hermes::vm::HadesGC::writeBarrierForLargeObj(hermes::vm::GCCell const*, hermes::vm::GCHermesValueInLargeObjImpl<hermes::vm::SmallHermesValue
+     13 hermes::vm::HadesGC::EvacAcceptor<false>::accept(hermes::vm::GCHermesValueBaseImpl<hermes::vm::SmallHermesValueAdaptor>&)
+     12 void hermes::vm::SlotVisitor::visit<hermes::vm::HadesGC::EvacAcceptor<false>>(hermes::vm::HadesGC::EvacAcceptor<false>&, hermes::vm::GCCell*
+     10 void llvh::SmallVectorImpl<hermes::vm::PinnedHermesValue*>::append<hermes::vm::PinnedHermesValue* const*, void>(hermes::vm::PinnedHermesValu
+top inclusive (non-runtime first):
+   1098 +[RCTJSThreadManager runRunLoop]
+   1097 facebook::react::RuntimeScheduler_Modern::runEventLoop(facebook::jsi::Runtime&)
+   1097 __CFRUNLOOP_IS_CALLING_OUT_TO_A_BLOCK__
+   1097 facebook::react::tryAndReturnError(std::__1::function<void ()> const&)
+   1097 facebook::react::RuntimeScheduler_Modern::runEventLoopTick(facebook::jsi::Runtime&, facebook::react::Task&)
+   1084 hermes::vm::Runtime::interpretFunctionImpl(hermes::vm::CodeBlock*)
+   1084 hermes::vm::JSFunction::_callImpl(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&)
+   1023 hermes::vm::Callable::executeCall0(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValu
+   1014 facebook::hermes::(anonymous namespace)::HermesRuntimeImpl::drainMicrotasks(int)
+   1014 hermes::vm::Runtime::drainJobs()
+   1014 facebook::react::RuntimeScheduler_Modern::performMicrotaskCheckpoint(facebook::jsi::Runtime&)
+    291 hermes::vm::NativeFunction::_nativeCall(hermes::vm::NativeFunction*, hermes::vm::Runtime&)
+    116 hermes::vm::HadesGC::youngGenCollection(std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>, bool)
+    113 unsigned long long hermes::vm::HadesGC::youngGenEvacuateImpl<false>(bool)
+    106 void* hermes::vm::HadesGC::allocSlow<(hermes::vm::CanBeLarge)0, (hermes::vm::MayFail)0>(unsigned int) (.cold.1)
