@@ -39,7 +39,7 @@
  *   nothing, as a group head's editor keeps it (`GroupHeaderEditor`); the
  *   caller ends it through its handle (`ref`) when a press away put that
  *   layer away.
- * - `detail` follows the title on its last baseline: quiet words saying
+ * - `detail` follows the title on the row's middle: quiet words saying
  *   what the page is beside its name, a glyph among them drawn at a
  *   control's glyph's size, on one line
  *   that gives way, cut short, before the title does.
@@ -168,7 +168,7 @@ const TAG = "ui-toolbar-tag flex-none";
 
 /** Quiet words after the title, in the body's type, on one line cut short, fading, before the title is; a glyph among them stands at a control's glyph's size on their line. */
 const DETAIL =
-  "ui-toolbar-detail min-w-0 flex-[0_1000_auto] text-body text-muted-foreground [&_svg]:inline-block [&_svg]:size-control-icon [&_svg]:align-text-bottom";
+  "ui-toolbar-detail min-w-0 flex-[0_1000_auto] text-body text-muted-foreground [&_svg]:inline-block [&_svg]:size-control-icon [&_svg]:align-middle";
 
 /** The title, in a bar title's type; its room reaches 6px left of the words, so its own hover fill and field ring, which start there, are not clipped. */
 const TITLE =

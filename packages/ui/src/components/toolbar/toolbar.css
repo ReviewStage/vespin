@@ -62,8 +62,9 @@
 
   /* Only the desktop's window is dragged by its bar, and what stands on the
      bar keeps its presses: the actions, a title that opens what it names,
-     a title holding the page's menu, a title being renamed, and the
-     buttons of a lead. */
+     a title holding the page's menu, a title being renamed, the buttons
+     of a lead, and the detail, whose words may hang hints, which a drag
+     region would never open. */
   [data-ui-profile="desktop"] .ui-toolbar {
     -webkit-app-region: drag;
   }
@@ -71,7 +72,8 @@
   [data-ui-profile="desktop"] .ui-toolbar-actions,
   [data-ui-profile="desktop"] .ui-toolbar-title-press,
   [data-ui-profile="desktop"] .ui-toolbar-title-menu,
-  [data-ui-profile="desktop"] .ui-toolbar-title-edit {
+  [data-ui-profile="desktop"] .ui-toolbar-title-edit,
+  [data-ui-profile="desktop"] .ui-toolbar-detail {
     -webkit-app-region: no-drag;
   }
 
@@ -90,12 +92,18 @@
 
   /* A tag stands on the title's last baseline, as a devtool's Beta label
      does: the last, because a title led by crumbs ends in its own name. A
-     detail stands there too, and the title beside it may be cut short once
-     the detail has given way. */
+     detail stands on the row's middle instead, as the actions across from it
+     do, so its smaller words line up with theirs and with the sidebar's head
+     rather than sinking to the larger title's baseline; the title beside it
+     may be cut short once the detail has given way. */
   .ui-toolbar-heading:has(> :is(.ui-toolbar-tag, .ui-toolbar-detail)) {
     display: flex;
     align-items: last baseline;
     gap: var(--ui-space-8);
+  }
+
+  .ui-toolbar-heading > .ui-toolbar-detail {
+    align-self: center;
   }
 
   .ui-toolbar-heading:has(> .ui-toolbar-detail)

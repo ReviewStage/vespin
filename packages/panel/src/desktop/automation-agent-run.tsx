@@ -14,6 +14,8 @@ import {
   PAGER_AXIS,
   PAGER_COUNT,
   Pager,
+  PaneBar,
+  QuietWords,
   type ToolbarPlace,
   Tooltip,
   useMinute,
@@ -43,7 +45,8 @@ import { useAutomationRuns } from "./use-automation-runs.js";
  * quiet words say what fired its run, as the automation's runs panel says
  * it (the firing's glyph and words), when it fired, and where the agent
  * stands, whose hint is the run's line as that panel reads it, so the run
- * adds no row of its own under the head. At the bar's end two arrows step to the agents of the automation's runs
+ * adds no row of its own under the head; on a phone, whose
+ * title row is hidden, they stand on their own bar over the column. At the bar's end two arrows step to the agents of the automation's runs
  * either side, older to the left and newer to the right, with "Run 3 of 5"
  * between them, counted from the oldest. Only runs that started an agent are
  * stepped through, each agent once, at its newest run. The runs are the
@@ -206,43 +209,49 @@ export function useAutomationRunPlace(
   return automationRunPlace(read.runs, agent.id);
 }
 
-/** The open task's run's words (`AutomationRunDetail`), its agent's status followed by its id alone, so its steps draw the words and nothing more. */
-export function TaskRunDetail({
+/** Where the page's run reads it: what it is, and its agent's own status, read live with the page's agent rather than off the run. */
+interface RunShown {
+  readonly place: AutomationRunPlace;
+  readonly status: AgentSummary["status"];
+}
+
+/**
+ * The open task's run's words, its agent's status followed by its id alone,
+ * so its steps draw the words and nothing more: after the task's name in its
+ * title row (`AutomationRunDetail`), or, on a phone, whose head has no room
+ * for them and whose title row is hidden, on their own bar over the column
+ * (`AutomationRunStrip`).
+ */
+export function TaskRunWords({
   agents,
   agentId,
   place,
+  strip,
 }: {
   agents: TaskAgentsControl;
   agentId: string;
   place: AutomationRunPlace;
+  /** Whether they stand on their own bar, as a phone's column draws them. */
+  strip: boolean;
 }): React.JSX.Element | null {
   const status = useTaskAgent(agents, agentId)?.status;
 
-  return status === undefined ? null : <AutomationRunDetail place={place} status={status} />;
+  if (status === undefined) return null;
+
+  return strip ? (
+    <AutomationRunStrip place={place} status={status} />
+  ) : (
+    <AutomationRunDetail place={place} status={status} />
+  );
 }
 
-/**
- * The run's words after the task's name in its title row (the toolbar's
- * `detail`), quiet and on one line that gives way before the name does:
- * what fired the run, as the automation's runs panel says it (the firing's
- * glyph and words), when it fired, its hint the moment, and where its agent
- * stands, its hint the run's line as that panel reads it.
- */
-export function AutomationRunDetail({
-  place,
-  status,
-}: {
-  place: AutomationRunPlace;
-  /** The agent's own status, read live with the page's agent rather than off the run. */
-  status: AgentSummary["status"];
-}): React.JSX.Element {
+/** When the run fired, its hint the moment, and where its agent stands, its hint the run's line as the automation's runs panel reads it. */
+function RunStanding({ place, status }: RunShown): React.JSX.Element {
   const now = useMinute();
   const { run } = place;
 
   return (
     <>
-      <FiringGlyph of={run.firing} /> {automationFiringTitle(run.firing)}
-      {RUN_SEPARATOR}
       <Tooltip label={momentText(run.firedAt)}>
         <span>
           <ReplayUnmask>{sinceText(run.firedAt, now)}</ReplayUnmask>
@@ -255,6 +264,41 @@ export function AutomationRunDetail({
         </span>
       </Tooltip>
     </>
+  );
+}
+
+/**
+ * The run's words after the task's name in its title row (the toolbar's
+ * `detail`), quiet and on one line that gives way before the name does:
+ * what fired the run, as the automation's runs panel says it (the firing's
+ * glyph and words), then when, and where its agent stands.
+ */
+function AutomationRunDetail({ place, status }: RunShown): React.JSX.Element {
+  const { firing } = place.run;
+
+  return (
+    <>
+      <FiringGlyph of={firing} /> {automationFiringTitle(firing)}
+      {RUN_SEPARATOR}
+      <RunStanding place={place} status={status} />
+    </>
+  );
+}
+
+/** The run's words on their own bar, a tab's (`PaneBar`), as a phone's column draws them over its tabs. */
+function AutomationRunStrip({ place, status }: RunShown): React.JSX.Element {
+  const { firing } = place.run;
+
+  return (
+    <PaneBar
+      mark={<FiringGlyph of={firing} />}
+      title={automationFiringTitle(firing)}
+      detail={
+        <QuietWords>
+          <RunStanding place={place} status={status} />
+        </QuietWords>
+      }
+    />
   );
 }
 
