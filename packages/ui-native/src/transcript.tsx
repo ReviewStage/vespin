@@ -46,6 +46,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
+import { CallMarkRule } from "./call-mark.js";
 import {
   CHANNEL_SEAT,
   type ChannelFaces,
@@ -2221,10 +2222,11 @@ function TranscriptRow({
             {item.words}
           </Text>
           <View style={styles.turnActs}>
+            {/* Note that a line the voice said offers its words alone, as the panel's voice line does, since it is no turn to link, fork, or rewind to. */}
             <TurnActs
               words={item.copy}
-              link={drawing.messageLink?.(item.place.message)}
-              more={drawing.messageMore?.(item)}
+              link={item.spoken === true ? undefined : drawing.messageLink?.(item.place.message)}
+              more={item.spoken === true ? undefined : drawing.messageMore?.(item)}
             />
           </View>
         </View>
@@ -2465,6 +2467,12 @@ function TranscriptRow({
               ]}
             />
           </InlineHost>
+        </View>
+      );
+    case TRANSCRIPT_ITEM.CALL_MARK:
+      return (
+        <View style={[styles.row, { paddingVertical: SPACE.ROW }]}>
+          <CallMarkRule mark={item} onOpenLink={drawing.onOpenLink} />
         </View>
       );
     case TRANSCRIPT_ITEM.NOTICE:
