@@ -10,6 +10,7 @@ import {
 } from "@repo/features/agent-ports-model";
 import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import {
+  AGENT_BRIEF,
   AGENT_KIND,
   type AgentOverviewPullRequest,
   type AgentPullRequest,
@@ -50,6 +51,7 @@ import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { MESSAGE_SUGGESTION_REFUSAL, sentOf } from "@repo/features/suggestion-model";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
+import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
@@ -1426,6 +1428,10 @@ const AgentConversation = memo(function AgentConversation({
   const openable = address !== undefined || agent !== undefined;
   // Note that Talk is handed the agent's task as it stands, null for a Manager on no task, as the panel's box is, so a Manager's chat takes calls too.
   const talk = useAgentTalk(id, shown?.taskId);
+  // Note that an agent started blank says what it waits on rather than that it holds nothing, as the panel's does: the reader's call into it connecting, a call listening for its first words, or its first message.
+  const blank = shown?.brief === AGENT_BRIEF.BLANK && origin === undefined;
+  const callStands = (transcript?.word?.calls?.length ?? 0) > 0;
+  const emptyLine = blank ? blankAgentLine(callStands, talk.stage) : TRANSCRIPT_WORDS.EMPTY;
   const otherCall = useStandingCallCard(id);
 
   // Note that only a message the chat holds is edited in place, never one still on its way or refused, which goes by its send's key.
@@ -1621,11 +1627,7 @@ const AgentConversation = memo(function AgentConversation({
           reveal={reveal}
           head={null}
           empty={{
-            title: failed
-              ? TRANSCRIPT_WORDS.FAILED
-              : read
-                ? TRANSCRIPT_WORDS.EMPTY
-                : TRANSCRIPT_WORDS.READING,
+            title: failed ? TRANSCRIPT_WORDS.FAILED : read ? emptyLine : TRANSCRIPT_WORDS.READING,
             symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
             loading: !failed && !read,
             readFailed: failed,
