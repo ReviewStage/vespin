@@ -486,8 +486,31 @@ function TaskThreadCard({
     [item, agentName, readerId],
   );
 
-  // Note that the card reads its messages' files as the thread it opens reads them, so its pictures stand over its words and a member's marker as its picture's chip.
-  const media = useMemo(() => messagesMedia(thread), [thread]);
+  // Note that a tail shorter than the most a row carries is the whole thread, so its first message is the root; a longer thread's root is not read until it opens.
+  const whole = item.digest.tail.length < INBOX_PREVIEW_TAIL;
+  const [rootMessage, ...threadReplies] = thread;
+
+  // Note that the card keeps the replies it drew while the feed stays in front, held as the tail's own messages and drawn afresh each time, so a reply the tail lets go still wears the reminder, menu and media the item gives it now.
+  const keptReplies = doors.shownReplies.shown(entry.key, true, whole ? threadReplies : thread, {
+    count: FEED_REPLIES_SHOWN,
+    partial: !whole,
+  });
+
+  const drawnMessages = useMemo(
+    () => (whole && rootMessage !== undefined ? [rootMessage, ...keptReplies] : keptReplies),
+    [whole, rootMessage, keptReplies],
+  );
+
+  // Note that the card reads its messages' files as the thread it opens reads them, so its pictures stand over its words and a member's marker as its picture's chip, those of a held reply the tail let go among them.
+  const media = useMemo(() => {
+    const tailIds = new Set(thread.map((message) => message.id));
+
+    return messagesMedia([
+      ...thread,
+      ...drawnMessages.filter((message) => !tailIds.has(message.id)),
+    ]);
+  }, [thread, drawnMessages]);
+
   const { tail } = item.digest;
 
   // Note that a reply's files sent from the phone are drawn from their own bytes until the read carries it, as its thread draws them.
@@ -515,21 +538,6 @@ function TaskThreadCard({
         ? lettingGo(doors.reminders, item.id, doors.remind.removeDue({ itemIds: [item.id] }))
         : undefined,
     [entry.due, doors.remind, item],
-  );
-
-  // Note that a tail shorter than the most a row carries is the whole thread, so its first message is the root; a longer thread's root is not read until it opens.
-  const whole = item.digest.tail.length < INBOX_PREVIEW_TAIL;
-  const [rootMessage, ...threadReplies] = thread;
-
-  // Note that the card keeps the replies it drew while the feed stays in front, held as the tail's own messages and drawn afresh each time, so a reply the tail lets go still wears the reminder, menu and media the item gives it now.
-  const keptReplies = doors.shownReplies.shown(entry.key, true, whole ? threadReplies : thread, {
-    count: FEED_REPLIES_SHOWN,
-    partial: !whole,
-  });
-
-  const drawnMessages = useMemo(
-    () => (whole && rootMessage !== undefined ? [rootMessage, ...keptReplies] : keptReplies),
-    [whole, rootMessage, keptReplies],
   );
 
   const messages = useMemo(
@@ -578,9 +586,28 @@ function TaskThreadCard({
     unread: isUnread(item),
   };
 
+  const tailWeighed = thread.map((message) => ({
+    id: message.id,
+    at: message.at,
+    own:
+      !message.writer.agent &&
+      message.writer.userId !== undefined &&
+      message.writer.userId === readerId,
+  }));
+
+  const [tailFirst, ...tailRest] = tailWeighed;
+
+  const tailThread = {
+    root: whole ? tailFirst : undefined,
+    replies: whole ? tailRest : tailWeighed,
+    replyCount: whole ? tailRest.length : undefined,
+    unread: isUnread(item),
+  };
+
   const body = feedCardBody(
     drawnThread,
-    doors.newLines.line(entry.key, true, newLineOf(drawnThread)),
+    // Note that New is weighed over the whole tail, so a reply new to the reader that the card folds still stands it over the replies drawn.
+    doors.newLines.line(entry.key, true, newLineOf(tailThread)),
     drawnThread.replies,
   );
 
