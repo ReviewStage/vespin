@@ -71,8 +71,7 @@ onFlowComplete:
       - assertVisible: "Settings"
       - assertVisible: "Workspace settings"
       - takeScreenshot: ipad-switcher-settings
-      - tapOn:
-          id: "switcher-settings"
+      - tapOn: "Settings(, .*)?"
       - waitForAnimationToEnd
       - assertVisible: "Ada Lovelace"
       - runFlow:
@@ -100,8 +99,7 @@ onFlowComplete:
       # opens Settings, closed again by a swipe down, rather than by a tap
       # off the menu, which landed on its Relay row and switched the
       # workspace (vjnatc2).
-      - tapOn:
-          id: "switcher-settings"
+      - tapOn: "Settings(, .*)?"
       - waitForAnimationToEnd
       - assertVisible: "Ada Lovelace"
       - runFlow:
