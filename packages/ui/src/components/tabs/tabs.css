@@ -160,6 +160,27 @@
     position: relative;
   }
 
+  /* With no pill to keep even, each tab is as wide as its glyph, its whole
+     label, and its ×, as a chat app's tabs are, the chosen one too, so no
+     label is cut, and the strip is as wide as they are; past holding them
+     all it scrolls, as it does. */
+  .ui-tabs[data-mark="underline"] {
+    flex: 0 1 auto;
+  }
+
+  .ui-tabs[data-mark="underline"] .ui-tab,
+  .ui-tabs[data-mark="underline"] .ui-tab[data-selected="true"] {
+    max-width: none;
+    flex: 0 0 auto;
+  }
+
+  /* Note that a tab other than the chosen one is then no container of its
+     own width, because a size container is as wide as nothing it holds, and
+     so would fold to its glyph; it never folds, the strip scrolling instead. */
+  .ui-tabs[data-mark="underline"] .ui-tab:not([data-selected="true"]) {
+    container-type: normal;
+  }
+
   .ui-tabs[data-mark="underline"] .ui-tab[data-selected="true"] {
     background: none;
     box-shadow: none;
