@@ -156,10 +156,6 @@
      standing on the row's foot, `--ui-tabs-underline-drop` under the tab
      (none where unset), in the text's ink, as a chat app marks the tab a
      conversation shows. */
-  .ui-tabs[data-mark="underline"] .ui-tab {
-    position: relative;
-  }
-
   /* With no pill to keep even, each tab is as wide as its glyph, its whole
      label, and its ×, as a chat app's tabs are, the chosen one too, so no
      label is cut, and the strip is as wide as they are; past holding them
@@ -181,8 +177,11 @@
     container-type: normal;
   }
 
+  /* The chosen tab keeps its pin at the strip's edge, as a lifted one does,
+     so it stays in sight as the tabs before it grow, and paints the strip's
+     own ground rather than a pill, so the tabs passing beneath it are hidden. */
   .ui-tabs[data-mark="underline"] .ui-tab[data-selected="true"] {
-    background: none;
+    background: var(--ui-tabs-ground);
     box-shadow: none;
   }
 

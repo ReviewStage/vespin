@@ -888,7 +888,10 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
   );
 
   const step = useMeasuredFold(measured, inSteps, thumb.bar, named);
-  const ownFolds = fold === CHOICE_BAR_FOLD.OWN && look === CHOICE_BAR_LOOK.FILL;
+  // Note that an underlined bar folds its options' names as a filled one does, so its options take the same hints.
+  const ownFolds =
+    fold === CHOICE_BAR_FOLD.OWN &&
+    (look === CHOICE_BAR_LOOK.FILL || look === CHOICE_BAR_LOOK.UNDERLINE);
   const ownFold = useOwnFold(ownFolds);
 
   const optionRef = useMemo(
