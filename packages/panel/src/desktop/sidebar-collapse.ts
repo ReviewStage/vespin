@@ -19,7 +19,7 @@
  */
 
 import { Schema } from "effect";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useEffect, useMemo, useState } from "react";
 import { keptFlag, keptKey, useKept } from "../use-kept.js";
 import { PANE_FLOAT, type PaneFloat } from "./hover-pane.js";
 
@@ -90,6 +90,14 @@ export interface SidebarCollapse {
 export function sidebarInSight(sidebar: Pick<SidebarCollapse, "collapsed" | "overlay">): boolean {
   return !sidebar.collapsed || sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED;
 }
+
+/**
+ * Whether the sidebar stands pinned beside the page, so a page may leave to
+ * it what it already says, as Home leaves a task list that could not be read
+ * to the sidebar's My tasks. Not pinned where no shell provides it, or while
+ * it floats, since a peek comes and goes.
+ */
+export const SidebarPinnedContext = createContext(false);
 
 /**
  * The collapse, the width, and the overlay. The chord is the sidebar toggle's

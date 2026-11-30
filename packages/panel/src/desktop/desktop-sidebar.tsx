@@ -274,7 +274,7 @@ import { useTaskListView } from "./task-list-view.js";
 import { ChosenTasksContext, useTasksSelection } from "./tasks-selection.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";
 import { useRunRowDrag } from "./use-row-drag.js";
-import { WorkspaceSwitcher } from "./workspace-switcher.js";
+import { WorkspaceSwitcher, WorkspaceSwitcherSkeleton } from "./workspace-switcher.js";
 
 /**
  * What the sidebar leaves the work column beside it, in CSS pixels: the
@@ -3109,7 +3109,7 @@ function SidebarColumn({
       <SidebarWalk walked={drawn} listed={listed} onOpen={openTask} />
       <SidebarDoors tasks={tasks} keep={keepDoors} />
       {/* The workspace heads the sidebar once one is read, as everything under it is that
-          workspace's; the app's own head stands until then. A phone heads it as it heads
+          workspace's; its skeleton stands until then, and the app's own head while signed out. A phone heads it as it heads
           every place, the workspace's tile opening its workspaces and account (`phone-account.tsx`). */}
       {phone ? (
         <PhoneHead
@@ -3152,8 +3152,14 @@ function SidebarColumn({
           newTask={{ home: homeComposer, onOpen: chosen(newTask) }}
           admin={{ onOpen: chosen(openAdmin), onPreload: preloadAdmin }}
         />
+      ) : tasks.signedIn ? (
+        // A signed-in account's head holds its workspace's place until the workspace is read, never naming the app as though it were one.
+        <WorkspaceSwitcherSkeleton
+          tasks={tasks}
+          newTask={{ home: homeComposer, onOpen: chosen(newTask) }}
+        />
       ) : (
-        // New task stands at the app's head until a workspace's row takes it, so it is never out of reach.
+        // New task stands at the app's head while signed out, so it is never out of reach.
         <ProductIdentity
           end={<NewTaskButton tasks={tasks} home={homeComposer} onNewTask={chosen(newTask)} />}
         />
