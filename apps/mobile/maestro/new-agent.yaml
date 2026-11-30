@@ -53,7 +53,34 @@ appId: dev.vespin.ios
 - assertVisible: ".*Sonnet 5.5"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-models
+# A pick of GPT-6.1 Sol, which the fixture lists at a fast and an Ultrafast
+# version, stands Speed in Fast's place, as the panel's menu does; Sonnet,
+# which it lists no fast version of, grays Fast out with why. Note that a
+# window too short to show GPT-6.1 Sol at the sheet's top scrolls down to it
+# and back up to Speed, which stands over the models.
+- runFlow:
+    when:
+      notVisible: ".*GPT-6.1 Sol"
+    commands:
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: ".*GPT-6.1 Sol"
+- tapOn: ".*GPT-6.1 Sol"
+- runFlow:
+    when:
+      notVisible: "Speed"
+    commands:
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: "Speed"
+            DIRECTION: UP
+- assertVisible: "Speed"
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-speed
 - tapOn: ".*Sonnet 5.5"
+- assertVisible: "No fast version of Sonnet 5.5"
 - waitForAnimationToEnd
 # Note that the popover's tap off comes first, so it never follows the sheet's Done and lands on the page behind.
 - runFlow:

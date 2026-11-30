@@ -3281,7 +3281,7 @@ export function queuedAppState(state: AppStateSnapshot, queues: KeptQueues): App
   return { ...state, [LIVE_READ.TRANSCRIPT]: laid };
 }
 
-/** The models the account may start an agent on, as the service's catalog lists them, and the account's machines an agent may run or be moved to, as Settings › Machines lists them. */
+/** The models the account may start an agent on, as the service's catalog lists them (Opus 5.5 with a fast version, Sonnet 5.5 with none, and GPT-6.1 Sol with a fast and an Ultrafast one, so the pickers stand Fast, Fast resting, and Speed), and the account's machines an agent may run or be moved to, as Settings › Machines lists them. */
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -3312,6 +3312,18 @@ const MODELS: ModelsAnswer = {
     {
       id: CODEX_MODEL,
       name: "GPT-6.1 Sol",
+      provider: MODEL_PROVIDER.OPENAI,
+      efforts: ["low", "medium", "high", "xhigh"],
+    },
+    {
+      id: `${CODEX_MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`,
+      name: "GPT-6.1 Sol Fast",
+      provider: MODEL_PROVIDER.OPENAI,
+      efforts: ["low", "medium", "high", "xhigh"],
+    },
+    {
+      id: `${CODEX_MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.ULTRAFAST]}`,
+      name: "GPT-6.1 Sol Ultrafast",
       provider: MODEL_PROVIDER.OPENAI,
       efforts: ["low", "medium", "high", "xhigh"],
     },

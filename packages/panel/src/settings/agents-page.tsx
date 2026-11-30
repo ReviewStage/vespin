@@ -14,6 +14,7 @@ import {
 } from "@repo/features/model-effort";
 import {
   choiceModelId,
+  fastRestingNote,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
   modelSearchRows,
@@ -69,7 +70,6 @@ import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import { MODE_GLYPH } from "../tasks/agent-approvals.js";
 import {
   FAST_ACCESS_URL,
-  fastRestingNote,
   longWindowNote,
   MODELS_READ_FAILED,
   modelConnectFailure,
