@@ -15,10 +15,13 @@ appId: dev.vespin.ios
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- scrollUntilVisible:
-    element: "Teammate invitations"
-    direction: DOWN
-- tapOn: "Teammate invitations"
+# Note that the row is reached through `open-row.yaml`, since an iPad's
+# Tasks list is a column beside the page and a scroll at the window's middle
+# never moves it, and the row stands below the column's fold.
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
 # Note that the page is waited for before the scroll, since a scroll that
 # finds nothing yet swipes, and that swipe flung the page past its Agents.
 - assertVisible: "Created by .*"
@@ -48,8 +51,12 @@ appId: dev.vespin.ios
 # for it ("Sonnet 5.5"); a pick keeps the effort it lists nearest the one
 # shown. Done closes the sheet; a regular window presents it as a popover
 # from the capsule, with no Done, which a tap off it closes.
+# Note that the sheet is waited for rather than asserted at once, since a
+# loaded runner's iPhone 18 Pro looked for Effort before the sheet stood.
 - tapOn: "Opus 5.5.*"
-- assertVisible: "Effort"
+- extendedWaitUntil:
+    visible: "Effort"
+    timeout: 10000
 - assertVisible: ".*Sonnet 5.5"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-models
