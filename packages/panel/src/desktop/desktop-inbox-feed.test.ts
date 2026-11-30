@@ -623,7 +623,7 @@ test("a Manager thread card's box keeps the words typed in it as an ask lands on
   assert.equal(composerWords(card), "Half a thought");
 });
 
-test("a Manager thread opened beside the feed stands its ask's options in the thread's log, over the docked box, where Send with none picked takes the keyboard and the number keys pick", async () => {
+test("a Manager thread opened beside the feed stands its ask's box whole, options over its field, after the thread's last message in its log with nothing docked under it, where Send with none picked takes the keyboard and the number keys pick", async () => {
   world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
   world.listedAgents = [
     AGENT,
@@ -660,9 +660,20 @@ test("a Manager thread opened beside the feed stands its ask's options in the th
   const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
   await vi.waitFor(() => assert.ok(openOptions(tab)[0], "the ask's options"));
   const log = tab.querySelector('[role="log"]') ?? assert.fail("the thread's log");
+  const box = log.querySelector("form.inbox-answer") ?? assert.fail("the ask's box in the log");
   assert.ok(
-    openOptions(tab).every((option) => log.contains(option)),
-    "the options scroll with the thread",
+    openOptions(tab).every((option) => box.contains(option)),
+    "the options stand in the box, scrolling with the thread",
+  );
+  const messages = [...log.querySelectorAll("[data-message-id]")];
+  assert.ok(
+    (messages.at(-1)?.compareDocumentPosition(box) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING,
+    "the box stands after the thread's last message",
+  );
+  assert.equal(
+    tab.querySelector(".agent-tab-foot")?.childElementCount ?? 0,
+    0,
+    "nothing of the ask stays docked",
   );
 
   // Send with nothing picked takes the keyboard to the first option, where it stands in the log.
@@ -708,12 +719,13 @@ test.each([
         (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
       ) ?? assert.fail("the Manager's thread's card");
 
-    // While the chat is read, the ask stands in the tab's box, where the reader takes its second option.
+    // While the chat is read, the ask's box stands in the tab's foot, where the reader takes its second option.
     press(card, CHAT_THREAD_WORDS.REPLY);
     await settle();
     const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
     await vi.waitFor(() => assert.ok(openOptions(tab)[1], "the ask's options"));
-    act(() => openOptions(tab)[1]?.focus());
+    const held = openOptions(tab)[1];
+    act(() => held?.focus());
 
     // Note that a reader's Escape out of a control blurs it to nothing, as leaving it this way does.
     if (left) act(() => openOptions(tab)[1]?.blur());
@@ -729,7 +741,31 @@ test.each([
 
     const log = tab.querySelector('[role="log"]') ?? assert.fail("the thread's log");
     const moved = openOptions(tab)[1] ?? assert.fail("the ask's second option");
-    assert.ok(log.contains(moved), "the ask moved into the log");
+    assert.ok(
+      log.querySelector("form.inbox-answer")?.contains(moved) === true,
+      "the ask's box moved into the log whole",
+    );
+    // Note that the box is moved, never drawn anew, so what it holds (a dictation running in its field among it) lives on.
+    assert.ok(moved === held, "the box's controls are the ones drawn before the move");
+
+    // Note that the box drawn before the log still offers Reply over words selected in the log that came after it.
+    const said = log.querySelector(".ui-channel-message-words p")?.firstChild;
+    assert.ok(said instanceof Text, "a message's words in the log");
+    const range = document.createRange();
+    range.setStart(said, 0);
+    range.setEnd(said, 4);
+    act(() => {
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+      said.parentElement?.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    });
+    await settle();
+    assert.ok(
+      [...document.querySelectorAll(".reply-to-selection button")].some(
+        (each) => each.textContent === "Reply",
+      ),
+      "Reply stands over the selection",
+    );
     assert.ok(
       (document.activeElement === moved) === !left,
       "the option holds the keyboard as it did",
