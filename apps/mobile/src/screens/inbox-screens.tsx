@@ -183,7 +183,7 @@ import {
   useStandFrontSteps,
   useThreadMedia,
 } from "../inbox/use-inbox.js";
-import { useInboxFeed, useInboxFeedOn } from "../inbox/use-inbox-feed.js";
+import { THREADS_READ, useInboxFeed, useInboxFeedOn } from "../inbox/use-inbox-feed.js";
 import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
 import { threadRootOf, useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
@@ -2033,8 +2033,9 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
   const acts = useInboxActs();
   const hostActs = useHostActs();
 
-  useAppReadyCount(shown.entries.length > 0 || shown.feed === INBOX_FEED.ANSWERED);
-  useInboxLandingDrawn(shown.entries.length > 0, shown.feed);
+  // Note that the splash waits on the feed drawing anything at all, never on the list chosen showing a card, so an empty Needs you lets it go as the cards it holds land.
+  useAppReadyCount(shown.held > 0 || shown.feed === INBOX_FEED.ANSWERED);
+  useInboxLandingDrawn(shown.held > 0, shown.feed);
 
   const markAll = () => {
     const items = shown.unread.flatMap((entry) =>
@@ -2096,16 +2097,25 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
   return { shown, menu, scopes, list, chooseList, refresh: acts.refresh };
 }
 
-/** What the feed stands where it lists nothing: still reading, failed with Try again, or empty: caught up under Needs you, with a way on to the unread, or nothing under Unread or All. */
+/**
+ * What the feed stands where it lists nothing: still reading, failed with
+ * Try again, or empty: caught up under Needs you, with a way on to the
+ * unread, or nothing under Unread or All. Note that Needs you waits on the
+ * Manager threads too before it says the reader is caught up, since a
+ * mention in a thread needs them, and says the read failed where they did.
+ */
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
-  const { feed, read } = screen.shown;
-
+  const { feed, read, threads } = screen.shown;
+  const needsYou = screen.list === FEED_LIST.NEEDS_YOU;
   const words = LIST_WORDS.ACTIVITY;
+  const failed = feed === INBOX_FEED.FAILED || (needsYou && threads === THREADS_READ.FAILED);
 
-  if (feed !== INBOX_FEED.FAILED && (feed === INBOX_FEED.READING || !read))
-    return <EmptyState title={words.reading} symbol={words.glyph} loading />;
+  const reading =
+    feed === INBOX_FEED.READING || !read || (needsYou && threads === THREADS_READ.READING);
 
-  if (feed === INBOX_FEED.FAILED) {
+  if (!failed && reading) return <EmptyState title={words.reading} symbol={words.glyph} loading />;
+
+  if (failed) {
     return (
       <EmptyState
         title={words.notRead}
@@ -2120,7 +2130,7 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
     );
   }
 
-  if (screen.list === FEED_LIST.NEEDS_YOU) {
+  if (needsYou) {
     const { unreads } = screen.shown;
 
     return (

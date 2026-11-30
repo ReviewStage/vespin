@@ -22,9 +22,14 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 # The feed opens on Needs you, its lists the system's segmented control under
-# the title, Needs you and Unread each with its count.
+# the title, Needs you and Unread each with its count; an iPad's narrow list
+# column stands them as the menu picker, its button naming Needs you alone.
 - assertVisible: "Needs you.*"
-- assertVisible: "Unread.*"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible: "Unread.*"
 - takeScreenshot: inbox-feed
 # The ⋯ menu holds Mark all as read.
 - tapOn: "More"
@@ -33,9 +38,10 @@ env:
 - runFlow:
     file: subflows/dismiss.yaml
 # All lists every card, the threads that need nothing of the account too.
-- tapOn: "All"
-- waitForAnimationToEnd:
-    timeout: 5000
+- runFlow:
+    file: subflows/feed-list.yaml
+    env:
+      LIST: "All"
 # The Manager's ask on its chat message stands as a card of its own, since
 # no one replied to that message yet, its foot the thread's own box with the
 # ask's options over its field, as the thread's page holds them. It is the
@@ -106,7 +112,10 @@ env:
     visible: "Release manager"
     timeout: 30000
 # The relaunch cleared the phone's kept list, so All is chosen again: the landed threads need nothing of the account.
-- tapOn: "All"
+- runFlow:
+    file: subflows/feed-list.yaml
+    env:
+      LIST: "All"
 - scrollUntilVisible:
     element: "The Resend button lands today.*"
     direction: DOWN

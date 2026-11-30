@@ -31,7 +31,8 @@ import { useMemo, useState } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
-import { useChosenInbox } from "./use-inbox.js";
+import { useInboxShown } from "./inbox-shown.js";
+import { useChosenInbox, useInboxBadge } from "./use-inbox.js";
 import { useManagerThreads } from "./use-manager-threads.js";
 
 /** One entry of the phone's feed: an Inbox row under what holds it, a Manager's chat thread with its asks, or an agent the reader started that failed. */
@@ -64,6 +65,10 @@ export interface InboxFeedShown {
   readonly unreads: number;
   /** How many entries need the reader, which Needs you counts, as the tab's badge does. */
   readonly needing: number;
+  /** How many entries the feed holds under every list, which says the feed drew though the list chosen shows none. */
+  readonly held: number;
+  /** Where the Manager threads read stands, which an empty Needs you waits on before saying the reader is caught up, since a mention in a thread needs them. */
+  readonly threads: ThreadsRead;
   /** Every entry unread, which Mark all as read marks. */
   readonly unread: readonly PhoneFeedEntry[];
   /** Where the account's Inbox read stands, so an empty feed says it still reads, or could not. */
@@ -73,6 +78,95 @@ export interface InboxFeedShown {
   readonly readerId: string | undefined;
   /** The workspace the feed stands in, whose links its places open by. */
   readonly workspaceId: string | undefined;
+}
+
+/** Where the account's Manager threads read stands. */
+export const THREADS_READ = {
+  READING: "reading",
+  READ: "read",
+  FAILED: "failed",
+} as const;
+
+export type ThreadsRead = (typeof THREADS_READ)[keyof typeof THREADS_READ];
+
+/** The feed's entries before any list narrows them, and what they were read from. */
+interface FeedEntriesRead {
+  readonly entries: readonly PhoneFeedEntry[];
+  readonly groupsRead: boolean;
+  readonly threads: ThreadsRead;
+  readonly readerId: string | undefined;
+  readonly workspaceId: string | undefined;
+}
+
+/**
+ * The reader's feed entries in the chosen workspace, as the panel's are read
+ * (`@repo/features/inbox-feed-model`): their Inbox items, every one kept,
+ * the Manager chat threads they are in for the workspace's Managers, their
+ * asks folded in, and, where `failures` asks, the agents they started that
+ * failed, each weighed at the minute; none while `on` is off, which reads no
+ * threads.
+ */
+function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
+  const { groups, read, chosen } = useChosenInbox(INBOX_WHOLE);
+  const workspaceId = chosen?.id;
+  const { page, failed } = useManagerThreads(on);
+  const managers = useWorkspaceManagers(workspaceId);
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const now = useMinute();
+
+  const agents = useAgentWindow(
+    !on || !failures || readerId === undefined
+      ? undefined
+      : { kind: AGENT_WINDOW.STARTED_BY_MEMBER, workspaceId, userId: readerId },
+  );
+
+  // Note that the threads read spans every Manager the reader reaches, so the feed keeps the chosen workspace's alone, as its items are.
+  const threads = useMemo(() => {
+    const ids = new Set(managers.map((manager) => manager.id));
+
+    return (page?.threads ?? NO_THREADS).filter((thread) => ids.has(thread.agentId));
+  }, [page, managers]);
+
+  const entries = useMemo(
+    () =>
+      on
+        ? inboxFeedEntries({
+            groups,
+            threads,
+            agents: failures ? agents : NO_THREADS,
+            readerId,
+            now,
+          })
+        : NO_THREADS,
+    [on, failures, groups, threads, agents, readerId, now],
+  );
+
+  const threadsRead = failed
+    ? THREADS_READ.FAILED
+    : page === undefined
+      ? THREADS_READ.READING
+      : THREADS_READ.READ;
+
+  return { entries, groupsRead: read, threads: threadsRead, readerId, workspaceId };
+}
+
+/**
+ * How many threads the Inbox's tab carries: where the feed is on, how many
+ * of its cards need the reader (`feedNeedsYouCount`), read from the same
+ * items and Manager threads the feed draws, so Needs you lists what the
+ * badge counted, as the panel's sidebar counts it (`useInboxViewCount`);
+ * else the list's count (`useInboxBadge`). None while the member turned the
+ * Inbox off.
+ */
+export function useInboxTabBadge(): number {
+  const feedOn = useInboxFeedOn();
+  const { entries } = useFeedEntries(feedOn, false);
+  const listed = useInboxBadge();
+  const shown = useInboxShown();
+
+  if (!feedOn) return listed;
+
+  return shown ? feedNeedsYouCount(entries) : 0;
 }
 
 /** What the feed holds between deliveries: the entries it placed, the list chosen, the order it holds, and what the list shows. */
@@ -97,45 +191,18 @@ function heldFeed(
 
 /**
  * The reader's feed in the chosen workspace, as the panel's draws it
- * (`@repo/features/inbox-feed-model`): their Inbox items, every one kept,
- * the Manager chat threads they are in for the workspace's Managers, their
- * asks folded in, and the agents they started that failed, each weighed at
- * the minute; ordered newest activity first as the screen opens and held so
- * from then on (`feedOrder`), and narrowed to what needs the reader or
- * what is unread as `list` says, an entry read or answered under it keeping
- * its place until another list is chosen (`feedListed`).
+ * (`useFeedEntries`), ordered newest activity first as the screen opens
+ * and held so from then on (`feedOrder`), and narrowed to what needs the
+ * reader or what is unread as `list` says, an entry read or answered under
+ * it keeping its place until another list is chosen (`feedListed`).
  */
 export function useInboxFeed(list: FeedList): InboxFeedShown {
-  const { groups, read, chosen } = useChosenInbox(INBOX_WHOLE);
-  const workspaceId = chosen?.id;
-  const { page } = useManagerThreads();
-  const managers = useWorkspaceManagers(workspaceId);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const { entries, groupsRead: read, threads, readerId, workspaceId } = useFeedEntries(true, true);
 
   const { data: feed = INBOX_FEED.READING } = useQuery({
     ...appStateQuery,
     select: selectInboxFeed,
   });
-
-  const now = useMinute();
-
-  const agents = useAgentWindow(
-    readerId === undefined
-      ? undefined
-      : { kind: AGENT_WINDOW.STARTED_BY_MEMBER, workspaceId, userId: readerId },
-  );
-
-  // Note that the threads read spans every Manager the reader reaches, so the feed keeps the chosen workspace's alone, as its items are.
-  const threads = useMemo(() => {
-    const ids = new Set(managers.map((manager) => manager.id));
-
-    return (page?.threads ?? NO_THREADS).filter((thread) => ids.has(thread.agentId));
-  }, [page, managers]);
-
-  const entries = useMemo(
-    () => inboxFeedEntries({ groups, threads, agents, readerId, now }),
-    [groups, threads, agents, readerId, now],
-  );
 
   const [held, setHeld] = useState<HeldFeed | undefined>(undefined);
   let standing = held;
@@ -153,12 +220,14 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
       entries: listed.entries,
       unreads: feedUnreadCount(ordered.entries),
       needing: feedNeedsYouCount(ordered.entries),
+      held: ordered.entries.length,
+      threads,
       unread: ordered.entries.filter((entry) => entry.unread),
       feed,
       read,
       readerId,
       workspaceId,
     }),
-    [ordered, listed, feed, read, readerId, workspaceId],
+    [ordered, listed, threads, feed, read, readerId, workspaceId],
   );
 }
