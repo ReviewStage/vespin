@@ -1,12 +1,15 @@
-// reminder-mark.tsx -- the reader's reminder as every iOS surface says it, as the panel's `ReminderMark` does: the clock and Reminder, then when it was for, in the words the Inbox's row says a reminder's time in.
+// reminder-mark.tsx -- the reader's reminder as every iOS surface says it, as the panel's `ReminderMark` does: the clock and Reminder, then when it was for, in the words the Inbox's row says a reminder's time in, and the × that removes it where it can be removed from there.
 
-import { HStack, Image } from "@expo/ui/swift-ui";
+import { HStack, Image, Button as SwiftUIButton } from "@expo/ui/swift-ui";
+import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityElement,
   accessibilityHidden,
   accessibilityLabel,
+  buttonStyle,
   fixedSize,
   foregroundStyle,
+  frame,
   monospacedDigit,
 } from "@expo/ui/swift-ui/modifiers";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
@@ -17,14 +20,16 @@ import { useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
 import { NativeText } from "./native-text.js";
+import { Press } from "./press.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
 import { ROLE_SIZE, TYPE_ROLE } from "./tokens/type.js";
 
-/** A reminder that came due on what it marks: when it was for, where known. */
+/** A reminder that came due on what it marks: when it was for, where known, and the act its × presses, which removes it, where it can be removed from there. */
 export interface MessageReminded {
   readonly at?: number | undefined;
+  readonly onRemove?: (() => void) | undefined;
 }
 
 /** The inks a reminder's mark stands in: the muted one over a message, copper at a card's head beside its other reasons. */
@@ -48,18 +53,43 @@ function markHeard(at: number | undefined, now: number): string {
   return at === undefined ? REMIND_WORDS.DUE : `${REMIND_WORDS.DUE} ${dueText(at, now)}`;
 }
 
+/** The × after a mark that removes its reminder, as an ask's × resolves the ask (`ResolvableAsk`): the system's close mark in the muted ink, drawn small while its press stands as large as Apple asks of a target, heard as Remove reminder. */
+function RemoveReminder({ onRemove }: { readonly onRemove: () => void }) {
+  const colors = useColors();
+
+  return (
+    <SwiftUIButton
+      onPress={onRemove}
+      modifiers={[buttonStyle("plain"), accessibilityLabel(REMIND_WORDS.REMOVE)]}
+    >
+      <Image
+        {...glyphImage(GLYPH.CLOSE)}
+        size={MARK_SIZE.GLYPH - 2}
+        color={colors.TEXT_MUTED}
+        modifiers={[
+          frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ]}
+      />
+    </SwiftUIButton>
+  );
+}
+
 /**
  * A reminder that came due, in a SwiftUI line, such as a card's head or the
  * line over a thread's message: the clock and Reminder in `tone`'s ink,
  * semibold in copper, then when it was for (`at`) after a muted separator,
- * where given, heard as one.
+ * where given, heard as one; and its × (`onRemove`), where given.
  */
 export function ReminderMark({
   at,
   now,
   tone = REMINDER_MARK_TONE.MUTED,
+  onRemove,
 }: {
   readonly at?: number | undefined;
+  /** Removes the reminder, which the × after the mark presses; none draws no ×. */
+  readonly onRemove?: (() => void) | undefined;
   /** What its time counts from; now where none is given. */
   readonly now?: number | undefined;
   readonly tone?: ReminderMarkTone | undefined;
@@ -70,7 +100,7 @@ export function ReminderMark({
   const clock = useScaledSize(MARK_SIZE.GLYPH - 2);
 
   // Note that the words are one text, so at the accessibility sizes the time wraps under Reminder rather than running past a narrow column's edge.
-  return (
+  const mark = (
     <HStack
       spacing={GLYPH_GAP.COMPACT}
       modifiers={[accessibilityElement("ignore"), accessibilityLabel(markHeard(at, moment))]}
@@ -92,33 +122,65 @@ export function ReminderMark({
       </Text>
     </HStack>
   );
+
+  if (onRemove === undefined) return mark;
+
+  // Note that the × is a press of its own beside the mark, which VoiceOver hears as one element, so the mark is heard and the × pressed apart; its large target overlaps the line above and below rather than growing it.
+  return (
+    <HStack spacing={0}>
+      {mark}
+      <HStack modifiers={[frame({ height: MARK_SIZE.GLYPH })]}>
+        <RemoveReminder onRemove={onRemove} />
+      </HStack>
+    </HStack>
+  );
 }
 
-/** The same mark in a React Native line, such as the one over a chat's message, the clock and Reminder muted, then when it was for. */
+/** The same mark in a React Native line, such as the one over a chat's message, the clock and Reminder muted, then when it was for, and its × (`onRemove`), where given. */
 export function NativeReminderMark({
   at,
   now,
+  onRemove,
 }: {
   readonly at?: number | undefined;
   readonly now?: number | undefined;
+  readonly onRemove?: (() => void) | undefined;
 }) {
   const colors = useColors();
   const size = useScaledSize(ROLE_SIZE.TIME);
   const moment = now ?? Date.now();
 
+  // Note that the mark is heard as one element and its × as a press of its own beside it.
   return (
-    <View style={styles.mark} accessible accessibilityLabel={markHeard(at, moment)}>
-      <SymbolView
-        name={glyphSymbol(GLYPH.TIME)}
-        size={size}
-        tintColor={colors.TEXT_MUTED}
-        accessibilityElementsHidden
-      />
-      <NativeText style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
-        {at === undefined
-          ? REMIND_WORDS.DUE
-          : `${REMIND_WORDS.DUE}${SEPARATOR}${dueText(at, moment)}`}
-      </NativeText>
+    <View style={styles.mark}>
+      <View style={styles.mark} accessible accessibilityLabel={markHeard(at, moment)}>
+        <SymbolView
+          name={glyphSymbol(GLYPH.TIME)}
+          size={size}
+          tintColor={colors.TEXT_MUTED}
+          accessibilityElementsHidden
+        />
+        <NativeText style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
+          {at === undefined
+            ? REMIND_WORDS.DUE
+            : `${REMIND_WORDS.DUE}${SEPARATOR}${dueText(at, moment)}`}
+        </NativeText>
+      </View>
+      {onRemove === undefined ? null : (
+        <Press
+          onPress={onRemove}
+          accessibilityRole="button"
+          accessibilityLabel={REMIND_WORDS.REMOVE}
+          hitSlop={(PRESS_SIZE - size) / 2}
+        >
+          <SymbolView
+            name={glyphSymbol(GLYPH.CLOSE)}
+            size={size}
+            tintColor={colors.TEXT_MUTED}
+            accessibilityElementsHidden
+          />
+        </Press>
+      )}
     </View>
   );
 }

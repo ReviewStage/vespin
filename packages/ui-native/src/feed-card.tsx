@@ -203,7 +203,11 @@ function FeedHead({
           >
             ·
           </Text>
-          <ReminderMark at={reminder.at} tone={REMINDER_MARK_TONE.ATTENTION} />
+          <ReminderMark
+            at={reminder.at}
+            tone={REMINDER_MARK_TONE.ATTENTION}
+            onRemove={reminder.onRemove}
+          />
         </HStack>
       )}
       {need === undefined || reminder !== undefined ? null : (

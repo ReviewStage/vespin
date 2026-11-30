@@ -69,7 +69,7 @@ function asksByRoot(
  * thread's one reminder on it (`AGENTS_REMIND_THREAD`), clearing the
  * reminders of the thread's asks as the feed's card does (`threadMenu`), and
  * the message it stands on offers Change reminder and Remove reminder, and
- * wears the reminder's mark once it came due, read each minute, however the
+ * wears the reminder's mark once it came due, its × removing it, read each minute, however the
  * thread is read. Only a thread the reader's threads read carries offers one,
  * so a message no one replied to, one of a thread past the read's first page,
  * a line still on its way, and the greeting offer none.
@@ -83,7 +83,7 @@ export function useChatReminders(input: {
   readonly root?: string | undefined;
 }): ChatReminders {
   const { agentId, chatMessages, rows = NO_ROWS, root } = input;
-  const { messageMenu, sheet } = useRemind();
+  const { messageMenu, removeDue, sheet } = useRemind();
   const { page } = useManagerThreads(chatMessages !== undefined);
   const reach = useMemo((): InboxReach => ({ kind: INBOX_REACH.AGENT, agentId }), [agentId]);
   const { groups } = useInboxGroupsRead(undefined, reach);
@@ -142,10 +142,15 @@ export function useChatReminders(input: {
       reminded: (item: MessageItem) => {
         const on = standingOn(item);
 
-        return on !== undefined && on.holds && on.due ? { at: on.dueAt } : undefined;
+        if (on === undefined || !on.holds || !on.due) return undefined;
+
+        // Note that the mark's × removes the thread's own reminder alone, an ask's still ahead standing.
+        const thread = { agentId, rootId: on.rootId, remindAt: on.remindAt, asks: on.asks };
+
+        return { at: on.dueAt, onRemove: removeDue({ itemIds: [], thread }).onPress };
       },
     } satisfies Omit<ChatReminders, "sheet">;
-  }, [page, groups, rows, agentId, chatMessages, root, messageMenu, now]);
+  }, [page, groups, rows, agentId, chatMessages, root, messageMenu, removeDue, now]);
 
   return { ...reads, sheet };
 }

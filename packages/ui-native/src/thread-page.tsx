@@ -409,7 +409,7 @@ const STAMP_HEARD = { AHEAD: "Went ahead", HELD: "Held back" } as const;
 function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
     <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
-      <ReminderMark at={reminded.at} />
+      <ReminderMark at={reminded.at} onRemove={reminded.onRemove} />
       <Spacer />
     </HStack>
   );

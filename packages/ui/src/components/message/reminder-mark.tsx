@@ -8,7 +8,9 @@
  * (`REMINDER_MARK_TONE`): the clock, Reminder, and after a muted
  * separator when it was for (`at`), in the words the Inbox's row says a
  * reminder's time in (`TIME_LOOK.DUE`: "3:04 PM", "Mon 9:00 AM", "Nov
- * 20"), so a reminder reads alike wherever it stands. The row itself, an
+ * 20"), so a reminder reads alike wherever it stands, and where it can be
+ * let go of from there (`onRemove`), a × after it removes it, as an ask's ×
+ * resolves the ask. The row itself, an
  * item put away until its reminder, says when it comes back in its age's
  * place (`ReminderDue`): the clock and the time in the accent's ink, heard
  * as a reminder.
@@ -19,7 +21,9 @@
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import { GLYPH } from "../../icons/icons.js";
 import { ReplayUnmask } from "../../session-replay-marks.js";
+import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import { TIME_LOOK, Time } from "../time/time.js";
+import { Tooltip } from "../tooltip/hint.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 /** The inks a reminder's mark stands in: the muted one over a message, the attention one at a card's head beside its other reasons. */
@@ -36,17 +40,20 @@ const MARK_INK = {
   [REMINDER_MARK_TONE.ATTENTION]: "font-ui-semibold text-attention",
 } as const satisfies Record<ReminderMarkTone, string>;
 
-/** A reminder that came due, as what it was set on says it: the clock and Reminder in `tone`'s ink, then when it was for (`at`) after a muted separator, where given. */
+/** A reminder that came due, as what it was set on says it: the clock and Reminder in `tone`'s ink, then when it was for (`at`) after a muted separator, where given, and the × that removes it (`onRemove`), where it can be removed from here. */
 export function ReminderMark({
   at,
   now,
   tone = REMINDER_MARK_TONE.MUTED,
+  onRemove,
 }: {
   /** When the reminder was for; none says Reminder alone. */
   at?: number | undefined;
   /** What its time counts from; none counts from the window's minute. */
   now?: number | undefined;
   tone?: ReminderMarkTone | undefined;
+  /** Removes the reminder, which the × after it presses; none draws no ×. */
+  onRemove?: (() => void) | undefined;
 }): React.JSX.Element {
   return (
     <span className="ui-reminder-mark inline-flex min-w-0 flex-none items-center gap-icon-gap-compact text-caption [&_svg]:size-ui-12">
@@ -67,6 +74,19 @@ export function ReminderMark({
             className="text-muted-foreground"
           />
         </>
+      )}
+      {onRemove === undefined ? null : (
+        // Note that the × stands in the line's own height, so a mark that offers it moves nothing under it.
+        <span className="-my-ui-4 inline-flex">
+          <Tooltip label={REMIND_WORDS.REMOVE}>
+            <IconButton
+              icon={<GLYPH.CLOSE />}
+              label={REMIND_WORDS.REMOVE}
+              size={BUTTON_SIZE.COMPACT}
+              onClick={onRemove}
+            />
+          </Tooltip>
+        </span>
       )}
     </span>
   );
