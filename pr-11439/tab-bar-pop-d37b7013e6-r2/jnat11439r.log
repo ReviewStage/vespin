@@ -1,0 +1,76 @@
+built main 1521375ecc + #11439 head (on its own base, main dc05c639b4) #tbp d37b7013e6 as d37b7013e6
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 10:29:29 23159 MB
+curve 10:29:59 23084 MB
+curve 10:30:29 20999 MB
+curve 10:30:59 20634 MB
+curve 10:31:29 20613 MB
+curve 10:31:59 20603 MB
+curve 10:32:29 20537 MB
+curve 10:32:59 20534 MB
+curve 10:33:29 20333 MB
+curve 10:34:00 20135 MB
+curve 10:34:30 20546 MB
+curve 10:35:00 20518 MB
+curve 10:35:30 20495 MB
+curve 10:36:00 20354 MB
+curve 10:36:30 20218 MB
+curve 10:37:00 20108 MB
+curve 10:37:30 20072 MB
+curve 10:38:01 20033 MB
+curve 10:38:31 20007 MB
+curve 10:39:01 19981 MB
+curve 10:39:31 19965 MB
+curve 10:40:01 19953 MB
+curve 10:40:31 19893 MB
+curve 10:41:01 19860 MB
+curve 10:41:32 19847 MB
+curve 10:42:02 19823 MB
+curve 10:42:32 19798 MB
+curve 10:43:02 19776 MB
+curve 10:43:32 19715 MB
+curve 10:44:02 19675 MB
+curve 10:44:32 19635 MB
+curve 10:45:02 19584 MB
+curve 10:45:32 19554 MB
+curve 10:46:03 19517 MB
+curve 10:46:33 18600 MB
+curve 10:47:03 18419 MB
+curve 10:47:33 19374 MB
+curve 10:48:03 18922 MB
+curve 10:48:33 19299 MB
+curve 10:49:03 18781 MB
+curve 10:49:33 18594 MB
+curve 10:50:04 18423 MB
+curve 10:50:34 18238 MB
+curve 10:51:04 18113 MB
+curve 10:51:34 17972 MB
+curve 10:52:04 17959 MB
+curve 10:52:34 17934 MB
+curve 10:53:04 17866 MB
+curve 10:53:34 17820 MB
+curve 10:54:04 17710 MB
+curve 10:54:34 17668 MB
+curve 10:55:04 17643 MB
+curve 10:55:34 17578 MB
+curve 10:56:04 17546 MB
+curve 10:56:35 17509 MB
+curve 10:57:05 17470 MB
+curve 10:57:35 17436 MB
+curve 10:58:05 17310 MB
+curve 10:58:35 17301 MB
+curve 10:59:05 17285 MB
+curve 10:59:35 17259 MB
+curve 11:00:06 17180 MB
+curve 11:00:36 17153 MB
+BUILD EXIT 0 11:01:06
+sizes: Assets.car 25467544 bytes (main Vmain26.app 25460712), .app 130540 KB (main 130124 KB), zipped .app 49674896 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnat11439r.app: replacing existing signature
+RNSScreen/hidesBottomBarWhenPushed warnings or errors: 26
+p11439 glitch: j05c-agent-back cfr60 ok frames 5; j05d-agent-swipe-cancel cfr60 ok frames 6; 
+p11439-ipad-light-accessibility: fails 1 shots 11 Tap on "Settings(, .*)?"... FAILED

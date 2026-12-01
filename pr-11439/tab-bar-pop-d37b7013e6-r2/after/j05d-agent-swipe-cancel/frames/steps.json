@@ -1,0 +1,128 @@
+[
+ {
+  "t": 19.431,
+  "step": "defineVariablesCommand",
+  "detail": "{\"env\": {\"MAESTRO_FILENAME\": \"j05d-agent-swipe-cancel\", \"MAESTRO_DEVICE_UDID\": \"CE9E34B9-6",
+  "status": "COMPLETED",
+  "ms": 4
+ },
+ {
+  "t": 19.438,
+  "step": "applyConfigurationCommand",
+  "detail": "{\"config\": {\"appId\": \"dev.vespin.ios\"}, \"optional\": false}",
+  "status": "COMPLETED",
+  "ms": 1
+ },
+ {
+  "t": 19.44,
+  "step": "launchAppCommand",
+  "detail": "{\"appId\": \"dev.vespin.ios\", \"clearState\": true, \"launchArguments\": {\"fixture\": \"inbox\", \"a",
+  "status": "COMPLETED",
+  "ms": 4300
+ },
+ {
+  "t": 23.742,
+  "step": "assertConditionCommand",
+  "detail": "{\"condition\": {\"visible\": {\"textRegex\": \"Add a way to resend an invite that expired.\", \"op",
+  "status": "COMPLETED",
+  "ms": 9146
+ },
+ {
+  "t": 32.891,
+  "step": "runFlowCommand",
+  "detail": "{\"commands\": [{\"defineVariablesCommand\": {\"env\": {\"MS\": \"2000\"}, \"optional\": false}}, {\"ap",
+  "status": "COMPLETED",
+  "ms": 2440
+ },
+ {
+  "t": 32.903,
+  "step": "defineVariablesCommand",
+  "detail": "{\"env\": {\"MS\": \"2000\"}, \"optional\": false}",
+  "status": "COMPLETED",
+  "ms": 0
+ },
+ {
+  "t": 32.905,
+  "step": "applyConfigurationCommand",
+  "detail": "{\"config\": {\"appId\": \"dev.vespin.ios\"}, \"optional\": false}",
+  "status": "COMPLETED",
+  "ms": 1
+ },
+ {
+  "t": 32.907,
+  "step": "assertConditionCommand",
+  "detail": "{\"condition\": {\"visible\": {\"textRegex\": \"zz-glitch-sweep-never-drawn\", \"optional\": false}}",
+  "status": "WARNED",
+  "ms": 1951
+ },
+ {
+  "t": 35.332,
+  "step": "swipeCommand",
+  "detail": "{\"startRelative\": \"1%, 55%\", \"endRelative\": \"30%, 55%\", \"duration\": 1200, \"optional\": fals",
+  "status": "COMPLETED",
+  "ms": 2836
+ },
+ {
+  "t": 38.172,
+  "step": "runFlowCommand",
+  "detail": "{\"commands\": [{\"defineVariablesCommand\": {\"env\": {\"MS\": \"2500\"}, \"optional\": false}}, {\"ap",
+  "status": "COMPLETED",
+  "ms": 3790
+ },
+ {
+  "t": 38.176,
+  "step": "defineVariablesCommand",
+  "detail": "{\"env\": {\"MS\": \"2500\"}, \"optional\": false}",
+  "status": "COMPLETED",
+  "ms": 0
+ },
+ {
+  "t": 38.177,
+  "step": "applyConfigurationCommand",
+  "detail": "{\"config\": {\"appId\": \"dev.vespin.ios\"}, \"optional\": false}",
+  "status": "COMPLETED",
+  "ms": 1
+ },
+ {
+  "t": 38.179,
+  "step": "assertConditionCommand",
+  "detail": "{\"condition\": {\"visible\": {\"textRegex\": \"zz-glitch-sweep-never-drawn\", \"optional\": false}}",
+  "status": "WARNED",
+  "ms": 3320
+ },
+ {
+  "t": 41.965,
+  "step": "swipeCommand",
+  "detail": "{\"startRelative\": \"1%, 55%\", \"endRelative\": \"90%, 55%\", \"duration\": 400, \"optional\": false",
+  "status": "COMPLETED",
+  "ms": 1718
+ },
+ {
+  "t": 43.868,
+  "step": "runFlowCommand",
+  "detail": "{\"commands\": [{\"defineVariablesCommand\": {\"env\": {\"MS\": \"2500\"}, \"optional\": false}}, {\"ap",
+  "status": "COMPLETED",
+  "ms": 3290
+ },
+ {
+  "t": 43.871,
+  "step": "defineVariablesCommand",
+  "detail": "{\"env\": {\"MS\": \"2500\"}, \"optional\": false}",
+  "status": "COMPLETED",
+  "ms": 1
+ },
+ {
+  "t": 43.874,
+  "step": "applyConfigurationCommand",
+  "detail": "{\"config\": {\"appId\": \"dev.vespin.ios\"}, \"optional\": false}",
+  "status": "COMPLETED",
+  "ms": 1
+ },
+ {
+  "t": 43.879,
+  "step": "assertConditionCommand",
+  "detail": "{\"condition\": {\"visible\": {\"textRegex\": \"zz-glitch-sweep-never-drawn\", \"optional\": false}}",
+  "status": "WARNED",
+  "ms": 2934
+ }
+]
