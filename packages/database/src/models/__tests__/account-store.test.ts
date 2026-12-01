@@ -136,16 +136,23 @@ it.layer(getTestDB())("the account store's experiments", (it) => {
     () =>
       Effect.gen(function* () {
         const userId = yield* openAccount;
-        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), false);
+        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.REWIND_FILES), false);
         yield* writeAccountPreferences(userId, {
           experiments: { [EXPERIMENT.TURN_CHANGES]: true },
         });
-        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), false);
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: true } });
-        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), true);
-        assert.equal(yield* accountExperimentOn(yield* openAccount, EXPERIMENT.SKILLS), false);
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: false } });
-        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), false);
+        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.REWIND_FILES), false);
+        yield* writeAccountPreferences(userId, {
+          experiments: { [EXPERIMENT.REWIND_FILES]: true },
+        });
+        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.REWIND_FILES), true);
+        assert.equal(
+          yield* accountExperimentOn(yield* openAccount, EXPERIMENT.REWIND_FILES),
+          false,
+        );
+        yield* writeAccountPreferences(userId, {
+          experiments: { [EXPERIMENT.REWIND_FILES]: false },
+        });
+        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.REWIND_FILES), false);
       }),
   );
 

@@ -108,7 +108,7 @@ describe("the menu bar's drawer", () => {
     );
 
     show();
-    show({ experiments: experimentsOn(EXPERIMENT.SKILLS), capabilities: [] });
+    show({ experiments: experimentsOn(EXPERIMENT.TURN_CHANGES), capabilities: [] });
 
     const update = {
       act: "restart",

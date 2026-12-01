@@ -34,7 +34,6 @@ import type { TranscriptReader } from "@repo/features/transcript-copy";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActPayload } from "@repo/host/contract";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import { EXPERIMENT } from "@repo/settings";
 import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -44,7 +43,6 @@ import {
   type QueryClient,
   useIsMutating,
   useMutation,
-  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { Duration, Effect } from "effect";
@@ -91,7 +89,6 @@ import {
   toastOnlyUndo,
   withdrawUndo,
 } from "../undo-stack.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import type { CallWhenStarted } from "../voice-call.js";
 import type { ApprovalAnswerWriter, PermissionModeWriter } from "./agent-approvals.js";
 import {
@@ -1000,7 +997,7 @@ export interface AgentsControl {
   pullRequests: ReadonlyMap<string, AgentPullRequest>;
   /** The words a dictation into an agent's box is likely to say, read off the open task. */
   keywords: readonly string[];
-  /** The skills of the open plan's repository a `/` in an agent's box offers, read once for the plan (`repository-skills.ts`), or of the agent's own where no plan is open; nothing while neither names a workspace, or while the Skills experiment is off. */
+  /** The skills of the open plan's repository a `/` in an agent's box offers, read once for the plan (`repository-skills.ts`), or of the agent's own where no plan is open; nothing while neither names a workspace. */
   readSkills: SkillSource | undefined;
   /** One answer to an inbox item, as a card sends it. */
   answerInbox: InboxAnswerer;
@@ -2497,17 +2494,13 @@ export function useAgents(input: {
   // another repository, is another one.
   // Note that a plan with no repository still reads its member's installed skills, and
   // that the plan's repository stays a dependency, so a plan moved to another repository reads afresh.
-  // While the Skills experiment is off, no box offers a skill and no sent message draws one.
-  const skillsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.SKILLS) }).data === true;
-
   const readSkills = useMemo(() => {
-    if (!skillsOn || taskId === undefined) return undefined;
+    if (taskId === undefined) return undefined;
 
     return keptSkills(() =>
       queryClient.fetchQuery(repositorySkillsQueryOptions({ taskId: taskId })),
     );
-  }, [queryClient, skillsOn, taskId, repository]);
+  }, [queryClient, taskId, repository]);
 
   // A start reads the agents as they stand when it is pressed, so the doors to it stand across draws.
   const steadyStartPrompt = useSteadyDoor(startPrompt);
