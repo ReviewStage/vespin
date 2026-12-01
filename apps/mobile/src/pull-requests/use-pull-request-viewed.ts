@@ -10,13 +10,14 @@
  * its marks go to GitHub one after another in the order pressed while another
  * file's go beside them, and a press stands drawn while it is out
  * (`useMutationState`, read on every screen alike, so a mark pressed on a
- * file's screen stands ticked on the list behind it). A mark GitHub took
- * stands over the read for as long as TanStack Query keeps it, since a read
- * already under way as it was taken may still answer with the file's earlier
- * mark; the marks are read again once it is taken, and a mark the file's
- * screen no longer holds goes after the cache's own few minutes, so one
- * changed on GitHub since is read then. One GitHub refused falls back to what
- * the read holds, its words said under the list until the next read.
+ * file's screen stands ticked on the list behind it). A press stays out
+ * until GitHub took it and the marks were read again after it, as TanStack
+ * Query keeps a mutation pending through the refetch that follows it, so no
+ * read begun before the press can undo it; it stands until that read reaches
+ * the screen, and from then on the marks are GitHub's, so one GitHub clears
+ * later, as it does when the file changes again, is drawn cleared. One GitHub
+ * refused falls back to what the read holds, its words said under the list
+ * until the next read.
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
@@ -66,11 +67,19 @@ class MarkRefused extends Error {
   }
 }
 
-/** Whether a press still stands over the read: out, taken, or refused since the marks were last read, whose words the list says. */
-function standing(state: MutationState, readAt: number): boolean {
-  if (state.error instanceof MarkRefused) return state.error.at > readAt;
+/** When a press settled: GitHub's taking it and the read after it landing, or its refusal; never for one still out. */
+function settledAt(state: MutationState): number {
+  if (state.error instanceof MarkRefused) return state.error.at;
 
-  return state.status === "pending" || state.status === "success";
+  // SAFETY: every mutation under the marks' key is built by `useFileViewed`, whose answer is the time its read landed.
+  const data = state.data as { readonly at: number } | undefined;
+
+  return data?.at ?? 0;
+}
+
+/** Whether a press still stands over the read: out, or settled since the marks the screen holds were read, whose words a refusal says. */
+function standing(state: MutationState, readAt: number): boolean {
+  return state.status === "pending" || settledAt(state) > readAt;
 }
 
 /** The member's marks as the Files screen draws them. */
@@ -143,7 +152,7 @@ function useMarks(key: PullRequestKey): Marks {
   const files =
     rows !== undefined && !("failure" in rows) && "files" in rows ? rows.files : undefined;
 
-  // When the marks were last read, so a refusal's words stand under the list until the next read.
+  // When the marks the screen holds were last read, so a press settled before it is the read's to say, and a refusal's words stand until the next read.
   const [readAt, setReadAt] = useState(0);
   useEffect(() => {
     if (rows !== undefined) setReadAt(Date.now());
@@ -237,15 +246,17 @@ export function useFileViewed(key: PullRequestKey, path: string): FileViewed {
       if ("failure" in answer || answer.outcome !== PULL_REQUEST_WRITE_OUTCOME.DONE) {
         throw new MarkRefused(answer);
       }
-    },
-    // Note that the marks are read again once GitHub took one, so the read soon says it.
-    onSuccess: () =>
-      void acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({
+
+      // Note that the press stays out until the marks are read again after GitHub took it, which answers once that read has landed, so a read begun before it never undoes it.
+      await acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({
         part: PULL_REQUEST_PART.VIEWED,
         workspaceId,
         repository,
         number,
-      }),
+      });
+
+      return { at: Date.now() };
+    },
     retry: false,
   });
 
