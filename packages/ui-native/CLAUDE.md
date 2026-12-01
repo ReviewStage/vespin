@@ -236,7 +236,8 @@ builds a control of its own.
   4, Nov 27, 2026: its 24 pt mark at the layout margin, 44 pt tall, as
   Slack's channel rows stand; its status ring, or a Manager's or an agent's
   tile with its `KindBadge`, MANAGER or AGENT, after its name, but
-  under a heading that already names its kind, such as Managers; its name,
+  without the badge under a heading that already names its kind, such as
+  Managers; its name,
   set in bold while it has news with no unread dot; and at its end the
   stop sign of a blocked task, the count of its threads that need you
   (`NeedsYouDot`'s count, in the attention fill), its sub-tasks as a
