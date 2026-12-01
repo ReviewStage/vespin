@@ -28,6 +28,15 @@ export const NO_LINE = 0;
 const TAB_COLUMNS = 4;
 
 /**
+ * A line's words without the carriage return a CRLF file ends it with. Note
+ * that we drop it here, because Swift reads "\r\n" as one character, so the
+ * view's split on "\n" would never part two rows a "\r" ends.
+ */
+function withoutReturn(line: string): string {
+  return line.endsWith("\r") ? line.slice(0, -1) : line;
+}
+
+/**
  * A patch's rows as the view takes them, each column one value: the rows'
  * kinds, a letter each (`DRAWN_ROW`); their line numbers on the old side
  * and the new, `NO_LINE` where a row stands on no side of it; and their
@@ -61,13 +70,13 @@ export function diffColumns(patch: string): DiffColumns | undefined {
     kinds.push(DRAWN_ROW.HUNK);
     oldLines.push(NO_LINE);
     newLines.push(NO_LINE);
-    lines.push(hunk.header);
+    lines.push(withoutReturn(hunk.header));
 
     for (const row of hunk.rows) {
       kinds.push(ROW_LETTER[row.kind]);
       oldLines.push(row.oldLine ?? NO_LINE);
       newLines.push(row.newLine ?? NO_LINE);
-      lines.push(row.text.replaceAll("\t", tab));
+      lines.push(withoutReturn(row.text).replaceAll("\t", tab));
     }
   }
 

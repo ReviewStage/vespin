@@ -22,3 +22,10 @@ it("hands each hunk's header and its rows as columns, numbered on the sides each
     text: ["@@ -3,3 +3,3 @@ function f()", "keep", "    old", "new", "end"].join("\n"),
   });
 });
+
+// Note that the regression this catches is a file with CRLF endings drawn as one merged row, since Swift reads "\r\n" as one character and never splits the rows apart there.
+it("hands a CRLF file's rows without their carriage returns", () => {
+  const patch = ["@@ -1 +1 @@\r", "-old\r", "+new\r"].join("\n");
+
+  expect(diffColumns(patch)?.text).toBe(["@@ -1 +1 @@", "old", "new"].join("\n"));
+});
