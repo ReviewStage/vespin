@@ -2537,6 +2537,33 @@ body,
   --ui-pane-bar-height: calc(var(--frame-head-tabs-height) + 1px);
 }
 
+/* The page's columns read across as one head, as a chat app's split view
+   does: the side panel beside it stands its rows on the views' row and the
+   thread's under it, so each hairline runs on through the columns. The line
+   naming a tab's task, under the strip, is as tall as the views' row, and
+   the tab's bar under it as tall as the thread's head (`PaneBar`), which is
+   that same height. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > .desktop-task
+  > .agent-page
+  ~ .side-panel {
+  --ui-pane-bar-height: calc(var(--frame-head-tabs-height) + 1px);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > .desktop-task
+  > .agent-page
+  ~ .side-panel
+  > .ui-tab-notice {
+  box-sizing: border-box;
+  min-height: var(--ui-pane-bar-height);
+  padding-block: 0;
+}
+
 /* A Manager's head is one block on one hairline, its views' bar's. */
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
