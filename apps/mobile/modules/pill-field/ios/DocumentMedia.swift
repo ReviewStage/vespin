@@ -509,10 +509,12 @@ final class MediaView: UIView {
     generator.appliesPreferredTrackTransform = true
     generator.maximumSize = pixels
     let wanted = media
+    // Note that a frame asked for before the size was read lands after the one asked at that size only to be dropped, so it never draws over it.
+    let sized = size
     generator.generateCGImageAsynchronously(for: .zero) { [weak self] image, _, _ in
       guard let image else { return }
       DispatchQueue.main.async {
-        guard let self, self.media == wanted, self.near else { return }
+        guard let self, self.media == wanted, self.size == sized, self.near else { return }
         self.picture.image = UIImage(cgImage: image)
       }
     }
