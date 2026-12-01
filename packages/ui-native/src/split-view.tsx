@@ -690,8 +690,8 @@ export function SidebarColumn({ view }: { readonly view: ReactNode }) {
   const colors = useColors();
 
   return (
-    // Note that the sidebar's list takes the brand's accent as its tint, which the system's own selection fills with, rather than the ink the screens take, which drew the selection a black capsule over its words.
-    <Host style={{ flex: 1 }} modifiers={[tint(colors.ACCENT)]}>
+    // Note that the sidebar's list takes the brand's selection fill as its tint, which the system's own selection fills with, rather than the ink the screens take, which drew the selection a black capsule over its words; it is the accent in light, and in dark the light theme's darker accent, since the system draws a selected row's words white, which read on the dark accent at about 2:1 (`SELECTION_FILL`).
+    <Host style={{ flex: 1 }} modifiers={[tint(colors.SELECTION_FILL)]}>
       {view}
     </Host>
   );
