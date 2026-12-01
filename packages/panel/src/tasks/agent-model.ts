@@ -621,15 +621,14 @@ export function modelConnectWords(model: CatalogModel): string | undefined {
 }
 
 /**
- * The catalog as a Start on `device` in a workspace meets it: Gemini's
- * models only where the workspace has Gemini on (`modelsInWorkspace`), and a
- * model no credential of the
- * account's pays for (`credentialMissing`) runs there all the same where the
- * Mac lists its provider (`MacOffer.providers`, the service's
- * `macRunsProvider`), since a local agent runs on the Mac's own sign-in to
- * its harness (`AGENT_PAYER.MAC_SIGN_IN`) and needs none; in the cloud, and
- * for a provider the Mac runs no harness of, the catalog as read, the same
- * array where nothing changes. Every surface that offers a Start reads its
+ * The catalog as a Start on `device` in a workspace meets it. Gemini's
+ * models stand only where the workspace has Gemini on (`modelsInWorkspace`).
+ * A model no credential of the account's pays for (`credentialMissing`) runs
+ * there all the same where the Mac lists its provider (`MacOffer.providers`,
+ * the service's `macRunsProvider`), since a local agent runs on the Mac's own
+ * sign-in to its harness (`AGENT_PAYER.MAC_SIGN_IN`) and needs none; in the
+ * cloud, and for a provider the Mac runs no harness of, it stands as read.
+ * The same array where nothing changes. Every surface that offers a Start reads its
  * catalog through this, so its menu, its banner, and its hold agree.
  */
 export function modelsRunOn(

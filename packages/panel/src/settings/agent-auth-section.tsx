@@ -1432,7 +1432,12 @@ function useCredentials({
   // Setup hears whether either harness can now start an agent.
   useEffect(() => {
     if (answer === undefined || onConnected === undefined) return;
-    onConnected(harnesses.some((provider) => harnessReady(answer, provider)));
+    // Note that a Gemini key readies no setup while Gemini launches no agent; its launch's PR counts it.
+    onConnected(
+      harnesses.some(
+        (provider) => provider !== PROVIDER_KEY_PROVIDER.GOOGLE && harnessReady(answer, provider),
+      ),
+    );
   }, [answer, onConnected, harnesses]);
 
   return { answer, readFailed, retry: () => retryKeys.mutate() };
