@@ -200,6 +200,9 @@ const OPENER_EVENT = {
   [OPENED_AS.APP]: SERVER_PULL_REQUEST_OPENER.APP,
 } as const satisfies Record<OpenedAs, string>;
 
+/** What an opened pull request's answer tells the agent to do next, at the moment it can. */
+const OPENED_NEXT = `Once you have checked it, say how with ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}.`;
+
 /** What a call answers, as the model reads it: the pull request opened and as whom, or why none was. */
 export type PullRequestToolResult =
   | {
@@ -207,6 +210,7 @@ export type PullRequestToolResult =
       readonly url: string;
       readonly number: number;
       readonly openedAs: OpenedAs;
+      readonly next: string;
       readonly note?: string;
     }
   | { readonly status: typeof ACTION_RESULT_STATUS.REJECTED; readonly reason: string };
@@ -447,6 +451,7 @@ function answerOf(ended: Settled, openedAs: OpenedAs, note?: string): PullReques
     url: ended.url,
     number: ended.number,
     openedAs,
+    next: OPENED_NEXT,
     ...(note === undefined ? undefined : { note }),
   };
 }
