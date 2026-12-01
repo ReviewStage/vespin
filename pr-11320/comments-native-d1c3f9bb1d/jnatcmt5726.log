@@ -1,0 +1,69 @@
+4507 pinned to df62ab1fbe (wanted df62ab1fbe8371826e887f2b706f2a66e54f9034)
+built main 1fe381bd83 + rig head (main 251d0fbfd9 base; it conflicts with newer main in pnpm-workspace.yaml) #rig d1c3f9bb1d as d1c3f9bb1d
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 08:06:24 12312 MB
+curve 08:06:54 11936 MB
+curve 08:07:25 19642 MB
+curve 08:07:55 19638 MB
+curve 08:08:25 19369 MB
+curve 08:08:55 19242 MB
+curve 08:09:25 19361 MB
+curve 08:09:55 19219 MB
+curve 08:10:26 19051 MB
+curve 08:10:56 18976 MB
+curve 08:11:26 18941 MB
+curve 08:11:56 18898 MB
+curve 08:12:26 18868 MB
+curve 08:12:57 18841 MB
+curve 08:13:27 18819 MB
+curve 08:13:57 18785 MB
+curve 08:14:27 18853 MB
+curve 08:14:57 18846 MB
+curve 08:15:28 18826 MB
+curve 08:15:58 18760 MB
+curve 08:16:28 18663 MB
+curve 08:16:58 18641 MB
+curve 08:17:28 18601 MB
+curve 08:17:58 18566 MB
+curve 08:18:29 18520 MB
+curve 08:18:59 18481 MB
+curve 08:19:29 18323 MB
+curve 08:19:59 18234 MB
+curve 08:20:29 17754 MB
+curve 08:20:59 17648 MB
+curve 08:21:30 17558 MB
+curve 08:22:00 17370 MB
+curve 08:22:30 17241 MB
+curve 08:23:00 17078 MB
+curve 08:23:30 17068 MB
+curve 08:24:00 17032 MB
+curve 08:24:31 16944 MB
+curve 08:25:01 16831 MB
+curve 08:25:31 16788 MB
+curve 08:26:01 16781 MB
+curve 08:26:31 16751 MB
+curve 08:27:01 16757 MB
+curve 08:27:31 16820 MB
+curve 08:28:01 16775 MB
+curve 08:28:32 16585 MB
+curve 08:29:02 16579 MB
+curve 08:29:32 16553 MB
+curve 08:30:02 16549 MB
+curve 08:30:32 16512 MB
+curve 08:31:02 16455 MB
+BUILD EXIT 0 08:31:32
+sizes: Assets.car 25493496 bytes (main Vmain26.app 25460712), .app 130580 KB (main 130124 KB), zipped .app 49710414 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnatcmt5726.app: replacing existing signature
+p11322-iphone-light-description-comment: fails 1 shots 14 Assert that "Add a comment" is visible... FAILED
+p11322-iphone-light-page-comment: fails 2 shots 8   Tap on point (10%,27.7%)... FAILED
+p11322-iphone-dark-description-comment: fails 1 shots 14 Assert that "Add a comment" is visible... FAILED
+p11322-iphone-dark-page-comment: fails 2 shots 8   Tap on point (10%,27.7%)... FAILED
+p11322-ipad27-light-description-comment: fails 1 shots 13 Assert that id: description-words is visible... FAILED
+p11322-ipad27-light-page-comment: fails 1 shots 8 Assert that "Is seven days the right window?" is visible... FAILED
+p11322-ipad27-dark-description-comment: fails 1 shots 13 Assert that id: description-words is visible... FAILED
+p11322-ipad27-dark-page-comment: fails 1 shots 8 Assert that "Is seven days the right window?" is visible... FAILED
