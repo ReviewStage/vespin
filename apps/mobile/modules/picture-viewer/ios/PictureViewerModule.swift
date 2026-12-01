@@ -407,6 +407,8 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     captionBox.clipsToBounds = true
     captionBox.translatesAutoresizingMaskIntoConstraints = false
     captionBox.accessibilityIdentifier = "picture-viewer-caption"
+    // Note that the caption takes no touch, so a tap on it still shows or hides the bars and a swipe from it still pages, as both land on the picture beneath.
+    captionBox.isUserInteractionEnabled = false
     view.addSubview(captionBox)
 
     captionLabel.font = .preferredFont(forTextStyle: .footnote)
