@@ -143,37 +143,6 @@ prepare_simulator() {
     xcrun simctl install "$1" "$app"
 }
 
-# Prints the pid of the push daemon (apsd) running on the simulator `$1`, as
-# its own launchd lists it, or nothing where none runs.
-push_daemon_pid() {
-    xcrun simctl spawn "$1" launchctl list 2>/dev/null |
-        awk '$3 == "com.apple.apsd" && $1 ~ /^[0-9]+$/ { print $1 }'
-}
-
-# Sends the signal `$2` (STOP or CONT) to the simulator `$1`'s push daemon.
-# Note that on a virtual Mac, as GitHub's runners are, the simulator's apsd
-# reconnects to APNs some twenty times a second for as long as it runs,
-# since it can fetch no certificate there ("Could not get certificate from
-# simulator ... MobileActivation ... Client is not supported"), which held
-# the simulator's other daemons up for over a minute at a time: launchd took
-# 97 seconds to start WebKit's processes, and pkd's stall left WebKit's GPU
-# process unresponsive until WebKit gave the page up
-# (`GPUProcessCrashedTooManyTimes`), as run 46538196256 shows. No flow needs
-# APNs, the app's fixture runs naming the phone by a token of their own, so
-# the daemon is stopped while the flows run, and goes on for the
-# notification flow's `simctl push`. A daemon that cannot be found or
-# signaled is said so in the run's log, and the flows run all the same,
-# since the daemon only slows them.
-signal_push_daemon() {
-    local pid
-    pid=$(push_daemon_pid "$1")
-    if [[ -z "$pid" ]]; then
-        echo "warning: no apsd found running on the simulator to send SIG$2; the flows run with it as it is" >&2
-    elif ! kill "-$2" "$pid"; then
-        echo "warning: could not send SIG$2 to the simulator's apsd (pid $pid); the flows run with it as it is" >&2
-    fi
-}
-
 # Sets the simulator `$1`'s appearance to `$2`. Note that the simulator's own
 # appearance is set, because Maestro's `setDarkMode` leaves an iOS simulator
 # light.
@@ -299,9 +268,7 @@ run_flows() {
     rm -rf "$2"
     xcrun simctl terminate "$1" "$bundle_id" 2>/dev/null || true
     local failed=0
-    signal_push_daemon "$1" STOP
     run_suite "$1" "$2" || failed=1
-    signal_push_daemon "$1" CONT
     if ((notification)); then
         run_notification_flow "$1" "$2/notification" || failed=1
     fi
