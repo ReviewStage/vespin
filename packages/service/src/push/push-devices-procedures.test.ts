@@ -93,7 +93,7 @@ function post(
   });
 }
 
-/** The headers an iOS build at hosted API version 8 names itself by. */
+/** The headers an iOS build at hosted API version 11 names itself by. */
 const IOS_AT_11 = { "vespin-client": "ios/1.4.0", "vespin-api-version": "11" };
 
 /** A device token as Apple spells one, 32 bytes of hex, synthetic, in upper case to see it lowered. */
