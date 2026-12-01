@@ -4,8 +4,8 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { noDatabase } from "@repo/database/testing/no-database";
 import { workspaceInvitationsProcedures } from "@repo/service/accounts/workspace-invitations-procedures";
 import { githubProcedures } from "@repo/service/github/github-procedures";
-import { hostedFetch } from "@repo/service/orpc/handler";
 import type { WebServices } from "@repo/service/runtime";
+import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
 import { type Context, Effect, Option } from "effect";
 import { act } from "react";
 import { afterEach, expect, vi } from "vitest";
@@ -60,7 +60,7 @@ const serve = (session: Session, asked: string[]) =>
         Option.fromNullishOr(request.headers.get("cookie") === PAGE_COOKIE ? session : null),
       );
 
-    const route = hostedFetch({
+    const route = hostedFetchAsClient({
       github: githubProcedures({
         resolveUserId: () => Effect.succeed(Option.none()),
         resolveSessionUserId,

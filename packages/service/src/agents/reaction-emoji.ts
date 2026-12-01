@@ -9,8 +9,6 @@
  * A build before `HOSTED_API_VERSION` 10 reads a reaction of 👍 or 👎
  * alone, and drops a whole message whose row carries any other kind, so a
  * Manager's chat is read to it with those two alone (`readsAnyReaction`).
- * A request that names no version, a build from before the headers, is one
- * of those.
  */
 
 import { presentedClient } from "@repo/features/client-identity";

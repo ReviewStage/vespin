@@ -21,11 +21,11 @@ import { readEither } from "@repo/wire/effect";
 import { Clock, Context, Duration, Effect, Layer, Option, Queue, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { syncHub } from "../sync/hub.js";
 import { Sync, type SyncService } from "../sync/watch.js";
 import { announcingClock, driven } from "../testing/clock-driven.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { descriptionCommentsProcedures } from "./description-comments-procedures.js";
 
 /**
@@ -120,7 +120,7 @@ const onHub = Effect.gen(function* () {
     Effect.provide(services),
   )) as Context.Context<WebServices>;
 
-  const handle = hostedFetch({
+  const handle = hostedFetchAsClient({
     descriptionComments: descriptionCommentsProcedures({
       resolveUserId: (asked) =>
         Effect.succeed(

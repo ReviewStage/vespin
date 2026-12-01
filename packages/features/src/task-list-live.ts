@@ -845,7 +845,6 @@ export function taskSummaryOf(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     repository: row.repository,
-    openedAt: row.createdAt,
     ...(row.ownerId === NO_TASK_OWNER ? undefined : { ownerId: row.ownerId }),
     ...(row.ownerId === NO_TASK_OWNER || row.ownerName === null
       ? undefined

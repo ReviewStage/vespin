@@ -65,7 +65,6 @@ import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import {
   connectWorkspaceGitHub,
@@ -81,6 +80,7 @@ import {
   openTokenMember,
   repositoryIdOf,
 } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import type { GitHubApp } from "./github-app.js";
 import { setInstallationStatus } from "./github-installations.js";
 import { githubProcedures } from "./github-procedures.js";
@@ -218,7 +218,7 @@ const routeOver = (
       Effect.provide(services),
     );
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       github: githubProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(

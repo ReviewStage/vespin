@@ -4,11 +4,7 @@
  * The same rows, joins, and rule of who may read them as `listWorkspaces`
  * (`WORKSPACES_READ`). What the held read works out from a row is worked
  * out in the statement, so a row carries no photo's bytes: its digest
- * (`LIVE_PHOTO_VERSION`), and an installation's standing. Note that
- * `linearActive` is still answered, as null, because a desktop from v0.22.0
- * fails its follow on a row without it: no workspace connects Linear any
- * more. The key goes with the minimum supported desktop version, not with a
- * service deploy.
+ * (`LIVE_PHOTO_VERSION`), and an installation's standing.
  *
  * It is woken on the account's topic and on each of its workspaces'. A
  * workspace's name and photo, the slugs it stood under before, its members,
@@ -65,7 +61,6 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
           own: sql<boolean>`${personalWorkspace.userId} is not null`,
           personal: sql<boolean>`exists(select 1 from ${personalWorkspace} as "first" where "first"."organization_id" = ${organization.id})`,
           role: member.role,
-          linearActive: sql<null>`null::boolean`,
           memberCount: sql<number>`(select count(*)::int from ${member} as "members" where "members"."organization_id" = ${organization.id})`,
           photoVersion: LIVE_PHOTO_VERSION,
           // Note that the owner is left-joined on the reader's own first workspace alone, so their picture is null on every other.

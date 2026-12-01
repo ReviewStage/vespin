@@ -49,7 +49,7 @@
  * built: a save of one is refused as an invalid request unless the account
  * has it on, as a provider the service does not offer it; that is the
  * refusal every procedure declares, so no client's contract widens for it. Every answer leaves Cursor's keys out for a client built before
- * `HOSTED_API_VERSION` 4, or one that names no version, since such a build
+ * `HOSTED_API_VERSION` 4, since such a build
  * cannot decode a key whose provider is `cursor` and would lose the whole
  * answer over it; it is answered the rest, as if Cursor's were not there.
  */

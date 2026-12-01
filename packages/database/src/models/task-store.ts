@@ -770,10 +770,7 @@ function runsOnOf(
 }
 
 /**
- * The row as one line of the list, its owner and its assignee named by `names`. Note that
- * `openedAt` is still answered, as the start, because a desktop through
- * v0.7.1 refuses a summary without it. It goes once a release whose decoder
- * treats it as optional has shipped and v0.7.1 is no longer supported. A pin,
+ * The row as one line of the list, its owner and its assignee named by `names`. A pin,
  * the reader's own `pinnedAt` and the `pinPosition` they dragged it to, is
  * answered only where it stands; an owner whose account is gone is named by
  * nothing.
@@ -796,7 +793,6 @@ function summaryOf(
     createdAt,
     updatedAt: row.updatedAt.getTime(),
     repository: row.repository,
-    openedAt: createdAt,
     ...(row.userId === null ? undefined : { ownerId: row.userId }),
     ...(row.userId === null || owner === undefined
       ? undefined

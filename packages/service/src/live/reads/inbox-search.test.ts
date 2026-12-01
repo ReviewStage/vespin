@@ -295,23 +295,20 @@ it.layer(getTestDB())("the Inbox search read", (it) => {
       }),
   );
 
-  it.effect(
-    "finds an item on no task by its agent's name, and answers that agent, only for a build that reads one",
-    () =>
-      Effect.gen(function* () {
-        const userId = yield* openUser;
-        const workspaceId = yield* openWorkspace(userId);
-        const agent = yield* openAgent(userId, { taskId: null, workspaceId });
-        const posted = yield* post(agent, "watch", "Cut the release?", "The branch is green.");
+  it.effect("finds an item on no task by its agent's name, and answers that agent", () =>
+    Effect.gen(function* () {
+      const userId = yield* openUser;
+      const workspaceId = yield* openWorkspace(userId);
+      const agent = yield* openAgent(userId, { taskId: null, workspaceId });
+      const posted = yield* post(agent, "watch", "Cut the release?", "The branch is green.");
 
-        // The agent has no title, so it is shown by its model, `claude opus 5.5`.
-        assert.deepEqual(yield* searchedBy(userId, "opus", TASKLESS_LIVE.CARRIED), {
-          items: [posted],
-          tasks: [],
-          agents: [agent.agentId],
-        });
-        assert.deepEqual(yield* searchedBy(userId, "opus"), { items: [], tasks: [], agents: [] });
-      }),
+      // The agent has no title, so it is shown by its model, `claude opus 5.5`.
+      assert.deepEqual(yield* searchedBy(userId, "opus", TASKLESS_LIVE.CARRIED), {
+        items: [posted],
+        tasks: [],
+        agents: [agent.agentId],
+      });
+    }),
   );
 
   it.effect(

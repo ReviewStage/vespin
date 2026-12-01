@@ -72,7 +72,6 @@ import {
 import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { automationRunsRead, automationsRead } from "../live/reads/automations.js";
-import { hostedFetch } from "../orpc/handler.js";
 import {
   type ModelCatalog,
   modelCatalogOf,
@@ -86,6 +85,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { harnessFor, openedOnBoot, scriptedHarnessLayer } from "../testing/native-harness-fake.js";
 import { automationsProcedures } from "./automations-procedures.js";
 
@@ -193,7 +193,7 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
     // SAFETY: the automation procedures yield the database, the clock, GitHub, its HTTP client, and the catalog alone, which is all a test provides of the web runtime's services.
     const webServices = services as Context.Context<WebServices>;
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       automations: automationsProcedures({
         // The account read as `resolveHostedUserId` reads it: the bearer where one is carried, else the session cookie.
         resolveUserId: (incoming: Request) =>
