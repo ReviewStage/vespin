@@ -268,7 +268,7 @@ const failedOn = (said: string): WireValue => ({
 
 test.each([
   {
-    name: "Google's quota refusal ends the turn on the key's limit, with the usage-limit notice where no other key has room",
+    name: "Google's quota refusal ends the turn on the key's limit, with the usage-limit notice",
     end: [
       failedOn(
         "Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: []",
