@@ -456,18 +456,24 @@ function fakeService() {
 
       const settled = (answer: ItemsAnswer) =>
         itemsStalledAt ?? answer.queries.stamps.digest ?? "0";
+      // Note that a stalled id is one a long transaction holds back, as its answers say.
+      const stalled = () => itemsStalledAt !== undefined;
 
       // Note that a read past an id the fake never answered, as one kept on disk by an earlier launch, is answered whole, as the service answers a reader too far behind.
       if (sync === "" || !itemsBySync.at.has(sync)) {
         const whole = live.items.first();
 
         return Effect.succeed(
-          "failure" in whole ? whole : bySyncId(whole, undefined, settled(whole), itemsBySync),
+          "failure" in whole
+            ? whole
+            : bySyncId(whole, undefined, settled(whole), itemsBySync, stalled()),
         );
       }
 
       return Effect.map(live.items.poll(sync), (answer) =>
-        "failure" in answer ? answer : bySyncId(answer, sync, settled(answer), itemsBySync),
+        "failure" in answer
+          ? answer
+          : bySyncId(answer, sync, settled(answer), itemsBySync, stalled()),
       );
     });
 
@@ -1359,6 +1365,7 @@ function bySyncId(
   past: string | undefined,
   next: string,
   items: ItemsBySync,
+  heldBack: boolean,
 ): ItemsAnswer {
   for (const row of answer.queries.items.rows ?? []) {
     const id = itemIdOf(row);
@@ -1401,7 +1408,7 @@ function bySyncId(
   const part = (query: SealedLiveQueryWire, rows: readonly unknown[]): SealedLiveQueryWire => ({
     ...query,
     ...(query.rows === undefined ? undefined : { rows }),
-    sync: past === undefined ? { next } : { past, next },
+    sync: { ...(past === undefined ? undefined : { past }), next, ...(heldBack && { heldBack }) },
     ...(past === undefined ? undefined : { gone }),
   });
 
