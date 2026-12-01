@@ -14,9 +14,15 @@ import {
 } from "@repo/ui-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo } from "react";
+import { useMemberPictures } from "../member-pictures.js";
 import { LINK_OPENS, useOpenLink } from "../open-link.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
-import { threadOpen, useCommentSettle, useTaskComments } from "../tasks/use-comments.js";
+import {
+  commentAgents,
+  threadOpen,
+  useCommentSettle,
+  useTaskComments,
+} from "../tasks/use-comments.js";
 import {
   type PageElement,
   type PageSpot,
@@ -162,9 +168,7 @@ function NewPageComment({
   };
 
   const heading =
-    spot.element === undefined
-      ? title.trim() || WORDS.WHOLE_PAGE
-      : quoteOf(spot.element.quote);
+    spot.element === undefined ? title.trim() || WORDS.WHOLE_PAGE : quoteOf(spot.element.quote);
 
   return (
     <>
@@ -207,6 +211,14 @@ export function PageThreadsScreen() {
     [threads],
   );
 
+  // Note that each row names its writer as the task's comments do, an agent by its name and harness and a member by their picture.
+  const pictureOf = useMemberPictures();
+
+  const agents = useMemo(
+    () => commentAgents([...(overview?.agents ?? []), ...(overview?.archived ?? [])]),
+    [overview],
+  );
+
   return (
     <>
       <CommentSheetBar path={commentPath(overview)} half={half} />
@@ -221,7 +233,15 @@ export function PageThreadsScreen() {
           }
         >
           <RowForEach data={listed} keyOf={(thread) => thread.id}>
-            {(thread) => <CommentRow thread={thread} now={now} onSettle={settle} />}
+            {(thread) => (
+              <CommentRow
+                thread={thread}
+                now={now}
+                agents={agents}
+                pictureOf={pictureOf}
+                onSettle={settle}
+              />
+            )}
           </RowForEach>
         </RowList>
       </Screen>
