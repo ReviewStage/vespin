@@ -125,7 +125,7 @@ import { previewTree, type RowPreview } from "./row-preview-model.js";
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
 import { sparedMarksDropped } from "./task-row-fit-model.js";
-import { NativeTaskRowContent } from "./task-row-native.js";
+import { NativeTaskRowContent, type NativeTaskRowInput } from "./task-row-native.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -266,6 +266,13 @@ function menuGroupFilled(group: RowMenuGroup): boolean {
 
 /** The tree of a row whose menu offers nothing, such as one in Select mode: no groups, so no menu and no Actions. */
 const EMPTY_TREE = JSON.stringify({ groups: [] });
+
+/** A row's frame as its one native view draws it under the native rows probe: its placement, menu, swipes, and what VoiceOver hears, as one JSON value, and where a press in its menu or a swipe goes (STAG-6494). */
+export type NativeRowFrame = {
+  readonly frame: string;
+  readonly onMenuPress: (path: readonly number[]) => void;
+  readonly onSwipePress: (path: readonly number[]) => void;
+};
 
 /** The acts a row carries: a swipe from either edge, the same acts in its long press menu, what that menu holds alone, and the preview it lifts. */
 type RowActs = {
@@ -677,9 +684,12 @@ export function RowFrame({
   column,
   now,
   testId,
+  native,
 }: RowActs & {
   readonly id: string;
   readonly row: ReactElement;
+  /** Under the native rows probe, the row's one native view handed its whole frame, drawn in place of the stacks that stand `row` (STAG-6494). */
+  readonly native?: ((frame: NativeRowFrame) => ReactElement) | undefined;
   /** What a flow finds the row by, its kind's id (`ROW_TEST_ID`), beside its words, so it never matches the same words elsewhere on screen. */
   readonly testId?: RowTestId | undefined;
   /** The row's top and bottom inset, where it stands roomier than the list's own, as an Inbox thread does. */
@@ -776,6 +786,49 @@ export function RowFrame({
   });
 
   const pickedHere = pickedRows?.has(id) === true;
+
+  // Note that under the probe a row's frame is drawn natively on the row's one view, with no `@expo/ui` stack around it; a row asking a question or standing in a pick list keeps its stacks (STAG-6494).
+  if (native !== undefined && question === undefined && pickedRows === undefined) {
+    const swiping = !plain && swiped.length > 0 && !(voiceOver && heard !== undefined);
+    const edges = [trailingActions, leadingActions] as const;
+    const fill = (tone: RowActionTone) => fills[SWIPE_FILL[tone]];
+
+    const leading =
+      (dot ?? true) ? inset.dotted : inset.margin + (column ?? LEAD_COLUMN.ROW).gutter;
+
+    return native({
+      frame: JSON.stringify({
+        id,
+        testId,
+        placement: {
+          leading: leading - ROW_INSET.FILL,
+          trailing: inset.margin - ROW_INSET.FILL,
+          vertical: vertical ?? ROW_INSET.VERTICAL,
+          fill: ROW_INSET.FILL,
+          selected,
+          selectedInk: colors.SELECTED,
+          radius: RADIUS.SIDEBAR_ROW,
+          reach: disclosed ? inset.margin + chevronRoom : 0,
+          separatorTint: colors.CHIP_EDGE,
+          separatorLeading: inset.text + (indent ?? 0),
+          system,
+        },
+        menu: plain || disclosed ? undefined : { tree, previewed },
+        heardMenu: heard === undefined ? undefined : tree,
+        heard:
+          heard === undefined
+            ? undefined
+            : { label: heard.label, value: heardValue(heard.value), button: open !== undefined },
+        swipes: swiping
+          ? JSON.stringify(edges.map((edge) => swipeTree(edge, fill, inks)))
+          : undefined,
+        link,
+        focusRingOff: open !== undefined,
+      }),
+      onMenuPress: pressMenu,
+      onSwipePress: (path) => pressAt(edges, path)?.(),
+    });
+  }
 
   // Note that in a pick list every row keeps the check's room at its end, picked or not, so its words never shift as a pick comes and goes.
   const shown =
@@ -1763,10 +1816,9 @@ export function TaskRow(props: TaskRowProps) {
   const dark = useColorScheme() === "dark";
 
   // Note that under the probe a task's row is one native view, drawn from one value, its frame staying `RowFrame`'s; a Manager's or an agent's row, which leads with its tile and its kind's badge, draws as before (STAG-6494).
-  const native: ReactElement | undefined =
-    NATIVE_ROWS_PROBE && props.agent === undefined ? (
-      <NativeTaskRowContent
-        input={{
+  const nativeInput: NativeTaskRowInput | undefined =
+    NATIVE_ROWS_PROBE && props.agent === undefined
+      ? {
           name,
           marked: searchedTitleMarkdown(name, searched),
           unread,
@@ -1800,11 +1852,10 @@ export function TaskRow(props: TaskRowProps) {
           at: props.at,
           now: minute,
           taskKey,
-        }}
-      />
-    ) : undefined;
+        }
+      : undefined;
 
-  const row: ReactElement = native ?? (
+  const row: ReactElement = (
     <HStack modifiers={[padding({ leading: depth * column })]}>
       <RowHead
         look={look}
@@ -1907,6 +1958,11 @@ export function TaskRow(props: TaskRowProps) {
       menuActions={[...foldActions(fold, SUB_TASK_FOLD), ...(props.menuActions ?? [])]}
       heard={props.heard ?? taskHeard(props, minute)}
       now={minute}
+      native={
+        nativeInput === undefined
+          ? undefined
+          : (frame) => <NativeTaskRowContent input={nativeInput} frame={frame} />
+      }
     />
   );
 }

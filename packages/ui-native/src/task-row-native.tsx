@@ -15,6 +15,7 @@ import { type NativeSyntheticEvent, PixelRatio, useColorScheme } from "react-nat
 import { useScaledSize } from "./accessibility.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import type { NativeRowFrame } from "./list-row.js";
 import {
   WORKING_CELL,
   WORKING_DOTS,
@@ -80,7 +81,10 @@ interface PickedPlace {
 
 interface NativeTaskRowProps {
   readonly row: string;
+  readonly frame: string;
   readonly onStatusPick: (event: NativeSyntheticEvent<PickedPlace>) => void;
+  readonly onMenuPress: (event: NativeSyntheticEvent<PickedPlace>) => void;
+  readonly onSwipePress: (event: NativeSyntheticEvent<PickedPlace>) => void;
 }
 
 /** The native view, the app's own interactions module's (`TaskRowView.swift`). */
@@ -160,7 +164,14 @@ function workingCells(side: number) {
  * a view of ours per piece. Its frame, menu, preview, and swipes stay the
  * row's (`RowFrame`).
  */
-export function NativeTaskRowContent({ input }: { readonly input: NativeTaskRowInput }) {
+export function NativeTaskRowContent({
+  input,
+  frame,
+}: {
+  readonly input: NativeTaskRowInput;
+  /** The row's frame in its list, drawn on the same view (`RowFrame`'s `native`). */
+  readonly frame: NativeRowFrame;
+}) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const glyph = useScaledSize(input.ringMark);
@@ -318,5 +329,13 @@ export function NativeTaskRowContent({ input }: { readonly input: NativeTaskRowI
     input.statusMenu?.choices[at]?.onPress();
   };
 
-  return <NativeTaskRow row={row} onStatusPick={(event) => pick(event.nativeEvent.path)} />;
+  return (
+    <NativeTaskRow
+      row={row}
+      frame={frame.frame}
+      onStatusPick={(event) => pick(event.nativeEvent.path)}
+      onMenuPress={(event) => frame.onMenuPress(event.nativeEvent.path)}
+      onSwipePress={(event) => frame.onSwipePress(event.nativeEvent.path)}
+    />
+  );
 }

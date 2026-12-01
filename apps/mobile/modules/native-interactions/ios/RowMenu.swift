@@ -71,7 +71,7 @@ private struct RowMenuData: Decodable {
 }
 
 /// The swipes from one edge (`SwipeEdgeTree`).
-private struct SwipeEdgeData: Decodable {
+struct SwipeEdgeData: Decodable {
   let full: Bool
   let nodes: [MenuNodeData]
 }
@@ -296,7 +296,7 @@ func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping PressPlace
 }
 
 /// A row's menu items, read from its tree as the menu opens: each group after a divider but the first, under the menu's title where it has one, as Messages heads a held message's menu by its time.
-private struct RowMenuItems: View {
+struct RowMenuItems: View {
   let json: String
   let press: PressPlace
 
@@ -320,7 +320,7 @@ private struct RowMenuItems: View {
 }
 
 /// A row's preview, read from its tree as the menu opens.
-private struct RowMenuPreview: View {
+struct RowMenuPreview: View {
   let json: String
 
   var body: some View {
@@ -470,7 +470,7 @@ internal struct RowSwipesModifier: ViewModifier, Record {
 }
 
 /// The swipes from one edge, or none where it has none.
-private struct SwipeEdge: ViewModifier {
+struct SwipeEdge: ViewModifier {
   let edge: HorizontalEdge
   let place: Int
   let data: SwipeEdgeData?
@@ -550,11 +550,17 @@ internal struct RowHeardModifier: ViewModifier, Record {
 }
 
 /// The Actions themselves, read from the tree only while something reads them.
-private struct HeardActions: ViewModifier {
+struct HeardActions: ViewModifier {
   let json: String
   let press: PressPlace
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+
+  // Note that the initializer is spelled out, since the private environment readers would leave the memberwise one private to this file.
+  init(json: String, press: @escaping PressPlace) {
+    self.json = json
+    self.press = press
+  }
 
   func body(content: Content) -> some View {
     let read = voiceOver || switchControl || GCKeyboard.coalesced != nil || heardActsAsked

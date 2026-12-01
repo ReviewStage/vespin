@@ -98,15 +98,72 @@ struct TaskRowData: Decodable {
   let end: [EndMarkData]
 }
 
+/// Where a row stands in its list (`rowPlacement`): its insets, the selection's fill, and its hairline.
+struct RowPlacementData: Decodable {
+  let leading: CGFloat
+  let trailing: CGFloat
+  let vertical: CGFloat
+  let fill: CGFloat
+  let selected: Bool
+  let selectedInk: String
+  let radius: CGFloat
+  let reach: CGFloat
+  let separatorTint: String
+  let separatorLeading: CGFloat
+  let system: Bool
+}
+
+/// What VoiceOver hears of a row as one element.
+struct RowHeardData: Decodable {
+  let label: String
+  let value: String
+  let button: Bool
+}
+
+/// The menu a long press opens on the row, and whether it lifts a preview.
+struct RowMenuFrameData: Decodable {
+  let tree: String
+  let previewed: Bool
+}
+
+/// A row's whole frame, as `RowFrame` stands it, drawn natively on the row's one view.
+struct RowFrameData: Decodable {
+  let id: String
+  let testId: String?
+  let placement: RowPlacementData
+  let menu: RowMenuFrameData?
+  /// The tree VoiceOver's Actions are read from, where the row is heard as one element.
+  let heardMenu: String?
+  let heard: RowHeardData?
+  let swipes: String?
+  let link: String?
+  let focusRingOff: Bool
+}
+
 // MARK: - The props
 
 /// The row's one value, as JSON, and what a pick in its Status menu sends.
 public final class TaskRowViewProps: UIBaseViewProps {
   @Field var row: String = ""
+  /// The row's frame in its list, as `RowFrame` would stand it in `@expo/ui` stacks (`RowFrameData`); none where those stacks still stand it.
+  @Field var frame: String = ""
   var onStatusPick = EventDispatcher()
+  var onMenuPress = EventDispatcher()
+  var onSwipePress = EventDispatcher()
 
   private var decodedJSON: String?
   private var decoded: TaskRowData?
+  private var decodedFrameJSON: String?
+  private var decodedFrame: RowFrameData?
+
+  /// The row's frame, decoded only as its JSON changes, or nothing where none is handed.
+  var frameValue: RowFrameData? {
+    if decodedFrameJSON != frame {
+      decodedFrameJSON = frame
+      decodedFrame = frame.isEmpty ? nil : readTree(frame, as: RowFrameData.self)
+    }
+    return decodedFrame
+  }
 
   /// The row's value, decoded only as its JSON changes, or nothing where it reads as none.
   var value: TaskRowData? {
@@ -129,8 +186,19 @@ public struct TaskRowView: ExpoSwiftUI.View {
 
   public var body: some View {
     if let row = props.value {
-      TaskRowContent(row: row) { place in props.onStatusPick(["path": place]) }
+      let content = TaskRowContent(row: row) { place in props.onStatusPick(["path": place]) }
         .padding(.leading, row.depthPad)
+      if let frame = props.frameValue {
+        content.modifier(
+          RowFrameParts(
+            frame: frame,
+            menuPress: { place in props.onMenuPress(["path": place]) },
+            swipePress: { place in props.onSwipePress(["path": place]) }
+          )
+        )
+      } else {
+        content
+      }
     }
   }
 }
@@ -184,7 +252,7 @@ private struct TaskRowContent: View {
   private func title(fixed: Bool) -> some View {
     let text = row.marked.map { Text(LocalizedStringKey($0)) } ?? Text(row.name)
     let styled = text
-      .font(.system(.body).weight(titleWeight))
+      .font(Font.system(.body, design: .default).weight(titleWeight))
       .lineLimit(row.titleLines)
     Group {
       if row.systemInk {
@@ -383,6 +451,173 @@ private struct RowFace: View {
         .font(.system(size: size * 0.5, weight: .semibold, design: .rounded))
         .foregroundStyle(Color(vespinHex: mark.wordsInk ?? "#ffffff"))
         .accessibilityHidden(true)
+    }
+  }
+}
+
+// MARK: - The frame
+
+/// A row's frame in the order `RowFrame`'s stacks stood it: its menu innermost, then its swipes, its tag and test id, its place in the list, what VoiceOver hears, its drag, and the focus ring left off.
+private struct RowFrameParts: ViewModifier {
+  let frame: RowFrameData
+  let menuPress: PressPlace
+  let swipePress: PressPlace
+
+  func body(content: Content) -> some View {
+    content
+      .modifier(RowMenuPart(menu: frame.menu, press: menuPress))
+      .modifier(RowSwipesPart(json: frame.swipes, press: swipePress))
+      .tag(AnyHashable(frame.id))
+      .modifier(RowIdentifierPart(id: frame.testId))
+      .modifier(RowPlacementPart(placement: frame.placement))
+      .modifier(RowHeardPart(heard: frame.heard, menu: frame.heardMenu ?? "", press: menuPress))
+      .modifier(RowLinkPart(link: frame.link))
+      .modifier(RowFocusPart(off: frame.focusRingOff))
+  }
+}
+
+/// The long press menu, built from its tree only as it opens (`RowMenuModifier`).
+private struct RowMenuPart: ViewModifier {
+  let menu: RowMenuFrameData?
+  let press: PressPlace
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let menu, menu.previewed {
+      content.contextMenu {
+        RowMenuItems(json: menu.tree, press: press)
+      } preview: {
+        RowMenuPreview(json: menu.tree)
+      }
+    } else if let menu {
+      content.contextMenu {
+        RowMenuItems(json: menu.tree, press: press)
+      }
+    } else {
+      content
+    }
+  }
+}
+
+/// The swipes from either edge, trailing first, as a press's place counts them (`RowSwipesModifier`).
+private struct RowSwipesPart: ViewModifier {
+  let json: String?
+  let press: PressPlace
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let json, let edges = readTree(json, as: [SwipeEdgeData].self) {
+      content
+        .modifier(SwipeEdge(edge: .trailing, place: 0, data: edges.first, press: press))
+        .modifier(SwipeEdge(edge: .leading, place: 1, data: edges.count > 1 ? edges[1] : nil, press: press))
+    } else {
+      content
+    }
+  }
+}
+
+/// The id a flow finds the row by.
+private struct RowIdentifierPart: ViewModifier {
+  let id: String?
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let id {
+      content.accessibilityIdentifier(id)
+    } else {
+      content
+    }
+  }
+}
+
+/// Where the row stands in its list, as `rowPlacement` stands it: the list's ground cleared, its own insets, the selection's rounded fill reaching under what follows it, and its hairline under the words.
+private struct RowPlacementPart: ViewModifier {
+  let placement: RowPlacementData
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    let p = placement
+    let padded = content
+      .modifier(RowGroundPart(system: p.system))
+      .listRowInsets(EdgeInsets())
+      .padding(EdgeInsets(top: p.vertical, leading: p.leading, bottom: p.vertical, trailing: p.trailing))
+    if p.selected {
+      padded
+        .padding(.trailing, p.reach)
+        .background(Color(vespinHex: p.selectedInk), in: RoundedRectangle(cornerRadius: p.radius))
+        .padding(.trailing, -p.reach)
+        .listRowSeparator(.hidden)
+        .padding(.horizontal, p.fill)
+        .listRowSeparatorTint(Color(vespinHex: p.separatorTint))
+        .alignmentGuide(.listRowSeparatorLeading) { _ in p.separatorLeading }
+    } else {
+      padded
+        .padding(.horizontal, p.fill)
+        .listRowSeparatorTint(Color(vespinHex: p.separatorTint))
+        .alignmentGuide(.listRowSeparatorLeading) { _ in p.separatorLeading }
+    }
+  }
+}
+
+/// The list's own ground under the row cleared, but for a row of the system's sidebar list, which keeps its selection highlight.
+private struct RowGroundPart: ViewModifier {
+  let system: Bool
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if system {
+      content
+    } else {
+      content.listRowBackground(Color.clear)
+    }
+  }
+}
+
+/// The row as one VoiceOver element: its label, its value, a button where its list opens it, and its menu's acts as its Actions (`RowHeardModifier`).
+private struct RowHeardPart: ViewModifier {
+  let heard: RowHeardData?
+  let menu: String
+  let press: PressPlace
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let heard {
+      content
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(heard.label)
+        .accessibilityValue(heard.value)
+        .accessibilityAddTraits(heard.button ? .isButton : [])
+        .modifier(HeardActions(json: menu, press: press))
+    } else {
+      content
+    }
+  }
+}
+
+/// The row dragged out as its link (`DragLinkModifier`).
+private struct RowLinkPart: ViewModifier {
+  let link: String?
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let link, let url = URL(string: link) {
+      content.onDrag { NSItemProvider(object: url as NSURL) }
+    } else {
+      content
+    }
+  }
+}
+
+/// The keyboard focus ring left off a row whose list opens it (`CellFocusRingOffModifier`).
+private struct RowFocusPart: ViewModifier {
+  let off: Bool
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if off {
+      content.modifier(CellFocusRingOffModifier())
+    } else {
+      content
     }
   }
 }
