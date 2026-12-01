@@ -20,16 +20,26 @@
  * own payer, but written to (messaged, steered, continued, or stopped) by
  * those its plan's `PLAN_AGENT_WRITER_POLICY` admits (`admitsPlanWriter`):
  * every message reaches its agent through one steer (`steer.ts`), which
- * reads the payer its last launch recorded, so a teammate's line, and one
- * from an agent, automation, or wake a teammate started, is refused there.
+ * reads the payer its last launch recorded, and for a plan its starter alone
+ * writes to, whether its next launch could spend that plan, so a teammate's
+ * line, and one from an agent, automation, or wake a teammate started, is
+ * refused there.
  */
 
+import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { type Agent, readAgentRouting, readVisibleAgent } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  type AgentRouting,
+  readAgentRouting,
+  readVisibleAgent,
+} from "@repo/database/models/agent-store";
+import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { HARNESS_SPEC, planPayerOfHarness } from "@repo/features/harness-spec";
 import { Effect, Option, type Scope } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -164,22 +174,55 @@ const PLAN_AGENT_WRITER_POLICY: ReadonlyMap<AgentPayer, PlanAgentWriters> = new 
   [AGENT_PAYER.GEMINI_SUBSCRIPTION, PLAN_AGENT_WRITERS.STARTER],
 ]);
 
+/** The harness a conversation's runtime names, none for the retired runtime. */
+const RUNTIME_HARNESS: ReadonlyMap<string, Harness> = new Map(
+  Object.values(RUNNER_HARNESS).map((harness) => [harness, harness]),
+);
+
 /**
- * Whether the account may write to the agent, which its payer funds: any
- * member who reaches an agent on any payer but a plan, or none recorded;
- * and for one a plan pays for, those its plan's policy admits.
+ * The policy of the plan the agent's next launch could spend: the one its
+ * last launch recorded; else, where that plan is its starter's alone and
+ * the starter keeps a subscription of the plan its harness launches on,
+ * that plan's, since each launch chooses its payer afresh (`turnPayerOf`)
+ * and one that fell back to a key may be followed by one on the plan; none
+ * where no plan pays, as for a local agent on its Mac's own login. Note
+ * that a plan open to every member admits as any other payer does, so only
+ * a starter-only plan reads the starter's credentials.
  */
-export function writesToAgent(
+const planPolicyOf = Effect.fnUntraced(function* (
+  agent: Pick<Agent, "userId">,
+  routing: Pick<AgentRouting, "runtime" | "payer">,
+): Effect.fn.Return<PlanAgentWriters | undefined, StoreFailure, DatabaseServices> {
+  const { payer } = routing;
+  const recorded = payer === null ? undefined : PLAN_AGENT_WRITER_POLICY.get(payer);
+
+  if (recorded !== undefined || payer === AGENT_PAYER.MAC_SIGN_IN) return recorded;
+  const harness = RUNTIME_HARNESS.get(routing.runtime);
+  const plan = harness === undefined ? undefined : HARNESS_SPEC[harness].plan;
+
+  if (harness === undefined || plan === undefined) return undefined;
+  const policy = PLAN_AGENT_WRITER_POLICY.get(planPayerOfHarness(harness));
+
+  if (policy !== PLAN_AGENT_WRITERS.STARTER) return undefined;
+  const rows = yield* listAccountProviderKeyRows(agent.userId);
+
+  return rows.some((row) => row.kind === plan) ? policy : undefined;
+});
+
+/**
+ * Whether the account may write to the agent: any member who reaches an
+ * agent no plan could pay for (`planPolicyOf`); and for one a plan could,
+ * those its plan's policy admits.
+ */
+export const writesToAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Pick<Agent, "userId">,
-  payer: AgentPayer | null,
-): boolean {
-  const policy = payer === null ? undefined : PLAN_AGENT_WRITER_POLICY.get(payer);
+  routing: Pick<AgentRouting, "runtime" | "payer">,
+): Effect.fn.Return<boolean, StoreFailure, DatabaseServices> {
+  const policy = yield* planPolicyOf(agent, routing);
 
-  if (policy === undefined) return true;
-
-  return policy === PLAN_AGENT_WRITERS.WORKSPACE || agent.userId === userId;
-}
+  return policy !== PLAN_AGENT_WRITERS.STARTER || agent.userId === userId;
+});
 
 /**
  * The account admitted to write to the agent (`writesToAgent`), its payer
@@ -194,7 +237,7 @@ export const admitsPlanWriter = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Option.isNone(routing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  if (!writesToAgent(userId, agent, routing.value.payer)) {
+  if (!(yield* hostedStoreOrUnavailable(writesToAgent(userId, agent, routing.value)))) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 });

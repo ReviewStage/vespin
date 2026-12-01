@@ -43,6 +43,8 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
+  type ProviderKeyKind,
+  type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -406,6 +408,12 @@ const GEMINI_PLAN_SENDERS = [
     by: "teammate",
     sender: MESSAGE_SENDER.AGENT,
     taken: false,
+  },
+  {
+    name: "an automation its starter made",
+    by: "owner",
+    sender: MESSAGE_SENDER.AUTOMATION,
+    taken: true,
   },
   {
     name: "a teammate's automation",
@@ -998,12 +1006,13 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             ["Also the emails."],
           );
 
-          const payer = Option.getOrThrow(yield* readAgentRouting(owner, onClaudeCode.id)).payer;
+          const routing = Option.getOrThrow(yield* readAgentRouting(owner, onClaudeCode.id));
+          const retired = Option.getOrThrow(yield* readAgentRouting(owner, onRetired.id));
           assert.deepEqual(
             [
-              writesToAgent(owner, onClaudeCode, payer),
-              writesToAgent(teammate, onClaudeCode, payer),
-              writesToAgent(teammate, onRetired, null),
+              yield* writesToAgent(owner, onClaudeCode, routing),
+              yield* writesToAgent(teammate, onClaudeCode, routing),
+              yield* writesToAgent(teammate, onRetired, retired),
             ],
             [true, true, true],
           );
@@ -1039,6 +1048,38 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             sent,
             taken ? Result.succeed(STEER_OUTCOME.SENT) : Result.fail(HOSTED_REFUSAL.NOT_PERMITTED),
           );
+        }),
+    );
+
+    it.effect(
+      "a Gemini agent whose last launch fell back to its starter's key takes no teammate's line while its starter keeps the Google AI plan its next launch may spend",
+      () =>
+        Effect.gen(function* () {
+          const { owner, teammate, taskId } = yield* openTeam;
+          yield* saveCredential(owner, PROVIDER_KEY_PROVIDER.GOOGLE, PROVIDER_KEY_KIND.GEMINI_PLAN);
+          const started = yield* createAgent(owner, {
+            taskId,
+            idempotencyKey: randomUUID(),
+            model: "google/gemini-4-neon",
+            effort: "high",
+            descriptionSnapshot: "# Invitations\n",
+            prompt: null,
+            repository: null,
+            runtime: CONVERSATION_RUNTIME.GEMINI,
+            payer: AGENT_PAYER.API_KEY,
+          });
+          const onKey = Option.getOrThrow(started).agent;
+          const sessions = yield* routedSessions(teammate).pipe(Effect.provide(runtimes().native));
+
+          const sent = yield* Effect.result(
+            steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), teammate, onKey, {
+              text: "Also the emails.",
+              clientKey: randomUUID(),
+              sender: { kind: MESSAGE_SENDER.MEMBER, userId: teammate },
+            }),
+          );
+
+          assert.deepEqual(sent, Result.fail(HOSTED_REFUSAL.NOT_PERMITTED));
         }),
     );
 
@@ -1407,11 +1448,18 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
 const saveApiKey = (
   owner: string,
   provider: typeof PROVIDER_KEY_PROVIDER.ANTHROPIC | typeof PROVIDER_KEY_PROVIDER.OPENAI,
+) => saveCredential(owner, provider, PROVIDER_KEY_KIND.API_KEY);
+
+/** A credential of the kind given, sealed under the ring, kept for the account. */
+const saveCredential = (
+  owner: string,
+  provider: ProviderKeyProvider,
+  credential: ProviderKeyKind,
 ) =>
   Effect.gen(function* () {
     const ring = parseKeyRing(Redacted.make(RING));
     assert.ok(Result.isSuccess(ring));
-    const kind = { userId: owner, provider, kind: PROVIDER_KEY_KIND.API_KEY };
+    const kind = { userId: owner, provider, kind: credential };
     yield* saveProviderKey(
       owner,
       kind.provider,
