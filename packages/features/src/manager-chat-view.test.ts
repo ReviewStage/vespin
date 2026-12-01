@@ -208,6 +208,11 @@ test.each([
     words: "You and 1 other reacted with thumbs up",
     card: { who: "You and 1 other", what: "reacted with :thumbsup:" },
   },
+  {
+    reaction: { kind: "tada", count: 2, reacted: false },
+    words: "2 reacted with :tada:",
+    card: { who: "2", what: "reacted with :tada:" },
+  },
 ])(
   "a reaction names who gave it, the reader as You, the rest counted: $words",
   ({ reaction, words, card }) => {

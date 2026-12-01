@@ -59,7 +59,7 @@ export interface ReactionChipProps {
 function ReactionCard({ words }: { words: ReactionCardWords }): React.JSX.Element {
   return (
     <HoverCard data-reaction-card="">
-      <HoverCardHead name={words.who} sub={words.what} />
+      <HoverCardHead name={words.who} sub={<span>{words.what}</span>} />
     </HoverCard>
   );
 }
