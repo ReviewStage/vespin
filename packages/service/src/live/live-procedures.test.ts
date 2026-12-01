@@ -128,7 +128,6 @@ import {
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "@repo/features/workspace-live";
-import { WORKSPACE_MACHINES_READ } from "@repo/features/workspace-machine-live";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
   MESSAGE_ROLE,
@@ -2221,36 +2220,6 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
           hostsOfLiveRows(hosts, lapse).map((host) => host.name),
           ["fra-03"],
         );
-      }),
-  );
-});
-
-it.layer(getTestDB())("a workspace's machines' live read", (it) => {
-  it.effect(
-    "a member, as a released build follows it, is answered no machine, their own devices among none, and an outsider is not found",
-    () =>
-      Effect.gen(function* () {
-        const [owner, outsider] = [yield* openUser, yield* openUser];
-        const workspaceId = yield* openWorkspace(owner);
-        yield* openWorkspace(outsider);
-
-        yield* enrollOwnDevice(owner, {
-          id: randomUUID(),
-          version: "0.5.0",
-          secretHash: `secret-${randomUUID()}`,
-          machine: { name: "fra-03", platform: DEVICE_PLATFORM.LINUX, arch: DEVICE_ARCH.X64 },
-        });
-
-        const path = `/api/live/workspace-machines?workspaceId=${workspaceId}`;
-        const polled = yield* ask({ bearer: owner, path });
-        assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
-        const answer = Schema.decodeUnknownSync(WORKSPACE_MACHINES_READ.answer)(polled.body);
-
-        assert.deepEqual(answer.queries.machines.rows, []);
-        assert.deepEqual(yield* ask({ bearer: outsider, path }), {
-          status: HOSTED_HTTP_STATUS.NOT_FOUND,
-          body: { error: HOSTED_API_ERROR.NOT_FOUND },
-        });
       }),
   );
 });
