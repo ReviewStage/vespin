@@ -2,6 +2,7 @@ import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { EXPERIMENT } from "@repo/settings";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
@@ -9,6 +10,7 @@ import { pressMutation } from "../act-mutations.js";
 import { modelsRetryMutation } from "../live-reads.js";
 import { useWorkspaceAgents, type WorkspaceAgents } from "../tasks/use-workspace-agents.js";
 import { workspaceAgentSearchQueryOptions } from "../tasks/workspace-agent-search.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 
 /**
  * use-run-choices.ts -- what an automation's "Runs land in" row chooses from: the models a new agent may run on, the account's default it runs on until one is chosen, and the workspace's agents on the repository a run may go to.
@@ -103,8 +105,9 @@ export function useRunChoices(input: {
   }, [refreshTasks, listFailed, searching, searchAgain]);
 
   const read = offered.data?.models;
-  // Note that an automation's run is never offered Gemini's models, since its Save checks the choice against what a Start runs, which Gemini is not yet.
-  const models = useMemo(() => inWorkspace(read, false), [read]);
+  // Note that a run is offered Gemini's models where the automation's workspace has Gemini on, as a Start there runs them.
+  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
+  const models = useMemo(() => inWorkspace(read, geminiOn), [read, geminiOn]);
 
   return {
     models,

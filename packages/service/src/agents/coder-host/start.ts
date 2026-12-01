@@ -27,7 +27,7 @@ import {
   type LineSender,
 } from "@repo/database/models/writer";
 import type { StoredAutomationOrigin, StoredStartedFrom } from "@repo/database/schemas/agent";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import {
   firstMessageText,
@@ -94,6 +94,7 @@ import {
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { CursorModelCatalog, withCursorModels } from "../../providers/cursor-models.js";
+import { geminiInAnyWorkspace, withGeminiModels } from "../../providers/gemini-models.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
@@ -110,6 +111,7 @@ import {
   SESSION_SEND_OUTCOME,
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
+import { experimentOnIn } from "../workspace-experiment-on.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -366,10 +368,11 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const catalog = yield* ModelCatalog;
 
-  const { preferences, keys, read } = yield* Effect.all(
+  const { preferences, keys, read, gemini } = yield* Effect.all(
     {
       preferences: hostedStoreOrUnavailable(readAccountPreferences(userId)),
       keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId)),
+      gemini: geminiInAnyWorkspace(userId),
       read: catalog.read.pipe(
         Effect.catchTag("ModelCatalogUnavailable", (unavailable) =>
           Effect.logWarning(
@@ -394,7 +397,10 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const offered = yield* hostedStoreOrUnavailable(
     markedUnconnected(
       userId,
-      withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels),
+      withGeminiModels(
+        withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels),
+        gemini,
+      ),
       keys,
     ),
   );
@@ -1085,6 +1091,14 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   // Where it runs, the runtime, and the payer are decided as the agent is made, by the place it names or else its source or its starter's default, and its model, and never change.
   const where = yield* machineOfStart(userId, ask, rules.source, landing.task);
   const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked.machine);
+
+  // Note that a Gemini agent starts only in a workspace with Gemini on, since its launches run there alone (`gemini-sessions.ts`).
+  if (
+    runtime.runtime === CONVERSATION_RUNTIME.GEMINI &&
+    !(yield* experimentOnIn(landing.workspaceId, EXPERIMENT.GEMINI))
+  ) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
 
   const placed = yield* startMachineOf(
     userId,

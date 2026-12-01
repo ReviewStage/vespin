@@ -55,6 +55,15 @@ export function readsGemini(request: Request): boolean {
 }
 
 /**
+ * Whether the member may start an agent on, or keep a default of, one of
+ * Gemini's models: where any workspace they are in has Gemini on. A Start
+ * is still refused where its own workspace has it off (`start.ts`), and a
+ * launch wherever its agent's does (`gemini-sessions.ts`).
+ */
+export const geminiInAnyWorkspace = (userId: string) =>
+  hostedStoreOrUnavailable(experimentOnInAnyWorkspaceOf(userId, EXPERIMENT.GEMINI));
+
+/**
  * Whether the member asking is offered Gemini's models and a Gemini API
  * key: on a client that reads Google, where any workspace they are in has
  * Gemini on. The store is asked only for a client that reads it.
@@ -65,7 +74,7 @@ export const geminiOfferedTo = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   if (!readsGemini(request)) return false;
 
-  return yield* hostedStoreOrUnavailable(experimentOnInAnyWorkspaceOf(userId, EXPERIMENT.GEMINI));
+  return yield* geminiInAnyWorkspace(userId);
 });
 
 /** The models given with Gemini's after them where Gemini is offered, the models as they are where it is not. */
