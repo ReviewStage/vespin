@@ -38,8 +38,10 @@ struct MediaRecord: Record {
   @Field var address: String = ""
   @Field var kind: String = MediaKind.reading.rawValue
   @Field var file: String? = nil
+  @Field var headers: [String: String]? = nil
   @Field var label: String = ""
   @Field var detail: String? = nil
+  @Field var elsewhere: Bool = false
 }
 
 /// What an address holds, as `document-field.tsx`'s `MEDIA_KIND` names it.
@@ -69,21 +71,34 @@ struct MediaRun: Equatable {
 struct Media: Equatable {
   let kind: MediaKind
   let file: URL?
+  /// The header a read of a recording on the service's address carries, which the system's player sends.
+  let headers: [String: String]
   let label: String
   let detail: String?
+  /// Whether a recording the system's player cannot play opens where it plays, as the read rows' Open in Safari does.
+  let elsewhere: Bool
 
   init(_ record: MediaRecord) {
     kind = MediaKind(rawValue: record.kind) ?? .reading
     file = record.file.flatMap { URL(string: $0) }
+    headers = record.headers ?? [:]
     label = record.label
     detail = record.detail
+    elsewhere = record.elsewhere
   }
 
   init(kind: MediaKind) {
     self.kind = kind
     file = nil
+    headers = [:]
     label = ""
     detail = nil
+    elsewhere = false
+  }
+
+  /// The recording as the system's player reads it, under its header where it has one, as expo-video hands its own.
+  func asset(_ file: URL) -> AVURLAsset {
+    headers.isEmpty ? AVURLAsset(url: file) : AVURLAsset(url: file, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
   }
 }
 
@@ -128,6 +143,8 @@ final class MediaShelf {
   private let views = NSHashTable<MediaView>.weakObjects()
   /// Lays out again the lines standing an address, once its size is read.
   var relay: ((String) -> Void)?
+  /// Opens a recording the system's player cannot play where it plays, by its address.
+  var elsewhere: ((String) -> Void)?
 
   func media(_ address: String) -> Media {
     held[address] ?? Media(kind: .reading)
@@ -258,6 +275,7 @@ final class MediaViewProvider: NSTextAttachmentViewProvider {
   override func loadView() {
     guard let attachment = textAttachment as? MediaAttachment, let shelf = attachment.shelf else { return }
     let shown = MediaView(run: attachment.run, look: attachment.look)
+    shown.shelf = shelf
     shelf.watch(shown)
     shown.draw(shelf.media(attachment.run.address), size: shelf.size(attachment.run.address))
     view = shown
@@ -294,6 +312,8 @@ final class MediaView: UIView {
   private var media = Media(kind: .reading)
   private var size: CGSize?
   private var player: AVPlayer?
+  /// The shelf the view is drawn from, which opens a recording the system's player cannot play elsewhere.
+  weak var shelf: MediaShelf?
 
   /// Whether the view stands near enough the window to hold its picture decoded.
   var near = false {
@@ -334,6 +354,13 @@ final class MediaView: UIView {
     fatalError("A picture is never decoded.")
   }
 
+  /// Plays a video or a sound clip from VoiceOver's double tap, which reaches the view as one element and never its play button.
+  override func accessibilityActivate() -> Bool {
+    guard media.kind == .video || media.kind == .audio else { return false }
+    playMedia()
+    return true
+  }
+
   /// Reckons whether the view stands within a screen of the window, where its picture is drawn; one beyond lets its picture go.
   func reckonNear() {
     guard let window else {
@@ -355,6 +382,7 @@ final class MediaView: UIView {
     self.media = media
     self.size = size
     accessibilityLabel = heard()
+    accessibilityTraits = traits()
     // Note that only a video and a sound clip take a press, on their play button; any other press goes through to the text view, which places the caret beside the picture.
     isUserInteractionEnabled = media.kind == .video || media.kind == .audio
     if media.kind == .reading { spinner.startAnimating() } else { spinner.stopAnimating() }
@@ -364,7 +392,7 @@ final class MediaView: UIView {
 
     if changed {
       letPictureGo()
-      player = nil
+      letPlayerGo()
       if near { drawPicture() }
     }
 
@@ -421,6 +449,15 @@ final class MediaView: UIView {
     }
   }
 
+  /// What VoiceOver hears the media as being: a recording a button that plays it, a picture a picture.
+  private func traits() -> UIAccessibilityTraits {
+    switch media.kind {
+    case .video, .audio: return .button
+    case .picture, .reading: return .image
+    case .file, .unread: return .staticText
+    }
+  }
+
   /// What a picture that could not be read says in its well, its own words first, as the read rows' stand-in says it (`MEDIA_READ_WORDS`).
   private func failedWords() -> String {
     "\(run.alt.isEmpty ? "This picture" : run.alt) could not be read."
@@ -464,7 +501,7 @@ final class MediaView: UIView {
       return
     }
 
-    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+    let generator = AVAssetImageGenerator(asset: media.asset(file))
     generator.appliesPreferredTrackTransform = true
     generator.maximumSize = pixels
     let wanted = media
@@ -482,24 +519,80 @@ final class MediaView: UIView {
     picture.image = nil
   }
 
-  /// Plays a video full screen in the system's player, as the read rows' video opens; a sound clip in place, its button pausing it again.
+  /// Plays a video full screen in the system's player, as the read rows' video opens; a sound clip in place, its button pausing it again; one the player cannot play, such as a WebM, opens where it plays where the page offers it.
   private func playMedia() {
     guard let file = media.file else { return }
+    let wanted = media
 
-    if media.kind == .audio {
-      let held = player ?? AVPlayer(url: file)
-      player = held
-      let playing = held.timeControlStatus == .playing
-      playing ? held.pause() : held.play()
-      play?.configuration?.image = UIImage(systemName: playing ? "play.fill" : "pause.fill")
-      play?.accessibilityLabel = playing ? "Play" : "Pause"
+    // Note that a sound clip already playing pauses at once, since only its first press asks whether it plays.
+    if media.kind == .audio, player != nil {
+      playClip(file)
       return
     }
 
+    Task { @MainActor [weak self] in
+      let playable = (try? await wanted.asset(file).load(.isPlayable)) ?? true
+      guard let self, self.media == wanted else { return }
+
+      guard playable else {
+        if wanted.elsewhere { self.shelf?.elsewhere?(self.run.address) }
+        return
+      }
+
+      wanted.kind == .audio ? self.playClip(file) : self.playFull(file)
+    }
+  }
+
+  /// Plays or pauses a sound clip in place, its button saying which a press does next; at its end it stands at its start again, ready to play.
+  private func playClip(_ file: URL) {
+    let held = player ?? AVPlayer(playerItem: AVPlayerItem(asset: media.asset(file)))
+
+    if player == nil {
+      player = held
+      NotificationCenter.default.addObserver(
+        self,
+        selector: #selector(clipEnded(_:)),
+        name: AVPlayerItem.didPlayToEndTimeNotification,
+        object: held.currentItem
+      )
+    }
+
+    let playing = held.timeControlStatus == .playing
+    playing ? held.pause() : held.play()
+    showPlaying(!playing)
+  }
+
+  /// Plays a video full screen in the system's player.
+  private func playFull(_ file: URL) {
     guard let presenter = presentingController() else { return }
     let controller = AVPlayerViewController()
-    controller.player = AVPlayer(url: file)
+    controller.player = AVPlayer(playerItem: AVPlayerItem(asset: media.asset(file)))
     presenter.present(controller, animated: true) { controller.player?.play() }
+  }
+
+  /// Stands a sound clip that played to its end at its start again, its button saying Play, as the read rows' strip does.
+  @objc private func clipEnded(_ notification: Notification) {
+    let item = notification.object as? AVPlayerItem
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let player = self.player, let item, item === player.currentItem else { return }
+      player.seek(to: .zero)
+      self.showPlaying(false)
+    }
+  }
+
+  /// Stands the play button as Play or Pause, as a press on it would do next.
+  private func showPlaying(_ playing: Bool) {
+    play?.configuration?.image = UIImage(systemName: playing ? "pause.fill" : "play.fill")
+    play?.accessibilityLabel = playing ? "Pause" : "Play"
+    accessibilityValue = playing ? "Playing" : nil
+  }
+
+  /// Lets a sound clip's player go, as what the view draws changes.
+  private func letPlayerGo() {
+    player?.pause()
+    player = nil
+    NotificationCenter.default.removeObserver(self, name: AVPlayerItem.didPlayToEndTimeNotification, object: nil)
+    showPlaying(false)
   }
 
   /// The view controller on top of the window, which the system's player is presented over.

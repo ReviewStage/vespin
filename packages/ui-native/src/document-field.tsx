@@ -25,7 +25,17 @@ import {
   WRITING_SHORTCUTS,
   type WritingAction,
 } from "@repo/settings/shortcuts";
-import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { Predicate } from "effect";
+import { Image } from "expo-image";
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type NativeSyntheticEvent,
   ScrollView,
@@ -63,6 +73,16 @@ import {
 import { GLYPH, WRITING_GLYPH } from "./glyph.js";
 import { Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import type { MarkdownReading } from "./markdown-model.js";
+import {
+  PICTURE_CACHE,
+  type PictureById,
+  type PictureEvents,
+  type PictureRef,
+  type PictureSource,
+  type RemotePicture,
+  usePictureEvents,
+  usePictureRef,
+} from "./picture-source.js";
 import { pillLook } from "./pill-look.js";
 import { askForWords, WORDS_KIND, type WordsAct } from "./system-asks.js";
 import { useColors } from "./tokens/colors.js";
@@ -139,13 +159,19 @@ const RAW_WORDS = { PICTURE: "Picture", BREAK: "Line break" } as const;
 /** What a file a picture's address names is called where its words name it nothing, as the read rows' chip calls it. */
 const UNNAMED_FILE = "Attachment";
 
+/** The scheme a file the loader keeps is addressed by. */
+const FILE_SCHEME = "file://";
+
+/** No picture's or recording's source landed yet. */
+const NOTHING_LANDED: ReadonlyMap<string, LandedSource> = new Map();
+
 /** A picture's words in its Markdown, `![words](address)`, its escapes read. */
 const PICTURE_WORDS = /^!\[((?:\\.|[^\\\]])*)\]/u;
 
 /** How a document's pictures are drawn, as its read rows draw them (`Markdown`'s `pictureSource`, `videoAt` and `fileAt`): each address's picture, video or sound clip, or file, read apart from the words. */
 export interface DocumentMedia {
-  /** The file a picture is drawn from; none while it is on its way, and `null` where it could not be read. */
-  readonly pictureSource: (written: string) => string | null | undefined;
+  /** What a picture is drawn from, as the read rows' picture reads it; none while it is on its way, and `null` where it could not be read. */
+  readonly pictureSource: (written: string) => PictureRef | null | undefined;
   readonly videoAt: (written: string) => MarkdownVideo | undefined;
   readonly fileAt: (written: string) => MarkdownFile | undefined;
 }
@@ -263,8 +289,88 @@ function pictureWords(source: string): string {
   return (PICTURE_WORDS.exec(source)?.[1] ?? "").replaceAll(/\\(.)/gu, "$1");
 }
 
+/** A picture's or a recording's source as the view takes it: its file or address, with the header a read of it carries; `null` where it could not be read. */
+type LandedSource = {
+  readonly uri: string;
+  readonly headers?: Readonly<Record<string, string>> | undefined;
+} | null;
+
+/** A source the field reads where it stands rather than as the page hands it: one kept by its id, or a picture read under a header, which the view draws from its file. */
+interface SourceRead {
+  readonly address: string;
+  readonly source: PictureById | RemotePicture;
+  readonly picture: boolean;
+}
+
+/** What the field hands the view of its media, and the sources it reads itself, each address once. */
+interface MediaShelf {
+  readonly held: readonly NativeMedia[];
+  readonly reads: readonly SourceRead[];
+}
+
+/** Whether two landed sources are one: the same address, read under the same header. */
+function sameSource(before: LandedSource | undefined, after: LandedSource): boolean {
+  if (before === undefined || before === null || after === null) return before === after;
+  const was = before.headers ?? {};
+  const is = after.headers ?? {};
+
+  return (
+    before.uri === after.uri &&
+    Object.keys(was).length === Object.keys(is).length &&
+    Object.entries(was).every(([name, value]) => is[name] === value)
+  );
+}
+
+/** The source a picture's address names as the page hands it, a video's or a picture's. */
+function namedSource(
+  address: string,
+  media: DocumentMedia,
+): { readonly ref: PictureRef | null | undefined; readonly picture: boolean } {
+  const video = media.videoAt(address);
+
+  return video === undefined
+    ? { ref: media.pictureSource(address), picture: true }
+    : { ref: video.source, picture: false };
+}
+
+/** The source the field reads itself for an address: one kept by its id, or a picture read under a header; none where the page hands it whole, or where the address names a file. */
+function sourceRead(address: string, media: DocumentMedia): SourceRead | undefined {
+  if (media.fileAt(address) !== undefined) return undefined;
+  const { ref, picture } = namedSource(address, media);
+
+  if (ref === null || ref === undefined || Predicate.isString(ref)) return undefined;
+
+  if ("pictureId" in ref || (picture && ref.headers !== undefined)) {
+    return { address, source: ref, picture };
+  }
+
+  return undefined;
+}
+
+/** What an address is drawn from now: a file or address as the page hands it, or one the field reads itself as it landed; none while on its way, and `null` where it could not be read. */
+function drawnSource(
+  address: string,
+  media: DocumentMedia,
+  landed: ReadonlyMap<string, LandedSource>,
+): LandedSource | undefined {
+  const { ref } = namedSource(address, media);
+
+  if (ref === null || ref === undefined) return ref;
+
+  if (Predicate.isString(ref)) return { uri: ref };
+
+  if ("pictureId" in ref || sourceRead(address, media) !== undefined) return landed.get(address);
+
+  return ref;
+}
+
 /** What a picture's address holds as the field draws it, as the read rows' picture block reads it: a file, a video or a sound clip, then a picture, on its way, or unread. */
-function heldMedia(address: string, alt: string, media: DocumentMedia): NativeMedia {
+function heldMedia(
+  address: string,
+  alt: string,
+  media: DocumentMedia,
+  landed: ReadonlyMap<string, LandedSource>,
+): NativeMedia {
   const file = media.fileAt(address);
 
   if (file !== undefined) {
@@ -274,26 +380,117 @@ function heldMedia(address: string, alt: string, media: DocumentMedia): NativeMe
   }
 
   const video = media.videoAt(address);
+  const source = drawnSource(address, media, landed);
 
   if (video !== undefined) {
     const kind = video.audio === true ? MEDIA_KIND.AUDIO : MEDIA_KIND.VIDEO;
 
     // Note that a recording whose file is not there yet stands on its way, and one that could not be read stands unread, as the read rows' player says.
-    if (video.source === undefined)
-      return { address, kind: MEDIA_KIND.READING, label: video.label };
+    if (source === undefined) return { address, kind: MEDIA_KIND.READING, label: video.label };
 
-    if (video.source === null) return { address, kind: MEDIA_KIND.UNREAD, label: video.label };
+    if (source === null) return { address, kind: MEDIA_KIND.UNREAD, label: video.label };
 
-    return { address, kind, file: video.source, label: video.label };
+    // Note that one the system's player cannot play, such as a WebM, opens where it plays, as the read rows' Open in Safari does.
+    return {
+      address,
+      kind,
+      file: source.uri,
+      headers: source.headers,
+      label: video.label,
+      elsewhere: video.onOpenElsewhere !== undefined,
+    };
   }
-
-  const source = media.pictureSource(address);
 
   if (source === undefined) return { address, kind: MEDIA_KIND.READING, label: "" };
 
   if (source === null) return { address, kind: MEDIA_KIND.UNREAD, label: "" };
 
-  return { address, kind: MEDIA_KIND.PICTURE, file: source, label: "" };
+  return { address, kind: MEDIA_KIND.PICTURE, file: source.uri, label: "" };
+}
+
+/** The file the loader keeps a picture read under a header in, downloaded first where it keeps none; none where it could not be downloaded. */
+async function loaderFile(
+  source: RemotePicture,
+): Promise<{ file: string; kept: boolean } | undefined> {
+  const kept = await Image.getCachePathAsync(source.uri);
+
+  if (kept !== null) return { file: `${FILE_SCHEME}${kept}`, kept: true };
+
+  const downloaded = await Image.prefetch([source.uri], {
+    cachePolicy: "disk",
+    ...(source.headers === undefined ? undefined : { headers: { ...source.headers } }),
+  });
+
+  const file = downloaded ? await Image.getCachePathAsync(source.uri) : null;
+
+  return file === null ? undefined : { file: `${FILE_SCHEME}${file}`, kept: false };
+}
+
+/** Lands a picture read under a header as the file the loader keeps it in, telling the page's ears it drew or failed, as the loader's draw would, so it is counted and tried once more under a renewed header. */
+async function landedFile(
+  source: RemotePicture,
+  events: PictureEvents | undefined,
+): Promise<LandedSource> {
+  const landed = await loaderFile(source).catch(() => undefined);
+
+  if (landed === undefined) {
+    events?.failed(source.uri);
+
+    return null;
+  }
+
+  events?.shown(source.uri, landed.kept ? PICTURE_CACHE.DISK : PICTURE_CACHE.NONE);
+
+  return { uri: landed.file };
+}
+
+/** A source as it lands where the page hands it whole: an address as it is, and one read under a header with that header. */
+function landedAs(source: PictureSource | null): LandedSource {
+  if (source === null) return null;
+
+  return Predicate.isString(source) ? { uri: source } : source;
+}
+
+/**
+ * Reads one picture's or recording's source where the field stands, so its
+ * landing hands the field that source alone: one kept by its id is read as
+ * the page reads it where it is drawn (`usePictureRef`), and a picture read
+ * under a header is downloaded into the loader's cache and handed as its
+ * file, whose header the view reads its size from, as SwiftUI's pictures are
+ * drawn from theirs; a recording keeps its header, which the system's
+ * player sends.
+ */
+function SourceReader({
+  read,
+  onLanded,
+}: {
+  readonly read: SourceRead;
+  readonly onLanded: (address: string, source: LandedSource) => void;
+}) {
+  const events = usePictureEvents();
+  const drawn = usePictureRef(read.source);
+  const { address, picture } = read;
+
+  useEffect(() => {
+    if (drawn === undefined) return;
+
+    if (drawn === null || Predicate.isString(drawn) || !picture || drawn.headers === undefined) {
+      onLanded(address, landedAs(drawn));
+
+      return;
+    }
+
+    let live = true;
+    void landedFile(drawn, events).then((landed) => {
+      if (live) onLanded(address, landed);
+    });
+
+    return () => {
+      live = false;
+    };
+  }, [address, drawn, events, onLanded, picture]);
+
+  return null;
 }
 
 /**
@@ -306,8 +503,10 @@ function heldMedia(address: string, alt: string, media: DocumentMedia): NativeMe
 function blocksMedia(
   blocks: readonly DocumentBlock[],
   media: DocumentMedia,
-): readonly NativeMedia[] {
+  landed: ReadonlyMap<string, LandedSource>,
+): MediaShelf {
   const held = new Map<string, NativeMedia>();
+  const reads: SourceRead[] = [];
 
   for (const block of blocks) {
     for (const line of block.lines) {
@@ -316,12 +515,15 @@ function blocksMedia(
         const address = drawnPictureAddresses(run.source)[0];
 
         if (address === undefined || held.has(address)) continue;
-        held.set(address, heldMedia(address, pictureWords(run.source), media));
+        held.set(address, heldMedia(address, pictureWords(run.source), media, landed));
+        const read = sourceRead(address, media);
+
+        if (read !== undefined) reads.push(read);
       }
     }
   }
 
-  return [...held.values()];
+  return { held: [...held.values()], reads };
 }
 
 /** A run as the native field takes it: words, a pill drawn as the panel's chip, a picture drawn as the media it names where the field draws media, a picture or break kept as its source as a pill of its own, or a locked block's card. */
@@ -474,11 +676,25 @@ export function DocumentField({
     return { markdown: base, value: { lines, seen } };
   }, [own, told, read, base, repository, seen, markOf, media]);
 
+  // The sources the field reads itself, by address, each landing as it is read, so one landing hands the view only what changed.
+  const [landed, setLanded] = useState(NOTHING_LANDED);
+
+  const onLanded = useCallback((address: string, source: LandedSource) => {
+    setLanded((before) =>
+      before.has(address) && sameSource(before.get(address), source)
+        ? before
+        : new Map(before).set(address, source),
+    );
+  }, []);
+
   // What each picture the document draws holds, handed apart from the words, so a picture landing draws only that picture again.
-  const held = useMemo(
-    () => (media === undefined ? undefined : blocksMedia(read, media)),
-    [media, read],
+  const shelf = useMemo(
+    () => (media === undefined ? undefined : blocksMedia(read, media, landed)),
+    [media, read, landed],
   );
+
+  const onMediaElsewhere = ({ nativeEvent }: NativeSyntheticEvent<{ readonly address: string }>) =>
+    media?.videoAt(nativeEvent.address)?.onOpenElsewhere?.();
 
   const look = {
     text: colors.TEXT,
@@ -638,24 +854,30 @@ export function DocumentField({
     );
 
   return (
-    <NativeDocumentField
-      ref={native}
-      style={fitsWords ? [style, { height: height ?? FIT_LEAST }] : style}
-      fitsWords={fitsWords}
-      keepClear={keepClear}
-      opening={opening}
-      onHeight={fitsWords ? ({ nativeEvent }) => setHeight(nativeEvent.height) : undefined}
-      value={handed.value}
-      media={held}
-      look={look}
-      placeholder={placeholder}
-      editable={editable}
-      formats={FORMATS}
-      testID={testID}
-      onLinkAsk={onLinkAsk}
-      onCaret={onCaret}
-      onLines={onLines}
-      onFocusChange={onFocusChange}
-    />
+    <>
+      <NativeDocumentField
+        ref={native}
+        style={fitsWords ? [style, { height: height ?? FIT_LEAST }] : style}
+        fitsWords={fitsWords}
+        keepClear={keepClear}
+        opening={opening}
+        onHeight={fitsWords ? ({ nativeEvent }) => setHeight(nativeEvent.height) : undefined}
+        value={handed.value}
+        media={shelf?.held}
+        look={look}
+        placeholder={placeholder}
+        editable={editable}
+        formats={FORMATS}
+        testID={testID}
+        onLinkAsk={onLinkAsk}
+        onCaret={onCaret}
+        onLines={onLines}
+        onFocusChange={onFocusChange}
+        onMediaElsewhere={onMediaElsewhere}
+      />
+      {shelf?.reads.map((each) => (
+        <SourceReader key={each.address} read={each} onLanded={onLanded} />
+      ))}
+    </>
   );
 }

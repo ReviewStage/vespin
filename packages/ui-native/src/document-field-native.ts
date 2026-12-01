@@ -32,13 +32,15 @@ export const MEDIA_KIND = {
 
 export type MediaKind = (typeof MEDIA_KIND)[keyof typeof MEDIA_KIND];
 
-/** What an address holds once read: its kind, the file of the app's caches it is drawn from, and the words its strip or card says. */
+/** What an address holds once read: its kind, the file or address it is drawn from with the header a read of it carries, the words its strip or card says, and whether a recording the system's player cannot play opens elsewhere (`onMediaElsewhere`). */
 export interface NativeMedia {
   readonly address: string;
   readonly kind: MediaKind;
   readonly file?: string | undefined;
+  readonly headers?: Readonly<Record<string, string>> | undefined;
   readonly label: string;
   readonly detail?: string | undefined;
+  readonly elsewhere?: boolean | undefined;
 }
 
 /** A run of a line as the view takes it: words with their looks and address, a pill, a card, or a picture drawn as its media. */
@@ -173,6 +175,10 @@ interface NativeDocumentFieldProps {
     | undefined;
   /** A link asked for on the selected words, with the address they hold, empty where none. */
   readonly onLinkAsk: (event: NativeSyntheticEvent<{ readonly address: string }>) => void;
+  /** A recording the system's player cannot play was pressed, by its address, to open where it plays, as the read rows' Open in Safari does. */
+  readonly onMediaElsewhere?:
+    | ((event: NativeSyntheticEvent<{ readonly address: string }>) => void)
+    | undefined;
   /** The caret's line around it, after each edit and each move of the caret. */
   readonly onCaret: (event: NativeSyntheticEvent<CaretLine>) => void;
   readonly onLines: (
