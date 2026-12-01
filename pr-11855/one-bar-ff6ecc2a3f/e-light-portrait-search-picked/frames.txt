@@ -1,0 +1,35 @@
+show_sidebar_count 2
+[0,0][340,1210] 'Toolbar' Toolbar 
+[0,0][340,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Vespin'  
+[163,0][210,32] 'Vespin'  
+[25,7][78,24] '2:33\u202fPM'  
+[88,7][153,24] 'Tue Dec 1'  
+[757,8][775,24] 'SSID, 3 of 3 Wi-Fi bars' 3 of 3 Wi-Fi bars 
+[756,9][775,22] 'Wi-Fi' wifi 
+[779,9][808,22] 'Not charging'  
+[0,32][340,192] '' Activity 
+[0,32][834,86] '' RNSScreen 
+[14,36][50,72] 'Show Sidebar'  
+[14,36][58,72] 'Show Sidebar'  
+[74,36][115,72] 'New task'  
+[664,36][702,72] 'Resolve'  
+[718,36][758,72] 'Remind me'  
+[774,36][820,72] 'Mark as unread'  
+[296,50][320,58] 'More'  
+[298,52][318,56] 'More'  
+[16,89][137,130] 'Activity'  
+[16,138][324,182] 'Search activity'  
+[307,140][337,1210] '0%'  
+[307,140][337,1210] '0%'  
+[28,149][48,169] 'Search' magnifyingglass 
+[16,199][85,233] 'Show, Open'  
+row [28,206][69,226] 'Open'
+row [0,266][340,303] 'Expanded'
+row [309,282][317,287] 'ChevronDown'
+row [292,313][320,330] '25m'

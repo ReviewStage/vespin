@@ -1,0 +1,35 @@
+show_sidebar_count 1
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Vespin'  
+[161,0][208,32] 'Vespin'  
+[25,7][76,24] '2:51\u202fPM'  
+[86,7][151,24] 'Tue Dec 1'  
+[757,8][775,24] 'SSID, 3 of 3 Wi-Fi bars' 3 of 3 Wi-Fi bars 
+[756,9][775,22] 'Wi-Fi' wifi 
+[779,9][808,22] 'Not charging'  
+[0,32][834,86] '' Teammate invitations › Build teammate in 
+[10,32][54,76] 'Back' BackButton 
+[70,36][106,72] 'Show Sidebar'  
+[676,36][714,72] 'Previous inbox item'  
+[730,36][768,72] 'Next inbox item'  
+[786,38][818,70] 'More'  
+[122,45][424,62] 'Teammate invitations › Build teammate invitations'  
+[794,52][810,56] 'More' ellipsis 
+[801,86][831,1180] '0%'  
+[801,86][831,1180] '0%'  
+[73,90][347,116] 'Who can withdraw an invite?'  
+[73,132][329,152] 'Build teammate invitations, 12 minutes ago' thread-writer 
+[73,132][329,152] 'Build teammate invitations, 12m'  
+[73,132][93,152] 'ClaudeMark'  
+[101,132][293,151] 'Build teammate invitations'  
+[301,133][329,150] '12m'  
+[101,156][761,197] 'An invite is a pending memberships row, so withdra'  
+[101,156][761,197] 'An invite is a pending memberships row, so withdra'  
+row [709,937][753,981] 'Resolve'
+row [87,948][683,969] 'The member who sent it'
+row [87,948][683,969] 'The member who sent it'
+row [693,961][709,977] "The member who sent it, Admins can't touch someone"

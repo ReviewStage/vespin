@@ -1,0 +1,50 @@
+show_sidebar_count 1
+[0,0][320,1210] 'Sidebar'  
+[0,0][320,1210] 'Toolbar' Toolbar 
+[0,0][320,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Vespin'  
+[163,0][210,32] 'Vespin'  
+[25,7][78,24] '2:53\u202fPM'  
+[88,7][153,24] 'Tue Dec 1'  
+[757,8][775,24] 'SSID, 3 of 3 Wi-Fi bars' 3 of 3 Wi-Fi bars 
+[756,9][775,22] 'Wi-Fi' wifi 
+[779,9][808,22] 'Not charging'  
+[0,32][320,86] '' RNSSplitScreen 
+[0,32][834,86] '' Teammate invitations › Build teammate in 
+[10,32][54,76] 'Back' BackButton 
+[70,36][106,72] 'Show Sidebar'  
+[270,36][306,72] 'Hide Sidebar'  
+[676,36][714,72] 'Previous inbox item'  
+[730,36][768,72] 'Next inbox item'  
+[786,38][818,70] 'More'  
+[122,45][424,62] 'Teammate invitations › Build teammate invitations'  
+[794,52][810,56] 'More' ellipsis 
+[16,86][304,138] 'Workspace: Ada Lovelace, Personal workspace' workspace-switcher 
+[287,86][317,1210] '0%'  
+[287,86][317,1210] '0%'  
+[801,86][831,1180] '0%'  
+[801,86][831,1180] '0%'  
+[73,90][347,116] 'Who can withdraw an invite?'  
+[44,101][269,123] 'Ada Lovelace'  
+[260,110][267,114] 'ChevronDown'  
+[73,132][329,152] 'Build teammate invitations, 12 minutes ago' thread-writer 
+[73,132][329,152] 'Build teammate invitations, 12m'  
+[73,132][93,152] 'ClaudeMark'  
+[101,132][293,151] 'Build teammate invitations'  
+[301,133][329,150] '12m'  
+[101,156][761,197] 'An invite is a pending memberships row, so withdra'  
+[101,156][761,197] 'An invite is a pending memberships row, so withdra'  
+[46,162][129,185] 'Search'  
+[74,162][129,185] 'Search' place-row 
+[46,166][62,182] 'Search' place-row 
+row [46,214][284,237] '10'
+row [74,214][132,237] 'Activity'
+row [268,217][284,234] '10'
+row [216,388][260,432] 'New Manager'
+row [709,937][753,981] 'Resolve'
+row [693,961][709,977] "The member who sent it, Admins can't touch someone"

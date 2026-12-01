@@ -1,0 +1,26 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPad Pro 11-inch (M5) - iOS 27.2 - BAD5C9D5-2CB3-466D-8272-09ADD64A74E8
+ > Flow z59-folded-thread
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, inboxFeed=true})... COMPLETED
+Assert that (Optional) "Recorded the invite flow" is visible... WARNED
+Set orientation PORTRAIT... COMPLETED
+Wait for animation to end... COMPLETED
+Run subflows/open-link.yaml...
+  Open ${LINK}... COMPLETED
+  Assert that (Optional) "Open in .Vespin.\?" is visible... COMPLETED
+  Run flow when "Open in .Vespin.\?" is visible...
+    Tap on "Open"... COMPLETED
+  Run flow when "Open in .Vespin.\?" is visible... COMPLETED
+  Assert that "Open in .Vespin.\?" is not visible... COMPLETED
+Run subflows/open-link.yaml... COMPLETED
+Assert that (Optional) ".*withdrawing one deletes it.*" is visible... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot folded-thread-bar... COMPLETED
+Run flow when ${PRESS == 'true'} is true...
+Run flow when false is true... SKIPPED

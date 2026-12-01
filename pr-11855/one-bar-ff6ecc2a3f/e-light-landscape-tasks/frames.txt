@@ -1,0 +1,50 @@
+show_sidebar_count 0
+[0,0][320,834] 'Sidebar'  
+[0,0][1210,834] 'Toolbar' Toolbar 
+[0,0][1210,834] 'Toolbar' Toolbar 
+[0,0][320,834] 'Toolbar' Toolbar 
+[0,0][320,834] 'Toolbar' Toolbar 
+[0,0][1210,834] 'Vespin'  
+[298,0][342,834] '26%'  
+[321,0][1210,834] 'Toolbar' Toolbar 
+[321,0][1210,834] 'Toolbar' Toolbar 
+[321,0][1210,834] 'Toolbar' Toolbar 
+[809,25][826,79] '2:00\u202fPM'  
+[0,32][320,86] '' RNSSplitScreen 
+[321,32][1210,86] '' ada/relay › AL-42 
+[270,36][306,72] 'Hide Sidebar'  
+[335,36][371,72] 'New task'  
+[1104,36][1142,72] 'New sub-task'  
+[1158,36][1196,72] 'New agent'  
+[1054,38][1086,70] 'More'  
+[387,45][494,62] 'ada/relay › AL-42'  
+[1062,52][1078,56] 'More' ellipsis 
+[16,86][304,138] 'Workspace: Ada Lovelace, Personal workspace' workspace-switcher 
+[287,86][317,834] '0%'  
+[287,86][317,834] '0%'  
+[1177,86][1207,804] '0%'  
+[1177,86][1207,804] '0%'  
+[809,89][826,153] 'Tue Dec 1'  
+[44,101][269,123] 'Ada Lovelace'  
+[260,110][267,114] 'ChevronDown'  
+[421,125][626,151] 'Teammate invitations'  
+[421,161][542,190] 'Status, In progress'  
+[550,161][624,190] 'Priority, High'  
+[46,162][129,185] 'Search'  
+[74,162][129,185] 'Search' place-row 
+[802,163][834,210] 'Vespin'  
+[46,166][62,182] 'Search' place-row 
+[453,166][532,185] 'In progress'  
+[582,166][614,185] 'High'  
+[432,168][448,183] 'In progress'  
+[562,169][576,183] 'High'  
+[562,169][576,183] 'TaskPriorityBars'  
+row [421,200][555,230] 'Assignee, Ada Lovelace'
+row [451,205][545,225] 'Ada Lovelace'
+row [46,214][284,237] '14'
+row [74,214][132,237] 'Activity'
+row [268,217][284,234] '14'
+row [1061,272][1105,316] 'Add'
+row [1061,272][1105,316] 'Add sub-task'
+row [216,388][260,432] 'New Manager'
+row [605,642][686,661] '· 7 need you'

@@ -1,0 +1,182 @@
+built main a9917c2301 + top xtop ff6ecc2a3f: #11856 857ed4be55 (stacked on #11855 973eeb74e5, on its own base) #act 857ed4be55 (holds #11860 c5cca51ff4) as ff6ecc2a3f
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 13:13:25 32485 MB
+curve 13:13:55 32505 MB
+curve 13:14:25 30016 MB
+curve 13:14:56 30243 MB
+curve 13:15:26 30240 MB
+curve 13:15:56 29799 MB
+curve 13:16:26 29729 MB
+curve 13:16:56 29723 MB
+curve 13:17:26 29479 MB
+curve 13:17:56 29228 MB
+curve 13:18:26 29795 MB
+curve 13:18:56 29766 MB
+curve 13:19:26 29726 MB
+curve 13:19:57 29581 MB
+curve 13:20:27 29491 MB
+curve 13:20:57 29425 MB
+curve 13:21:27 29377 MB
+curve 13:21:57 29332 MB
+curve 13:22:27 29319 MB
+curve 13:22:57 29292 MB
+curve 13:23:28 29283 MB
+curve 13:23:58 29272 MB
+curve 13:24:28 29258 MB
+curve 13:24:58 29248 MB
+curve 13:25:28 29229 MB
+curve 13:25:58 29215 MB
+curve 13:26:28 29194 MB
+curve 13:26:58 29186 MB
+curve 13:27:29 29142 MB
+curve 13:27:59 29030 MB
+curve 13:28:29 29007 MB
+curve 13:28:59 28989 MB
+curve 13:29:29 28978 MB
+curve 13:30:00 28959 MB
+curve 13:30:30 28902 MB
+curve 13:31:00 28880 MB
+curve 13:31:30 28240 MB
+curve 13:32:00 28759 MB
+curve 13:32:31 28709 MB
+curve 13:33:01 28692 MB
+curve 13:33:31 28640 MB
+curve 13:34:01 28403 MB
+curve 13:34:31 28394 MB
+curve 13:35:01 28346 MB
+curve 13:35:31 28183 MB
+curve 13:36:02 27692 MB
+curve 13:36:32 27609 MB
+curve 13:37:02 27575 MB
+curve 13:37:32 27153 MB
+curve 13:38:02 27041 MB
+curve 13:38:32 26949 MB
+curve 13:39:02 26898 MB
+curve 13:39:32 26834 MB
+curve 13:40:03 26732 MB
+curve 13:40:33 26588 MB
+curve 13:41:03 26401 MB
+curve 13:41:33 26317 MB
+curve 13:42:03 26286 MB
+curve 13:42:33 26213 MB
+curve 13:43:03 26189 MB
+curve 13:43:33 26145 MB
+curve 13:44:03 26125 MB
+curve 13:44:33 26084 MB
+curve 13:45:03 26101 MB
+curve 13:45:34 26078 MB
+curve 13:46:04 26052 MB
+curve 13:46:34 26021 MB
+curve 13:47:04 25998 MB
+curve 13:47:34 25881 MB
+curve 13:48:04 25881 MB
+curve 13:48:34 25882 MB
+curve 13:49:04 25912 MB
+curve 13:49:34 25926 MB
+BUILD EXIT 0 13:50:04
+sizes: Assets.car 25499096 bytes (main Vmain26.app 25460712), .app 130144 KB (main 130124 KB), zipped .app 49713532 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnat11855.app: replacing existing signature
+e-light-landscape-activity: fails 0 shots 2 
+e-light-landscape-activity-picked: fails 0 shots 2 
+e-light-landscape-tasks: fails 0 shots 2 
+e-light-landscape-tasks-picked: fails 0 shots 2 
+e-light-landscape-search: fails 0 shots 2 
+e-light-landscape-search-picked: fails 0 shots 2 
+e-light-landscape-automations: fails 0 shots 2 
+e-light-landscape-automations-picked: fails 0 shots 2 
+e-light-landscape-activity-feed: fails 0 shots 2 
+s-light-landscape-seq: fails 0 shots 6 
+s-light-landscape-hidden: fails 0 shots 2 
+t-light-landscape-thread-scrolled: fails 0 shots 2 
+e-light-portrait-activity: fails 0 shots 2 
+e-light-portrait-activity-picked: fails 0 shots 3 
+e-light-portrait-tasks: fails 3 shots 4     Assert that "${TAB}", id: place-row is visible... FAILED
+e-light-portrait-tasks-picked: fails 3 shots 4     Assert that "${TAB}", id: place-row is visible... FAILED
+e-light-portrait-search: fails 3 shots 4     Assert that "${TAB}", id: place-row is visible... FAILED
+e-light-portrait-search-picked: fails 3 shots 4     Assert that "${TAB}", id: place-row is visible... FAILED
+e-light-portrait-automations: fails 3 shots 4     Assert that "${TAB}", id: place-row is visible... FAILED
+e-light-portrait-automations-picked: fails 3 shots 4     Assert that "${TAB}", id: place-row is visible... FAILED
+e-light-portrait-activity-feed: fails 0 shots 2 
+s-light-portrait-seq: fails 0 shots 7 
+s-light-portrait-hidden: fails 0 shots 3 
+t-light-portrait-thread-scrolled: fails 0 shots 3 
+e-light-portrait-show-sidebar: fails 0 shots 2 
+e-light-portrait-select: fails 0 shots 4 
+s-light-portrait-folded-thread: fails 0 shots 2 
+s-light-portrait-folded-thread-show: fails 0 shots 4 
+c-light-portrait-pushed-thread: fails 1 shots 1 Assert that "Weekly digest email" is visible... FAILED
+c-light-landscape-pushed-thread: fails 1 shots 1 Assert that "Weekly digest email" is visible... FAILED
+p-light-portrait-Tasks-overlay: fails 4 shots 5       Assert that "${TAB}", id: place-row is visible... FAILED
+p-light-portrait-Search-overlay: fails 4 shots 5       Assert that "${TAB}", id: place-row is visible... FAILED
+p-light-portrait-Automations-overlay: fails 4 shots 5       Assert that "${TAB}", id: place-row is visible... FAILED
+p-light-portrait-sidebar: fails 4 shots 5       Assert that "${TAB}", id: place-row is visible... FAILED
+p-light-portrait-activity: fails 0 shots 3 
+p-light-turn: fails 4 shots 5       Assert that "${TAB}", id: place-row is visible... FAILED
+l-landscape_left-task: fails 0 shots 2 
+l-landscape_left-thread: fails 2 shots 2   Assert that "Weekly digest email" is visible... FAILED
+  l-landscape_left-agent: skipped, past 23:15 UTC
+  l-landscape_left-page: skipped, past 23:15 UTC
+  l-portrait-task: skipped, past 23:15 UTC
+  l-portrait-thread: skipped, past 23:15 UTC
+  l-portrait-agent: skipped, past 23:15 UTC
+  l-portrait-page: skipped, past 23:15 UTC
+  a-light-inbox-feed: skipped, past 23:15 UTC
+  a-light-inbox-feed-open: skipped, past 23:15 UTC
+  a-light-inbox-feed-large: skipped, past 23:15 UTC
+  a-light-inbox: skipped, past 23:15 UTC
+  e-dark-landscape-activity: skipped, past 23:15 UTC
+  e-dark-landscape-activity-picked: skipped, past 23:15 UTC
+  e-dark-landscape-tasks: skipped, past 23:15 UTC
+  e-dark-landscape-tasks-picked: skipped, past 23:15 UTC
+  e-dark-landscape-search: skipped, past 23:15 UTC
+  e-dark-landscape-search-picked: skipped, past 23:15 UTC
+  e-dark-landscape-automations: skipped, past 23:15 UTC
+  e-dark-landscape-automations-picked: skipped, past 23:15 UTC
+  e-dark-landscape-activity-feed: skipped, past 23:15 UTC
+  s-dark-landscape-seq: skipped, past 23:15 UTC
+  s-dark-landscape-hidden: skipped, past 23:15 UTC
+  t-dark-landscape-thread-scrolled: skipped, past 23:15 UTC
+  e-dark-portrait-activity: skipped, past 23:15 UTC
+  e-dark-portrait-activity-picked: skipped, past 23:15 UTC
+  e-dark-portrait-tasks: skipped, past 23:15 UTC
+  e-dark-portrait-tasks-picked: skipped, past 23:15 UTC
+  e-dark-portrait-search: skipped, past 23:15 UTC
+  e-dark-portrait-search-picked: skipped, past 23:15 UTC
+  e-dark-portrait-automations: skipped, past 23:15 UTC
+  e-dark-portrait-automations-picked: skipped, past 23:15 UTC
+  e-dark-portrait-activity-feed: skipped, past 23:15 UTC
+  s-dark-portrait-seq: skipped, past 23:15 UTC
+  s-dark-portrait-hidden: skipped, past 23:15 UTC
+  t-dark-portrait-thread-scrolled: skipped, past 23:15 UTC
+  e-dark-portrait-show-sidebar: skipped, past 23:15 UTC
+  e-dark-portrait-select: skipped, past 23:15 UTC
+  s-dark-portrait-folded-thread: skipped, past 23:15 UTC
+  s-dark-portrait-folded-thread-show: skipped, past 23:15 UTC
+  p-dark-portrait-Tasks-overlay: skipped, past 23:15 UTC
+  p-dark-portrait-Search-overlay: skipped, past 23:15 UTC
+  p-dark-portrait-Automations-overlay: skipped, past 23:15 UTC
+  p-dark-portrait-sidebar: skipped, past 23:15 UTC
+  p-dark-portrait-activity: skipped, past 23:15 UTC
+  p-dark-turn: skipped, past 23:15 UTC
+  a-dark-inbox-feed: skipped, past 23:15 UTC
+  a-dark-inbox-feed-open: skipped, past 23:15 UTC
+  a-dark-inbox-feed-large: skipped, past 23:15 UTC
+  a-dark-inbox: skipped, past 23:15 UTC
+  t-iphone-light: skipped, past 23:15 UTC
+  t-iphone-dark: skipped, past 23:15 UTC
+  r-light-tasks: skipped, past 23:15 UTC
+  r-light-manager-chat-dock: skipped, past 23:15 UTC
+  r-light-accessibility: skipped, past 23:15 UTC
+  r-light-lists-new-above: skipped, past 23:15 UTC
+  r-light-managers: skipped, past 23:15 UTC
+  r-light-sign-in: skipped, past 23:15 UTC
+  r-light-tasks-headers: skipped, past 23:15 UTC
+  r-light-tasks-search-open: skipped, past 23:15 UTC
+  r-light-tasks-search-rested: skipped, past 23:15 UTC
+  r-light-tasks-view: skipped, past 23:15 UTC
+  r-light-workspace: skipped, past 23:15 UTC

@@ -1,0 +1,47 @@
+show_sidebar_count 0
+[0,0][320,834] 'Sidebar'  
+[0,0][1210,834] 'Toolbar' Toolbar 
+[0,0][1210,834] 'Toolbar' Toolbar 
+[0,0][320,834] 'Toolbar' Toolbar 
+[0,0][660,834] 'Toolbar' Toolbar 
+[0,0][660,834] 'Toolbar' Toolbar 
+[0,0][1210,834] 'Vespin'  
+[638,0][682,834] '55%'  
+[661,0][1210,834] 'Toolbar' Toolbar 
+[661,0][1871,834] 'Toolbar' Toolbar 
+[661,0][1871,834] 'Toolbar' Toolbar 
+[809,25][826,79] '2:04\u202fPM'  
+[0,32][320,86] '' RNSSplitScreen 
+[0,32][660,140] '' Search 
+[661,32][1871,86] '' RNSScreen 
+[270,36][306,72] 'Hide Sidebar'  
+[334,36][370,72] 'New task'  
+[462,43][518,64] 'Search'  
+[16,86][304,138] 'Workspace: Ada Lovelace, Personal workspace' workspace-switcher 
+[287,86][317,834] '0%'  
+[287,86][317,834] '0%'  
+[336,86][644,130] 'Search Vespin'  
+[809,89][826,153] 'Tue Dec 1'  
+[348,97][368,117] 'Search' magnifyingglass 
+[44,101][269,123] 'Ada Lovelace'  
+[260,110][267,114] 'ChevronDown'  
+[0,140][660,177] 'Managers'  
+[627,140][657,834] '0%'  
+[627,140][657,834] '0%'  
+[46,162][129,185] 'Search'  
+[74,162][129,185] 'Search' place-row 
+[802,163][834,210] 'Vespin'  
+[46,166][62,182] 'Search' place-row 
+[340,191][640,215] 'Manager, Unread, 2 hours ago'  
+[340,191][364,215] 'ManagerFaces/planet-rest-blue' task-row 
+[374,191][518,214] 'Release manager' task-row 
+[522,194][589,212] 'MANAGER' task-row 
+[624,194][640,211] '2h' task-row 
+row [46,214][284,237] '14'
+row [74,214][132,237] 'Activity'
+row [268,217][284,234] '14'
+row [340,243][640,267] 'Manager, 1 day ago'
+row [491,246][558,264] 'MANAGER'
+row [624,246][640,263] '1d'
+row [498,298][566,316] 'MANAGER'
+row [624,298][640,315] '2d'

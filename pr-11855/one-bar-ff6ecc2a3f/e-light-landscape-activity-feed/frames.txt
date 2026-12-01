@@ -1,0 +1,46 @@
+show_sidebar_count 0
+[0,0][320,834] 'Sidebar'  
+[0,0][1210,834] 'Toolbar' Toolbar 
+[0,0][1210,834] 'Toolbar' Toolbar 
+[0,0][320,834] 'Toolbar' Toolbar 
+[0,0][320,834] 'Toolbar' Toolbar 
+[0,0][1210,834] 'Vespin'  
+[298,0][342,834] '26%'  
+[321,0][1210,834] 'Toolbar' Toolbar 
+[321,0][1210,834] 'Toolbar' Toolbar 
+[321,0][1210,834] 'Toolbar' Toolbar 
+[809,25][826,74] '2:11\u202fPM'  
+[0,32][320,86] '' RNSSplitScreen 
+[321,32][1210,138] '' Activity 
+[270,36][306,72] 'Hide Sidebar'  
+[335,36][371,72] 'New task'  
+[1162,38][1194,70] 'More'  
+[1170,52][1186,56] 'More' ellipsis 
+[809,84][826,148] 'Tue Dec 1'  
+[16,86][304,138] 'Workspace: Ada Lovelace, Personal workspace' workspace-switcher 
+[287,86][317,834] '0%'  
+[287,86][317,834] '0%'  
+[1177,86][1207,804] '0%'  
+[1177,86][1207,804] '0%'  
+[341,89][462,130] 'Activity'  
+[44,101][269,123] 'Ada Lovelace'  
+[260,110][267,114] 'ChevronDown'  
+[802,158][834,205] 'Vespin'  
+[421,159][650,191] 'Needs you 10'  
+[650,159][880,191] 'Unread 4'  
+[880,159][1109,191] 'All'  
+[46,162][129,185] 'Search'  
+[74,162][129,185] 'Search' place-row 
+[46,166][62,182] 'Search' place-row 
+row [46,214][284,237] '10'
+row [74,214][132,237] 'Activity'
+row [268,217][284,234] '10'
+row [421,224][581,248] 'Teammate invitations'
+row [591,228][667,244] '· Asked you'
+row [650,259][677,276] '12m'
+row [1057,341][1101,385] 'Resolve'
+row [1041,364][1057,380] "The member who sent it, Admins can't touch someone"
+row [216,388][260,432] 'New Manager'
+row [954,489][1057,508] 'Both, Recommended, The sender, or any admin of the'
+row [982,548][1012,570] '0%'
+row [631,726][844,761] 'Hold for the audit log'

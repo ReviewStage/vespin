@@ -1,0 +1,20 @@
+show_sidebar_count 1
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Vespin'  
+[161,0][208,32] 'Vespin'  
+[25,7][76,24] '2:19\u202fPM'  
+[86,7][151,24] 'Tue Dec 1'  
+[757,8][775,24] 'SSID, 3 of 3 Wi-Fi bars' 3 of 3 Wi-Fi bars 
+[756,9][775,22] 'Wi-Fi' wifi 
+[779,9][808,22] 'Not charging'  
+[0,32][834,86] '' RNSScreen 
+[14,36][58,72] 'Show Sidebar'  
+[74,36][115,72] 'New task'  
+[664,36][702,72] 'Resolve'  
+[718,36][758,72] 'Remind me'  
+[774,36][820,72] 'Mark as unread'  
+row [339,625][494,651] 'No item selected'

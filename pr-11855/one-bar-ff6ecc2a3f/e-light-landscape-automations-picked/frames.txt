@@ -1,0 +1,59 @@
+show_sidebar_count 0
+[0,0][320,834] 'Sidebar'  
+[0,0][1210,834] 'Toolbar' Toolbar 
+[0,0][1210,834] 'Toolbar' Toolbar 
+[0,0][320,834] 'Toolbar' Toolbar 
+[0,0][660,834] 'Toolbar' Toolbar 
+[0,0][660,834] 'Toolbar' Toolbar 
+[0,0][1210,834] 'Vespin'  
+[638,0][682,834] '55%'  
+[661,0][1210,834] 'Toolbar' Toolbar 
+[661,0][1210,834] 'Toolbar' Toolbar 
+[661,0][1210,834] 'Toolbar' Toolbar 
+[809,25][826,76] '2:10\u202fPM'  
+[0,32][660,140] '' Automations 
+[0,32][320,86] '' RNSSplitScreen 
+[661,32][1210,86] '' Fix failing checks 
+[671,32][715,76] 'Back' BackButton 
+[270,36][306,72] 'Hide Sidebar'  
+[334,36][370,72] 'New task'  
+[557,36][594,72] 'New automation'  
+[1159,36][1196,72] 'Edit'  
+[1109,38][1141,70] 'More'  
+[727,42][869,65] 'Fix failing checks'  
+[439,43][540,64] 'Automations'  
+[614,46][641,62] 'View options'  
+[617,48][639,60] 'View options'  
+[1117,52][1133,56] 'More' ellipsis 
+[16,86][304,138] 'Workspace: Ada Lovelace, Personal workspace' workspace-switcher 
+[287,86][317,834] '0%'  
+[287,86][317,834] '0%'  
+[336,86][644,130] 'Search automations'  
+[809,86][826,151] 'Tue Dec 1'  
+[1177,86][1207,804] '0%'  
+[1177,86][1207,804] '0%'  
+[348,97][368,117] 'Search' magnifyingglass 
+[44,101][269,123] 'Ada Lovelace'  
+[260,110][267,114] 'ChevronDown'  
+[681,121][1190,173] '1'  
+[1109,133][1172,161] '1'  
+[701,136][723,158] 'On'  
+[627,140][657,834] '0%'  
+[627,140][657,834] '0%'  
+[336,148][490,180] 'Automations'  
+[490,148][644,180] 'Runs 2'  
+[802,161][834,208] 'Vespin'  
+[46,162][129,185] 'Search'  
+[74,162][129,185] 'Search' place-row 
+[46,166][62,182] 'Search' place-row 
+[681,173][1190,226] 'Run now'  
+[729,188][798,211] 'Run now'  
+[704,191][718,207] 'Play'  
+row [0,214][660,251] 'Expanded'
+row [46,214][284,237] '14'
+row [268,217][284,234] '14'
+row [367,224][448,241] 'Ada Lovelace'
+row [454,224][462,241] '2'
+row [629,230][637,235] 'ChevronDown'
+row [681,243][1190,280] 'Trigger'
+row [426,536][434,553] '1'

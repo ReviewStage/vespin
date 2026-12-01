@@ -1,0 +1,37 @@
+show_sidebar_count 1
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Vespin'  
+[163,0][210,32] 'Vespin'  
+[25,7][78,24] '2:55\u202fPM'  
+[88,7][153,24] 'Tue Dec 1'  
+[757,8][775,24] 'SSID, 3 of 3 Wi-Fi bars' 3 of 3 Wi-Fi bars 
+[756,9][775,22] 'Wi-Fi' wifi 
+[779,9][808,22] 'Not charging'  
+[0,32][834,86] '' ada/relay › AL-42 
+[14,36][58,72] 'Show Sidebar'  
+[74,36][115,72] 'New task'  
+[728,36][766,72] 'New sub-task'  
+[782,36][820,72] 'New agent'  
+[678,38][710,70] 'More'  
+[131,45][239,62] 'ada/relay › AL-42'  
+[686,52][702,56] 'More' ellipsis 
+[801,86][831,1178] '0%'  
+[801,86][831,1178] '0%'  
+[73,125][277,151] 'Teammate invitations'  
+[73,161][193,190] 'Status, In progress'  
+[201,161][275,190] 'Priority, High'  
+[104,166][183,185] 'In progress'  
+[233,166][265,185] 'High'  
+[84,168][99,183] 'In progress'  
+[213,169][227,183] 'High'  
+[213,169][227,183] 'TaskPriorityBars'  
+row [73,200][207,230] 'Assignee, Ada Lovelace'
+row [103,205][197,225] 'Ada Lovelace'
+row [713,272][757,316] 'Add'
+row [713,272][757,316] 'Add sub-task'
+row [217,642][252,661] 'Open'
+row [257,642][338,661] '· 7 need you'

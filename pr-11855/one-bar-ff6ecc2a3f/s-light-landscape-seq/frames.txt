@@ -1,0 +1,30 @@
+show_sidebar_count 1
+[0,0][513,1210] 'Toolbar' Toolbar 
+[0,0][513,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Toolbar' Toolbar 
+[0,0][834,1210] 'Vespin'  
+[161,0][208,32] 'Vespin'  
+[25,7][76,24] '2:14\u202fPM'  
+[86,7][151,24] 'Tue Dec 1'  
+[757,8][775,24] 'SSID, 3 of 3 Wi-Fi bars' 3 of 3 Wi-Fi bars 
+[756,9][775,22] 'Wi-Fi' wifi 
+[779,9][808,22] 'Not charging'  
+[0,32][513,138] '' Activity 
+[14,36][58,72] 'Show Sidebar'  
+[74,36][115,72] 'New task'  
+[465,38][497,70] 'More'  
+[473,52][489,56] 'More' ellipsis 
+[480,86][510,1210] '0%'  
+[480,86][510,1210] '0%'  
+[20,89][141,130] 'Activity'  
+[16,159][176,191] 'Needs you 10'  
+[176,159][336,191] 'Unread 4'  
+[336,159][497,191] 'All'  
+row [16,224][175,248] 'Teammate invitations'
+row [185,228][262,244] '· Asked you'
+row [244,259][272,276] '13m'
+row [445,341][489,385] 'Resolve'
+row [429,364][445,380] "The member who sent it, Admins can't touch someone"
+row [341,516][445,535] 'Both, Recommended, The sender, or any admin of the'

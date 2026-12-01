@@ -1,0 +1,29 @@
+show_sidebar_count 1
+[-21,0][22,834] '0%'  
+[0,0][1210,834] 'Toolbar' Toolbar 
+[0,0][1210,834] 'Toolbar' Toolbar 
+[0,0][1210,834] 'Vespin'  
+[1,0][1210,834] 'Toolbar' Toolbar 
+[1,0][1210,834] 'Toolbar' Toolbar 
+[1,0][1210,834] 'Toolbar' Toolbar 
+[809,25][826,76] '2:16\u202fPM'  
+[1,32][1210,138] '' Activity 
+[15,36][59,72] 'Show Sidebar'  
+[75,36][116,72] 'New task'  
+[1162,38][1194,70] 'More'  
+[1170,52][1186,56] 'More' ellipsis 
+[809,86][826,151] 'Tue Dec 1'  
+[1177,86][1207,804] '0%'  
+[1177,86][1207,804] '0%'  
+[21,89][142,130] 'Activity'  
+[261,159][490,191] 'Needs you 10'  
+[490,159][720,191] 'Unread 4'  
+[720,159][949,191] 'All'  
+[802,161][834,208] 'Vespin'  
+row [261,224][421,248] 'Teammate invitations'
+row [431,228][507,244] '· Asked you'
+row [261,258][517,278] 'Build teammate invitations, 12 minutes ago'
+row [490,259][517,276] '12m'
+row [897,341][941,385] 'Resolve'
+row [881,364][897,380] "The member who sent it, Admins can't touch someone"
+row [794,489][897,508] 'Both, Recommended, The sender, or any admin of the'
