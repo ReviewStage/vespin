@@ -20,9 +20,7 @@ import { nativeSkills } from "./skills.js";
 /**
  * The installed skills a native harness is handed, through `nativeSkills`
  * over the real migrations on PGlite: the workspace's, then the member's personal ones, a name offered once by
- * the earliest; none while the member
- * has the Skills experiment off; and an installed read that fails offering
- * none.
+ * the earliest; and an installed read that fails offering none.
  *
  * Synthetic accounts, repositories, and skills throughout.
  */
