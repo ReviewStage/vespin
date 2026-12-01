@@ -2,7 +2,7 @@
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
-import { type DescriptionBlock, descriptionBlocks } from "@repo/features/description-blocks";
+import { descriptionBlocks } from "@repo/features/description-blocks";
 import {
   COMMENT_ACT,
   COMMENT_ACT_WORDS,
@@ -47,6 +47,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
+import { randomUUID } from "expo-crypto";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -57,6 +58,8 @@ import { useSheetAtHalf } from "../sheet-stack.js";
 import {
   type CommentReply,
   commentAgents,
+  forgetStartDrafts,
+  type StartSpan,
   threadMessages,
   threadOpen,
   useCommentActs,
@@ -113,18 +116,35 @@ export function useOpenCommentThread(): (
     });
 }
 
-/** Opens a new thread on a span of a task's description, its Markdown offsets and the words it quotes, in the comment sheet over the screen in front. */
-export function useOpenNewComment(): (
-  taskId: string,
-  span: { readonly from: number; readonly to: number; readonly quote: string },
-) => void {
+/** A new thread's span: a block's, by its Markdown offsets and the words it quotes, or words selected, with the Markdown they were measured in. */
+type NewCommentSpan =
+  | { readonly from: number; readonly to: number; readonly quote: string }
+  | {
+      readonly from: number;
+      readonly to: number;
+      readonly quote: string;
+      readonly text: string;
+    };
+
+/** Opens a new thread on a span of a task's description in the comment sheet over the screen in front: a block's, found again in the description, or words selected, kept with the Markdown they were measured in. */
+export function useOpenNewComment(): (taskId: string, span: NewCommentSpan) => void {
   const router = useRouter();
 
-  return (taskId, { from, to, quote }) =>
-    router.push({
-      pathname: COMMENT_ROUTE.NEW,
-      params: { task: taskId, from: `${from}`, to: `${to}`, quote },
-    });
+  return (taskId, span) => {
+    const { from, to, quote } = span;
+    const params = { task: taskId, from: `${from}`, to: `${to}`, quote };
+
+    if (!("text" in span)) {
+      router.push({ pathname: COMMENT_ROUTE.NEW, params });
+
+      return;
+    }
+
+    const held = randomUUID();
+    const block = { from, to, quote, scope: DESCRIPTION_COMMENT_SCOPE.WORDS };
+    selectedSpans.set(held, { text: span.text, block });
+    router.push({ pathname: COMMENT_ROUTE.NEW, params: { ...params, held } });
+  };
 }
 
 /**
@@ -232,11 +252,20 @@ const openingThreads = new Set<string>();
 /** Refusals that came before their thread's page stood, by the thread's id, which the page reopens as it first stands. */
 const earlyRefusals = new Map<string, Reopening>();
 
-/** The block a refused start was measured on, with the description's text it was measured in, kept for the field it reopens. */
+/** The block or words a start is measured on, with the description's text it was measured in, kept for the field that sends it. */
 interface MeasuredBlock {
   readonly text: string;
-  readonly block: DescriptionBlock;
+  readonly block: StartSpan;
 }
+
+/**
+ * Words selected in the description for a new thread, by the key the new
+ * thread's route names, with the Markdown they were measured in, which is
+ * too large for a route to carry. Note that the field's Markdown may hold
+ * words not saved yet, so the span is never found again in the description
+ * as read, as a block's is.
+ */
+const selectedSpans = new Map<string, MeasuredBlock>();
 
 /**
  * The blocks refused starts were measured on, by the thread id each went
@@ -247,6 +276,27 @@ interface MeasuredBlock {
  * their key and why are kept with the block's draft (`useCommentStart`).
  */
 const refusedBlocks = new Map<string, MeasuredBlock>();
+
+/**
+ * Lets go of what the comment sheet holds of a description as the account
+ * signs out: new threads' drafts, the words selected and the blocks refused
+ * starts were measured on, each with the description's text, so the next
+ * account on the phone never opens on another's words.
+ */
+export function useCommentDraftsSignOut(signedIn: boolean): void {
+  const wasSignedIn = useRef(signedIn);
+
+  useEffect(() => {
+    if (wasSignedIn.current && !signedIn) {
+      forgetStartDrafts();
+      selectedSpans.clear();
+      refusedBlocks.clear();
+      earlyRefusals.clear();
+    }
+
+    wasSignedIn.current = signedIn;
+  }, [signedIn]);
+}
 
 /**
  * What a new comment's page shows where it has no block to answer: the
@@ -616,15 +666,17 @@ export function NewCommentScreen() {
     to = "",
     quote = "",
     again,
+    held,
   } = useLocalSearchParams<{
     task: string;
     from: string;
     to: string;
     quote: string;
     again?: string;
+    held?: string;
   }>();
 
-  return <NewComment taskId={taskId} from={from} to={to} quote={quote} again={again} />;
+  return <NewComment taskId={taskId} from={from} to={to} quote={quote} again={again} held={held} />;
 }
 
 /** A new thread on one block of a task's description, as `NewCommentScreen` describes it. */
@@ -634,6 +686,7 @@ function NewComment({
   to,
   quote,
   again,
+  held: selected,
 }: {
   readonly taskId: string;
   readonly from: string;
@@ -641,6 +694,8 @@ function NewComment({
   readonly quote: string;
   /** The thread id a refused start went under, whose field this opens again on the block it was measured on. */
   readonly again?: string | undefined;
+  /** The key words selected in the description were kept under (`selectedSpans`). */
+  readonly held?: string | undefined;
 }) {
   const router = useRouter();
   const half = useSheetAtHalf();
@@ -660,11 +715,23 @@ function NewComment({
 
   // Note that the block is kept as it stood when first found, with the text it was measured in, because an edit elsewhere moves its offsets while it is being commented on, and the service carries a span measured in that text over to the text as it stands.
   const [held, setHeld] = useState<MeasuredBlock | undefined>(() =>
-    again === undefined ? undefined : refusedBlocks.get(again),
+    again !== undefined
+      ? refusedBlocks.get(again)
+      : selected === undefined
+        ? undefined
+        : selectedSpans.get(selected),
   );
 
   if (held === undefined && found !== undefined) setHeld({ text: body, block: found });
   const block = held?.block;
+
+  // Note that the words selected are let go of as this screen goes, sent, closed, or replaced by their thread, since it took them into its own state as it stood; a refused send reopens on `refusedBlocks` instead.
+  useEffect(
+    () => () => {
+      if (selected !== undefined) selectedSpans.delete(selected);
+    },
+    [selected],
+  );
   const notices = useFailureNotices();
   const start = useCommentStart(overview?.task.id ?? taskId, held?.text ?? body, block);
   const path = commentPath(overview);
