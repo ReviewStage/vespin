@@ -22,6 +22,7 @@ import {
   padding,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { movedUp } from "@repo/features/new-above-model";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
@@ -151,7 +152,9 @@ export interface ListNewAbove {
  * settling saying where it rested and the list opening at its top, so the
  * least resting offset seen is its top, a pull past it and its bounce never
  * read; a row counts where the list did not hold it as the reader left the
- * top, read from every row it holds (`keys`), so a fold opened lands none,
+ * top, or held it lower and it moved up past others since
+ * (`@repo/features/new-above-model`), read from every row it holds
+ * (`keys`), so a fold opened lands none,
  * and only while the list draws it (`shown`), since a `List` says not which row the reader stands on, so
  * a row landing below them counts too, and the count lets go at the top, or
  * as what narrows the rows changes. Note that a `List` takes no
@@ -235,7 +238,9 @@ export function useListNewAbove(
     // Note that a row counts once it landed and stands drawn: a fold opened shows rows that landed nowhere, and a row landing under a fold counts once the fold opens.
     const drawn = new Set(shown ?? keys);
     const listed = new Set(keys.filter((key) => drawn.has(key)));
-    const landed = keys.filter((key) => !seen.has(key) && drawn.has(key));
+    // Note that a row the list held counts too once it moved up past others, as a thread a reply lands on comes to its top again.
+    const moved = movedUp([...seen], keys);
+    const landed = keys.filter((key) => (!seen.has(key) || moved.has(key)) && drawn.has(key));
 
     setCounted((count) => {
       const kept = [...count].filter((key) => listed.has(key));

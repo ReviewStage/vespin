@@ -423,9 +423,21 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
   });
 
   // Note that the card is told only as whether it stands in view changes, since its geometry moves with every scroll.
+  const told = useRef(false);
+
   useEffect(() => {
-    if (inView !== undefined) heard.current?.(inView);
+    if (inView === undefined) return;
+    told.current = inView;
+    heard.current?.(inView);
   }, [inView]);
+
+  // Note that a card the list lets go of with its tree, as the list is drawn anew at its top, hears no disappearance of its own, so it says it left view as it goes.
+  useEffect(
+    () => () => {
+      if (told.current) heard.current?.(false);
+    },
+    [],
+  );
 
   return useMemo(
     () =>
