@@ -66,6 +66,9 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_HOSTS,
     slice: LIVE_READ.HOSTS,
     at: [SIGNED_IN.id],
+    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
   },
   {
     follow: ACCOUNT_ASK_ACT_KIND.MEMORIES_FOLLOW,
@@ -76,6 +79,9 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_WORKSPACE_MEMORIES,
     slice: LIVE_READ.MEMORIES,
     at: [WORKSPACE_ID, WORKSPACE_OWN_MEMORIES],
+    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
   },
   {
     follow: AGENT_ACT_KIND.AGENTS_ORIGIN_FOLLOW,
@@ -132,6 +138,9 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS,
     slice: LIVE_READ.PROVIDER_KEYS,
     at: [SIGNED_IN.id],
+    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
   },
   {
     follow: ACCOUNT_ASK_ACT_KIND.GITHUB_TOKEN_FOLLOW,
@@ -162,6 +171,9 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_INSTALLED_SKILLS,
     slice: LIVE_READ.INSTALLED_SKILLS,
     at: [WORKSPACE_ID],
+    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
   },
   {
     follow: INTEGRATION_ACT_KIND.INTEGRATIONS_FOLLOW,
@@ -172,6 +184,9 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_INTEGRATION_STATUSES,
     slice: LIVE_READ.INTEGRATIONS,
     at: [SIGNED_IN.id],
+    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
   },
   {
     follow: INTEGRATION_ACT_KIND.INTEGRATIONS_TOOLS_FOLLOW,
@@ -192,6 +207,9 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.ACCOUNT_MCP_CLIENTS,
     slice: LIVE_READ.MCP_CLIENTS,
     at: [SIGNED_IN.id],
+    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
   },
   {
     follow: WORKSPACE_ACT_KIND.WORKSPACE_MEMBERS_FOLLOW,
@@ -202,6 +220,9 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_WORKSPACE_MEMBERS,
     slice: LIVE_READ.WORKSPACE_MEMBERS,
     at: [WORKSPACE_ID],
+    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
   },
   {
     follow: WORKSPACE_ACT_KIND.WORKSPACE_INVITATIONS_FOLLOW,
@@ -212,6 +233,9 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_WORKSPACE_INVITATIONS,
     slice: LIVE_READ.WORKSPACE_INVITATIONS,
     at: [WORKSPACE_ID],
+    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
   },
   {
     follow: WORKSPACE_ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW,
@@ -222,6 +246,9 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_WORKSPACE_INTEGRATIONS,
     slice: LIVE_READ.WORKSPACE_INTEGRATIONS,
     at: [WORKSPACE_ID],
+    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
   },
   {
     follow: WORKSPACE_ACT_KIND.WORKSPACE_SLACK_CHANNELS_FOLLOW,
@@ -242,6 +269,9 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.GITHUB_TOKEN_REPOSITORIES,
     slice: LIVE_READ.TOKEN_REPOSITORIES,
     at: [WORKSPACE_ID],
+    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
   },
   {
     follow: TASKS_ACT_KIND.TASKS_REPOSITORIES_FOLLOW,
@@ -252,6 +282,9 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.GITHUB_REPOSITORIES,
     slice: LIVE_READ.REPOSITORY_LISTS,
     at: [WORKSPACE_ID],
+    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
+    failedAt: ["failed"],
+    failed: true,
   },
   {
     follow: TASKS_ACT_KIND.TASKS_LINK_STANDING_FOLLOW,
