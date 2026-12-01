@@ -1464,8 +1464,9 @@ const findSettledStamps = SqlSchema.findAll({
 /**
  * The open items on the tasks of the account's workspaces, whichever
  * member's agent posted each, but those that are their agent's turn
- * (`AGENTS_TURN`): the rows the account's read of what waits names, those
- * on no task, a Manager's, among them.
+ * (`AGENTS_TURN`): the rows the account's live read of what waits names,
+ * those on no task, a Manager's, among them; the held reads drop those on
+ * no task, since their rows each name a task.
  */
 function accountWaiting(userId: string) {
   return and(itemVisibleTo(userId), eq(inboxItem.status, INBOX_STATUS.OPEN), not(AGENTS_TURN));

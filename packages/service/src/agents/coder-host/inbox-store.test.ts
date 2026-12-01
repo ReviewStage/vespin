@@ -445,7 +445,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
   );
 
   it.effect(
-    "an agent on no task posts a thread on no task, which waits on its starter, its workspace reads, another workspace does not, and the account-wide live read carries only to a build that reads it",
+    "an agent on no task posts a thread on no task, which waits on its starter, its workspace reads, another workspace does not, and the account-wide live read carries it",
     () =>
       Effect.gen(function* () {
         const userId = yield* openUser;

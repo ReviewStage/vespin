@@ -93,7 +93,7 @@ function failedRunsStatement(userId: string) {
  * change the inbox shows of either, a task's assignee or an agent's title,
  * shows at the hold's end. The items on no task, a Manager's, it carries
  * too. The query's `ACCOUNT_INBOX_REPOSITORYLESS`
- * changes nothing, since it asked only for items of agents with no task.
+ * changes nothing, since it asked only for items of agents with no repository.
  *
  * To an ask that names `ACCOUNT_INBOX_OUTSIDE` past no digest it carries
  * the task list's rows of each task it names that the live list holds not

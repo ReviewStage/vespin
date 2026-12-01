@@ -620,8 +620,8 @@ export const INBOX_OLDER_PAGE_SIZE = 50;
 /**
  * One page of the account's settled inbox items the items read leaves out,
  * read once rather than followed, for an Inbox that lists items past what
- * `INBOX_ITEMS_READ` carries: those the account may read, settled, and last changed,
- * settled, and brought back by the reader's reminder before `settledSince`,
+ * `INBOX_ITEMS_READ` carries: those the account may read, settled, whose
+ * last change, settling, and the reader's reminder all stand before `settledSince`,
  * which the service binds from its clock as the items read does and answers
  * beside the rows. They come the latest changed first (`updatedAt`, then
  * id), each whole as the items read answers it: its stamp, its row, and the
