@@ -1159,10 +1159,11 @@ export function actOnSlackEvent(
   if (Result.isFailure(callback)) return heardLine(SLACK_HEARD.OTHER, SLACK_DROP.UNREAD);
   const kind = heardKind(callback.success.event);
 
-  if (retried) return heardLine(kind, SLACK_DROP.RETRY);
-  const addressed = addressedOf(callback.success);
-  // A new post in a channel may fire automations, whether or not it is addressed to the bot.
+  // A new post in a channel may fire automations, whether or not it is addressed to the bot, and Slack's retry too, since the first delivery may never have arrived and a run is keyed by the event's id.
   const fired = fireOnSlackPost(callback.success);
+
+  if (retried) return Effect.andThen(fired, heardLine(kind, SLACK_DROP.RETRY));
+  const addressed = addressedOf(callback.success);
 
   if (Predicate.isString(addressed)) return Effect.andThen(fired, heardLine(kind, addressed));
 

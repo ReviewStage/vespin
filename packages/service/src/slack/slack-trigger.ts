@@ -29,7 +29,10 @@
  */
 
 import { createHash } from "node:crypto";
-import { slackTeamWorkspaces } from "@repo/database/models/slack-installation-store";
+import {
+  slackTeamWorkspaces,
+  workspaceSlackInstallation,
+} from "@repo/database/models/slack-installation-store";
 import {
   INTEGRATION_TRIGGER_FILTER,
   SLACK_TRIGGER_EVENT,
@@ -132,6 +135,13 @@ function field(label: string, value: string | undefined): readonly string[] {
   return value === undefined || value.trim() === "" ? [] : [`${label}: ${value}`];
 }
 
+/** The words cut to at most `limit` characters, never inside one, ending with an ellipsis where they were cut; a store refuses half of an emoji. */
+function clipped(words: string, limit: number): string {
+  const characters = Array.from(words);
+
+  return characters.length <= limit ? words : `${characters.slice(0, limit - 1).join("")}…`;
+}
+
 /** Who wrote the post as its summary names them: a person by their name and Slack id, an app by its name; none where no name was read. */
 function writerWords(post: SlackPost, name: string | undefined): string | undefined {
   if (name === undefined) return undefined;
@@ -145,7 +155,7 @@ function titleOf(text: string): string | undefined {
 
   if (first === "") return undefined;
 
-  return first.length <= TITLE_CHARS ? first : `${first.slice(0, TITLE_CHARS - 1)}…`;
+  return clipped(first, TITLE_CHARS);
 }
 
 /** The post as the catalog's `message-posted`, read further on the workspace's own bot. */
@@ -159,8 +169,7 @@ const postEvent = Effect.fnUntraced(function* (bot: SlackWorkspaceBot, post: Sla
   const title = titleOf(post.text);
   const channelWords = name === undefined ? post.channel : `#${name} (${post.channel})`;
 
-  const text =
-    post.text.length <= TEXT_CHARS ? post.text : `${post.text.slice(0, TEXT_CHARS - 1)}…`;
+  const text = clipped(post.text, TEXT_CHARS);
 
   const event: NormalizedEvent = {
     event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
@@ -201,6 +210,10 @@ const fireInWorkspace = Effect.fnUntraced(function* (
   );
 
   if (!heard) return;
+  const installation = yield* workspaceSlackInstallation(organizationId);
+
+  // Note that a workspace connected to another team since the post came hears nothing of it, because its message is that team's alone.
+  if (Option.isNone(installation) || installation.value.teamId !== post.teamId) return;
   const bot = yield* slack.forWorkspace(organizationId);
 
   // Note that a workspace holding no token is passed by, because its agents could neither read the message nor answer it.

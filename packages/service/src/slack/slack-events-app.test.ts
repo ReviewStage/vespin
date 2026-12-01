@@ -454,7 +454,11 @@ function channelMessage(
 }
 
 /** An app's post at the top level of the channel C0001, as a survey app posts one, from the app given; our own app's is `AOURS`. */
-function appPost(eventId: string, appId: string): Request {
+function appPost(
+  eventId: string,
+  appId: string,
+  text = "New survey response — Feedback\nThe chat is too narrow on mobile.",
+): Request {
   return slackEvent({
     type: "event_callback",
     team_id: "T0001",
@@ -467,7 +471,7 @@ function appPost(eventId: string, appId: string): Request {
       bot_id: "B0001",
       app_id: appId,
       username: "Surveys",
-      text: "New survey response — Feedback\nThe chat is too narrow on mobile.",
+      text,
       ts: "1700000005.000500",
       channel: "C0001",
     },
@@ -1289,24 +1293,34 @@ it.layer(SUITE)("our Slack route", (it) => {
           channelMessage("U0002", `Ev${randomUUID()}`, "same here", "1700000005.000500"),
         );
 
-        const runs = yield* listAutomationRuns(owner, feedback.id);
-
-        assert.deepEqual(
-          runs.map((run) => run.firing),
-          [
-            {
-              kind: AUTOMATION_FIRING.INTEGRATION,
-              provider: TRIGGER_PROVIDER.SLACK,
-              event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
-              subject: {
-                id: "1700000005.000500",
-                title: "New survey response — Feedback",
-                url: "https://team.slack.com/archives/C0001/p1",
-              },
-            },
-          ],
+        // A first line long enough to be cut at its 119th character, an emoji, which the run's title must keep whole.
+        yield* answer(
+          bot,
+          appPost(`Ev${randomUUID()}`, "ASURVEYS", `${"a".repeat(118)}🙂 and more`),
         );
-        assert.equal((yield* listAutomationRuns(owner, byId.id)).length, 1);
+
+        // Note that both runs fire at the one instant the test clock stands at, so they are found by their titles rather than their order.
+        const firings = (yield* listAutomationRuns(owner, feedback.id)).map((run) => run.firing);
+
+        const titled = (title: string) =>
+          firings.find(
+            (firing) =>
+              firing.kind === AUTOMATION_FIRING.INTEGRATION && firing.subject.title === title,
+          );
+
+        assert.equal(firings.length, 2);
+        assert.ok(titled(`${"a".repeat(118)}🙂…`), "the cut title keeps its emoji whole");
+        assert.deepEqual(titled("New survey response — Feedback"), {
+          kind: AUTOMATION_FIRING.INTEGRATION,
+          provider: TRIGGER_PROVIDER.SLACK,
+          event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+          subject: {
+            id: "1700000005.000500",
+            title: "New survey response — Feedback",
+            url: "https://team.slack.com/archives/C0001/p1",
+          },
+        });
+        assert.equal((yield* listAutomationRuns(owner, byId.id)).length, 2);
         assert.equal((yield* listAutomationRuns(owner, general.id)).length, 0);
       });
     },
