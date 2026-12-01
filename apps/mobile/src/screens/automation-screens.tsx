@@ -83,6 +83,7 @@ import {
   Fragment,
   type ReactNode,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -240,14 +241,36 @@ export function AutomationsScreen() {
 }
 
 /**
- * The Automations tab's root on an iPad: the automation changed latest
- * (`latestAutomation`), as Mail and Notes open on their newest, so an
- * upright iPad's page, standing alone at its full width, never stands
- * empty; an automation picked in the list pushed over it on the tab's own
- * stack; and none while the workspace holds none, or before its
- * automations are read, the column's lead (Show Sidebar and New task where
- * no list stands beside it) leading its bar. The list stands in the middle
- * column (`AutomationsListColumn`).
+ * The automation an iPad's Automations root stands on: the one it opened on
+ * while the workspace still holds it, so a change made elsewhere, such as
+ * another automation renamed from the desktop and so changed later, never
+ * swaps the page, or a question asked on it, from under the reader; else,
+ * as it first opens, once that one is deleted, or in another workspace,
+ * whose list never holds it, the one changed latest (`latestAutomation`).
+ */
+function useOpenedAutomation(
+  rows: readonly AutomationSummary[] | undefined,
+): AutomationSummary | undefined {
+  const [opened, open] = useState<string | undefined>(undefined);
+  const kept = opened === undefined ? undefined : rows?.find((each) => each.id === opened);
+  const shown = kept ?? (rows === undefined ? undefined : latestAutomation(rows));
+
+  useEffect(() => {
+    if (shown !== undefined && shown.id !== opened) open(shown.id);
+  }, [shown, opened]);
+
+  return shown;
+}
+
+/**
+ * The Automations tab's root on an iPad: the automation it opened on, at
+ * first the one changed latest (`useOpenedAutomation`), as Mail and Notes
+ * open on their newest, so an upright iPad's page, standing alone at its
+ * full width, never stands empty; an automation picked in the list pushed
+ * over it on the tab's own stack; and none while the workspace holds none,
+ * or before its automations are read, the column's lead (Show Sidebar and
+ * New task where no list stands beside it) leading its bar. The list stands
+ * in the middle column (`AutomationsListColumn`).
  */
 function AutomationsPageScreen() {
   const detailBar = useDetailColumnBar(undefined);
@@ -255,7 +278,7 @@ function AutomationsPageScreen() {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const read = useWorkspaceAutomations(chosen?.id);
-  const latest = read.rows === undefined ? undefined : latestAutomation(read.rows);
+  const latest = useOpenedAutomation(read.rows);
 
   if (chosen !== undefined && latest !== undefined) {
     // Note that the page is drawn anew for each workspace, as the list is, and for each build of the column after a turn (`useSplitBuild`).
