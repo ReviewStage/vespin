@@ -482,15 +482,14 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
       mcpUrl: `${ORIGIN}/api/agents/mcp`,
       transcriptsUrl: `${ORIGIN}/api/agents/runner-transcripts`,
       picturesUrl: `${ORIGIN}/api/agents/runner-pictures`,
+      tokenUrl: `${ORIGIN}/api/agents/runner-token`,
       integrations: () => Effect.succeed([]),
       instructions: () => Effect.succeed("You are a Vespin coding agent."),
       nextSequence: () => Effect.sync(() => sequence.next),
     };
 
     const built =
-      harness === CONVERSATION_RUNTIME.CODEX
-        ? codexSessions({ ...options, tokenUrl: `${ORIGIN}/api/agents/runner-token` })
-        : claudeCodeSessions(options);
+      harness === CONVERSATION_RUNTIME.CODEX ? codexSessions(options) : claudeCodeSessions(options);
 
     const environment = Layer.succeed(HostedEnvironment, ENVIRONMENT);
 
