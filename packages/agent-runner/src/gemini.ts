@@ -573,8 +573,9 @@ function selected(
 }
 
 /**
- * Answers a call `agy` asked about: at once where the mode's rules allow it,
- * and otherwise held for the member's answer (`approvals.ts`), an Always
+ * Answers a call `agy` asked about: refused at once, in every mode, where it
+ * is a command naming `agy`'s login (`gemini-permissions.ts`); at once where
+ * the mode's rules allow it; and otherwise held for the member's answer (`approvals.ts`), an Always
  * allow kept for the rest of the launch, a withdrawn or ended ask answered
  * as canceled, and a denied one refused.
  */
