@@ -91,4 +91,13 @@ final class DiffHighlighterTests: XCTestCase {
     print(String(format: "DiffHighlight 5000 rows: %.1f ms", Date().timeIntervalSince(started) * 1000))
     XCTAssertEqual(runs.count, 5_000)
   }
+
+  // Note that the regression this catches is a string's color leaking over the code inside it, since an uncolored capture such as an interpolation's must still clear the string painted under it.
+  func testCodeInsideAStringStaysOutOfTheStringsColor() {
+    let text = "const s = `hello ${user}`;"
+    let runs = highlighter.runs(for: [DiffLine(text: text, side: .new)], in: .javascript)
+
+    XCTAssertFalse(words(runs[0], of: .string, in: text).joined().contains("user"))
+    XCTAssertTrue(words(runs[0], of: .string, in: text).joined().contains("hello"))
+  }
 }

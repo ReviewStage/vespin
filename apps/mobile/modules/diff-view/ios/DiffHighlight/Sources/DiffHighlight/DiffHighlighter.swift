@@ -242,7 +242,8 @@ public final class DiffHighlighter: @unchecked Sendable {
 
     // Note that the library resolves the query's predicates and sorts its ranges less specific first, so painting them in order leaves the most specific standing.
     let highlights = query.execute(in: tree).resolve(with: Predicate.Context(string: source)).highlights()
-    let painted = highlights.compactMap { named in SyntaxStyle(capture: named.name).map { (range: named.range, style: $0) } }
+    // Note that a capture drawn plain is painted too, as plain, because one nested in a colored one, such as a template string's interpolation, must clear the color painted under it.
+    let painted = highlights.map { named in (range: named.range, style: SyntaxStyle(capture: named.name)?.rawValue ?? UInt8.max) }
 
     var styles = [UInt8](repeating: UInt8.max, count: max(source.utf16.count, 0))
 
@@ -251,7 +252,7 @@ public final class DiffHighlighter: @unchecked Sendable {
       let upper = min(paint.range.location + paint.range.length, styles.count)
 
       guard lower < upper else { continue }
-      for unit in lower..<upper { styles[unit] = paint.style.rawValue }
+      for unit in lower..<upper { styles[unit] = paint.style }
     }
 
     return texts.indices.map { row in (row, runsOf(styles, from: starts[row], length: texts[row].utf16.count)) }
