@@ -576,7 +576,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
       },
     },
   );
-  // A picture drawn travels its wait on the same rungs, where it came from, its kind, and its size on a rung, never which picture.
+  // A picture drawn travels its wait on the same rungs, the part of it its source took, where it came from, its kind, and its size on a rung, never which picture.
   assert.deepEqual(
     productEventFromWire({
       name: PRODUCT_EVENT.PICTURE_SHOWN,
@@ -586,6 +586,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: PRODUCT_PICTURE_FROM.READ,
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
+        [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
         pictureId: "9a0d2c1e-6f3b-4e8a-b2d4-1c7e5f9a3b6d",
       },
     }),
@@ -597,6 +598,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: PRODUCT_PICTURE_FROM.READ,
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
+        [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
       },
     },
   );

@@ -257,7 +257,8 @@ export function useDescriptionPictures(
       if (kept !== undefined) {
         landed({ kind: KEPT_READ[kept.kind], source: kept.uri });
 
-        if (kept.kind === KEPT_MEDIA.PICTURE) shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, kept.bytes);
+        if (kept.kind === KEPT_MEDIA.PICTURE)
+          shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, { bytes: kept.bytes });
         continue;
       }
 
@@ -268,7 +269,7 @@ export function useDescriptionPictures(
             landed(picture);
 
             if (picture.kind === PICTURE_READ.PICTURE) {
-              shown(PRODUCT_PICTURE_FROM.READ, askedAt, base64Bytes(answer.base64));
+              shown(PRODUCT_PICTURE_FROM.READ, askedAt, { bytes: base64Bytes(answer.base64) });
             }
 
             return;
