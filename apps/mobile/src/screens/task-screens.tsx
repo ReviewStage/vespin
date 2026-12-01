@@ -4123,12 +4123,14 @@ function timedStatusDoors(
  * sub-task as glyphs and its ⋯; Select a task with none picked, and the
  * reading state or Task not found for one not read. Its status set and its
  * delete ask through `doors`, the list beside it, so it asks once for both;
- * its agents' Archive asks by their rows.
+ * its agents' Archive asks by their rows. It reads the task as it opens
+ * only where the reader `opened` it.
  */
 function useTaskDetail(
   selected: string | undefined,
   doors: TaskDetailDoors,
   chrome: InlineChrome,
+  opened = true,
 ): TaskDetail {
   const newSubTask = useNewSubTask();
   const newAgent = useNewAgent();
@@ -4145,8 +4147,9 @@ function useTaskDetail(
   const keeping = useKeeping();
   const { refreshTasks } = useInboxActs();
   const drawn = useDetailDescriptionDrawn(overview?.task.id);
-  useTaskReadOnOpen(overview?.task.id);
-  useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
+  // Note that a task the page stands on that the reader never picked, as Tasks opens on its most recent, is neither read nor counted as opened (`TasksPage`).
+  useTaskReadOnOpen(opened ? overview?.task.id : undefined);
+  useSurfaceOpen(selected === undefined || !opened ? undefined : PRODUCT_SURFACE.TASK, selected);
 
   const detail =
     overview !== undefined ? (
@@ -4319,7 +4322,9 @@ function useOpenOnMostRecent(
  * standing aside at no width while Tasks stands (`useListStandsAside`), so
  * the tree is drawn, and a task stands selected, in the sidebar alone. With
  * none picked, it opens on the most recent task, as Mail and Notes open on
- * the most recent item. Its bar leads as the first content column's:
+ * the most recent item, standing it selected but neither reading it nor
+ * counting it opened until the reader picks it, so nothing loses its unread
+ * mark by Tasks landing on it. Its bar leads as the first content column's:
  * Show Sidebar while the sidebar is folded, then New task's compose
  * (`useDetailColumnBar`), then the task's path, its acts, and its ⋯; a page
  * it opens, such as an agent's or a pull request's, is pushed on the tab's
@@ -4338,10 +4343,22 @@ function TasksPage({
 }) {
   const chrome = useInlineChrome();
   const recent = mostRecentTask(screen.listing.tree);
-  const { detail, detailBar } = useTaskDetail(selected ?? recent, screen.listing, chrome);
+  // The task Tasks opened on by itself, until the reader picks another, which stands selected but unread.
+  const [landed, setLanded] = useState<string | undefined>(undefined);
+  const opened = selected !== undefined && selected !== landed;
+  const { detail, detailBar } = useTaskDetail(selected ?? recent, screen.listing, chrome, opened);
   const pageBar = useDetailColumnBar(detailBar);
   const build = useSplitBuild();
-  useOpenOnMostRecent(selected, recent, select);
+
+  useOpenOnMostRecent(selected, recent, (id) => {
+    setLanded(id);
+    select(id);
+  });
+
+  // Note that the landing is let go once the reader picks another task, so a pick back to it later reads it.
+  useEffect(() => {
+    if (landed !== undefined && selected !== landed) setLanded(undefined);
+  }, [selected, landed]);
 
   return (
     <InlineSplitView
