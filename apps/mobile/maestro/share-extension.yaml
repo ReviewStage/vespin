@@ -1,7 +1,9 @@
 # share-extension.yaml -- the share sheet itself: a picture shared from Photos into Vespin's share extension, which stands the app's share page under the system's bar, the picture as a pill in its field and the places the app left in its snapshot; New task ticked, the "To" capsule naming it; then closed with nothing sent.
 #
-# The share comes from Photos, whose share reaches the extension on the rig's
-# simulators, where Safari's share of a link has never launched it (STAG-5860).
+# The share comes from Photos, whose sheet a tap on "Vespin" by its label
+# reaches. Safari's share sheet stands in a hosted scene whose labels' frames
+# are the scene's, not the screen's, so a tap there by label lands on the page
+# above the sheet and closes it (STAG-5860).
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
