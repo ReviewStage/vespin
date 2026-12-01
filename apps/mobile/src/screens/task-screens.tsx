@@ -3891,7 +3891,10 @@ function OverviewPage({
   drawn,
   chrome,
   onHeadUnderBar,
+  opened = true,
 }: {
+  /** Whether the reader opened the task, which keeps it among Search's Recent; false for one the page stands on by itself, as Tasks lands on its most recent (`TasksPage`). */
+  readonly opened?: boolean | undefined;
   /** What the page holds of its description edited in place, its section editing it where a tap on its words starts; none edits it in the sheet. */
   readonly chrome?: InlineChrome | undefined;
   /** Told whether the task's head has scrolled under the bar, so a pushed page's bar names the task then; none where the bar keeps its path. */
@@ -3914,7 +3917,11 @@ function OverviewPage({
   const openCommentThread = useOpenCommentThread();
   const { task, document } = overview;
   useScreenActivity((workspaces) => taskActivity(task, workspaces));
-  useNoteOpened({ kind: SEARCH_FOUND_KIND.TASKS, id: task.id, workspaceId: task.workspaceId });
+  useNoteOpened(
+    opened
+      ? { kind: SEARCH_FOUND_KIND.TASKS, id: task.id, workspaceId: task.workspaceId }
+      : undefined,
+  );
   const described = drawn === DESCRIPTION_DRAWN.WHOLE;
 
   const threads = useTaskComments(task.id);
@@ -4161,6 +4168,7 @@ function useTaskDetail(
           asking={asking}
           drawn={drawn}
           chrome={chrome}
+          opened={opened}
         />
       </InlineFoot>
     ) : selected === undefined ? (
@@ -4316,6 +4324,38 @@ function useOpenOnMostRecent(
 }
 
 /**
+ * The task picked beside the sidebar's tree, while the workspace it was
+ * picked in stands; none once the reader switches to another, whose tree
+ * stands it nowhere, so Tasks lands again in the new one rather than
+ * standing the old workspace's task beside its tree. Note that a pick made
+ * before the workspace is read is taken as made in the first one read, so a
+ * link opening the app on a task keeps it.
+ */
+function useSelectedInWorkspace(
+  selected: string | undefined,
+  workspaceId: string | undefined,
+): string | undefined {
+  const [madeIn, setMadeIn] = useState<{
+    readonly id: string | undefined;
+    readonly workspaceId: string | undefined;
+  }>({ id: selected, workspaceId });
+
+  useEffect(() => {
+    if (madeIn.id !== selected || (madeIn.workspaceId === undefined && workspaceId !== undefined)) {
+      setMadeIn({ id: selected, workspaceId });
+    }
+  }, [selected, workspaceId, madeIn]);
+
+  const moved =
+    madeIn.id === selected &&
+    madeIn.workspaceId !== undefined &&
+    workspaceId !== undefined &&
+    madeIn.workspaceId !== workspaceId;
+
+  return moved ? undefined : selected;
+}
+
+/**
  * The Tasks place on an iPad, as the desktop stands a task beside its
  * sidebar (Dean's P1, Dec 1, 2026): the task picked in the sidebar's tree,
  * alone in the page column of the system's split view, its list column
@@ -4342,24 +4382,37 @@ function TasksPage({
   readonly screen: TasksScreenState;
 }) {
   const chrome = useInlineChrome();
-  const recent = mostRecentTask(screen.listing.tree);
+  const { tree, workspace } = screen.listing;
+  const recent = mostRecentTask(tree);
+  const current = useSelectedInWorkspace(selected, workspace?.id);
   // The task Tasks opened on by itself, which stands selected but unread until the reader picks it or another.
   const landed = useLanded(SPLIT_TAB.TASKS);
-  const opened = selected !== undefined && selected !== landed;
-  const { detail, detailBar } = useTaskDetail(selected ?? recent, screen.listing, chrome, opened);
+  const opened = current !== undefined && current !== landed;
+  const { detail, detailBar } = useTaskDetail(current ?? recent, screen.listing, chrome, opened);
   const pageBar = useDetailColumnBar(detailBar);
   const build = useSplitBuild();
+  const status = useTasksReadStatus();
+  // Note that a list its tab has not yet read says it is reading, as the Tasks list said, never that the workspace holds no task.
+  const read = useWholeListRead() ? status : TASKS_READ.READING;
 
-  useOpenOnMostRecent(selected, recent, (id) => {
+  useOpenOnMostRecent(current, recent, (id) => {
     select(id);
     landOn(SPLIT_TAB.TASKS, id);
   });
+
+  // Note that with no task to stand on, the page says why, as the Tasks list said in its column: reading, a read that failed with Try again, or no tasks.
+  const empty =
+    current === undefined && recent === undefined
+      ? (notRead(read, screen.refreshTasks) ?? (
+          <EmptyState title={WORDS.NO_TASKS} symbol={GLYPH.TASK} />
+        ))
+      : undefined;
 
   return (
     <InlineSplitView
       build={build}
       sidebar={null}
-      detail={detail}
+      detail={empty ?? detail}
       detailBar={pageBar}
       chrome={chrome}
     />

@@ -47,33 +47,57 @@ function told(): void {
   for (const listener of listeners) listener();
 }
 
-/** Keeps a tab's pick, or lets it go, telling whoever hears it. */
-function keepPick(tab: SplitTab, id: string | undefined): void {
-  if (picked.get(tab) === id) return;
-
-  if (id === undefined) picked.delete(tab);
-  else picked.set(tab, id);
-
-  told();
-}
-
-/** Each tab's item its root stands on by itself, no reader having picked it, as an iPad's Tasks opens on its most recent task; let go by the reader's next pick or a link handed to the tab. */
+/**
+ * Each tab's item its root stands on by itself, no reader having picked it,
+ * as an iPad's Tasks opens on its most recent task: it stands selected but
+ * reads nothing (`useLanded`) for as long as it is the tab's pick, and goes
+ * once the reader picks it again, a link hands it to the tab, or the tab's
+ * pick moves off it.
+ */
 const landings = new Map<SplitTab, string>();
 
-/** Lets a tab's landing go, telling whoever hears it, once the reader picks or a link hands the tab an item. */
+/** Lets a tab's landing go, telling whoever hears it. */
 function letLandingGo(tab: SplitTab): void {
   if (landings.delete(tab)) told();
 }
 
-/** Keeps the item a tab's root just picked by itself as its landing, which stands selected but reads nothing (`useLanded`). Note that it is kept after the root's own pick, which lets nothing go. */
+/** Lets a tab's landing go where it is the item the reader just chose, a pick of the very item it lands on or a link handed to it. */
+function chosen(tab: SplitTab, id: string): void {
+  if (landings.get(tab) === id) letLandingGo(tab);
+}
+
+/** Keeps the item a tab's root just picked by itself as its landing (`landings`). Note that it is kept after the root's own pick, which lets the landing before it go. */
 export function landOn(tab: SplitTab, id: string): void {
   landings.set(tab, id);
   told();
 }
 
-/** The item a tab's root stands on by itself (`landOn`), until the reader picks or a link hands the tab an item; none otherwise. */
+/** The item a tab's root stands on by itself (`landOn`); none once the reader chose it or the tab's pick moved off it. */
 export function useLanded(tab: SplitTab): string | undefined {
   return useSyncExternalStore(subscribe, () => landings.get(tab));
+}
+
+/**
+ * Keeps a tab's pick, or lets it go, telling whoever hears it. Note that a
+ * landing goes as the pick moves off it, only once the new pick lands,
+ * because a landing let go while it still stood selected read it, as a pick
+ * under a page pushed over the root lands only once the pop has ended.
+ */
+function keepPick(tab: SplitTab, id: string | undefined): void {
+  const landing = landings.get(tab);
+
+  if (landing !== undefined && landing !== id) landings.delete(tab);
+
+  if (picked.get(tab) === id) {
+    if (landing !== landings.get(tab)) told();
+
+    return;
+  }
+
+  if (id === undefined) picked.delete(tab);
+  else picked.set(tab, id);
+
+  told();
 }
 
 /** Each place's root's own pick while it stands, which an iPad's list column hands its picks to. */
@@ -98,8 +122,8 @@ export function usePickInPlace(tab: SplitTab): (id: string) => void {
     (id) => {
       const pick = rootPicks.get(tab);
 
-      // Note that a reader's pick lets the root's landing go, the item it lands on included, so a tap on the landed row reads it (`RowFrame`'s own tap on the sidebar's selected row).
-      letLandingGo(tab);
+      // Note that a reader's pick of the item the root landed on lets the landing go, so a tap on the landed row reads it (`RowFrame`'s own tap on the sidebar's selected row); a pick of another lets it go only once it lands (`keepPick`).
+      chosen(tab, id);
 
       if (pick !== undefined) return pick(id);
 
@@ -174,11 +198,15 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
       const shown = selected ?? picked.get(tab);
 
       if (shown === undefined) return;
+
+      // Note that an item the root landed on by itself is never pushed, since no reader opened it, so the window stands its list instead, as it does with nothing picked.
+      const landed = landings.get(tab) === shown;
       // Note that the item now stands pushed over the list, so the tab no longer holds it beside the list.
       keepPick(tab, undefined);
 
       if (selected !== undefined) router.setParams({ selected: undefined });
-      router.push(itemRoute(tab, shown));
+
+      if (!landed) router.push(itemRoute(tab, shown));
     }, [beside, selected, router, tab]),
   );
 
@@ -245,8 +273,8 @@ export function useHandToSplit(tab: SplitTab, id: string | undefined): boolean {
     useCallback(() => {
       if (!handing || id === undefined) return;
 
-      // Note that a link handed to the tab is the reader's open, so it lets the root's landing go, as a pick does.
-      letLandingGo(tab);
+      // Note that a link handed to the tab is the reader's open, so one naming the item the root landed on lets the landing go, as a pick of it does.
+      chosen(tab, id);
       router.dismissTo({ pathname: tab, params: { selected: id } });
     }, [handing, router, tab, id]),
   );
