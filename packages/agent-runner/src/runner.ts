@@ -1,5 +1,5 @@
 /**
- * runner.ts -- one launch of an agent: the bearer and the config line read, the harness the config names run (Claude Code here, Codex in `codex.ts`, Cursor in `cursor.ts`), and the launch's last event posted; for Claude Code, the CLI spawned and initialized by `startup()` and then run in streaming input mode, the service's lines fed to it, its messages posted out, and the launch ended when the agent's turn is.
+ * runner.ts -- one launch of an agent: the bearer and the config line read, the harness the config names run (Claude Code here, Codex in `codex.ts`, Cursor in `cursor.ts`, Gemini in `gemini.ts`), and the launch's last event posted; for Claude Code, the CLI spawned and initialized by `startup()` and then run in streaming input mode, the service's lines fed to it, its messages posted out, and the launch ended when the agent's turn is.
  *
  * Two loops run side by side. The input loop reads the service's lines, from stdin
  * or, where the config names the read, from the service (`lines.ts`), and acts on
@@ -88,6 +88,7 @@ import { type GoalAsked, goalClearedBy, goalLineMove, goalSetIn } from "./claude
 import { runCodex } from "./codex.js";
 import { runCursor } from "./cursor.js";
 import { type EventSink, openEventSink } from "./events.js";
+import { runGemini } from "./gemini.js";
 import {
   harnessEnvOf,
   installedSkillsPath,
@@ -1417,7 +1418,9 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
       ? yield* runCodex({ ...context, config })
       : config.harness === RUNNER_HARNESS.CURSOR
         ? yield* runCursor({ ...context, config })
-        : yield* runClaudeCode({ ...context, config });
+        : config.harness === RUNNER_HARNESS.GEMINI
+          ? yield* runGemini({ ...context, config })
+          : yield* runClaudeCode({ ...context, config });
 
   const { end, failure, files } = outcome;
 
