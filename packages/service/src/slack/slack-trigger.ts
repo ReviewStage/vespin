@@ -55,6 +55,9 @@ const POST_CHANNELS: ReadonlySet<string> = new Set(["channel", "group"]);
 /** The subtypes a post may carry: a message sharing files, and an app's post through an incoming webhook; none is a person's or an app's plain message. */
 const POST_SUBTYPES: ReadonlySet<string> = new Set(["file_share", "bot_message"]);
 
+/** What the words are cut between: what a reader sees as one character, so a family emoji or a flag is never cut through. */
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 /** The longest a run's title spells of the message's first line. */
 const TITLE_CHARS = 120;
 
@@ -135,9 +138,9 @@ function field(label: string, value: string | undefined): readonly string[] {
   return value === undefined || value.trim() === "" ? [] : [`${label}: ${value}`];
 }
 
-/** The words cut to at most `limit` characters, never inside one, ending with an ellipsis where they were cut; a store refuses half of an emoji. */
+/** The words cut to at most `limit` characters as a reader sees them, never inside one, ending with an ellipsis where they were cut; a store refuses half of an emoji. */
 function clipped(words: string, limit: number): string {
-  const characters = Array.from(words);
+  const characters = Array.from(GRAPHEMES.segment(words), ({ segment }) => segment);
 
   return characters.length <= limit ? words : `${characters.slice(0, limit - 1).join("")}…`;
 }
