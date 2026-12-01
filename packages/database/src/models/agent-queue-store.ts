@@ -60,13 +60,28 @@ import { HOSTED_API_ERROR, type HostedApiError } from "@repo/features";
 import { BOOT_HOLD, BOOT_PHASE, type BootPhase, bootHold } from "@repo/features/agent-boot";
 import { AGENT_QUEUE_BOUNDS, QUEUE_PAUSE, type QueuePause } from "@repo/features/agent-queue-wire";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
-import { and, asc, count, eq, exists, isNotNull, isNull, lte, max, or, sql } from "drizzle-orm";
+import { TURN_OPEN } from "@repo/wire";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  max,
+  or,
+  sql,
+} from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
+import { turns } from "../schemas/storage.js";
 import { agentReachableBy } from "./workspace-store.js";
 import type { AwaitingLineMetadata, LineSender } from "./writer.js";
 
@@ -813,16 +828,33 @@ export function queueWhileBooting(
   );
 }
 
+const findOpenTurn = SqlSchema.findAll({
+  Request: Schema.Struct({ agentId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: turns.id })
+        .from(turns)
+        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
+        .where(and(eq(agentTable.id, agentId), inArray(turns.status, [...TURN_OPEN])))
+        .limit(1),
+    ),
+});
+
 /**
- * A line sent to the agent queued instead, whatever holds it, as
+ * A line sent to the agent queued instead while a turn of its runs, as
  * `queueWhileBooting` queues one while its machine boots: what a send does
- * while a switch to another provider's harness waits on the agent's turn
- * (the service's `coder-host/switch.ts`), so the line reaches the harness
- * the agent switches to once that turn ends. Answers whether it was queued,
- * repeated, or the queue was full. For a caller that already admitted the
- * sender.
+ * while a switch to another provider's harness waits on that turn (the
+ * service's `coder-host/switch.ts`), so the line reaches the harness the
+ * agent switches to once the turn ends. The turn is read under the queue's
+ * lock, which the turn's end claims the queue's head under, so a send racing
+ * the turn's end either finds it over or lands before the hand-off reads the
+ * queue. Answers whether it was queued, repeated, or the queue was full;
+ * none where no turn runs, and the send goes on as it would. For a caller
+ * that already admitted the sender.
  */
-export function queueSentLine(
+export function queueBehindTurn(
   agentId: string,
   userId: string,
   message: {
@@ -832,15 +864,17 @@ export function queueSentLine(
     readonly attachments?: readonly AgentAttachment[] | undefined;
     readonly line: QueuedLine;
   },
-): AgentQueueEffect<QueueOutcome> {
+): AgentQueueEffect<Option.Option<QueueOutcome>> {
   let inserted = false;
 
   return underAgentQueueLock(
     agentId,
-    Effect.map(queueLineInLock(agentId, userId, message), (queued) => {
+    Effect.gen(function* () {
+      if ((yield* findOpenTurn({ agentId })).length === 0) return Option.none();
+      const queued = yield* queueLineInLock(agentId, userId, message);
       inserted = queued.inserted;
 
-      return queued.outcome;
+      return Option.some(queued.outcome);
     }),
     () => inserted,
   );

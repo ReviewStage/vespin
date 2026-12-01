@@ -51,7 +51,6 @@ import type { SlackBot } from "../../slack/slack-bot.js";
 import { queueAfterSettle } from "./agent-queue.js";
 import { routedSessions } from "./runtime-sessions.js";
 import { reportToStarter } from "./starter-report.js";
-import { agentAfterPendingSwitch } from "./switch.js";
 
 /** The work run on the pool rather than on a transaction the settle ran inside, which has ended by the time the answer has left. */
 export const outsideTransaction = <A, E>(
@@ -143,10 +142,7 @@ export const settledTurnListener: Layer.Layer<
     const handedOn = (turn: SettledAgentTurn) =>
       afterResponse(
         "a coding agent's queue",
-        queueAfterSettle(turn, agentAfterPendingSwitch).pipe(
-          Effect.provideContext(reach),
-          outsideTransaction,
-        ),
+        queueAfterSettle(turn).pipe(Effect.provideContext(reach), outsideTransaction),
       );
 
     return {

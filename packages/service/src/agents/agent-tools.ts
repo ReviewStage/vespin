@@ -157,6 +157,7 @@ import {
   pendingSwitchLetGo,
   switchedAgent,
 } from "./coder-host/switch.js";
+import { asSummaryReads } from "./coder-host/switch-pending.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
@@ -3577,6 +3578,12 @@ export function runUpdateAgent(
         standingAgent = moved.success;
       }
 
+      // A model of the harness the agent runs on lets go of a switch that waited on its turn, read off the route already
+      // read, before the choice is written, so a turn ending between the two never applies the switch over it.
+      if (!switching && choice !== undefined && route?.switchPending === true) {
+        yield* pendingSwitchLetGo(standingAgent);
+      }
+
       const written = yield* changedAgent(member, standingAgent, {
         title,
         choice: switching ? undefined : choice,
@@ -3586,12 +3593,12 @@ export function runUpdateAgent(
       });
 
       if (Option.isNone(written)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
-      const { agent } = written.value;
 
-      // A model of the harness the agent runs on lets go of a switch that waited on its turn, read off the route already read.
-      if (!switching && choice !== undefined && route?.switchPending === true) {
-        yield* pendingSwitchLetGo(agent);
-      }
+      // Note that a switch waiting on the agent's turn is answered as made, as its summary reads it.
+      const agent =
+        switching && choice !== undefined && switchTo !== undefined
+          ? asSummaryReads(written.value.agent, { to: switchTo, choice })
+          : written.value.agent;
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,

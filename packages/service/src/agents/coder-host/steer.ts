@@ -4,7 +4,7 @@ import { settleEndedSessionTurn } from "@repo/database/models/abandoned-turns";
 import {
   QUEUE_OUTCOME,
   type QueueOutcome,
-  queueSentLine,
+  queueBehindTurn,
   queueWhileBooting,
 } from "@repo/database/models/agent-queue-store";
 import {
@@ -92,6 +92,7 @@ import { harnessOf, nativeRuntimeOfSession } from "./native-runtime.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { failedCallRefusal, NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
 import { agentStatusOf } from "./status.js";
+import { PENDING_APPLY, pendingSwitchApplied } from "./switch-pending.js";
 import { TURN_PUBLISH, TurnQueue } from "./turn-delivery.js";
 
 /**
@@ -546,18 +547,24 @@ const heldWhileBooting = Effect.fnUntraced(function* (
 
 /**
  * The line queued instead of sent where a switch of the agent to another
- * provider's harness waits on its turn under way (`switch.ts`), so the
- * harness it switches to takes it once that turn ends, as the queue hands it
- * on, and the harness it leaves never hears it; answered as queued.
+ * provider's harness waits on a turn of its still running (`switch.ts`),
+ * so the harness it switches to takes it once that turn ends, as the queue
+ * hands it on, and the harness it leaves never hears it; answered as
+ * queued, and none where no turn runs, read under the queue's lock
+ * (`queueBehindTurn`).
  */
 const heldBehindSwitch = Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
   line: SteerLine,
 ) {
-  return yield* queuedAnswer(
-    yield* hostedStoreOrUnavailable(queueSentLine(agent.id, userId, queuedLineOf(line))),
+  const queued = yield* hostedStoreOrUnavailable(
+    queueBehindTurn(agent.id, userId, queuedLineOf(line)),
   );
+
+  if (Option.isNone(queued)) return undefined;
+
+  return yield* queuedAnswer(queued.value);
 });
 
 /** A line as the queue keeps it until it goes: its words, files, key, and what carried it, its sender among them. */
@@ -677,13 +684,32 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     const queued = yield* heldWhileBooting(userId, agent, steered);
 
     if (queued !== undefined) return queued;
+  }
 
-    // Note that a switch waiting on the turn under way is read off the routing row this send reads anyway, so a
-    // send to an agent never switched reads nothing more; the words wait for the harness it switches to.
-    const pending = Option.getOrUndefined(routing)?.pendingSwitch ?? null;
+  // Note that a switch waiting on the agent's turn is read off the routing row this send reads anyway, so a send to
+  // an agent never switched reads nothing more. The words wait for the harness it switches to while that turn runs,
+  // and where none runs the switch applies first, so they go there, unless a goal still holds it.
+  if ((Option.getOrUndefined(routing)?.pendingSwitch ?? null) !== null) {
+    const behind =
+      delivery === STEER_DELIVERY.HELD_WHILE_BOOTING
+        ? yield* heldBehindSwitch(userId, agent, steered)
+        : undefined;
 
-    if (pending !== null && (yield* Effect.fromResult(read.running)) !== undefined) {
-      return yield* heldBehindSwitch(userId, agent, steered);
+    if (behind !== undefined) return behind;
+
+    if ((yield* pendingSwitchApplied(agent)) === PENDING_APPLY.APPLIED) {
+      const moved = yield* hostedStoreOrUnavailable(readAgent(agent.userId, agent.id));
+
+      if (Option.isSome(moved)) {
+        return yield* steerAgentWritten(
+          agentSessions,
+          writer,
+          userId,
+          moved.value,
+          steered,
+          delivery,
+        );
+      }
     }
   }
 

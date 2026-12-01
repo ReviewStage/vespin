@@ -16,6 +16,7 @@ import { welcomeMailFromEnvironment } from "./accounts/welcome-mail.js";
 import { agentWakeupsFromEnvironment } from "./agents/coder-host/agent-wakeups.js";
 import { settledTurnListener } from "./agents/coder-host/settled-turns.js";
 import { startedTurnListener } from "./agents/coder-host/started-turns.js";
+import { pendingSwitchApplier } from "./agents/coder-host/switch.js";
 import { queuedTurnListener, turnQueueFromEnvironment } from "./agents/coder-host/turn-delivery.js";
 import { sandboxReleasesFromEnvironment } from "./agents/session-sandboxes.js";
 import { workspaceDriveBuildsFromEnvironment } from "./agents/workspace-drive-builds.js";
@@ -238,6 +239,7 @@ export const webServices = Layer.mergeAll(
   pageLinksFromEnvironment,
   automationCadenceFromEnvironment,
   queuedTurnListener,
+  pendingSwitchApplier,
   startedTurnListener.pipe(Layer.provide(apnsSender)),
   turnQueueFromEnvironment,
   sandboxReleasesFromEnvironment,

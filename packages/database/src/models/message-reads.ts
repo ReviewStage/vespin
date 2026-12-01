@@ -23,6 +23,7 @@ import {
   asc,
   desc,
   eq,
+  exists,
   gt,
   gte,
   inArray,
@@ -1125,26 +1126,7 @@ export function turnStoppedUnderReached(
   return Effect.map(findTurnStoppedUnder({ conversationId, key }), (rows) => rows.length > 0);
 }
 
-const findSessionClearedMark = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, conversationId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: messages.id })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.userId, userId),
-            eq(messages.conversationId, conversationId),
-            sql`${messages.parts} @> ${JSON.stringify([{ type: SESSION_CLEARED_PART }])}::jsonb`,
-          ),
-        )
-        .limit(1),
-    ),
-});
-
-const findSwitched = SqlSchema.findAll({
+const findSessionLetGo = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ userId, conversationId }) =>
@@ -1156,7 +1138,21 @@ const findSwitched = SqlSchema.findAll({
           and(
             eq(conversations.id, conversationId),
             eq(conversations.userId, userId),
-            sql`(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.BEFORE}::text) is not null`,
+            or(
+              sql`(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.BEFORE}::text) is not null`,
+              exists(
+                db
+                  .select({ id: messages.id })
+                  .from(messages)
+                  .where(
+                    and(
+                      eq(messages.userId, userId),
+                      eq(messages.conversationId, conversationId),
+                      sql`${messages.parts} @> ${JSON.stringify([{ type: SESSION_CLEARED_PART }])}::jsonb`,
+                    ),
+                  ),
+              ),
+            ),
           ),
         )
         .limit(1),
@@ -1168,18 +1164,14 @@ const findSwitched = SqlSchema.findAll({
  * (`/clear`, `markSessionCleared`), or switched to another harness since it
  * began (`recordConversationSwitched`): past either, the conversation's
  * harness session is its own, never the one a continued or forked agent
- * started from. Note that the switch is read only where no mark stands, so
- * a conversation never switched reads as it always did, plus one read.
+ * started from. One statement reads both, so neither is read apart from
+ * the other.
  */
 export function holdsSessionClearedMark(target: {
   readonly userId: string;
   readonly conversationId: string;
 }): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    if ((yield* findSessionClearedMark(target)).length > 0) return true;
-
-    return (yield* findSwitched(target)).length > 0;
-  });
+  return Effect.map(findSessionLetGo(target), (rows) => rows.length > 0);
 }
 
 const findMessageBeforeSwitch = SqlSchema.findAll({

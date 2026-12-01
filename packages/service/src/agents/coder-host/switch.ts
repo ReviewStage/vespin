@@ -26,7 +26,8 @@ import {
 import { GOAL_REACH, HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { EXPERIMENT } from "@repo/settings";
-import { Effect, Option, Result, Schema } from "effect";
+import type { WireValue } from "@repo/wire";
+import { Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   recordServerEvent,
@@ -57,7 +58,9 @@ import { type SummaryModelOf, summarizeSteps } from "./replay-summary.js";
 import { runnerHalted } from "./runtime-sessions.js";
 import {
   asSummaryReads,
+  PENDING_APPLY,
   type PendingSwitch,
+  PendingSwitchApplier,
   PendingSwitchSchema,
   pendingSwitchOf,
 } from "./switch-pending.js";
@@ -185,74 +188,6 @@ function targetOf(agent: Agent) {
   return { userId: agent.userId, conversationId: agent.conversationId };
 }
 
-/**
- * The switch applied now, as above, where no turn is under way: the old
- * runner halted and the one transaction written, under the conversation's
- * dispatch claim; false, changing nothing, where a turn is under way or a
- * hand-over holds the claim, which the turn it opens applies the switch
- * after. Note that the claim is held throughout, so no message reaches the
- * old harness between the read that finds no turn under way and the
- * session let go.
- */
-const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
-  Effect.gen(function* () {
-    const target = targetOf(agent);
-
-    const switched: AgentSwitched = {
-      from,
-      to: pending.to,
-      fromModel: agent.model,
-      olderSteps: pending.olderSteps,
-      ...(pending.summary === undefined ? undefined : { summary: pending.summary }),
-    };
-
-    const moved = Effect.gen(function* () {
-      if (yield* hostedStoreOrUnavailable(turnUnderWay(agent))) return false;
-      const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
-
-      if (sessionId !== undefined && !(yield* runnerHalted(agent, from, sessionId))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-      }
-
-      // Note that the mark goes first, because its write takes the conversation's lock, which every write
-      // takes before the agent's row (`writer.ts`'s `chatMessageOfLine`), and a conversation gone changes nothing.
-      const written = Effect.gen(function* () {
-        if (!(yield* recordConversationSwitched(target))) return false;
-        const held = yield* readNativeHanded(target);
-        // Note that what the row holds is kept where it reads, and let go where it does not, as a fresh session's is.
-        const handed = Result.getOrElse(readHanded(held ?? {}), () => ({}));
-        yield* recordConversationRuntime(agent.userId, agent.id, pending.to);
-        yield* updateAgentChoice(agent.userId, agent.id, pending.choice);
-        yield* recordAgentNativeSession(agent.userId, agent.id, null);
-        // Note that the old launch's bearer is retired here, so nothing its runner posts lands after the switch.
-        yield* recordAgentRunnerToken(agent.userId, agent.id, null);
-        const kept = writeHanded({ ...handedToFreshSession(handed), switched });
-
-        if (Result.isSuccess(kept)) yield* recordNativeHanded(target, kept.success);
-
-        return true;
-      });
-
-      const client = yield* SqlClient.SqlClient;
-
-      if (!(yield* hostedStoreOrUnavailable(client.withTransaction(written)))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      }
-
-      return true;
-    });
-
-    // Note that a hand-over holding the claim past the wait opens a turn, whose end applies the switch.
-    return yield* underDispatchClaim(agent.conversationId, moved).pipe(
-      Effect.tapError(logStoreFailureAmong),
-      Effect.catch((failure) => {
-        if (failure instanceof DispatchClaimHeld) return Effect.succeed(false);
-
-        return Effect.fail("_tag" in failure ? HOSTED_REFUSAL.UNAVAILABLE : failure);
-      }),
-    );
-  });
-
 /** A switch applied, logged and counted under the account that picked it. */
 const switchCounted = (agent: Agent, from: Harness, pending: PendingSwitch) =>
   Effect.gen(function* () {
@@ -273,6 +208,77 @@ const switchCounted = (agent: Agent, from: Harness, pending: PendingSwitch) =>
       },
     );
   });
+
+/**
+ * The switch applied, as above, the old runner halted and the one
+ * transaction written, for a caller holding the conversation's dispatch
+ * claim that found no turn under way. Where `expected` names the switch
+ * that waited, it is applied only while that one still waits, so one a
+ * newer pick replaced is never applied: false then, changing nothing.
+ */
+const switchWritten = (
+  agent: Agent,
+  from: Harness,
+  pending: PendingSwitch,
+  expected: WireValue | undefined,
+) =>
+  Effect.gen(function* () {
+    const target = targetOf(agent);
+    const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
+
+    if (sessionId !== undefined && !(yield* runnerHalted(agent, from, sessionId))) {
+      return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+    }
+
+    const switched: AgentSwitched = {
+      from,
+      to: pending.to,
+      fromModel: agent.model,
+      olderSteps: pending.olderSteps,
+      ...(pending.summary === undefined ? undefined : { summary: pending.summary }),
+    };
+
+    // Note that the mark goes first, because its write takes the conversation's lock, which every write
+    // takes before the agent's row (`writer.ts`'s `chatMessageOfLine`), and a mark not written changes nothing.
+    const written = Effect.gen(function* () {
+      if (!(yield* recordConversationSwitched(target, expected))) return false;
+      const held = yield* readNativeHanded(target);
+      // Note that what the row holds is kept where it reads, and let go where it does not, as a fresh session's is.
+      const handed = Result.getOrElse(readHanded(held ?? {}), () => ({}));
+      yield* recordConversationRuntime(agent.userId, agent.id, pending.to);
+      yield* updateAgentChoice(agent.userId, agent.id, pending.choice);
+      yield* recordAgentNativeSession(agent.userId, agent.id, null);
+      // Note that the old launch's bearer is retired here, so nothing its runner posts lands after the switch.
+      yield* recordAgentRunnerToken(agent.userId, agent.id, null);
+      const kept = writeHanded({ ...handedToFreshSession(handed), switched });
+
+      if (Result.isSuccess(kept)) yield* recordNativeHanded(target, kept.success);
+
+      return true;
+    });
+
+    const client = yield* SqlClient.SqlClient;
+    const applied = yield* hostedStoreOrUnavailable(client.withTransaction(written));
+
+    if (applied) yield* switchCounted(agent, from, pending);
+
+    return applied;
+  });
+
+/** The work given run holding the conversation's dispatch claim, so no message reaches a harness meanwhile; none where a hand-over held the claim past the wait, whose turn's end takes it up. */
+const underClaim = <A>(
+  agent: Agent,
+  work: Effect.Effect<A, HostedRefusal, DatabaseServices>,
+): Effect.Effect<Option.Option<A>, HostedRefusal, DatabaseServices> =>
+  underDispatchClaim(agent.conversationId, work).pipe(
+    Effect.map(Option.some),
+    Effect.tapError(logStoreFailureAmong),
+    Effect.catch((failure) => {
+      if (failure instanceof DispatchClaimHeld) return Effect.succeed(Option.none<A>());
+
+      return Effect.fail("_tag" in failure ? HOSTED_REFUSAL.UNAVAILABLE : failure);
+    }),
+  );
 
 /**
  * The agent moved to the choice given, a model of another provider's than
@@ -389,26 +395,48 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
     ...(history.summary === undefined ? undefined : { summary: history.summary }),
   };
 
-  if (yield* switchApplied(agent, from, pending)) {
-    yield* switchCounted(agent, from, pending);
-    const now = yield* hostedStoreOrUnavailable(readAgent(agent.userId, agent.id));
-
-    return Option.getOrElse(now, () => agent);
-  }
-
-  // A turn under way takes the switch at its end, a pick already waiting replaced; its summary reads the pick meanwhile.
   const kept = writePending(pending);
 
   if (Result.isFailure(kept)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  const target = targetOf(agent);
+  const waits = recordPendingSwitch(target, kept.success);
 
-  if (!(yield* hostedStoreOrUnavailable(recordPendingSwitch(targetOf(agent), kept.success)))) {
+  // Note that the claim is held throughout, so no message reaches the old harness between the read that finds no
+  // turn under way and the session let go; and that a turn ending as the pick waits on it is read again after the
+  // wait is written, since that turn's end read no switch waiting, so the pick applies here in its place.
+  const picked = yield* underClaim(
+    agent,
+    Effect.gen(function* () {
+      if (!(yield* hostedStoreOrUnavailable(turnUnderWay(agent)))) {
+        return yield* switchWritten(agent, from, pending, undefined);
+      }
+
+      if (!(yield* hostedStoreOrUnavailable(waits))) {
+        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      }
+
+      if (yield* hostedStoreOrUnavailable(turnUnderWay(agent))) return false;
+
+      return yield* switchWritten(agent, from, pending, kept.success);
+    }),
+  );
+
+  // A hand-over holding the claim opens a turn, which takes the switch at its end.
+  if (Option.isNone(picked) && !(yield* hostedStoreOrUnavailable(waits))) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  }
+
+  if (Option.getOrElse(picked, () => false)) {
+    const now = yield* hostedStoreOrUnavailable(readAgent(agent.userId, agent.id));
+
+    return Option.getOrElse(now, () => agent);
   }
 
   yield* Effect.logInfo(`an agent's switch from ${from} to ${to} waits on its turn`).pipe(
     Effect.annotateLogs({ agentId: agent.id }),
   );
 
+  // Its summary reads the pick meanwhile, a pick already waiting replaced.
   return asSummaryReads(agent, { to, choice });
 });
 
@@ -418,60 +446,59 @@ export function pendingSwitchLetGo(agent: Agent) {
 }
 
 /**
- * The switch that waited on the agent's turn applied, now that the turn
- * ended, as `switchedAgent` applies one at once; nothing where none waits,
- * the one `pendingSwitch` names, read off the conversation's row by the
- * caller. One that no longer stands is let go: one that does not read, one
- * of the harness the agent already runs on, one whose new harness no longer
- * takes the agent's mode, and every one where the workspace has turned the
- * switch off. One kept waiting where a goal runs, or where a turn opened
- * again first, applies at that turn's end. Note that a halt that fails
- * leaves it waiting too, for the next turn's end.
+ * The switch that waited on the agent's turn applied, where no turn runs
+ * now, as `switchedAgent` applies one at once: what a turn's end and a
+ * send to the agent ask, the one finding it standing applying it, both
+ * under the conversation's dispatch claim, read there. One that no longer
+ * stands is let go: one that does not read, one of the harness the agent
+ * already runs on, one whose new harness no longer takes the agent's mode,
+ * and every one where the workspace has turned the switch off. One kept
+ * waiting where a goal runs, or where a turn opened again first, applies at
+ * that turn's end. Note that a halt that fails is refused as unavailable,
+ * the switch left waiting for the next turn's end or send.
  */
 const appliedPendingSwitch = /* @__PURE__ */ Effect.fn("web/appliedPendingSwitch")(function* (
   agent: Agent,
 ) {
   const target = targetOf(agent);
-  const routing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));
 
-  if (Option.isNone(routing) || routing.value.pendingSwitch === null) return;
-  const pending = pendingSwitchOf(routing.value.pendingSwitch);
-  const from = harnessOf(routing.value.runtime);
+  const step = Effect.gen(function* () {
+    const routing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));
+    const expected = Option.getOrUndefined(routing)?.pendingSwitch ?? null;
 
-  const stands =
-    Option.isSome(pending) &&
-    from !== undefined &&
-    pending.value.to !== from &&
-    agent.archivedAt === null &&
-    harnessTakesMode(pending.value.to, permissionModeOf(agent)) &&
-    (yield* hostedStoreOrUnavailable(harnessSwitchOn(agent)));
+    if (Option.isNone(routing) || expected === null) return PENDING_APPLY.NONE;
+    const pending = pendingSwitchOf(expected);
+    const from = harnessOf(routing.value.runtime);
 
-  if (!stands) {
-    yield* hostedStoreOrUnavailable(recordPendingSwitch(target, null));
+    const stands =
+      Option.isSome(pending) &&
+      from !== undefined &&
+      pending.value.to !== from &&
+      agent.archivedAt === null &&
+      harnessTakesMode(pending.value.to, permissionModeOf(agent)) &&
+      (yield* hostedStoreOrUnavailable(harnessSwitchOn(agent)));
 
-    return;
-  }
+    if (!stands) {
+      yield* hostedStoreOrUnavailable(recordPendingSwitch(target, null));
 
-  // Note that a goal still running keeps the switch waiting, the goal untouched, until a turn's end finds it ended.
-  if (yield* hostedStoreOrUnavailable(goalRunning(agent, from))) return;
+      return PENDING_APPLY.NONE;
+    }
 
-  if (yield* switchApplied(agent, from, pending.value)) {
-    yield* switchCounted(agent, from, pending.value);
-  }
+    // Note that a goal still running keeps the switch waiting, the goal untouched, until a turn's end finds it ended.
+    if (yield* hostedStoreOrUnavailable(goalRunning(agent, from))) return PENDING_APPLY.WAITING;
+
+    if (yield* hostedStoreOrUnavailable(turnUnderWay(agent))) return PENDING_APPLY.WAITING;
+
+    // Note that one a newer pick replaced meanwhile is not applied, and that pick stands for its own turn's end.
+    return (yield* switchWritten(agent, from, pending.value, expected))
+      ? PENDING_APPLY.APPLIED
+      : PENDING_APPLY.WAITING;
+  });
+
+  return Option.getOrElse(yield* underClaim(agent, step), () => PENDING_APPLY.WAITING);
 });
 
-/**
- * The agent once the switch that waited on its turn applied
- * (`appliedPendingSwitch`), read again, since the switch moved its model;
- * as it was where the switch still waits or a read fails, which is logged,
- * so the queue goes on to the harness it runs on. What the turn's end runs
- * before it hands the queue on (`agent-queue.ts`'s `PendingSwitchStep`).
- */
-export const agentAfterPendingSwitch = (agent: Agent) =>
-  appliedPendingSwitch(agent).pipe(
-    Effect.andThen(readAgent(agent.userId, agent.id)),
-    Effect.map(Option.getOrElse(() => agent)),
-    Effect.catchCause((cause) =>
-      Effect.as(Effect.logWarning("switch: a waiting switch did not apply", cause), agent),
-    ),
-  );
+/** The runtime's applier of a switch that waited, which a send and a turn's end ask (`PendingSwitchApplier`). */
+export const pendingSwitchApplier = Layer.succeed(PendingSwitchApplier, {
+  applied: appliedPendingSwitch,
+});

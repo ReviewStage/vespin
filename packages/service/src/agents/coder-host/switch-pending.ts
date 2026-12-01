@@ -1,9 +1,11 @@
 import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import type { DatabaseServices } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { modelChoiceSchema } from "@repo/features/models-wire";
 import type { WireValue } from "@repo/wire";
-import { Option, Schema } from "effect";
+import { Context, Effect, Option, Schema } from "effect";
+import type { HostedRefusal } from "../../http/http-effect.js";
 
 /**
  * switch-pending.ts -- a switch of a coding agent to another provider's harness picked while its turn runs, as its conversation's row keeps it until that turn ends (`switch.ts`).
@@ -77,3 +79,37 @@ export function pendingChoiceOf(value: WireValue | null | undefined): PendingCho
     onSome: ({ to, choice }) => ({ to, choice }),
   });
 }
+
+/** What a switch that waited came to as a send or a turn's end asked it to apply: none waited, it applied, or it waits on, for a goal or a turn still running. */
+export const PENDING_APPLY = {
+  NONE: "none",
+  APPLIED: "applied",
+  WAITING: "waiting",
+} as const;
+
+export type PendingApply = (typeof PENDING_APPLY)[keyof typeof PENDING_APPLY];
+
+/**
+ * Applies the switch that waited on the agent's turn, where no turn runs
+ * now (`switch.ts`'s `appliedPendingSwitch`), refused as unavailable where
+ * the old runner could not be halted. A service rather than an import,
+ * because the send (`steer.ts`) and the queue (`agent-queue.ts`) ask it and
+ * the switch reads the transcript, which reads the queue; a runtime that
+ * provides none applies nothing, and the send goes on as it would.
+ */
+export class PendingSwitchApplier extends Context.Service<
+  PendingSwitchApplier,
+  {
+    readonly applied: (
+      agent: Agent,
+    ) => Effect.Effect<PendingApply, HostedRefusal, DatabaseServices>;
+  }
+>()("PendingSwitchApplier") {}
+
+/** The switch that waited applied through the runtime's applier, where it provides one; none applied otherwise. */
+export const pendingSwitchApplied = (agent: Agent) =>
+  Effect.flatMap(Effect.serviceOption(PendingSwitchApplier), (applier) =>
+    Option.isNone(applier)
+      ? Effect.succeed<PendingApply>(PENDING_APPLY.NONE)
+      : applier.value.applied(agent),
+  );

@@ -801,10 +801,11 @@ export function agentsProcedures(
       }
 
       const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
-      const changed = yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { choice }));
 
-      // A model of the harness the agent runs on lets go of a switch that waited on its turn, read off the route already read.
+      // A model of the harness the agent runs on lets go of a switch that waited on its turn, read off the route already
+      // read, before the choice is written, so a turn ending between the two never applies the switch over it.
       if (route?.switchPending === true) yield* hostedStoreOrUnavailable(pendingSwitchLetGo(agent));
+      const changed = yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { choice }));
 
       return yield* committedAgent(userId, changed);
     }),

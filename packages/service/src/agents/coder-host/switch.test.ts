@@ -76,7 +76,7 @@ import type { SummaryModelOf } from "./replay-summary.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
 import { STEER_OUTCOME, steerAgentWritten } from "./steer.js";
-import { agentAfterPendingSwitch, switchedAgent } from "./switch.js";
+import { pendingSwitchApplier, switchedAgent } from "./switch.js";
 import { crossesSwitch } from "./switch-guard.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -524,7 +524,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     });
 
     const post = yield* eventsRoute(reached, Layer.empty, listener);
-    const reach = Layer.mergeAll(reached, noNetwork);
+    const reach = Layer.mergeAll(reached, noNetwork, pendingSwitchApplier);
     const sent = yield* writtenLine(agent, "Fix the invitations.");
     const opened = yield* claude.open(sent);
     assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(opened));
@@ -541,23 +541,51 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       ).pipe(Effect.provide(reach));
     });
 
-    const turnEnds = Effect.gen(function* () {
+    /** The turn finished by its runner, as the settle tells it, before the queue's step at its end runs. */
+    const turnSettles = Effect.gen(function* () {
       const finished = numbered(first.firstSequence, FINISHED.claude_code(sent.lineId));
       sequence.next = first.firstSequence + finished.length;
       assert.equal(yield* post(first, finished), 200);
       const ended = settled.at(-1);
       assert.ok(ended !== undefined);
-      yield* queueAfterSettle(ended, agentAfterPendingSwitch).pipe(Effect.provide(reach));
 
       return ended;
     });
+
+    const turnEnds = Effect.tap(turnSettles, (ended) =>
+      queueAfterSettle(ended).pipe(Effect.provide(reach)),
+    );
+
+    /** The developer's words sent as the app sends them. */
+    const says = (text: string) =>
+      Effect.gen(function* () {
+        return yield* steerAgentWritten(
+          yield* routedSessions(userId),
+          storeWriter({ tools: CODER_TOOL_SET }),
+          userId,
+          yield* agentNow(agent),
+          { text, clientKey: randomUUID(), sender: { kind: MESSAGE_SENDER.MEMBER, userId } },
+        );
+      }).pipe(Effect.provide(reach));
 
     const runtimeNow = Effect.map(
       readAgentRouting(userId, agent.id),
       (routing) => Option.getOrThrow(routing).runtime,
     );
 
-    return { userId, agent, api, codex, launches, reach, opened, pickGpt, turnEnds, runtimeNow };
+    return {
+      userId,
+      agent,
+      api,
+      codex,
+      launches,
+      opened,
+      pickGpt,
+      turnSettles,
+      turnEnds,
+      says,
+      runtimeNow,
+    };
   });
 
   // The regression: a switch picked mid-turn refused, applied to the old harness's runner, or the words sent meanwhile steered into it.
@@ -565,32 +593,11 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     "picked while a turn runs, waits for the turn's end, then goes on in Codex with the words sent meanwhile",
     () =>
       Effect.gen(function* () {
-        const {
-          userId,
-          agent,
-          api,
-          codex,
-          launches,
-          reach,
-          opened,
-          pickGpt,
-          turnEnds,
-          runtimeNow,
-        } = yield* midTurn;
+        const { userId, agent, api, codex, launches, opened, pickGpt, turnEnds, says, runtimeNow } =
+          yield* midTurn;
 
         const picked = yield* pickGpt;
-
-        const meanwhile = yield* steerAgentWritten(
-          yield* routedSessions(userId),
-          storeWriter({ tools: CODER_TOOL_SET }),
-          userId,
-          yield* agentNow(agent),
-          {
-            text: "Also the emails.",
-            clientKey: randomUUID(),
-            sender: { kind: MESSAGE_SENDER.MEMBER, userId },
-          },
-        ).pipe(Effect.provide(reach));
+        const meanwhile = yield* says("Also the emails.");
 
         const waiting = {
           answered: picked.model,
@@ -626,6 +633,27 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         assert.match(opening, /The developer switched you from Claude Code/u);
         assert.match(((yield* launches).at(-1)?.texts ?? []).join("\n"), /Also the emails\./u);
       }),
+  );
+
+  // The regression: words sent after the turn settled but before its end's step ran, handed to the old harness.
+  it.effect("asked by a send once its turn settled, applies before the words go", () =>
+    Effect.gen(function* () {
+      const { userId, agent, api, codex, launches, opened, pickGpt, turnSettles, says } =
+        yield* midTurn;
+
+      yield* pickGpt;
+      yield* turnSettles;
+      const sent = yield* says("Now the emails.");
+      yield* codex.deliverTurn(opened.sessionId, agent.conversationId);
+      const command = api.commands.at(-1) ?? assert.fail("Codex launched");
+
+      assert.deepEqual(
+        [sent.outcome, stdinRead(command, readCodexConfig).config.harness],
+        [STEER_OUTCOME.SENT, RUNNER_HARNESS.CODEX],
+      );
+      assert.match(((yield* launches).at(-1)?.texts ?? []).join("\n"), /Now the emails\./u);
+      assert.match(yield* openingOf(userId, command), /The developer switched you/u);
+    }),
   );
 
   // The regression: a switch due at a turn's end applied over a goal that turn set, which would end the goal unasked.

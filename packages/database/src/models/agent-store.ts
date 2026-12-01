@@ -1332,16 +1332,28 @@ const updatePendingSwitch = SqlSchema.findAll({
 });
 
 const updateSwitchedBefore = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    expected: Schema.optionalKey(WireValueSchema),
+  }),
   Result: IdRowSchema,
-  execute: ({ userId, conversationId }) =>
+  execute: ({ userId, conversationId, expected }) =>
     Database.use((db) =>
       db
         .update(conversations)
         .set({
           nativeHanded: sql`(coalesce(${conversations.nativeHanded}, '{}'::jsonb) - ${HANDED_SWITCH_KEY.PENDING}::text) || jsonb_build_object(${HANDED_SWITCH_KEY.BEFORE}::text, ${conversations.nextMessageSeq})`,
         })
-        .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId)))
+        .where(
+          and(
+            eq(conversations.id, conversationId),
+            eq(conversations.userId, userId),
+            expected === undefined
+              ? undefined
+              : sql`${pendingSwitchSql} = ${JSON.stringify(expected)}::jsonb`,
+          ),
+        )
         .returning({ id: conversations.id }),
     ),
 });
@@ -3851,10 +3863,18 @@ export function recordPendingSwitch(
  * its next message's sequence kept as the one no rewind or fork reaches
  * before (`standsBeforeSwitch`), and the switch that waited let go. Its
  * write takes the conversation's row lock first, as every write of a
- * conversation's does; answers whether the account holds the conversation.
+ * conversation's does. Where `expected` names the switch that waited, it is
+ * written only while that one still waits, so a pick that replaced it is
+ * never let go for an older one; answers whether it was written.
  */
-export function recordConversationSwitched(target: ConversationTarget): AgentStoreEffect<boolean> {
-  return Effect.map(updateSwitchedBefore(target), (rows) => rows.length > 0);
+export function recordConversationSwitched(
+  target: ConversationTarget,
+  expected?: WireValue,
+): AgentStoreEffect<boolean> {
+  return Effect.map(
+    updateSwitchedBefore({ ...target, ...(expected === undefined ? undefined : { expected }) }),
+    (rows) => rows.length > 0,
+  );
 }
 
 /** The digest of the runner's bearer recorded on the agent's conversation, as a launch of its runner numbered past every one before it (`agent.runner_launch`), or null to retire it; answers whether the account reached the agent. */
