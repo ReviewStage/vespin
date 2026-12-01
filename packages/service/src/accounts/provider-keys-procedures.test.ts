@@ -747,7 +747,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.deepEqual(refusedOf(off), invalidRequest);
         assert.deepEqual(refusedOf(notTheirs), invalidRequest);
         assert.deepEqual(refusedOf(olderBuild), invalidRequest);
-        assert.deepEqual(checks, [], "Google is never asked about a key it may not keep");
+        assert.equal(checks.length, 0, "Google is never asked about a key it may not keep");
 
         const unknown = yield* ask(
           save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, KEY.GOOGLE_UNKNOWN, GEMINI_READ),
