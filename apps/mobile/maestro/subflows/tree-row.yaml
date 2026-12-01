@@ -5,12 +5,16 @@
 # drawn along in slow steps at 15% across the window, inside the sidebar in
 # either orientation (27% of a landscape 11-inch iPad, 38% of an upright
 # one), letting it settle after each swipe before the row is looked for, as
-# `to-row.yaml` draws a list column. The way is chosen by the device,
-# `FLOATING_TABS` naming an iPad, as `tab.yaml`'s is.
+# `to-row.yaml` draws a list column. The row is looked for as a task's row
+# (`ROW_ID`, `task-row`, a Manager's included), so the same words on the page
+# beside it, such as the task's own heading, never pass for it; a group's
+# head, which is no row, is named with `ROW_ID` none. The way is chosen by
+# the device, `FLOATING_TABS` naming an iPad, as `tab.yaml`'s is.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
   DIRECTION: ${DIRECTION || 'DOWN'}
+  ROW_ID: ${ROW_ID || 'task-row'}
 ---
 - runFlow:
     when:
@@ -32,7 +36,39 @@ env:
     file: show-sidebar.yaml
 - runFlow:
     when:
-      true: ${FLOATING_TABS == 'true' && DIRECTION == 'UP'}
+      true: ${FLOATING_TABS == 'true' && DIRECTION == 'UP' && ROW_ID != 'none'}
+    commands:
+      - repeat:
+          times: 20
+          while:
+            notVisible:
+              id: "${ROW_ID}"
+              text: "${ROW}"
+          commands:
+            - swipe:
+                start: "15%, 45%"
+                end: "15%, 75%"
+                duration: 1200
+            - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true' && DIRECTION != 'UP' && ROW_ID != 'none'}
+    commands:
+      - repeat:
+          times: 20
+          while:
+            notVisible:
+              id: "${ROW_ID}"
+              text: "${ROW}"
+          commands:
+            - swipe:
+                start: "15%, 75%"
+                end: "15%, 45%"
+                duration: 1200
+            - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true' && DIRECTION == 'UP' && ROW_ID == 'none'}
     commands:
       - repeat:
           times: 20
@@ -46,7 +82,7 @@ env:
             - waitForAnimationToEnd
 - runFlow:
     when:
-      true: ${FLOATING_TABS == 'true' && DIRECTION != 'UP'}
+      true: ${FLOATING_TABS == 'true' && DIRECTION != 'UP' && ROW_ID == 'none'}
     commands:
       - repeat:
           times: 20
@@ -60,7 +96,16 @@ env:
             - waitForAnimationToEnd
 - runFlow:
     when:
-      true: ${FLOATING_TABS == 'true'}
+      true: ${FLOATING_TABS == 'true' && ROW_ID != 'none'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "${ROW_ID}"
+            text: "${ROW}"
+          timeout: 5000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true' && ROW_ID == 'none'}
     commands:
       - extendedWaitUntil:
           visible: "${ROW}"

@@ -22,6 +22,7 @@ env:
           file: tree-row.yaml
           env:
             ROW: "My tasks"
+            ROW_ID: none
             DIRECTION: UP
       - waitForAnimationToEnd
       - longPressOn: "My tasks"

@@ -35,6 +35,7 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "New task in Ideas"
+      ROW_ID: none
       SIDEBAR: "true"
 - assertVisible: "Experiments"
 - assertVisible: "Ideas"
@@ -90,11 +91,13 @@ env:
 - tapOn: "Done"
 - assertNotVisible: "Launch checklist"
 # Note that a swipe on a split view's sidebar reads as a tap under Maestro's
-# driver, so an iPad, whose tree stands in its sidebar, marks the task done
-# from its menu instead.
+# driver, so an iPad, whose tree stands in its sidebar, and a regular window,
+# which stands "No task selected" beside its list, mark the task done from
+# its menu instead.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
+      notVisible: "No task selected"
     commands:
       # Note that the row is brought clear of the tab bar first (`to-row.yaml`), because the empty sections the list stands since #10305 put it at the window's foot, where the swipe ran over the tab bar and moved to the Inbox.
       - runFlow:
@@ -115,6 +118,18 @@ env:
           env:
             ROW: Usage alerts
             SIDEBAR: "true"
+            ITEM: Status
+      - tapOn: "Status"
+      - tapOn: "Done"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+      visible: "No task selected"
+    commands:
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: Usage alerts
             ITEM: Status
       - tapOn: "Status"
       - tapOn: "Done"
@@ -166,6 +181,7 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
+      notVisible: "No task selected"
     commands:
       - swipe:
           from:

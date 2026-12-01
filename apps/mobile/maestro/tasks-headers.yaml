@@ -26,6 +26,7 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "New task in ledger"
+      ROW_ID: none
       SIDEBAR: "true"
 - takeScreenshot: tasks-headers-repository-add
 - tapOn: "New task in ledger"
@@ -43,6 +44,7 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "New task in ledger"
+      ROW_ID: none
       SIDEBAR: "true"
 - longPressOn:
     text: "ledger"
@@ -69,6 +71,7 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "Experiments"
+      ROW_ID: none
       SIDEBAR: "true"
 - waitForAnimationToEnd
 - longPressOn: "Experiments"
@@ -169,6 +172,7 @@ env:
     file: subflows/tree-row.yaml
     env:
       ROW: "My tasks"
+      ROW_ID: none
 - assertVisible: "New section"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-headers-my-tasks
@@ -200,6 +204,7 @@ env:
     file: subflows/tree-row.yaml
     env:
       ROW: "My tasks"
+      ROW_ID: none
 - tapOn: "New section"
 - assertVisible: "Create section"
 - waitForAnimationToEnd

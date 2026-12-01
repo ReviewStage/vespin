@@ -76,6 +76,19 @@ env:
     commands:
       - runFlow:
           file: show-sidebar.yaml
+      # Note that the places head the sidebar's one list, over Tasks' tree, so a sidebar left drawn down to a row of the tree is drawn back up to them, at 15% across, inside the sidebar in either orientation (`tree-row.yaml`).
+      - repeat:
+          times: 10
+          while:
+            notVisible:
+              id: "place-row"
+              text: "${TAB}"
+          commands:
+            - swipe:
+                start: "15%, 35%"
+                end: "15%, 80%"
+                duration: 600
+            - waitForAnimationToEnd
       - extendedWaitUntil:
           visible:
             id: "place-row"

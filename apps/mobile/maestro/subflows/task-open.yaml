@@ -4,7 +4,9 @@
 # button (`list-search.yaml`), as `tasks.yaml` reaches it, and Search's is
 # pressed to type, as `search.yaml` presses it; and that the words before are
 # erased a key at a time, as a reader clears them, so the list stands its
-# whole tree again before the new words narrow it.
+# whole tree again before the new words narrow it. An iPad's row is looked
+# for as a task's row, so the task's own heading on the page beside it never
+# passes for it.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -34,7 +36,9 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
-      notVisible: "${TASK}"
+      notVisible:
+        id: "task-row"
+        text: "${TASK}"
     commands:
       - runFlow:
           file: tab.yaml

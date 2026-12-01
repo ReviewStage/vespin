@@ -60,6 +60,7 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
+      notVisible: "No task selected"
     commands:
       - runFlow:
           file: subflows/to-row.yaml

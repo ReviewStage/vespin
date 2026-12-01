@@ -62,6 +62,7 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
+      notVisible: "Select a task"
     commands:
       - swipe:
           from:
@@ -70,6 +71,14 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "50%, 10%"
+          end: "50%, 1%"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+      visible: "Select a task"
     commands:
       - swipe:
           start: "50%, 10%"
