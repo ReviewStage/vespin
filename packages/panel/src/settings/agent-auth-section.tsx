@@ -1387,6 +1387,8 @@ function HarnessCredentials({
 type UseCredentialsResult = {
   answer: ProviderKeysAnswer | undefined;
   readFailed: boolean;
+  /** The error the read failed with, which its report reads; none while it stands. */
+  readError: unknown;
   retry: () => void;
 };
 
@@ -1426,7 +1428,7 @@ function useCredentials({
     onConnected(harnesses.some((provider) => harnessReady(answer, provider)));
   }, [answer, onConnected, harnesses]);
 
-  return { answer, readFailed, retry: () => retryKeys.mutate() };
+  return { answer, readFailed, readError: keys.error, retry: () => retryKeys.mutate() };
 }
 
 /**
@@ -1472,7 +1474,7 @@ function CredentialLists({
   const cursorOn = useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.CURSOR) });
   const harnesses = cursorOn.data === true ? HARNESSES_WITH_CURSOR : HARNESSES;
 
-  const { answer, readFailed, retry } = useCredentials({
+  const { answer, readFailed, readError, retry } = useCredentials({
     signedIn,
     harnesses,
     onKeys,
@@ -1495,6 +1497,7 @@ function CredentialLists({
         <ReadFailed
           line={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.AGENT_KEYS_READ}
+          error={readError}
           onRetry={retry}
         />
       </SettingsSection>

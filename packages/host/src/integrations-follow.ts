@@ -27,6 +27,7 @@ import { Effect, Queue, Schema, type Scope, Stream } from "effect";
 import { type AppIntegrations, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { confirmWrite, followTakingRows, restarting, type TxWait } from "./live-follow.js";
+import type { LiveReadUnanswered } from "./live-read-follow.js";
 import type { WindowFocus } from "./window-focus.js";
 
 /**
@@ -68,18 +69,13 @@ import type { WindowFocus } from "./window-focus.js";
 /** An integration account as the pool holds it, by its row's id, every write to it a change of its fields. */
 const INTEGRATION = fieldKind((row: IntegrationLiveRow) => row.id);
 
-/** A read the service did not answer, as the client and the gate tell it. */
-interface IntegrationsUnanswered {
-  readonly failure: string;
-}
-
 export interface IntegrationsFollowDependencies {
   /** The account's integration rows sealed for `userId`, its rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<IntegrationStatusesLiveAnswer | IntegrationsUnanswered>;
+  ) => Effect.Effect<IntegrationStatusesLiveAnswer | LiveReadUnanswered>;
   /** Where GitHub stands for the account signed in, or why there is no answer. */
   readonly github: Effect.Effect<IntegrationStatusView>;
   /** Every sign-in under way settled by the service, what it settles written to the rows. */
@@ -254,7 +250,9 @@ function followIntegrations(
             if ("failure" in answer) {
               gone ||= answer.failure === LIVE_SIGNED_OUT.failure;
 
-              return { failure: answer.failure, gone };
+              const { failure, cause } = answer;
+
+              return cause === undefined ? { failure, gone } : { failure, cause, gone };
             }
 
             const next = { offered: answer.offered, multiple: answer.multiple };
@@ -286,7 +284,7 @@ function followIntegrations(
         const first = yield* sealed(false);
 
         if ("failure" in first) {
-          answers.unanswered();
+          answers.unanswered("cause" in first ? first.cause : undefined);
 
           return !gone;
         }

@@ -102,7 +102,7 @@ import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type TASKS_ACTS, type WORKSPACE_ACTS, WORKSPACE_FOLLOWS } from "./contract/index.js";
 import type { HostMethodTable } from "./gateway-door.js";
-import { heldFetch } from "./held-fetch.js";
+import { heldFetch, unfetched } from "./held-fetch.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import type { KeptContent } from "./kept-content.js";
@@ -284,11 +284,13 @@ interface WorkspacesReach {
   readonly gate: () => boolean;
 }
 
-/** A workspace's read sealed or polled, as a held read's follow reads it: its answer, or why not and whether it is gone for good. */
+/** A workspace's read sealed or polled, as a held read's follow reads it: its answer, or why not, with what failed beneath it, and whether it is gone for good. */
 type WorkspaceSealed<Answer> = (
   poll: boolean,
   after?: string,
-) => Effect.Effect<Answer | { readonly failure: string; readonly gone: boolean }>;
+) => Effect.Effect<
+  Answer | { readonly failure: string; readonly cause?: FailureFacts; readonly gone: boolean }
+>;
 
 /**
  * A workspace act refused for `failure`: in words that say why where the
@@ -368,7 +370,11 @@ function workspaceSeal<Answer>(
     userId: string,
     poll: boolean,
     after: string | undefined,
-  ) => Effect.Effect<Answer | { readonly failure: string }, never, HttpClient.HttpClient>,
+  ) => Effect.Effect<
+    Answer | { readonly failure: string; readonly cause?: FailureFacts },
+    never,
+    HttpClient.HttpClient
+  >,
 ): WorkspaceSealed<Answer> {
   const userId = dependencies.accountId();
 
@@ -379,6 +385,7 @@ function workspaceSeal<Answer>(
 
           return {
             failure: sealed.failure,
+            ...("cause" in sealed && { cause: sealed.cause }),
             gone:
               sealed.failure === LIVE_SIGNED_OUT.failure ||
               sealed.failure === WORKSPACE_CALL_FAILURE.NOT_FOUND ||
@@ -735,8 +742,8 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
       gate,
       focus: dependencies.focus,
       fetch: (workspaceId) =>
-        Effect.map(served(client.workspaces.tokenRepositories(workspaceId)), (listed) =>
-          listed.ok ? Option.some(listed.answer) : Option.none(),
+        Effect.flatMap(served(client.workspaces.tokenRepositories(workspaceId)), (listed) =>
+          listed.ok ? Effect.succeed(Option.some(listed.answer)) : unfetched(listed.cause),
         ),
       tell: (held: AppTokenRepositories) => {
         tokenRepositoriesFetched = held;
@@ -855,6 +862,7 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
 
                 return {
                   failure: sealed.failure,
+                  ...("cause" in sealed && { cause: sealed.cause }),
                   gone:
                     sealed.failure === LIVE_SIGNED_OUT.failure ||
                     sealed.failure === WORKSPACE_CALL_FAILURE.NOT_FOUND,

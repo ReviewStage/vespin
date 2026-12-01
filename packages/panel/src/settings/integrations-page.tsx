@@ -268,6 +268,7 @@ function IntegrationRows({
           <ReadFailed
             line={PAGE_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.INTEGRATIONS_READ}
+            error={statuses.readError}
             onRetry={() => void statuses.read()}
           />
         </SettingsSection>
