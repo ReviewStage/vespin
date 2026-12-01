@@ -17,7 +17,7 @@ void React;
  * with it.
  */
 
-/** What fires an automation or fired a run, or a mark named outright, as the editor's Type menu names one, as its glyph: the mark `firingMark` names, drawn from the panel's icons. */
+/** The glyph of what fires an automation or fired a run (the mark `firingMark` names), or of a mark given outright, such as a choice of the editor's Type menu, drawn from the panel's icons. */
 export function FiringGlyph(
   props: { readonly of: AutomationFiring | AutomationTrigger } | { readonly mark: FiringMark },
 ): React.JSX.Element {
