@@ -1081,9 +1081,15 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     return UIMenu(children: leading + suggestedActions + trailing)
   }
 
-  /// Comment on the words selected, which tells JavaScript the field's words as drawn, each pill and card the object character, and where the selection stands in them; none where nothing is selected or the document takes no comments.
+  /// Comment on the words selected, which tells JavaScript the field's words as drawn, each pill and card the object character, and where the selection stands in them; none where the selection holds no words, only spaces, pills, and cards, which a thread cannot quote, or the document takes no comments.
   private func commentAction(_ range: NSRange) -> UIMenuElement? {
     guard let comment, range.length > 0 else { return nil }
+    let drawn = textView.textStorage.string as NSString
+    let words = drawn.substring(with: NSIntersectionRange(range, NSRange(location: 0, length: drawn.length)))
+    let quotable = words.unicodeScalars.contains {
+      $0 != "\u{FFFC}" && !CharacterSet.whitespacesAndNewlines.contains($0)
+    }
+    guard quotable else { return nil }
 
     return UIAction(title: comment.title, image: glyphImage(comment.glyph)) { [weak self] _ in
       guard let self else { return }

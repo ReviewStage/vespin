@@ -145,12 +145,25 @@ type StartDraft = {
   readonly note?: string | undefined;
 };
 
+/** The scopes a description's new thread starts at from the app: a block, or words selected in it. */
+type StartScope = typeof DESCRIPTION_COMMENT_SCOPE.BLOCK | typeof DESCRIPTION_COMMENT_SCOPE.WORDS;
+
+/** A new thread's drafts at one scope of a task, by the span's start and end. */
+type ScopeDrafts = Map<number, Map<number, StartDraft>>;
+
 /**
- * Each new thread's draft, by the task, then the block's start and end, so
- * it outlives the screen that drew it, as a refused start's field opens
- * again on a screen of its own in its thread's place.
+ * Each new thread's draft, by the task, then its scope, then the span's
+ * start and end, so it outlives the screen that drew it, as a refused
+ * start's field opens again on a screen of its own in its thread's place.
+ * Note that the scope keeps words selected across a whole block apart from
+ * that block's own comment, whose start goes under a key of its own.
  */
-const startDrafts = new Map<string, Map<number, Map<number, StartDraft>>>();
+const startDrafts = new Map<string, Map<StartScope, ScopeDrafts>>();
+
+/** The scope a start on this span goes at, a block's where none is named. */
+function scopeOf(block: StartSpan): StartScope {
+  return block.scope ?? DESCRIPTION_COMMENT_SCOPE.BLOCK;
+}
 
 /** How many times the drafts were let go at a sign-out, so a refusal that lands after one keeps nothing of the account gone. */
 let startDraftsForgotten = 0;
@@ -165,7 +178,7 @@ export function forgetStartDrafts(): void {
 function heldDraftAt(taskId: string, block: StartSpan | undefined): StartDraft | undefined {
   if (block === undefined) return undefined;
 
-  return startDrafts.get(taskId)?.get(block.from)?.get(block.to);
+  return startDrafts.get(taskId)?.get(scopeOf(block))?.get(block.from)?.get(block.to);
 }
 
 /** The draft kept toward a new thread on one block of a task, typed on these same words; none kept, or no block yet read. */
@@ -177,7 +190,8 @@ function startDraftOf(taskId: string, block: StartSpan | undefined): StartDraft 
 
 /** Keeps a new thread's draft on one block of a task, or lets it go at none. */
 function keepStartDraft(taskId: string, block: StartSpan, draft: StartDraft | undefined): void {
-  const spans = startDrafts.get(taskId) ?? new Map<number, Map<number, StartDraft>>();
+  const scopes = startDrafts.get(taskId) ?? new Map<StartScope, ScopeDrafts>();
+  const spans = scopes.get(scopeOf(block)) ?? new Map<number, Map<number, StartDraft>>();
   const ends = spans.get(block.from) ?? new Map<number, StartDraft>();
 
   if (draft === undefined) ends.delete(block.to);
@@ -186,8 +200,11 @@ function keepStartDraft(taskId: string, block: StartSpan, draft: StartDraft | un
   if (ends.size === 0) spans.delete(block.from);
   else spans.set(block.from, ends);
 
-  if (spans.size === 0) startDrafts.delete(taskId);
-  else startDrafts.set(taskId, spans);
+  if (spans.size === 0) scopes.delete(scopeOf(block));
+  else scopes.set(scopeOf(block), spans);
+
+  if (scopes.size === 0) startDrafts.delete(taskId);
+  else startDrafts.set(taskId, scopes);
 }
 
 /**
@@ -1019,7 +1036,7 @@ export function useCommentStart(
             start: {
               id: start.threadId,
               clientKey: start.key,
-              scope: block.scope ?? DESCRIPTION_COMMENT_SCOPE.BLOCK,
+              scope: scopeOf(block),
               quote,
               anchor: { from: block.from, to: block.to },
               text,
