@@ -42,7 +42,12 @@ onFlowComplete:
       - assertVisible: "Pinned"
       - assertVisible: "No task selected"
       - takeScreenshot: portrait-tasks
-      - tapOn: "Teammate invitations"
+      # Note that the row stands under Launch, below the column's foot, so
+      # the column is scrolled to it (`open-row.yaml`).
+      - runFlow:
+          file: subflows/open-row.yaml
+          env:
+            ROW: "Teammate invitations"
       - assertVisible: "Agents"
       - waitForAnimationToEnd:
           timeout: 5000

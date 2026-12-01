@@ -41,12 +41,13 @@ const COMPACTS_AT = {
   SHARE: (windowTokens: number) => Math.floor(windowTokens * CODER.COMPACTION_THRESHOLD_SHARE),
 } as const;
 
-/** How each runtime compacts, so a new harness says it before it builds: Codex and Cursor say no count of their own, so the share stands for theirs. */
+/** How each runtime compacts, so a new harness says it before it builds: Codex, Cursor, and Gemini say no count of their own, so the share stands for theirs. */
 const RUNTIME_COMPACTS_AT = {
   [CONVERSATION_RUNTIME.RETIRED]: COMPACTS_AT.SHARE,
   [CONVERSATION_RUNTIME.CLAUDE_CODE]: COMPACTS_AT.RESERVE,
   [CONVERSATION_RUNTIME.CODEX]: COMPACTS_AT.SHARE,
   [CONVERSATION_RUNTIME.CURSOR]: COMPACTS_AT.SHARE,
+  [CONVERSATION_RUNTIME.GEMINI]: COMPACTS_AT.SHARE,
 } as const satisfies Record<ConversationRuntime, (windowTokens: number) => number>;
 
 /** The count past which the runtime compacts a conversation on the window given, rounded as it rounds it, and never under one token. */

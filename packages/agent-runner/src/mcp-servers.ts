@@ -19,6 +19,7 @@ import {
   type ClaudeCodeConfig,
   type CodexConfig,
   type CursorConfig,
+  type GeminiConfig,
   RUNNER_ENV,
 } from "./protocol.js";
 
@@ -71,7 +72,10 @@ export interface McpServer {
 
 /** The servers a launch's config hands its harness: ours first, then each integration, less one that would take our server's name. */
 export function mcpServersOf(
-  config: Pick<ClaudeCodeConfig | CodexConfig | CursorConfig, "mcpUrl" | "integrations">,
+  config: Pick<
+    ClaudeCodeConfig | CodexConfig | CursorConfig | GeminiConfig,
+    "mcpUrl" | "integrations"
+  >,
 ): readonly McpServer[] {
   const ours: McpServer = {
     name: MCP_SERVER,

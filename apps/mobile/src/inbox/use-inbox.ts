@@ -849,6 +849,8 @@ export function useInboxActs(): {
   readonly markAll: (items: readonly InboxRow[]) => void;
   /** Marks several threads read or unread at once, as one write, saying how many the service took where it refused some; those marked read acknowledged as one does. */
   readonly markMany: (items: readonly InboxRow[], unread: boolean) => void;
+  /** Reads a card's threads as reading it does: the unread ones marked read, and every notice among them that waits to be acknowledged acknowledged, a read one whose reminder came due among them; a read one is never marked read again, which would read past an update landing meanwhile. */
+  readonly readEach: (items: readonly InboxRow[]) => void;
   /** Sets or clears the reminder of several threads at once, as one write. */
   readonly remindMany: (itemIds: readonly string[], until: number | null) => void;
   /** Resolves several open threads at once, each against the revision its row drew, as one write, offering one Undo that takes back every one that went. */
@@ -931,6 +933,42 @@ export function useInboxActs(): {
       );
     };
 
+    // Marks several threads read or unread at once, as one write, nodding none of them, which `markMany` and a card's own read (`readEach`) go through.
+    const markState = (items: readonly InboxRow[], unread: boolean) => {
+      if (items.length === 0) return;
+      const itemIds = items.map((item) => item.id);
+      // Note that Try again sends only the marks that did not land, and the note counts every mark that did.
+      let pending = itemIds;
+      let marked = 0;
+      write(
+        () =>
+          Promise.all(
+            pending.map((itemId) =>
+              Promise.resolve(acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread })).then(
+                (answer) => !("failure" in answer),
+                () => false,
+              ),
+            ),
+          ).then((landed) => {
+            marked += landed.filter(Boolean).length;
+            pending = pending.filter((_, at) => landed[at] !== true);
+
+            return pending.length;
+          }),
+        {
+          refused: (left) => (left === 0 ? undefined : markedNote(unread, marked, left)),
+          retry: true,
+          subject: itemIds.map((id) => ({ kind: WRITE_SUBJECT.THREAD_READ, id })),
+          went: BUZZ.SUCCESS,
+        },
+      );
+    };
+
+    const markMany = (items: readonly InboxRow[], unread: boolean) => {
+      if (!unread) nodRead(items);
+      markState(items, unread);
+    };
+
     return {
       mark: (item, unread) => {
         const itemId = item.id;
@@ -966,8 +1004,13 @@ export function useInboxActs(): {
       resolve: (item) => {
         // Note that one key stands for the press, so Try again resolves the thread once.
         const clientKey = randomUUID();
-        // Note that the resolve says so with its Undo as it is pressed, its Undo going by the key it is sent under, and the notice is withdrawn where it did not go, since a refusal said while the phone is offline says no notice in its place.
-        const withdraw = settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+        // Note that the resolve says so with its Undo as it is pressed, its Undo going by the key it is sent under, and the notice is withdrawn where it did not go, since a refusal said while the phone is offline says no notice in its place. An item whose agent hears its close (`needsReply`, every ask) offers none, since the service never takes back what the agent was told.
+        const undoable = !item.needsReply;
+
+        const withdraw = undoable
+          ? settled([{ item, key: clientKey }], SETTLE.RESOLVE)
+          : () => undefined;
+
         let sends = 0;
         void write(
           () => {
@@ -992,7 +1035,7 @@ export function useInboxActs(): {
             went: BUZZ.SUCCESS,
             // Note that a Try again that went offers Undo again, as the refusal's notice took the press's place.
             done: () => {
-              if (sends > 1) settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+              if (sends > 1 && undoable) settled([{ item, key: clientKey }], SETTLE.RESOLVE);
             },
           },
         ).then((went) => {
@@ -1011,36 +1054,11 @@ export function useInboxActs(): {
           went: BUZZ.SUCCESS,
         });
       },
-      markMany: (items, unread) => {
-        if (items.length === 0) return;
-
-        if (!unread) nodRead(items);
-        const itemIds = items.map((item) => item.id);
-        // Note that Try again sends only the marks that did not land, and the note counts every mark that did.
-        let pending = itemIds;
-        let marked = 0;
-        write(
-          () =>
-            Promise.all(
-              pending.map((itemId) =>
-                Promise.resolve(acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread })).then(
-                  (answer) => !("failure" in answer),
-                  () => false,
-                ),
-              ),
-            ).then((landed) => {
-              marked += landed.filter(Boolean).length;
-              pending = pending.filter((_, at) => landed[at] !== true);
-
-              return pending.length;
-            }),
-          {
-            refused: (left) => (left === 0 ? undefined : markedNote(unread, marked, left)),
-            retry: true,
-            subject: itemIds.map((id) => ({ kind: WRITE_SUBJECT.THREAD_READ, id })),
-            went: BUZZ.SUCCESS,
-          },
-        );
+      markMany,
+      // Note that every item is nodded in one write, so one notice offers the Undo for every Got it.
+      readEach: (items) => {
+        nodRead(items);
+        markState(items.filter(isUnread), false);
       },
       remindMany: (itemIds, until) => {
         if (itemIds.length === 0) return;
@@ -1105,22 +1123,31 @@ export function useInboxActs(): {
             }),
           {
             // Note that a resolve with closes no answer reached says how many went and offers Try again for the rest, since the one notice draws Try again or Undo, never both; the Undo once they go covers every close taken. One none of whose closes went says so, and one whose untaken closes were answered says how many in the notice that offers the Undo.
+            // Note that a batch whose only closes that went were asks, which offer no Undo, says how many went here instead, since no Undo's notice will.
             refused: () =>
               pending.length > 0
                 ? closedNote(taken.length, keyed.length - taken.length)
                 : taken.length === 0
                   ? closedNote(0, keyed.length)
-                  : undefined,
+                  : taken.length < keyed.length && taken.every(({ item }) => item.needsReply)
+                    ? closedNote(taken.length, keyed.length - taken.length)
+                    : undefined,
             retry: () => pending.length > 0,
             went: BUZZ.SUCCESS,
-            done: () =>
+            // Note that the Undo takes back only the closes the service can, never one whose agent heard it (`needsReply`, every ask), while the note still counts every close that went.
+            done: () => {
+              const undoable = taken.filter(({ item }) => !item.needsReply);
+
+              if (undoable.length === 0) return;
+              // Note that the notice names every close that went, asks among them, while its Undo takes back only those it can.
               settled(
-                taken,
+                undoable,
                 SETTLE.RESOLVE,
                 taken.length === keyed.length
-                  ? undefined
+                  ? SETTLE.RESOLVE.words(taken.map(({ item }) => item))
                   : closedNote(taken.length, keyed.length - taken.length),
-              ),
+              );
+            },
           },
         );
       },

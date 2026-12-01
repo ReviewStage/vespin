@@ -9,9 +9,7 @@ import {
   HStack,
   Image,
   LazyVStack,
-  Menu,
   NavigationStack,
-  Picker,
   Rectangle,
   Spacer,
   Button as SwiftUIButton,
@@ -32,11 +30,9 @@ import {
   buttonStyle,
   foregroundStyle,
   frame,
-  labelsHidden,
   navigationBarTitleDisplayMode,
   navigationTitle,
   padding,
-  pickerStyle,
   presentationBackground,
   presentationDetents,
   presentationDragIndicator,
@@ -44,7 +40,6 @@ import {
   scrollPosition,
   scrollTargetLayout,
   strokeBorder,
-  tag,
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
@@ -54,7 +49,9 @@ import { type ListScopes, ScopeControl } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
+import { headerMenu } from "./interactions.js";
 import { MANAGER_FACE_EDGE_WIDTH, MANAGER_FACE_EMOJI_SCALE } from "./manager-face-look.js";
+import { MENU_ICON, MENU_NODE, type MenuNode } from "./row-menu-model.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
@@ -463,40 +460,67 @@ function GroupBar({
   );
 }
 
-/** The swatch: the color a pick takes as a filled circle, whose press opens the system's palette of the colors, the one chosen marked as the system marks it. */
+/** The circle a swatch's color is led by in its menu, as the native module names a glyph: from the asset catalog or an SF Symbol. */
+function swatchSymbol(): { readonly asset: string } | { readonly system: string } {
+  const image = glyphImage(GLYPH.COLOR_SWATCH);
+
+  return "assetName" in image ? { asset: image.assetName } : { system: image.systemName };
+}
+
+/** The swatch's colors as the native module's menu of choices: each by its name, led by a circle in its fill, the one chosen checked. */
+function swatchTree(swatch: IconPickerSwatch): string {
+  const choices = swatch.colors.map(
+    (each): MenuNode => ({
+      kind: MENU_NODE.CHOICE,
+      label: each.label,
+      icon: { kind: MENU_ICON.GLYPH, ...swatchSymbol(), color: each.fill },
+      on: each.key === swatch.chosen,
+      heard: each.label,
+    }),
+  );
+
+  return JSON.stringify({ groups: [choices] });
+}
+
+/**
+ * The swatch: the color a pick takes as a filled circle, heard as the
+ * swatch and the color chosen, whose press opens the system's menu of the
+ * colors, each a row heard by its name and led by its circle, the one chosen
+ * checked and heard selected, as the system offers a short list of choices.
+ * Note that the menu is the native module's (`headerMenu`), as a face's
+ * colors were before the sheet, rather than SwiftUI's palette picker, whose
+ * one row ran past an iPhone's edge, hiding the colors beyond Blue with no
+ * sign there were more.
+ */
 function Swatch({ swatch }: { readonly swatch: IconPickerSwatch }) {
   const colors = useColors();
   const side = useScaledSize(SWATCH_SIDE);
   const chosen = swatch.colors.find((each) => each.key === swatch.chosen);
+  const tree = swatchTree(swatch);
+
+  // Note that a press names its color by its place in the one group, as `swatchTree` stands them.
+  const press = (path: readonly number[]) => {
+    const color = swatch.colors[path[1] ?? -1];
+
+    if (path[0] === 0 && color !== undefined) swatch.onChoose(color.key);
+  };
 
   return (
-    <Menu
-      label={
-        <Circle
-          modifiers={[
-            foregroundStyle(chosen?.fill ?? colors.TEXT_MUTED),
-            frame({ width: side, height: side }),
-          ]}
-        />
-      }
-      modifiers={[accessibilityLabel(`${swatch.label}, ${chosen?.label ?? ""}`)]}
+    <HStack
+      modifiers={[
+        headerMenu(tree, press, undefined),
+        buttonStyle("plain"),
+        accessibilityLabel(`${swatch.label}, ${chosen?.label ?? ""}`),
+        accessibilityAddTraits(["isButton"]),
+      ]}
     >
-      <Picker<string>
-        label={swatch.label}
-        selection={swatch.chosen}
-        onSelectionChange={swatch.onChoose}
-        modifiers={[pickerStyle("palette"), labelsHidden()]}
-      >
-        {swatch.colors.map((each) => (
-          <Image
-            key={each.key}
-            systemName="circle.fill"
-            color={each.fill}
-            modifiers={[tint(each.fill), tag(each.key), accessibilityLabel(each.label)]}
-          />
-        ))}
-      </Picker>
-    </Menu>
+      <Circle
+        modifiers={[
+          foregroundStyle(chosen?.fill ?? colors.TEXT_MUTED),
+          frame({ width: side, height: side }),
+        ]}
+      />
+    </HStack>
   );
 }
 
@@ -688,7 +712,8 @@ function IconPickerPage(props: IconPickerSheetProps) {
  * leading end where the icon can be taken away and Close at its trailing
  * end; its tabs, where it has more than one, as the system's segmented
  * control; a filter under them with the color a pick takes beside it, a
- * swatch opening the system's palette, where the tab shown picks a color;
+ * swatch opening the system's menu of the colors by name, where the tab
+ * shown picks a color;
  * and the choices in named groups, each a grid of even columns, eight at the
  * default text size and fewer as the reader's text grows, of pictures or emoji, the ones chosen ringed in copper. Where it offers more
  * than one group and nothing is filtered, a bar of them stands over the

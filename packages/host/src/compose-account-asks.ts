@@ -25,6 +25,7 @@ import {
   type AllowedCommandsWriteAnswerView,
   type AllowedCommandWriteParams,
   type ChatGptDevicePollAnswerView,
+  type GeminiPlanPollAnswerView,
   type GitHubTokenAnswerView,
   type ProviderKeysAnswerView,
 } from "@repo/features/agent-view";
@@ -57,7 +58,13 @@ import {
   type AGENT_ACTS,
   AGENT_FOLLOWS,
 } from "./contract/index.js";
-import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
+import {
+  type AccountHeld,
+  accountHeld,
+  type HeldFetch,
+  heldFetch,
+  unfetched,
+} from "./held-fetch.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
@@ -93,6 +100,10 @@ export type AccountAsksClient = Pick<
   | "startChatGptDeviceLogin"
   | "pollChatGptDeviceLogin"
   | "cancelChatGptDeviceLogin"
+  | "startGeminiPlanLogin"
+  | "pollGeminiPlanLogin"
+  | "sendGeminiPlanLoginCode"
+  | "cancelGeminiPlanLogin"
   | "readGitHubToken"
   | "readAllowedCommands"
   | "addAllowedCommand"
@@ -214,6 +225,14 @@ interface FetchedReads {
 /** Whether a device-code login's poll ends its wait: settled one way or another, or unanswered, which the window offers to start over from. */
 function deviceSettled(answer: ChatGptDevicePollAnswerView): boolean {
   return "failure" in answer || answer.outcome !== CHATGPT_DEVICE_LOGIN.PENDING;
+}
+
+/** Whether a Google AI plan login's poll ends its wait: moved past the outcome the window draws, or unanswered, which the window offers to start over from. */
+function geminiPlanMoved(
+  since: GeminiPlanPollAnswerView,
+  answer: GeminiPlanPollAnswerView,
+): boolean {
+  return "failure" in answer || "failure" in since || answer.outcome !== since.outcome;
 }
 
 /** The keys and plans an answer of the service's says the account holds, without what it says of the one write. */
@@ -366,7 +385,7 @@ function fetchedReads(
       fetch: (userId, held) =>
         userId === accountId()
           ? Effect.flatMap(asked(client.readProviderKeys()), (answer) => {
-              if ("failure" in answer) return Effect.succeed(Option.none());
+              if ("failure" in answer) return unfetched(answer.cause);
               const list = keyListOf(answer);
               // Note that the first answer asks nothing of the models, which are asked as a window holds them.
               const moved = held !== undefined && JSON.stringify(held) !== JSON.stringify(list);
@@ -398,8 +417,10 @@ function fetchedReads(
       focus,
       fetch: (userId) =>
         userId === accountId()
-          ? Effect.map(asked(client.readAllowedCommands()), (answer) =>
-              "failure" in answer ? Option.none() : Option.some({ commands: answer.commands }),
+          ? Effect.flatMap(asked(client.readAllowedCommands()), (answer) =>
+              "failure" in answer
+                ? unfetched(answer.cause)
+                : Effect.succeed(Option.some({ commands: answer.commands })),
             )
           : Effect.succeed(Option.none()),
       tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.ALLOWED_COMMANDS_FOLLOW),
@@ -454,8 +475,8 @@ function writesAnswered(
       ),
     /** A write's answer of the account's keys, laid as the keys stand where it carries them, and answered whole to the window that asked. */
     keysWritten: (answer: ProviderKeysAnswerView) => Effect.as(keysAnswered(answer), answer),
-    /** A device-code login's wait or cancel answered whole to the window that asked; once it connected, the keys it carries laid as a write's are. */
-    deviceAnswered: (answer: ChatGptDevicePollAnswerView) =>
+    /** A plan login's wait, code, or cancel answered whole to the window that asked; once it connected, the keys it carries laid as a write's are. */
+    deviceAnswered: <A extends ChatGptDevicePollAnswerView | GeminiPlanPollAnswerView>(answer: A) =>
       Effect.as("keys" in answer ? keysAnswered(answer.keys) : Effect.void, answer),
     /**
      * A token's write answered whole to the window that asked; where the
@@ -598,6 +619,25 @@ function actsOf(
     },
     CHATGPT_DEVICE_CANCEL: (login) =>
       Effect.flatMap(asked(client.cancelChatGptDeviceLogin(login)), deviceAnswered),
+    GEMINI_PLAN_START: (start) => asked(client.startGeminiPlanLogin(start)),
+    // Note that the login is asked after here until it moves past what the window draws, as Codex's is, so the address arrives and the sign-in lands on one answer each.
+    GEMINI_PLAN_WAIT: ({ loginId, intervalSeconds, since }) => {
+      const interval = Duration.seconds(intervalSeconds);
+      const poll = Effect.suspend(() => asked(client.pollGeminiPlanLogin({ loginId })));
+      const drawn: GeminiPlanPollAnswerView = { outcome: since };
+
+      return Effect.andThen(
+        Effect.sleep(interval),
+        Effect.repeat(poll, {
+          schedule: Schedule.spaced(interval),
+          until: (answer) => geminiPlanMoved(drawn, answer),
+        }),
+      ).pipe(Effect.flatMap(deviceAnswered));
+    },
+    GEMINI_PLAN_CODE: (code) =>
+      Effect.flatMap(asked(client.sendGeminiPlanLoginCode(code)), deviceAnswered),
+    GEMINI_PLAN_CANCEL: (login) =>
+      Effect.flatMap(asked(client.cancelGeminiPlanLogin(login)), deviceAnswered),
     GITHUB_TOKEN_SAVE: (save) => Effect.flatMap(asked(client.saveGitHubToken(save)), tokenWritten),
     GITHUB_TOKEN_REMOVE: () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten),
     // Note that the commands' writes run one at a time, each laying its answer before the next is sent, because a write's answer is the whole list and one landing late would lay an older list over a newer.

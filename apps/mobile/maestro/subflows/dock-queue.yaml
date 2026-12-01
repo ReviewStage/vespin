@@ -1,0 +1,25 @@
+# dock-queue.yaml -- waits for an agent's page to stand its capsules over the composer, and brings the queue's capsule ("2 queued") into the row's view.
+#
+# Note that the capsules' row scrolls sideways where they outrun the column,
+# as an iPhone's do, and the queue's capsule stands last, out past the row's
+# edge, so the row is swiped from the pull request's capsule before it until
+# the queue's shows; a tap aims at a capsule's middle, which stood past the
+# edge. A column wide enough stands every capsule at once, and is left as it
+# stands.
+appId: dev.vespin.ios
+---
+- extendedWaitUntil:
+    visible: "#128"
+    timeout: 30000
+- runFlow:
+    when:
+      notVisible: "2 queued"
+    commands:
+      - swipe:
+          from: "#128"
+          direction: LEFT
+      - waitForAnimationToEnd:
+          timeout: 5000
+- extendedWaitUntil:
+    visible: "2 queued"
+    timeout: 5000

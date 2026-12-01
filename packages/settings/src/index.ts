@@ -51,6 +51,7 @@ export {
   experimentOn,
   experimentScope,
   experimentsIn,
+  GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
   isExperiment,

@@ -11,8 +11,8 @@ import { GITHUB_CONNECT_CLAIM } from "@repo/features/github-connection-wire";
 import { INVITATION_OFFER_REFUSAL } from "@repo/features/workspace-invitation-wire";
 import { workspaceInvitationsProcedures } from "@repo/service/accounts/workspace-invitations-procedures";
 import { githubProcedures } from "@repo/service/github/github-procedures";
-import { hostedFetch } from "@repo/service/orpc/handler";
 import type { WebServices } from "@repo/service/runtime";
+import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
 import { type Context, Effect, Option } from "effect";
 import { afterEach, vi } from "vitest";
 
@@ -62,7 +62,7 @@ const serve = (session: string | null, sent: Sent[] = []) =>
         Option.fromNullishOr(request.headers.get("cookie") === PAGE_COOKIE ? session : null),
       );
 
-    const route = hostedFetch({
+    const route = hostedFetchAsClient({
       github: githubProcedures({
         resolveUserId: () => Effect.succeed(Option.none()),
         resolveSessionUserId,

@@ -364,6 +364,26 @@ export function readAccountCreatedAt(
   );
 }
 
+const findCredit = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ name: Schema.String, email: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select({ name: user.name, email: user.email })
+        .from(user)
+        .where(eq(user.id, userId))
+        .limit(1),
+    ),
+});
+
+/** The name and address on the account's own `user` row, which a note it sends the founders is signed with; nothing where there is no such account. */
+export function readAccountCredit(
+  userId: string,
+): Effect.Effect<{ name: string; email: string } | undefined, StoreFailure, DatabaseServices> {
+  return Effect.map(findCredit(userId), Option.getOrUndefined);
+}
+
 const PreferenceWriteSchema = Schema.Struct({
   userId: Schema.String,
   linkOpen: Schema.optionalKey(Schema.Literals(LINK_OPEN_LIST)),

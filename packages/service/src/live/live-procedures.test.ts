@@ -128,7 +128,6 @@ import {
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "@repo/features/workspace-live";
-import { WORKSPACE_MACHINES_READ } from "@repo/features/workspace-machine-live";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
   MESSAGE_ROLE,
@@ -182,6 +181,7 @@ import {
   integrationConnectOf,
 } from "../testing/integration-connect.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
+import { FirstPagesHealedAt } from "./live-pages.js";
 import { liveProcedures } from "./live-procedures.js";
 import { pollSealer } from "./poll-sealer.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
@@ -2225,36 +2225,6 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
   );
 });
 
-it.layer(getTestDB())("a workspace's machines' live read", (it) => {
-  it.effect(
-    "a member, as a released build follows it, is answered no machine, their own devices among none, and an outsider is not found",
-    () =>
-      Effect.gen(function* () {
-        const [owner, outsider] = [yield* openUser, yield* openUser];
-        const workspaceId = yield* openWorkspace(owner);
-        yield* openWorkspace(outsider);
-
-        yield* enrollOwnDevice(owner, {
-          id: randomUUID(),
-          version: "0.5.0",
-          secretHash: `secret-${randomUUID()}`,
-          machine: { name: "fra-03", platform: DEVICE_PLATFORM.LINUX, arch: DEVICE_ARCH.X64 },
-        });
-
-        const path = `/api/live/workspace-machines?workspaceId=${workspaceId}`;
-        const polled = yield* ask({ bearer: owner, path });
-        assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
-        const answer = Schema.decodeUnknownSync(WORKSPACE_MACHINES_READ.answer)(polled.body);
-
-        assert.deepEqual(answer.queries.machines.rows, []);
-        assert.deepEqual(yield* ask({ bearer: outsider, path }), {
-          status: HOSTED_HTTP_STATUS.NOT_FOUND,
-          body: { error: HOSTED_API_ERROR.NOT_FOUND },
-        });
-      }),
-  );
-});
-
 it.layer(getTestDB())("the installed skills' live read", (it) => {
   it.effect(
     "a member is answered their workspace's skills and their own polled, never a teammate's own, each manageable by its installer and an admin but no other member, and an outsider is not found",
@@ -2649,7 +2619,12 @@ const askHeld = (
   path: string,
   sync?: string,
   hub?: SyncService,
-  paging?: { readonly page?: string; readonly build?: Readonly<Record<string, string>> },
+  paging?: {
+    readonly page?: string;
+    readonly build?: Readonly<Record<string, string>>;
+    /** The settled id a first page was healed at (`FirstPagesHealedAt`); none, below every id the test's database names. */
+    readonly healedAt?: number;
+  },
 ) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
@@ -2658,6 +2633,7 @@ const askHeld = (
       // The test's own clock, so a held poll is moved by `TestClock` rather than waited out.
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       hub === undefined ? Layer.empty : Layer.succeed(Sync, hub),
+      Layer.succeed(FirstPagesHealedAt, paging?.healedAt ?? 0),
     );
 
     const procedures = liveProcedures({
@@ -2678,7 +2654,7 @@ const askHeld = (
       new Request(url, {
         headers: {
           authorization: `Bearer ${bearer}`,
-          ...(paging === undefined ? undefined : (paging.build ?? PAGED_BUILD)),
+          ...(paging === undefined ? UNPAGED_BUILD : (paging.build ?? PAGED_BUILD)),
         },
       }),
     );
@@ -2688,6 +2664,12 @@ const askHeld = (
 
     return body;
   });
+
+/** The headers of a build that follows no pages, which a read asks as where it names none. */
+const UNPAGED_BUILD = {
+  [CLIENT_HEADER.CLIENT]: "desktop/0.47.0",
+  [CLIENT_HEADER.API_VERSION]: "11",
+};
 
 /** The headers of a build past every hosted API version, as one that reads pages sends. */
 const PAGED_BUILD = { [CLIENT_HEADER.CLIENT]: "ios/1.0", [CLIENT_HEADER.API_VERSION]: "13" };
@@ -2878,7 +2860,10 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         assert.ok(past !== undefined);
 
         const answer = Schema.decodeUnknownSync(TASK_LIST_READ.answer)(
-          yield* askHeld(dana, "/api/live/tasks", past, undefined, { build: PAGED_BUILD }),
+          yield* askHeld(dana, "/api/live/tasks", past, undefined, {
+            build: PAGED_BUILD,
+            healedAt: Number(past) + 1,
+          }),
         ).queries;
 
         assert.equal(answer.tasks.sync?.past, undefined);

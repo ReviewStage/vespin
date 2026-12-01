@@ -69,7 +69,7 @@ export default function SettingsLayout() {
           options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.SKILLS] }}
         />
         <Stack.Screen name="skill" />
-        <Stack.Screen name="skill-add" />
+        <Stack.Screen name="skill-edit" />
         <Stack.Screen name="mcp" options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MCP] }} />
         <Stack.Screen name="mcp-app" />
         <Stack.Screen

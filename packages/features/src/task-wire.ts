@@ -36,7 +36,8 @@ import { trimmedText } from "./text-schema.js";
  * Markdown text (`description-sections.ts`, `docs/TASKS.md`), answered as the
  * document's `body` with no title line, since the name is its own, and an
  * empty `assumptions` list, since its assumptions are a section of the text;
- * the list stays on the wire because a desktop through v0.11.0 requires it.
+ * the list stays on the wire because every released build, v0.37.0 among
+ * them, requires it.
  * The text is written by the task's coding agents through notes, and by the
  * developer whole. The service keeps every save as a
  * revision of the description under the writer who made it, and a task carries its
@@ -716,14 +717,6 @@ const taskSummaryFields = {
   updatedAt: countedNumber,
   /** The GitHub repository the task is about, `owner/name`; null before one is chosen. */
   repository: repositoryChoiceSchema,
-  /**
-   * The start again, answered only for a desktop through v0.7.1, which
-   * refuses a summary without it; the list once ordered by the last open.
-   * Optional here so no later build needs it, and nothing reads it. It goes
-   * once a release that decodes it as optional has shipped and v0.7.1 is no
-   * longer supported.
-   */
-  openedAt: EffectSchema.optionalKey(countedNumber),
   /** Epoch milliseconds the task was pinned; absent while it is not, and from a service before pinning. */
   pinnedAt: EffectSchema.optionalKey(countedNumber),
   /** Where the reader's pin stands in the sidebar's Pinned section once they dragged it (`pin-order.ts`); absent while it stands by `pinnedAt`. */
@@ -820,9 +813,9 @@ const taskSummaryFields = {
 
 /**
  * The most agents and the most pull requests the held list (GET) names of
- * each task, kept for released clients only: a desktop through v0.27.0 and
- * the command line through cli-v0.2.0 require both lists and refuse a longer
- * one. Nothing in this build reads them; the window reads every agent and
+ * each task, kept for released clients only: every released desktop and
+ * command line, v0.37.0 and cli-v0.4.0 among them, requires both lists and
+ * refuses a longer one. Nothing in this build reads them; the window reads every agent and
  * pull request of a task from the list it follows live.
  */
 export const RELEASED_CLIENT_TASK_LINES = 3;

@@ -86,9 +86,7 @@ export const ACCOUNT_INBOX_HELD_ON = [
  * for a released desktop (v0.22.0), which reads them, and keeps every part
  * but `agents`, whose decode strips it, so it sends the digest over those
  * (`olderParts`). This build reads none of the three. An item on no task, a
- * Manager's thread, waits in `items` with a null `taskId`, carried only to a
- * build that reads one (`HOSTED_API_VERSION` 6 on), which the service binds
- * as `taskless` from the headers the build names itself in, so the Dock
+ * Manager's thread, waits in `items` with a null `taskId`, so the Dock
  * counts it as a task's.
  *
  * Beside them, to a reader that asks (`ACCOUNT_INBOX_OUTSIDE`) past no
@@ -114,7 +112,6 @@ export const ACCOUNT_INBOX_READ = liveRead({
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     [ACCOUNT_INBOX_REPOSITORYLESS.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
     [ACCOUNT_INBOX_OUTSIDE.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
-    taskless: LIVE_PARAM.SERVED,
     liveSince: LIVE_PARAM.SERVED,
     outsideCarried: LIVE_PARAM.SERVED,
   },
@@ -597,9 +594,7 @@ const inboxItemStampRowSchema = EffectSchema.Struct({
  * which the reader takes in place of what it holds of the item; a part's
  * `gone` names items alone. The settled items it carries are those changed
  * since `settledSince`, which the service binds from its clock. Items on
- * no task, of an agent on none, are carried only to a build that reads a
- * null `taskId` (`HOSTED_API_VERSION` 6 on), which the service binds as
- * `taskless` from the headers the build names itself in.
+ * no task, of an agent on none, are carried with a null `taskId`.
  */
 export const INBOX_ITEMS_READ = liveRead({
   name: LIVE_READ.INBOX_ITEMS,
@@ -608,7 +603,6 @@ export const INBOX_ITEMS_READ = liveRead({
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     [ACCOUNT_INBOX_ITEMS.SINCE]: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
-    taskless: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.DELTA,
   parts: {
@@ -626,9 +620,8 @@ export const INBOX_OLDER_PAGE_SIZE = 50;
 /**
  * One page of the account's settled inbox items the items read leaves out,
  * read once rather than followed, for an Inbox that lists items past what
- * `INBOX_ITEMS_READ` carries: those the account may read, on no task only
- * for a build that reads one (`taskless`), settled, and last changed,
- * settled, and brought back by the reader's reminder before `settledSince`,
+ * `INBOX_ITEMS_READ` carries: those the account may read, settled, whose
+ * last change, settling, and the reader's reminder all stand before `settledSince`,
  * which the service binds from its clock as the items read does and answers
  * beside the rows. They come the latest changed first (`updatedAt`, then
  * id), each whole as the items read answers it: its stamp, its row, and the
@@ -652,7 +645,6 @@ export const INBOX_OLDER_READ = liveRead({
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     before: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
-    taskless: LIVE_PARAM.SERVED,
     pageKeys: LIVE_PARAM.SERVED,
     pageNext: LIVE_PARAM.SERVED,
   },
@@ -695,8 +687,8 @@ export const INBOX_SEARCH_QUERY_MAX_CHARS = 200;
  * settled, which the list a client holds no longer carries. The rows are
  * read on the rules of who may read an item, a task, and an agent that
  * every read of them keeps, so one the account does not reach is never
- * answered. Items on no task, and their agents, are carried only to a build
- * that reads a null `taskId`, as `INBOX_ITEMS_READ` carries them. The service
+ * answered. Items on no task, and their agents, are carried as
+ * `INBOX_ITEMS_READ` carries them. The service
  * binds the items found itself (`found`), reading the query once. A query of
  * no words finds nothing; one longer than `INBOX_SEARCH_QUERY_MAX_CHARS` is
  * refused as an invalid request.
@@ -707,7 +699,6 @@ export const INBOX_SEARCH_READ = liveRead({
   params: {
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     query: LIVE_PARAM.TEXT,
-    taskless: LIVE_PARAM.SERVED,
     found: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.SNAPSHOT,

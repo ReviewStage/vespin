@@ -20,8 +20,8 @@ import { WORKSPACE_PHOTO_BOUNDS } from "@repo/features/workspace-wire";
 import { HTTP_METHOD } from "@repo/wire";
 import { Context, Effect, Option } from "effect";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { workspacesProcedures } from "./workspaces-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -39,7 +39,7 @@ const UNREACHED = (): never => assert.fail("the request reached the workspace st
 // SAFETY: every seam fails the test as soon as it is called, and no refusal here calls one.
 const workspaces = new Proxy({}, { get: () => UNREACHED }) as WorkspaceSeams;
 
-const handle = hostedFetch({
+const handle = hostedFetchAsClient({
   workspaces: workspacesProcedures({
     resolveUserId: (request) =>
       Effect.succeed(Option.fromNullishOr(request.headers.has("authorization") ? USER_ID : null)),

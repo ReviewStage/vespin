@@ -15,6 +15,7 @@ import {
   CHAT_EDIT_WORDS,
   CHAT_REACTION_PICKER_WORDS,
   CHAT_THREAD_WORDS,
+  chatReactionCard,
   chatReactionEmoji,
   chatReactionWords,
   chatWorkWords,
@@ -110,6 +111,7 @@ import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./pict
 import { Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
+import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import { CHOICE_MARK, type LongPressGroup } from "./row-menu-model.js";
 import type { SuggestionLook } from "./suggestion-look.js";
@@ -492,6 +494,12 @@ function ChatReactionChips({
         label: chatReactionWords(reaction),
         reacted: reaction.reacted,
       }))}
+      onHold={(kind) => {
+        const reaction = reactions.find((each) => each.kind === kind);
+
+        if (reaction === undefined) return;
+        drawing.onHoldReaction?.(chatReactionCard(reaction));
+      }}
       onPress={(kind) => {
         const reaction = reactions.find((each) => each.kind === kind);
 
@@ -548,6 +556,49 @@ function InboxReplyBody({
 }
 
 /**
+ * What an agent showed and kept, as its row or a Manager's message draws it:
+ * several pictures with no captions as one set side by side, as Messages
+ * groups photos, and otherwise each alone, a recording, a sound clip, or a
+ * picture with its own caption, so its caption stays under it.
+ */
+function ShownRun({
+  media,
+  drawing,
+}: {
+  readonly media: readonly ShownMedia[];
+  readonly drawing: RowDrawing;
+}) {
+  if (
+    media.length > 1 &&
+    media.every((shown) => shown.kind === SHOWN_MEDIA.PICTURE && shown.caption === "")
+  ) {
+    return (
+      <PictureSet
+        pictures={media.map((shown, index) => ({
+          key: shown.id ?? String(index),
+          source: shownSource(drawing, shown),
+          alt: shown.label,
+          onRetry: shownRetry(drawing, shown),
+        }))}
+      />
+    );
+  }
+
+  return media.map((shown, index) => (
+    // Note that a piece's place among its call's is its identity where it was not kept: a call never reorders.
+    <View key={shown.id ?? index} style={styles.shown}>
+      <ShownMediaView
+        shown={shown}
+        source={shownSource(drawing, shown)}
+        onOpenElsewhere={drawing.onOpenElsewhere}
+        onRetry={shownRetry(drawing, shown)}
+      />
+      <MediaCaption caption={shown.caption} />
+    </View>
+  ));
+}
+
+/**
  * A message of a Manager's chat as a flat message (`MessageRow`): its
  * sender's face, name, and time where it opens their run, then what it
  * carried, its pictures and files, then its words, held for its menu,
@@ -571,7 +622,9 @@ function ChannelSaid({
   const width = rowWidth(drawing.column) - MESSAGE_SEAT;
   const open = drawing.onOpenChatThread;
   const thread = open === undefined ? undefined : item.thread;
-  const wordless = item.words.trim() === "";
+  // Note that a line's words are drawn as marked, each picture its sender put in standing as its chip (`drawn`), while its menu copies the words sent.
+  const words = item.drawn ?? item.words;
+  const wordless = words.trim() === "";
   // Note that a member's message laid in from an ask's Inbox thread draws as the classic thread draws it, and a chat message carrying an ask that waits on another member stands it under its words.
   const inboxReply = item.inbox === undefined ? undefined : drawing.inboxReply?.(item.inbox);
   const chatAsk = item.inbox === undefined ? drawing.chatAsk?.(item.place.row) : undefined;
@@ -604,6 +657,8 @@ function ChannelSaid({
       {/* Note that a message's pictures name who sent it and when in their viewer's bar, and each of them and its files leads its long press with Reply in thread, as Messages leads a photo's with Reply, and ends it with Add reaction and Remind me about this, so a message of files alone opens its thread, takes a reaction, and holds a reminder too. */}
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
+          {/* Note that what the Manager showed stands over its words and before anything it carried, as the panel's chat stands it. */}
+          {item.shown === undefined ? null : <ShownRun media={item.shown} drawing={drawing} />}
           <PictureSet
             atEnd={false}
             pictures={(item.pictures ?? []).map((picture) => ({
@@ -645,17 +700,20 @@ function ChannelSaid({
           <View>
             {/* Note that Select text selects the words in the row itself (`MessageWords`). */}
             <MessageWords>
-              <Markdown
-                words={item.words}
-                look={MARKDOWN_LOOK.CONVERSATION}
-                typed={!sender.manager}
-                repository={drawing.repository}
-                onOpenLink={drawing.onOpenLink}
-                width={width}
-                wordPictures={item.wordPictures}
-                wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
-                after={item.edited === true ? CHAT_EDIT_WORDS.EDITED : undefined}
-              />
+              {/* Note that a picture its words draw as its chip names who sent it and when in its viewer's bar, as the pictures over them do. */}
+              <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
+                <Markdown
+                  words={words}
+                  look={MARKDOWN_LOOK.CONVERSATION}
+                  typed={!sender.manager}
+                  repository={drawing.repository}
+                  onOpenLink={drawing.onOpenLink}
+                  width={width}
+                  wordPictures={item.wordPictures}
+                  wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
+                  after={item.edited === true ? CHAT_EDIT_WORDS.EDITED : undefined}
+                />
+              </PictureOriginProvider>
             </MessageWords>
           </View>
         </MessageMenu>
@@ -671,8 +729,10 @@ function ChannelSaid({
     </MessageRow>
   );
 
-  // Note that a line of no words and nothing it carried, such as the Manager's message of what it showed alone, whose pictures stand as a row of their own under it, offers Reply in thread on a long press of its head, since it holds no words to hold.
-  const bare = wordless && (item.pictures ?? []).length + (item.files ?? []).length === 0;
+  // Note that a line of no words and nothing it carried or showed offers Reply in thread on a long press of its head, since it holds nothing to hold.
+  const bare =
+    wordless &&
+    (item.pictures ?? []).length + (item.files ?? []).length + (item.shown ?? []).length === 0;
 
   return (
     <View style={styles.message}>
@@ -1515,7 +1575,7 @@ function OpeningCard({
       {open ? (
         <View style={styles.openingWords}>
           <Markdown
-            words={item.words}
+            words={item.drawn ?? item.words}
             typed
             repository={drawing.repository}
             onOpenLink={drawing.onOpenLink}
@@ -1745,6 +1805,8 @@ interface RowDrawing {
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   /** Opens the picker over every emoji for a Manager chat message, by its id, from its More emoji…; the transcript's own. */
   readonly onPickReaction?: ((messageId: string) => void) | undefined;
+  /** Says who gave a Manager chat message's reaction, from a long press on its chip; the transcript's own. */
+  readonly onHoldReaction?: ((look: ReactionSheetLook) => void) | undefined;
   /** On a Manager's thread's own page, what a member's message laid in from one of its asks' Inbox threads is drawn from, as the classic thread draws it: its answer, the ask's card with its picks checked at its head (`MessageAnswer`), then its files and words, read under the ask's own item's pictures (`MessageBody`); none where the page lays none in. */
   readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
   /** The ask a Manager chat message carries while it waits on another member, drawn under its words in SwiftUI (`HeldAsk`), by the message's id; none for a message carrying none. */
@@ -1849,7 +1911,9 @@ function ShownMediaView({
     case SHOWN_MEDIA.AUDIO:
       return <AudioClip source={played} label={shown.label} onRetry={onRetry} />;
     case SHOWN_MEDIA.PICTURE:
-      return <Picture source={source} alt={shown.label} onRetry={onRetry} />;
+      return (
+        <Picture source={source} alt={shown.label} caption={shown.caption} onRetry={onRetry} />
+      );
   }
 }
 
@@ -2187,8 +2251,8 @@ function LineSaid({
           />
         )}
         {carried}
-        {/* Note that a line of no words, files alone or another agent's message whose words were only its head, draws no words, as the panel's draws none. */}
-        {item.words.trim() === "" ? null : (
+        {/* Note that a line of no words, files alone or another agent's message whose words were only its head, draws no words, as the panel's draws none; a line of pictures alone draws them as their chips in its words (`drawn`), while its menu copies the words sent. */}
+        {(item.drawn ?? item.words).trim() === "" ? null : (
           <MessageMenu
             words={item.words}
             at={item.at}
@@ -2201,16 +2265,21 @@ function LineSaid({
             <View>
               {/* Note that Select text selects the words in the row itself (`MessageWords`). */}
               <MessageWords>
-                <Markdown
-                  words={item.words}
-                  look={MARKDOWN_LOOK.CONVERSATION}
-                  typed
-                  repository={drawing.repository}
-                  onOpenLink={drawing.onOpenLink}
-                  width={width}
-                  wordPictures={item.wordPictures}
-                  wordPicture={(picture) => wordPictureOf(drawing, item.wordPictures?.get(picture))}
-                />
+                {/* Note that a picture its words draw as its chip names who sent it and when in its viewer's bar, as the pictures over them do. */}
+                <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
+                  <Markdown
+                    words={item.drawn ?? item.words}
+                    look={MARKDOWN_LOOK.CONVERSATION}
+                    typed
+                    repository={drawing.repository}
+                    onOpenLink={drawing.onOpenLink}
+                    width={width}
+                    wordPictures={item.wordPictures}
+                    wordPicture={(picture) =>
+                      wordPictureOf(drawing, item.wordPictures?.get(picture))
+                    }
+                  />
+                </PictureOriginProvider>
               </MessageWords>
             </View>
           </MessageMenu>
@@ -2414,42 +2483,10 @@ const TranscriptRow = memo(function TranscriptRow({
       // Note that each picture's long press leads with Show work where its message opens a turn's work, since a message of pictures alone joined to the run above draws no row of its own to hold.
       const workActs = turnWorkActs(item, drawing);
 
-      // Note that several pictures with no captions stand as one set side by side, as Messages groups photos; a recording, a sound clip, or a picture with its own caption, stands alone so its caption stays under it.
-      if (
-        item.media.length > 1 &&
-        item.media.every((shown) => shown.kind === SHOWN_MEDIA.PICTURE && shown.caption === "")
-      ) {
-        return (
-          <View style={[styles.row, mediaInset, styles.media]}>
-            <HeldLeadProvider acts={workActs}>
-              <PictureSet
-                pictures={item.media.map((shown, index) => ({
-                  key: shown.id ?? String(index),
-                  source: shownSource(drawing, shown),
-                  alt: shown.label,
-                  onRetry: shownRetry(drawing, shown),
-                }))}
-              />
-            </HeldLeadProvider>
-          </View>
-        );
-      }
-
       return (
         <View style={[styles.row, mediaInset, styles.media]}>
           <HeldLeadProvider acts={workActs}>
-            {item.media.map((shown, index) => (
-              // Note that a piece's place among its call's is its identity where it was not kept: a call never reorders.
-              <View key={shown.id ?? index} style={styles.shown}>
-                <ShownMediaView
-                  shown={shown}
-                  source={shownSource(drawing, shown)}
-                  onOpenElsewhere={drawing.onOpenElsewhere}
-                  onRetry={shownRetry(drawing, shown)}
-                />
-                <MediaCaption caption={shown.caption} />
-              </View>
-            ))}
+            <ShownRun media={item.media} drawing={drawing} />
           </HeldLeadProvider>
         </View>
       );
@@ -2629,7 +2666,7 @@ function OlderRow({ older }: { readonly older: OlderPages }) {
   );
 }
 
-type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction"> & {
+type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHoldReaction"> & {
   /** The rows, oldest first (`transcriptItems`). */
   readonly items: readonly TranscriptItem[];
   /** What stands over the oldest row, such as the agent's head. */
@@ -2645,7 +2682,10 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction"> & {
 };
 
 /** What a list's caller hands its rows: the drawing less what the list measures and places itself. */
-type HandedDrawing = Omit<RowDrawing, "column" | "placeCall" | "onPickReaction" | "seated">;
+type HandedDrawing = Omit<
+  RowDrawing,
+  "column" | "placeCall" | "onPickReaction" | "onHoldReaction" | "seated"
+>;
 
 /** A drawing's presses, by their names (`onOpenLink`, `onToggle`), which a row calls only as it is pressed. */
 const PRESS_NAME = /^on[A-Z]/;
@@ -2699,6 +2739,7 @@ function useRowDrawing(
   column: number,
   placeCall: NonNullable<RowDrawing["placeCall"]>,
   onPickReaction: NonNullable<RowDrawing["onPickReaction"]>,
+  onHoldReaction: NonNullable<RowDrawing["onHoldReaction"]>,
   letGo: () => void,
 ): RowDrawing {
   const handed = useRef(drawing);
@@ -2731,13 +2772,14 @@ function useRowDrawing(
       column,
       placeCall,
       onPickReaction,
+      onHoldReaction,
     };
 
     // Note that a page naming its writers stands its agent's rows past their turn's head, in a column that much narrower, made once with the drawing rather than for each row.
     return row.writers === undefined
       ? row
       : { ...row, seated: { ...row, column: column - MESSAGE_SEAT } };
-  }, [kept, column, placeCall, onPickReaction, letGo]);
+  }, [kept, column, placeCall, onPickReaction, onHoldReaction, letGo]);
 }
 
 /** A row the transcript is asked to bring into view, the ask told apart by its serial: a call's, which then takes VoiceOver's focus, or a message's, by its row's id, which is lit once as it lands (`LandedWash`). */
@@ -2894,6 +2936,8 @@ export function AgentTranscript({
   const [picking, setPicking] = useState<string | undefined>(undefined);
   const picked = picking === undefined ? undefined : saidAt(items, picking);
   const react = drawing.onReact;
+  // Who gave the reaction a long press on its chip asked about; none while its sheet stands away.
+  const [held, setHeld] = useState<ReactionSheetLook | undefined>(undefined);
 
   const placeCall = useCallback(
     (callId: string, row: HostInstance | null) => {
@@ -2917,7 +2961,7 @@ export function AgentTranscript({
     setFollowsEnd(false);
   }, []);
 
-  const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, letGo);
+  const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, setHeld, letGo);
 
   // Note that the list waits for its own width, so no row is ever laid out unbounded, and its first render, which starts from its newest row, has the rows to start from.
   // Note that it waits too for the room the dock's bar takes to be the bar's own rather than a guess, since its end stands that far over the screen's foot, and a room corrected after the list stood moved every row up under the reader as the page slid in.
@@ -3170,6 +3214,9 @@ export function AgentTranscript({
           }}
           onDismiss={() => setPicking(undefined)}
         />
+      )}
+      {react === undefined ? null : (
+        <ReactionSheet look={held} onDismiss={() => setHeld(undefined)} />
       )}
     </View>
   );

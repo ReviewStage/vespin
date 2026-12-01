@@ -1,7 +1,9 @@
 /**
  * slack-agent-starts.ts -- a member's @mention of our Slack bot, or a direct message to it, starts a coding agent as them or reaches the agent its thread speaks for, as does any reply in an agent's thread, and every settled turn bound for Slack is posted there.
  *
- * Our Slack route hands each event Slack sent here (`slack-events-app.ts`):
+ * Our Slack route hands each event Slack sent here (`slack-events-app.ts`),
+ * which also hands a new top-level post in a channel to the automations
+ * listening for one (`slack-trigger.ts`):
  * an `app_mention` in a channel, a `message.im` a member wrote to the bot
  * directly, or a `message` replying in a thread of a public or private
  * channel, which is heard only where that thread speaks for an agent (below).
@@ -200,6 +202,8 @@ import {
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
 import { slackEscaped } from "./slack-markdown.js";
+import { slackSenderOf } from "./slack-sender.js";
+import { fireOnSlackPost } from "./slack-trigger.js";
 import { threadDmAt } from "./thread-dms.js";
 
 /** The events read: a mention of the bot in a channel, and a message in a conversation with it. */
@@ -301,6 +305,7 @@ const EventCallbackSchema = Schema.Struct({
   type: Schema.Literal("event_callback"),
   team_id: Schema.String,
   event_id: Schema.String,
+  api_app_id: Schema.optionalKey(Schema.String),
   authorizations: Schema.optionalKey(
     Schema.Array(Schema.Struct({ user_id: Schema.optionalKey(Schema.String) })),
   ),
@@ -313,6 +318,8 @@ const EventCallbackSchema = Schema.Struct({
     thread_ts: Schema.optionalKey(Schema.String),
     channel_type: Schema.optionalKey(Schema.String),
     bot_id: Schema.optionalKey(Schema.String),
+    app_id: Schema.optionalKey(Schema.String),
+    username: Schema.optionalKey(Schema.String),
     subtype: Schema.optionalKey(Schema.String),
     files: Schema.optionalKey(
       Schema.Array(
@@ -1152,13 +1159,16 @@ export function actOnSlackEvent(
   if (Result.isFailure(callback)) return heardLine(SLACK_HEARD.OTHER, SLACK_DROP.UNREAD);
   const kind = heardKind(callback.success.event);
 
-  if (retried) return heardLine(kind, SLACK_DROP.RETRY);
+  // A new post in a channel may fire automations, whether or not it is addressed to the bot, and Slack's retry too, since the first delivery may never have arrived and a run is keyed by the event's id.
+  const fired = fireOnSlackPost(callback.success);
+
+  if (retried) return Effect.andThen(fired, heardLine(kind, SLACK_DROP.RETRY));
   const addressed = addressedOf(callback.success);
 
-  if (Predicate.isString(addressed)) return heardLine(kind, addressed);
+  if (Predicate.isString(addressed)) return Effect.andThen(fired, heardLine(kind, addressed));
 
   return Effect.andThen(
-    heardLine(kind, "acted"),
+    Effect.andThen(fired, heardLine(kind, "acted")),
     afterResponse(
       "a Slack message to the bot",
       actOnAddressed(addressed).pipe(
@@ -1282,6 +1292,10 @@ export function postTurnToSlack(
     const [newest] = journal.ok ? journal.value : [];
     const words = newest === undefined ? undefined : lastSaid(newest.message);
     const link = yield* agentLink(turn.userId, agent.value.organizationId, agent.value.id);
+    // Note that a Manager's own turn posts under its name and face, as its send_slack_message does,
+    // and as the bot where that read fails, because the post is already claimed and a retry would skip it.
+    const sender = yield* slackSenderOf(agent.value).pipe(Effect.orElseSucceed(() => undefined));
+    const from = sender === undefined ? undefined : { sender };
 
     if ("run" in place.value) {
       const { userId, organizationId, automationName } = place.value.run;
@@ -1289,7 +1303,10 @@ export function postTurnToSlack(
       const uploads =
         newest === undefined ? [] : yield* shownUploads(turn.conversationId, newest.message);
 
-      const dm = yield* bot.dm(userId, runResultContent(automationName, link, turn, words));
+      const dm = yield* bot.dm(userId, {
+        ...runResultContent(automationName, link, turn, words),
+        ...from,
+      });
 
       if (Option.isNone(dm)) return;
       yield* recordSlackAgentThread({
@@ -1319,6 +1336,7 @@ export function postTurnToSlack(
             elements: [{ type: "mrkdwn", text: `<${link}|Open in ${PRODUCT_NAME}>` }],
           },
         ],
+        ...from,
       });
     }
   }).pipe(

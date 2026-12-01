@@ -48,6 +48,7 @@ import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
+import { useHeldSelection } from "./held-selection.js";
 import { choiceContent, LongPressMenu, type MenuChoice } from "./list-row.js";
 import {
   Avatar,
@@ -401,15 +402,16 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
  * chosen and opening the others.
  */
 export function ScopeControl({ label, scopes, look = SCOPE_LOOK.SEGMENTED }: ListScopes) {
-  if (look === SCOPE_LOOK.CHIPS) return <ScopeChips label={label} scopes={scopes} />;
+  const picker = useHeldSelection(scopes.find((scope) => scope.selected)?.label ?? "", (picked) =>
+    scopes.find((scope) => scope.label === picked)?.onPress(),
+  );
 
-  const chosen = scopes.find((scope) => scope.selected);
+  if (look === SCOPE_LOOK.CHIPS) return <ScopeChips label={label} scopes={scopes} />;
 
   return (
     <Picker<string>
       label={label}
-      selection={chosen?.label ?? ""}
-      onSelectionChange={(label) => scopes.find((scope) => scope.label === label)?.onPress()}
+      {...picker}
       modifiers={[
         pickerStyle(look),
         labelsHidden(),

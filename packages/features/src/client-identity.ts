@@ -38,14 +38,18 @@ import { PRODUCT_PLATFORM } from "./analytics/product-events.js";
  * so a service may push one to a phone that registered at 9 or later alone.
  * A build from 10 on reads and draws a reaction to a Manager's chat message
  * of any kind, by its Slack name and its emoji, and sends one, so a service
- * sends a Manager's chat to it with every kind given, and to an older build
- * with 👍 and 👎 alone (`manager-chat.ts`'s `reactions`). A
- * build from 11 on never asks for the machines a workspace owns
- * (`workspaceMachines.*`, `LIVE_READ.WORKSPACE_MACHINES`) or approves a host
- * for a workspace, so a service may stop serving those once the floor
- * reaches 11.
+ * may send a Manager's chat with every kind given to it alone until the
+ * floor passes 9. A build from 11 on never asks for the machines a
+ * workspace owns (the retired `workspaceMachines.*` procedures and
+ * `LIVE_READ.WORKSPACE_MACHINES` read) or approves a host for a workspace,
+ * so the service dropped those stand-ins when the floor reached 11, and with
+ * them the gates on 4, 6, and 10, since every build it serves reads Cursor,
+ * an agent on no task, and a reaction of any kind. A build from 12 on reads
+ * Gemini as a model provider, an agent's runtime, and a harness
+ * (`MODEL_PROVIDER.GOOGLE`, `AGENT_RUNTIME.GEMINI`), so a service may offer
+ * Gemini's models, keys, and agents to it alone until the floor passes 11.
  */
-export const HOSTED_API_VERSION = 11;
+export const HOSTED_API_VERSION = 12;
 
 /** The headers a client names itself in: which app and version, as `platform/version`, and the hosted API version it was built against. */
 export const CLIENT_HEADER = {

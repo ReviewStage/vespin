@@ -1,7 +1,7 @@
 # search-open.yaml -- searches the Tasks list for `WORDS` over whatever its field holds, opens the task `TASK` names from what it finds, and from the task's page its agent `AGENT`, waiting for the agent's words `SAID`.
 #
 # Note that the field is reached as `tasks.yaml` reaches it: a compact
-# window's round button above the tab bar, and on an iPad the field itself
+# window's Search button (`list-search.yaml`), and on an iPad the field itself
 # in the list's column, brought back by the system's Show Sidebar where an
 # upright window folded the list behind the task picked. The words before
 # are erased a key at a time, as a reader clears them, so the list stands
@@ -19,9 +19,8 @@ env:
       notVisible: "Search tasks"
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - tapOn:
-          text: "Search"
-          above: "Tab Bar"
+      - runFlow:
+          file: list-search.yaml
 - runFlow:
     when:
       notVisible: "Search tasks"

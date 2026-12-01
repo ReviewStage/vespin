@@ -545,7 +545,8 @@ fi
 # pins against what is installed, the probes' committed fixtures
 # against their own leak guards, the lint rules' baselines against the files
 # they name, the catalog against `@repo/ui`'s components, the panel's launch
-# bundle, and the site's page heads and Tailwind entries. Each was a test that
+# bundle, the site's page heads and Tailwind entries, and the workflows'
+# runners, held to GitHub's free standard labels. Each was a test that
 # read the repository, which root AGENTS.md's "Testing" leaves to a check
 # (`tools/oxlint/vespin/repository-guard.ts`); several load the module whose
 # constants they compare, so they run under the tsx loader.
@@ -555,7 +556,7 @@ fi
 # prose, comments, identifiers, user-facing words, and file names. A British
 # spelling is refused as a word or as one part of an identifier, but where the
 # name belongs to an outside spec or API (ARIA's `labelledby`, the Web Audio
-# `AnalyserNode`, Foundation's `NSUserCancelledError`, Swift's `Task.isCancelled`, Slack's emoji names such as `grey_heart`) or the value is already stored or on the wire (a `"cancelled"`
+# `AnalyserNode`, Foundation's `NSUserCancelledError`, Swift's `Task.isCancelled`, UIKit's `touchesCancelled`, Slack's emoji names such as `grey_heart`) or the value is already stored or on the wire (a `"cancelled"`
 # status, the `tasks.colourCode` kind), which keeps the spelling it shipped with.
 # Migrations, the generated Codex protocol, the emoji data generated from
 # CLDR's keywords (whose "grey" a search must still find), and patches against
@@ -587,7 +588,7 @@ node --input-type=module -e '
       ])
       .join("|"),
   );
-  const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in/g;
+  const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|touchesCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in/g;
   const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/repository-checks\.sh$)|\.patch$/;
   const repository = process.argv[1];
   const files = execFileSync("git", ["-C", repository, "ls-files"], { encoding: "utf8" }).split("\n");

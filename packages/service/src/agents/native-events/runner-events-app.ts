@@ -38,6 +38,7 @@ import {
 } from "@repo/database/models/writer";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -46,13 +47,7 @@ import {
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { SANDBOX_IDLE, SANDBOX_TOUCH_EVERY, type Sandbox } from "@repo/sandbox";
-import {
-  CARRY_ON_REASON,
-  HTTP_METHOD,
-  type UnparsedWireValue,
-  type WireValue,
-  WireValueSchema,
-} from "@repo/wire";
+import { CARRY_ON_REASON, HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import type { UsageLimitMove } from "@repo/wire/ui-messages";
 import {
   Cause,
@@ -98,6 +93,7 @@ import { turnAccountNames } from "../agent-runtime/servers.js";
 import { agentSandboxName } from "../agent-sandbox-open.js";
 import { roomAfterLimit, soonestResetBeside } from "../coder-host/agent-runtime-choice.js";
 import { carriedOn } from "../coder-host/carry-on.js";
+import { HARNESS_ADAPTERS, type NativeReader } from "../coder-host/harness-adapter.js";
 import { RUNNER_ENDED, runnerEnded, runnerIdled } from "../coder-host/runner-sessions.js";
 import { routedSessions } from "../coder-host/runtime-sessions.js";
 import { turnRetried } from "../coder-host/steer.js";
@@ -106,9 +102,6 @@ import { TURN_PUBLISH, TurnQueue } from "../coder-host/turn-delivery.js";
 import { compactNativeTurnHanded } from "../coder-host/turn-message.js";
 import { touchAgentSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
-import { claudeCodeMoments } from "./claude-code-moments.js";
-import { codexMoments } from "./codex-moments.js";
-import { cursorMoments } from "./cursor-moments.js";
 import {
   NATIVE_MOMENT,
   type NativeHeld,
@@ -235,21 +228,8 @@ function estimatedTokens(json: string): number {
   return Math.ceil(new TextEncoder().encode(json).byteLength / BYTES_PER_TOKEN);
 }
 
-/**
- * How a harness's messages are read: one message, as its runner posted it,
- * as the moments of the run, with what the projection holds as it is read.
- */
-type NativeReader = (message: WireValue, held: NativeHeld) => readonly NativeMoment[];
-
 /** The native harnesses whose runners post here. */
 type PostingHarness = Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED>;
-
-/** How each native harness's messages are read. */
-const NATIVE_READER = {
-  [CONVERSATION_RUNTIME.CLAUDE_CODE]: claudeCodeMoments,
-  [CONVERSATION_RUNTIME.CODEX]: codexMoments,
-  [CONVERSATION_RUNTIME.CURSOR]: cursorMoments,
-} as const satisfies Record<PostingHarness, NativeReader>;
 
 /** The harness a conversation's events are read as: its own, and Claude Code's for one on none, as a conversation from before runtimes read. */
 function harnessReadAs(runtime: ConversationRuntime | undefined): PostingHarness {
@@ -285,6 +265,10 @@ const PLAN_ROW: Partial<
   [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: {
     provider: PROVIDER_KEY_PROVIDER.OPENAI,
     kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+  },
+  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: {
+    provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+    kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
   },
 };
 
@@ -841,6 +825,16 @@ function roomAfterLimitOf(applying: Applying) {
       return {};
     }
 
+    // Note that a Gemini launch on a key no row names ran on a Preview's stand-in, the one key a move would
+    // offer again, so its turn ends with the limit's notice rather than relaunching on the key just refused.
+    if (
+      provider === MODEL_PROVIDER.GOOGLE &&
+      applying.payer === AGENT_PAYER.API_KEY &&
+      applying.subscriptionId === undefined
+    ) {
+      return {};
+    }
+
     const { userId } = applying.target;
     const moved = yield* roomAfterLimit(userId, provider, applying.subscriptionId);
 
@@ -1308,7 +1302,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
   const routing = yield* hostedStoreOrUnavailable(readAgentRouting(target.userId, agent.value.id));
   const harness = harnessReadAs(Option.getOrUndefined(Option.map(routing, (row) => row.runtime)));
-  const reader = read ?? NATIVE_READER[harness];
+  const reader = read ?? HARNESS_ADAPTERS[harness].reader;
   const refusedFor = { agentId: agent.value.id, conversationId: target.conversationId };
 
   const body = yield* readBodyBytesEffect(MAX_BODY_BYTES).pipe(

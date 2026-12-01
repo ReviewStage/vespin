@@ -15,6 +15,7 @@ import {
   inboxWaitsOn,
   openAskOf,
 } from "./inbox-wire.js";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "./manager-chat-live.js";
 
 /**
  * A Manager's chat message id: eight lowercase hex digits, which is also a
@@ -192,6 +193,100 @@ export function chatThreadLines<
       ...inboxAfter(index),
     ]),
   ];
+}
+
+/** Who wrote a reply of a Manager's chat thread: the Manager, or a person by their account where it stands, each by the name their reply stands under. */
+export type ChatThreadReplier =
+  | { readonly kind: typeof MANAGER_CHAT_AUTHOR.AGENT; readonly name: string }
+  | {
+      readonly kind: typeof MANAGER_CHAT_AUTHOR.PERSON;
+      readonly userId: string | null;
+      readonly name: string;
+    };
+
+/** A thread's replies as its summary counts them: how many, when the latest came, and who wrote them, each once, in the order they first replied. */
+export interface ChatThreadReplies {
+  readonly count: number;
+  readonly lastAt: number | undefined;
+  readonly repliers: readonly ChatThreadReplier[];
+}
+
+/** The replier of one line of a thread; none for an Inbox message whose member's account is gone. */
+function replierOf(
+  line: ChatThreadLine<
+    {
+      readonly authorKind: ManagerChatAuthor;
+      readonly authorUserId: string | null;
+      readonly authorName: string;
+    },
+    unknown
+  >,
+): ChatThreadReplier | undefined {
+  if (line.kind === CHAT_THREAD_LINE.INBOX) {
+    const { member } = line.message;
+
+    return member === undefined
+      ? undefined
+      : { kind: MANAGER_CHAT_AUTHOR.PERSON, userId: member.userId, name: member.name };
+  }
+
+  const { message } = line;
+
+  return message.authorKind === MANAGER_CHAT_AUTHOR.AGENT
+    ? { kind: MANAGER_CHAT_AUTHOR.AGENT, name: message.authorName }
+    : { kind: MANAGER_CHAT_AUTHOR.PERSON, userId: message.authorUserId, name: message.authorName };
+}
+
+/**
+ * The replies of a Manager's chat thread as its summary says them, every
+ * client alike: the lines its tab lays under its root (`chatThreadLines`),
+ * its chat replies and the answers its asks were given in the Inbox, so the
+ * count is what the reader finds open beside it and an answer's writer
+ * stands among the faces, as Slack's thread bar counts and faces every
+ * reply. `replies` are the thread's chat replies, oldest first, without its
+ * root, and `asks` the asks its root and replies carry, with their Inbox
+ * threads.
+ */
+export function chatThreadReplies<
+  Message extends {
+    readonly id: string;
+    readonly createdAt: number;
+    readonly inboxMessageId?: string | null;
+    readonly authorKind: ManagerChatAuthor;
+    readonly authorUserId: string | null;
+    readonly authorName: string;
+  },
+  Item extends Pick<InboxItem, "key">,
+>(replies: readonly Message[], asks: readonly ChatThreadAsk<Item>[]): ChatThreadReplies {
+  // Note that a member's message there that answers nothing stands only as the chat row mirroring it, as the tab lays it.
+  const lines = chatThreadLines(replies, asks).filter(
+    (line) => line.kind === CHAT_THREAD_LINE.CHAT || line.message.answers !== undefined,
+  );
+
+  const seen = new Set<string>();
+  const repliers: ChatThreadReplier[] = [];
+
+  for (const line of lines) {
+    const replier = replierOf(line);
+
+    if (replier === undefined) continue;
+
+    const who =
+      replier.kind === MANAGER_CHAT_AUTHOR.AGENT
+        ? MANAGER_CHAT_AUTHOR.AGENT
+        : (replier.userId ?? replier.name);
+
+    if (seen.has(who)) continue;
+    seen.add(who);
+    repliers.push(replier);
+  }
+
+  return {
+    count: lines.length,
+    lastAt:
+      lines.length === 0 ? undefined : Math.max(...lines.map((line) => line.message.createdAt)),
+    repliers,
+  };
 }
 
 /** The answered ask of an answered item, as its last answer left it; none where the read carries no answer to a known ask. */

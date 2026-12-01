@@ -11,14 +11,13 @@ import {
   type AgentGoal,
   GOAL_ASK_WAIT_MS,
   GOAL_NOTICE_LOOK,
-  GOAL_REACH,
-  type GoalReach,
   goalAsShown,
   goalNoticeShown,
   goalSettled,
   readGoal,
 } from "@repo/features/agent-goal-model";
 import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
+import { GOAL_REACH, type GoalReach } from "@repo/features/harness-spec";
 import {
   BUTTON_SIZE,
   DISCLOSURE_FILL,

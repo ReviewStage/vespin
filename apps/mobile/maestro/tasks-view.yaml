@@ -20,14 +20,17 @@ env:
     env:
       TAB: Tasks
 # Note that the repositories' groups stand under Managers, Pinned and the
-# sections, so the list is scrolled to the ledger group below the fold.
+# sections, so the list is scrolled to the ledger group below the fold,
+# through `subflows/to-row.yaml`, since an iPad's list is a column that a
+# scroll at the window's middle never moves.
 - extendedWaitUntil:
     visible: "View options"
     timeout: 30000
 - assertVisible: "Pinned"
-- scrollUntilVisible:
-    element: "ledger"
-    direction: DOWN
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "ledger"
 - tapOn: "View options"
 - assertVisible: "Group by"
 - assertVisible: "Show completed sub-tasks"
@@ -55,7 +58,8 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Repository"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "ledger"
-    direction: DOWN
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "ledger"
 - takeScreenshot: tasks-view-repository

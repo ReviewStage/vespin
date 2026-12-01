@@ -77,9 +77,11 @@ export interface RecordedDayStore {
   readonly keepRecordedDay: (recorded: RecordedDay) => Effect.Effect<void>;
 }
 
-/** A queued event, and the day it marks when it is a once-a-day one. */
+/** A queued event, the account it was counted under, and the day it marks when it is a once-a-day one. */
 interface QueuedEvent {
   readonly event: ProductEvent;
+  /** The holder the sender last knew when the event was queued; none while nobody was known to be signed in. */
+  readonly account?: string | undefined;
   readonly recorded?: RecordedDay;
   /** Whether it already rode a batch that never reached the service, so it is not put back again. */
   readonly retried?: boolean;
@@ -166,6 +168,12 @@ export class ProductEventSender {
   readonly #confirmAccount: () => Effect.Effect<void>;
   readonly #keptDays: RecordedDayStore;
   readonly #queue: QueuedEvent[] = [];
+  /**
+   * The holder the sender last read, at a flush or a tick's day mark, which
+   * an event is queued under, since queuing is synchronous and reading the
+   * holder is not; none before the first read and while nobody is signed in.
+   */
+  #knownHolder: string | undefined;
   /**
    * This run's own guard, by name, then discriminator, then account: nested
    * rather than an interpolated key, so the three stay apart. It is set when
@@ -317,6 +325,8 @@ export class ProductEventSender {
     return Effect.gen({ self: this }, function* () {
       if (!this.#allowed()) return;
       const account = yield* this.#readHolder();
+      // Note that the day's mark, which every tick asks for, keeps fresh the holder new counts are queued under, even while nothing is queued to flush.
+      this.#knownHolder = account;
 
       if (account === undefined) return;
       const day = utcDay(this.#now());
@@ -372,7 +382,8 @@ export class ProductEventSender {
     const event = productEventFromWire({ name, at: this.#now(), properties });
 
     if (!event) return;
-    this.#queue.push(recorded ? { event, recorded } : { event });
+    const account = recorded?.account ?? this.#knownHolder;
+    this.#queue.push({ event, account, ...(recorded ? { recorded } : undefined) });
     this.#trimQueue();
   }
 
@@ -400,28 +411,51 @@ export class ProductEventSender {
       if (this.#queue.length === 0) return;
       yield* this.#confirmAccount();
       const holder = yield* this.#readHolder();
+      this.#holdUnder(holder);
       // Gone whatever becomes of the request, save for the one end that never
       // authenticated at all.
-      const queued = this.#ownDays(this.#queue.splice(0, PRODUCT_EVENT_BATCH_LIMIT), holder);
+      const queued = this.#ownCounts(this.#queue.splice(0, PRODUCT_EVENT_BATCH_LIMIT), holder);
 
       if (queued.length > 0) yield* this.#send(queued);
     });
   }
 
   /**
-   * The batch without the day marks of an account no longer signed in. The
-   * service counts a batch for whoever its bearer names, so a mark queued
-   * before a sign-out and another sign-in would count the first account's day
-   * for the second; it goes instead, and this run's guard forgets it, so the
-   * first account is counted if it signs in again today. Signed out, the
-   * batch is kept whole for the sign-in it waits on.
+   * Keeps `holder` as the account counts are queued under, and files under it
+   * every count queued before any holder was known, such as those of a
+   * launch's first minute, so the counts left past this flush's batch belong
+   * to it. Note that signed out, nothing is filed, so a count queued then
+   * waits for whoever signs in.
    */
-  #ownDays(queued: QueuedEvent[], holder: string | undefined): QueuedEvent[] {
+  #holdUnder(holder: string | undefined): void {
+    this.#knownHolder = holder;
+
+    if (holder === undefined) return;
+
+    for (const [index, queued] of this.#queue.entries()) {
+      if (queued.account === undefined) this.#queue[index] = { ...queued, account: holder };
+    }
+  }
+
+  /**
+   * The batch without the counts of an account no longer signed in. The
+   * service counts a batch for whoever its bearer names, so a count queued
+   * before a sign-out and another sign-in, such as one left past the
+   * sign-out's own batch, would be the second account's; it goes instead,
+   * and where it marks a day this run's guard forgets it, so the first
+   * account is counted if it signs in again today. A count queued while
+   * nobody was signed in is kept for the sign-in it waits on, and signed
+   * out, the batch is kept whole.
+   */
+  #ownCounts(queued: QueuedEvent[], holder: string | undefined): QueuedEvent[] {
     if (holder === undefined) return queued;
 
-    return queued.filter(({ recorded }) => {
-      if (!recorded || recorded.account === holder) return true;
-      this.#recordedDaysOf(recorded.name, recorded.discriminator).delete(recorded.account);
+    return queued.filter(({ account, recorded }) => {
+      if (account === undefined || account === holder) return true;
+
+      if (recorded) {
+        this.#recordedDaysOf(recorded.name, recorded.discriminator).delete(recorded.account);
+      }
 
       return false;
     });

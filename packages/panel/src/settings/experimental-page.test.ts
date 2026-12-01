@@ -138,11 +138,12 @@ test("the workspace's experiments and the account's own stand in two groups, eac
   assert.deepEqual(
     [...page.querySelectorAll('[role="switch"]')].map((each) => each.getAttribute("aria-label")),
     [
+      "Gemini",
       "Suggestions",
+      "Switch harness mid-chat",
       "Computer use",
       "Inbox feed",
       "Rewind restores files",
-      "Skills",
       "Turn changes",
     ],
   );
@@ -193,16 +194,16 @@ test("a member who is no admin sees the workspace's switches locked, saying only
 });
 
 test("an account's own experiment is on as the account chose, and writes the choice it is pressed to at once", async () => {
-  const page = draw({ experiments: experimentsOn(EXPERIMENT.SKILLS) });
-  const skills = switchNamed(page, "Skills");
-  assert.equal(skills.getAttribute("aria-checked"), "true");
+  const page = draw({ experiments: experimentsOn(EXPERIMENT.TURN_CHANGES) });
+  const turnChanges = switchNamed(page, "Turn changes");
+  assert.equal(turnChanges.getAttribute("aria-checked"), "true");
 
-  await act(async () => skills.click());
+  await act(async () => turnChanges.click());
 
   assert.deepEqual(sent, [
     {
       kind: SETTINGS_ACT_KIND.EXPERIMENT_SET,
-      payload: { experiment: EXPERIMENT.SKILLS, on: false },
+      payload: { experiment: EXPERIMENT.TURN_CHANGES, on: false },
     },
   ]);
 });
@@ -218,11 +219,12 @@ test("an experiment's Send feedback opens the dialog about that experiment", () 
     for (const button of feedback) button.click();
   });
   assert.deepEqual(feedbackAbout, [
+    EXPERIMENT.GEMINI,
     EXPERIMENT.REPLY_BUTTONS,
+    EXPERIMENT.HARNESS_SWITCH,
     EXPERIMENT.COMPUTER_USE,
     EXPERIMENT.INBOX_FEED,
     EXPERIMENT.REWIND_FILES,
-    EXPERIMENT.SKILLS,
     EXPERIMENT.TURN_CHANGES,
   ]);
 });

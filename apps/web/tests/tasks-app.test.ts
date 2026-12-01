@@ -48,7 +48,6 @@ import {
 import { recordingProductAnalytics, SERVER_EVENT } from "@repo/service/events/server-events";
 import { LINK_OUTCOME } from "@repo/service/github/github-installations";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "@repo/service/http/http";
-import { hostedFetch } from "@repo/service/orpc/handler";
 import { modelCatalogOf } from "@repo/service/providers/model-catalog";
 import type { WebServices } from "@repo/service/runtime";
 import { DESCRIPTION_SAVE_STATUS, saveNotes } from "@repo/service/tasks/description-notes";
@@ -71,6 +70,7 @@ import {
   openGithubUser,
   type SentToGitHub,
 } from "@repo/service/testing/github-app-fake";
+import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
 import { integrationConnectOver } from "@repo/service/testing/integration-connect";
 import { keepAwakeDetached } from "@repo/service/testing/session-sandboxes-fake";
 import { added } from "@repo/service/testing/task-contents";
@@ -257,7 +257,7 @@ const answer = (signedIn: SignedIn, github: FakeGitHub, request: Request, landed
       Effect.provide(services),
     )) as Context.Context<WebServices>;
 
-    const routed = hostedFetch({
+    const routed = hostedFetchAsClient({
       messages: messagesProcedures(seams),
       tasks: tasksProcedures(seams),
       taskFiles: taskFilesProcedures(seams),

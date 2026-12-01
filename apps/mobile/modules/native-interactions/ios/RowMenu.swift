@@ -295,12 +295,13 @@ private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping Pr
   }
 }
 
-/// A row's menu items, read from its tree as the menu opens: each group after a divider but the first, under the menu's title where it has one, as Messages heads a held message's menu by its time.
+/// A row's menu items, read from its tree as the menu opens, which marks the menu built for `menu:shown` (`InputWatch.menuBuilt`): each group after a divider but the first, under the menu's title where it has one, as Messages heads a held message's menu by its time.
 private struct RowMenuItems: View {
   let json: String
   let press: PressPlace
 
   var body: some View {
+    let _ = InputWatch.menuBuilt()
     let tree = readTree(json, as: RowMenuData.self)
     if let title = tree?.title {
       Section(title) { groupItems(tree?.groups ?? []) }
@@ -324,6 +325,7 @@ private struct RowMenuPreview: View {
   let json: String
 
   var body: some View {
+    let _ = InputWatch.menuBuilt()
     if let tree = readTree(json, as: RowMenuData.self)?.preview {
       PreviewCard(tree: tree)
     }

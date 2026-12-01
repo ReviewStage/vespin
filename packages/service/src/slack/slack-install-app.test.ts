@@ -29,8 +29,8 @@ import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { SLACK_BOT_SCOPES, SlackApp, type SlackAppSettings, slackAppService } from "./slack-app.js";
 import { slackBotProcedures } from "./slack-bot-procedures.js";
 import { slackInstallApp } from "./slack-install-app.js";
@@ -179,7 +179,7 @@ const standing = (settings: SlackAppSettings | undefined) =>
     yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
     const context = yield* Effect.context<never>().pipe(Effect.provide(services));
 
-    const procedures = hostedFetch({
+    const procedures = hostedFetchAsClient({
       workspaceSlackBot: slackBotProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(

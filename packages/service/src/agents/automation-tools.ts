@@ -33,6 +33,7 @@ import {
   githubTriggerSchema,
   scheduleTriggerSchema,
   sentryTriggerSchema,
+  slackTriggerSchema,
 } from "@repo/features/automation-wire";
 import { integrationConnectionOf } from "@repo/features/integration-wire";
 import { cleanMachineName } from "@repo/features/machine-name";
@@ -125,8 +126,10 @@ export const AUTOMATION_TOOL_REFUSAL = {
     '{"kind":"schedule","cron":"<five-field cron>","timezone":"<IANA zone>"} or once as ' +
     '{"kind":"schedule","at":"<YYYY-MM-DDTHH:mm>","timezone":"<IANA zone>"}, a GitHub event ' +
     'as {"kind":"github","event":"<event>","senders":["people"]} with the flags its event takes, ' +
-    "or a Sentry event as " +
-    '{"kind":"integration","provider":"sentry","event":"alert-triggered"}; repositories as ' +
+    "a Sentry event as " +
+    '{"kind":"integration","provider":"sentry","event":"alert-triggered"}, or a new Slack ' +
+    'message as {"kind":"integration","provider":"slack","event":"message-posted",' +
+    '"filters":{"channel":["#feedback"]}}; repositories as ' +
     `owner/name, [] for none; a model with one of its efforts, as ${AGENT_TOOL.LIST_MODELS} answers them; ` +
     "scope as personal or workspace; archiveSuccessful and slackDelivery as true or false; " +
     `and runsOn as ${IN_THE_CLOUD_WORDS} or a device of the developer's by its name or its id.`,
@@ -179,6 +182,10 @@ export const AUTOMATION_TOOL_REFUSAL = {
     `Not run: the workspace has not installed ${PRODUCT_NAME}'s Sentry integration, so no Sentry event ` +
     "would fire it. A workspace owner or admin installs it in Workspace settings › " +
     "Integrations › Sentry; make it once that is done.",
+  SLACK_TRIGGER_NOT_CONNECTED:
+    `Not run: the workspace has not connected ${PRODUCT_NAME}'s Slack bot, so no Slack message ` +
+    "would fire it. A workspace owner or admin connects it in Workspace settings; make it once " +
+    "that is done.",
   SLACK_NOT_CONNECTED:
     `Not run: the workspace has not connected ${PRODUCT_NAME}'s Slack bot, so no run's result ` +
     "could be sent on Slack. A workspace owner or admin connects it in Workspace settings; " +
@@ -311,6 +318,7 @@ const TRIGGER = describeWire(
     ...scheduleTriggerSchema.members,
     ...toolGithubTriggerSchema.members,
     sentryTriggerSchema,
+    slackTriggerSchema,
   ]),
   "cron: five fields in an IANA timezone, at most every fifteen minutes; or at, a date and " +
     "time on that zone's clock, to run once, after which it is paused. GitHub: senders names " +
@@ -322,7 +330,9 @@ const TRIGGER = describeWire(
     "match a release's tag exactly. " +
     "Sentry: prefer alert-triggered, fired by an alert rule whose action is " +
     `"Send a notification via ${PRODUCT_NAME}"; issue-created fires on every new issue. A ` +
-    "filter matches any of its values, and every filter given must. Webhooks are made only on " +
+    "filter matches any of its values, and every filter given must. Slack: message-posted " +
+    "fires on each new top-level message, a person's or another app's, in a channel the " +
+    "workspace's Slack bot is in; channel names channels by name or id. Webhooks are made only on " +
     "the automations page.",
 );
 
@@ -467,7 +477,7 @@ export const LIST_AUTOMATIONS_TOOL = {
     "automationId to read that one whole, its prompt in full and its newest runs, each with why " +
     "it was skipped or failed and the agent it started, or an agentId to list only those whose " +
     "runs land on that agent. An automation fires on a schedule, a " +
-    "GitHub event, a webhook, or a Sentry event, and starts an agent on its prompt, as " +
+    "GitHub event, a webhook, a Sentry event, or a new Slack message, and starts an agent on its prompt, as " +
     "its creator.",
   inputSchema: LIST_AUTOMATIONS_INPUT,
 } as const;
@@ -483,7 +493,8 @@ export const CREATE_AUTOMATION_TOOL = {
     "machine its runs start on (runsOn): none is taken from where you work or the developer's " +
     `defaults; ${AGENT_TOOL.LIST_MODELS} answers the models and efforts, and ` +
     `${AGENT_TOOL.LIST_MACHINES} the machines. ` +
-    `One fired by Sentry needs ${PRODUCT_NAME}'s Sentry integration installed on the workspace first. ` +
+    `One fired by Sentry needs ${PRODUCT_NAME}'s Sentry integration installed on the workspace first, ` +
+    `and one fired by Slack its Slack bot connected. ` +
     "Make one when the developer asks for it, or one whose runs land on your own agentId for a " +
     "recurring check you own; never otherwise on your own. Read " +
     `${AGENT_TOOL.LIST_AUTOMATIONS} first so you make none they already have.`,
@@ -496,7 +507,8 @@ export const UPDATE_AUTOMATION_TOOL = {
     "Change an automation of your workspace, by its id as " +
     `${AGENT_TOOL.LIST_AUTOMATIONS} answered it, as its editor on the automations page would: ` +
     "what you leave out stands, and a trigger given replaces the one standing whole, a switch " +
-    `to Sentry needing ${PRODUCT_NAME}'s Sentry integration installed on the workspace. Change one only ` +
+    `to Sentry needing ${PRODUCT_NAME}'s Sentry integration installed on the workspace, and to Slack ` +
+    "its Slack bot connected. Change one only " +
     "where the developer asked for it.",
   inputSchema: UPDATE_AUTOMATION_INPUT,
 } as const;
@@ -766,12 +778,26 @@ const scheduleRefused = (
     }
   });
 
-/** Sentry's refusal in the model's words, where the trigger is Sentry's and this deployment configures no Sentry integration or the workspace installed none. */
-const sentryRefused = Effect.fn("agents/automationSentryRefused")(function* (
+/**
+ * The integration's refusal in the model's words: where the trigger is
+ * Sentry's and this deployment configures no Sentry integration or the
+ * workspace installed none, or where it is Slack's and the workspace
+ * connected no Slack bot.
+ */
+const integrationRefused = Effect.fn("agents/automationIntegrationRefused")(function* (
   workspaceId: string,
-  trigger: { readonly kind: string },
+  trigger: { readonly kind: string; readonly provider?: string },
 ) {
   if (trigger.kind !== AUTOMATION_TRIGGER.INTEGRATION) return undefined;
+
+  if (trigger.provider === TRIGGER_PROVIDER.SLACK) {
+    const installation = yield* workspaceSlackInstallation(workspaceId);
+
+    return Option.isSome(installation)
+      ? undefined
+      : AUTOMATION_TOOL_REFUSAL.SLACK_TRIGGER_NOT_CONNECTED;
+  }
+
   const app = yield* SentryApp;
   const configured = yield* Effect.result(app.settings);
 
@@ -974,9 +1000,9 @@ export function runCreateAutomation(
       const schedule = yield* scheduleRefused(made.trigger);
 
       if (schedule !== undefined) return agentToolRejected(schedule);
-      const sentry = yield* sentryRefused(workspace.value, made.trigger);
+      const integration = yield* integrationRefused(workspace.value, made.trigger);
 
-      if (sentry !== undefined) return agentToolRejected(sentry);
+      if (integration !== undefined) return agentToolRejected(integration);
       const slack = yield* slackRefused(workspace.value, made.slackDelivery);
 
       if (slack !== undefined) return agentToolRejected(slack);
@@ -1107,9 +1133,9 @@ export function runUpdateAutomation(
         const schedule = yield* scheduleRefused(rest.trigger);
 
         if (schedule !== undefined) return agentToolRejected(schedule);
-        const sentry = yield* sentryRefused(workspace.value, rest.trigger);
+        const integration = yield* integrationRefused(workspace.value, rest.trigger);
 
-        if (sentry !== undefined) return agentToolRejected(sentry);
+        if (integration !== undefined) return agentToolRejected(integration);
       }
 
       const slack = yield* slackRefused(workspace.value, rest.slackDelivery);

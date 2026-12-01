@@ -6,7 +6,8 @@
   "description": "The iOS rig's busy account: a synthetic local copy at a scale of the measured account, and the answers the stub sign-in serves under -busyAccount true, a catch-up after a gap and an account that keeps moving",
   "scripts": {
     "seed": "tsx seed.ts",
-    "serve": "tsx serve.ts"
+    "serve": "tsx serve.ts",
+    "budgets": "tsx budgets.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

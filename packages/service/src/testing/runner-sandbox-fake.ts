@@ -24,6 +24,8 @@ import {
   CodexConfigSchema,
   type CursorConfig,
   CursorConfigSchema,
+  type GeminiConfig,
+  GeminiConfigSchema,
   type InputLine,
   InputLineSchema,
   RUNNER_ENV,
@@ -740,6 +742,7 @@ const decodeRunnerConfig = Schema.decodeUnknownSync(RunnerConfigSchema);
 const decodeClaudeCodeConfig = Schema.decodeUnknownSync(ClaudeCodeConfigSchema);
 const decodeCodexConfig = Schema.decodeUnknownSync(CodexConfigSchema);
 const decodeCursorConfig = Schema.decodeUnknownSync(CursorConfigSchema);
+const decodeGeminiConfig = Schema.decodeUnknownSync(GeminiConfigSchema);
 const decodeInputLine = Schema.decodeUnknownSync(InputLineSchema);
 
 /** A launch's config, of either harness, read whole: a key its schema does not name fails the read. */
@@ -757,6 +760,10 @@ export const readCodexConfig = (input: UnparsedWireValue): CodexConfig =>
 /** A Cursor launch's config, read whole: a key its schema does not name fails the read. */
 export const readCursorConfig = (input: UnparsedWireValue): CursorConfig =>
   decodeCursorConfig(input, WHOLE);
+
+/** A Gemini launch's config, read whole: a key its schema does not name fails the read. */
+export const readGeminiConfig = (input: UnparsedWireValue): GeminiConfig =>
+  decodeGeminiConfig(input, WHOLE);
 
 /** A line a runner is handed, read whole: a key its schema does not name fails the read. */
 export const readInputLine = (input: UnparsedWireValue): InputLine => decodeInputLine(input, WHOLE);

@@ -77,6 +77,10 @@ import { modelChoiceSchema, modelProviderSchema } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
   chatGptDeviceStartRequestSchema,
+  GEMINI_PLAN_LOGIN,
+  geminiPlanLoginCodeRequestSchema,
+  geminiPlanLoginRequestSchema,
+  geminiPlanLoginStartRequestSchema,
   modelApiProviderSchema,
   PROVIDER_KEY_PROVIDER,
   planUsageRefreshRequestSchema,
@@ -166,6 +170,10 @@ const AGENT_ACCOUNT_CALLS = {
     startChatGptDeviceLogin: accountContract.startChatGptDeviceLogin,
     pollChatGptDeviceLogin: accountContract.pollChatGptDeviceLogin,
     cancelChatGptDeviceLogin: accountContract.cancelChatGptDeviceLogin,
+    startGeminiPlanLogin: accountContract.startGeminiPlanLogin,
+    pollGeminiPlanLogin: accountContract.pollGeminiPlanLogin,
+    sendGeminiPlanLoginCode: accountContract.sendGeminiPlanLoginCode,
+    cancelGeminiPlanLogin: accountContract.cancelGeminiPlanLogin,
     sound: accountContract.sound,
     addSound: accountContract.addSound,
     renameSound: accountContract.renameSound,
@@ -532,6 +540,52 @@ export const chatGptDeviceWaitParamsSchema = EffectSchema.Struct({
 export const chatGptDevicePollAnswerViewSchema = answerView(accountContract.pollChatGptDeviceLogin);
 
 export type ChatGptDevicePollAnswerView = typeof chatGptDevicePollAnswerViewSchema.Type;
+
+/** A Google AI plan's login begun, as the window hears it: the login to wait on, how often to ask after it, and when it lapses; or why there is none. */
+export const geminiPlanStartAnswerViewSchema = answerView(accountContract.startGeminiPlanLogin);
+
+export type GeminiPlanStartAnswerView = typeof geminiPlanStartAnswerViewSchema.Type;
+
+/** A Google AI plan's login begun, as the window names it: where the plan it connects lands, or nothing to replace the account's first. */
+export const geminiPlanStartParamsSchema = EffectSchema.UndefinedOr(
+  geminiPlanLoginStartRequestSchema,
+);
+
+export type GeminiPlanStartParams = typeof geminiPlanStartParamsSchema.Type;
+
+/** A Google AI plan's login canceled, as the window names it: by the login its start answered. */
+export const geminiPlanLoginParamsSchema = geminiPlanLoginRequestSchema;
+
+export type GeminiPlanLoginParams = typeof geminiPlanLoginParamsSchema.Type;
+
+/** The code Google showed, as the window hands it to the login's `agy`: once, with the login it is for. */
+export const geminiPlanCodeParamsSchema = geminiPlanLoginCodeRequestSchema;
+
+export type GeminiPlanCodeParams = typeof geminiPlanCodeParamsSchema.Type;
+
+/**
+ * A Google AI plan's login waited on, as the window names it: the login, how
+ * often its start said to ask after it, and the outcome the window draws,
+ * which the wait ends once the login has moved past.
+ */
+export const geminiPlanWaitParamsSchema = EffectSchema.Struct({
+  ...geminiPlanLoginRequestSchema.fields,
+  intervalSeconds: EffectSchema.Int.check(
+    EffectSchema.isGreaterThan(0),
+    EffectSchema.isLessThanOrEqualTo(CHATGPT_DEVICE_INTERVAL_MAX_SECONDS),
+  ),
+  /** Only an outcome the login moves on from, since one settled never moves and its wait would never end. */
+  since: EffectSchema.Literals([
+    GEMINI_PLAN_LOGIN.STARTING,
+    GEMINI_PLAN_LOGIN.AWAITING_CODE,
+    GEMINI_PLAN_LOGIN.SIGNING_IN,
+  ]),
+});
+
+/** How a Google AI plan's login stands, as the window hears a wait, a code, or a cancel end; or why there is no answer. */
+export const geminiPlanPollAnswerViewSchema = answerView(accountContract.pollGeminiPlanLogin);
+
+export type GeminiPlanPollAnswerView = typeof geminiPlanPollAnswerViewSchema.Type;
 
 /** Saving a key, as the window asks it: the provider and the key, once. */
 export const providerKeySaveParamsSchema = providerKeySaveRequestSchema;

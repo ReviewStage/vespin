@@ -37,8 +37,8 @@ import {
   SERVER_HOST_PAIRING_ACTION,
 } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deviceAgentsProcedures } from "./device-agents-procedures.js";
 import { hostsProcedures } from "./hosts-procedures.js";
@@ -138,7 +138,7 @@ const answerOf = (incoming: Request) =>
         ),
     };
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       deviceAgents: deviceAgentsProcedures(seams),
       hosts: hostsProcedures(seams),
     });

@@ -13,8 +13,8 @@ import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { type Context, Effect, Option, Result } from "effect";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { agentPagesProcedures } from "./agent-pages-procedures.js";
 
 /**
@@ -49,7 +49,7 @@ const answer = (bearers: ReadonlyMap<string, string>, request: Request) =>
     // SAFETY: the procedures yield the database and the clock alone, which the test's own context holds.
     const services = (yield* Effect.context<never>()) as Context.Context<WebServices>;
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       agentPages: agentPagesProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(

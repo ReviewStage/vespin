@@ -1694,6 +1694,8 @@ export function subject(
     accountId?: () => string;
     /** The pool the composer's rows stand in, a fresh one that keeps no write waiting where none is named. */
     pool?: EntityPool;
+    /** The account's models asked again, as the agents' composer asks them; nothing where none is named. */
+    modelsMoved?: Effect.Effect<void>;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1773,6 +1775,7 @@ export function subject(
       focus,
       pool,
       githubMoved: Effect.void,
+      modelsMoved: options.modelsMoved ?? Effect.void,
       recordProductEvent: () => undefined,
       tasks: tasks.workspaces,
     }).pipe(Effect.provide(noNetwork));

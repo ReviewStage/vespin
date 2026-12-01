@@ -11,6 +11,7 @@ import {
   readAgentByKey,
   readAgentRouting,
   recordAgentNativeSession,
+  recordAgentPayer,
 } from "@repo/database/models/agent-store";
 import { type DeviceRegistration, registerDevice } from "@repo/database/models/device-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
@@ -25,9 +26,9 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import { createTask } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
-import { storeWriter } from "@repo/database/models/writer";
-import { messages } from "@repo/database/schemas/storage";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { type LineSender, storeWriter } from "@repo/database/models/writer";
+import { conversations, messages } from "@repo/database/schemas/storage";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import {
   AGENT_MACHINE,
@@ -42,6 +43,8 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
+  type ProviderKeyKind,
+  type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -69,7 +72,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
-import { PLAN_AGENT_WRITERS, writesToAgent } from "../agent-reach.js";
+import { writesToAgent } from "../agent-reach.js";
 import {
   type AgentSessions,
   KEY_REFUSAL,
@@ -383,6 +386,71 @@ const everyCall = (sessions: AgentSessions, agent: Agent) =>
 
 /** Which calls each runtime heard, by kind. */
 const heard = (each: Recording) => each.calls.map((call) => call.split(":")[0]);
+
+/**
+ * Who sends a line to an agent its starter's Google AI plan pays for, by the
+ * account it acts for, and whether a turn takes it: its starter from any
+ * door, and what its starter started, acting for them; nothing another
+ * member started, so no one else spends the plan.
+ */
+const GEMINI_PLAN_SENDERS = [
+  { name: "its starter", by: "owner", sender: MESSAGE_SENDER.MEMBER, taken: true },
+  { name: "an agent its starter started", by: "owner", sender: MESSAGE_SENDER.AGENT, taken: true },
+  {
+    name: "a wake of its own pull request",
+    by: "owner",
+    sender: MESSAGE_SENDER.GITHUB,
+    taken: true,
+  },
+  { name: "a teammate", by: "teammate", sender: MESSAGE_SENDER.MEMBER, taken: false },
+  {
+    name: "an agent a teammate started",
+    by: "teammate",
+    sender: MESSAGE_SENDER.AGENT,
+    taken: false,
+  },
+  {
+    name: "an automation its starter made",
+    by: "owner",
+    sender: MESSAGE_SENDER.AUTOMATION,
+    taken: true,
+  },
+  {
+    name: "a teammate's automation",
+    by: "teammate",
+    sender: MESSAGE_SENDER.AUTOMATION,
+    taken: false,
+  },
+] as const;
+
+/** What a Gemini agent's last launch ran on other than its starter's Google AI plan, which its next launch may turn back to: their API key, as a fallback leaves it, or another provider's plan, as a switch from that provider leaves it. */
+const GEMINI_PLAN_LAST_PAYERS = [
+  { name: "on its starter's key", payer: AGENT_PAYER.API_KEY },
+  { name: "on its starter's Claude plan before a switch", payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION },
+] as const;
+
+/** The line's sender of the kind given, acting for the account. */
+function geminiPlanSender(
+  kind: (typeof GEMINI_PLAN_SENDERS)[number]["sender"],
+  account: string,
+): LineSender {
+  return Match.value(kind).pipe(
+    Match.when(MESSAGE_SENDER.MEMBER, () => ({ kind: MESSAGE_SENDER.MEMBER, userId: account })),
+    Match.when(MESSAGE_SENDER.AGENT, () => ({
+      kind: MESSAGE_SENDER.AGENT,
+      agentId: randomUUID(),
+      name: "Invitations helper",
+      model: "anthropic/claude-opus-5.5",
+    })),
+    Match.when(MESSAGE_SENDER.GITHUB, () => ({ kind: MESSAGE_SENDER.GITHUB, login: "reviewer" })),
+    Match.when(MESSAGE_SENDER.AUTOMATION, () => ({
+      kind: MESSAGE_SENDER.AUTOMATION,
+      automationId: undefined,
+      name: "Nightly triage",
+    })),
+    Match.exhaustive,
+  );
+}
 
 it.layer(Layer.merge(getTestDB(), REACHED))(
   "a coding agent's sessions answered by its runtime",
@@ -801,6 +869,37 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
+      "a Stop and a retire of a session reach the harness its conversation now runs on, not the one its id was minted by, and an account that reaches no conversation recording it goes by the id",
+      () =>
+        Effect.gen(function* () {
+          const { owner, teammate, taskId } = yield* openTeam;
+          const stranger = yield* openGithubUser();
+          const onClaudeCode = yield* agentOn(owner, taskId, "claude_code");
+          const { claudeCode, codex, native } = runtimes();
+          const session = `${NATIVE_SESSION_PREFIX.claude_code}000000000001-${randomUUID()}`;
+          yield* claimRuntimeSession(
+            { userId: owner, conversationId: onClaudeCode.conversationId },
+            session,
+            new Date(0),
+          );
+          // The conversation moves to Codex while its session keeps the id Claude Code minted.
+          yield* (yield* Database)
+            .update(conversations)
+            .set({ runtime: CONVERSATION_RUNTIME.CODEX })
+            .where(eq(conversations.id, onClaudeCode.conversationId));
+
+          const sessions = yield* routedSessions(teammate).pipe(Effect.provide(native));
+          yield* sessions.cancel(session, "turn-1");
+          yield* sessions.reset(session);
+          assert.deepEqual([heard(codex), heard(claudeCode)], [["cancel", "reset"], []]);
+
+          const strangers = yield* routedSessions(stranger).pipe(Effect.provide(native));
+          yield* strangers.cancel(session, "turn-1");
+          assert.deepEqual([heard(codex), heard(claudeCode)], [["cancel", "reset"], ["cancel"]]);
+        }),
+    );
+
+    it.effect(
       "a Stop names a Claude Code agent's turn under way by the turn's own id, and finds none under way on the session of an agent on the retired runtime, which nothing is asked of",
       () =>
         Effect.gen(function* () {
@@ -845,7 +944,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
-      "who may write to an agent its starter's plan pays for: any member, as today, its words reaching the harness acting for the starter, whose plan pays; under the starter-only switch, its starter alone",
+      "who may write to an agent its starter's plan pays for: any member, as today, its words reaching the harness acting for the starter, whose Claude plan pays",
       () =>
         Effect.gen(function* () {
           const { owner, teammate, taskId } = yield* openTeam;
@@ -913,17 +1012,82 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             ["Also the emails."],
           );
 
-          const payer = Option.getOrThrow(yield* readAgentRouting(owner, onClaudeCode.id)).payer;
+          const routing = Option.getOrThrow(yield* readAgentRouting(owner, onClaudeCode.id));
+          const retired = Option.getOrThrow(yield* readAgentRouting(owner, onRetired.id));
           assert.deepEqual(
             [
-              writesToAgent(owner, onClaudeCode, payer),
-              writesToAgent(teammate, onClaudeCode, payer),
-              writesToAgent(owner, onClaudeCode, payer, PLAN_AGENT_WRITERS.STARTER),
-              writesToAgent(teammate, onClaudeCode, payer, PLAN_AGENT_WRITERS.STARTER),
-              writesToAgent(teammate, onRetired, null, PLAN_AGENT_WRITERS.STARTER),
+              yield* writesToAgent(owner, onClaudeCode, routing),
+              yield* writesToAgent(teammate, onClaudeCode, routing),
+              yield* writesToAgent(teammate, onRetired, retired),
             ],
-            [true, true, true, false, true],
+            [true, true, true],
           );
+        }),
+    );
+
+    it.effect.each(GEMINI_PLAN_SENDERS)(
+      "a line from $name to an agent its starter's Google AI plan pays for is taken: $taken",
+      ({ by, sender, taken }) =>
+        Effect.gen(function* () {
+          const { owner, teammate, taskId } = yield* openTeam;
+          const onPlan = yield* agentOn(owner, taskId, "claude_code");
+          // Note that the rule reads the payer the agent's last launch recorded, whichever harness runs it.
+          yield* recordAgentPayer(owner, onPlan.id, AGENT_PAYER.GEMINI_SUBSCRIPTION, null);
+          const { native } = runtimes();
+          yield* claimRuntimeSession(
+            { userId: owner, conversationId: onPlan.conversationId },
+            `${NATIVE_SESSION_PREFIX.claude_code}000000000001-x`,
+            new Date(0),
+          );
+          const account = by === "owner" ? owner : teammate;
+          const sessions = yield* routedSessions(account).pipe(Effect.provide(native));
+
+          const sent = yield* Effect.result(
+            steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), account, onPlan, {
+              text: "Also the emails.",
+              clientKey: randomUUID(),
+              sender: geminiPlanSender(sender, account),
+            }),
+          );
+
+          assert.deepEqual(
+            sent,
+            taken ? Result.succeed(STEER_OUTCOME.SENT) : Result.fail(HOSTED_REFUSAL.NOT_PERMITTED),
+          );
+        }),
+    );
+
+    it.effect.each(GEMINI_PLAN_LAST_PAYERS)(
+      "a Gemini agent whose last launch ran $name takes no teammate's line while its starter keeps the Google AI plan its next launch may spend",
+      ({ payer }) =>
+        Effect.gen(function* () {
+          const { owner, teammate, taskId } = yield* openTeam;
+          yield* saveCredential(owner, PROVIDER_KEY_PROVIDER.GOOGLE, PROVIDER_KEY_KIND.GEMINI_PLAN);
+
+          const started = yield* createAgent(owner, {
+            taskId,
+            idempotencyKey: randomUUID(),
+            model: "google/gemini-4-neon",
+            effort: "high",
+            descriptionSnapshot: "# Invitations\n",
+            prompt: null,
+            repository: null,
+            runtime: CONVERSATION_RUNTIME.GEMINI,
+            payer,
+          });
+
+          const onKey = Option.getOrThrow(started).agent;
+          const sessions = yield* routedSessions(teammate).pipe(Effect.provide(runtimes().native));
+
+          const sent = yield* Effect.result(
+            steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), teammate, onKey, {
+              text: "Also the emails.",
+              clientKey: randomUUID(),
+              sender: { kind: MESSAGE_SENDER.MEMBER, userId: teammate },
+            }),
+          );
+
+          assert.deepEqual(sent, Result.fail(HOSTED_REFUSAL.NOT_PERMITTED));
         }),
     );
 
@@ -1292,11 +1456,18 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
 const saveApiKey = (
   owner: string,
   provider: typeof PROVIDER_KEY_PROVIDER.ANTHROPIC | typeof PROVIDER_KEY_PROVIDER.OPENAI,
+) => saveCredential(owner, provider, PROVIDER_KEY_KIND.API_KEY);
+
+/** A credential of the kind given, sealed under the ring, kept for the account. */
+const saveCredential = (
+  owner: string,
+  provider: ProviderKeyProvider,
+  credential: ProviderKeyKind,
 ) =>
   Effect.gen(function* () {
     const ring = parseKeyRing(Redacted.make(RING));
     assert.ok(Result.isSuccess(ring));
-    const kind = { userId: owner, provider, kind: PROVIDER_KEY_KIND.API_KEY };
+    const kind = { userId: owner, provider, kind: credential };
     yield* saveProviderKey(
       owner,
       kind.provider,

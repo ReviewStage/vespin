@@ -68,8 +68,8 @@ env:
 # recording: the first frame drawn must be the newest row, as above. Note
 # that the task is done, so it stands in the Tasks list's search rather than
 # its rows, which leave a settled task out; the search is reached as
-# `tasks.yaml` reaches it: a compact window's round button above the tab bar,
-# and the field itself in a split view's sidebar.
+# `tasks.yaml` reaches it: a compact window's Search button
+# (`list-search.yaml`), and the field itself in a split view's sidebar.
 - launchApp:
     clearState: true
     arguments:
@@ -82,9 +82,8 @@ env:
     when:
       notVisible: "Search tasks"
     commands:
-      - tapOn:
-          text: "Search"
-          above: "Tab Bar"
+      - runFlow:
+          file: subflows/list-search.yaml
 - tapOn: "Search tasks"
 - inputText: "rounding"
 - assertVisible: "Ledger rounding"

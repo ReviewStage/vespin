@@ -1,6 +1,7 @@
 // automation-editor-screens.tsx -- New automation and an automation's Edit, as a sheet of the desktop's automation editor: its name, who owns it, what fires it, its prompt, and where its runs work; and the time zone its schedule is read in, pushed over it in the sheet.
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { handedServers, switchedServers } from "@repo/features/agent-servers-model";
 import {
   type AutomationDraft,
@@ -14,19 +15,25 @@ import {
   draftProblems,
   draftRepositories,
   draftTrigger,
+  draftTriggerChoice,
   filterAdmitted,
   filterValuesOf,
   type GitHubTriggerSettings,
+  integrationFiltersOf,
   presetDraft,
   repositoryHeld,
   SCHEDULE_KIND,
   type ScheduleDraft,
   sameDraft,
+  TRIGGER_CHOICE,
+  type TriggerChoice,
+  triggerChoiceMark,
   withGithubEvent,
   withIntegrationEvent,
   withIntegrationFilters,
   withRepository,
   withScheduleKind,
+  withTriggerChoice,
 } from "@repo/features/automation-draft-model";
 import {
   AUTOMATION_EDITOR_SECTION,
@@ -47,11 +54,14 @@ import {
   SENTRY_EVENTS,
   SENTRY_LEVELS,
   SENTRY_WORDS,
+  SLACK_EVENTS,
+  SLACK_WORDS,
   WEBHOOK_WORDS,
   WEEKDAYS,
   workspaceOwnerDetail,
   zoneLabel,
 } from "@repo/features/automation-editor-words";
+import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { automationTriggerText } from "@repo/features/automation-list-model";
 import {
   AUTOMATION_PRESET,
@@ -100,6 +110,7 @@ import {
   BAR_TITLE,
   BUZZ,
   buzz,
+  CHOICE_MARK,
   ConfirmAsk,
   DATE_PICK_PART,
   DatePickRow,
@@ -107,6 +118,7 @@ import {
   DocumentPage,
   EmptyState,
   FOOTER_TONE,
+  firingLook,
   footerToneOf,
   GLYPH,
   glyphSymbol,
@@ -156,6 +168,7 @@ import { useAgentWindow } from "../tasks/task-windows.js";
 import {
   effortOptions,
   modelOptions,
+  useGeminiOn,
   useModelCatalog,
   useRepositoryPick,
 } from "../tasks/use-start.js";
@@ -396,13 +409,23 @@ function ScheduleRows({
 
 /** The model, effort and speed a new agent runs on, from the catalog, the account's default until one is picked: Fast, Speed for a model with an Ultrafast version, or Fast grayed out for one with none, as the panel's automation editor offers them (`speedRead`). */
 function ModelRows({
+  workspaceId,
   choice,
   onChoice,
 }: {
+  readonly workspaceId: string;
   readonly choice: ModelChoice | null;
   readonly onChoice: (choice: ModelChoice) => void;
 }) {
-  const catalog = useModelCatalog()?.models;
+  const listed = useModelCatalog()?.models;
+  // Note that a run is offered Gemini's models where the automation's workspace has Gemini on, as a Start there runs them.
+  const geminiOn = useGeminiOn(workspaceId);
+
+  const catalog = useMemo(
+    () => (listed === undefined ? undefined : modelsInWorkspace(listed, geminiOn)),
+    [listed, geminiOn],
+  );
+
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const shown = choice ?? fallback;
   const models = useMemo(() => (catalog === undefined ? [] : modelOptions(catalog)), [catalog]);
@@ -635,25 +658,25 @@ function SentrySections({
     );
   }
 
-  const filters = draft.integrationTrigger.filters;
+  const filters = integrationFiltersOf(draft.integrationTrigger);
   const filter = (next: IntegrationTriggerFilters) => onDraft(withIntegrationFilters(draft, next));
   const problem = problems[DRAFT_FIELD.FILTERS];
-  const levels = filters?.level ?? [];
+  const levels = filters.level ?? [];
 
   return (
     <>
       <FilterSection
         title={SENTRY_WORDS.PROJECTS}
         detail={SENTRY_WORDS.PROJECTS_DETAIL}
-        values={filters?.project ?? []}
-        problem={filterAdmitted(filters?.project) ? undefined : problem}
+        values={filters.project ?? []}
+        problem={filterAdmitted(filters.project) ? undefined : problem}
         onValues={(project) => filter({ project })}
       />
       <FilterSection
         title={SENTRY_WORDS.ENVIRONMENTS}
         detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
-        values={filters?.environment ?? []}
-        problem={filterAdmitted(filters?.environment) ? undefined : problem}
+        values={filters.environment ?? []}
+        problem={filterAdmitted(filters.environment) ? undefined : problem}
         onValues={(environment) => filter({ environment })}
       />
       <ListSection title={SENTRY_WORDS.LEVELS} footer={SENTRY_WORDS.LEVELS_DETAIL}>
@@ -666,6 +689,65 @@ function SentrySections({
           />
         ))}
       </ListSection>
+    </>
+  );
+}
+
+/** What a Type choice leads with in the menu, as an automation it fires leads its row: a provider's own mark, else its glyph. */
+function choiceLead(choice: TriggerChoice) {
+  const mark = triggerChoiceMark(choice);
+
+  return mark.kind === FIRING_MARK.PROVIDER
+    ? { lead: { kind: CHOICE_MARK.INTEGRATION, provider: mark.provider } }
+    : { symbol: firingLook(mark).symbol };
+}
+
+/**
+ * A Slack trigger's section after its Trigger section, as the desktop's
+ * rows: the channels it keeps to, and above them, where the workspace's
+ * Slack bot is not connected, a section saying so, its press opening the
+ * workspace's Settings page on the web, where the bot is connected.
+ */
+function SlackSections({
+  draft,
+  slackBot,
+  workspace,
+  problems,
+  onDraft,
+}: {
+  readonly draft: AutomationDraft;
+  readonly slackBot: boolean | undefined;
+  readonly workspace: Workspace;
+  readonly problems: DraftProblems;
+  readonly onDraft: (patch: Partial<AutomationDraft>) => void;
+}) {
+  const channels = integrationFiltersOf(draft.integrationTrigger).channel;
+
+  return (
+    <>
+      {slackBot !== false ? null : (
+        <ListSection title={SLACK_WORDS.NOT_CONNECTED} footer={SLACK_WORDS.NOT_CONNECTED_DETAIL}>
+          <PushRow
+            label={SLACK_WORDS.OPEN_SETTINGS}
+            goes={PUSH_ROW_GOES.OUT}
+            onPress={() =>
+              openInSafari(
+                linkOf(
+                  { kind: LINK_DESTINATION.SETTINGS, page: SETTINGS_PAGE.WORKSPACE },
+                  workspace.slug ?? workspace.id,
+                ),
+              )
+            }
+          />
+        </ListSection>
+      )}
+      <FilterSection
+        title={SLACK_WORDS.CHANNELS}
+        detail={SLACK_WORDS.CHANNELS_DETAIL}
+        values={channels ?? []}
+        problem={filterAdmitted(channels) ? undefined : problems[DRAFT_FIELD.FILTERS]}
+        onValues={(channel) => onDraft(withIntegrationFilters(draft, { channel }))}
+      />
     </>
   );
 }
@@ -1032,14 +1114,18 @@ function EditorForm({
   };
 
   // Note that Sentry is offered only where this deployment holds the integration, or where it was saved so, as the desktop's menu marks it unpickable.
+  const choice = draftTriggerChoice(draft);
+
   const triggers = AUTOMATION_TRIGGERS.filter(
     (trigger) =>
-      trigger.value !== AUTOMATION_TRIGGER.INTEGRATION ||
+      trigger.value !== TRIGGER_CHOICE.SENTRY ||
       sentry?.configured !== false ||
-      trigger.value === saved?.triggerKind,
+      (saved !== undefined && trigger.value === draftTriggerChoice(saved)),
   );
 
   const integration = draft.triggerKind === AUTOMATION_TRIGGER.INTEGRATION;
+  const slack = choice === TRIGGER_CHOICE.SLACK;
+  const events = slack ? SLACK_EVENTS : SENTRY_EVENTS;
 
   const webhook = draft.triggerKind === AUTOMATION_TRIGGER.WEBHOOK;
   const github = draft.triggerKind === AUTOMATION_TRIGGER.GITHUB;
@@ -1149,20 +1235,23 @@ function EditorForm({
                     ? automation?.trigger.kind === AUTOMATION_TRIGGER.WEBHOOK
                       ? WEBHOOK_WORDS.ADDRESS_DETAIL
                       : WEBHOOK_WORDS.SAVE_FIRST
-                    : SENTRY_EVENTS.find((each) => each.value === draft.integrationTrigger.event)
-                        ?.detail)
+                    : events.find((each) => each.value === draft.integrationTrigger.event)?.detail)
             }
             footerTone={footerToneOf(scheduleProblem)}
           >
             {triggers.length > 1 ? (
               <MenuPickRow
                 label={AUTOMATION_EDITOR_WORDS.TYPE}
-                options={triggers.map((trigger) => ({ id: trigger.value, label: trigger.label }))}
-                picked={draft.triggerKind}
+                options={triggers.map((trigger) => ({
+                  id: trigger.value,
+                  label: trigger.label,
+                  ...choiceLead(trigger.value),
+                }))}
+                picked={choice}
                 onPick={(id) => {
-                  const kind = triggers.find((trigger) => trigger.value === id)?.value;
+                  const picked = triggers.find((trigger) => trigger.value === id)?.value;
 
-                  if (kind !== undefined) edit({ triggerKind: kind });
+                  if (picked !== undefined) edit(withTriggerChoice(draft, picked));
                 }}
               />
             ) : null}
@@ -1184,17 +1273,25 @@ function EditorForm({
             ) : (
               <MenuPickRow
                 label={AUTOMATION_EDITOR_WORDS.EVENT}
-                options={SENTRY_EVENTS.map((each) => ({ id: each.value, label: each.label }))}
+                options={events.map((each) => ({ id: each.value, label: each.label }))}
                 picked={draft.integrationTrigger.event}
                 onPick={(id) => {
-                  const picked = SENTRY_EVENTS.find((each) => each.value === id)?.value;
+                  const picked = events.find((each) => each.value === id)?.value;
 
                   if (picked !== undefined) edit(withIntegrationEvent(draft, picked));
                 }}
               />
             )}
           </ListSection>
-          {integration ? (
+          {slack ? (
+            <SlackSections
+              draft={draft}
+              slackBot={slackBot}
+              workspace={workspace}
+              problems={shown}
+              onDraft={edit}
+            />
+          ) : integration ? (
             <SentrySections
               draft={draft}
               sentry={sentry}
@@ -1272,7 +1369,11 @@ function EditorForm({
               />
             ) : (
               <>
-                <ModelRows choice={draft.choice} onChoice={(choice) => edit({ choice })} />
+                <ModelRows
+                  workspaceId={workspace.id}
+                  choice={draft.choice}
+                  onChoice={(choice) => edit({ choice })}
+                />
                 <ToggleRow
                   label={AUTOMATION_EDITOR_WORDS.MARK_DONE}
                   on={draft.archiveSuccessful}
@@ -1281,7 +1382,7 @@ function EditorForm({
               </>
             )}
             {/* Note that a saved delivery stays offered once the bot is gone, so it can still be turned off. */}
-            {slackBot || automation?.slackDelivery === true ? (
+            {slackBot === true || automation?.slackDelivery === true ? (
               <ToggleRow
                 label={AUTOMATION_EDITOR_WORDS.SLACK_RESULT}
                 on={draft.slackDelivery}

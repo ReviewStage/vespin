@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import assert from "node:assert/strict";
+import { FEED_BADGE } from "@repo/features/inbox-feed-model";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { onTabShownChanged, webNoticeDoors } from "../src/app/web-notices";
 
@@ -11,6 +12,9 @@ import { onTabShownChanged, webNoticeDoors } from "../src/app/web-notices";
  */
 
 let visibility: DocumentVisibilityState;
+
+/** The badge counting two threads that need the developer. */
+const TWO = { kind: FEED_BADGE.COUNT, count: 2 } as const;
 
 /** Stands the installed app's badge in the browser, recording each count it is set to, and the display mode the site runs in. */
 function fakeAppBadge(displayMode: "standalone" | "browser"): number[] {
@@ -59,17 +63,20 @@ test("the tab is said shown as the listener stands, and hidden as it goes behind
   assert.deepEqual(said, [true, false]);
 });
 
-test("the count stands before the tab's title as the panel renames it, and leaves at none", async () => {
+test("the count stands before the tab's title as the panel renames it, a dot takes its place, and none leaves", async () => {
   const doors = webNoticeDoors();
   document.title = "Vespin";
 
-  doors.badge(2);
+  doors.badge(TWO);
   assert.equal(document.title, "(2) Vespin");
 
   document.title = "Inbox — Acme";
   await vi.waitFor(() => assert.equal(document.title, "(2) Inbox — Acme"));
 
-  doors.badge(0);
+  doors.badge({ kind: FEED_BADGE.DOT });
+  assert.equal(document.title, "(•) Inbox — Acme");
+
+  doors.badge({ kind: FEED_BADGE.NONE });
   assert.equal(document.title, "Inbox — Acme");
   doors.close();
 });
@@ -79,7 +86,7 @@ test("an uninstalled tab counts before its title, though the browser names an ap
   const doors = webNoticeDoors();
   document.title = "Vespin";
 
-  doors.badge(2);
+  doors.badge(TWO);
 
   assert.equal(document.title, "(2) Vespin");
   assert.deepEqual(appBadge, []);
@@ -91,7 +98,7 @@ test("the installed app counts on its own badge, and leaves the title alone", ()
   const doors = webNoticeDoors();
   document.title = "Vespin";
 
-  doors.badge(2);
+  doors.badge(TWO);
   doors.close();
 
   assert.equal(document.title, "Vespin");
