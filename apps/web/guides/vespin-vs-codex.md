@@ -47,7 +47,7 @@ Codex runs OpenAI's models. Vespin runs Codex and Claude Code, each on its own v
 
 On Plus and up, Codex works in the CLI, the IDE, the web, and [on iOS](https://learn.chatgpt.com/docs/pricing), and cloud tasks come out of the same allowance as local work. Free and Go get Codex in the desktop app. An API key works in the CLI and IDE at [API prices](https://learn.chatgpt.com/docs/pricing) but gets no cloud features.
 
-In the cloud, Vespin runs Codex on the ChatGPT plan, Business plans included, or OpenAI API key you connect. On your own machine, it uses Codex as signed in there. You can add several plans and keys, and a turn starts on the first one with room. The app is free, and so are agents on your own machines. Cloud agents run in sandboxes, and each workspace gets $10 of cloud usage a month, and more needs billing set up.
+In the cloud, Vespin runs Codex on the ChatGPT plan, Business plans included, or the OpenAI API key you connect. On your own machine, it uses Codex as signed in there. You can add several plans and keys, and a turn starts on the first one with room. The app is free, and so are agents on your own machines. Cloud agents run in sandboxes, and each workspace gets $10 of cloud usage a month, and more needs billing set up.
 
 ## Where the work runs
 
