@@ -81,7 +81,11 @@ import {
   automationToggleRefusal,
 } from "@repo/features/automation-words";
 import { readerZone } from "@repo/features/date-mention";
-import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
+import {
+  INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
+  integrationConnectionOf,
+} from "@repo/features/integration-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
@@ -98,6 +102,7 @@ import {
   TERM,
 } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -188,6 +193,7 @@ import { copyThroughShell } from "../copy-feedback.js";
 import { useLinkItems } from "../copy-link-item.js";
 import { confirmFailure, failureShown, unreadShown } from "../failure-report.js";
 import { useCreator } from "../member-directory.js";
+import { useOpenSettings } from "../open-settings.js";
 import type { LeaveAsk, PlaceLeave } from "../places/place-leave.js";
 import { Picker, PickerRow } from "../settings/picker-row.js";
 import { SelectRow } from "../settings/select-row.js";
@@ -1544,16 +1550,20 @@ const slackEventOf = optionValue(SLACK_EVENTS);
 function SlackRows({
   draft,
   slackBot,
+  workspaceId,
   problems,
   onDraft,
 }: {
   draft: AutomationDraft;
   /** Whether the workspace's Slack bot is connected, through which its messages arrive. */
   slackBot: boolean;
+  /** The workspace whose Settings page connects its Slack bot; none while no workspace is listed. */
+  workspaceId: string | undefined;
   /** What stops a save, each said under the row of the field it is about. */
   problems: DraftProblems;
   onDraft: (patch: Partial<AutomationDraft>) => void;
 }): React.JSX.Element {
+  const openSettings = useOpenSettings();
   const trigger = draft.integrationTrigger;
   const channels = integrationFiltersOf(trigger).channel;
 
@@ -1564,7 +1574,21 @@ function SlackRows({
           label={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED}</ReplayUnmask>}
           description={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED_DETAIL}</ReplayUnmask>}
         >
-          {() => null}
+          {() => (
+            <ReplayUnmask>
+              <Button
+                onClick={() =>
+                  openSettings({
+                    page: SETTINGS_VIEW.WORKSPACE,
+                    sub: INTEGRATION_PROVIDER.SLACK,
+                    ...(workspaceId === undefined ? undefined : { workspaceId }),
+                  })
+                }
+              >
+                {SLACK_WORDS.OPEN_SETTINGS}
+              </Button>
+            </ReplayUnmask>
+          )}
         </SettingsRow>
       )}
       <SelectRow
@@ -2209,7 +2233,12 @@ function EditorForm({
   const choice = draftTriggerChoice(draft);
 
   const triggers =
-    sentry.read?.configured === false && choice !== TRIGGER_CHOICE.SENTRY
+    sentry.read?.configured === false &&
+    choice !== TRIGGER_CHOICE.SENTRY &&
+    !(
+      automation?.trigger.kind === AUTOMATION_TRIGGER.INTEGRATION &&
+      automation.trigger.provider === TRIGGER_PROVIDER.SENTRY
+    )
       ? AUTOMATION_TRIGGERS.map((trigger) =>
           trigger.value === TRIGGER_CHOICE.SENTRY
             ? { ...trigger, disabled: SENTRY_NOT_SET_UP }
@@ -2291,7 +2320,13 @@ function EditorForm({
                 />
               </>
             ) : kind === TRIGGER_CHOICE.SLACK ? (
-              <SlackRows draft={draft} slackBot={slackBot} problems={problems} onDraft={onDraft} />
+              <SlackRows
+                draft={draft}
+                slackBot={slackBot}
+                workspaceId={workspace?.id}
+                problems={problems}
+                onDraft={onDraft}
+              />
             ) : kind === TRIGGER_CHOICE.SENTRY ? (
               <SentryRows
                 draft={draft}

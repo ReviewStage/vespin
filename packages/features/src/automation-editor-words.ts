@@ -222,7 +222,7 @@ export const SENTRY_WORDS = {
 export const SLACK_WORDS = {
   NOT_CONNECTED: "Slack isn't connected",
   OPEN_SETTINGS: "Open workspace settings",
-  NOT_CONNECTED_DETAIL: `Its messages reach ${PRODUCT_NAME} through the workspace's Slack bot, which an owner or admin connects in the workspace's Settings › Integrations.`,
+  NOT_CONNECTED_DETAIL: `Its messages reach ${PRODUCT_NAME} through the workspace's Slack bot, which an owner or admin connects in Settings › Workspace, under Workspace connections.`,
   CHANNELS: "Channels",
   CHANNELS_DETAIL:
     "Channel names, comma-separated, such as #feedback. Leave empty for every channel the bot is in.",
