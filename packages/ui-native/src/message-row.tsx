@@ -46,7 +46,9 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.BLOCK,
   },
   reminder: { paddingStart: MESSAGE_SEAT },
-  seat: { width: MESSAGE_SEAT },
+  // Note that the face stands out of the seat's flow, so a head standing alone, as an agent's turn opens, is as tall as its name, and the rows under it start under the name rather than under the face.
+  seat: { width: MESSAGE_SEAT, alignSelf: "stretch" },
+  face: { position: "absolute", top: 0, start: 0 },
   body: { flex: 1, minWidth: 0, gap: SPACE.TIGHT },
   head: { flexDirection: "row", alignItems: "baseline", gap: GLYPH_GAP.ROW },
   // Note that past the accessibility sizes the time stands under the name rather than beside it, so the name is never cut to a few letters.
@@ -211,9 +213,11 @@ export function MessageRow({
     <View style={styles.seated}>
       <View style={styles.seat}>
         {opens ? (
-          <SenderPress name={name} address={address} onOpenLink={onOpenLink} heard={false}>
-            {face}
-          </SenderPress>
+          <View style={styles.face}>
+            <SenderPress name={name} address={address} onOpenLink={onOpenLink} heard={false}>
+              {face}
+            </SenderPress>
+          </View>
         ) : null}
       </View>
       <View style={styles.body}>
