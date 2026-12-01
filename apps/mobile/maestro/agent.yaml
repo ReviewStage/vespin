@@ -93,13 +93,40 @@ env:
       BELOW: "Build teammate invitations"
       BESIDE: ${FLOATING_TABS}
 - takeScreenshot: agent-page-card
-- tapOn: "Invite funnel, Page"
 # Note that the wait is long, because the first web view a freshly booted
 # simulator opens launches WebKit's processes, which has taken a loaded CI
-# runner nearly 40 seconds.
-- extendedWaitUntil:
-    visible: "Invites sent in the staging workspace.*"
-    timeout: 90000
+# runner 97 seconds (run 46538196256's iPhone 18 Pro, in light).
+# Note too that the page is opened again once, from the card, where its
+# words never came, because on GitHub's macOS runners the simulator's
+# plug-in daemon (pkd) stalls for up to some 80 seconds now and then, and
+# WebKit's GPU process waits on it for the system's audio units as it
+# first serves the page. WebKit ends that process as unresponsive after
+# three seconds, and after a third time in thirty seconds it ends the
+# page's own process with it (`GPUProcessCrashedTooManyTimes`), which
+# leaves the page blank for good, however long a wait; a fresh page once
+# pkd answers again draws (run 46538196256's iPhone 18 Pro in dark, and
+# its iPhone Duo in light). So the retry goes back to the card first,
+# where a page left blank stands over it.
+- retry:
+    maxRetries: 1
+    commands:
+      - runFlow:
+          when:
+            notVisible: "Invite funnel, Page"
+          commands:
+            - tapOn:
+                id: "BackButton"
+                optional: true
+            - runFlow:
+                file: subflows/scroll-to.yaml
+                env:
+                  ELEMENT: "Invite funnel, Page"
+                  BELOW: "Build teammate invitations"
+                  BESIDE: ${FLOATING_TABS}
+      - tapOn: "Invite funnel, Page"
+      - extendedWaitUntil:
+          visible: "Invites sent in the staging workspace.*"
+          timeout: 90000
 # Note that the page's words are heard only once its loading ground, heard
 # as Loading while it stands, has faded from over them (`SealedPage`), so
 # the shot is taken once it has gone rather than of the ground.
