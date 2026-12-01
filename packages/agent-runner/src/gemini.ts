@@ -24,10 +24,14 @@
  * `RUNNER_CONTROL.ANSWER_MS` where it never does. A prompt `agy` fails, or
  * cancels with no Stop, ends the launch as `failed` with its words, as does
  * `agy` exiting. A prompt that hears nothing for
- * `RUNNER_UNANSWERED.SILENCE_MS` while none of its tool calls runs or waits
+ * `GEMINI_UNANSWERED.SILENCE_MS` while none of its tool calls runs or waits
  * on the member ends the launch as `failed` too (`watchSilence`), as
- * Cursor's does. Each prompt's answer, its `stopReason` and `usage` as `agy`
- * counted them, is posted as `GEMINI_EVENT.PROMPT_ENDED`.
+ * Cursor's does, though for longer (`GEMINI_UNANSWERED`). Each prompt's
+ * answer, its `stopReason` and `usage` as `agy` counted them, is posted as
+ * `GEMINI_EVENT.PROMPT_ENDED`, marked `compact` where it answered a
+ * compaction. A sandbox's first launch fetches `agy`, which must finish
+ * within `AGY_INSTALL_BOUND`, so a download that stalls fails the launch
+ * with why rather than holding it until the service gives up on it.
  *
  * Conversations. A config naming `agy`'s `session` loads it
  * (`session/load`), and `agy` replays its history as it loads, which the
@@ -114,6 +118,7 @@ import {
   GEMINI_EVENT,
   GEMINI_SESSION_UPDATE,
   GEMINI_SILENT_DETAIL,
+  GEMINI_UNANSWERED,
   type GeminiConfig,
   type GeminiEffort,
   type GeminiNotification,
@@ -125,7 +130,6 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
-  RUNNER_UNANSWERED,
   RUNNER_WARM,
   type RunnerApprovalRequested,
   type RunnerEnd,
@@ -178,6 +182,15 @@ const CANCELED_OUTCOME = { outcome: { outcome: "cancelled" } } as const;
 
 /** `agy`'s own command that compacts the conversation, sent as a prompt's words. */
 const COMPACT_COMMAND = "/compact";
+
+/**
+ * How long a sandbox's fetch of `agy` (about 100 MB from Google's bucket)
+ * and its check may take before the launch fails with why: well past a
+ * fetch at any sane speed, and inside the ten minutes a turn's line may
+ * wait to be taken up (`TURN_DEADLINE.PICKUP_MS`), with room left for the
+ * sandbox's own start.
+ */
+const AGY_INSTALL_BOUND = Duration.minutes(4);
 
 /** `agy acp`'s argv: ACP on stdio, telemetry off. */
 const AGY_ARGS = ["acp", "--disable-telemetry"] as const;
@@ -308,7 +321,7 @@ const SIGNAL = {
   PROMPT_ENDED: "prompt_ended",
   /** A Stop's cancel left the prompt going past `RUNNER_CONTROL.ANSWER_MS`. */
   CANCEL_UNANSWERED: "cancel_unanswered",
-  /** A prompt heard nothing for `RUNNER_UNANSWERED.SILENCE_MS` with none of its tool calls under way. */
+  /** A prompt heard nothing for `GEMINI_UNANSWERED.SILENCE_MS` with none of its tool calls under way. */
   PROMPT_SILENT: "prompt_silent",
   EXITED: "exited",
   CUT_OFF: "cut_off",
@@ -635,7 +648,7 @@ function answerPermission(
 
 /**
  * Signals the prompt silent once it has heard nothing for
- * `RUNNER_UNANSWERED.SILENCE_MS` with none of its tool calls under way. Note
+ * `GEMINI_UNANSWERED.SILENCE_MS` with none of its tool calls under way. Note
  * that a call under way holds the watch off however long it runs or waits
  * on the member, and its end is heard as an update, from which the silence
  * counts afresh.
@@ -649,10 +662,10 @@ const watchSilence = Effect.fn("agent-runner/gemini/watchSilence")(function* (
   for (;;) {
     const quiet = (yield* monotonicMillis) - heard.at;
 
-    if (quiet >= RUNNER_UNANSWERED.SILENCE_MS && heard.calls.size === 0) break;
+    if (quiet >= GEMINI_UNANSWERED.SILENCE_MS && heard.calls.size === 0) break;
 
     const wait =
-      heard.calls.size > 0 ? RUNNER_UNANSWERED.SILENCE_MS : RUNNER_UNANSWERED.SILENCE_MS - quiet;
+      heard.calls.size > 0 ? GEMINI_UNANSWERED.SILENCE_MS : GEMINI_UNANSWERED.SILENCE_MS - quiet;
 
     yield* Effect.sleep(Duration.millis(wait));
   }
@@ -713,6 +726,7 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
             sessionId,
             stopReason,
             ...(usage === undefined ? undefined : { usage }),
+            ...(prompt.compact ? { compact: true } : undefined),
           })
           .pipe(
             Effect.as<Signal>({ kind: SIGNAL.PROMPT_ENDED, prompt, stopReason, error: undefined }),

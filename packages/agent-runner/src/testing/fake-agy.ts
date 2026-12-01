@@ -36,11 +36,12 @@ export interface FakePermission {
   readonly toolCall: Schema.Json;
 }
 
-/** One prompt's play: the updates written first, the permissions asked in order, then its answer; or nothing until a cancel where it hangs. */
+/** One prompt's play: the updates written first, the permissions asked in order, then its answer, or the error it fails with; or nothing until a cancel where it hangs. */
 export interface FakePrompt {
   readonly updates?: readonly Schema.Json[];
   readonly permissions?: readonly FakePermission[];
   readonly hang?: boolean;
+  readonly error?: { readonly code: number; readonly message: string };
   readonly stopReason?: string;
   readonly usage?: Schema.Json;
 }
@@ -250,6 +251,12 @@ export function fakeAgy(
           if (prompt.hang === true) {
             yield* Deferred.await(canceled);
             yield* write({ jsonrpc: "2.0", id, result: { stopReason: "cancelled" } });
+
+            return;
+          }
+
+          if (prompt.error !== undefined) {
+            yield* write({ jsonrpc: "2.0", id, error: prompt.error });
 
             return;
           }
