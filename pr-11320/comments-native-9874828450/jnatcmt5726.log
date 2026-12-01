@@ -1,0 +1,77 @@
+4507 pinned to df62ab1fbe (wanted df62ab1fbe8371826e887f2b706f2a66e54f9034)
+built main 7ed91e2e59 + rig head (main 251d0fbfd9 base; it conflicts with newer main in pnpm-workspace.yaml) #rig 9874828450 as 9874828450
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 11:20:17 21259 MB
+curve 11:20:47 21152 MB
+curve 11:21:17 19014 MB
+curve 11:21:47 18745 MB
+curve 11:22:17 18720 MB
+curve 11:22:47 18651 MB
+curve 11:23:17 18648 MB
+curve 11:23:47 18621 MB
+curve 11:24:17 18142 MB
+curve 11:24:48 18687 MB
+curve 11:25:18 18669 MB
+curve 11:25:48 18612 MB
+curve 11:26:18 18462 MB
+curve 11:26:48 18331 MB
+curve 11:27:18 18307 MB
+curve 11:27:48 18236 MB
+curve 11:28:18 18228 MB
+curve 11:28:49 18213 MB
+curve 11:29:19 18177 MB
+curve 11:29:49 18162 MB
+curve 11:30:19 18137 MB
+curve 11:30:49 18117 MB
+curve 11:31:19 18102 MB
+curve 11:31:49 18089 MB
+curve 11:32:19 18054 MB
+curve 11:32:50 18041 MB
+curve 11:33:20 18002 MB
+curve 11:33:50 17884 MB
+curve 11:34:20 17850 MB
+curve 11:34:50 17842 MB
+curve 11:35:20 17791 MB
+curve 11:35:51 17590 MB
+curve 11:36:21 17523 MB
+curve 11:36:51 17452 MB
+curve 11:37:21 17299 MB
+curve 11:37:51 16800 MB
+curve 11:38:21 16672 MB
+curve 11:38:51 16633 MB
+curve 11:39:21 16503 MB
+curve 11:39:51 17319 MB
+curve 11:40:22 17191 MB
+curve 11:40:52 17043 MB
+curve 11:41:22 17019 MB
+curve 11:41:52 16987 MB
+curve 11:42:22 16904 MB
+curve 11:42:52 16865 MB
+curve 11:43:22 16733 MB
+curve 11:43:52 16681 MB
+curve 11:44:22 16660 MB
+curve 11:44:53 16541 MB
+curve 11:45:23 16553 MB
+curve 11:45:53 16522 MB
+curve 11:46:23 16506 MB
+curve 11:46:53 16366 MB
+curve 11:47:23 16571 MB
+curve 11:47:53 16563 MB
+curve 11:48:23 16556 MB
+curve 11:48:53 16510 MB
+BUILD EXIT 0 11:49:24
+sizes: Assets.car 25463816 bytes (main Vmain26.app 25460712), .app 130568 KB (main 130124 KB), zipped .app 49685690 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnatcmt5726.app: replacing existing signature
+p11322-iphone-light-description-comment: fails 1 shots 17 Assert that "Is this the right heading?" is visible... FAILED
+p11322-iphone-light-page-comment: fails 0 shots 10 
+p11322-iphone-dark-description-comment: fails 1 shots 17 Assert that "Is this the right heading?" is visible... FAILED
+p11322-iphone-dark-page-comment: fails 0 shots 10 
+p11322-ipad27-light-description-comment: fails 1 shots 17 Assert that "Is this the right heading?" is visible... FAILED
+p11322-ipad27-light-page-comment: fails 0 shots 10 
+p11322-ipad27-dark-description-comment: fails 1 shots 17 Assert that "Is this the right heading?" is visible... FAILED
+p11322-ipad27-dark-page-comment: fails 0 shots 10 
