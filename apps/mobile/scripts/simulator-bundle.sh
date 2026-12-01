@@ -33,7 +33,7 @@ rm -rf "$output"
 cp -R "$base" "$output"
 chmod -R u+w "$output"
 output=$(realpath -- "$output")
-# Note that the base's images go first, so none the new bundle dropped is left behind.
+# Note that the base's images are deleted before the export writes the new bundle's, because one the new bundle no longer requires would stay otherwise.
 rm -rf "$output/assets"
 
 cd "$APP_DIRECTORY"
