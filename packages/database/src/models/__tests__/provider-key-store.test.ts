@@ -142,6 +142,7 @@ it.layer(getTestDB())("the provider key store", (it) => {
           [ANTHROPIC, API_KEY, "key", PROVIDER_KEY_STATUS.VERIFIED],
           [ANTHROPIC, API_KEY, "key-2", PROVIDER_KEY_STATUS.VERIFIED],
         ];
+
         assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner)), known);
         assert.deepEqual(shown(yield* listProviderKeyRows(owner, API_KEY)), known);
         assert.deepEqual(
