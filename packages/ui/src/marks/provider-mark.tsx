@@ -2,7 +2,7 @@ import { CLAUDE_PATH, CLAUDE_VIEW_BOX } from "@repo/brand/provider-marks";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_SITE } from "@repo/features/link-site";
 import React, { useId } from "react";
-import { GeminiSpark } from "./harness-mark.js";
+import { GeminiSpark } from "./gemini-spark.js";
 
 // `tsx` executes imported workspace-package JSX with the classic runtime.
 void React;
