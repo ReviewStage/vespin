@@ -161,13 +161,17 @@ push_daemon_pid() {
 # (`GPUProcessCrashedTooManyTimes`), as run 46538196256 shows. No flow needs
 # APNs, the app's fixture runs naming the phone by a token of their own, so
 # the daemon is stopped while the flows run, and goes on for the
-# notification flow's `simctl push`. A simulator with no apsd running is
-# left as it is.
+# notification flow's `simctl push`. A daemon that cannot be found or
+# signaled is said so in the run's log, and the flows run all the same,
+# since the daemon only slows them.
 signal_push_daemon() {
     local pid
     pid=$(push_daemon_pid "$1")
-    [[ -n "$pid" ]] || return 0
-    kill "-$2" "$pid" || true
+    if [[ -z "$pid" ]]; then
+        echo "warning: no apsd found running on the simulator to send SIG$2; the flows run with it as it is" >&2
+    elif ! kill "-$2" "$pid"; then
+        echo "warning: could not send SIG$2 to the simulator's apsd (pid $pid); the flows run with it as it is" >&2
+    fi
 }
 
 # Sets the simulator `$1`'s appearance to `$2`. Note that the simulator's own
