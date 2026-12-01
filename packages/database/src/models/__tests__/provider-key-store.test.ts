@@ -135,14 +135,20 @@ it.layer(getTestDB())("the provider key store", (it) => {
           ),
         );
 
-        const known = [[ANTHROPIC, API_KEY, "key", PROVIDER_KEY_STATUS.VERIFIED]];
+        // A save locks every row of its provider, the later kind's among them.
+        yield* saveProviderKey(owner, ANTHROPIC, API_KEY, sealed("key-2"), "…c", null, new Date(3));
+
+        const known = [
+          [ANTHROPIC, API_KEY, "key", PROVIDER_KEY_STATUS.VERIFIED],
+          [ANTHROPIC, API_KEY, "key-2", PROVIDER_KEY_STATUS.VERIFIED],
+        ];
         assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner)), known);
         assert.deepEqual(shown(yield* listProviderKeyRows(owner, API_KEY)), known);
         assert.deepEqual(
           (yield* listEveryProviderKeyRow())
             .filter((row) => row.userId === owner)
             .map((row) => row.sealedKey),
-          ["key"],
+          ["key", "key-2"],
         );
       }),
   );
