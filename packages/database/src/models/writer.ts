@@ -58,7 +58,6 @@ import {
   isStoredToolPart,
   readStoredUIMessages,
   SESSION_CLEARED_PART,
-  type SessionClearedMark,
   type StoredToolPart,
   type StoredUIMessage,
   TOOL_PART_STATE,
@@ -111,6 +110,7 @@ import {
   takeDispatchClaim,
   waitingOutDispatchClaim,
 } from "./dispatch-claim.js";
+import { switchPendingSql } from "./handed-switch.js";
 import {
   deleteDroppedManagerChat,
   growManagerChatLine,
@@ -240,6 +240,8 @@ export interface SettledAgentTurn {
   readonly failure: string | null;
   /** How long the turn ran: from its start, or its queueing for one that never started, to its settle. */
   readonly ranMs: number;
+  /** Whether a switch to another provider's harness waited on the conversation's turn as the settle locked its row (`handed-switch.ts`), which the turn's end applies; none where the writer did not say, read as none waiting. */
+  readonly switchPending?: boolean;
 }
 
 /**
@@ -745,13 +747,10 @@ export interface StoreWriter {
    * Writes the mark where a coding agent's harness was let go of its
    * session, the next message opening a fresh one (`/clear`): one finished
    * row of no turn's, after every row written before it, so the transcript
-   * draws it between the messages the old session held and the new one's;
-   * with the harnesses it moved between where a switch to another
-   * provider's model let the session go (`SessionClearedMark`'s `switched`).
+   * draws it between the messages the old session held and the new one's.
    */
   markSessionCleared(
     target: ConversationTarget,
-    switched?: SessionClearedMark["switched"],
   ): Write<Result.Result<void, typeof NO_CONVERSATION>>;
 }
 
@@ -892,11 +891,13 @@ const lockConversation = SqlSchema.findOneOption({
   Result: Schema.Struct({
     id: Schema.String,
     kind: Schema.Literals(Object.values(CONVERSATION_KIND)),
+    switchPending: Schema.Boolean,
   }),
   execute: (target) =>
     Database.use((db) =>
       db
-        .select({ id: conversations.id, kind: conversations.kind })
+        // Note that a switch waiting on the turn is read off the row the lock reads anyway, so a settle tells it at no read of its own.
+        .select({ id: conversations.id, kind: conversations.kind, switchPending: switchPendingSql })
         .from(conversations)
         .where(
           and(eq(conversations.id, target.conversationId), eq(conversations.userId, target.userId)),
@@ -1303,6 +1304,8 @@ interface WriterContext {
   readonly target: ConversationTarget;
   /** What the conversation is: a coding agent's own, whose failed turn keeps its words, or one of the brain's. */
   readonly kind: (typeof CONVERSATION_KIND)[keyof typeof CONVERSATION_KIND];
+  /** Whether a switch to another provider's harness waits on the conversation's turn, as its locked row reads (`handed-switch.ts`). */
+  readonly switchPending: boolean;
   /**
    * The journals this locked write has read, by their turn's id, each as it
    * now stands in the write: read once, amended here, and written once as
@@ -1714,6 +1717,7 @@ const turnEnded = /* @__PURE__ */ Effect.fnUntraced(function* (
       status,
       failure: failure ?? null,
       ranMs: Math.max(0, settledAt.getTime() - (startedAt ?? queuedAt).getTime()),
+      switchPending: context.switchPending,
     });
   }
 
@@ -2153,13 +2157,7 @@ const connectionRestored = /* @__PURE__ */ Effect.fnUntraced(function* (
 /** The mark of a session let go, as `markSessionCleared` says. */
 const sessionCleared = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
-  switched: SessionClearedMark["switched"],
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
-  const data: SessionClearedMark = {
-    at: context.now.getTime(),
-    ...(switched === undefined ? undefined : { switched }),
-  };
-
   const id = randomUUID();
   yield* insertMessage(context, {
     clientId: id,
@@ -2168,7 +2166,7 @@ const sessionCleared = /* @__PURE__ */ Effect.fnUntraced(function* (
       id,
       role: MESSAGE_ROLE.ASSISTANT,
       metadata: MODEL_AUTHORED,
-      parts: [{ type: SESSION_CLEARED_PART, data }],
+      parts: [{ type: SESSION_CLEARED_PART, data: { at: context.now.getTime() } }],
     },
     finishedAt: context.now,
   });
@@ -3511,14 +3509,15 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
   /** The context one write runs in, its instant read from the clock as the conversation is read. */
   function contextOf(
     target: ConversationTarget,
-    kind: WriterContext["kind"],
+    row: Pick<WriterContext, "kind" | "switchPending">,
     after: AfterCommit,
   ): Effect.Effect<WriterContext> {
     return Effect.map(DateTime.nowAsDate, (now) => ({
       tools,
       now,
       target,
-      kind,
+      kind: row.kind,
+      switchPending: row.switchPending,
       journals: new Map(),
       ...after,
     }));
@@ -3692,14 +3691,14 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
   /** The write itself, once the conversation's row is locked or found absent: its instant read once, its journals landed after it. */
   function lockedWrite<A, E>(
     target: ConversationTarget,
-    row: Option.Option<{ readonly kind: WriterContext["kind"] }>,
+    row: Option.Option<Pick<WriterContext, "kind" | "switchPending">>,
     after: AfterCommit,
     write: (context: WriterContext) => Effect.Effect<A, StoreFailure | E, DatabaseServices>,
     absent: () => A,
   ): Effect.Effect<A, StoreFailure | E, DatabaseServices> {
     return Effect.gen(function* () {
       if (Option.isNone(row)) return absent();
-      const context = yield* contextOf(target, row.value.kind, after);
+      const context = yield* contextOf(target, row.value, after);
       const written = yield* write(context);
       yield* landJournals(context);
 
@@ -3755,10 +3754,8 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       underConversation(target, (context) =>
         Effect.map(holdQueuedTurns(context.target, until), Result.succeed),
       ),
-    markSessionCleared: (target, switched) =>
-      underConversation(target, (context) =>
-        Effect.map(sessionCleared(context, switched), Result.succeed),
-      ),
+    markSessionCleared: (target) =>
+      underConversation(target, (context) => Effect.map(sessionCleared(context), Result.succeed)),
   };
 
   return Effect.flatMap(toolsRefusingUnknownOutcome(tools), (refusing) =>

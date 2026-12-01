@@ -2,6 +2,7 @@ import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { sandboxNamedFor } from "@repo/database/models/agent-sandboxes";
 import { PULL_REQUEST_OF_AGENT_BRANCH } from "@repo/database/models/agent-store";
+import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
 import {
@@ -57,7 +58,7 @@ import {
 } from "@repo/database/sync/tables";
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
-import { AGENT_BRIEF, type AgentFailure } from "@repo/features/agent-wire";
+import { AGENT_BRIEF, type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { ORDER } from "@repo/features/live-read";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import {
@@ -347,6 +348,9 @@ function issuesStatement() {
   );
 }
 
+/** The model, effort, and window of the switch waiting on the agent's turn, off its conversation's row; null where none waits. */
+const PENDING_CHOICE = sql`(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.PENDING}::text -> 'choice')`;
+
 /**
  * Every agent of a plan the account reaches, archived ones among them, each with its newest turn by
  * the order turns were queued, as `findLatestTurns` reads it, the harness
@@ -377,9 +381,13 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`, taskless = f
         id: agentTable.id,
         taskId: agentTable.taskId,
         workspaceId: agentTable.organizationId,
-        model: agentTable.model,
-        effort: agentTable.effort,
-        contextWindow: sql<string | null>`${agentTable.contextWindow}`,
+        // Note that a switch waiting on the agent's turn (`coder-host/switch-pending.ts`) reads as done, off the
+        // conversation's row this read joins anyway, so the chip shows the model picked at once.
+        model: sql<string>`coalesce(${PENDING_CHOICE} ->> 'model', ${agentTable.model})`,
+        effort: sql<string>`coalesce(${PENDING_CHOICE} ->> 'effort', ${agentTable.effort})`,
+        contextWindow: sql<
+          string | null
+        >`case when ${PENDING_CHOICE} is null then ${agentTable.contextWindow} else coalesce(${PENDING_CHOICE} ->> 'contextWindow', ${CONTEXT_WINDOW.LONG}) end`,
         title: agentTable.title,
         kind: agentTable.kind,
         face: agentTable.face,
@@ -404,7 +412,9 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`, taskless = f
         >`array(select ${agentPullRequest.pullRequest} from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id} order by ${agentPullRequest.createdAt} desc, ${agentPullRequest.number} desc)`,
         startedFrom: agentTable.startedFrom,
         source: agentTable.source,
-        runtime: conversations.runtime,
+        runtime: sql<
+          typeof conversations.runtime._.data | null
+        >`coalesce(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.PENDING}::text ->> 'to', ${conversations.runtime})`,
         machine: sql<string | null>`${agentTable.machine}`,
         deviceId: agentTable.deviceId,
         deviceName: outerJoined(device.name),

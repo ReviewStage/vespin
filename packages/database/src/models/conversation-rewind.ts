@@ -27,6 +27,7 @@ import {
   dispatchClaimStands,
   waitingOutDispatchClaim,
 } from "./dispatch-claim.js";
+import { switchKeysAlone } from "./handed-switch.js";
 import { deleteRewoundManagerChat } from "./manager-chat-messages.js";
 import { settleKeptTurn } from "./turn-state.js";
 import type { ConversationTarget } from "./writer.js";
@@ -261,7 +262,8 @@ const markRewound = SqlSchema.void({
           nativeRewind: heard
             ? clientId
             : sql`coalesce(${conversations.nativeRewind}, ${clientId})`,
-          nativeHanded: null,
+          // Note that a switch's own keys outlive the rewind, so no later rewind or fork reaches before the switch.
+          nativeHanded: switchKeysAlone,
           nativeProjection:
             turnIds.length === 0
               ? sql`${conversations.nativeProjection}`

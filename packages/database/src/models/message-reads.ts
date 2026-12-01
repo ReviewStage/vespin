@@ -55,6 +55,7 @@ import {
   TurnUsageColumnSchema,
 } from "./columns.js";
 import { claimExpiredBefore } from "./dispatch-claim.js";
+import { HANDED_SWITCH_KEY } from "./handed-switch.js";
 
 /**
  * The conversation reads the brain and the voice make: a turn's journal by
@@ -1143,21 +1144,43 @@ const findSessionClearedMark = SqlSchema.findAll({
     ),
 });
 
+const findSwitched = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, conversationId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(
+          and(
+            eq(conversations.id, conversationId),
+            eq(conversations.userId, userId),
+            sql`(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.BEFORE}::text) is not null`,
+          ),
+        )
+        .limit(1),
+    ),
+});
+
 /**
  * Whether the account's conversation holds the mark of a session let go
- * (`/clear`, `markSessionCleared`): past it, the conversation's harness
- * session is its own, never the one a continued or forked agent started
- * from.
+ * (`/clear`, `markSessionCleared`), or switched to another harness since it
+ * began (`recordConversationSwitched`): past either, the conversation's
+ * harness session is its own, never the one a continued or forked agent
+ * started from. Note that the switch is read only where no mark stands, so
+ * a conversation never switched reads as it always did, plus one read.
  */
 export function holdsSessionClearedMark(target: {
   readonly userId: string;
   readonly conversationId: string;
 }): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
-  return Effect.map(findSessionClearedMark(target), (rows) => rows.length > 0);
-}
+  return Effect.gen(function* () {
+    if ((yield* findSessionClearedMark(target)).length > 0) return true;
 
-/** The rows of a conversation that mark a switch of its agent to another harness: a session let go with the harnesses it moved between (`SessionClearedMark`'s `switched`). */
-const SWITCH_MARK = JSON.stringify([{ type: SESSION_CLEARED_PART, data: { switched: {} } }]);
+    return (yield* findSwitched(target)).length > 0;
+  });
+}
 
 const findMessageBeforeSwitch = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -1167,41 +1190,30 @@ const findMessageBeforeSwitch = SqlSchema.findAll({
   }),
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ userId, conversationId, messageId }) =>
-    Database.use((db) => {
-      const marks = alias(messages, "switch_marks");
-
-      const latest = db
-        // Note that the sequence is selected bare, because Drizzle's `max` casts it to text, which no bigint compares with.
-        .select({ seq: sql<number | null>`max(${marks.seq})` })
-        .from(marks)
-        .where(
-          and(
-            eq(marks.userId, userId),
-            eq(marks.conversationId, conversationId),
-            sql`${marks.parts} @> ${SWITCH_MARK}::jsonb`,
-          ),
-        );
-
-      return db
+    Database.use((db) =>
+      db
         .select({ id: messages.id })
         .from(messages)
+        .innerJoin(conversations, eq(conversations.id, messages.conversationId))
         .where(
           and(
             eq(messages.userId, userId),
             eq(messages.conversationId, conversationId),
             eq(messages.id, messageId),
-            lt(messages.seq, sql`(${latest})`),
+            // Note that the sequence is compared as a number, because the key holds the one the switch stood at.
+            sql`${messages.seq} < (${conversations.nativeHanded} ->> ${HANDED_SWITCH_KEY.BEFORE}::text)::bigint`,
           ),
         )
-        .limit(1);
-    }),
+        .limit(1),
+    ),
 });
 
 /**
  * Whether the message named stands before the conversation's latest switch
- * to another harness (`switch.ts`), which no rewind or fork reaches past,
- * since the session that heard it was another harness's; false where the
- * conversation never switched, or the message is none of its own.
+ * to another harness (`switch.ts`, `recordConversationSwitched`), which no
+ * rewind or fork reaches past, since the session that heard it was another
+ * harness's; false where the conversation never switched, or the message
+ * is none of its own.
  */
 export function standsBeforeSwitch(
   target: { readonly userId: string; readonly conversationId: string },

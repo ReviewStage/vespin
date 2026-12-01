@@ -2143,6 +2143,7 @@ it.layer(getTestDB())("the coding-agent store's routing of an agent", (it) => {
           runnerTokenHash: null,
           payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
           subscriptionId: null,
+          pendingSwitch: null,
         });
         assert.deepEqual([recordedSession, recordedToken], [true, true]);
         assert.deepEqual(recorded, {
@@ -2151,6 +2152,7 @@ it.layer(getTestDB())("the coding-agent store's routing of an agent", (it) => {
           runnerTokenHash: "digest-1",
           payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
           subscriptionId: null,
+          pendingSwitch: null,
         });
         assert.equal(retired.runnerTokenHash, null);
         assert.equal(retired.nativeSession, "session-1");
@@ -2222,6 +2224,7 @@ it.layer(getTestDB())("the coding-agent store's routing of an agent", (it) => {
           runnerTokenHash: null,
           payer: null,
           subscriptionId: null,
+          pendingSwitch: null,
         };
 
         assert.deepEqual(Option.getOrThrow(yield* readAgentRouting(starter, unnamed.id)), expected);
@@ -2356,14 +2359,21 @@ it.layer(getTestDB())("the coding-agent store's routing of an agent", (it) => {
         assert.deepEqual(
           [...read.entries()].sort(([a], [b]) => a.localeCompare(b)),
           [
-            [claude.conversationId, CONVERSATION_RUNTIME.CLAUDE_CODE] as const,
-            [codex.conversationId, CONVERSATION_RUNTIME.CODEX] as const,
+            [
+              claude.conversationId,
+              { runtime: CONVERSATION_RUNTIME.CLAUDE_CODE, pendingSwitch: null },
+            ] as const,
+            [
+              codex.conversationId,
+              { runtime: CONVERSATION_RUNTIME.CODEX, pendingSwitch: null },
+            ] as const,
           ].sort(([a], [b]) => a.localeCompare(b)),
         );
         assert.equal((yield* nativeRuntimesOfReached([])).size, 0);
         assert.deepEqual(Option.getOrThrow(yield* nativeRouteOfReached(codex.conversationId)), {
           runtime: CONVERSATION_RUNTIME.CODEX,
           payer: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+          switchPending: false,
         });
         assert.ok(Option.isNone(yield* nativeRouteOfReached(retired.conversationId)));
       }),
@@ -2404,6 +2414,7 @@ it.layer(getTestDB())("the coding-agent store's routing of an agent", (it) => {
           runnerTokenHash: "digest-1",
           payer: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
           subscriptionId: null,
+          pendingSwitch: null,
         });
       }),
   );
