@@ -61,8 +61,11 @@ import { ElevatedGround, useColors } from "./tokens/colors.js";
 import { RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-/** How many choices stand in one row of the grid: eight even columns, so the six characters fit one row and a phone's width holds a finger's press for each. */
+/** How many choices stand in one row of the grid at the default text size: eight even columns, so the six characters fit one row and a phone's width holds a finger's press for each. */
 const GRID_COLUMNS = 8;
+
+/** The width the grid's columns are fitted to, in points: eight choices at the default text size, within the narrowest phone's sheet, so a larger text size stands fewer columns rather than running past the sheet's edge. */
+const GRID_WIDTH = 320;
 
 /** A choice's side in the grid, in points at the default text size. */
 const CHOICE_SIDE = 30;
@@ -183,7 +186,7 @@ type IconPickerSheetProps = {
   readonly onPick: (group: string, key: string) => void;
 };
 
-/** One row of the grid, by the key of the group it stands in: the group's name over its choices, or up to `GRID_COLUMNS` of its choices. */
+/** One row of the grid, by the key of the group it stands in: the group's name over its choices, or up to a row's columns of its choices. */
 type GridRow = { readonly group: string } & (
   | { readonly kind: typeof GRID_ROW.NAME; readonly name: string }
   | { readonly kind: typeof GRID_ROW.CHOICES; readonly choices: readonly IconPickerChoice[] }
@@ -285,14 +288,19 @@ function EmptyColumn() {
   return <Spacer modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY })]} />;
 }
 
-/** Every group as the grid's rows, in order: its name, then its choices in rows of `GRID_COLUMNS`, so the lazy stack builds only the rows near the screen however many choices there are. */
-function gridRows(groups: readonly IconPickerGroup[]): readonly GridRow[] {
+/** How many columns the grid stands at a choice's ringed side: eight at the default text size, fewer as the reader's text grows, so every choice stays on the sheet. */
+function gridColumns(ringed: number): number {
+  return Math.max(1, Math.min(GRID_COLUMNS, Math.floor(GRID_WIDTH / ringed)));
+}
+
+/** Every group as the grid's rows, in order: its name, then its choices in rows of `columns`, so the lazy stack builds only the rows near the screen however many choices there are. */
+function gridRows(groups: readonly IconPickerGroup[], columns: number): readonly GridRow[] {
   return groups.flatMap((group) => [
     { group: group.key, kind: GRID_ROW.NAME, name: group.name },
-    ...Array.from({ length: Math.ceil(group.choices.length / GRID_COLUMNS) }, (_, at) => ({
+    ...Array.from({ length: Math.ceil(group.choices.length / columns) }, (_, at) => ({
       group: group.key,
       kind: GRID_ROW.CHOICES,
-      choices: group.choices.slice(at * GRID_COLUMNS, (at + 1) * GRID_COLUMNS),
+      choices: group.choices.slice(at * columns, (at + 1) * columns),
     })),
   ]);
 }
@@ -359,10 +367,18 @@ function NameBand({ name }: { readonly name: string }) {
 }
 
 /** One row of the grid as it is drawn: a group's name, or its choices in even columns, a short row keeping the room of those it lacks. */
-function GridRowView({ row, onPick }: { readonly row: GridRow; readonly onPick: PickChoice }) {
+function GridRowView({
+  row,
+  columns,
+  onPick,
+}: {
+  readonly row: GridRow;
+  readonly columns: number;
+  readonly onPick: PickChoice;
+}) {
   if (row.kind === GRID_ROW.NAME) return <GroupName name={row.name} />;
 
-  const lacking = GRID_COLUMNS - row.choices.length;
+  const lacking = columns - row.choices.length;
 
   return (
     <HStack spacing={0}>
@@ -541,9 +557,10 @@ function IconPickerPage(props: IconPickerSheetProps) {
   const [leading, setLeading] = useState<string | undefined>(undefined);
   const [filtering, setFiltering] = useState(false);
   const { groups, onQuery } = props;
-  const rows = useMemo(() => gridRows(groups), [groups]);
-  const names = useMemo(() => nameRows(rows), [rows]);
   const rowSide = useScaledSize(CHOICE_SIDE) + 2 * (RING_GAP + RING_WIDTH);
+  const columns = gridColumns(rowSide);
+  const rows = useMemo(() => gridRows(groups, columns), [groups, columns]);
+  const names = useMemo(() => nameRows(rows), [rows]);
   const leadRow = leading === undefined ? undefined : rows[Number(leading)];
   const inView = groups.find((group) => group.key === (leadRow?.group ?? groups[0]?.key));
 
@@ -575,8 +592,10 @@ function IconPickerPage(props: IconPickerSheetProps) {
   };
 
   const drawRow = useCallback(
-    ({ item }: { readonly item: GridRow }) => <GridRowView row={item} onPick={onPick} />,
-    [onPick],
+    ({ item }: { readonly item: GridRow }) => (
+      <GridRowView row={item} columns={columns} onPick={onPick} />
+    ),
+    [columns, onPick],
   );
 
   const tabs = props.tabs !== undefined && props.tabs.scopes.length > 1 ? props.tabs : undefined;
@@ -670,8 +689,8 @@ function IconPickerPage(props: IconPickerSheetProps) {
  * end; its tabs, where it has more than one, as the system's segmented
  * control; a filter under them with the color a pick takes beside it, a
  * swatch opening the system's palette, where the tab shown picks a color;
- * and the choices in named groups, each a grid eight even columns wide of
- * pictures or emoji, the ones chosen ringed in copper. Where it offers more
+ * and the choices in named groups, each a grid of even columns, eight at the
+ * default text size and fewer as the reader's text grows, of pictures or emoji, the ones chosen ringed in copper. Where it offers more
  * than one group and nothing is filtered, a bar of them stands over the
  * grid, as the panel's category bar does, each group's glyph or first
  * choice scrolling to it and the group in view ruled under; the name of
