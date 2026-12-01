@@ -82,7 +82,6 @@ import { githubInstallApp } from "../github/github-install-app.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { answerInboxAsk, INBOX_ASK_ANSWER, postInboxThread } from "../inbox/inbox-store.js";
 import { workspaceInvitationsRead } from "../live/reads/workspace-invitations.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import {
@@ -93,6 +92,7 @@ import {
   githubReaching,
   openGithubUser,
 } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 import { INVITATION_MAIL_ENVIRONMENT, invitationMailFromEnvironment } from "./invitation-mail.js";
 import { workspaceGithubProcedures } from "./workspace-github-procedures.js";
@@ -300,7 +300,7 @@ const answered = <A>(
     if (HOSTED_PATHS.has(new URL(request.url).pathname)) {
       const context = yield* Effect.context<never>().pipe(Effect.provide(services));
 
-      const procedures = hostedFetch({
+      const procedures = hostedFetchAsClient({
         workspaceGithub: workspaceGithubProcedures({ resolveUserId: bearerUserId }),
         workspaceInvitations: workspaceInvitationsProcedures({
           resolveUserId: bearerUserId,

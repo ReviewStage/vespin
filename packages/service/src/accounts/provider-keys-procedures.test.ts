@@ -718,28 +718,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a build that names no API version, so cannot be known to read a Cursor key, is answered the account's other keys without it",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts({ ring: KEK.ONE });
-        yield* turnCursorOn(owner);
-        yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC, CURSOR_READ));
-        yield* ask(save(owner, PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR, CURSOR_READ));
-
-        const providersFor = (apiVersion: number | undefined) =>
-          Effect.map(ask(request(owner, { apiVersion })), (answered) =>
-            keysOf(answered).keys.map((key) => key.provider),
-          );
-
-        assert.deepEqual(yield* providersFor(undefined), [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
-        assert.deepEqual(yield* providersFor(CURSOR_READ), [
-          PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          PROVIDER_KEY_PROVIDER.CURSOR,
-        ]);
-      }),
-  );
-
-  it.effect(
     "a save adds a key at the bottom of its provider's keys or replaces the one it names in place, a rename names one, and a removal takes one out, for the bearer's account alone",
     () =>
       Effect.gen(function* () {

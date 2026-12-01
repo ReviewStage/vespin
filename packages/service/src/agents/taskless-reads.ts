@@ -3,8 +3,7 @@
  *
  * A build before `HOSTED_API_VERSION` 6 reads every agent with a task, and
  * fails a whole answer on one null `taskId`, so the service keeps an agent
- * on no task, and what stands on one, out of every answer to it. A request
- * that names no version, a build from before the headers, is one of those.
+ * on no task, and what stands on one, out of every answer to it.
  */
 
 import { presentedClient } from "@repo/features/client-identity";

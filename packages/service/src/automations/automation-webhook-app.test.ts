@@ -27,10 +27,10 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import { type ModelCatalog, modelCatalogOf } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
 import { githubReaching, openGithubUser } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { automationWebhookApp } from "./automation-webhook-app.js";
 import { automationsProcedures } from "./automations-procedures.js";
 
@@ -75,7 +75,7 @@ const standing = Effect.gen(function* () {
   // SAFETY: the automation procedures yield the database, the clock, GitHub, its HTTP client, and the catalog alone, which is all a test provides of the web runtime's services.
   const webServices = automationServices as Context.Context<WebServices>;
 
-  const automations = hostedFetch({
+  const automations = hostedFetchAsClient({
     automations: automationsProcedures({
       resolveUserId: (incoming: Request) =>
         Effect.succeed(

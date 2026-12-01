@@ -37,7 +37,6 @@ import {
 } from "../events/server-events.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import {
   connectWorkspaceGitHub,
@@ -49,6 +48,7 @@ import {
   repositoryIdOf,
   type SentToGitHub,
 } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { installedSkillsProcedures } from "./installed-skills-procedures.js";
 
 /**
@@ -252,7 +252,7 @@ const routes = (github: FakeGitHub) =>
     // SAFETY: the procedures yield the database, the clock, GitHub, and its HTTP client alone, which is all this provides of the web runtime's services.
     const webServices = services as Context.Context<WebServices>;
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       installedSkills: installedSkillsProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(

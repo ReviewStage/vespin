@@ -120,8 +120,6 @@ it.layer(getTestDB())("the push devices route", (it) => {
         const versionsOf = (userId: string) =>
           Effect.map(listPushDevices(userId), (rows) => rows.map((row) => row.apiVersion));
 
-        assert.deepEqual(yield* ask(post(REGISTER_PATH, owner, phone)), DONE);
-        assert.deepEqual(yield* versionsOf(owner), [null]);
         assert.deepEqual(yield* ask(post(REGISTER_PATH, owner, phone, IOS_AT_11)), DONE);
         assert.deepEqual(yield* phonesOf(owner), [phone.token.toLowerCase()]);
         assert.deepEqual(yield* versionsOf(owner), [11]);

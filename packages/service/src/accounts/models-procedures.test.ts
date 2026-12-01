@@ -35,9 +35,9 @@ import { SqlClient } from "effect/sql";
 import { USER_ROLE } from "../admin/admin-access.js";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import { type ModelCatalog, modelCatalogOf } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { modelsProcedures } from "./models-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -128,7 +128,7 @@ const fetchOver = (catalog: Layer.Layer<ModelCatalog>) =>
       ),
     );
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       models: modelsProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(
@@ -306,13 +306,13 @@ it.layer(getTestDB())("the models route", (it) => {
   );
 
   it.effect(
-    "Cursor's models follow the catalog's, each marked unconnected while no Cursor key pays, and a Mac that keeps Cursor's SDK lists Cursor, for an account with Cursor agents on and a client built to read Cursor, and never for one that names no version, or an account with it off",
+    "Cursor's models follow the catalog's, each marked unconnected while no Cursor key pays, and a Mac that keeps Cursor's SDK lists Cursor, for an account with Cursor agents on, and never for an account with it off",
     () =>
       Effect.gen(function* () {
         const catalog = modelCatalogOf(CATALOG);
         const desktop = clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" });
 
-        const cursorOf = (userId: string, client: Readonly<Record<string, string>> | undefined) =>
+        const cursorOf = (userId: string, client: Readonly<Record<string, string>>) =>
           Effect.map(answer(catalog, request(MODELS, { userId, client })), (answered) => {
             // SAFETY: the group answers the wire's models answer; the test reads the two fields it compares.
             const { models } = answered.body as {
@@ -360,7 +360,6 @@ it.layer(getTestDB())("the models route", (it) => {
         assert.deepEqual(yield* macProvidersOf(desktop), [
           [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.CURSOR],
         ]);
-        assert.deepEqual(yield* cursorOf("user-cursor", undefined), []);
         assert.deepEqual(yield* cursorOf("user-without-cursor", desktop), []);
       }),
   );

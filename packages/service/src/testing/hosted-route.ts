@@ -4,7 +4,8 @@
  * A resource's tests hand in a router of that resource alone
  * (`{ account: accountProcedures(seams) }`) and the layer of the services
  * its procedures yield, the test's clock among them; the answer is the
- * `Response` the handler wrote, its bytes as they left it.
+ * `Response` the handler wrote, its bytes as they left it. A request that
+ * names no client is sent as a current build's (`hosted-client.ts`).
  *
  * A refusal a procedure answers that its contract does not declare, which
  * the deployment reports as a defect and answers all the same
@@ -16,8 +17,8 @@ import type { Router } from "@orpc/server";
 import { Cause, Context, Effect, ErrorReporter, type Layer } from "effect";
 import type { HostedContext } from "../orpc/base.js";
 import { UndeclaredRefusal } from "../orpc/errors.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "./hosted-client.js";
 
 /** The request answered by the router over the services the layer builds. */
 export function hostedAnswer<Services>(
@@ -45,7 +46,7 @@ export function hostedAnswer<Services>(
       new Set([...reporters, recorder]),
     );
 
-    const response = yield* Effect.promise(() => hostedFetch(router)(request, watched));
+    const response = yield* Effect.promise(() => hostedFetchAsClient(router)(request, watched));
     const [first] = undeclared;
 
     if (first !== undefined) return yield* Effect.die(first);

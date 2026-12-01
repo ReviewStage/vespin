@@ -215,6 +215,7 @@
     "./testing/clock-driven": "./src/testing/clock-driven.js",
     "./testing/content-policy": "./src/testing/content-policy.js",
     "./testing/github-app-fake": "./src/testing/github-app-fake.js",
+    "./testing/hosted-client": "./src/testing/hosted-client.js",
     "./testing/integration-connect": "./src/testing/integration-connect.js",
     "./testing/model-catalog-fake": "./src/testing/model-catalog-fake.js",
     "./testing/native-harness-fake": "./src/testing/native-harness-fake.js",
