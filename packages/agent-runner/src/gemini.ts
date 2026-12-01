@@ -590,8 +590,14 @@ function answerPermission(
 
   const { toolCall, options } = request.value;
 
-  if (permissionAnswer(toolCall, seen.rules) === PERMISSION_ANSWER.ALLOW) {
+  const answer = permissionAnswer(toolCall, seen.rules);
+
+  if (answer === PERMISSION_ANSWER.ALLOW) {
     return Effect.succeed(selected(options, OPTION_KIND.ALLOW_ONCE));
+  }
+
+  if (answer === PERMISSION_ANSWER.REFUSE) {
+    return Effect.succeed(selected(options, OPTION_KIND.REJECT_ONCE));
   }
 
   const toolName = toolCall.name ?? toolCall.kind ?? "tool";
@@ -1188,6 +1194,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     rules: {
       mode: config.permissionMode ?? PERMISSION_MODE.FULL_ACCESS,
       cwd: config.cwd,
+      home,
       servers: servers.map((server) => server.name),
       allowedCommands: config.allowedCommands ?? [],
       allowedForAgent,
