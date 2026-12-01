@@ -1,0 +1,56 @@
+diff --git a/apple/RNCWebViewImpl.m b/apple/RNCWebViewImpl.m
+index 38904266dc37b006274104f4680778ffbfece369..0773b2c9fc8abd6925e18958164a94e87c7cda77 100644
+--- a/apple/RNCWebViewImpl.m
++++ b/apple/RNCWebViewImpl.m
+@@ -87,19 +87,31 @@ NSString *const CUSTOM_SELECTOR = @"_CUSTOM_SELECTOR_";
+       }
+   }
+ 
+-  if (!self.menuItems) {
+-      return [super canPerformAction:action withSender:sender];
+-  }
+-
+-  return NO;
++  // Vespin: the system's own actions stay beside the custom items, as every app's edit menu keeps them.
++  return [super canPerformAction:action withSender:sender];
+ }
+ - (void)buildMenuWithBuilder:(id<UIMenuBuilder>)builder API_AVAILABLE(ios(13.0))  {
+-    if (@available(iOS 16.0, *)) {
+-      if(self.menuItems){
+-        [builder removeMenuForIdentifier:UIMenuLookup];
+-      }
+-    }
+     [super buildMenuWithBuilder:builder];
++    // Vespin: the custom items join WebKit's own edit menu, inline before the system's, so the menu leads with them and keeps Look Up, Translate and Share and stands beside the selection.
++    if (builder.system != UIMenuSystem.contextSystem || self.menuItems.count == 0) {
++      return;
++    }
++    NSMutableArray<UICommand *> *commands = [NSMutableArray new];
++    for(NSDictionary *menuItem in self.menuItems) {
++      NSString *menuItemLabel = [RCTConvert NSString:menuItem[@"label"]];
++      NSString *menuItemKey = [RCTConvert NSString:menuItem[@"key"]];
++      NSString *sel = [NSString stringWithFormat:@"%@%@", CUSTOM_SELECTOR, menuItemKey];
++      [commands addObject:[UICommand commandWithTitle:menuItemLabel
++                                                image:nil
++                                               action:NSSelectorFromString(sel)
++                                         propertyList:nil]];
++    }
++    UIMenu *custom = [UIMenu menuWithTitle:@""
++                                     image:nil
++                                identifier:@"com.reactnativecommunity.webview.custom"
++                                   options:UIMenuOptionsDisplayInline
++                                  children:commands];
++    [builder insertChildMenu:custom atStartOfMenuForIdentifier:UIMenuRoot];
+ }
+ #else // TARGET_OS_OSX
+ - (void)scrollWheel:(NSEvent *)theEvent {
+@@ -593,7 +605,8 @@ RCTAutoInsetsProtocol>
+ 
+ #if !TARGET_OS_OSX
+   // Allow this object to recognize gestures
+-  if (self.menuItems != nil) {
++  // Vespin: WebKit's own selection opens its edit menu, which holds the custom items (`buildMenuWithBuilder:`), so no long press of our own presents a menu at the finger.
++  if (NO) {
+     UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(startLongPress:)];
+     longPress.delegate = self;
+ 
