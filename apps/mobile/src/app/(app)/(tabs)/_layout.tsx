@@ -86,8 +86,11 @@ function useInboxListStands(segments: readonly string[]): boolean {
 // takes no `prominent`). Note that the bar holds no round + for New task, which
 // held that round slot on iOS 27 and pushed Search in among the tabs, where
 // four labeled tabs left the Inbox's count under the selected tab's glass
-// (the developer, Nov 24, 2026); New task is the compose button on every tab
-// root's bar instead (`useComposeAction`), as Mail and Messages stand it.
+// (the developer, Nov 24, 2026); New task floats over the bar instead, as a
+// round of the system's glass at the trailing foot of Home's, DMs' and
+// Activity's own lists (`NewTaskFloatingAction`, round 4), as Slack stands
+// its compose over its tabs, and stays the compose on Search's and
+// Automations' bars (`useComposeAction`).
 //
 // The bar is `sidebarAdaptable` on an iPhone, as Apple's tab sidebar
 // guidance has it: folded, iOS 27 stands the Duo's tabs as a glass rail on
