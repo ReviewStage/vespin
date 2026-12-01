@@ -1717,7 +1717,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 }
 
 /**
- * The tree's sections inside a list: Managers, Pinned, Following, then My
+ * The tree's sections inside a list: Pinned, Managers, Following, then My
  * tasks heading the member's sections and the repository groups, as the Tasks list and an
  * iPad's sidebar both draw them, as the panel's sidebar does.
  */
@@ -1755,7 +1755,6 @@ function TreeSections({
 
   return (
     <PartedSections>
-      <ManagersSection workspaceId={listing.workspace?.id} managers={placed.rest} hold={hold} />
       {pinned === undefined ? null : (
         <GroupSection
           group={pinned}
@@ -1765,6 +1764,7 @@ function TreeSections({
           placeOf={pinPlaceOf}
         />
       )}
+      <ManagersSection workspaceId={listing.workspace?.id} managers={placed.rest} hold={hold} />
       {tree.following === undefined ? null : (
         <GroupSection group={tree.following} listing={listing} hold={hold} />
       )}
@@ -1805,7 +1805,7 @@ const MANAGERS_WORDS = {
 const NEW_MANAGER_ROUTE = "/new-manager";
 
 /**
- * The workspace's Managers as the Tasks list's first section, above Pinned,
+ * The workspace's Managers as the Tasks list's section under Pinned,
  * as the desktop's sidebar stands them (`sidebar-managers.tsx`): each a
  * task's row with its face in the ring's place (`ManagerTaskRow`), newest
  * started first until a sort is chosen, and its press opening its chat
