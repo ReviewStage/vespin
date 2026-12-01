@@ -423,6 +423,12 @@ const GEMINI_PLAN_SENDERS = [
   },
 ] as const;
 
+/** What a Gemini agent's last launch ran on other than its starter's Google AI plan, which its next launch may turn back to: their API key, as a fallback leaves it, or another provider's plan, as a switch from that provider leaves it. */
+const GEMINI_PLAN_LAST_PAYERS = [
+  { name: "on its starter's key", payer: AGENT_PAYER.API_KEY },
+  { name: "on its starter's Claude plan before a switch", payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION },
+] as const;
+
 /** The line's sender of the kind given, acting for the account. */
 function geminiPlanSender(
   kind: (typeof GEMINI_PLAN_SENDERS)[number]["sender"],
@@ -1051,9 +1057,9 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
         }),
     );
 
-    it.effect(
-      "a Gemini agent whose last launch fell back to its starter's key takes no teammate's line while its starter keeps the Google AI plan its next launch may spend",
-      () =>
+    it.effect.each(GEMINI_PLAN_LAST_PAYERS)(
+      "a Gemini agent whose last launch ran $name takes no teammate's line while its starter keeps the Google AI plan its next launch may spend",
+      ({ payer }) =>
         Effect.gen(function* () {
           const { owner, teammate, taskId } = yield* openTeam;
           yield* saveCredential(owner, PROVIDER_KEY_PROVIDER.GOOGLE, PROVIDER_KEY_KIND.GEMINI_PLAN);
@@ -1067,7 +1073,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             prompt: null,
             repository: null,
             runtime: CONVERSATION_RUNTIME.GEMINI,
-            payer: AGENT_PAYER.API_KEY,
+            payer,
           });
 
           const onKey = Option.getOrThrow(started).agent;

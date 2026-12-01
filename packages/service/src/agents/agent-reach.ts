@@ -180,14 +180,16 @@ const RUNTIME_HARNESS: ReadonlyMap<string, Harness> = new Map(
 );
 
 /**
- * The policy of the plan the agent's next launch could spend: the one its
- * last launch recorded; else, where that plan is its starter's alone and
- * the starter keeps a subscription of the plan its harness launches on,
- * that plan's, since each launch chooses its payer afresh (`turnPayerOf`)
- * and one that fell back to a key may be followed by one on the plan; none
- * where no plan pays, as for a local agent on its Mac's own login. Note
- * that a plan open to every member admits as any other payer does, so only
- * a starter-only plan reads the starter's credentials.
+ * The policy of the plan the agent's next launch could spend: its
+ * starter's alone where its last launch recorded such a plan, or where the
+ * plan its harness launches on is, and its starter keeps a subscription of
+ * it, since each launch chooses its payer afresh (`turnPayerOf`): one that
+ * fell back to a key, or that ran on another provider's plan before a
+ * switch moved the agent to this harness (`switch.ts`), may be followed by
+ * one on this plan; else the recorded plan's; none where no plan pays, as
+ * for a local agent on its Mac's own login. Note that a plan open to every
+ * member admits as any other payer does, so only a starter-only plan reads
+ * the starter's credentials.
  */
 const planPolicyOf = Effect.fnUntraced(function* (
   agent: Pick<Agent, "userId">,
@@ -196,17 +198,17 @@ const planPolicyOf = Effect.fnUntraced(function* (
   const { payer } = routing;
   const recorded = payer === null ? undefined : PLAN_AGENT_WRITER_POLICY.get(payer);
 
-  if (recorded !== undefined || payer === AGENT_PAYER.MAC_SIGN_IN) return recorded;
+  if (recorded === PLAN_AGENT_WRITERS.STARTER || payer === AGENT_PAYER.MAC_SIGN_IN) return recorded;
   const harness = RUNTIME_HARNESS.get(routing.runtime);
   const plan = harness === undefined ? undefined : HARNESS_SPEC[harness].plan;
 
-  if (harness === undefined || plan === undefined) return undefined;
+  if (harness === undefined || plan === undefined) return recorded;
   const policy = PLAN_AGENT_WRITER_POLICY.get(planPayerOfHarness(harness));
 
-  if (policy !== PLAN_AGENT_WRITERS.STARTER) return undefined;
+  if (policy !== PLAN_AGENT_WRITERS.STARTER) return recorded;
   const rows = yield* listAccountProviderKeyRows(agent.userId);
 
-  return rows.some((row) => row.kind === plan) ? policy : undefined;
+  return rows.some((row) => row.kind === plan) ? policy : recorded;
 });
 
 /**
