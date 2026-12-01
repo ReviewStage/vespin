@@ -39,10 +39,9 @@
  * for the list's not naming it: a Cursor model it does not name runs on its
  * id alone (`cursorModelSelectionOf`).
  *
- * Who is offered them is `withCursorModels`'s to say: an account with Cursor agents on
- * (`EXPERIMENT.CURSOR`, each person's own choice), on a client that reads
- * Cursor as a provider (`CURSOR_CLIENT_API_VERSION`); a Mac that runs Cursor
- * lists it among its providers on the same terms (`macsWithCursor`).
+ * Who is offered them is `withCursorModels`'s to say: an account with Cursor
+ * agents on (`EXPERIMENT.CURSOR`, each person's own choice); a Mac that runs
+ * Cursor lists it among its providers on the same terms (`macsWithCursor`).
  */
 
 import type { CursorModelSelection } from "@repo/agent-runner/protocol";
@@ -73,9 +72,6 @@ import { HostedEnvironment } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type OfferedModel, providerModelOf } from "./model-catalog.js";
-
-/** The first hosted API version (`HOSTED_API_VERSION`) whose clients read `cursor` as a provider; a catalog answer to an older one never holds a Cursor entry, which would refuse its whole read. */
-const CURSOR_CLIENT_API_VERSION = 4;
 
 /** Where Cursor lists the models a key may run. */
 const CURSOR_MODELS_URL = "https://api.cursor.com/v1/models";
@@ -634,43 +630,22 @@ function catalogEntriesOf(model: CursorModel): readonly OfferedModel[] {
   ];
 }
 
-/** What decides whether a catalog answer holds Cursor's models: the account's choice of Cursor agents, and the hosted API version the client asking was built against, none where it named none. */
-export interface CursorOffer {
-  readonly experimentOn: boolean;
-  readonly apiVersion: number | undefined;
-}
-
-/** Whether Cursor's models are offered: to an account with Cursor agents on, on a client that reads Cursor as a provider. */
-export function offersCursor(offer: CursorOffer): boolean {
-  return (
-    offer.experimentOn &&
-    offer.apiVersion !== undefined &&
-    offer.apiVersion >= CURSOR_CLIENT_API_VERSION
-  );
-}
-
-/**
- * The models given with Cursor's after them where the offer holds
- * (`offersCursor`), the models as they are where it does not. Note that a
- * reader inside the service, which decodes no wire, passes this build's own
- * `HOSTED_API_VERSION`, so only the account's choice decides there.
- */
+/** The models given with Cursor's after them for an account with Cursor agents on, the models as they are for one without. */
 export function withCursorModels(
   models: readonly OfferedModel[],
-  offer: CursorOffer,
+  cursorOn: boolean,
   cursorModels: readonly CursorModel[],
 ): readonly OfferedModel[] {
-  return offersCursor(offer) ? [...models, ...cursorModels.flatMap(catalogEntriesOf)] : models;
+  return cursorOn ? [...models, ...cursorModels.flatMap(catalogEntriesOf)] : models;
 }
 
 /**
- * The account's devices as the client asking is offered them: Cursor among
- * a device's providers only where the offer holds (`offersCursor`), since a
- * client that reads no Cursor refuses a whole answer naming it, and one
- * offered no Cursor model has no Start for a device to take.
+ * The account's devices as it is offered them: Cursor among a device's
+ * providers only for an account with Cursor agents on, since one offered no
+ * Cursor model has no Start for a device to take.
  */
-export function macsWithCursor(macs: readonly MacOffer[], offer: CursorOffer): readonly MacOffer[] {
-  if (offersCursor(offer)) return macs;
+export function macsWithCursor(macs: readonly MacOffer[], cursorOn: boolean): readonly MacOffer[] {
+  if (cursorOn) return macs;
 
   return macs.map((mac) => ({
     ...mac,

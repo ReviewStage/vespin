@@ -48,10 +48,7 @@
  * Cursor's keys stand behind the account's Cursor experiment while Cursor is
  * built: a save of one is refused as an invalid request unless the account
  * has it on, as a provider the service does not offer it; that is the
- * refusal every procedure declares, so no client's contract widens for it. Every answer leaves Cursor's keys out for a client built before
- * `HOSTED_API_VERSION` 4, since such a build
- * cannot decode a key whose provider is `cursor` and would lose the whole
- * answer over it; it is answered the rest, as if Cursor's were not there.
+ * refusal every procedure declares, so no client's contract widens for it.
  */
 
 import { accountExperimentOn } from "@repo/database/models/account-store";
@@ -70,7 +67,6 @@ import {
   setProviderKeyForAgents,
   setSubscriptionLabel,
 } from "@repo/database/models/provider-key-store";
-import { presentedClient } from "@repo/features/client-identity";
 import {
   CHATGPT_DEVICE_FAILURE_MESSAGE,
   CHATGPT_DEVICE_LOGIN,
@@ -146,16 +142,6 @@ const SUBSCRIPTION_KINDS = Object.values(PROVIDER_KEY_KIND).filter(
 /** Every Claude setup-token's own prefix, an OAuth token's, which no API key carries. */
 const CLAUDE_SETUP_TOKEN_PREFIX = "sk-ant-oat";
 
-/** The first hosted API version whose builds read Cursor as a provider (`client-identity.ts`'s `HOSTED_API_VERSION`). */
-const CURSOR_API_VERSION = 4;
-
-/** Whether the build asking can decode a Cursor key in an answer: one that names a hosted API version from Cursor's on. */
-function readsCursor(request: Request): boolean {
-  const client = presentedClient(request.headers);
-
-  return client !== undefined && client.apiVersion >= CURSOR_API_VERSION;
-}
-
 /** A plan's usage windows as last heard, the shortest first and a length's window on every model before one on a model alone, each left out once its reset has passed. */
 function usageOf(row: ProviderKeyRow, now: number): readonly PlanUsage[] {
   return (row.usageWindows ?? [])
@@ -218,23 +204,20 @@ const summariesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 });
 
-/** Who the keys are answered to: the account, under its deployment's ring, and the request it asked in, whose build says whether it reads Cursor's keys. */
+/** Who the keys are answered to: the account, under its deployment's ring. */
 interface KeysReader {
   readonly userId: string;
   readonly ring: KeyRing;
-  readonly request: Request;
 }
 
 const keysAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
-  { userId, ring, request }: KeysReader,
+  { userId, ring }: KeysReader,
   rejected?: ProviderKeyRejection,
   revocationUnconfirmed = false,
 ) {
-  const cursorRead = readsCursor(request);
-
-  const keys = (yield* summariesOf(userId, PROVIDER_KEY_KIND.API_KEY, ring))
-    .map((read) => read.summary)
-    .filter((key) => cursorRead || key.provider !== PROVIDER_KEY_PROVIDER.CURSOR);
+  const keys = (yield* summariesOf(userId, PROVIDER_KEY_KIND.API_KEY, ring)).map(
+    (read) => read.summary,
+  );
 
   const subscriptions: SubscriptionKeySummary[] = [];
 

@@ -94,7 +94,6 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Clock, Duration, Effect } from "effect";
-import { TASKLESS_LIVE, tasklessLiveParam } from "../../agents/taskless-reads.js";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { instantParam } from "../../sync/live-param.js";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -319,19 +318,17 @@ function liveAgentOf(userId: string, since: Date): SQL {
 
 /**
  * The agents the account's list follows live: those of its live tasks
- * (`liveAgentOf`), and, where `taskless`, every agent on no task, as a
- * Manager is, unarchived or archived at or after `since`, so its own page
- * and its chips read where it stands as a task's agent's do.
+ * (`liveAgentOf`), and every agent on no task, as a Manager is, unarchived
+ * or archived at or after `since`, so its own page and its chips read where
+ * it stands as a task's agent's do.
  */
-function listedAgentOf(userId: string, since: Date, taskless: boolean): SQL {
+function listedAgentOf(userId: string, since: Date): SQL {
   const onNoTask = and(
     isNull(agentTable.taskId),
     or(isNull(agentTable.archivedAt), gte(agentTable.archivedAt, since)),
   );
 
-  return (
-    (taskless ? or(liveAgentOf(userId, since), onNoTask) : liveAgentOf(userId, since)) ?? sql`false`
-  );
+  return or(liveAgentOf(userId, since), onNoTask) ?? sql`false`;
 }
 
 /**
@@ -363,10 +360,9 @@ function issuesStatement() {
  * holds none of;
  * and that the Mac's last beat is not read,
  * because a beat wakes nothing (`deviceSync`) and a window judges a Mac by
- * its own presence read. An agent on no task is read only where `taskless`,
- * for a build that reads a null `taskId` (`tasklessLiveParam`).
+ * its own presence read.
  */
-function agentsStatement(userId: string, narrowed: SQL = sql`true`, taskless = false) {
+function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
   const latest = latestTurnOf(agentTable.conversationId, "latest_turn");
 
   return liveRowsStatement(
@@ -470,13 +466,8 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`, taskless = f
         .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .leftJoinLateral(latest, sql`true`)
         .where(
-          // An agent on a task is listed only where the account reaches the task too, as a read of it by its id is;
-          // one on no task only for a build that reads it, since an older one fails its whole answer on a null task.
-          and(
-            agentVisibleTo(userId),
-            taskless ? undefined : isNotNull(agentTable.taskId),
-            narrowed,
-          ),
+          // An agent on a task is listed only where the account reaches the task too, as a read of it by its id is.
+          and(agentVisibleTo(userId), narrowed),
         ),
   );
 }
@@ -486,9 +477,9 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`, taskless = f
  * of `inbox_item.id`), as the task list answers them and on its rule of who
  * reads them, so a holder the account does not reach reads no row: each
  * item's task with every agent of it, as a task's rows are read by its id,
- * and the agent of each item on no task alone, only where `taskless`.
+ * and the agent of each item on no task alone.
  */
-export function inboxHoldersStatements(userId: string, items: SQL, taskless: boolean) {
+export function inboxHoldersStatements(userId: string, items: SQL) {
   const held = (column: typeof inboxItem.taskId | typeof inboxItem.agentId) =>
     sql`(select ${column} from ${inboxItem} where ${inboxItem.id} in (${items}))`;
 
@@ -497,7 +488,6 @@ export function inboxHoldersStatements(userId: string, items: SQL, taskless: boo
     agents: agentsStatement(
       userId,
       sql`(${agentTable.taskId} in ${held(inboxItem.taskId)} or ${agentTable.id} in ${held(inboxItem.agentId)})`,
-      taskless,
     ),
   };
 }
@@ -723,9 +713,7 @@ export const TASK_LIST_TABLES = [
  * the set by a write, its own row's or a pin's, is answered gone; one that
  * only ages out logs nothing, and the reader lets it go itself at the
  * `liveSince` answered (`standsLive`). Beside them it holds every agent on
- * no task the account sees, unarchived or archived since `liveSince`, for a
- * build that reads one (`tasklessLiveParam`), which it binds from the
- * headers the build names itself in.
+ * no task the account sees, unarchived or archived since `liveSince`.
  *
  * Beside them, every answer carries the workspaces in which the account
  * reaches any task (`workspacesWithTasks`), on the tasks' own rule, so a
@@ -739,18 +727,16 @@ export const TASK_LIST_TABLES = [
 export const tasksRead = bindLiveRead(TASK_LIST_READ, {
   reads: TASK_LIST_TABLES,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
-  serve: (_params, _query, request) =>
+  serve: () =>
     Effect.map(Clock.currentTimeMillis, (now) => ({
       liveSince: String(now - TASK_LIVE_WINDOW_MILLIS),
-      taskless: tasklessLiveParam(request),
     })),
-  statements: ({ userId, liveSince, taskless }) => {
+  statements: ({ userId, liveSince }) => {
     const since = instantParam(liveSince);
-    const carried = taskless === TASKLESS_LIVE.CARRIED;
 
     return {
       tasks: tasksStatement(userId, liveTaskOf(userId, since)),
-      agents: agentsStatement(userId, listedAgentOf(userId, since, carried), carried),
+      agents: agentsStatement(userId, listedAgentOf(userId, since)),
       issues: issuesStatement(),
     };
   },
@@ -761,9 +747,8 @@ export const tasksRead = bindLiveRead(TASK_LIST_READ, {
       tasks: [taskSync, { table: taskPinSync, column: taskPin.taskId }],
       agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
     },
-    statements: ({ userId, liveSince, taskless }, moved) => {
+    statements: ({ userId, liveSince }, moved) => {
       const since = instantParam(liveSince);
-      const carried = taskless === TASKLESS_LIVE.CARRIED;
 
       return {
         tasks: tasksStatement(
@@ -772,8 +757,7 @@ export const tasksRead = bindLiveRead(TASK_LIST_READ, {
         ),
         agents: agentsStatement(
           userId,
-          and(listedAgentOf(userId, since, carried), movedAgents(moved)) ?? sql`false`,
-          carried,
+          and(listedAgentOf(userId, since), movedAgents(moved)) ?? sql`false`,
         ),
         issues: issuesStatement(),
       };
@@ -792,7 +776,6 @@ export const tasksRead = bindLiveRead(TASK_LIST_READ, {
       statements: (params, { keys, first }) => {
         const { userId } = params;
         const since = instantParam(params.liveSince);
-        const carried = params.taskless === TASKLESS_LIVE.CARRIED;
 
         // Note that an agent on no task rides with no task's page, so the first page carries those.
         const ofPage = or(
@@ -805,11 +788,7 @@ export const tasksRead = bindLiveRead(TASK_LIST_READ, {
             userId,
             and(liveTaskOf(userId, since), liveKeysIn(task.id, keys)) ?? sql`false`,
           ),
-          agents: agentsStatement(
-            userId,
-            and(listedAgentOf(userId, since, carried), ofPage) ?? sql`false`,
-            carried,
-          ),
+          agents: agentsStatement(userId, and(listedAgentOf(userId, since), ofPage) ?? sql`false`),
           issues: issuesStatement(),
         };
       },

@@ -293,7 +293,6 @@ export const MANAGER_CHAT_READ = liveRead({
     id: LIVE_PARAM.ID,
     before: LIVE_PARAM.OPTIONAL_TEXT,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
-    reactions: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.SNAPSHOT,
   parts: { messages: MESSAGES },

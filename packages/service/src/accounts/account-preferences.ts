@@ -23,7 +23,6 @@ import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { accountPreferencesWriteSchema } from "@repo/features/account-wire";
 import { contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL_DEFAULT, isChaptersModel } from "@repo/features/chapters-model-choice";
-import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { failureKind } from "@repo/runtime/effect";
@@ -54,7 +53,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { CursorModelCatalog, offersCursor, withCursorModels } from "../providers/cursor-models.js";
+import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
 import {
   type AccountFastOffer,
   ModelCatalog,
@@ -168,14 +167,9 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId));
 
   // Note that Cursor's models are offered as a Start offers them (`accountModelChoices`), so a default the model menu offers is one it takes.
-  const cursor = {
-    experimentOn: row !== undefined && experimentOn(row.experiments, EXPERIMENT.CURSOR),
-    apiVersion: HOSTED_API_VERSION,
-  };
+  const cursor = row !== undefined && experimentOn(row.experiments, EXPERIMENT.CURSOR);
 
-  const cursorModels = offersCursor(cursor)
-    ? yield* (yield* CursorModelCatalog).forAccount(userId)
-    : [];
+  const cursorModels = cursor ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
   const offered = withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels);
   const validated = validateModelChoice(offered, read.success);
