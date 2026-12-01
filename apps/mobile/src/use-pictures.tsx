@@ -140,7 +140,7 @@ function readAhead(view: PictureSourceView): void {
   void Image.prefetch([view.uri], { cachePolicy: "memory-disk", headers: { ...view.headers } });
 }
 
-/** What one page holds of its pictures beside their queries: whose they are, when each was first asked for and when its source was first in hand, which were renewed and counted, and each by its address. */
+/** What one page holds of its pictures beside their queries: whose they are, when each was first asked for and when its latest source was in hand, which were renewed and counted, and each by its address. */
 interface PicturesHeld {
   readonly scope: PictureScope;
   readonly askedAt: Map<string, number>;
@@ -176,7 +176,7 @@ function usePictureById(pictureId: string | undefined): PictureSource | null | u
     enabled: held !== undefined && pictureId !== undefined && accountId !== undefined,
   });
 
-  // Note that each picture is known by its address once it lands, so the loader's word that it drew or failed finds it, and is timed from when it was first asked for and when its source was first in hand.
+  // Note that each picture is known by its address once it lands, so the loader's word that it drew or failed finds it, and is timed from when it was first asked for and when its latest source, a renewed one included, was in hand.
   useEffect(() => {
     if (held === undefined || pictureId === undefined) return;
     const now = performance.now();
@@ -187,7 +187,7 @@ function usePictureById(pictureId: string | undefined): PictureSource | null | u
     if (view === undefined || "failure" in view) return;
     held.byUri.set(view.uri, pictureId);
 
-    if (!held.sourcedAt.has(pictureId)) held.sourcedAt.set(pictureId, now);
+    held.sourcedAt.set(pictureId, now);
   }, [held, pictureId, read.data]);
 
   return pictureId === undefined ? undefined : drawnFrom(read.data, read.isError);

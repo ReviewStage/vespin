@@ -74,7 +74,7 @@ export async function pictureFile(
 ): Promise<string> {
   const askedAt = performance.now();
   const source = await sourceOf(acts, picture, false);
-  const sourcedAt = performance.now();
+  let sourcedAt = performance.now();
 
   if (source.uri.startsWith(DATA_SCHEME)) return source.uri;
   const kept = await keptFile(source.uri);
@@ -85,8 +85,14 @@ export async function pictureFile(
     return kept;
   }
 
-  const landed =
-    (await downloaded(source)) || (await downloaded(await sourceOf(acts, picture, true)));
+  // Note that a renewed source counts toward the source's part of the wait, since the draw waited on it too.
+  let landed = await downloaded(source);
+
+  if (!landed) {
+    const renewed = await sourceOf(acts, picture, true);
+    sourcedAt = performance.now();
+    landed = await downloaded(renewed);
+  }
 
   const file = landed ? await keptFile(source.uri) : undefined;
 
