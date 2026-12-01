@@ -1,0 +1,3 @@
+frames-1x finger->first change 1100 ms, ->settled 2400 ms
+traced-main-1x finger->first change 1235 ms, ->settled 2752 ms
+traced-main-3x finger->first change 1437 ms, ->settled 2887 ms
