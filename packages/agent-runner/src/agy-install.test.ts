@@ -42,6 +42,7 @@ function pinnedTarball(
 
   const pin: AgyInstall = {
     VERSION: "9.9.9",
+    BUILD: "1",
     DIRECTORY: join(root, "opt", "agy"),
     BINARY: "agy",
     MEMBER: "antigravity",

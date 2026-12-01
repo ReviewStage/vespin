@@ -32,6 +32,12 @@ const DOCKERFILE = "apps/web/agent-image/Dockerfile";
 /** Where every `agy` build Google publishes stands, under its release and build id: the one place a pinned build may be fetched from. */
 const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
 
+/** The archive Google publishes for each `agy` build `AGY_PIN.BUILDS` names, under its release and build id. */
+const AGY_ARCHIVES: ReadonlyMap<string, string> = new Map([
+  ["AGY_PIN.BUILDS.x64", "linux-x64/cli_linux_x64.tar.gz"],
+  ["AGY_PIN.BUILDS.arm64", "linux-arm/cli_linux_arm64.tar.gz"],
+]);
+
 /** Each of the Dockerfile's `ARG`s that installs a pinned release, and the pin it is held to. */
 const IMAGE_ARGS = {
   CLAUDE_AGENT_SDK_VERSION: "CLAUDE_CODE_PIN.SDK_VERSION",
@@ -113,7 +119,10 @@ export function pinProblems(pins: AgentPins): readonly string[] {
     }
   }
   for (const build of pins.agyBuilds) {
-    if (!build.archive.startsWith(`${AGY_BUCKET}${build.version}/`)) {
+    const file = AGY_ARCHIVES.get(build.name);
+
+    // Note that each build is held to its own architecture's archive, since the install picks a build by the machine's.
+    if (file === undefined || build.archive !== `${AGY_BUCKET}${build.version}/${file}`) {
       problems.push(
         `${build.name}.ARCHIVE is not Google's build of ${build.version}: ${build.archive}`,
       );

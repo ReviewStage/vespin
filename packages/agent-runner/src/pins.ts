@@ -170,7 +170,7 @@ export interface AgyBuild {
  * Google's own address the first time it needs it, checks its size and
  * SHA-512 before anything of it is kept, and keeps the one binary the
  * tarball holds (`MEMBER`) as root under `DIRECTORY`, one folder per
- * version, on the sandbox's persisted disk, linked as `agy`
+ * build, on the sandbox's persisted disk, linked as `agy`
  * (`agy-install.ts`), where `agy`'s own updater cannot replace it. Each
  * build is on Google's own bucket under the release and build pinned
  * (`tools/oxlint/vespin/guards/agent-pins.ts`), and a bump reads every
@@ -184,7 +184,7 @@ export const AGY_PIN = {
   MANIFEST: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests",
   /** The tarball's one file: the binary. */
   MEMBER: "antigravity",
-  /** Where a sandbox keeps each version it fetched, as `<DIRECTORY>/<VERSION>/<BINARY>`, only root writing it. */
+  /** Where a sandbox keeps each build it fetched, as `<DIRECTORY>/<VERSION>-<BUILD>/<BINARY>`, only root writing it. */
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/agy`,
   BINARY: "agy",
   /** Where the kept binary is linked as `agy`. */

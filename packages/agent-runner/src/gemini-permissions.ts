@@ -157,15 +157,16 @@ function followed(path: string): string | undefined {
   const rest: string[] = [];
   let existing = resolve(path);
 
-  while (lstatSync(existing, { throwIfNoEntry: false }) === undefined) {
-    const parent = dirname(existing);
-
-    if (parent === existing) break;
-    rest.unshift(basename(existing));
-    existing = parent;
-  }
-
+  // Note that a path the filesystem refuses to read, as one through a file, reads as outside, so its call is asked about rather than failed.
   try {
+    while (lstatSync(existing, { throwIfNoEntry: false }) === undefined) {
+      const parent = dirname(existing);
+
+      if (parent === existing) break;
+      rest.unshift(basename(existing));
+      existing = parent;
+    }
+
     return join(realpathSync(existing), ...rest);
   } catch {
     return undefined;

@@ -1202,7 +1202,12 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           new GeminiFailed({ detail: `agy's settings could not be written: ${detailOf(cause)}` }),
       });
 
-      const bashEnv = writeBashEnv();
+      const bashEnv = yield* Effect.try({
+        try: writeBashEnv,
+        catch: (cause) =>
+          new GeminiFailed({ detail: `agy's shell file could not be written: ${detailOf(cause)}` }),
+      });
+
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => rmSync(join(bashEnv, ".."), { recursive: true, force: true })),
       );
@@ -1308,14 +1313,31 @@ const control = Effect.fn("agent-runner/gemini/control")(
   Effect.catch((error) => Effect.succeed(ended(RUNNER_END.FAILED, error.detail))),
 );
 
-/** The launch let go once its controller ended it: the prompt cut short canceled, and the turn's files read. */
+/** Waits for the prompt given to be answered, or `agy` gone, every other signal let go, since the launch is ending. */
+function promptAnswered(launch: GeminiLaunch, prompt: Prompt): Effect.Effect<void> {
+  return Queue.take(launch.signals).pipe(
+    Effect.repeat({
+      until: (signal) =>
+        (signal.kind === SIGNAL.PROMPT_ENDED && signal.prompt === prompt) ||
+        signal.kind === SIGNAL.EXITED,
+    }),
+    Effect.asVoid,
+  );
+}
+
+/** The launch let go once its controller ended it: the prompt cut short canceled and its answer awaited, and the turn's files read. */
 const closeLaunch = Effect.fn("agent-runner/gemini/closeLaunch")(function* (
   launch: GeminiLaunch,
   outcome: LaunchOutcome,
 ) {
-  // A prompt the end cut short is canceled before the launch's last event; closing the launch's scope then ends `agy`.
-  if (launch.state.kind === LAUNCH_STATE.PROMPT) {
+  // A prompt the end cut short is canceled, and its answer awaited a moment, before the turn's files are read and the launch's last event posted; closing the launch's scope then ends `agy`.
+  const { state } = launch;
+
+  if (state.kind === LAUNCH_STATE.PROMPT) {
     yield* launch.agent.notify(ACP.CANCEL, { sessionId: launch.sessionId });
+    yield* promptAnswered(launch, state.prompt).pipe(
+      Effect.timeoutOption(Duration.millis(RUNNER_CONTROL.ANSWER_MS)),
+    );
   }
 
   // A turn the end cut short, or ended without an IDLE, still says what it changed.

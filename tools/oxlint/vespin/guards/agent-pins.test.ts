@@ -73,7 +73,7 @@ describe("pinProblems", () => {
           name: "AGY_PIN.BUILDS.x64",
           version: "1.5.21-6662629461196800",
           archive:
-            "https://example.test/cli_linux_x64.tar.gz?under=/antigravity-cli/1.5.21-6662629461196800/",
+            "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.21-6662629461196800/linux-arm/cli_linux_arm64.tar.gz",
         },
       ],
     });

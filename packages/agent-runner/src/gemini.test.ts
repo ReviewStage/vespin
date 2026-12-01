@@ -479,6 +479,12 @@ it.effect("ends a prompt that hears nothing for the silence bound as failed, can
       reason: RUNNER_END.FAILED,
       detail: GEMINI_SILENT_DETAIL,
     });
+    // The canceled prompt's answer is awaited, so it is posted before the launch's last event.
+    assert.deepEqual(messagesOf(service.applied).at(-2), {
+      type: GEMINI_EVENT.PROMPT_ENDED,
+      sessionId: FAKE_SESSION,
+      stopReason: "cancelled",
+    });
     assert.equal(receivedParams(agy.spawned[0], "session/cancel").length, 1);
   }),
 );

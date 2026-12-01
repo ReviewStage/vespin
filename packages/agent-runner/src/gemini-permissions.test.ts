@@ -2,7 +2,7 @@
  * gemini-permissions.test.ts -- which calls `agy` asks about each mode runs unasked, and which it holds for the member.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -96,6 +96,23 @@ it("holds an edit in Auto that a link in the checkout carries outside it", () =>
     const answer = permissionAnswer(edit(join(checkout, "escape", "new.ts")), {
       ...rules(AUTO),
       cwd: checkout,
+    });
+
+    expect(answer).toBe(ASK);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("holds an edit in Auto whose path runs through a file, rather than failing the ask", () => {
+  const root = mkdtempSync(join(tmpdir(), "gemini-permissions-"));
+
+  try {
+    writeFileSync(join(root, "a-file"), "");
+
+    const answer = permissionAnswer(edit(join(root, "a-file", "new.ts")), {
+      ...rules(AUTO),
+      cwd: root,
     });
 
     expect(answer).toBe(ASK);

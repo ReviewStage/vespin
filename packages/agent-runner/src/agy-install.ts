@@ -3,13 +3,13 @@
  *
  * `agy`'s terms grant no right to redistribute it, so no image of ours
  * carries it (`AGY_PIN`). A sandbox runs this script as root
- * (`sudo -n sh -c`) before it runs `agy`. Where the pinned version is
+ * (`sudo -n sh -c`) before it runs `agy`. Where the pinned build is
  * already kept it only links it. Otherwise it downloads the build for the
  * machine's architecture into a folder of its own beside the kept ones,
  * refuses it unless its size and SHA-512 are the pin's, unpacks the binary
- * alone, and moves it into its version's folder in one rename, so a
+ * alone, and moves it into its build's folder in one rename, so a
  * half-written binary is never kept and two scripts racing keep one whole
- * binary. The version's folder holding the binary is the mark that it was
+ * binary. The build's folder holding the binary is the mark that it was
  * checked. The script prints the binary's path last, and exits non-zero,
  * saying why on stderr, where it kept nothing. It needs `sh`, `curl`,
  * `sha512sum`, `stat`, `tar`, `ln`, and `uname`, which the agents' image
@@ -21,6 +21,7 @@ import { AGY_PIN, type AgyBuild } from "./pins.js";
 /** The pin a script installs: what of `AGY_PIN` it reads. */
 export interface AgyInstall {
   readonly VERSION: string;
+  readonly BUILD: string;
   readonly DIRECTORY: string;
   readonly BINARY: string;
   readonly MEMBER: string;
@@ -39,9 +40,14 @@ function quoted(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
-/** The kept binary's path once the pinned version is installed. */
+/** The folder a pinned build is kept in: its release and build id, so a release Google builds again is fetched again. */
+function keptFolder(pin: AgyInstall): string {
+  return `${pin.DIRECTORY}/${pin.VERSION}-${pin.BUILD}`;
+}
+
+/** The kept binary's path once the pinned build is installed. */
 export function agyPath(pin: AgyInstall = AGY_PIN): string {
-  return `${pin.DIRECTORY}/${pin.VERSION}/${pin.BINARY}`;
+  return `${keptFolder(pin)}/${pin.BINARY}`;
 }
 
 /** The script that keeps the pinned build and links it, as `sudo -n sh -c` runs it. */
@@ -54,7 +60,7 @@ export function agyInstallScript(pin: AgyInstall = AGY_PIN): string {
 
   return [
     "set -eu",
-    `folder=${quoted(`${pin.DIRECTORY}/${pin.VERSION}`)}`,
+    `folder=${quoted(keptFolder(pin))}`,
     `binary=${quoted(agyPath(pin))}`,
     `link=${quoted(pin.LINK)}`,
     'if [ ! -x "$binary" ]; then',
