@@ -145,6 +145,7 @@ import {
   runAgentEditDescription,
   runAgentLookAtPicture,
   runAgentOpenPullRequest,
+  runAgentPostPullRequestEvidence,
   runAgentShowMedia,
   runAgentShowPage,
 } from "../coder-host/agent-doors.js";
@@ -171,6 +172,7 @@ import {
 } from "../coder-host/manager-chat-tools.js";
 import { CREATE_MANAGER_TOOL, runCreateManager } from "../coder-host/manager-create.js";
 import { OPEN_PULL_REQUEST_TOOL } from "../coder-host/pull-request.js";
+import { PULL_REQUEST_EVIDENCE_TOOL } from "../coder-host/pull-request-evidence.js";
 import { sessionsRouter } from "../coder-host/runtime-sessions.js";
 import {
   MANAGER_POST_THREAD_TOOL,
@@ -651,6 +653,11 @@ const CATALOG = [
     gates: [TOOL_GATE.REPOSITORY],
     alwaysLoad: true,
   }),
+  served(
+    PULL_REQUEST_EVIDENCE_TOOL,
+    (admitted, input) => runAgentPostPullRequestEvidence(admitted, input),
+    { gates: [TOOL_GATE.REPOSITORY] },
+  ),
   served(
     EDIT_DESCRIPTION_TOOL,
     (admitted, input, { sandbox }) => runTurnCappedEditDescription(admitted, input, sandbox),

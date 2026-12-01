@@ -1,0 +1,59 @@
+{
+  "type": "object",
+  "properties": {
+    "repository": {
+      "type": "string",
+      "maxLength": 140,
+      "pattern": "^[A-Za-z0-9](?:-?[A-Za-z0-9])*\\/(?!\\.{1,2}$)[A-Za-z0-9_.-]+$",
+      "description": "The repository the pull request is in, as owner/name: your own, or another you work in beside it."
+    },
+    "number": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "description": "The pull request's number."
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "minItems": 1,
+      "maxItems": 6,
+      "description": "What you checked, one short Markdown line each: the tests and checks you ran and what they said, what you clicked through or reproduced, and what you left to CI."
+    },
+    "media": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "The id show_media answered for the file."
+          },
+          "caption": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "What it shows, in one line."
+          }
+        },
+        "required": [
+          "id",
+          "caption"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 6,
+      "description": "Pictures and recordings you showed with show_media in this transcript, by the ids it answered, in the order they are drawn."
+    }
+  },
+  "required": [
+    "repository",
+    "number",
+    "lines"
+  ],
+  "additionalProperties": false
+}
