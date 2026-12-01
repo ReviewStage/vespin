@@ -59,7 +59,12 @@ import {
   inboxAnsweredMarks,
   inboxHeldAsks,
 } from "@repo/features/inbox-settled-asks";
-import { INBOX_STATUS, type InboxItem, inboxWaitsOn } from "@repo/features/inbox-wire";
+import {
+  INBOX_BOUNDS,
+  INBOX_STATUS,
+  type InboxItem,
+  inboxWaitsOn,
+} from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
@@ -1318,6 +1323,15 @@ function ThreadDetail({
 
   const messageWords = useMemo(() => messages.map((message) => message.words), [messages]);
 
+  // Note that the rule under the thread's first message counts the replies it holds, never the reader's sends that did not go, which stand after them, and stands only once the whole thread is read, since until then the row's latest messages stand and the first of them is no root.
+  // Note too that a read keeps a long thread's first message and its latest `MAX_MESSAGES_READ` alone, counting none of the rest, so a thread holding more than that stands no rule rather than a count short of its replies.
+  const thread = item.thread ?? [];
+  const root = thread[0];
+  const whole = listed.reading !== true && thread.length <= INBOX_BOUNDS.MAX_MESSAGES_READ;
+
+  const replies =
+    whole && root !== undefined ? { root: root.id, count: thread.length - 1 } : undefined;
+
   const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
 
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
@@ -1428,6 +1442,7 @@ function ThreadDetail({
       pathActions={pathActions}
       title={title}
       messages={drawn}
+      replies={replies}
       opening={events.get(-1)}
       repository={holderRepository(holder)}
       onOpenLink={openLink}
