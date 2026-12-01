@@ -1283,8 +1283,9 @@ export function postTurnToSlack(
     const [newest] = journal.ok ? journal.value : [];
     const words = newest === undefined ? undefined : lastSaid(newest.message);
     const link = yield* agentLink(turn.userId, agent.value.organizationId, agent.value.id);
-    // Note that a Manager's own turn posts under its name and face, as its send_slack_message does.
-    const sender = yield* slackSenderOf(agent.value);
+    // Note that a Manager's own turn posts under its name and face, as its send_slack_message does,
+    // and as the bot where that read fails, because the post is already claimed and a retry would skip it.
+    const sender = yield* slackSenderOf(agent.value).pipe(Effect.orElseSucceed(() => undefined));
     const from = sender === undefined ? undefined : { sender };
 
     if ("run" in place.value) {
