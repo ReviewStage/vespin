@@ -28,8 +28,8 @@ We build Vespin, so read this with that in mind. We checked every Conductor fact
 | Agents | [Claude Code, Codex, Cursor, OpenCode](https://www.conductor.build/docs/faq) | Claude Code, Codex |
 | Model billing | [Your own subscriptions or API keys](https://www.conductor.build/docs/cloud/faq) | Your own Claude or ChatGPT plan, or an API key |
 | Price of the tool | [No charge right now](https://www.conductor.build/docs/faq); cloud compute pricing [planned](https://www.conductor.build/docs/cloud/faq) | Free app. $10 of cloud usage a month included per workspace; more needs billing set up |
-| Apps | Mac app | Mac app (Apple silicon) and a web app; Linux machines for agents |
-| Team workspace | [Multiplayer](https://www.conductor.build/docs/cloud/faq) on Team plans, which are invite-only | Yes, in every workspace |
+| Apps | [Mac app and an iPhone app](https://www.conductor.build) | Mac app (Apple silicon) and a web app; Linux machines for agents |
+| Team workspace | [Shared workspaces with other Pro users, and multiplayer on Team plans](https://www.conductor.build/docs/cloud/faq), which are invite-only | Yes, in every workspace |
 | Git host for cloud work | [GitHub](https://www.conductor.build/docs/cloud/faq) | GitHub |
 | Source | Not published | Open source, Apache-2.0 |
 
@@ -45,7 +45,7 @@ Conductor ships its own copies of Claude Code and Codex and also runs Cursor and
 
 ## Working as a team
 
-Conductor's Team plans, which are invite-only, let people in one organization [share cloud workspaces and prompt agents together](https://www.conductor.build/docs/cloud/faq) in real time.
+On Pro, Conductor lets you [share workspaces with other Pro users](https://www.conductor.build/docs/cloud/faq), and its Team plans, which are invite-only, let people in one organization share cloud workspaces and prompt agents together in real time. Its [routines](https://www.conductor.build/changelog/0.85.0-sections-routines-and-a-new-model-picker) start agents on a schedule or on GitHub triggers.
 
 Vespin is built around a shared workspace in every plan. Anyone in the workspace can open a teammate's tasks and agents, an agent posts to your inbox only when it needs a decision, an answer, a to-do done by hand, or a review, and a teammate can fork your agent to carry on with their own plan. A Slack bot starts agents from a mention, automations start them on a schedule or a GitHub or Sentry event, and a Manager, a long-lived agent you hand work to, starts and follows other agents for you. You can open all of it from the Mac app or from a browser, including on a phone.
 
@@ -59,6 +59,6 @@ Vespin is built around a shared workspace in every plan. Anyone in the workspace
 ## When Vespin is the better choice
 
 - You want one inbox that tells you which agent needs you, across a team.
-- You want agents started from Slack, a schedule, or a GitHub or Sentry event, not only by hand.
+- You want agents started from a Slack mention or a Sentry issue, as well as a schedule or a GitHub event.
 - You want to run agents on a Linux server of your own, or open your work from a browser or phone.
 - You want the code to be open source.
