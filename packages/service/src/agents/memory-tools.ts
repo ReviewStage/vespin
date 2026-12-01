@@ -6,6 +6,7 @@ import {
   type MemoryKeepScope,
   type MemoryScope,
   type MemorySource,
+  type StoredMemory,
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
 import { turnAsker } from "@repo/database/models/turn-asker";
@@ -13,7 +14,6 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { dateTimeSchema } from "@repo/features/date-mention";
 import { MEMORY_BOUNDS, type MemorySummary, memoryIdSchema } from "@repo/features/memory-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import {
@@ -30,20 +30,13 @@ import {
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../core.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import {
-  type AgentCall,
-  callerAgent,
-  callerUserId,
-  callerWorkspace,
-  callerWorkspaceId,
-} from "./agent-tools.js";
+import { type AgentCall, callerAgent, callerUserId, callerWorkspace } from "./agent-tools.js";
 import {
   forgetProvenance,
   type MemoryProvenance,
   recallSource,
   rememberProvenance,
 } from "./memory-provenance.js";
-import { EXPERIMENT_OFF_REFUSAL, experimentOnIn } from "./workspace-experiment-on.js";
 
 /**
  * memory-tools.ts -- a coding agent's `save_memory` and `search_memory`: the workspace's shared memory of settled facts, kept and searched as the agent works.
@@ -198,9 +191,6 @@ const MEMORY_REFUSAL = {
   NOT_FOUND:
     "Not remembered: the memory it replaces no longer exists, as a member may have " +
     "forgotten it. Remember it without replaces if it still matters.",
-  FULL:
-    `Not remembered: the workspace already holds ${MEMORY_BOUNDS.MAX_MEMORIES} memories. ` +
-    "Correct an existing memory with replaces instead.",
   UNAVAILABLE: "Memory is unavailable right now; carry on without it.",
 } as const;
 
@@ -323,6 +313,16 @@ function listedRecord(memory: MemorySummary): WireRecord {
   };
 }
 
+/** What a keep at the bound says of the memories it displaced, so the agent knows a fact it may still need is gone. */
+const DISPLACED_NOTE =
+  `The workspace already held ${MEMORY_BOUNDS.MAX_MEMORIES} memories, so the least recently ` +
+  "used was forgotten to make room. Keep it again if it still matters.";
+
+/** A memory displaced by a keep as the model reads it: its id and words. */
+function displacedRecord(memory: StoredMemory): WireRecord {
+  return { id: memory.id, text: memory.text };
+}
+
 /** A store that could not be reached is the one refusal, logged for the operator and said to the model, so the turn carries on. */
 const orUnavailable = <R>(
   effect: Effect.Effect<WireRecord, StoreFailure, R>,
@@ -336,7 +336,6 @@ const SAVE_REFUSAL_WORDS = {
   [WORKSPACE_MEMORY_SAVE.NOT_MEMBER]: MEMORY_REFUSAL.UNAVAILABLE,
   [WORKSPACE_MEMORY_SAVE.CREDENTIAL]: MEMORY_REFUSAL.CREDENTIAL,
   [WORKSPACE_MEMORY_SAVE.NOT_FOUND]: MEMORY_REFUSAL.NOT_FOUND,
-  [WORKSPACE_MEMORY_SAVE.FULL]: MEMORY_REFUSAL.FULL,
 } as const;
 
 /** One call of `save_memory` in the call's workspace, as the member's words, kept by the one keep every surface makes (`saveWorkspaceMemory`): the memory kept or corrected, or why nothing was. */
@@ -360,6 +359,9 @@ export function runRemember(
               status: ACTION_RESULT_STATUS.ACCEPTED,
               outcome: answer.outcome,
               memory: memoryRecord(answer.memory),
+              ...(answer.displaced.length === 0
+                ? undefined
+                : { displaced: answer.displaced.map(displacedRecord), note: DISPLACED_NOTE }),
             }
           : rejected(SAVE_REFUSAL_WORDS[answer.kind]),
     ),
@@ -526,9 +528,7 @@ function runForget(
  * tool reads them (`callerWorkspace`), then the call itself. An agent whose
  * workspace cannot be read for its starter now keeps and recalls nothing.
  * The member the call acts as is its starter unless `member` reads another,
- * as a Manager's keep reads its asker (`keeperOf`). Note that one whose workspace has Memory off (`EXPERIMENT.MEMORY`) never
- * reaches here, because the catalog refuses its call at the `MEMORY` gate
- * (`tool-catalog/catalog.ts`'s `callTool`).
+ * as a Manager's keep reads its asker (`keeperOf`).
  */
 function agentMemory(
   call: AgentCall,
@@ -540,10 +540,6 @@ function agentMemory(
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return orUnavailable(
     Effect.gen(function* () {
-      if (!(yield* experimentOnIn(callerWorkspaceId(call.caller), EXPERIMENT.MEMORY))) {
-        return rejected(EXPERIMENT_OFF_REFUSAL);
-      }
-
       const userId = yield* member(call.caller);
       // Provenance reads the calling agent's turn; a member's call is their own words, and has none.
       const agent = callerAgent(call.caller);

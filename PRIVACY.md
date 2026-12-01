@@ -47,9 +47,8 @@ Owners and admins can invite people by email, upload a workspace photo, and
 connect a GitHub App installation. Within a workspace we store each task's
 name, its description (a Markdown document written by members and agents) with its
 full revision history, comments on the description, inbox items and their answers,
-pages that agents make, pictures and short videos added to any of these, and,
-if the Memory experiment is on, short facts agents save about how your team
-works. Every member of the workspace can see all of this. Agents record their
+pages that agents make, pictures and short videos added to any of these, and
+short facts agents save about how your team works. Every member of the workspace can see all of this. Agents record their
 browser's videos as WebM, which iPhones cannot play, so for each video an agent records
 in a cloud sandbox, we also keep an MP4 copy, made in that agent's sandbox.
 The copy is shown to the same people as its video, is deleted with it, and is
@@ -307,7 +306,14 @@ on those same steps, whether it came from the copy the app kept on the phone
 or was read from the Service, and how, whose picture it was (an agent's, a thread's,
 a description's, or a comment's), its size rounded to a step (under 100 KB,
 500 KB, 1 MB, 3 MB, or larger), and the app's build number, never which
-picture it was or what it showed. They go through the Service, as the Mac
+picture it was or what it showed, and, each time you tap, how long the app
+took to hear the tap after your finger lifted, each time you stop typing in
+a message box, how many keys you typed and how long the app took to hear
+them (nearly the slowest, and the slowest), and each time a row's menu
+opens, how long it took from your finger landing, each rounded down to a
+step (under 4 thousandths of a second, then steps from 4 thousandths up to
+10 seconds or more), and the app's build number, never what you tapped,
+what you typed, or which row it was. They go through the Service, as the Mac
 app's do, and the app holds no PostHog key of its own.
 
 The Mac app and the web app also count each file Vespin refuses to attach

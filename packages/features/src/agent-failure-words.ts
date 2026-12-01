@@ -73,7 +73,7 @@ const MENDED_BY_NEW_AGENT: ReadonlySet<AgentFailure> = new Set([
 /**
  * Why an agent whose host stopped beating while its turn ran failed, said
  * whole in place of a failure's words: the host by its name, and that what
- * it did not push stays there, which its row's Continue in the cloud leaves behind.
+ * it did not push stays there.
  */
 export function hostLostWords(host: string): string {
   return `${host} went offline. Unpushed changes stay on it.`;

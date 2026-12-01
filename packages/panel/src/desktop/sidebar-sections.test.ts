@@ -17,7 +17,6 @@ import { type PinMove, TASK_MARK, type TaskMark } from "@repo/features/tasks-mod
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -1926,7 +1925,7 @@ const PINNED_MANAGER: ListedAgent = {
 };
 
 test("a pinned Manager stands among the pinned tasks, and dragged between two of them is given a place between theirs on its agent's pin", async () => {
-  handState({ [EXPERIMENT.MANAGERS]: true });
+  handState({});
   const asked = noneAsked();
 
   const sidebar = await mountDraggable([PINNED, SECOND_PIN], SECTIONS, asked, {
@@ -1973,7 +1972,7 @@ const MANAGER_IN_LAUNCH: TaskSections = {
 
 /** The sidebar listing both tasks and the kept Manager over `sections`, laid out down one column, what a drag asks heard by `asked`. */
 async function mountWithManager(sections: TaskSections, asked: Asked): Promise<HTMLElement> {
-  handState({ [EXPERIMENT.MANAGERS]: true });
+  handState({});
 
   const sidebar = await mountDraggable([INVITES, RETRIES], sections, asked, {
     listedAgents: [KEPT_MANAGER],
@@ -1988,7 +1987,7 @@ async function mountWithManager(sections: TaskSections, asked: Asked): Promise<H
 }
 
 test("a Manager open in a section stands under the folded Tasks head, as an open task does", async () => {
-  handState({ [EXPERIMENT.MANAGERS]: true });
+  handState({});
 
   const sidebar = await mountDraggable([INVITES, RETRIES], MANAGER_IN_LAUNCH, noneAsked(), {
     listedAgents: [KEPT_MANAGER],
@@ -2012,7 +2011,7 @@ test("a Manager open in a section stands under the folded Tasks head, as an open
 });
 
 test("a pinned Manager kept in a section, dragged onto Tasks, is unpinned and leaves the section too", async () => {
-  handState({ [EXPERIMENT.MANAGERS]: true });
+  handState({});
   const asked = noneAsked();
 
   const sidebar = await mountDraggable([INVITES, RETRIES], MANAGER_IN_LAUNCH, asked, {

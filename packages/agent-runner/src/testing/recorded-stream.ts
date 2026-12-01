@@ -100,13 +100,14 @@ function partial(text: string): Recorded {
   };
 }
 
-function result(subtype: string) {
+function result(subtype: string, said: { readonly local_command?: string } = {}) {
   return {
     type: "result",
     subtype,
     is_error: subtype !== "success",
     session_id: SESSION,
     uuid: nextUuid(),
+    ...said,
   } satisfies Recorded;
 }
 
@@ -268,6 +269,66 @@ export const SHORT_TURN: readonly Step[] = [
   { emit: said("Done.") },
   { stopHook: NOTHING_IN_FLIGHT },
   { emit: result("success") },
+];
+
+/**
+ * A `/goal` the CLI would not set, as where the project's settings disable
+ * hooks: the command answers without entering the agent loop, which the
+ * SDK's `result` says by naming it (`local_command`).
+ */
+export const GOAL_REFUSED_TURN: readonly Step[] = [
+  { emit: INIT },
+  { emit: said("/goal is unavailable.") },
+  { emit: result("success", { local_command: "goal" }) },
+];
+
+/** Claude Code's documented warning that an error the developer has to fix cleared the goal, as the SDK's banner (`SDKInformationalMessage`). */
+function unrecoverableWarning() {
+  return {
+    type: "system",
+    subtype: "informational",
+    content:
+      "Goal cleared after an unrecoverable error: credit balance is too low. Run /goal again to continue",
+    level: "warning",
+    session_id: SESSION,
+    uuid: nextUuid(),
+  } satisfies Recorded;
+}
+
+/**
+ * A `/goal` whose turn failed on an error the developer has to fix: Claude
+ * Code clears the goal, saying so in its documented warning, a banner
+ * (`SDKInformationalMessage`), ahead of the failed `result`.
+ */
+export const GOAL_UNRECOVERABLE_TURN: readonly Step[] = [
+  { emit: INIT },
+  { emit: unrecoverableWarning() },
+  { emit: result("error_during_execution") },
+];
+
+/**
+ * A turn that failed on an error the developer has to fix, its goal cleared,
+ * held until a `/goal` line interrupts it and the CLI takes the line: the
+ * warning, then the failed turn's `result`, which names none of the line's,
+ * then the turn the line opened, which sets the new goal.
+ */
+export const GOAL_REPLACED_PAST_UNRECOVERABLE: readonly Step[] = [
+  { emit: INIT },
+  { emit: said("Working toward the goal.") },
+  { untilInterrupted: true },
+  { awaitPrompt: true },
+  { emit: unrecoverableWarning() },
+  { emit: result("error_during_execution"), namesNoPrompt: true },
+  { emit: said("Working toward the new goal.") },
+  { emit: result("success") },
+];
+
+/** A resumed session's stray `result`, naming no prompt, then a `/goal` the CLI would not set (`GOAL_REFUSED_TURN`). */
+export const STRAY_RESULT_THEN_GOAL_REFUSED: readonly Step[] = [
+  { emit: INIT },
+  { emit: STRAY_RESULT, namesNoPrompt: true },
+  { emit: said("/goal is unavailable.") },
+  { emit: result("success", { local_command: "goal" }) },
 ];
 
 /** A resumed session's stray `result` (`STRAY_RESULT`), then the turn that answers the service's message. */

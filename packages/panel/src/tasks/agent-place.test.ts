@@ -2,32 +2,24 @@
 
 import assert from "node:assert/strict";
 import { SANDBOX_STATE } from "@repo/features/agent-sandbox-wire";
-import {
-  AGENT_MACHINE,
-  type AgentRunsOnRequest,
-  type AgentSummary,
-} from "@repo/features/agent-wire";
+import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import type { MacOffer } from "@repo/features/models-wire";
 import { TOOL_BLOCK, TOOL_STATE } from "@repo/features/tool-call-block";
 import { CALL_KIND } from "@repo/features/turn-rows";
 import { AGENT_ACT_KIND } from "@repo/host/contract";
-import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
 import { appBridge } from "../app-bridge.js";
-import { OpenSettingsProvider } from "../open-settings.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handBeats, handHostReads, handState } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { useCallRoute } from "./agent-machines.js";
 import { AgentPlace } from "./agent-place.js";
-import type { PlaceMove } from "./move-agent.js";
 import { CallPlaceProvider, TranscriptTool } from "./transcript-blocks.js";
 
 /**
- * agent-place.test.ts -- the chip an agent's box wears says where it runs: a device named with its standing as the window's shared presence read says it, not as the agent's own read once did, or the cloud, which a reader hears with its sandbox's state and whose popover lists that state and the sandbox's size; and where a move is offered, it lists the places to move the agent to, or where to add a Mac where the member has none.
+ * agent-place.test.ts -- the chip an agent's box wears says where it runs: a device named with its standing as the window's shared presence read says it, not as the agent's own read once did, or the cloud, which a reader hears with its sandbox's state and whose popover lists that state and the sandbox's size.
  * Synthetic ids and names.
  */
 
@@ -169,69 +161,6 @@ test("a cloud agent's chip reads Cloud alone, a reader hearing its sandbox's sta
 
   await placeOf({}, undefined);
   assert.equal(placeChip().getAttribute("aria-label"), "Machine: Cloud, Off");
-});
-
-/** The cloud agent's chip drawn with the move given, opened on its Agent runs in row, and the places its submenu lists, the settings the window was asked to open kept. */
-async function placeMenuOf(move: PlaceMove, opened: SettingsLink[]): Promise<HTMLElement[]> {
-  clear();
-  fakeActPort({});
-  handState({});
-  handBeats({});
-  writeAppState(await appBridge().requestAppState());
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() =>
-    root.render(
-      withQueryClient(
-        createElement(
-          OpenSettingsProvider,
-          { value: (link: SettingsLink) => opened.push(link) },
-          createElement(AgentPlace, {
-            agent: { id: AGENT_ID },
-            move,
-          }),
-        ),
-      ),
-    ),
-  );
-  await settle();
-  act(() => container.querySelector<HTMLButtonElement>('button[aria-label^="Machine"]')?.click());
-  act(() => document.querySelector<HTMLElement>('[role="option"]')?.click());
-
-  return [
-    ...document.querySelectorAll<HTMLElement>(
-      '[role="listbox"][aria-label="Move this agent to"] [role="option"]',
-    ),
-  ];
-}
-
-test("where a move is offered, Agent runs in opens the places, Cloud wearing its sandbox's dot, and moves the agent to the one picked, and with no Mac sends the member to add one", async () => {
-  const moved: AgentRunsOnRequest[] = [];
-  const opened: SettingsLink[] = [];
-  const studio: MacOffer = { deviceId: DEVICE, name: "Studio", providers: [] };
-
-  const withMac = {
-    devices: [studio],
-    moveTo: (to: AgentRunsOnRequest) => moved.push(to),
-    pushedOnly: false,
-    detail: undefined,
-  };
-
-  const rows = await placeMenuOf(withMac, opened);
-  assert.equal(rows[0]?.querySelector('[role="img"]')?.getAttribute("aria-label"), "Off");
-  assert.deepEqual(
-    rows.map((row) => row.textContent?.includes("Studio") ?? false),
-    [false, true],
-  );
-  act(() => rows[1]?.click());
-  assert.deepEqual(moved, [{ machine: AGENT_MACHINE.DEVICE, deviceId: DEVICE }]);
-
-  const bare = await placeMenuOf({ ...withMac, devices: [] }, opened);
-  act(() => bare.find((row) => row.textContent?.includes("Add a machine"))?.click());
-  assert.deepEqual(opened, [{ page: SETTINGS_VIEW.HOSTS }]);
-  assert.equal(moved.length, 1);
 });
 
 test("the machines an agent may also run commands on stand under where it runs, each with its dot, a teammate's face, what it may do there, and Default on the default; a pick of another sets it, drawn from the press while the service has yet to answer and no longer once a newer pick answered; a local agent's chip lists the same machines", async () => {

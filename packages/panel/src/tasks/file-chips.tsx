@@ -1,9 +1,14 @@
 import { chipBase64, type FileChip } from "@repo/features/attachment-model";
-import { fileMarkers, isPictureName } from "@repo/features/file-marker";
+import {
+  fileMarkers,
+  isPictureName,
+  type MarkedPictures,
+  markedPictures,
+} from "@repo/features/file-marker";
 import { AttachmentRef } from "@repo/ui";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactNode, useState } from "react";
-import { AttachmentViewer } from "./attachment-viewer.js";
+import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 
 /**
@@ -41,6 +46,31 @@ function namedBy(file: FileChip, name: string): boolean {
 /** The files a message carries as a copy of it finds them, by the name its words' markers give each (`useMessageCopy`). */
 export function filesByName(files: readonly FileChip[]): Pick<WordFiles, "file"> {
   return { file: (name) => files.find((each) => namedBy(each, name)) };
+}
+
+/** A file of a person's message as its words name it. */
+interface NamedFile {
+  readonly name: string;
+  readonly mediaType: string;
+}
+
+/**
+ * A person's words and files with each picture marked in the words as a
+ * picture (`markedPictures`), so each picture they put in draws as its chip
+ * on every surface, one their words never named, as a Slack message's or a
+ * line of pictures alone, at the start of the words.
+ */
+export function markedPictureFiles<File extends NamedFile>(
+  words: string,
+  files: readonly File[],
+  /** The pictures the words already draw where they stand, by their address, which take no marker. */
+  drawn?: ReadonlySet<File>,
+): MarkedPictures<File> {
+  return markedPictures(words, files, {
+    nameOf: (file) => file.name,
+    isPicture: (file) => file.mediaType.startsWith("image/") && drawn?.has(file) !== true,
+    renamed: (file, name) => ({ ...file, name }),
+  });
 }
 
 /** A file's pill: a picture's thumbnail, or any other file's type, and its open where its bytes are here; without `onOpen`, an inert pill hanging nothing, as a row's line draws it. */
@@ -97,8 +127,11 @@ type UseWordFileViewerResult = {
   readonly viewer: ReactNode;
 };
 
-/** The viewer a message's files open in: open one by its name, walking `files` from it, and the viewer while one is open. */
-function useWordFileViewer(files: readonly FileChip[]): UseWordFileViewerResult {
+/** The viewer a message's files open in: open one by its name, walking `files` from it, and the viewer while one is open, offering `action` beside Download where it is given. */
+function useWordFileViewer(
+  files: readonly FileChip[],
+  action: ViewerAction | undefined,
+): UseWordFileViewerResult {
   // The file open, by its name, so a file taken off meanwhile closes it rather than opening its neighbor.
   const [viewing, setViewing] = useState<string | undefined>(undefined);
   const at = viewing === undefined ? -1 : files.findIndex((file) => file.name === viewing);
@@ -110,6 +143,7 @@ function useWordFileViewer(files: readonly FileChip[]): UseWordFileViewerResult 
         at={at}
         onAt={(next) => setViewing(files[next]?.name)}
         onClose={() => setViewing(undefined)}
+        action={action}
       />
     );
 
@@ -162,9 +196,15 @@ export function useWordFiles(
   files: readonly FileChip[],
   words: string,
   uploading = false,
+  action?: ViewerAction | undefined,
 ): ShownWordFiles {
   const placed = filesInWords(files, words);
-  const viewer = useWordFileViewer(placed.filter((file) => file.url !== ""));
+
+  const viewer = useWordFileViewer(
+    placed.filter((file) => file.url !== ""),
+    action,
+  );
+
   const file = (name: string) => files.find((each) => namedBy(each, name));
 
   const chip = (name: string) => (

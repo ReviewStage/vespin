@@ -25,7 +25,7 @@ builds a control of its own.
   `BarMenu` such as the ⋯ menu, an
   act, a search, and the acts at its foot, the list shown or hidden as its
   caller says), `EmptyState`, `PageHeader`, `ThreadPage`, `Button`, `Chip` and
-  `ScopePicker` (a list's scopes as the system's segmented control, or its menu picker in a split view's narrow list column), `FieldChip` and `StatusChip`, the ask's cards (`ChoiceList`
+  `ScopePicker` (a list's scopes as the system's segmented control, its menu picker in a split view's narrow list column, or a row of glass chips where they outrun a segmented control), `FieldChip` and `StatusChip`, the ask's cards (`ChoiceList`
   for a decide, `StepList` for a do with its `AskActs`, `AnswerFields` for an
   answer's fields, and `AskNote` for what a send that did not go said),
   `PullRequestCard`, a pull request's page (`PullRequestHead`, `MarkRow`
@@ -202,9 +202,13 @@ builds a control of its own.
   panel's three lines (the task's status ring and name, then the thread's
   title and time, then the glyph and words of what it asks; an agent's own
   thread, with no task, in two), `TaskRow` a task on one line, as the
-  panel's sidebar row draws it (its status ring; its name,
-  set in semibold while it has news with no unread dot; and at its end the
-  stop sign of a blocked task, a thread that needs you, its sub-tasks as a
+  panel's sidebar row draws it in Home's look (`ROW_HEAD_LOOK.HOME`, round
+  4, Nov 27, 2026: its 24 pt mark at the layout margin, 44 pt tall, as
+  Slack's channel rows stand; its status ring, or a Manager's or an agent's
+  tile with its `KindBadge`, MANAGER or AGENT, after its name; its name,
+  set in bold while it has news with no unread dot; and at its end the
+  stop sign of a blocked task, the count of its threads that need you
+  (`NeedsYouDot`'s count, in the attention fill), its sub-tasks as a
   ring and "2/5", one mark for its agents, the face of who is on it where
   that is someone other than the reader or the dashed mark where no one is,
   and when it last moved, the agents' mark and then the sub-tasks' progress
@@ -341,9 +345,9 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   marks do. An Inbox thread stands as Mail's message rows do, its three
   lines in Mail's type 8 pt from its top and bottom
   (`ROW_INSET.THREAD_VERTICAL`, `THREAD_LINE_GAP` between its lines), while
-  a task's row keeps one line 44 pt tall and draws no dot, its ring
-  standing where a dotted row's stands past the dot and the gutter
-  (`inset.lead`), so the two line up. A row a
+  a task's row keeps one line 44 pt tall and draws no dot, its 24 pt mark
+  standing at the layout margin (`LEAD_COLUMN.TASK`), where a section's
+  head over it stands its glyph. A row a
   split view's list keeps selected stands on a rounded `SELECTED` fill set in
   from the column's edges (`ROW_INSET.FILL`), its hairlines stepping aside, as
   Mail's selected message does; its words don't move.
@@ -406,7 +410,10 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   control under its title, as Mail and the App Store switch a list's views;
   in a split view's 320 pt list column, which cuts the segments' words
   short, the system's menu picker naming the scope chosen
-  (`SCOPE_LOOK.MENU`). A list with rows stands them as its first row
+  (`SCOPE_LOOK.MENU`); and where they outrun a segmented control, as
+  Search's five do on an iPhone, a row of the system's glass buttons
+  scrolling sideways, the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
+  developer's pick, Nov 30, 2026). A list with rows stands them as its first row
   (`RowList`'s `scopes`), so they scroll away with the rows as Mail's
   categories do; one listing nothing stands them over its empty state
   (`ScopePicker`), so another scope is one tap away. The Inbox's list stands

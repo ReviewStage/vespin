@@ -19,9 +19,10 @@ env:
     visible: "Activity"
     timeout: 30000
 - takeScreenshot: inbox
-# New task opens as a sheet over the tabs, from the Inbox bar's compose in
-# either window, and Cancel puts the empty sheet away unasked. Note that it is opened here, on the Inbox, since
-# an iPad's Search tab turns its floating tabs into the search field, which
+# New task opens as a sheet over the tabs, from the Inbox's New task (its
+# round over an iPhone's tab bar, an iPad bar's compose) in either window,
+# and Cancel puts the empty sheet away unasked. Note that it is opened here,
+# on the Inbox, since an iPad's Search tab turns its floating tabs into the search field, which
 # leaves no tab to go back by.
 - tapOn: "New task"
 - assertVisible: "Describe the task"

@@ -74,6 +74,181 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.47.0 — 2026-11-30
+
+### Managers
+
+A Manager is a long-lived agent you hand work to: it starts and follows
+agents for you and comes back only when something needs you. Managers are now
+in every workspace, and one can start with no repository.
+
+[#11730](https://github.com/ReviewStage/vespin/pull/11730),
+[#11738](https://github.com/ReviewStage/vespin/pull/11738),
+[#11691](https://github.com/ReviewStage/vespin/pull/11691),
+[#11735](https://github.com/ReviewStage/vespin/pull/11735),
+[#11742](https://github.com/ReviewStage/vespin/pull/11742),
+[#11773](https://github.com/ReviewStage/vespin/pull/11773)
+
+### Memory
+
+Your agents now keep and recall your workspace's facts and conventions, so a
+decision made once reaches every later agent. See and edit them in
+Settings › Memory.
+
+[#11728](https://github.com/ReviewStage/vespin/pull/11728),
+[#11736](https://github.com/ReviewStage/vespin/pull/11736)
+
+### Task descriptions
+
+Every task now has a description its agents keep current, with comments and
+version history, on desktop, web, and iOS. Comment with ⇧⌘M, open Version
+history with ⌥⇧⌘H, and ⌥⌘C now copies the description or the transcript.
+
+[#11747](https://github.com/ReviewStage/vespin/pull/11747)
+
+### Goals
+
+Type `/goal` in an agent's message box on Claude Code or Codex to give it a
+goal to work toward, shown in a row over the box. On Codex the row shows when
+the goal is met or blocked and its token budget; on Claude Code it says Ended
+once the turn is done, and `/goal pause` or `/goal resume` reach the agent as
+plain words.
+
+[#11737](https://github.com/ReviewStage/vespin/pull/11737),
+[#11741](https://github.com/ReviewStage/vespin/pull/11741)
+
+### Improvements
+
+- A task's side panel tabs now line up with its agents' tabs
+  ([#11680](https://github.com/ReviewStage/vespin/pull/11680),
+  [#11746](https://github.com/ReviewStage/vespin/pull/11746),
+  [#11748](https://github.com/ReviewStage/vespin/pull/11748))
+- An agent's hover card now shows its task as a chip you can open
+  ([#11763](https://github.com/ReviewStage/vespin/pull/11763))
+- A task an agent made now says who it's for and which agent made it
+  ([#11750](https://github.com/ReviewStage/vespin/pull/11750))
+- The app now does less work as you switch windows and as messages arrive
+  ([#11777](https://github.com/ReviewStage/vespin/pull/11777),
+  [#11778](https://github.com/ReviewStage/vespin/pull/11778),
+  [#11776](https://github.com/ReviewStage/vespin/pull/11776),
+  [#11772](https://github.com/ReviewStage/vespin/pull/11772))
+
+### Fixes
+
+- Fixed high CPU use while agents work, by animating one working mark at a
+  time ([#11757](https://github.com/ReviewStage/vespin/pull/11757),
+  [#11771](https://github.com/ReviewStage/vespin/pull/11771))
+- Fixed a pull request's title wrapping word by word in a narrow side panel
+  ([#11744](https://github.com/ReviewStage/vespin/pull/11744))
+- Fixed the GitHub token dialog offering Done when nothing was saved
+  ([#11762](https://github.com/ReviewStage/vespin/pull/11762))
+- Fixed the mic not saying dictation needs an OpenAI API key
+  ([#11759](https://github.com/ReviewStage/vespin/pull/11759))
+- Fixed a video thumbnail in a message jumping taller as it loads
+  ([#11765](https://github.com/ReviewStage/vespin/pull/11765))
+- Fixed an agent at its usage limit retrying the same turn over and over
+  ([#11756](https://github.com/ReviewStage/vespin/pull/11756))
+
+## 0.46.0 — 2026-11-30
+
+### A new layout, like your chat app's
+
+A title bar now runs across the window with search in its middle, your
+workspaces stand in a column at the far left, and the sidebar and your work
+sit beside them in one rounded panel. Text is now set in Geist, and code in
+Geist Mono.
+
+[#11609](https://github.com/ReviewStage/vespin/pull/11609),
+[#11616](https://github.com/ReviewStage/vespin/pull/11616),
+[#11619](https://github.com/ReviewStage/vespin/pull/11619),
+[#11327](https://github.com/ReviewStage/vespin/pull/11327)
+
+### Comment on your agent's browser
+
+In an agent's Browser tab, Comment lets you point at anything on the page and
+leave a note on it, at once or as part of a review the agent gets in one
+message.
+
+[#11326](https://github.com/ReviewStage/vespin/pull/11326),
+[#11409](https://github.com/ReviewStage/vespin/pull/11409),
+[#11411](https://github.com/ReviewStage/vespin/pull/11411),
+[#11405](https://github.com/ReviewStage/vespin/pull/11405),
+[#11314](https://github.com/ReviewStage/vespin/pull/11314),
+[#11423](https://github.com/ReviewStage/vespin/pull/11423)
+
+### Improvements
+
+- Your Inbox and task list now catch up quickly after a wake, a restart, or a
+  dropped connection, instead of stalling to reload everything
+  ([#11398](https://github.com/ReviewStage/vespin/pull/11398),
+  [#11284](https://github.com/ReviewStage/vespin/pull/11284),
+  [#11290](https://github.com/ReviewStage/vespin/pull/11290),
+  [#11288](https://github.com/ReviewStage/vespin/pull/11288),
+  [#11363](https://github.com/ReviewStage/vespin/pull/11363),
+  [#11364](https://github.com/ReviewStage/vespin/pull/11364))
+- A conversation now opens faster, its newest messages first
+  ([#11698](https://github.com/ReviewStage/vespin/pull/11698),
+  [#11333](https://github.com/ReviewStage/vespin/pull/11333),
+  [#11286](https://github.com/ReviewStage/vespin/pull/11286))
+- Inbox search now finds threads of any age, and All loads older items as
+  you scroll ([#11289](https://github.com/ReviewStage/vespin/pull/11289),
+  [#11304](https://github.com/ReviewStage/vespin/pull/11304),
+  [#11295](https://github.com/ReviewStage/vespin/pull/11295),
+  [#11297](https://github.com/ReviewStage/vespin/pull/11297))
+- Your sidebar, Tasks page, Inbox, and Automations views now follow you to
+  every device, and Tasks filters by follower
+  ([#11257](https://github.com/ReviewStage/vespin/pull/11257),
+  [#11250](https://github.com/ReviewStage/vespin/pull/11250),
+  [#11271](https://github.com/ReviewStage/vespin/pull/11271),
+  [#11260](https://github.com/ReviewStage/vespin/pull/11260),
+  [#11273](https://github.com/ReviewStage/vespin/pull/11273))
+- The workspace switcher now shows what waits on you in your other workspaces
+  ([#11215](https://github.com/ReviewStage/vespin/pull/11215))
+- Scrolled up a conversation or down a list, you now keep your place and see
+  "↓ N new" or "↑ N new"
+  ([#11570](https://github.com/ReviewStage/vespin/pull/11570),
+  [#11595](https://github.com/ReviewStage/vespin/pull/11595))
+- Pictures and videos in a message now show as thumbnails that open full size
+  ([#11677](https://github.com/ReviewStage/vespin/pull/11677))
+- The emoji picker now has a category bar and group names that stay in view
+  ([#11125](https://github.com/ReviewStage/vespin/pull/11125))
+- The Automations list now has column heads and groups that fold, with
+  Finished kept as history
+  ([#11282](https://github.com/ReviewStage/vespin/pull/11282),
+  [#11285](https://github.com/ReviewStage/vespin/pull/11285),
+  [#11312](https://github.com/ReviewStage/vespin/pull/11312))
+- New task now remembers the repository you picked in its draft
+  ([#11450](https://github.com/ReviewStage/vespin/pull/11450),
+  [#11447](https://github.com/ReviewStage/vespin/pull/11447))
+- Toasts now stack as a neat deck that fans out on hover
+  ([#11275](https://github.com/ReviewStage/vespin/pull/11275))
+
+### Fixes
+
+- Fixed a reply losing its attached file when another window had the same
+  draft open ([#11604](https://github.com/ReviewStage/vespin/pull/11604),
+  [#11606](https://github.com/ReviewStage/vespin/pull/11606))
+- Fixed the mouse wheel not scrolling the page while over a message box
+  ([#11635](https://github.com/ReviewStage/vespin/pull/11635))
+- Fixed the sidebar briefly calling your workspace "Vespin" while it loaded
+  ([#11630](https://github.com/ReviewStage/vespin/pull/11630))
+- Fixed a new account's Home flickering in and out when models failed to load
+  ([#11367](https://github.com/ReviewStage/vespin/pull/11367))
+- Fixed an Inbox thread found with ⌘K disappearing once the palette closed
+  ([#11328](https://github.com/ReviewStage/vespin/pull/11328))
+- Fixed a link to a Vespin page showing as a raw address in toasts, titles,
+  and menus ([#11203](https://github.com/ReviewStage/vespin/pull/11203),
+  [#11198](https://github.com/ReviewStage/vespin/pull/11198),
+  [#11309](https://github.com/ReviewStage/vespin/pull/11309),
+  [#11662](https://github.com/ReviewStage/vespin/pull/11662))
+- Fixed deleting a message that hadn't sent silently doing nothing
+  ([#11625](https://github.com/ReviewStage/vespin/pull/11625))
+
+### Misc
+
+- Updated the Mac app's icon to follow macOS's Default, Dark, Clear, and
+  Tinted looks ([#11278](https://github.com/ReviewStage/vespin/pull/11278))
+
 ## 0.45.0 — 2026-11-27
 
 ### Vespin is now signed by Stage Incorporated

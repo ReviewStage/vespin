@@ -22,6 +22,10 @@ export const TYPE_ROLE = {
   TIME: "footnote",
   /** A list's group header: the footnote style, 13 pt. */
   GROUP_HEADER: "footnote",
+  /** A row's end count of what needs you (`NeedsYouDot`'s count): the footnote style, 13 pt, set in semibold in its capsule. */
+  COUNT: "footnote",
+  /** A kind's badge after a name (`KindBadge`), MANAGER or AGENT: the second caption style, 11 pt, in capitals set in semibold, as Slack's APP badge stands. */
+  BADGE: "caption2",
   /** A group's head over rows on the lead column (`SECTION_LOOK.GROUP`), as Home's sections: the body style, 17 pt, set in bold. */
   SECTION_HEAD: "body",
   /** A screen's own title, inline in its bar. */
@@ -30,6 +34,8 @@ export const TYPE_ROLE = {
   PAGE_HEADING: "title3",
   /** A wide window's sidebar row's name, in the body style, as Mail names its mailboxes. */
   SIDEBAR_TITLE: "body",
+  /** Who wrote a message, over its words (`MessageRow`): the body style, 17 pt, set in bold, as Slack names a message's writer (round 4, Nov 28, 2026). */
+  WRITER: "body",
 } as const;
 
 /** The face code is drawn in where React Native draws it, Geist Mono, which the app embeds (`apps/mobile/app.config.ts`). */
@@ -62,6 +68,14 @@ export const TEXT_SIZE = {
 export const PROSE_SIZE = TEXT_SIZE.BODY;
 
 /**
+ * How tall a line of a conversation's words stands, as a share of its size,
+ * in a flat message (`MessageRow`) and an agent's words under its name:
+ * looser than a row's (`LINE_HEIGHT_SCALE`), as Slack sets a message's
+ * words, so a long reply reads as prose (round 4, Nov 28, 2026).
+ */
+export const PROSE_LEADING = 1.35;
+
+/**
  * The sizes React Native draws each role's words at, at the default Dynamic
  * Type size, for words SwiftUI does not draw, such as a transcript's rows:
  * the same text styles as `TYPE_ROLE`, which React Native scales by the
@@ -69,6 +83,7 @@ export const PROSE_SIZE = TEXT_SIZE.BODY;
  */
 export const ROLE_SIZE = {
   ROW_TITLE: TEXT_SIZE.BODY,
+  WRITER: TEXT_SIZE.BODY,
   ROW_LINE: TEXT_SIZE.SUBHEADLINE,
   TIME: TEXT_SIZE.FOOTNOTE,
 } as const;

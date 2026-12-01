@@ -21,8 +21,9 @@ import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { agentName } from "./agent-model.js";
 import { AgentCard, AgentHoverCard, agentSubject, NOTHING_HELD } from "./agent-ref.js";
-import { type CardFoot, taskFoot } from "./agent-tab-card.js";
+import type { CardFoot } from "./agent-tab-card.js";
 import type { MentionableAgent } from "./mention-picker.js";
+import { taskChipFoot } from "./mentioned-agent-card.js";
 import { type MentionedAgentsPlace, useMentionedPlace } from "./mentioned-place.js";
 import { agentEndMark, TAB_KIND, tabLook } from "./tab-look.js";
 
@@ -36,11 +37,6 @@ const AGENT_DETAIL = {
 /** What stands between an agent's task and its being archived in its row's detail. */
 const DETAIL_JOIN = " · ";
 
-/** The line under an agent's card, as a card read for a chip says it: the task the agent works on. */
-const CARD_FOOT = {
-  ON: "On ",
-} as const;
-
 /** The pull requests a row's card names, none: an agent's own is drawn where its task is open, and the workspace's list carries none. */
 const NO_PULL_REQUESTS = new Map<string, AgentPullRequest>();
 
@@ -51,11 +47,11 @@ export interface AgentRowPlace extends MentionedAgentsPlace {
   readonly taskId?: string | undefined;
 }
 
-/** The line under an agent's card: the task it works on, where the list named it. */
+/** The line under an agent's card: the task it works on by its chip, as a chip's card names it, where the list named it. */
 function cardFoot(agent: MentionableAgent): CardFoot | undefined {
-  const name = agent.task?.name;
+  const { task } = agent;
 
-  return name === undefined ? undefined : taskFoot(`${CARD_FOOT.ON}${name}`);
+  return task?.name === undefined ? undefined : taskChipFoot(task.id, task.name);
 }
 
 /**

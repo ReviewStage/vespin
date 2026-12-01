@@ -105,6 +105,26 @@ async function sidebarOver(tasks: TasksControl): Promise<(next: TasksControl) =>
   return draw;
 }
 
+/** The tasks posted through a `HeldMessageChannel` and not yet run, oldest first. */
+const posted: (() => void)[] = [];
+
+/** The port a `HeldMessageChannel` hears its messages on. */
+interface HeldPort {
+  onmessage: (() => void) | null;
+  close: () => void;
+}
+
+/** A `MessageChannel` whose messages arrive only when the test runs what was posted, as the task after a frame does once that frame is done. */
+class HeldMessageChannel {
+  readonly port1: HeldPort = { onmessage: null, close: () => undefined };
+
+  readonly port2 = {
+    postMessage: () => {
+      posted.push(() => this.port1.onmessage?.());
+    },
+  };
+}
+
 /** A box whose keystrokes are timed under `name` while it stands. */
 function TimedBox({ name }: { name: Parameters<typeof useKeystrokeSpans>[0] }): React.JSX.Element {
   return createElement("div", { ref: useKeystrokeSpans(name) }, createElement("p"));
@@ -207,10 +227,11 @@ test("a key pressed in a timed box is timed to the paint after it, on the wall's
   ]);
 });
 
-test("a slow key is split past its handlers at the frame that drew it, beside the display's refresh interval", async () => {
+test("a slow key is split past its handlers at the frame that drew it, beside the display's refresh interval", () => {
   // The page's clock is the test's, and each animation frame runs when the test lets it, at the time it says.
   let clock = 0;
   vi.spyOn(performance, "now").mockImplementation(() => clock);
+  vi.stubGlobal("MessageChannel", HeldMessageChannel);
   const frames: FrameRequestCallback[] = [];
 
   vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
@@ -237,7 +258,8 @@ test("a slow key is split past its handlers at the frame that drew it, beside th
   // Its handlers end 9 ms in, its frame starts at 14 ms and its work there ends at 20 ms, and the paint lands at 32 ms.
   frameAt(pressed + 14);
   clock = pressed + 20;
-  await new Promise((done) => setTimeout(done, 0));
+
+  for (const task of posted.splice(0)) task();
   keyPressed(inside, {
     startTime: pressed,
     processingStart: pressed + 3,

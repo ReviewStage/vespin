@@ -29,6 +29,7 @@ import {
   SHOWN_MEDIA,
   shownFiles,
   shownMediaIds,
+  standsUnderWriter,
   standsUsagePause,
   TRANSCRIPT_ITEM,
   TRANSCRIPT_NOTICE,
@@ -346,7 +347,7 @@ describe("transcriptItems", () => {
     expect(shownMediaIds(items)).toContain("mail-icon");
   });
 
-  it("draws the pictures a line carried over its words, one its words name where they name it, one kept apart read by its id, and its other files as chips under them", () => {
+  it("draws each picture a person's line carried as its chip in its words, one its words name where they name it and one they never named at their start, one kept apart read by its id, and its other files as chips under them", () => {
     const shot = "data:image/png;base64,iVBORw0KGgo=";
 
     const items = transcriptItems(
@@ -386,8 +387,10 @@ describe("transcriptItems", () => {
     expect(items[0]).toMatchObject({
       kind: TRANSCRIPT_ITEM.SAID,
       words: "The button is cut off in [Picture 1].",
-      pictures: [{ name: "bug.png", url: shot, pictureId: undefined }],
+      drawn: "[File: bug.png] The button is cut off in [Picture 1].",
+      pictures: [],
       wordPictures: new Map([
+        ["bug.png", { key: "0", name: "bug.png", url: shot, pictureId: undefined }],
         ["Picture 1", { key: "4", name: "Picture 1", url: undefined, pictureId: "picture-9" }],
       ]),
       files: [
@@ -397,6 +400,88 @@ describe("transcriptItems", () => {
       ],
     });
     expect(shownMediaIds(items)).toEqual(["picture-9"]);
+  });
+
+  it("opens an agent's turn under its head on its first row, saying when it began, again with no time where its words pick up after a line that reached it, and never over what the voice said on a call or a notice alone", () => {
+    const items = transcriptItems(
+      [
+        { id: "ask", role: MESSAGE_ROLE.USER, parts: [{ type: "text", text: "Go." }] },
+        {
+          id: "note",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Also the docs." }],
+          arrivedIn: { journalId: "turn", afterStep: 1 },
+        },
+        {
+          id: "turn",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            { type: "step-start" },
+            { type: "text", text: "Looking." },
+            { type: "step-start" },
+            { type: "text", text: "Done." },
+          ],
+          startedAt: 0,
+          finishedAt: 1,
+        },
+        {
+          id: "voice",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [{ type: "text", text: "Done, it says." }],
+          metadata: {
+            author: MESSAGE_AUTHOR.VOICE_MODEL,
+            channel: MESSAGE_CHANNEL.VOICE,
+            voice_session_id: "call-1",
+          },
+        },
+      ],
+      { writing: false, readerId: undefined, toggles: NO_TOGGLES, now: 1, pullRequests: [] },
+    );
+
+    expect(
+      items.flatMap((item) =>
+        item.kind === TRANSCRIPT_ITEM.CALL_MARK
+          ? []
+          : [
+              [
+                item.kind,
+                standsUnderWriter(item),
+                item.opensTurn !== undefined,
+                item.opensTurn?.stamp,
+              ],
+            ],
+      ),
+    ).toEqual([
+      [TRANSCRIPT_ITEM.SAID, false, false, undefined],
+      [TRANSCRIPT_ITEM.WORDS, true, true, expect.any(String)],
+      [TRANSCRIPT_ITEM.SAID, false, false, undefined],
+      [TRANSCRIPT_ITEM.WORDS, true, true, undefined],
+      [TRANSCRIPT_ITEM.FOOT, true, false, undefined],
+      [TRANSCRIPT_ITEM.WORDS, false, false, undefined],
+      [TRANSCRIPT_ITEM.FOOT, false, false, undefined],
+    ]);
+
+    // A turn of a notice alone opens under no head, so its foot stands at the margin with it.
+    const noticed = transcriptItems(
+      [
+        {
+          id: "paused",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            { type: USAGE_LIMIT_PART, data: { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: null } },
+          ],
+          startedAt: 0,
+          finishedAt: 1,
+        },
+      ],
+      { writing: false, readerId: undefined, toggles: NO_TOGGLES, now: 1, pullRequests: [] },
+    );
+
+    expect(noticed.map((item) => item.kind)).toEqual([
+      TRANSCRIPT_ITEM.NOTICE,
+      TRANSCRIPT_ITEM.FOOT,
+    ]);
+    expect(noticed.filter(standsUnderWriter)).toEqual([]);
   });
 
   it("keeps each line's files apart where two lines reach one turn while it runs", () => {
@@ -552,7 +637,7 @@ describe("transcriptItems", () => {
     },
   );
 
-  it("stands one sender's lines sent close together in a run, and the day and time only over talk that picks up again, never joining the reader to an app, and stands every line but the reader's own received", () => {
+  it("stands one sender's lines sent close together in a run, and the day and time beside each run's first line alone, never joining the reader to an app, and stands every line but the reader's own received", () => {
     const minute = 60 * 1000;
     const ada = { name: "Ada", userId: "u1" };
     const grace = { name: "Grace", userId: "u2" };
@@ -610,11 +695,11 @@ describe("transcriptItems", () => {
     ).toEqual([
       ["a", false, true, undefined, true, false],
       ["b", true, false, undefined, false, false],
-      ["c", false, true, "Grace", false, true],
+      ["c", false, true, "Grace", true, true],
       ["d", true, false, "Grace", false, true],
       ["e", false, false, undefined, true, false],
-      ["f", false, false, "Morning triage", false, true],
-      ["Ship it.", false, false, "Triage", false, true],
+      ["f", false, false, "Morning triage", true, true],
+      ["Ship it.", false, false, "Triage", true, true],
     ]);
   });
 
@@ -978,6 +1063,105 @@ describe("transcriptItems", () => {
 
     expect(turn(false)).toEqual([TRANSCRIPT_ITEM.WORDS]);
     expect(turn(true)).toEqual(["Written reply", TRANSCRIPT_ITEM.FOOT]);
+  });
+  it("marks where a teammate's call began and ended around its lines, ends the voice's line on when it was said, and marks the reader's own call from the moment it opens", () => {
+    const minute = 60_000;
+
+    const spoken = (author: string, fromMs: number, toMs: number) => ({
+      author,
+      channel: MESSAGE_CHANNEL.VOICE,
+      voice_session_id: "call-1",
+      from_ms: fromMs,
+      to_ms: toMs,
+    });
+
+    const items = transcriptItems(
+      [
+        {
+          id: "said",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Is the build green?" }],
+          metadata: spoken(MESSAGE_AUTHOR.DEVELOPER, 0, 2_000),
+          sentBy: { kind: AGENT_SENDER.MEMBER, userId: "grace", name: "Grace" },
+          sentAt: minute,
+        },
+        {
+          id: "voice",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [{ type: "text", text: "It is, all checks passed." }],
+          metadata: spoken(MESSAGE_AUTHOR.VOICE_MODEL, 3_000, 65_000),
+          sentAt: minute + 3_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: "reader",
+        toggles: NO_TOGGLES,
+        now: 10 * minute,
+        pullRequests: [],
+        calls: [{ callId: "call-2", callerId: "reader", startedAt: 9 * minute }],
+      },
+    );
+
+    const drawn = items.map((item) => {
+      switch (item.kind) {
+        case TRANSCRIPT_ITEM.CALL_MARK:
+          return [item.end, item.caller?.name, item.words, item.at === undefined && item.detail];
+        case TRANSCRIPT_ITEM.SAID:
+          return [item.kind, item.sender, item.stamp !== undefined];
+        case TRANSCRIPT_ITEM.FOOT:
+          return [item.kind, item.spoken, item.copy, item.words !== ""];
+        default:
+          return [item.kind];
+      }
+    });
+
+    expect(drawn).toEqual([
+      // Grace's call starts before her first line, which says its time beside her name, as every run's first line does.
+      ["start", "Grace", "started a call", false],
+      [TRANSCRIPT_ITEM.SAID, "Grace", true],
+      [TRANSCRIPT_ITEM.WORDS],
+      [TRANSCRIPT_ITEM.FOOT, true, "It is, all checks passed.", true],
+      // It ran to the end of the voice's last line on the call's clock: 65 seconds.
+      ["end", "Grace", "ended a call", "1m 5s"],
+      // The reader's own call stands with no line yet, so its start is drawn after every row, unnamed.
+      ["start", undefined, "Call started", false],
+    ]);
+  });
+  it("keeps a standing call's start in its place as its first line lands, and marks nothing on a transcript with no row yet", () => {
+    const reading = {
+      writing: false,
+      readerId: "reader",
+      toggles: NO_TOGGLES,
+      now: 120_000,
+      pullRequests: [],
+      calls: [{ callId: "call-1", callerId: "reader", startedAt: 60_000 }],
+    };
+
+    const asked = {
+      id: "asked",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Look at the login flow." }],
+      sentAt: 0,
+    };
+
+    const said = {
+      id: "said",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "And the signup one." }],
+      metadata: { channel: MESSAGE_CHANNEL.VOICE, voice_session_id: "call-1" },
+      sentAt: 61_000,
+    };
+
+    const markOf = (items: readonly TranscriptItem[]) =>
+      items.find((item) => item.kind === TRANSCRIPT_ITEM.CALL_MARK)?.place;
+
+    // A blank agent's transcript holds no row while its call listens, so its empty state stands alone.
+    expect(transcriptItems([], reading)).toEqual([]);
+
+    const standing = markOf(transcriptItems([asked], reading));
+    expect(standing).toBeDefined();
+    expect(markOf(transcriptItems([asked, said], reading))).toEqual(standing);
   });
   it.each([
     {
@@ -1603,7 +1787,13 @@ describe("managerChatItems", () => {
     ];
 
     const sending = [
-      { clientKey: "k1", text: "One more thing.", sentAt: 16 * minute, sentBy: "u1" },
+      {
+        clientKey: "k1",
+        text: "One more thing.",
+        attachments: [{ name: "Picture 1", mediaType: "image/png" as const, data: "iVBORw0KGgo=" }],
+        sentAt: 16 * minute,
+        sentBy: "u1",
+      },
     ];
 
     const items = managerChatItems(managerChatView(rows, [], { running: undefined, sending }), [], {
@@ -1631,15 +1821,26 @@ describe("managerChatItems", () => {
       ["Fix the login.", "Pat", false, false],
       ["On it.", "Pat", true, false],
       ["", "Pat", true, true],
-      [TRANSCRIPT_ITEM.MEDIA, [["shot", "Picture"]]],
       ["And the signup.", "Grace", true, false],
       ["Thanks!", "Pat", false, false],
       ["One more thing.", "Ada", false, false],
       [TRANSCRIPT_ITEM.WORKING, "Pat is working…"],
     ]);
-    expect(items[5]).toMatchObject({
-      pictures: [{ name: "signup.png", pictureId: "kept-shot", url: undefined }],
+    // Note that what the Manager showed stands on its own line, over its words, as the panel's chat stands it.
+    expect(items[3]).toMatchObject({ shown: [{ id: "shot", label: "Picture" }] });
+    expect(items[4]).toMatchObject({
+      drawn: "[File: signup.png] And the signup.",
+      pictures: [],
+      wordPictures: new Map([
+        ["signup.png", { key: "0", name: "signup.png", pictureId: "kept-shot", url: undefined }],
+      ]),
       files: [{ name: "notes.txt", base64: "YQpi", size: "2 lines" }],
+    });
+    // Note that a line on its way draws its picture's chip from the bytes it carries, before its row lands.
+    expect(items[6]).toMatchObject({
+      wordPictures: new Map([
+        ["Picture 1", { key: "0", name: "Picture 1", url: "data:image/png;base64,iVBORw0KGgo=" }],
+      ]),
     });
   });
 
@@ -1729,14 +1930,14 @@ describe("managerChatItems", () => {
     // Note that a message of what the Manager showed alone still stands as a line, which sums its thread's replies.
     expect(
       channel.map((item) => (item.kind === TRANSCRIPT_ITEM.SAID ? item.words : item.kind)),
-    ).toEqual(["", TRANSCRIPT_ITEM.MEDIA, "Shipped."]);
+    ).toEqual(["", "Shipped."]);
     expect(channel[0]).toMatchObject({ thread: { root: "p1", replies: 1, words: "1 reply" } });
-    expect(channel[2]).toMatchObject({
+    expect(channel[1]).toMatchObject({
       thread: { root: "q1", replies: 2, words: "2 replies" },
     });
     expect(
-      channel[2]?.kind === TRANSCRIPT_ITEM.SAID
-        ? channel[2].thread?.repliers.map((sender) => sender.name)
+      channel[1]?.kind === TRANSCRIPT_ITEM.SAID
+        ? channel[1].thread?.repliers.map((sender) => sender.name)
         : undefined,
     ).toEqual(["Grace", "Pat"]);
 
@@ -1762,6 +1963,22 @@ describe("managerChatItems", () => {
       ["Thanks!", "Ada", undefined, undefined],
     ]);
     expect(managerThreadItems(view, "gone", [], reading)).toBeUndefined();
+
+    // Note that New stands over the reply the page holds it over, which heads a run of its own.
+    expect(
+      managerThreadItems(view, "q1", [], { ...reading, newLine: "r2" })?.map((item) =>
+        item.kind === TRANSCRIPT_ITEM.SAID
+          ? item.words
+          : [item.kind, item.kind === TRANSCRIPT_ITEM.RULE && item.words],
+      ),
+    ).toEqual([
+      "Shipped.",
+      [TRANSCRIPT_ITEM.RULE, "2 replies"],
+      "Which branch?",
+      [TRANSCRIPT_ITEM.RULE, "New"],
+      "Done.",
+      "Thanks!",
+    ]);
   });
 
   it("lays a member's answer on an ask's Inbox thread among a thread's own replies by when it was written, as their own line counted among the replies, the Manager's reply after it opening a run of its own", () => {
@@ -2022,19 +2239,23 @@ describe("managerChatItems", () => {
 
 describe("chatCardPictures", () => {
   it("draws a chat message's still pictures as its chat does: a kept one by its id at its size, named by its caption, and a carried image by its bytes; never a recording or another file", () => {
-    const { pictures } = chatCardPictures("", [
-      {
-        id: "shot",
-        mediaType: "image/png",
-        caption: "Before, light",
-        width: 1170,
-        height: 2532,
-      },
-      { id: "kept-unnamed", mediaType: "image/jpeg" },
-      { id: "clip", mediaType: "video/webm", caption: "Scrolling the feed" },
-      { name: "sketch.png", mediaType: "image/png", url: "data:image/png;base64,AA==" },
-      { name: "notes.txt", mediaType: "text/plain", url: "data:text/plain;base64,AA==" },
-    ]);
+    const { pictures } = chatCardPictures({
+      text: "",
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      attachments: [
+        {
+          id: "shot",
+          mediaType: "image/png",
+          caption: "Before, light",
+          width: 1170,
+          height: 2532,
+        },
+        { id: "kept-unnamed", mediaType: "image/jpeg" },
+        { id: "clip", mediaType: "video/webm", caption: "Scrolling the feed" },
+        { name: "sketch.png", mediaType: "image/png", url: "data:image/png;base64,AA==" },
+        { name: "notes.txt", mediaType: "text/plain", url: "data:text/plain;base64,AA==" },
+      ],
+    });
 
     expect(pictures.map(({ source, alt, size }) => ({ source, alt, size }))).toEqual([
       { source: { pictureId: "shot" }, alt: "Before, light", size: { width: 1170, height: 2532 } },
@@ -2043,17 +2264,58 @@ describe("chatCardPictures", () => {
     ]);
   });
 
-  it("draws a picture a member's words name by its picture marker where the marker stands, and only the rest over the words, one a file's marker names among them", () => {
-    const { pictures, wordPictures } = chatCardPictures(
-      "Like [Picture 1]? See [File: sketch.png].",
-      [
+  it("draws every picture a member put in as its chip in their words: one they named where its marker stands, by a picture's name or its own, and one they never named at the start", () => {
+    const { words, pictures, wordPictures } = chatCardPictures({
+      text: "Like [Picture 1]? See [File: sketch.png].",
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      attachments: [
         { name: "Picture 1", mediaType: "image/png", url: "data:image/png;base64,AA==" },
         { name: "Picture 2", mediaType: "image/png", url: "data:image/png;base64,AB==" },
         { name: "sketch.png", mediaType: "image/png", url: "data:image/png;base64,AC==" },
       ],
+    });
+
+    expect(words).toBe("[Picture 2] Like [Picture 1]? See [File: sketch.png].");
+    expect(pictures).toEqual([]);
+    expect(
+      [...(wordPictures?.entries() ?? [])].map(([name, { source }]) => [name, source]),
+    ).toEqual([
+      ["Picture 1", { url: "data:image/png;base64,AA==" }],
+      ["Picture 2", { url: "data:image/png;base64,AB==" }],
+      ["sketch.png", { url: "data:image/png;base64,AC==" }],
+    ]);
+  });
+
+  it("draws a member's still GIF as its chip on a card and in their line alike", () => {
+    const url = "data:image/gif;base64,AA==";
+    const text = "See [File: demo.gif].";
+
+    const card = chatCardPictures({
+      text,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      attachments: [{ name: "demo.gif", mediaType: "image/gif", url }],
+    });
+
+    const [line] = transcriptItems(
+      [
+        {
+          id: "sent",
+          role: MESSAGE_ROLE.USER,
+          parts: [
+            { type: "text", text },
+            { type: "file", mediaType: "image/gif", filename: "demo.gif", url },
+          ],
+        },
+      ],
+      { writing: false, readerId: undefined, toggles: NO_TOGGLES, now: 1, pullRequests: [] },
     );
 
-    expect(pictures.map(({ name }) => name)).toEqual(["Picture 2", "sketch.png"]);
-    expect(wordPictures?.get("Picture 1")?.source).toEqual({ url: "data:image/png;base64,AA==" });
+    expect([...(card.wordPictures?.keys() ?? [])]).toEqual(["demo.gif"]);
+    expect(line).toMatchObject({
+      files: [],
+      wordPictures: new Map([
+        ["demo.gif", { key: "0", name: "demo.gif", url, pictureId: undefined }],
+      ]),
+    });
   });
 });

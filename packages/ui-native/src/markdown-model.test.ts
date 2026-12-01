@@ -165,6 +165,30 @@ describe("markdownBlocks", () => {
     ]);
   });
 
+  // A picture named by its own file's name holding Markdown's marks read as emphasis, so its marker never reached the chip.
+  it.each(["_preview_.png", "mockup@2x.png"])(
+    "draws a file's marker naming a picture as its chip, whatever Markdown would read in its name: %s",
+    (name) => {
+      expect(
+        markdownBlocks(`See [Picture 1] and [File: ${name}] here.`, {
+          ...READING,
+          pictures: new Set(["Picture 1", name]),
+        }),
+      ).toEqual([
+        {
+          kind: MARKDOWN_BLOCK.PARAGRAPH,
+          runs: [
+            words("See "),
+            { kind: MARKDOWN_RUN.PICTURE, name: "Picture 1" },
+            words(" and "),
+            { kind: MARKDOWN_RUN.PICTURE, name },
+            words(" here."),
+          ],
+        },
+      ]);
+    },
+  );
+
   // A picture's caption, its Markdown's title, was dropped, so a thread's or a description's picture stood with nothing under it where the panel draws its line.
   it("keeps a picture's title as the caption under it, and none for a picture with no title", () => {
     const written = [

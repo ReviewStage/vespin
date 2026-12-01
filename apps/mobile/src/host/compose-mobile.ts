@@ -122,6 +122,12 @@ const LANDED_CHAT_EVERY = "10 seconds";
 /** How many messages such a run lands in all, so a flow's screenshots settle once they have. */
 const LANDED_CHAT_MESSAGES = 4;
 
+/** How often a fixture run that lands rows at the top of its lists lands one on each (`-landRows true`). */
+const LANDED_ROWS_EVERY = "5 seconds";
+
+/** How many rows such a run lands on each list in all, over more than three minutes, so a flow's last list still sees rows land after it reads down however long a cold launch and its first list took, and its screenshots settle once they have. */
+const LANDED_ROWS = 40;
+
 /**
  * How long the share sheet sends a token after it is issued: ten minutes
  * short of the hour the service's access tokens last (`accessTokenExpiresIn`
@@ -222,12 +228,16 @@ export interface MobileHostOptions {
   readonly fixtureLandManagerChat?: boolean | undefined;
   /** Whether a fixture run lists more automations than a screen holds, which `-longLists true` asks; never in a live run. */
   readonly fixtureLongLists?: boolean | undefined;
+  /** Whether a fixture run lands a row at the top of its Tasks list and its workspace's runs every few seconds while it stands, which `-landRows true` asks; never in a live run. */
+  readonly fixtureLandRows?: boolean | undefined;
   /** Whether a fixture run's account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, which `-resetCredits true` asks; never in a live run. */
   readonly fixtureResetCredits?: boolean | undefined;
   /** Whether a fixture run's act port refuses the writes a flow presses, which `-refuseWrites true` asks; never in a live run. */
   readonly fixtureRefusesWrites?: boolean | undefined;
   /** Where a fixture run's agent recording is served over HTTP on the rig (`-mediaOrigin`), so its player takes the remote path a device's does; never in a live run. */
   readonly fixtureMediaOrigin?: string | undefined;
+  /** How often a fixture run's release Manager moves its turn while its page follows it, in milliseconds, which `-streamTurn <ms>` asks; never in a live run. */
+  readonly fixtureStreamTurn?: number | undefined;
   /** This build's version, as the app's config names it. */
   readonly appVersion: string;
   /** Where the host keeps its files: the app's own folder, or a temporary one in a test. */
@@ -443,7 +453,10 @@ const servedActPort = (
  * same data twice settles rather than loops.
  */
 const stagedFixture = (
-  fixtureHost: Pick<typeof FixtureHost, "stageFixture" | "landThread" | "landManagerMessage">,
+  fixtureHost: Pick<
+    typeof FixtureHost,
+    "stageFixture" | "landThread" | "landManagerMessage" | "landRows"
+  >,
   state: AppStateStore,
   updateNeeded: boolean,
   machineAsk: boolean,
@@ -455,10 +468,12 @@ const stagedFixture = (
   landManagerChat: boolean,
   dueReminder: boolean,
   longLists: boolean,
+  landRows: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const { stageFixture, landThread, landManagerMessage } = fixtureHost;
+      const landRow = fixtureHost.landRows;
       stageFixture(
         state,
         updateNeeded,
@@ -492,6 +507,16 @@ const stagedFixture = (
           Effect.sync(() => landManagerMessage(state)).pipe(
             Effect.delay(LANDED_CHAT_EVERY),
             Effect.repeat({ times: LANDED_CHAT_MESSAGES - 1 }),
+          ),
+        );
+      }
+
+      // Note that rows land at the top of the Tasks list and the workspace's runs on a clock of their own too, so a flow scrolled down either sees them land above it.
+      if (landRows) {
+        yield* Effect.forkScoped(
+          Effect.sync(() => landRow(state)).pipe(
+            Effect.delay(LANDED_ROWS_EVERY),
+            Effect.repeat({ times: LANDED_ROWS - 1 }),
           ),
         );
       }
@@ -657,6 +682,7 @@ export function composeMobile(
                     mobile.state,
                     options.fixtureRefusesWrites === true,
                     options.fixtureMediaOrigin,
+                    options.fixtureStreamTurn,
                   ),
           })),
         ),
@@ -679,6 +705,7 @@ export function composeMobile(
               options.fixtureLandManagerChat === true,
               options.fixtureDueReminder === true,
               options.fixtureLongLists === true,
+              options.fixtureLandRows === true,
             );
 
       // Note that the account's opening begins only once the first bootstrap, and a fixture run's data, are in the document, so the screens' first read finds the account the Keychain holds and no concern's answer lands under the bootstrap.
