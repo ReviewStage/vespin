@@ -25,6 +25,12 @@ describe("listColumnWidth", () => {
       window: 834,
       width: { min: 459, ideal: 459, max: 459 },
     },
+    {
+      case: "a half-width window with no room past the column's own width keeps it",
+      scale: 2.8,
+      window: 678,
+      width: BASE,
+    },
   ])("$case", ({ scale, window, width }) => {
     expect(listColumnWidth(BASE, scale, window)).toEqual(width);
   });

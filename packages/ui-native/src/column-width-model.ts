@@ -33,7 +33,9 @@ export const PAGE_LEAST_WIDTH = PAGE_ROOM - DIVIDER_SLACK;
  * at grows as its words do from the largest standard size, as Apple's own
  * sidebars widen with Dynamic Type, no wider than leaves the page
  * `PAGE_ROOM`, and held there, since a narrower list breaks its words again.
- * It never stands narrower than `base`'s own width.
+ * A window with no room past `base`'s own width beside such a page, as a
+ * half-width iPad window, keeps `base` whole, so its list still stands
+ * beside the page rather than past what the window holds.
  */
 export function listColumnWidth(
   base: ColumnWidth,
@@ -41,10 +43,10 @@ export function listColumnWidth(
   windowWidth: number,
 ): ColumnWidth {
   const growth = textScale / ACCESSIBILITY_SCALE;
+  const room = windowWidth - PAGE_ROOM;
 
-  if (growth <= 1) return base;
+  if (growth <= 1 || room <= base.ideal) return base;
 
-  const room = Math.max(base.ideal, windowWidth - PAGE_ROOM);
   const ideal = Math.min(room, Math.round(base.ideal * growth));
 
   return { min: ideal, ideal, max: Math.max(ideal, Math.min(room, base.max * growth)) };

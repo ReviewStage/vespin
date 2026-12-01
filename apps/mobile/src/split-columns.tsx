@@ -116,6 +116,14 @@ const SHOW_SIDEBAR: BarAction = {
 const ListStandsContext = createContext(false);
 
 /**
+ * The least width the page is held at while nothing is widened, once a
+ * widened list has held it at `PAGE_LEAST_WIDTH`: none. Note that the
+ * split view's bridge skips a width it is handed none of, so the floor would
+ * otherwise outlast the accessibility size that set it.
+ */
+const PAGE_FLOOR_LIFTED = 0;
+
+/**
  * The root split view's column widths (`columnMetrics`) with the sidebar's
  * and the list's as the reader's text size stands them
  * (`useListColumnWidth`), so past the accessibility sizes a place's or a
@@ -123,9 +131,15 @@ const ListStandsContext = createContext(false);
  * "Managers" whole). Note that a list widened there holds the page at least
  * `PAGE_LEAST_WIDTH`, so where the sidebar, the list and the page no longer
  * fit side by side the system folds the sidebar over the list, as it does
- * in an upright window, rather than squeezing the page.
+ * in an upright window, rather than squeezing the page; once that floor
+ * was set (`floored`), a list no longer widened lifts it, and a split view
+ * that never set one leaves the page's least width the system's own.
  */
-function columnMetrics(sidebar: ColumnWidth, list: ColumnWidth): SplitColumnMetrics {
+function columnMetrics(
+  sidebar: ColumnWidth,
+  list: ColumnWidth,
+  floored: boolean,
+): SplitColumnMetrics {
   const metrics: SplitColumnMetrics = {
     minimumPrimaryColumnWidth: sidebar.min,
     preferredPrimaryColumnWidthOrFraction: sidebar.ideal,
@@ -135,14 +149,26 @@ function columnMetrics(sidebar: ColumnWidth, list: ColumnWidth): SplitColumnMetr
     maximumSupplementaryColumnWidth: list.max,
   };
 
-  if (list === LIST_WIDTH) return metrics;
+  if (list !== LIST_WIDTH) return { ...metrics, minimumSecondaryColumnWidth: PAGE_LEAST_WIDTH };
 
-  return { ...metrics, minimumSecondaryColumnWidth: PAGE_LEAST_WIDTH };
+  if (!floored) return metrics;
+
+  return { ...metrics, minimumSecondaryColumnWidth: PAGE_FLOOR_LIFTED };
 }
 
 /** The root split view's column widths as the window and the reader's text size stand. */
 export function useColumnWidths() {
-  return columnMetrics(useListColumnWidth(SIDEBAR_WIDTH), useListColumnWidth(LIST_WIDTH));
+  const sidebar = useListColumnWidth(SIDEBAR_WIDTH);
+  const list = useListColumnWidth(LIST_WIDTH);
+  const widened = list !== LIST_WIDTH;
+  const [floored, setFloored] = useState(false);
+
+  // Note that the page's floor is known set from the first widened layout on, for as long as the split view stands, so a return to a standard size lifts it.
+  useEffect(() => {
+    if (widened) setFloored(true);
+  }, [widened]);
+
+  return columnMetrics(sidebar, list, floored);
 }
 
 /** The display mode a split view opens in, which no event reports: the sidebar beside the list where the window stands it there (`sidebarBeside`), and folded otherwise. */
