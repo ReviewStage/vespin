@@ -58,7 +58,11 @@ export function readsGemini(request: Request): boolean {
  * Whether the member may start an agent on, or keep a default of, one of
  * Gemini's models: where any workspace they are in has Gemini on. A Start
  * is still refused where its own workspace has it off (`start.ts`), and a
- * launch wherever its agent's does (`gemini-sessions.ts`).
+ * launch wherever its agent's does (`gemini-sessions.ts`). Note that no
+ * client version is asked here, since a Start and a default name only a
+ * model a client was offered, which one below Gemini's version never is
+ * (`geminiOfferedTo`); and what it is handed back of one, a model's id and
+ * an agent's runtime, it reads tolerantly.
  */
 export const geminiInAnyWorkspace = (userId: string) =>
   hostedStoreOrUnavailable(experimentOnInAnyWorkspaceOf(userId, EXPERIMENT.GEMINI));

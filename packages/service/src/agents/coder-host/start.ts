@@ -20,6 +20,7 @@ import {
   readTask,
   type StoredTask,
 } from "@repo/database/models/task-store";
+import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type AwaitingLineMetadata,
@@ -111,7 +112,6 @@ import {
   SESSION_SEND_OUTCOME,
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
-import { experimentOnIn } from "../workspace-experiment-on.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -1095,7 +1095,9 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   // Note that a Gemini agent starts only in a workspace with Gemini on, since its launches run there alone (`gemini-sessions.ts`).
   if (
     runtime.runtime === CONVERSATION_RUNTIME.GEMINI &&
-    !(yield* experimentOnIn(landing.workspaceId, EXPERIMENT.GEMINI))
+    !(yield* hostedStoreOrUnavailable(
+      workspaceExperimentOn(landing.workspaceId, EXPERIMENT.GEMINI),
+    ))
   ) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }

@@ -6,6 +6,7 @@ import { Database } from "@repo/database/core/query";
 import {
   type Agent,
   createAgent,
+  readAgentRouting,
   recordAgentNativeSession,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
@@ -260,6 +261,9 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.equal(ended, RUNNER_ENDED.LEFT);
         const remade = yield* nextLaunch;
         assert.deepEqual([remade.session, remade.firstSequence], [undefined, 12]);
+        // Note that the message was queued once agy's session was let go, so its line carries the replay the fresh session needs.
+        const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+        assert.equal(routing.nativeSession, null);
       }),
   );
 

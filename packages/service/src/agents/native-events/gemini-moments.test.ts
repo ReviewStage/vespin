@@ -226,7 +226,12 @@ test("a Gemini turn reads as one turn: its chunks joined into whole reasoning an
     stderr: "",
     exitCode: 1,
   });
-  assert.equal(settled.get("call-push")?.state, "output-error");
+  assert.deepEqual(settled.get("call-push"), {
+    state: "output-error",
+    output: "Gemini ended the turn before this call answered.",
+    errorText: "Gemini ended the turn before this call answered.",
+    status: "rejected",
+  });
 
   const ended = told.find((event) => event.kind === RUN_EVENT.TURN_ENDED);
   assert.deepEqual(ended?.kind === RUN_EVENT.TURN_ENDED ? ended.usage : undefined, {

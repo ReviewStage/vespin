@@ -102,6 +102,9 @@ const WORKSPACE_TOOLS: ReadonlySet<string> = new Set(Object.values(AGENT_TOOL));
 /** What a call still running as its turn ends is answered with. */
 const UNANSWERED = "Gemini ended the turn before this call answered.";
 
+/** The exit code a failed command `agy` gave none for is drawn with. */
+const FAILED_EXIT_CODE = 1;
+
 /** What a failed call with no words of its own is answered with. */
 const CALL_FAILED = "The call failed.";
 
@@ -322,8 +325,10 @@ function settlementOf(stored: StoredCall, call: ToolCall, failed: boolean): Tool
   const command = Option.getOrUndefined(readCommandOutput(call.rawOutput));
 
   if (command !== undefined) {
-    const { output, exit_code: exitCode } = command;
+    const { output } = command;
     const text = failed && output === "" ? CALL_FAILED : output;
+    // Note that a command that failed with no code of its own reads as failed, never as the pass a missing code draws as.
+    const exitCode = command.exit_code ?? (failed ? FAILED_EXIT_CODE : undefined);
 
     return toolAnswerSettlement(
       {

@@ -653,16 +653,16 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           [gemini.model, CONVERSATION_RUNTIME.GEMINI],
         );
 
+        const refusedAsk = { ...(yield* promptAsk(owner, elsewhere)), choice: gemini };
+
         const refused = yield* Effect.result(
-          startAgent(agentSessions, owner, {
-            ...(yield* promptAsk(owner, elsewhere)),
-            choice: gemini,
-          }).pipe(Effect.provide(services)),
+          startAgent(agentSessions, owner, refusedAsk).pipe(Effect.provide(services)),
         );
 
         assert.ok(Result.isFailure(refused));
         assert.equal(refused.failure, HOSTED_REFUSAL.INVALID_REQUEST);
         assert.equal(opened.length, 1);
+        assert.ok(Option.isNone(yield* readAgentByKey(owner, refusedAsk.idempotencyKey)));
       }),
   );
 

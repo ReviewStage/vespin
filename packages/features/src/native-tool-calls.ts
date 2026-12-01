@@ -619,6 +619,9 @@ const CURSOR_CALLS: Record<(typeof CURSOR_TOOL)[keyof typeof CURSOR_TOOL], Nativ
   [CURSOR_TOOL.CREATE_PLAN]: (call) => call,
 };
 
+/** What a Gemini call that is none of `GEMINI_TOOL`'s own kinds is drawn behind: `agy`, whose tool it named. */
+const GEMINI_AGY = "agy";
+
 /** A Gemini command's answer as the retired runtime's shell answered one: its output, and its exit code where `agy` gave one. */
 function geminiTerminalAnswer(output: WireValue | undefined): WireValue | undefined {
   if (!isRecord(output)) return terminalAnswer(output);
@@ -635,8 +638,8 @@ function geminiDiffPatch(diff: WireValue): string {
   const path = inputString(diff, "path") ?? "";
   const before = inputString(diff, "oldText");
 
-  // Note that a file the edit made has no words before, as `apply_patch` adds one.
-  if (before === undefined || before === "") {
+  // Note that a file the edit made names no words before, as `apply_patch` adds one; an empty file it edited names none, which is words.
+  if (before === undefined) {
     return [`*** Add File: ${path}`, ...patchLines("+", inputString(diff, "newText"))].join("\n");
   }
 
@@ -662,8 +665,7 @@ function geminiEditInput(input: WireValue | undefined): WireValue | undefined {
  * as `bash`, a read as `read_file`, a change to files as an `apply_patch`
  * of the diffs `agy` reported, a file deleted as an `apply_patch` deleting
  * it, and the turn's plan as `write_todos`. A move keeps its stored name,
- * and any other call draws under `agy`'s own name for its tool; both draw
- * as plain calls.
+ * and any other call draws as `agy.<its tool>`; both draw as plain calls.
  */
 const GEMINI_CALLS: Record<(typeof GEMINI_TOOL)[keyof typeof GEMINI_TOOL], NativeCallReading> = {
   [GEMINI_TOOL.COMMAND]: ({ input, output }) => ({
@@ -692,8 +694,9 @@ const GEMINI_CALLS: Record<(typeof GEMINI_TOOL)[keyof typeof GEMINI_TOOL], Nativ
     output,
   }),
   [GEMINI_TOOL.MOVE]: (call) => call,
+  // Note that `agy`'s own name is drawn behind a dot, as an MCP server's tool is, which no renderer of ours takes, so a name like one of ours draws as a plain call.
   [GEMINI_TOOL.TOOL]: ({ input, output }) => ({
-    tool: inputString(input, "name") ?? GEMINI_TOOL.TOOL,
+    tool: `${GEMINI_AGY}.${inputString(input, "name") ?? ""}`,
     input: isRecord(input) ? input.input : input,
     output,
   }),

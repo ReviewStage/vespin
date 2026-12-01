@@ -1940,6 +1940,38 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       resumedSessionWhen(agent, layout, Effect.succeed(created));
 
     /**
+     * The session a line queued for whichever launch runs next is composed
+     * on, the place read as it stands. A machine whose runner reads its lines
+     * keeps the CLI's transcript, so the session's resume does not turn on
+     * whether the delivery's place is made anew; but a harness whose sessions
+     * stand on its place's disk alone (`sessionsInPlace`) loses them where it
+     * is, so its place counts as made anew unless it runs now. Where such a
+     * session is not resumed, it is let go before the line is queued, so the
+     * launch that takes the line opens a fresh one, as the replay the line
+     * carries expects, whatever the delivery then finds of its place.
+     */
+    const queuedSessionOf = (
+      agent: Agent,
+      layout: MachineLayout,
+      place: Pick<FoundPlace, "running"> | undefined,
+    ) =>
+      Effect.gen(function* () {
+        const inPlace = harness.sessionsInPlace === true;
+
+        const from = yield* resumedSessionOf(
+          agent,
+          layout,
+          inPlace && place?.running === undefined,
+        );
+
+        if (inPlace && from.replay === true) {
+          yield* recordAgentNativeSession(userId, agent.id, null);
+        }
+
+        return from;
+      });
+
+    /**
      * A new place opened under the session given on the agent's machine, the
      * agent's repository checked out in it, then at once its finish
      * (`finishCheckoutWith`, the machine's `finishCheckout`): the
@@ -2258,9 +2290,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         // ACCEPTED to keep. Note that the request answers once it is queued, so a resume that waits
         // out a stop's snapshot never holds the send past the store's dispatch deadline.
         const queuedForDelivery = Effect.gen(function* () {
-          // Note that a machine whose runner reads its lines keeps the CLI's transcript, so whether
-          // the session resumes does not turn on whether the delivery's place is made anew.
-          const from = yield* resumedSessionOf(agent, layout, false);
+          const from = yield* queuedSessionOf(agent, layout, standing);
 
           const opened =
             restartLine ??
@@ -2734,7 +2764,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         // Note that a session no launch may resume is let go by the next message, whose line carries
         // the agent's steps replayed, so none is launched warm with no line to hand them.
-        if ((yield* resumedSessionOf(agent, yield* machine.layout(agent), false)).replay) return;
+        const created = harness.sessionsInPlace === true && found.value.running === undefined;
+
+        if ((yield* resumedSessionOf(agent, yield* machine.layout(agent), created)).replay) return;
         yield* launchedWithoutMessage(sessionId, agent);
       });
 
@@ -2877,7 +2909,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const ahead = yield* harness.ahead(agent);
 
         const from =
-          recorded === undefined ? yield* resumedSessionOf(agent, layout, false) : undefined;
+          recorded === undefined
+            ? yield* queuedSessionOf(agent, layout, Option.getOrUndefined(found))
+            : undefined;
 
         const opened = yield* openedLine(
           agent,
