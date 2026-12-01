@@ -2451,7 +2451,14 @@ it.effect(
           false,
         );
 
-        const accountsOwn = yield* settingExperiment(plugin, ada, acme, EXPERIMENT.SKILLS, true);
+        const accountsOwn = yield* settingExperiment(
+          plugin,
+          ada,
+          acme,
+          EXPERIMENT.TURN_CHANGES,
+          true,
+        );
+
         const alansListed = yield* workspacesOf(plugin.seams, NO_GITHUB_TO_READ, alan);
 
         assert.equal(byOwner.status, HOSTED_HTTP_STATUS.OK);

@@ -126,9 +126,8 @@ const ACCOUNT: AccountSnapshot = {
 /** An admin of the service, read, so Admin stands rather than waiting on the read. */
 const ADMIN_ACCESS = { admin: true } as const;
 
-/** The account's own experiments the staged pages stand behind: Skills', Rewind restores files', and Turn changes'. Memory's is its workspaces' (`tasks-fixture.ts`). */
+/** The account's own experiments the staged pages stand behind: Rewind restores files', Turn changes', and Computer use's. Memory's is its workspaces' (`tasks-fixture.ts`). */
 const STAGED_EXPERIMENTS = {
-  [EXPERIMENT.SKILLS]: true,
   [EXPERIMENT.REWIND_FILES]: true,
   [EXPERIMENT.TURN_CHANGES]: true,
   [EXPERIMENT.COMPUTER_USE]: true,

@@ -34,6 +34,7 @@ import {
   EXPERIMENT,
   experimentChoicesFrom,
   experimentOn,
+  GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
   introsSeenUnion,
   isOlderOnboardingSurveyJson,
@@ -114,7 +115,10 @@ const snapshotAgent = (
  * preferences were ever written, and the link choice as a part of its own
  * where the account made one. The intros seen are the launch's for an
  * account made before they shipped that dismissed none
- * (`introsSeenAnswered`), which is answered and never stored.
+ * (`introsSeenAnswered`), which is answered and never stored. Note that the
+ * experiments carry every graduated account experiment on beside the
+ * account's own choices, because a released build still gates on its key and
+ * would hide the feature otherwise; this build reads none of them.
  */
 function snapshotAnswer(
   row: AccountPreferencesRow | undefined,
@@ -131,7 +135,7 @@ function snapshotAnswer(
     ),
     agent,
     chaptersModel: row?.chaptersModel ?? CHAPTERS_MODEL_DEFAULT,
-    experiments: row?.experiments ?? NO_EXPERIMENTS,
+    experiments: { ...(row?.experiments ?? NO_EXPERIMENTS), ...GRADUATED_ACCOUNT_EXPERIMENTS_ON },
     ...(updatedAt === undefined ? undefined : { updatedAt: updatedAt.getTime() }),
   };
 }

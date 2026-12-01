@@ -6,7 +6,6 @@ import {
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
-  EXPERIMENT,
   type Experiment,
   type ExperimentChoices,
   experimentOn,
@@ -82,9 +81,7 @@ export const SETTINGS_PAGE_TITLE = {
  * page is not listed, found, or drawn, on the desktop, the web, and the iOS
  * app alike.
  */
-const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {
-  [SETTINGS_VIEW.SKILLS]: EXPERIMENT.SKILLS,
-};
+const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {};
 
 /** Whether a page stands for the experiments on where Settings shows: every page but one an experiment that is off holds. */
 export function settingsPageExperimentStands(

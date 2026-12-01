@@ -8,8 +8,7 @@
  * kept a minute for the place under the account signed in, and narrowed as
  * the name is typed (`@repo/features/skill-mention`'s `skillOffer`); a
  * press writes the skill's `/name` in the word's place, which the agent
- * loads before it acts. None is offered while the Skills experiment is off,
- * as the panel offers none. Note that a field hands no caret, so the word is
+ * loads before it acts. Note that a field hands no caret, so the word is
  * the one the words end with, which is where the caret stands as a `/` is
  * typed.
  */
@@ -26,8 +25,6 @@ import {
 import { skillWord } from "@repo/features/skill-word";
 import type { TasksSkillsParams } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectExperiment } from "@repo/host/app-state-reads";
-import { EXPERIMENT } from "@repo/settings";
 import { BUZZ, buzz } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -49,7 +46,7 @@ export interface SkillsOffered extends SkillOffer {
 /**
  * The skills the `/` word `words` end with offers, read for `place`, a pick
  * handing the words with the skill written in to `onWords`; none while no
- * `/` word ends them, no place is known, or the Skills experiment is off.
+ * `/` word ends them or no place is known.
  */
 export function useSkillOffer(
   words: string,
@@ -58,11 +55,6 @@ export function useSkillOffer(
 ): SkillsOffered | undefined {
   const acts = useHostActs();
 
-  const { data: skillsOn = false } = useQuery({
-    ...appStateQuery,
-    select: selectExperiment(EXPERIMENT.SKILLS),
-  });
-
   // Note that the read is kept under the account signed in, so another account's never offers from it.
   const { data: accountId } = useQuery({
     ...appStateQuery,
@@ -70,7 +62,7 @@ export function useSkillOffer(
   });
 
   const mention = useMemo(() => mentionAt(words, words.length), [words]);
-  const asks = skillsOn && mention !== undefined && place !== undefined;
+  const asks = mention !== undefined && place !== undefined;
 
   const { data: read } = useQuery({
     queryKey: [QUERY_ROOT, accountId, place],

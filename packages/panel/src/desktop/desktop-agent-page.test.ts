@@ -236,7 +236,7 @@ test("an agent on no task docks the threads it posted over its box, counted from
 });
 
 test("a / in an agent on no task's box lists the skills of its own workspace and repository", async () => {
-  handState(experimentsOn(EXPERIMENT.SKILLS));
+  handState({});
   handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: {} } });
   pushedTranscripts(() => [
     { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },

@@ -18,7 +18,6 @@ import {
 } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import {
   agentBootBuilding,
   agentBootOf,
@@ -1151,8 +1150,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
-        // An installed skill is handed only to a member with the Skills experiment on.
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: true } });
 
         const skillFile =
           "---\nname: sentry-triage\ndescription: Triage a Sentry issue.\nallowed-tools: Bash\n---\nRun `scripts/triage.sh`.\n";
@@ -3577,7 +3574,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
           const api = runnerSandboxApi();
           const { userId, agent } = yield* openAgent;
-          yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: true } });
           yield* installSkill(userId, {
             owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
             name: "incident-notes",
@@ -5279,7 +5275,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const api = runnerSandboxApi();
         const { userId, agent, sessions } = yield* repositoryAgent(api, ownInstallation());
         filledWorkspaceDrive(api, agent);
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: true } });
         yield* installSkill(userId, {
           owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
           name: "incident-notes",
