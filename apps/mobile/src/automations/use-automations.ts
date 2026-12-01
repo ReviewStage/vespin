@@ -41,7 +41,7 @@ import { BUZZ, buzz, GLYPH, ROW_ACTION_TONE, type RowAction } from "@repo/ui-nat
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -52,6 +52,28 @@ export interface AutomationsRead<Rows> {
   readonly rows: Rows | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
+}
+
+/** The automations whose Delete is on its way, from each send, a Try again's too, until its answer lands (`useAutomationDeleting`). */
+const deleting = new Set<string>();
+
+/** Who hears an automation's Delete go out or its answer land. */
+const deletingListeners = new Set<() => void>();
+
+function hearDeleting(listener: () => void): () => void {
+  deletingListeners.add(listener);
+
+  return () => {
+    deletingListeners.delete(listener);
+  };
+}
+
+/** Marks an automation's Delete as on its way or answered, telling whoever hears it. */
+function markDeleting(automationId: string, on: boolean): void {
+  if (on) deleting.add(automationId);
+  else deleting.delete(automationId);
+
+  for (const listener of deletingListeners) listener();
 }
 
 /** Says on the console a read asked again that did not go; the page still says the read failed. */
@@ -225,13 +247,23 @@ export function useAutomationActs(): AutomationActs {
     [acts, write],
   );
 
+  // Note that each send marks the automation's Delete as on its way until its answer lands, a Try again's too, since the host takes it out of every list as the send goes, so a page standing on it can hold it until the answer says whether it is gone (`useAutomationDeleting`).
   const remove = useCallback(
     (automation: AutomationSummary) =>
-      void write(() => acts[ACT_KIND.AUTOMATIONS_DELETE]({ automationId: automation.id }), {
-        refused: (answer) =>
-          "failure" in answer ? AUTOMATION_DELETE_REFUSAL_WORDS[answer.failure] : undefined,
-        retry: true,
-      }),
+      void write(
+        () => {
+          markDeleting(automation.id, true);
+
+          return Promise.resolve(
+            acts[ACT_KIND.AUTOMATIONS_DELETE]({ automationId: automation.id }),
+          ).finally(() => markDeleting(automation.id, false));
+        },
+        {
+          refused: (answer) =>
+            "failure" in answer ? AUTOMATION_DELETE_REFUSAL_WORDS[answer.failure] : undefined,
+          retry: true,
+        },
+      ),
     [acts, write],
   );
 
@@ -245,6 +277,14 @@ export interface AutomationMaker {
 }
 
 /** The members and the people who left of a workspace, as the host holds them for the tabs' follow, as a `select`. */
+/** Whether this automation's Delete is on its way, from its send until its answer lands; false for none. */
+export function useAutomationDeleting(automationId: string | undefined): boolean {
+  return useSyncExternalStore(
+    hearDeleting,
+    () => automationId !== undefined && deleting.has(automationId),
+  );
+}
+
 function heldMembers(workspaceId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_MEMBERS][workspaceId]?.rows;
 }

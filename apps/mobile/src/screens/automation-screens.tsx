@@ -102,6 +102,7 @@ import {
   copyAutomationLink,
   takesOver,
   useAutomationActs,
+  useAutomationDeleting,
   useAutomationMaker,
   useWorkspaceAutomations,
   useWorkspaceIntegrations,
@@ -240,12 +241,12 @@ export function AutomationsScreen() {
   return APP_SIDEBAR ? <AutomationsPageScreen /> : <AutomationsStackScreen />;
 }
 
-/** Which automation an iPad's Automations root opened on, in which workspace, and which stands in for it while it is out of the list. */
+/** Which automation an iPad's Automations root opened on, in which workspace, and which stands in for it once it is gone. */
 type OpenedAutomation = {
   readonly workspaceId: string | undefined;
   /** The automation the root opened on, kept while the workspace's list holds it. */
   readonly opened: string | undefined;
-  /** The one standing in while the opened one is out of the list, as while its Delete is still on its way, so it comes back if the Delete is refused. */
+  /** The one standing in once the opened one is out of the list with no Delete of it on its way, kept while it stands. */
   readonly standIn: string | undefined;
 };
 
@@ -267,36 +268,48 @@ function listedAutomation(
  * app works in: the one it opened on while that workspace's list holds it,
  * so a change made elsewhere, such as another automation renamed from the
  * desktop and so changed later, never swaps the page, or a question asked
- * on it, from under the reader; while it is out of the list, as from the
- * moment its Delete goes out, a stand-in, the one changed latest then
- * (`latestAutomation`), kept while it stands, so the opened one comes back
- * if the Delete is refused; and as the root first opens in a workspace, the
- * one changed latest. Note that what it holds belongs to one workspace, so a
- * switch to another, even one with no automations, opens anew on the
- * switch back.
+ * on it, from under the reader; that one as it last stood while its Delete
+ * is on its way (`useAutomationDeleting`), since the host takes it out of
+ * the list as the Delete goes and puts it back if the Delete is refused, so
+ * no other automation's page, or a question asked on it, stands in until
+ * the answer is known; then, once it is gone, a stand-in, the one changed
+ * latest (`latestAutomation`), kept while it stands; and as the root first
+ * opens in a workspace, the one changed latest. Note that what it holds
+ * belongs to one workspace, so a switch to another, even one with no
+ * automations, opens anew on the switch back.
  */
 function useOpenedAutomation(
   workspaceId: string | undefined,
   rows: readonly AutomationSummary[] | undefined,
 ): AutomationSummary | undefined {
   const [held, hold] = useState<OpenedAutomation>(() => nothingOpened(workspaceId));
+  const [lastDrawn, keepLastDrawn] = useState<AutomationSummary | undefined>(undefined);
   const own = held.workspaceId === workspaceId ? held : nothingOpened(workspaceId);
   const opened = listedAutomation(rows, own.opened);
+  const deletingOpened = useAutomationDeleting(own.opened);
+  const holding = deletingOpened && lastDrawn?.id === own.opened ? lastDrawn : undefined;
 
   const shown =
     opened ??
+    holding ??
     listedAutomation(rows, own.standIn) ??
     (rows === undefined ? undefined : latestAutomation(rows));
 
-  // Note that the automation first shown in a workspace becomes the one opened on, and any shown after it while that one is out of the list only stands in for it.
+  // Note that the automation first shown in a workspace becomes the one opened on, and one shown after it once that one is gone only stands in for it.
+  const gone = opened === undefined && holding === undefined;
+
   const next: OpenedAutomation =
     own.opened === undefined
       ? { workspaceId, opened: shown?.id, standIn: undefined }
-      : { workspaceId, opened: own.opened, standIn: opened === undefined ? shown?.id : undefined };
+      : { workspaceId, opened: own.opened, standIn: gone ? shown?.id : undefined };
 
   useEffect(() => {
     hold(next);
   }, [next.workspaceId, next.opened, next.standIn]);
+
+  useEffect(() => {
+    if (opened !== undefined) keepLastDrawn(opened);
+  }, [opened]);
 
   return shown;
 }
