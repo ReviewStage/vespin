@@ -1,0 +1,110 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+ > Flow input-lag
+Assert that "Thread 2: decide how a partial cent rounds in the billing rounding" is visible... COMPLETED
+Run ../subflows/open-row.yaml...
+  Run to-row.yaml...
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+    Run flow when ${FLOATING_TABS != 'true'} is true...
+      Scrolling DOWN until "${ROW}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+    Run flow when true is true... COMPLETED
+    Run flow when ${FLOATING_TABS == 'true'} is true...
+    Run flow when false is true... SKIPPED
+    Run flow when "Show Sidebar" is visible and ${FLOATING_TABS == 'true'} is true...
+    Run flow when "Show Sidebar" is visible and false is true... SKIPPED
+    Run flow when "Hide Sidebar" is visible and ${FLOATING_TABS == 'true'} is true...
+    Run flow when "Hide Sidebar" is visible and false is true... SKIPPED
+    Run flow when ${FLOATING_TABS == 'true'} is true...
+    Run flow when false is true... SKIPPED
+    Run clear-of-tabs.yaml...
+      Run flow when "${ROW}", Above id: search-tab is not visible and ${FLOATING_TABS != 'true'} is true...
+      Run flow when "Thread 2: decide how a partial cent rounds in the billing rounding", Above id: search-tab is not visible and true is true... SKIPPED
+      Wait for animation to end... COMPLETED
+    Run clear-of-tabs.yaml... COMPLETED
+  Run to-row.yaml... COMPLETED
+  Tap on "${ROW}"... COMPLETED
+Run ../subflows/open-row.yaml... COMPLETED
+Assert that id: composer-field is visible... COMPLETED
+Tap on id: composer-field... COMPLETED
+Assert that "space" is visible... COMPLETED
+Input text r... COMPLETED
+Input text o... COMPLETED
+Input text u... COMPLETED
+Input text n... COMPLETED
+Input text d... COMPLETED
+Input text  ... COMPLETED
+Input text t... COMPLETED
+Input text o... COMPLETED
+Input text  ... COMPLETED
+Input text e... COMPLETED
+Input text v... COMPLETED
+Input text e... COMPLETED
+Input text n... COMPLETED
+Assert that "round to even" is visible... COMPLETED
+Run ../subflows/leave-thread.yaml...
+  Run flow when ${FLOATING_TABS != 'true'} is true...
+    Tap on "Back"... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${FLOATING_TABS == 'true'} is true...
+  Run flow when false is true... SKIPPED
+Run ../subflows/leave-thread.yaml... COMPLETED
+Run ../subflows/row-menu.yaml...
+  Run to-row.yaml...
+    Run flow when ${FLOATING_TABS != 'true'} is true...
+      Scrolling DOWN until "${ROW}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+    Run flow when true is true... COMPLETED
+    Run flow when ${FLOATING_TABS == 'true'} is true...
+    Run flow when false is true... SKIPPED
+    Run flow when "Show Sidebar" is visible and ${FLOATING_TABS == 'true'} is true...
+    Run flow when "Show Sidebar" is visible and false is true... SKIPPED
+    Run flow when "Hide Sidebar" is visible and ${FLOATING_TABS == 'true'} is true...
+    Run flow when "Hide Sidebar" is visible and false is true... SKIPPED
+    Run flow when ${FLOATING_TABS == 'true'} is true...
+    Run flow when false is true... SKIPPED
+    Run clear-of-tabs.yaml...
+      Run flow when "${ROW}", Above id: search-tab is not visible and ${FLOATING_TABS != 'true'} is true...
+      Run flow when "Thread 2: decide how a partial cent rounds in the billing rounding", Above id: search-tab is not visible and true is true... SKIPPED
+      Wait for animation to end... COMPLETED
+    Run clear-of-tabs.yaml... COMPLETED
+  Run to-row.yaml... COMPLETED
+  Long press on "${ROW}"... COMPLETED
+  Scrolling DOWN until "${ITEM}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+  Wait for animation to end... COMPLETED
+Run ../subflows/row-menu.yaml... COMPLETED
+Assert that "Mark as read|Mark as unread" is visible... COMPLETED
+Run ../subflows/dismiss.yaml...
+  Tap on point (${POINT})... COMPLETED
+  Wait for animation to end... COMPLETED
+Run ../subflows/dismiss.yaml... COMPLETED
+Run ../subflows/row-menu.yaml...
+  Run to-row.yaml...
+    Run flow when ${FLOATING_TABS != 'true'} is true...
+      Scrolling DOWN until "${ROW}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+    Run flow when true is true... COMPLETED
+    Run flow when ${FLOATING_TABS == 'true'} is true...
+    Run flow when false is true... SKIPPED
+    Run flow when "Show Sidebar" is visible and ${FLOATING_TABS == 'true'} is true...
+    Run flow when "Show Sidebar" is visible and false is true... SKIPPED
+    Run flow when "Hide Sidebar" is visible and ${FLOATING_TABS == 'true'} is true...
+    Run flow when "Hide Sidebar" is visible and false is true... SKIPPED
+    Run flow when ${FLOATING_TABS == 'true'} is true...
+    Run flow when false is true... SKIPPED
+    Run clear-of-tabs.yaml...
+      Run flow when "${ROW}", Above id: search-tab is not visible and ${FLOATING_TABS != 'true'} is true...
+      Run flow when "Thread 2: decide how a partial cent rounds in the billing rounding", Above id: search-tab is not visible and true is true... SKIPPED
+      Wait for animation to end... COMPLETED
+    Run clear-of-tabs.yaml... COMPLETED
+  Run to-row.yaml... COMPLETED
+  Long press on "${ROW}"... COMPLETED
+  Scrolling DOWN until "${ITEM}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+  Wait for animation to end... COMPLETED
+Run ../subflows/row-menu.yaml... COMPLETED
+Run ../subflows/dismiss.yaml...
+  Tap on point (${POINT})... COMPLETED
+  Wait for animation to end... COMPLETED
+Run ../subflows/dismiss.yaml... COMPLETED

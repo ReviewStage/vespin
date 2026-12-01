@@ -1,0 +1,73 @@
+11506 pinned to 3a109adcf9
+built main 538e11ba2d + #11506 3a109adcf9 as bc986739e6
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 03:56:34 27832 MB
+curve 03:57:04 27491 MB
+curve 03:57:34 25466 MB
+curve 03:58:04 25084 MB
+curve 03:58:34 25081 MB
+curve 03:59:05 25075 MB
+curve 03:59:35 25006 MB
+curve 04:00:05 24991 MB
+curve 04:00:35 24587 MB
+curve 04:01:05 24995 MB
+curve 04:01:35 24854 MB
+curve 04:02:06 24691 MB
+curve 04:02:36 24622 MB
+curve 04:03:06 24580 MB
+curve 04:03:36 24542 MB
+curve 04:04:06 24105 MB
+curve 04:04:36 22857 MB
+curve 04:05:06 22811 MB
+curve 04:05:37 22633 MB
+curve 04:06:07 22593 MB
+curve 04:06:37 22532 MB
+curve 04:07:07 22470 MB
+curve 04:07:37 22405 MB
+curve 04:08:07 22274 MB
+curve 04:08:37 21677 MB
+curve 04:09:08 27491 MB
+curve 04:09:38 36451 MB
+curve 04:10:08 38104 MB
+curve 04:10:38 38162 MB
+curve 04:11:08 38054 MB
+curve 04:11:38 38000 MB
+curve 04:12:08 38037 MB
+curve 04:12:39 37984 MB
+curve 04:13:09 37930 MB
+curve 04:13:39 37966 MB
+curve 04:14:09 37979 MB
+curve 04:14:39 37975 MB
+curve 04:15:10 37924 MB
+curve 04:15:40 37892 MB
+curve 04:16:10 37847 MB
+curve 04:16:40 37831 MB
+curve 04:17:10 37787 MB
+curve 04:17:40 37884 MB
+curve 04:18:10 37858 MB
+curve 04:18:41 37881 MB
+curve 04:19:11 37945 MB
+curve 04:19:41 37891 MB
+curve 04:20:11 37866 MB
+curve 04:20:41 37843 MB
+curve 04:21:11 37737 MB
+curve 04:21:41 37735 MB
+curve 04:22:11 37733 MB
+curve 04:22:42 37702 MB
+curve 04:23:12 37698 MB
+BUILD EXIT 0 04:23:42
+sizes: Assets.car 25460712 bytes (main Vmain26.app 25460712), .app 130560 KB (main 130124 KB), zipped .app 49688377 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnat11506.app: replacing existing signature
+p11506 budget-lane rc 0: | Longest mark record (µs) | 33 | 28 |  No previous night to compare with. 
+p11506 1x main-thread holds: MAINHOLDS {"longest_ms": 395, "longest_with_maestro_ms": 395}
+p11506 3x main-thread holds: MAINHOLDS {"longest_ms": 399, "longest_with_maestro_ms": 399}
+p11506 budgets re-run: rerun rc 0
+p11506-after-inbox: fails 1 shots 13 Assert that "Recorded the invite flow" is visible... FAILED wall 210 s
+p11506-after-agent: fails 0 shots 34  wall 415 s
+p11506-main-inbox: fails 1 shots 1 Assert that "Open" is visible... FAILED wall 46 s
+p11506-main-agent: fails 0 shots 34  wall 419 s
