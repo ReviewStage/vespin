@@ -19,15 +19,15 @@
  * pressed anything.
  */
 
-import { ORPCError } from "@orpc/client";
 import type { AGENT_CALL_FAILURE, AgentAgentAnswer } from "@repo/features/agent-view";
-import { type FailureFacts, failureFactsSchema } from "@repo/features/failure-facts";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import type { SendTrace } from "@repo/features/sentry-tracing";
 import { FAILURE_CONDITION, FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { type Unreached, unreachedAs } from "@repo/features/unreached";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import {
   type ActPortCallContext,
+  actRefusalFacts,
   actRefusalSentence,
   type PortActKind,
   type PortActPayload,
@@ -35,7 +35,6 @@ import {
 } from "@repo/host/contract";
 import { STATUS_TONE } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { Schema } from "effect";
 import { actPort } from "./app-bridge.js";
 import type { ShownFailure } from "./failure-report.js";
 import { fixtureClient, loadedTasksFixture } from "./tasks/tasks-fixture-loader.js";
@@ -79,8 +78,6 @@ class ActRefusal extends Error {
     this.facts = facts;
   }
 }
-
-const isFailureFacts = Schema.is(failureFactsSchema);
 
 /**
  * What a fixture run answers itself, from the synthetic data its profile
@@ -135,10 +132,7 @@ async function portAct(
   } catch (error) {
     const refusal = actRefusalSentence(error);
 
-    // Note that a refusal carries what failed beneath it as its data (`ActRefused`'s `cause`), where the host named it.
-    const facts = error instanceof ORPCError && isFailureFacts(error.data) ? error.data : undefined;
-
-    if (refusal !== undefined) throw new ActRefusal(refusal, error, facts);
+    if (refusal !== undefined) throw new ActRefusal(refusal, error, actRefusalFacts(error));
     // Note that the failure's own text goes to the log, where a fault is diagnosed, and never to a person.
     console.error(`The act ${kind} failed on its way to the service.`, error);
     throw new ActRefusal(ACT_UNREACHED_WORDS, error);

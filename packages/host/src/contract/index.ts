@@ -68,7 +68,7 @@ export { AGENT_ACTS, AGENT_FOLLOWS } from "./agents.js";
 
 export { AUTOMATION_ACTS, AUTOMATION_FOLLOWS } from "./automations.js";
 
-export { ACT_ERROR, actRefusalSentence } from "./base.js";
+export { ACT_ERROR, actRefusalFacts, actRefusalSentence } from "./base.js";
 
 export { CHAPTERS_ACTS, CHAPTERS_FOLLOWS } from "./chapters.js";
 
