@@ -202,6 +202,15 @@ const MARK_PATHS = {
   CURSOR:
     "M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23",
   /*
+   * Gemini's spark, verbatim from the standard product icon Google serves for
+   * Gemini (https://www.gstatic.com/images/branding/productlogos/gemini/v4/192px.svg),
+   * on its 192-unit canvas, filled with `GEMINI_GRADIENT`, Google's own blue
+   * to violet. Drawn wherever Gemini names itself: an agent on it and its
+   * models, in the panel and the iOS app alike.
+   */
+  GEMINI:
+    "M183.65,95.66c-12.07,0-23.22-2.29-33.83-6.79-10.62-4.65-19.98-11-27.83-18.85-7.85-7.85-14.19-17.22-18.85-27.83-4.51-10.61-6.79-21.77-6.79-33.84,0-.19-.15-.35-.35-.35s-.35.16-.35.35c0,12.07-2.36,23.22-7.01,33.84-4.51,10.62-10.78,19.98-18.63,27.83-7.85,7.85-17.22,14.19-27.83,18.85-10.61,4.51-21.77,6.79-33.84,6.79-.19,0-.35.16-.35.35s.16.35.35.35c12.07,0,23.22,2.36,33.84,7.01,10.62,4.51,19.98,10.78,27.83,18.63,7.85,7.85,14.12,17.22,18.63,27.84,4.65,10.61,7.01,21.76,7.01,33.83,0,.19.16.35.35.35s.35-.15.35-.35c0-12.07,2.28-23.22,6.79-33.83,4.65-10.62,10.99-19.98,18.85-27.84,7.85-7.85,17.21-14.12,27.83-18.63,10.61-4.65,21.76-7.01,33.83-7.01.19,0,.35-.15.35-.35s-.16-.35-.35-.35Z",
+  /*
    * OpenAI's blossom, verbatim from the standalone blossom in `Blossom_Light.svg`
    * on OpenAI's brand page (openai.com/brand), framed by `OPENAI_VIEW_BOX`, one
    * ink. Drawn wherever Codex names itself: an agent on it, OpenAI's models,
@@ -623,6 +632,24 @@ ${pathConsts}
 export const CLAUDE_VIEW_BOX = "0 0 94 94";
 
 export const OPENAI_VIEW_BOX = "769.69 227.44 267.2 267.2";
+
+// Gemini's spark stands on Google's 192-unit product icon canvas, filled with
+// the linear gradient that icon draws it in, its line and stops verbatim.
+export const GEMINI_VIEW_BOX = "0 0 192 192";
+
+export const GEMINI_GRADIENT = {
+  x1: "63.88",
+  y1: "262.92",
+  x2: "143.5",
+  y2: "330.05",
+  transform: "translate(0 386) scale(1 -1)",
+  stops: [
+    { offset: "0", color: "#217bfe" },
+    { offset: ".27", color: "#078efb" },
+    { offset: ".78", color: "#a190ff" },
+    { offset: "1", color: "#bd99fe" },
+  ],
+} as const;
 
 // Google's "G" sign-in mark, drawn as filled layers in an 18×18 box.
 export const GOOGLE_MARK_LAYERS: readonly { fill: string; path: string }[] = [
