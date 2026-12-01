@@ -60,8 +60,15 @@
  * its bearer but as our MCP servers' header. Its commands run under bash,
  * which reads `BASH_ENV` before each, so a file there takes the key out of
  * every command's environment; it stays readable at `/proc/<agy pid>/environ`,
- * as the runner's own environment does beside every harness. `agy` runs in
- * the cloud's sandbox alone: no Mac or host is handed a Gemini config.
+ * as the runner's own environment does beside every harness. A launch on
+ * the member's Google AI plan (`plan`) is handed no key: `agy` runs on the
+ * sign-in its own login wrote, which the service wrote into its folder
+ * under HOME before the config, its token file kept as a file
+ * (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), and its settings name no provider.
+ * `agy` refreshes that sign-in itself; where it cannot sign in on it, as on
+ * a grant Google revoked, the launch ends in words that ask for a new one
+ * (`GEMINI_PLAN_SIGNED_OUT_DETAIL`). `agy` runs in the cloud's sandbox
+ * alone: no Mac or host is handed a Gemini config.
  */
 
 import { randomUUID } from "node:crypto";
@@ -114,6 +121,7 @@ import {
   GEMINI_CLOUD_ONLY_DETAIL,
   GEMINI_EFFORT,
   GEMINI_EVENT,
+  GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
   GEMINI_SILENT_DETAIL,
   GEMINI_UNANSWERED,
@@ -206,17 +214,40 @@ const SETTINGS = { FOLDER: ".gemini/antigravity-cli", FILE: "settings.json" } as
 
 /**
  * How `agy` signs in to Gemini: on the account's API key, the provider its
- * settings name. A plan's sign-in, `agy`'s own credential file written into
- * the sandbox, is one more login here, whose settings name no provider.
+ * settings name, or on the member's Google AI plan, the sign-in `agy`'s own
+ * login wrote, which the service wrote into its folder before the config,
+ * whose settings name no provider, so `agy` reads its token file.
  */
-const GEMINI_LOGIN = { API_KEY: "api_key" } as const;
+const GEMINI_LOGIN = { API_KEY: "api_key", PLAN: "plan" } as const;
 
 type GeminiLogin = (typeof GEMINI_LOGIN)[keyof typeof GEMINI_LOGIN];
 
+/** The launch's login: the key it runs on, or the plan, whose sign-in is a file of `agy`'s. */
+type Login =
+  | { readonly kind: typeof GEMINI_LOGIN.API_KEY; readonly apiKey: string }
+  | { readonly kind: typeof GEMINI_LOGIN.PLAN };
+
+/** The setting that names the API key's provider, which a plan's launch leaves out, since a key's launch in the same home may have written it. */
+const PROVIDER_SETTING = "modelProvider";
+
 /** The settings each login has `agy` read, beside whatever it keeps there itself. */
 const LOGIN_SETTINGS: Record<GeminiLogin, Record<string, string>> = {
-  [GEMINI_LOGIN.API_KEY]: { modelProvider: "gemini" },
+  [GEMINI_LOGIN.API_KEY]: { [PROVIDER_SETTING]: "gemini" },
+  [GEMINI_LOGIN.PLAN]: {},
 };
+
+/**
+ * What a plan's sign-in `agy` could not use says, in its words: the open's
+ * refusal with no sign-in it takes (STAG-7965), and Google's refusal of a
+ * grant revoked or lapsed as Go's OAuth client words it. Note that the
+ * grant's refusal is read from Google's OAuth documentation, not yet from
+ * `agy` on a real plan, so each is matched anywhere in its error.
+ */
+const PLAN_SIGNED_OUT =
+  /Authentication required|invalid_grant|Token has been expired or revoked|UNAUTHENTICATED/i;
+
+/** The switch that keeps `agy`'s sign-in in its token file, since a sandbox has no keyring. */
+const PLAN_AGY_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true" } as const;
 
 /** The runner's own variables `agy` is never handed: the bearer, and every other account's credential. */
 const WITHHELD_FROM_AGY = [
@@ -452,10 +483,15 @@ function withInstructions(instructions: string, text: string): string {
   return `<coder_instructions>\n${instructions}\n</coder_instructions>\n\n${text}`;
 }
 
-/** The environment `agy` runs with: the runner's, less every credential but the key it runs on, with the image's tools, its own switches, and the file that keeps the key from its commands. */
+/**
+ * The environment `agy` runs with: the runner's, less every credential but
+ * the key it runs on, none on the plan, with the image's tools, its own
+ * switches, the plan's file storage among them, and the file that keeps
+ * the key from its commands.
+ */
 function agyEnvironment(
   env: Readonly<Record<string, string | undefined>>,
-  apiKey: string,
+  login: Login,
   bashEnv: string,
 ) {
   const withheld = Object.fromEntries(WITHHELD_FROM_AGY.map((name) => [name, undefined]));
@@ -465,7 +501,8 @@ function agyEnvironment(
     ...withheld,
     ...toolEnvOf(env),
     ...AGY_ENV,
-    [RUNNER_ENV.GEMINI_API_KEY]: apiKey,
+    ...(login.kind === GEMINI_LOGIN.PLAN ? PLAN_AGY_ENV : undefined),
+    [RUNNER_ENV.GEMINI_API_KEY]: login.kind === GEMINI_LOGIN.API_KEY ? login.apiKey : undefined,
     [BASH_ENV]: bashEnv,
   };
 }
@@ -485,9 +522,15 @@ function writeSettings(home: string, login: GeminiLogin): void {
   const path = join(folder, SETTINGS.FILE);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
 
-  const kept = existsSync(path)
+  const read = existsSync(path)
     ? Option.getOrUndefined(decodeSettings(readFileSync(path, "utf8")))
     : undefined;
+
+  // Note that a plan's launch drops the key's provider a launch on the key in this home wrote, or `agy` would ask for the key.
+  const kept =
+    login === GEMINI_LOGIN.PLAN && read !== undefined
+      ? Object.fromEntries(Object.entries(read).filter(([name]) => name !== PROVIDER_SETTING))
+      : read;
 
   writeFileSync(path, `${JSON.stringify({ ...kept, ...LOGIN_SETTINGS[login] }, null, 2)}\n`, {
     mode: 0o600,
@@ -1176,7 +1219,7 @@ function forwardLines(context: LaunchContext<GeminiConfig>, signals: Queue.Queue
  */
 const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   context: LaunchContext<GeminiConfig>,
-  apiKey: string,
+  login: Login,
   home: string,
   approvals: Approvals,
 ) {
@@ -1223,7 +1266,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const executable = yield* installAgy(env);
 
       yield* Effect.try({
-        try: () => writeSettings(home, GEMINI_LOGIN.API_KEY),
+        try: () => writeSettings(home, login.kind),
         catch: (cause) =>
           new GeminiFailed({ detail: `agy's settings could not be written: ${detailOf(cause)}` }),
       });
@@ -1239,7 +1282,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       );
 
       const agent = yield* spawnAcpAgent(
-        { executable, args: AGY_ARGS, cwd: config.cwd, env: agyEnvironment(env, apiKey, bashEnv) },
+        { executable, args: AGY_ARGS, cwd: config.cwd, env: agyEnvironment(env, login, bashEnv) },
         {
           onNotification: ({ method, message }) => takeNotification(seen, method, message),
           onRequest: (request) =>
@@ -1379,19 +1422,27 @@ const closeLaunch = Effect.fn("agent-runner/gemini/closeLaunch")(function* (
 export const runGemini = Effect.fn("agent-runner/runGemini")(function* (
   context: LaunchContext<GeminiConfig>,
 ) {
-  const { env } = context;
+  const { env, config } = context;
 
   if (runsOnHost(env)) return ended(RUNNER_END.FAILED, GEMINI_CLOUD_ONLY_DETAIL);
   const apiKey = env[RUNNER_ENV.GEMINI_API_KEY];
 
-  if (apiKey === undefined || apiKey === "") return ended(RUNNER_END.FAILED, NO_KEY);
+  // Note that a plan's launch runs on the sign-in the service wrote into `agy`'s folder, and is handed no key.
+  const login: Login | undefined =
+    config.plan === true
+      ? { kind: GEMINI_LOGIN.PLAN }
+      : apiKey === undefined || apiKey === ""
+        ? undefined
+        : { kind: GEMINI_LOGIN.API_KEY, apiKey };
+
+  if (login === undefined) return ended(RUNNER_END.FAILED, NO_KEY);
   const home = env.HOME;
 
   if (home === undefined || home === "") return ended(RUNNER_END.FAILED, NO_HOME);
   const approvals = yield* openApprovals(context.sink);
 
   const outcome = yield* Effect.gen(function* () {
-    const opened = yield* openLaunch(context, apiKey, home, approvals).pipe(Effect.result);
+    const opened = yield* openLaunch(context, login, home, approvals).pipe(Effect.result);
 
     if (Result.isFailure(opened)) return ended(RUNNER_END.FAILED, opened.failure.detail);
     const done = yield* control(opened.success);
@@ -1402,5 +1453,10 @@ export const runGemini = Effect.fn("agent-runner/runGemini")(function* (
   // Every ask still waiting is answered before the launch's last event, as every harness's is.
   yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
 
-  return outcome;
+  // A plan's sign-in `agy` could not use ends in the words that ask for a new one, which the service reads as the plan refused.
+  return login.kind === GEMINI_LOGIN.PLAN &&
+    outcome.end === RUNNER_END.FAILED &&
+    PLAN_SIGNED_OUT.test(outcome.failure)
+    ? { ...outcome, failure: GEMINI_PLAN_SIGNED_OUT_DETAIL }
+    : outcome;
 });

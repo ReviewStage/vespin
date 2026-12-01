@@ -846,6 +846,12 @@ export const GeminiConfigSchema = Schema.Struct({
   permissionMode: Schema.optionalKey(PermissionModeSchema),
   /** The commands the launch runs unasked in a mode that asks (`AllowedCommandsSchema`). */
   allowedCommands: Schema.optionalKey(AllowedCommandsSchema),
+  /**
+   * Whether the member's Google AI plan pays, on the sign-in the service
+   * wrote into `agy`'s folder before the config (`gemini.ts`), rather than
+   * the Gemini API key in `GEMINI_API_KEY`; the key where absent.
+   */
+  plan: Schema.optionalKey(Schema.Literal(true)),
 });
 
 export type GeminiConfig = typeof GeminiConfigSchema.Type;
@@ -1274,6 +1280,16 @@ export const GEMINI_SILENT_DETAIL = `Gemini stopped answering for ${GEMINI_UNANS
 
 /** What a Gemini launch anywhere but the cloud's sandbox ends `FAILED` with, since no Mac or host is handed one. */
 export const GEMINI_CLOUD_ONLY_DETAIL = "Gemini agents run only in the cloud.";
+
+/**
+ * What a Gemini launch on the member's Google AI plan ends `FAILED` with
+ * where `agy` could not sign in on the sign-in it was handed, as a grant
+ * Google revoked or let lapse: words the member reads, which the service
+ * also reads as the plan refused (`gemini-moments.ts`), so its next launch
+ * asks for a new sign-in rather than trying the same one again.
+ */
+export const GEMINI_PLAN_SIGNED_OUT_DETAIL =
+  "Gemini could not sign in to your Google AI plan. Reconnect it in Settings › Agents.";
 
 /** The END event; `detail` is the CLI's failure, with the launch's secrets taken out, where it failed; `files` the files the turn it ended changed, as IDLE carries them, where a turn ended with it. */
 export interface RunnerEndEvent {

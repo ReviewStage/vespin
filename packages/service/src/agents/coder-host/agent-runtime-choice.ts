@@ -13,6 +13,11 @@
  *   no Ultrafast one, which OpenAI limits to few plans (`accountFastOffer`), where the account
  *   keeps a ChatGPT sign-in (`chatgpt_oauth`)
  *   that OpenAI has not signed out and the deployment can still open.
+ * - Gemini's `agy`, paid for by the account's Google AI plan on a Gemini
+ *   model, where the account keeps the sign-in `agy`'s own login wrote
+ *   (`gemini_plan`), not refused since and still opening under the
+ *   deployment's ring, behind its workspace's `EXPERIMENT.GEMINI`
+ *   (`gemini-sessions.ts`).
  *
  * A Start runs the agent on the plan where the account keeps a subscription
  * of it, and on the account's own API key for the model's provider
@@ -92,6 +97,8 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
+  type ProviderKeyKind,
+  type ProviderKeyProvider,
   planLimitResetsAt,
   planNamesOf,
   planStanding,
@@ -184,12 +191,27 @@ const keyRowsOf = (
 ): Effect.Effect<AccountKeyRows, StoreFailure, DatabaseServices> =>
   rows === undefined ? listAccountProviderKeyRows(userId) : Effect.succeed(rows);
 
+/** The provider's plans whose sealed sign-in must open under the deployment's ring to pay: ChatGPT's, and `agy`'s Google sign-in. */
+const SEALED_SIGN_IN: ReadonlyMap<
+  string,
+  { readonly provider: ProviderKeyProvider; readonly kind: ProviderKeyKind }
+> = new Map([
+  [
+    MODEL_PROVIDER.OPENAI,
+    { provider: PROVIDER_KEY_PROVIDER.OPENAI, kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH },
+  ],
+  [
+    MODEL_PROVIDER.GOOGLE,
+    { provider: PROVIDER_KEY_PROVIDER.GOOGLE, kind: PROVIDER_KEY_KIND.GEMINI_PLAN },
+  ],
+]);
+
 /**
  * The subscriptions of the plan the provider's harness launches on, as the
  * account keeps them among `rows`, in the account's order, or none, as
- * above. A ChatGPT sign-in must also open under the deployment's ring as it
- * stands, since a row sealed under a key since rotated out still reads as
- * its last stored status.
+ * above. A sealed sign-in, a ChatGPT plan's or a Google AI plan's, must
+ * also open under the deployment's ring as it stands, since a row sealed
+ * under a key since rotated out still reads as its last stored status.
  */
 function keptPlans(
   userId: string,
@@ -208,20 +230,18 @@ function keptPlans(
     );
   }
 
+  const plan = SEALED_SIGN_IN.get(provider);
+
   const parsed = ring === undefined ? undefined : parseKeyRing(ring);
 
-  if (parsed === undefined || Result.isFailure(parsed)) return [];
+  if (plan === undefined || parsed === undefined || Result.isFailure(parsed)) return [];
 
-  const owner = {
-    userId,
-    provider: PROVIDER_KEY_PROVIDER.OPENAI,
-    kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-  };
+  const owner = { userId, ...plan };
 
   return rows.filter(
     (row) =>
-      row.kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH &&
-      row.provider === PROVIDER_KEY_PROVIDER.OPENAI &&
+      row.kind === plan.kind &&
+      row.provider === plan.provider &&
       !UNUSABLE_SIGN_IN.has(row.status) &&
       Result.isSuccess(openProviderKey(parsed.success, owner, row)),
   );

@@ -42,7 +42,7 @@ import {
   settleGeminiPlanLogin,
   withGeminiPlanLoginLocked,
 } from "@repo/database/models/gemini-plan-login-store";
-import { type KeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
+import type { KeyRing } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import {
   GEMINI_PLAN_LOGIN,
@@ -53,8 +53,9 @@ import {
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
 import { Sandbox } from "@repo/sandbox";
-import { Data, DateTime, Duration, Effect, Option, Redacted, Schema } from "effect";
+import { Data, DateTime, Duration, Effect, Option, Redacted } from "effect";
 import { afterResponse } from "../http/after-response.js";
+import { sealGeminiPlan } from "./gemini-plan-credential.js";
 
 /** How long a login stands, its sandbox with it: long enough to sign in with Google and paste a code back. */
 const LOGIN_LIFETIME = Duration.minutes(10);
@@ -103,16 +104,6 @@ const LOGIN_ENV = {
   AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true",
   AGY_CLI_DISABLE_AUTO_UPDATE: "1",
 } as const;
-
-/** What the account's `gemini_plan` row seals, as JSON: `agy`'s files as it wrote them, for `agy` alone to read again. */
-const SealedPlanJson = Schema.fromJsonString(
-  Schema.Struct({
-    version: Schema.Literal(1),
-    agyVersion: Schema.String,
-    token: Schema.String,
-    authState: Schema.optionalKey(Schema.String),
-  }),
-);
 
 /** The hint a Google AI plan is shown by: it has no key to show the end of. */
 const GEMINI_PLAN_HINT = "Google AI";
@@ -270,22 +261,7 @@ const signInKept = (owner: GeminiPlanLoginOwner, ring: KeyRing, printed: string,
     if (token === undefined) return false;
     const authState = fileOf(authStateLine);
 
-    const json = Schema.encodeSync(SealedPlanJson)({
-      version: 1,
-      agyVersion: AGY_PIN.VERSION,
-      token,
-      ...(authState === undefined ? undefined : { authState }),
-    });
-
-    const sealed = sealProviderKey(
-      ring,
-      {
-        userId: owner.userId,
-        provider: PROVIDER_KEY_PROVIDER.GOOGLE,
-        kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
-      },
-      Redacted.make(json),
-    );
+    const sealed = sealGeminiPlan(ring, owner.userId, { token, authState }, AGY_PIN.VERSION);
 
     yield* saveProviderKey(
       owner.userId,

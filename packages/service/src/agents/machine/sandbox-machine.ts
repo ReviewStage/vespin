@@ -83,6 +83,7 @@
  * (`reopenedOf`), never resumed in place.
  */
 
+import { randomUUID } from "node:crypto";
 import {
   AGENT_USER,
   CODEX_PIN,
@@ -206,6 +207,8 @@ import {
   ATTACHMENT_FILE_MODE,
   type DeliveredCredentials,
   type FoundPlace,
+  HOME_FILE_MODE,
+  type HomeFile,
   type MachineKept,
   type MachineLayout,
   type MachineLifecycle,
@@ -500,6 +503,9 @@ const workspaceVcpusOf = (
 /** Why the sandbox could not be readied for the agent's runner. */
 const NOT_READIED = "the sandbox could not be readied for the agent's runner";
 
+/** Why a harness's files were not written under the agent's home (`writeHomeFiles`). */
+const HOME_NOT_WRITTEN = "the agent's home files could not be written";
+
 /** Why the sandbox was not opened where the workspace it is billed to could not be recorded, or its usage check booked, first. */
 const OWNER_NOT_RECORDED = "the sandbox's workspace could not be recorded";
 
@@ -763,6 +769,74 @@ function readFileCommand(path: string, maxBytes: number) {
   };
 }
 
+/** The agent's own home, which `writeHomeFiles` writes under. */
+const AGENT_HOME = `/home/${AGENT_USER}`;
+
+/**
+ * Where a home file waits between the sandbox's file write and the agent
+ * user's copy of it: a folder of its own under the default user's temp,
+ * removed by the same command, its files readable by the default user's
+ * group, which the agent user is of (`SandboxUser`), and no one else.
+ */
+const HOME_STAGING = "/tmp/vespin-home-";
+
+/** The mode a staged home file is written with: its writer's and their group's, so the agent user reads it. */
+const HOME_STAGING_MODE = 0o640;
+
+/**
+ * The agent user's copy of each staged file into its home, by positional
+ * arguments: the home, the staging folder, then each file's path under the
+ * home, staged as its index. Every folder it makes is its own `0700`
+ * (`umask`), and each file lands `HOME_FILE_MODE` whole, replacing
+ * whatever stood there. Note that it runs as the agent user, never as root,
+ * so a link in its home leads nowhere it could not write itself.
+ */
+const HOME_COPY_SCRIPT = [
+  "set -eu",
+  "umask 077",
+  'home="$1"; staging="$2"; shift 2',
+  "index=0",
+  'for path in "$@"; do',
+  '  target="$home/$path"',
+  '  mkdir -p -- "$(dirname -- "$target")"',
+  `  install -m ${HOME_FILE_MODE.toString(8)} -- "$staging/$index" "$target"`,
+  "  index=$((index + 1))",
+  "done",
+].join("\n");
+
+/** The staging folder opened to the default user's group, the copy run as the agent user, and the folder removed whatever came of it, the copy's exit answered. */
+const HOME_WRITE_SCRIPT = [
+  'staging="$1"; shift',
+  'chmod 0750 -- "$staging"',
+  `sudo -n -u ${AGENT_USER} sh -c '${HOME_COPY_SCRIPT}' home-copy ${AGENT_HOME} "$staging" "$@"`,
+  "copied=$?",
+  'rm -rf -- "$staging"',
+  'exit "$copied"',
+].join("\n");
+
+/** The files written under the agent's home in the sandbox given, as `writeHomeFiles` says: staged, copied by the agent user, and the staging removed. */
+const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: readonly HomeFile[]) =>
+  Effect.gen(function* () {
+    if (files.length === 0) return;
+    const staging = `${HOME_STAGING}${randomUUID()}`;
+
+    yield* api.writeFiles(
+      place,
+      files.map((file, index) => ({
+        path: `${staging}/${index}`,
+        contents: new TextEncoder().encode(Redacted.value(file.contents)),
+        mode: HOME_STAGING_MODE,
+      })),
+    );
+
+    const ran = yield* api.run(place, {
+      command: "bash",
+      args: ["-c", HOME_WRITE_SCRIPT, "home-write", staging, ...files.map((file) => file.path)],
+    });
+
+    if (ran.exitCode !== 0) return yield* new SandboxUnavailable({ detail: HOME_NOT_WRITTEN });
+  });
+
 /**
  * What the machine does to a place it already opened, over the API given:
  * everything but opening one and launching a runner in it, so a caller with
@@ -818,6 +892,8 @@ export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
       }),
 
     writeFiles: (place, files) => api.writeFiles(place, files),
+
+    writeHomeFiles: (place, files) => homeFilesWritten(api, place, files),
 
     // Note that a sandbox's runner reads every line past its config from us, so a line written
     // here is a caller's mistake, refused loudly rather than written where nothing reads it.

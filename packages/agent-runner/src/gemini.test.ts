@@ -1,9 +1,9 @@
 /**
- * gemini.test.ts -- one Gemini launch of the runner against a scripted `agy acp` (`testing/fake-agy.ts`) and a fake service: `agy` installed and spawned on the launch's key with no other credential, a conversation made on the agent's model or loaded from `agy`'s own, messages as prompts with a tool call and usage, a message mid-turn as the next prompt, an ask held for the member, Stop as a cancel, and silence.
+ * gemini.test.ts -- one Gemini launch of the runner against a scripted `agy acp` (`testing/fake-agy.ts`) and a fake service: `agy` installed and spawned on the launch's key with no other credential, or on the plan's sign-in with no key at all, a conversation made on the agent's model or loaded from `agy`'s own, messages as prompts with a tool call and usage, a message mid-turn as the next prompt, an ask held for the member, Stop as a cancel, and silence.
  */
 
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
@@ -16,6 +16,7 @@ import {
   APPROVAL_BY,
   APPROVAL_DECISION,
   GEMINI_EVENT,
+  GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
   GEMINI_SILENT_DETAIL,
   GEMINI_UNANSWERED,
@@ -270,6 +271,43 @@ it.effect(
         { type: RUNNER_EVENT.END, reason: RUNNER_END.IDLED },
       ]);
       assert.ok(!service.bodies.join("").includes(GEMINI_KEY));
+    }),
+);
+
+it.effect(
+  "runs on the plan's sign-in with no key, its settings naming no provider and its token kept as a file, and ends asking for a new sign-in where agy cannot sign in",
+  () =>
+    Effect.gen(function* () {
+      const { [RUNNER_ENV.GEMINI_API_KEY]: _key, ...planEnv } = sandboxEnv();
+      // A launch on the key in the same home left its provider in agy's settings.
+      const folder = join(planEnv.HOME, ".gemini/antigravity-cli");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "settings.json"), '{"modelProvider":"gemini","theme":"kept"}');
+
+      const ran = yield* launch([{ prompts: [{}] }], fakeService(), planEnv);
+      yield* ran.write({ ...CONFIG, plan: true });
+      yield* ran.write(message("Go on.", LINE.FIRST));
+
+      assert.equal(yield* Fiber.join(ran.run), RUNNER_END.TURN_ENDED);
+      const process = ran.agy.spawned[0];
+      assert.equal(process?.env[RUNNER_ENV.GEMINI_API_KEY], undefined);
+      assert.equal(process?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, "true");
+
+      assert.deepEqual(JSON.parse(readFileSync(join(folder, "settings.json"), "utf8")), {
+        theme: "kept",
+      });
+
+      const service = fakeService();
+      const refused = yield* launch([{ signedOut: true, prompts: [] }], service, planEnv);
+      yield* refused.write({ ...CONFIG, plan: true });
+      yield* refused.write(message("Go on.", LINE.FIRST));
+
+      assert.equal(yield* Fiber.join(refused.run), RUNNER_END.FAILED);
+      assert.deepEqual(messagesOf(service.applied).at(-1), {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: GEMINI_PLAN_SIGNED_OUT_DETAIL,
+      });
     }),
 );
 

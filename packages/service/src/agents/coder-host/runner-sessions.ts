@@ -236,6 +236,7 @@ import {
   ATTACHMENT_FILE_MODE,
   type DeliveredCredentials,
   type FoundPlace,
+  type HomeFile,
   LaunchRefused,
   type MachineLayout,
   type MachineLifecycle,
@@ -360,6 +361,13 @@ export interface HarnessLaunch {
   readonly env: Readonly<Record<string, string>>;
   /** The harness's credentials, which its machine hands over beside the bearer (`AgentMachineService`'s `deliverCredentials`). */
   readonly credentials?: readonly RunnerCredential[];
+  /**
+   * The harness's sign-in as files it reads under the agent's home, as
+   * `agy`'s on a Google AI plan: written there before the runner reads its
+   * config (`AgentMachineService`'s `writeHomeFiles`), and no part of the
+   * launch's fingerprint, since the harness reads them afresh itself.
+   */
+  readonly homeFiles?: readonly HomeFile[];
 }
 
 /** The lines a message to a running runner goes behind. */
@@ -1267,6 +1275,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           ...launch,
           delivered,
           sources,
+          homeFiles: credential.homeFiles ?? [],
           // Note that the workspace's variables go first, so ours win a name they share.
           env: { ...environment, ...credential.env, ...delivered.env },
           fingerprint: launchFingerprint(
@@ -1378,6 +1387,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             layout.linesRead ? waitingFilesWritten(agent, place.running) : Effect.void,
             // An earlier launch's lines go but its untaken messages in the window, which this launch is handed.
             layout.linesRead ? clearRunnerLines(userId, agent.id) : Effect.void,
+            // The harness's sign-in, where it reads one from files, stands before it starts.
+            made.homeFiles.length === 0
+              ? Effect.void
+              : machine.writeHomeFiles(place.running, made.homeFiles),
             // Note that a post refused for want of its bearer is refused for good.
             made.sources === undefined
               ? Effect.void

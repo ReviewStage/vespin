@@ -379,6 +379,15 @@ export interface RunnerLaunch<A, E, R, EL, RL, ES = never, RS = never> {
 /** How a file written for the agent under its attachments folder is kept: readable by every user, written by none but the machine's. */
 export const ATTACHMENT_FILE_MODE = 0o644;
 
+/** The mode a file written under the agent's home is written with (`writeHomeFiles`): its user's alone. */
+export const HOME_FILE_MODE = 0o600;
+
+/** A file written under the agent's own home (`writeHomeFiles`): its path relative to that home, and its words, a secret. */
+export interface HomeFile {
+  readonly path: string;
+  readonly contents: Redacted.Redacted<string>;
+}
+
 export interface AgentMachineService {
   /** Where the machine keeps the agent's things. */
   readonly layout: (
@@ -451,6 +460,18 @@ export interface AgentMachineService {
   readonly writeFiles: (
     place: MachinePlace,
     files: readonly SandboxFile[],
+  ) => Effect.Effect<void, SandboxError | LaunchRefused>;
+  /**
+   * Files written under the agent's own home in the running place, as the
+   * agent's own user, readable by it alone (`HOME_FILE_MODE`, each folder
+   * made for them `0700`), never in its checkout or on its drive: a
+   * harness's sign-in, as `agy`'s on a Google AI plan. Their words go no
+   * further than the place. Refused (`LaunchRefused`) on a device, whose
+   * harnesses run on its own logins and are handed no file of ours.
+   */
+  readonly writeHomeFiles: (
+    place: MachinePlace,
+    files: readonly HomeFile[],
   ) => Effect.Effect<void, SandboxError | LaunchRefused>;
   /**
    * The agent's own checkout cloned before a relaunch where the running
