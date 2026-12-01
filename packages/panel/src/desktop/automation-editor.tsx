@@ -1565,9 +1565,20 @@ function SlackRows({
   const refusal = install.error?.message;
 
   // Note that Slack's Add to Slack opens in the browser, so the draft stays open here while an owner or admin connects the bot.
+  const opening = useRef(false);
+
+  // Note that a second press before the next draw is held off by the ref, since `isPending` has not turned yet, so Slack opens once.
   const connect = () => {
-    if (install.isPending || workspaceId === undefined) return;
-    install.mutate({ workspaceId });
+    if (opening.current || workspaceId === undefined) return;
+    opening.current = true;
+    install.mutate(
+      { workspaceId },
+      {
+        onSettled: () => {
+          opening.current = false;
+        },
+      },
+    );
   };
 
   return (
@@ -1595,6 +1606,7 @@ function SlackRows({
                 variant={BUTTON_VARIANT.PRIMARY}
                 busy={install.isPending}
                 busyLabel="Opening Slack"
+                disabled={workspaceId === undefined}
                 onClick={connect}
               >
                 {SLACK_WORDS.CONNECT}
