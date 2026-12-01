@@ -1,0 +1,16 @@
+-- jb6tt: main pinned to bba246bd43: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to c1cbaa44fc
+== bundle PJjb6tt base c1cbaa44fc0
+  built c1cbaa44fc0 base app Vb6.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  bundle patch opendrawn-only.patch applied (rig-only)
+  export 0 (simulator-bundle.sh)
+  signed 0
+Vb6 tree c1cbaa44fc; traced 1x off then on
+ht1x-off (TRACED, 1x, flag off, c1cbaa44fc): tasksrec: touch -> first task row drawn 0 ms (frame 1203); touch -> settled Tasks list 1300 ms (frame 1281); touch frame 1203 of 1612 at 60 fps, -2147 ms after the tap stamp; Maestro tap->paint 1114 m | trace duration>240.863792
+  ht1x-off: tap at +74 s, inside the 240 s window
+ht1x-on (TRACED, 1x, flag on, c1cbaa44fc): tasksrec: touch -> first task row drawn 0 ms (frame 1311); touch -> settled Tasks list 916 ms (frame 1366); touch frame 1311 of 1708 at 60 fps, -1616 ms after the tap stamp; Maestro tap->paint 1107 ms | trace duration>240.796388
+  ht1x-on: tap at +76 s, inside the 240 s window
+midpush: traced 1x off/on
+jb6tt done in 13 min
