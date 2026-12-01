@@ -7,6 +7,7 @@ import {
   goalControlLines,
   goalControlWords,
   goalReachOf,
+  goalRuns,
 } from "@repo/features/agent-goal-model";
 import { movedTo } from "@repo/features/agent-notice-words";
 import {
@@ -3998,7 +3999,14 @@ function AgentTabBody({
       ),
   });
 
-  const box = useAgentBox({ agentId: agent.id, agent, agents: control });
+  const runtime = agent.runtime;
+
+  const goalRunning = useMemo(
+    () => goalRuns(transcript.messages, transcript.hasOlder, runtime),
+    [transcript.messages, transcript.hasOlder, runtime],
+  );
+
+  const box = useAgentBox({ agentId: agent.id, agent, agents: control, goalRuns: goalRunning });
 
   const { published } = useAgentPullRequest({
     agentId: agent.id,

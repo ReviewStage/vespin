@@ -18,11 +18,15 @@
  * (`CODEX_FAST`) and on an API key (`CODEX_ON_API_KEY`) its own; no runtime, or
  * the retired one, offers everything (`ANY_MODEL`).
  * Start is not narrowed here: it offers every model, and what it starts on
- * decides the runtime (`agent-runtime-choice.ts`).
+ * decides the runtime (`agent-runtime-choice.ts`). Where the agent's
+ * workspace has the harness switch on, the chip offers every other
+ * harness's models the account pays for beside them (`switchModels`), a pick
+ * of one moving the agent to that harness.
  */
 
 import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { ConnectionLostProvider, UsageLimitAgent } from "@repo/wire/ui-messages";
+import { AGENT_PERMISSION_MODE, type AgentPermissionMode } from "./agent-approval-wire.js";
 import { AGENT_PAYER, AGENT_RUNTIME, type AgentPayer, type AgentRuntime } from "./agent-wire.js";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { MODEL_PROVIDER, MODEL_SPEED, type ModelProvider, modelSpeedOf } from "./models-wire.js";
@@ -210,6 +214,70 @@ export function runtimeModels<
       // SAFETY: only the two optional keys are left out, which `M` holds as optional.
       return [kept as M];
     });
+}
+
+/**
+ * What decides which other harnesses an agent may move to, as the service
+ * refuses a switch (`switch.ts`): the agent's permission mode, absent for
+ * Full access, which the harness must take, since a switch never widens it;
+ * and, for an agent on a Mac, the providers that Mac runs a harness of, none
+ * for an agent in the cloud.
+ */
+export interface SwitchReach {
+  readonly permissionMode: AgentPermissionMode | undefined;
+  readonly macProviders: readonly ModelProvider[] | undefined;
+}
+
+/** Whether an agent within `reach` may move to the harness: it takes the agent's mode, and the agent's Mac, where it runs on one, runs it. */
+function reachesHarness(reach: SwitchReach, harness: Harness): boolean {
+  const modes: readonly AgentPermissionMode[] = HARNESS_SPEC[harness].modes;
+  const { provider } = HARNESS_SPEC[harness];
+
+  return (
+    modes.includes(reach.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS) &&
+    (reach.macProviders === undefined || reach.macProviders.includes(provider))
+  );
+}
+
+/** Whether the agent's Mac runs a harness of the provider, which then runs on that Mac's own sign-in whatever of the account's pays, as a Start on it does (`modelsRunOn`). */
+function paysOnMac(reach: SwitchReach, provider: string): boolean {
+  return reach.macProviders?.some((each) => each === provider) === true;
+}
+
+/**
+ * The models an agent on the runtime may move to where its workspace has
+ * the harness switch on (`EXPERIMENT.HARNESS_SWITCH`): its own harness's as
+ * `runtimeModels` offers them, and beside them every other harness's within
+ * the agent's reach (`SwitchReach`) that the account, or the agent's Mac, can pay for, each as
+ * that harness runs it on no payer in particular, since a pick of one moves
+ * the agent to that harness. No runtime, or the retired
+ * one, offers what `runtimeModels` does, since it has no harness to move
+ * from.
+ */
+export function switchModels<
+  M extends {
+    readonly id: string;
+    readonly provider: string;
+    readonly contextWindows?: unknown;
+    readonly fastNotEnabled?: boolean;
+    readonly credentialMissing?: boolean;
+  },
+>(
+  models: readonly M[],
+  runtime: AgentRuntime | undefined,
+  reach: SwitchReach,
+  payer?: AgentPayer | null | undefined,
+): readonly M[] {
+  const own = runtimeModels(models, runtime, payer);
+
+  if (runtime === undefined || runtime === AGENT_RUNTIME.RETIRED) return own;
+
+  const others = Object.values(RUNNER_HARNESS)
+    .filter((harness) => harness !== runtime && reachesHarness(reach, harness))
+    .flatMap((harness) => runtimeModels(models, harness))
+    .filter((model) => model.credentialMissing !== true || paysOnMac(reach, model.provider));
+
+  return [...own, ...others];
 }
 
 /**

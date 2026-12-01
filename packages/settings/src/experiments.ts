@@ -137,8 +137,7 @@ export const EXPERIMENTS = [
   {
     key: EXPERIMENT.HARNESS_SWITCH,
     scope: EXPERIMENT_SCOPE.WORKSPACE,
-    // Note that it is unlisted until the model chip offers another harness's models and draws the switch's divider (STAG-7881).
-    listed: false,
+    listed: true,
     name: "Switch harness mid-chat",
     detail:
       "Move an agent to another provider's model mid-chat; it goes on in a fresh session with the chat so far as history.",
