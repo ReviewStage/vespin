@@ -539,7 +539,8 @@ const placeRepository = (userId: string, place: StartWhere) =>
  * Note that a source the account reaches in no such place is refused as
  * naming nothing, so a source on another plan is never dropped and started
  * afresh; a message that is none of its journals is invalid, as is a fork
- * at a message before its latest switch to another harness. The work is
+ * at a message before its latest switch to another harness while its
+ * workspace has the switch on (`switch-guard.ts`). The work is
  * taken once the transcript reads, so a Start refused on its message pushes
  * nothing.
  */
@@ -570,7 +571,7 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const forked = from.messageId !== undefined;
   const sourceTarget = { userId: source.userId, conversationId: source.conversationId };
 
-  // Note that a fork at a message before the source's latest switch to another harness is refused, since no fork crosses harnesses (`switch.ts`).
+  // Note that a fork at a message before the source's latest switch to another harness is refused while its workspace has the switch on, since no fork crosses harnesses (`switch.ts`, `switch-guard.ts`).
   if (
     from.messageId !== undefined &&
     (yield* hostedStoreOrUnavailable(

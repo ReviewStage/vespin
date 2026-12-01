@@ -1,9 +1,8 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { standsBeforeSwitch } from "@repo/database/models/message-reads";
-import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import { EXPERIMENT } from "@repo/settings";
 import { Effect } from "effect";
-import { logStoreFailure } from "../../http/store-failure.js";
+import { experimentOnIn } from "../workspace-experiment-on.js";
 
 /**
  * switch-guard.ts -- whether a rewind or a fork would reach a line before the agent's latest switch to another harness (`switch.ts`), asked only where its workspace has the switch on.
@@ -22,12 +21,7 @@ export const crossesSwitch = (
   messageId: string,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> =>
   Effect.gen(function* () {
-    const on = yield* workspaceExperimentOn(organizationId, EXPERIMENT.HARNESS_SWITCH).pipe(
-      Effect.tapError(logStoreFailure),
-      Effect.orElseSucceed(() => false),
-    );
-
-    if (!on) return false;
+    if (!(yield* experimentOnIn(organizationId, EXPERIMENT.HARNESS_SWITCH))) return false;
 
     return yield* standsBeforeSwitch(target, messageId);
   });

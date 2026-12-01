@@ -42,7 +42,7 @@ import {
 } from "./runner-sandbox-fake.js";
 
 export const RIG_ORIGIN = "https://app.test";
-export const RIG_SERVICE_HOST = "app.test";
+const RIG_SERVICE_HOST = "app.test";
 
 /** The query a runner's URLs name its launch by. */
 const LAUNCH_QUERY = "runnerLaunch";
