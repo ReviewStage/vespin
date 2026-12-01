@@ -1,0 +1,27 @@
+== xcodebuild -version
+Xcode 27.2
+Build version 27B52
+== runtimes (27.2)
+iOS 27.2 (27.2 - 24B8117) - com.apple.CoreSimulator.SimRuntime.iOS-27-2
+iOS 27.2 (27.2 - 24B91016s) - com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4
+== app (CI)
+27B52
+24B8118
+== rig iPad
+    iPad Pro 11-inch (M5) (BAD5C9D5-2CB3-466D-8272-09ADD64A74E8) (Booted) 
+== com.apple.Preferences after the erase
+{
+    isAppAndAccessoryAnalyticsAllowedRemoval = 1;
+    locationBasedAlertsMigrationVersionHash = 5489259180350329020;
+    locationHomeKitMigrationVersionHash = "-6631042078203184308";
+    locationSystemCustomizationMigrationVersionHash = 7221500314431908556;
+    locationWifiBluetoothUWBMigrationVersionHash = 7511997438320812976;
+    "ranHTTP3DeveloperOptInMigrator16.0" = 1;
+    "ranRestrictionsPINMigrator12.0" = 1;
+    "ranSoundMigrator13.0" = 1;
+    "ranTigrisAutoBrightnessMigrator11.0" = 1;
+}
+== com.apple.keyboard.preferences
+Error: Domain 'com.apple.keyboard.preferences' not found.
+== host ConnectHardwareKeyboard
+0

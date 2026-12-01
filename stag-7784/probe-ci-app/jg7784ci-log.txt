@@ -1,0 +1,3 @@
+rig iPad erased (fresh keyboard defaults)
+installed CI's Vespin.app unchanged
+probe-ipad27-light: fails 0 shots 3 
