@@ -783,28 +783,38 @@ const HOME_STAGING = "/tmp/vespin-home-";
 /** The mode a staged home file is written with: its writer's and their group's, so the agent user reads it. */
 const HOME_STAGING_MODE = 0o640;
 
+/** What the copy does with each home file, named ahead of its path: writes the file staged as its index, or removes whatever stands there. */
+const HOME_FILE_ACTION = { WRITE: "write", REMOVE: "remove" } as const;
+
+/** The exit the copy fails with where a file it was to write was not staged where the agent user reads it, rather than read as a removal. */
+const HOME_NOT_STAGED_EXIT = 3;
+
 /**
  * The agent user's copy of each staged file into its home, by positional
- * arguments: the home, the staging folder, then each file's path under the
- * home, staged as its index, or removed where none is staged for it.
- * Every folder it makes is its own `0700` (`umask`), and each file lands
- * `HOME_FILE_MODE` whole, replacing whatever stood there. Note that it
- * runs as the agent user, never as root, so a link in its home leads
- * nowhere it could not write itself.
+ * arguments: the home, the staging folder, then for each file its action
+ * (`HOME_FILE_ACTION`) and its path under the home. A file to write is the
+ * one staged as its index, and one it cannot read fails the copy; a file
+ * to remove is removed. Every folder it makes is its own `0700` (`umask`),
+ * and each file lands `HOME_FILE_MODE` whole, replacing whatever stood
+ * there. Note that it runs as the agent user, never as root, so a link in
+ * its home leads nowhere it could not write itself.
  */
 const HOME_COPY_SCRIPT = [
   "set -eu",
   "umask 077",
   'home="$1"; staging="$2"; shift 2',
   "index=0",
-  'for path in "$@"; do',
-  '  target="$home/$path"',
-  '  if [ -e "$staging/$index" ]; then',
-  '    mkdir -p -- "$(dirname -- "$target")"',
-  `    install -m ${HOME_FILE_MODE.toString(8)} -- "$staging/$index" "$target"`,
-  "  else",
-  '    rm -f -- "$target"',
-  "  fi",
+  'while [ "$#" -gt 0 ]; do',
+  '  action="$1"; target="$home/$2"; shift 2',
+  '  case "$action" in',
+  `    ${HOME_FILE_ACTION.WRITE})`,
+  `      [ -f "$staging/$index" ] && [ -r "$staging/$index" ] || exit ${HOME_NOT_STAGED_EXIT}`,
+  '      mkdir -p -- "$(dirname -- "$target")"',
+  `      install -m ${HOME_FILE_MODE.toString(8)} -- "$staging/$index" "$target"`,
+  "      ;;",
+  `    ${HOME_FILE_ACTION.REMOVE}) rm -f -- "$target" ;;`,
+  `    *) exit ${HOME_NOT_STAGED_EXIT} ;;`,
+  "  esac",
   "  index=$((index + 1))",
   "done",
 ].join("\n");
@@ -825,8 +835,8 @@ const HOME_COPY_STDERR_CHARS = 500;
 
 /**
  * The files written under the agent's home in the sandbox given, as
- * `writeHomeFiles` says: those with words staged, every one copied or
- * removed by the agent user, and the staging removed, by the copy's own
+ * `writeHomeFiles` says: those with words staged, every one written or
+ * removed by the agent user as its action names, and the staging removed, by the copy's own
  * command or, where a step failed before it, by one of its own.
  */
 const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: readonly HomeFile[]) =>
@@ -851,7 +861,16 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
 
       const ran = yield* api.run(place, {
         command: "bash",
-        args: ["-c", HOME_WRITE_SCRIPT, "home-write", staging, ...files.map((file) => file.path)],
+        args: [
+          "-c",
+          HOME_WRITE_SCRIPT,
+          "home-write",
+          staging,
+          ...files.flatMap((file) => [
+            file.contents === undefined ? HOME_FILE_ACTION.REMOVE : HOME_FILE_ACTION.WRITE,
+            file.path,
+          ]),
+        ],
       });
 
       if (ran.exitCode === 0) return;

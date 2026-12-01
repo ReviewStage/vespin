@@ -674,9 +674,10 @@ function stopLine(launch: number): InputLine {
 
 /**
  * What a runner was launched with that it cannot take up while it runs: its
- * credential, the integrations it was handed, its permission mode where it
- * asks, and its workspace's variables as their names and when each was last
- * set (`workspaceVariableStampsOf`), never their values, as a digest. A warm
+ * credential, the harness's sign-in it was written as files, the
+ * integrations it was handed, its permission mode where it asks, and its
+ * workspace's variables as their names and when each was last set
+ * (`workspaceVariableStampsOf`), never their values, as a digest. A warm
  * runner whose fingerprint no longer matches is relaunched rather than
  * handed the next message (`sendHolding`). The digest is one-way and
  * truncated, so the record carries nothing of the credential. Note that a
