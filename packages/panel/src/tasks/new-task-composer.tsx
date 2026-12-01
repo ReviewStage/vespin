@@ -13,6 +13,7 @@ import type { TaskSection } from "@repo/features/task-section-wire";
 import { REMOVE_FROM_SECTION } from "@repo/features/task-sections-model";
 import { TASK_CREATE_RELATION_KIND, type TaskCreateRelationKind } from "@repo/features/task-wire";
 import { TERM } from "@repo/features/words";
+import { EXPERIMENT } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { SHORTCUT_KEY, type ShortcutChord, shortcutMatches } from "@repo/settings/shortcuts";
 import {
@@ -49,6 +50,7 @@ import { useOpenSettings } from "../open-settings.js";
 import { useRelatableTasks } from "../task-list-collections.js";
 import { appStateQuery, selectNewAgentServersOff } from "../use-app-state.js";
 import type { CallWhenStarted } from "../voice-call.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { useNewAgentPermissionMode } from "./agent-approvals.js";
 import { AgentComposer, COMPOSER_DOCK_CLASS, type ComposerWords } from "./agent-composer.js";
 import { modelsRunOn, unrunnableChoice } from "./agent-model.js";
@@ -574,7 +576,12 @@ export function NewTaskComposer({
   const pickFailed = runsOnStands && runsOnPick.failed;
 
   // Note that a model nothing of the account's pays for runs all the same on a picked device that runs its harness, on the device's own sign-in.
-  const models = useMemo(() => modelsRunOn(newTask.models, device), [newTask.models, device]);
+  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
+
+  const models = useMemo(
+    () => modelsRunOn(newTask.models, device, geminiOn),
+    [newTask.models, device, geminiOn],
+  );
 
   // Note that a card whose chip says Cloud names the cloud, because the service keeps the pick as where the tasks an agent makes for the member run.
   const runsOn = runsOnStands ? newTaskRunsOn(device) : undefined;

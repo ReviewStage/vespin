@@ -1,4 +1,5 @@
 import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { remedyLabel } from "@repo/features/failure-remedy";
 import {
@@ -61,7 +62,7 @@ import {
   TextLink,
 } from "@repo/ui";
 import { type UseMutationResult, useMutation } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { refusalShown, unreadShown } from "../failure-report.js";
@@ -447,7 +448,14 @@ function AgentsSection({
 }): React.JSX.Element {
   const drawn = useAgentDefault();
   const offered = useOfferedModels(signedIn);
-  const models = offered.data?.models;
+  // Note that the default is the account's, in every workspace, so Gemini's models, which only some workspaces run, are never offered for it.
+  const read = offered.data?.models;
+
+  const models = useMemo(
+    () => (read === undefined ? undefined : modelsInWorkspace(read, false)),
+    [read],
+  );
+
   const modelsFailed = offered.isError;
   // Note that the catalog's Retry is out while its mutation is pending, which the menu says while it is.
   const { mutate: retryModels, isPending: modelsRetrying } = useMutation(modelsRetryMutation());

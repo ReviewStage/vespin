@@ -148,7 +148,13 @@ export function useAgentBox(input: {
     STEADY_DOORS.OWN_FUNCTIONS,
   );
 
-  const models = useMemo(() => modelsRunOn(agents.models, device), [agents.models, device]);
+  // Note that Gemini's models are offered only in a workspace with Gemini on, its own harness's included.
+  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
+
+  const models = useMemo(
+    () => modelsRunOn(agents.models, device, geminiOn),
+    [agents.models, device, geminiOn],
+  );
 
   // Note that the box is the same object while what it says is, because the tab draws again on every write to the transcript and a box made afresh drew the whole dock again with it.
   const tools = useCallback(

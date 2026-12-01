@@ -4,9 +4,8 @@ import {
   type CredentialProvider,
   HARNESS_INFO,
   HARNESS_PLAN,
-  HARNESSES,
-  HARNESSES_WITH_CURSOR,
   type HarnessInfo,
+  harnessesDrawn,
   harnessReady,
   keepsPlan,
   keyLineWords,
@@ -41,6 +40,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import type { PortActPayload } from "@repo/host/contract";
 import { EXPERIMENT } from "@repo/settings";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
@@ -102,7 +102,7 @@ import { useAsyncAction } from "@repo/ui/use-async-action";
 import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
@@ -181,7 +181,10 @@ import { ReadFailed } from "./marks.js";
  *
  * Cursor keeps no plan here: its card, drawn only for an account with the
  * Cursor experiment on (`EXPERIMENT.CURSOR`), holds its API keys alone, its
- * Add opening a key's paste at once, with no plan to choose.
+ * Add opening a key's paste at once, with no plan to choose. Gemini's card
+ * is drawn alike where any workspace the account is in has Gemini on
+ * (`EXPERIMENT.GEMINI`), since a key is the member's own and launching on
+ * it is each workspace's to allow.
  *
  * Disconnecting a plan or removing a key asks first, over the window
  * (`ConfirmDialog`).
@@ -190,7 +193,7 @@ import { ReadFailed } from "./marks.js";
 /** Where ChatGPT's usage settings are, which Manage usage opens as OpenAI's guidelines ask. */
 const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 
-/** The providers whose harness Agents draws a card for: Claude Code's, Codex's, and Cursor's. */
+/** The providers whose harness Agents draws a card for: Claude Code's, Codex's, Cursor's, and Gemini's. */
 type SettingsProvider = CredentialProvider;
 
 /** What a harness's section and its keys' rows are drawn from: its words, with the logo its rows lead with and the section a search or a remedy lands on. */
@@ -228,6 +231,15 @@ const HARNESS = {
       </SettingsRowMark>
     ),
     anchor: SETTINGS_SECTION.CURSOR,
+  },
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.GOOGLE],
+    rowMark: (
+      <SettingsRowMark>
+        <HarnessMark provider={MODEL_PROVIDER.GOOGLE} />
+      </SettingsRowMark>
+    ),
+    anchor: SETTINGS_SECTION.GEMINI,
   },
 } as const satisfies Record<SettingsProvider, Harness>;
 
@@ -1470,7 +1482,17 @@ function CredentialLists({
 }): React.JSX.Element {
   // Note that Cursor's card stands only for an account trying Cursor, as nothing else of Cursor stands for one that is not.
   const cursorOn = useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.CURSOR) });
-  const harnesses = cursorOn.data === true ? HARNESSES_WITH_CURSOR : HARNESSES;
+  // Note that Gemini's card stands where any workspace the account is in has Gemini on, since its key is the member's own.
+
+  const geminiOn = useQuery({
+    ...appStateQuery,
+    select: selectExperimentInAnyWorkspace(EXPERIMENT.GEMINI),
+  });
+
+  const harnesses = useMemo(
+    () => harnessesDrawn({ cursor: cursorOn.data === true, gemini: geminiOn.data === true }),
+    [cursorOn.data, geminiOn.data],
+  );
 
   const { answer, readFailed, retry } = useCredentials({
     signedIn,

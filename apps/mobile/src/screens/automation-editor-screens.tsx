@@ -1,6 +1,7 @@
 // automation-editor-screens.tsx -- New automation and an automation's Edit, as a sheet of the desktop's automation editor: its name, who owns it, what fires it, its prompt, and where its runs work; and the time zone its schedule is read in, pushed over it in the sheet.
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { handedServers, switchedServers } from "@repo/features/agent-servers-model";
 import {
   type AutomationDraft,
@@ -156,6 +157,7 @@ import { useAgentWindow } from "../tasks/task-windows.js";
 import {
   effortOptions,
   modelOptions,
+  useGeminiOn,
   useModelCatalog,
   useRepositoryPick,
 } from "../tasks/use-start.js";
@@ -396,13 +398,23 @@ function ScheduleRows({
 
 /** The model, effort and speed a new agent runs on, from the catalog, the account's default until one is picked: Fast, Speed for a model with an Ultrafast version, or Fast grayed out for one with none, as the panel's automation editor offers them (`speedRead`). */
 function ModelRows({
+  workspaceId,
   choice,
   onChoice,
 }: {
+  /** The automation's workspace, where its runs land, which Gemini's models are offered by. */
+  readonly workspaceId: string;
   readonly choice: ModelChoice | null;
   readonly onChoice: (choice: ModelChoice) => void;
 }) {
-  const catalog = useModelCatalog()?.models;
+  const geminiOn = useGeminiOn(workspaceId);
+  const listed = useModelCatalog()?.models;
+
+  const catalog = useMemo(
+    () => (listed === undefined ? undefined : modelsInWorkspace(listed, geminiOn)),
+    [listed, geminiOn],
+  );
+
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const shown = choice ?? fallback;
   const models = useMemo(() => (catalog === undefined ? [] : modelOptions(catalog)), [catalog]);
@@ -1272,7 +1284,11 @@ function EditorForm({
               />
             ) : (
               <>
-                <ModelRows choice={draft.choice} onChoice={(choice) => edit({ choice })} />
+                <ModelRows
+                  workspaceId={workspace.id}
+                  choice={draft.choice}
+                  onChoice={(choice) => edit({ choice })}
+                />
                 <ToggleRow
                   label={AUTOMATION_EDITOR_WORDS.MARK_DONE}
                   on={draft.archiveSuccessful}

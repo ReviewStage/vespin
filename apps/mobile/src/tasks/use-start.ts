@@ -29,6 +29,7 @@ import {
   type RefusedCall,
   startFailureWords,
 } from "@repo/features/agent-refusal-words";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
@@ -59,7 +60,9 @@ import {
   selectModels,
   selectRepositoryList,
   selectRunsOnPick,
+  selectWorkspaceExperiment,
 } from "@repo/host/app-state-reads";
+import { EXPERIMENT } from "@repo/settings";
 import {
   CHOICE_MARK,
   type ModelOption,
@@ -202,22 +205,35 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   return useQuery({ ...appStateQuery, select: selectModels }).data;
 }
 
+/** Whether the workspace has Gemini on, so its models are offered there (`modelsInWorkspace`); off while none is named or read. */
+export function useGeminiOn(workspaceId: string | undefined): boolean {
+  const select = useMemo(
+    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI),
+    [workspaceId],
+  );
+
+  return useQuery({ ...appStateQuery, select }).data === true;
+}
+
 /**
- * The models the account may start an agent on, followed while the sheet
+ * The models the account may start an agent on in the workspace named,
+ * Gemini's only where it has Gemini on, followed while the sheet
  * stands, and the model and effort picked among them: the account's default
  * until a pick is made, and on a change of model the effort the panel's
  * menu keeps (`effortFor`). A sheet opened from a suggestion starts on the
  * suggestion's model and effort (`seed`), as the panel's draft lays them on
  * its chip.
  */
-export function useModelPick(seed?: ModelChoice): ModelPick {
+export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
   const reached = useServiceReached();
   const read = held?.rows;
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
-  const catalog = read?.models ?? NO_MODELS;
+  const geminiOn = useGeminiOn(workspaceId);
+  const listed = read?.models ?? NO_MODELS;
+  const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
   const shown = picked ?? fallback;
   const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;
   const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);

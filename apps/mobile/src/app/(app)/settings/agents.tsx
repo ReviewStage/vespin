@@ -2,6 +2,7 @@
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { choiceAtModel, effortFor, effortsOf } from "@repo/features/model-effort";
 import { pickedModelId, readModelChoice, speedOffer, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice, ModelSpeed } from "@repo/features/models-wire";
@@ -47,7 +48,7 @@ import {
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { AgentKeySections, useAgentKeyRemoval } from "../../../agent-keys/agent-keys.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
@@ -122,7 +123,9 @@ export default function AgentsScreen() {
   const sample = useVoiceSample();
   // Note that Play stands disabled while a call stands, since a clip's end lets the phone's audio session go, the call's audio with it.
   const calling = useCallStands();
-  const catalog = useModelCatalog()?.models ?? NO_MODELS;
+  const listed = useModelCatalog()?.models ?? NO_MODELS;
+  // Note that the default is the account's, in every workspace, so Gemini's models, which only some workspaces run, are never offered for it.
+  const catalog = useMemo(() => modelsInWorkspace(listed, false), [listed]);
   const { data: current } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const { data: settings } = useQuery({ ...appStateQuery, select: selectAppSettingsView });
   const { data: capabilities = [] } = useQuery({ ...appStateQuery, select: selectCapabilities });

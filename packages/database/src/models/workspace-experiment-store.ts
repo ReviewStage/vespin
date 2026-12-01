@@ -10,6 +10,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
+import { member } from "../schemas/auth.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { InstantColumnSchema } from "./columns.js";
 
@@ -86,6 +87,26 @@ const findOn = SqlSchema.findAll({
     ),
 });
 
+const findOnForMember = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, experiment: WorkspaceExperimentSchema }),
+  Result: Schema.Struct({ on: Schema.Boolean }),
+  execute: ({ userId, experiment }) =>
+    Database.use((db) =>
+      db
+        .select({ on: workspaceExperiment.on })
+        .from(workspaceExperiment)
+        .innerJoin(member, eq(member.organizationId, workspaceExperiment.organizationId))
+        .where(
+          and(
+            eq(member.userId, userId),
+            eq(workspaceExperiment.experiment, experiment),
+            eq(workspaceExperiment.on, true),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
 const upsertStanding = SqlSchema.findAll({
   Request: Schema.Struct({
     organizationId: Schema.String,
@@ -153,6 +174,19 @@ export function workspaceExperimentOn(
   experiment: WorkspaceExperiment,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
   return Effect.map(findOn({ organizationId, experiment }), (rows) => rows[0]?.on === true);
+}
+
+/**
+ * Whether any workspace the account is a member of has the experiment on:
+ * for what is the member's own rather than a workspace's, such as an API key
+ * an experiment's harness runs on, offered where any of its workspaces may
+ * run it.
+ */
+export function experimentOnInAnyWorkspaceOf(
+  userId: string,
+  experiment: WorkspaceExperiment,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+  return Effect.map(findOnForMember({ userId, experiment }), (rows) => rows.length > 0);
 }
 
 /**

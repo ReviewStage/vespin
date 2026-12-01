@@ -17,6 +17,7 @@ import {
   SHARED_FAILURE_NOTE,
   startFailureWords,
 } from "@repo/features/agent-refusal-words";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
@@ -620,7 +621,9 @@ export function modelConnectWords(model: CatalogModel): string | undefined {
 }
 
 /**
- * The catalog as a Start on `device` meets it: a model no credential of the
+ * The catalog as a Start on `device` in a workspace meets it: Gemini's
+ * models only where the workspace has Gemini on (`modelsInWorkspace`), and a
+ * model no credential of the
  * account's pays for (`credentialMissing`) runs there all the same where the
  * Mac lists its provider (`MacOffer.providers`, the service's
  * `macRunsProvider`), since a local agent runs on the Mac's own sign-in to
@@ -630,9 +633,12 @@ export function modelConnectWords(model: CatalogModel): string | undefined {
  * catalog through this, so its menu, its banner, and its hold agree.
  */
 export function modelsRunOn(
-  models: readonly CatalogModel[] | undefined,
+  read: readonly CatalogModel[] | undefined,
   device: Pick<MacOffer, "providers"> | undefined,
+  geminiOn: boolean,
 ): readonly CatalogModel[] | undefined {
+  const models = read === undefined ? undefined : modelsInWorkspace(read, geminiOn);
+
   if (models === undefined || device === undefined) return models;
 
   const runsThere = (model: CatalogModel) =>

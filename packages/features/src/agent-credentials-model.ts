@@ -6,7 +6,7 @@
  * read one account's credentials (`PROVIDER_KEYS_FOLLOW`) the same way and
  * in the same words, so a plan connected on one reads alike on the other.
  * A harness keeps plans (Claude's `claude setup-token`, Codex's ChatGPT
- * sign-in) beside its API keys; Cursor keeps keys alone.
+ * sign-in) beside its API keys; Cursor and Gemini keep keys alone.
  */
 
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
@@ -29,11 +29,12 @@ import {
 import { dueText } from "./time-format.js";
 import { SIGNED_OUT_WORDS, VERB } from "./words.js";
 
-/** The providers whose harness a surface draws credentials for: Claude Code's, Codex's, and Cursor's. */
+/** The providers whose harness a surface draws credentials for: Claude Code's, Codex's, Cursor's, and Gemini's. */
 export type CredentialProvider =
   | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
   | typeof PROVIDER_KEY_PROVIDER.OPENAI
-  | typeof PROVIDER_KEY_PROVIDER.CURSOR;
+  | typeof PROVIDER_KEY_PROVIDER.CURSOR
+  | typeof PROVIDER_KEY_PROVIDER.GOOGLE;
 
 /** The harnesses that keep a plan as well as API keys: Claude's setup-token and Codex's ChatGPT sign-in. Cursor keeps none. */
 export type PlanProvider =
@@ -90,6 +91,16 @@ export const HARNESS_INFO = {
     keyExample: "crsr_…",
     keyLoss: "Cursor agents won't start without a Cursor API key.",
   },
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    name: HARNESS_SPEC[RUNNER_HARNESS.GEMINI].shortName,
+    mark: MODEL_PROVIDER.GOOGLE,
+    keyName: "Gemini",
+    keyNoun: "a Gemini key",
+    keyUrl: "https://aistudio.google.com/apikey",
+    keySite: "Google AI Studio",
+    keyExample: "AIza…",
+    keyLoss: "Gemini agents won't start without a Gemini API key.",
+  },
 } as const satisfies Record<CredentialProvider, HarnessInfo>;
 
 /** What a harness that keeps a plan adds: the plan's name, wherever a surface names the credential, and its kind. */
@@ -121,11 +132,20 @@ export const HARNESSES: readonly CredentialProvider[] = [
   PROVIDER_KEY_PROVIDER.OPENAI,
 ];
 
-/** The harnesses an account trying Cursor draws: Cursor's after the others. */
-export const HARNESSES_WITH_CURSOR: readonly CredentialProvider[] = [
-  ...HARNESSES,
-  PROVIDER_KEY_PROVIDER.CURSOR,
-];
+/** What decides which harnesses beyond every account's a surface draws: the account trying Cursor, and Gemini on in any of its workspaces. */
+export interface HarnessesDrawn {
+  readonly cursor: boolean;
+  readonly gemini: boolean;
+}
+
+/** The harnesses an account draws, in their order: every account's, then Cursor's and Gemini's where it is offered them. */
+export function harnessesDrawn(drawn: HarnessesDrawn): readonly CredentialProvider[] {
+  return [
+    ...HARNESSES,
+    ...(drawn.cursor ? [PROVIDER_KEY_PROVIDER.CURSOR] : []),
+    ...(drawn.gemini ? [PROVIDER_KEY_PROVIDER.GOOGLE] : []),
+  ];
+}
 
 /** The credentials' words, wherever a surface draws them. */
 export const CREDENTIAL_WORDS = {

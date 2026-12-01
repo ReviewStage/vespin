@@ -217,6 +217,24 @@ export function runtimeModels<
 }
 
 /**
+ * The models a member is offered in one workspace, to start an agent on or
+ * move one to: Gemini's only where the workspace has Gemini on
+ * (`EXPERIMENT.GEMINI`), since the service lists them to a member where any
+ * workspace of theirs does, Gemini's key being the member's own. The same
+ * array where nothing is left out.
+ */
+export function modelsInWorkspace<M extends { readonly provider: string }>(
+  models: readonly M[],
+  geminiOn: boolean,
+): readonly M[] {
+  if (geminiOn || !models.some((model) => model.provider === MODEL_PROVIDER.GOOGLE)) {
+    return models;
+  }
+
+  return models.filter((model) => model.provider !== MODEL_PROVIDER.GOOGLE);
+}
+
+/**
  * What decides which other harnesses an agent may move to, as the service
  * refuses a switch (`switch.ts`): the agent's permission mode, absent for
  * Full access, which the harness must take, since a switch never widens it;

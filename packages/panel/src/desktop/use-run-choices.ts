@@ -1,13 +1,16 @@
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { EXPERIMENT } from "@repo/settings";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
 import { pressMutation } from "../act-mutations.js";
 import { modelsRetryMutation } from "../live-reads.js";
 import { useWorkspaceAgents, type WorkspaceAgents } from "../tasks/use-workspace-agents.js";
 import { workspaceAgentSearchQueryOptions } from "../tasks/workspace-agent-search.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 
 /**
  * use-run-choices.ts -- what an automation's "Runs land in" row chooses from: the models a new agent may run on, the account's default it runs on until one is chosen, and the workspace's agents on the repository a run may go to.
@@ -22,6 +25,14 @@ import { workspaceAgentSearchQueryOptions } from "../tasks/workspace-agent-searc
  * unread, which the row says plainly rather than offering a list that is
  * not one.
  */
+
+/** The models as a workspace is offered them (`modelsInWorkspace`), none before they are read. */
+function inWorkspace(
+  models: readonly CatalogModel[] | undefined,
+  geminiOn: boolean,
+): readonly CatalogModel[] | undefined {
+  return models === undefined ? undefined : modelsInWorkspace(models, geminiOn);
+}
 
 export interface RunChoices {
   /** The catalog as last read; nothing before the first read lands. */
@@ -56,6 +67,8 @@ export function useRunChoices(input: {
 }): RunChoices {
   const { mutate: refreshTasks } = useMutation(pressMutation(ACT_KIND.TASKS_REFRESH));
   const { workspaceId, repository, wantsAgents } = input;
+  // Note that a run lands in the automation's workspace, so Gemini's models are offered only where it has Gemini on.
+  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
   const offered = useOfferedModels();
   const drawnDefault = useAgentDefault();
   const agents = useWorkspaceAgents(wantsAgents ? workspaceId : undefined, repository);
@@ -93,8 +106,11 @@ export function useRunChoices(input: {
     if (searching) void searchAgain();
   }, [refreshTasks, listFailed, searching, searchAgain]);
 
+  const read = offered.data?.models;
+  const models = useMemo(() => inWorkspace(read, geminiOn), [read, geminiOn]);
+
   return {
-    models: offered.data?.models,
+    models,
     modelsFailed: offered.isError,
     readModels,
     defaultChoice: drawnDefault.choice,
