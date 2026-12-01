@@ -295,6 +295,17 @@ patchedDependencies:
 # (react-native-screens#5215).
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 #
+# React Native's iOS ScrollView (Fabric) works out `scrollToEnd` and clamps
+# `scrollTo` against `contentInset` alone, never `adjustedContentInset`, the
+# room UIKit adds for a bar over the list and the safe area. So a list shorter
+# than its view, as a short transcript is, came to rest at offset 0 under the
+# navigation bar, its first lines hidden, whenever the list went to its end. The
+# patch reads `adjustedContentInset` in both, as a drag already does: the end
+# lies past the bars' room and never before the start. Delete it when a React
+# Native release carries react/react-native#56189 (the clamp) and the
+# `scrollToEnd` fix #57522 asks for.
+  react-native@0.88.1: patches/react-native@0.88.1.patch
+#
 # `@expo/ui` 58.0.27's `Image` colors a symbol only through a `foregroundStyle`
 # modifier, which a system menu drops, drawing every item's icon as a template
 # in the menu's ink; so the Status menu's marks lost the status tones the

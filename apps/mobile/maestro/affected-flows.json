@@ -266,6 +266,10 @@
       "flows": ["agent", "transcript-open", "transcript-switch"]
     },
     {
+      "paths": ["patches/react-native@"],
+      "flows": ["agent", "transcript-open", "manager-thread", "manager-chat-dock", "inbox"]
+    },
+    {
       "paths": [
         "apps/mobile/src/agents/use-agent-composer.ts",
         "apps/mobile/src/agents/composer-drafts.ts",
