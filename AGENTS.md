@@ -20,14 +20,19 @@ requests.
 | `apps/mobile/scripts/simulator-screenshots.sh` | Run the iOS app's Maestro flows on the named simulators and keep their screenshots |
 
 CI runs the portable check on Linux, where `export:ios` bundles the iOS app
-with Metro beside the typecheck. The iOS app's simulators run by hand, never
-on a PR (`ios-simulators.yml`, on GitHub's `xcode-27` image): it builds the
-app for the simulator, runs its Maestro flows on an iPhone, the iPhone Duo,
-and an iPad, and uploads each one's screenshots as a `mobile-screenshots-*`
-artifact, which `apps/mobile/AGENTS.md` says how to read. No workflow runs the
+with Metro beside the typecheck. The iOS app's simulators run on every PR
+that touches `apps/mobile`, `packages/ui-native`, `packages/brand`,
+`patches`, or the workflow itself, and by hand (`ios-simulators.yml`, on GitHub's `xcode-27` image): it builds the app for
+the simulator, runs the Maestro flows the PR's change affects
+(`apps/mobile/scripts/affected-flows.sh`), or every flow by hand, on an
+iPhone, the iPhone Duo, and an iPad on iOS 27.2, and
+uploads each one's screenshots as a `mobile-screenshots-*` artifact, which
+`apps/mobile/AGENTS.md` says how to read. Its result is reported, not
+required. No workflow runs the
 desktop app's tests on a Mac: the release job (`release.yml`'s `xcode-27` job,
 run on a `v*` tag push or a manual dispatch) only builds, signs, notarizes,
-and verifies the app. A green PR says nothing about either app on a device.
+and verifies the app. A green PR says nothing about the desktop app on a
+device, and the iOS app's only through the flows its check ran.
 
 No push builds a Vercel Preview; run `vercel deploy` if one is needed.
 
