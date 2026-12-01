@@ -63,6 +63,7 @@ import {
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
+import { CODER } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
 import type { SummaryModelOf } from "./replay-summary.js";
@@ -280,11 +281,9 @@ const openingOf = (userId: string, command: Parameters<typeof sandboxLines>[1] |
     return lead?.type === "text" ? lead.text : "";
   });
 
-/** The file a switch's oldest steps were written to, as the sandbox was handed it, by its path's end. */
+/** The files a switch's oldest steps were written to, as the sandbox was handed them: each path and its text. */
 const olderStepsUploaded = (api: ReturnType<typeof runnerSandboxApi>) =>
-  api.uploads.flatMap((upload) =>
-    [...upload].flatMap(([path, text]) => (path.endsWith("/older-steps.md") ? [text] : [])),
-  );
+  api.uploads.flatMap((upload) => [...upload].filter(([path]) => path.endsWith("/older-steps.md")));
 
 /** The ids of the developer's lines of the conversation, oldest first. */
 const lineIds = (agent: Agent) =>
@@ -439,9 +438,15 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
           toCodex.opening,
           /The developer switched you from Claude Code \(claude-opus-5\.5\) to Codex \(gpt-6\.1-sol\)\./u,
         );
-        assert.match(toCodex.opening, /oldest steps? (is|are) in `[^`]+\/older-steps\.md`/u);
+
+        const named = /oldest steps? (?:is|are) in `([^`]+\/older-steps\.md)`/u.exec(
+          toCodex.opening,
+        )?.[1];
+
         assert.match(toCodex.opening, /Step 3\./u, "the newest step goes verbatim");
-        const [firstFile] = olderStepsUploaded(api);
+        const [[filePath, firstFile] = []] = olderStepsUploaded(api);
+        // The file the note names is the one written, outside the checkout.
+        assert.deepEqual([filePath, filePath?.startsWith(CODER.CHECKOUT_PATH)], [named, false]);
         assert.match(firstFile ?? "", /Step 0\./u, "the oldest step goes to the file");
 
         const codexDone = numbered(
