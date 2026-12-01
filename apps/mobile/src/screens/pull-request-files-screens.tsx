@@ -33,7 +33,7 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { openInSafari } from "../open-link.js";
 import type { PullRequestKey } from "../pull-requests/use-pull-request.js";
 import { usePullRequestChanges } from "../pull-requests/use-pull-request-changes.js";
@@ -41,8 +41,10 @@ import { usePullRequestThreads } from "../pull-requests/use-pull-request-threads
 import { useFileViewed, usePullRequestViewed } from "../pull-requests/use-pull-request-viewed.js";
 import { useOnOwnTab } from "../tab-route.js";
 
-/** No threads, the same array every draw, which a file's diff stands while its patch was read at an older head than its threads. */
-const NO_THREADS: readonly ReviewThread[] = [];
+/** The threads with their lines let go, which a diff stands above its first hunk as on lines it doesn't show, as it stands an outdated thread. */
+function unplaced(threads: readonly ReviewThread[]): readonly ReviewThread[] {
+  return threads.map((thread) => ({ ...thread, line: null, startLine: null }));
+}
 
 /** What the screen says in the panel's words, beyond the changes' own (`CHANGES_WORDS`). */
 const FILES_WORDS = {
@@ -330,11 +332,14 @@ export function PullRequestFileScreen() {
     </>
   );
 
-  // Note that a push moves the threads' lines before the patch read at the older head is read again, so the threads stand only on a patch read at their head, and a new head reads the files again.
+  // Note that a push moves the threads' lines before the patch read at the older head is read again, so the threads stand on their lines only on a patch read at their head; on an older one they stand above its first hunk, each still opening its thread, while a new head reads the files again, so a read that fails hides none of them.
   const current =
     live.headSha === undefined || changes.headSha === undefined || live.headSha === changes.headSha;
 
-  const threads = current ? live.threads : NO_THREADS;
+  const threads = useMemo(
+    () => (current ? live.threads : unplaced(live.threads)),
+    [current, live.threads],
+  );
 
   useEffect(() => {
     if (!current) void changes.refresh();
