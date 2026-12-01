@@ -118,7 +118,7 @@ function MemoryPage({ workspace }: { readonly workspace: Workspace }) {
     ) : memories.length === 0 ? (
       <EmptyState title={MEMORY_PAGE_WORDS.EMPTY} symbol={MEMORY_SYMBOL} />
     ) : listed.length === 0 ? (
-      <EmptyState title={MEMORY_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
+      <EmptyState title="No memories match (cached-build probe)" symbol={GLYPH.SEARCH} />
     ) : (
       <SettingsForm>
         <ListSection footer={MEMORY_RECALLS_WORDS}>
