@@ -33,7 +33,9 @@
 
 import { GEMINI_EVENT, GEMINI_SESSION_UPDATE } from "@repo/agent-runner/protocol";
 import {
+  AGENT_TOOL,
   GEMINI_TOOL,
+  RENAMED_TOOL,
   storedToolName,
   WORKSPACE_MCP_SERVER_NAMES,
 } from "@repo/features/agent-tools";
@@ -93,6 +95,9 @@ const MCP_TOOL_PREFIX = "mcp_";
 
 /** The argument `agy` adds to every MCP tool's, which no server takes. */
 const TOOL_SUMMARY = "toolSummary";
+
+/** Our own tools by their names, which a call `agy` made to our MCP server is stored under (`storedToolName`). */
+const WORKSPACE_TOOLS: ReadonlySet<string> = new Set(Object.values(AGENT_TOOL));
 
 /** What a call still running as its turn ends is answered with. */
 const UNANSWERED = "Gemini ended the turn before this call answered.";
@@ -226,6 +231,15 @@ function storedMcpCall(callId: string, name: string, input: WireValue): StoredCa
   return undefined;
 }
 
+/** A call the projection holds, by the name it is stored under: our own tool's where that names one of ours. */
+function heldCall(name: string): StoredCall {
+  const workspaceTool = RENAMED_TOOL.get(name) ?? (WORKSPACE_TOOLS.has(name) ? name : undefined);
+
+  return workspaceTool === undefined
+    ? { name, input: undefined }
+    : { name, input: undefined, workspaceTool };
+}
+
 /** The first path a call names. */
 function pathOf(call: ToolCall): string | undefined {
   return call.locations?.[0]?.path;
@@ -318,21 +332,22 @@ function toolCallMoments(update: WireValue, held: NativeHeld): readonly NativeMo
   if (Option.isNone(read)) return [];
   const call = read.value;
   const ended = CALL_ENDED.get(call.status ?? "");
-  const known = held.callName(call.toolCallId) !== undefined;
+  const heldName = held.callName(call.toolCallId);
 
-  // Note that an update names the call's id alone, so a call first said there is read from what it carries.
-  const stored = storedCall(call);
+  // Note that an update names the call's id alone, so a call already held is read by the name it is stored under, and one first said there from what it carries.
+  const stored = heldName === undefined ? storedCall(call) : heldCall(heldName);
 
-  const started: readonly NativeMoment[] = known
-    ? []
-    : [
-        {
-          kind: NATIVE_MOMENT.TOOL_STARTED,
-          callId: call.toolCallId,
-          name: stored.name,
-          input: stored.input,
-        },
-      ];
+  const started: readonly NativeMoment[] =
+    heldName !== undefined
+      ? []
+      : [
+          {
+            kind: NATIVE_MOMENT.TOOL_STARTED,
+            callId: call.toolCallId,
+            name: stored.name,
+            input: stored.input,
+          },
+        ];
 
   if (ended === undefined) return started;
 

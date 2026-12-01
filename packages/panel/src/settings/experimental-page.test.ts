@@ -138,6 +138,7 @@ test("the workspace's experiments and the account's own stand in two groups, eac
   assert.deepEqual(
     [...page.querySelectorAll('[role="switch"]')].map((each) => each.getAttribute("aria-label")),
     [
+      "Gemini",
       "Suggestions",
       "Switch harness mid-chat",
       "Computer use",
@@ -218,6 +219,7 @@ test("an experiment's Send feedback opens the dialog about that experiment", () 
     for (const button of feedback) button.click();
   });
   assert.deepEqual(feedbackAbout, [
+    EXPERIMENT.GEMINI,
     EXPERIMENT.REPLY_BUTTONS,
     EXPERIMENT.HARNESS_SWITCH,
     EXPERIMENT.COMPUTER_USE,

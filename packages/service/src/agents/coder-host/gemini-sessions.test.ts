@@ -7,6 +7,7 @@ import {
   type Agent,
   createAgent,
   recordAgentNativeSession,
+  updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
 import {
   type KeyRing,
@@ -28,7 +29,6 @@ import type { WireRecord } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
-import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
@@ -132,6 +132,7 @@ const openAgent = (geminiOn: boolean) =>
     });
 
     assert.ok(Option.isSome(started));
+
     const owner = {
       userId,
       provider: PROVIDER_KEY_PROVIDER.GOOGLE,
@@ -191,7 +192,7 @@ afterEach(() => {
 
 it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   it.effect(
-    "an agent on its starter's Gemini key launches with a placeholder as GEMINI_API_KEY, the key swapped in at the firewall on Google's Gemini API, and once its sandbox stopped resumes agy's session from the sandbox's own disk",
+    "an agent on its starter's Gemini key launches with a placeholder as GEMINI_API_KEY, the key swapped in at the firewall on Google's Gemini API, resumes agy's session from the sandbox's own disk while it stands, and none once it was made anew",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -202,6 +203,18 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        // The next message, sent once the runner took the first, as the launch that runs it reads it.
+        const nextLaunch = Effect.gen(function* () {
+          yield* runnerTook(agent.id);
+          const launches = api.commands.length;
+          const sent = yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Go on."));
+          yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+          assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+          assert.equal(api.commands.length, launches + 1);
+
+          return (yield* launchRead(api.commands.at(-1), readGeminiConfig)).config;
+        });
 
         const [first] = api.commands;
         assert.ok(first !== undefined);
@@ -225,30 +238,28 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.equal(launched.instructions, INSTRUCTIONS);
         assert.equal(JSON.stringify([first, api.sandboxes]).includes(API_KEY), false);
 
-        // The events route records agy's session as the runner reports it, and the run ends; then the sandbox stops.
+        // The events route records agy's session as the runner reports it; a mode changed since relaunches the runner in the sandbox still up, which resumes it.
         assert.equal(yield* recordAgentNativeSession(userId, agent.id, AGY_SESSION), true);
+        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+        const resumed = yield* nextLaunch;
+        assert.deepEqual(
+          [resumed.session, resumed.permissionMode],
+          [AGY_SESSION, PERMISSION_MODE.ASK],
+        );
+
+        // A sandbox stopped as its run ends is made again from the image, which holds none of agy's sessions, so none is resumed.
+        sequence.next = 12;
         yield* runnerTook(agent.id);
-        sequence.next = 9;
 
         const ended = yield* runnerEnded({
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
-          sequence: 8,
+          sequence: 11,
         }).pipe(Effect.provide(services(api)));
 
         assert.equal(ended, RUNNER_ENDED.LEFT);
-        api.idleStop();
-        yield* TestClock.adjust("55 minutes");
-        const sent = yield* sessions.send(
-          opened.sessionId,
-          yield* writtenLine(agent, "Now the emails."),
-        );
-        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-
-        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        assert.equal(api.commands.length, 2);
-        const resumed = (yield* launchRead(api.commands[1], readGeminiConfig)).config;
-        assert.deepEqual([resumed.session, resumed.firstSequence], [AGY_SESSION, 9]);
+        const remade = yield* nextLaunch;
+        assert.deepEqual([remade.session, remade.firstSequence], [undefined, 12]);
       }),
   );
 
