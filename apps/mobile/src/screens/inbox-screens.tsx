@@ -2224,22 +2224,17 @@ function inboxFeedColumn(
 }
 
 /**
- * The Inbox feed in a compact window, as the panel's feed stands on a
- * phone: its cards under the large title, the account's photo and the
- * workspace switcher leading the bar, its lists under the title, and its ⋯
- * (Mark all as read) at its trailing edge, with New task's compose beside
- * it where it does not float over the tab bar; a card's thread pushed as the
- * Stack's next screen, a Manager's chat thread on the tab's stack.
+ * How a card of the feed opens its thread where the feed stands alone in
+ * its column: pushed as the tab's stack's next screen over the feed, as an
+ * iPhone pushes it. Note that the thread is handed the feed's own threads in
+ * their order, so its steps go only where the list chosen goes, never to the
+ * classic list's scope.
  */
-function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
+function useFeedPush(screen: ReturnType<typeof useInboxFeedScreen>): (id: string) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const switcher = useWorkspaceSwitcher();
-  const compose = useComposeAction();
-  const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
 
-  // Note that a thread opened from the feed is handed the feed's own threads in their order, so its steps go only where the list chosen goes, never to the classic list's scope.
-  const open = (id: string) => {
+  return (id) => {
     handedOrders.set(
       id,
       screen.shown.entries.flatMap((entry) =>
@@ -2248,6 +2243,21 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
     );
     router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id })));
   };
+}
+
+/**
+ * The Inbox feed in a compact window, as the panel's feed stands on a
+ * phone: its cards under the large title, the account's photo and the
+ * workspace switcher leading the bar, its lists under the title, and its ⋯
+ * (Mark all as read) at its trailing edge, with New task's compose beside
+ * it where it does not float over the tab bar; a card's thread pushed as the
+ * Stack's next screen, a Manager's chat thread on the tab's stack.
+ */
+function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
+  const switcher = useWorkspaceSwitcher();
+  const compose = useComposeAction();
+  const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
+  const open = useFeedPush(screen);
 
   return (
     <>
@@ -2274,7 +2284,57 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
   );
 }
 
-/** The Inbox feed in a regular window: its cards in the list column, the thread a card opened beside it, as the list's split view stands it. */
+/**
+ * The Inbox feed on an iPad, alone in the page column of the system's split
+ * view beside the sidebar, as Reminders stands a list beside its lists,
+ * since a feed of answerable cards has no row to open beside it: the list
+ * column between them stands aside at no width while it does
+ * (`useFeedStandsAlone`, `app/_layout.tsx`). Its cards stand at the reading
+ * width under the column's own large title, its lists as the segmented
+ * control under it, which the column is wide enough for, its ⋯ (Mark all as
+ * read) at the bar's trailing edge, and New task's compose leading the bar
+ * while the sidebar is folded, as every page column's bar leads with it
+ * (`useDetailColumnBar`); a card's thread is pushed over the feed in the
+ * same column, as an iPhone pushes it, and Back comes back to the feed.
+ */
+function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
+  const colors = useColors();
+  const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
+  const open = useFeedPush(screen);
+  const { lead = [] } = useDetailColumnBar(undefined);
+
+  return (
+    <>
+      {/* Note that the root stands its header here, since the stack hides a split root's from its first frame (`TabStack`), and says its large title outright, since a page column's own bar, which the list stood under before the feed was turned on, turned it off (`TabColumns`). */}
+      <Stack.Screen
+        options={{ headerShown: true, headerLargeTitleEnabled: true, title: INBOX_TITLE }}
+      />
+      {lead.length === 0 ? null : (
+        <Stack.Toolbar placement="left">
+          {lead.map((act) => (
+            <Stack.Toolbar.Button
+              key={act.label}
+              {...(act.symbol === undefined ? {} : { icon: glyphSymbol(act.symbol) })}
+              tintColor={colors.TEXT}
+              accessibilityLabel={act.label}
+              onPress={act.onPress}
+            >
+              {act.label}
+            </Stack.Toolbar.Button>
+          ))}
+        </Stack.Toolbar>
+      )}
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.View>
+          <StackBarMenu menu={screen.menu} />
+        </Stack.Toolbar.View>
+      </Stack.Toolbar>
+      <Screen>{feedView(screen, held, open)}</Screen>
+    </>
+  );
+}
+
+/** The Inbox feed in the unfolded iPhone Duo's window: its cards in the list column of the tab's own split view, the thread a card opened beside it, as the list's split view stands it. */
 function InboxFeedSplitScreen({
   selected,
   select,
@@ -2306,7 +2366,7 @@ function InboxFeedSplitScreen({
 
   return (
     <>
-      {APP_SIDEBAR ? null : <Stack.Screen options={{ headerShown: false, title: INBOX_TITLE }} />}
+      <Stack.Screen options={{ headerShown: false, title: INBOX_TITLE }} />
       <TabColumns build={build} {...first} detail={detail} detailBar={firstDetailBar} />
     </>
   );
@@ -2371,11 +2431,13 @@ function InboxOwnRoot() {
   );
 }
 
-/** The Inbox's root laid out by the window's size class: the feed where the account has it on (`EXPERIMENT.INBOX_FEED`), else the list. */
+/** The Inbox's root laid out by the window's size class: the feed where the account has it on (`EXPERIMENT.INBOX_FEED`), alone in an iPad's page column, else the list. */
 function InboxLayouts({ held }: { readonly held: InboxHeld }) {
   const sizeClass = useWindowSizeClass();
   const { selected, select } = useSplitSelection(SPLIT_TAB.INBOX);
   const feedOn = useInboxFeedOn();
+
+  if (feedOn && APP_SIDEBAR) return <InboxFeedPage held={held} />;
 
   if (sizeClass === WINDOW_SIZE_CLASS.REGULAR) {
     return feedOn ? (
@@ -2440,20 +2502,19 @@ export function InboxHeldProvider({ children }: { readonly children: ReactNode }
 /**
  * The Inbox's list in an iPad's middle column, beside the sidebar and the
  * picked thread: what the Inbox holds above the split view, the thread its
- * root picked standing selected, and a pick handed to that root.
+ * root picked standing selected, and a pick handed to that root; nothing
+ * while the feed is on, which stands alone in the page column
+ * (`InboxFeedPage`) while this column stands aside at no width.
  */
 export function InboxListColumn() {
   const held = useContext(InboxHeldContext);
   const selected = useSplitPicked(SPLIT_TAB.INBOX);
   const pick = usePickInPlace(SPLIT_TAB.INBOX);
+  const feedOn = useInboxFeedOn();
 
   if (held === undefined) throw new Error("An iPad's Inbox list stands under InboxHeldProvider.");
 
-  return useInboxFeedOn() ? (
-    <InboxFeedColumn held={held} pick={pick} />
-  ) : (
-    <InboxRowsColumn held={held} selected={selected} pick={pick} />
-  );
+  return feedOn ? null : <InboxRowsColumn held={held} selected={selected} pick={pick} />;
 }
 
 /** The Inbox's rows in an iPad's middle column, the thread picked standing selected. */
@@ -2467,19 +2528,6 @@ function InboxRowsColumn({
   readonly pick: (id: string) => void;
 }) {
   const list = inboxListColumn(useInboxScreen(held, SCOPE_LOOK.MENU, selected), selected, pick);
-
-  return <ListColumn view={list.view} bar={list.bar} />;
-}
-
-/** The Inbox feed in an iPad's middle column, a thread's card picking it beside the column. */
-function InboxFeedColumn({
-  held,
-  pick,
-}: {
-  readonly held: InboxHeld;
-  readonly pick: (id: string) => void;
-}) {
-  const list = inboxFeedColumn(useInboxFeedScreen(held, SCOPE_LOOK.MENU), held, pick);
 
   return <ListColumn view={list.view} bar={list.bar} />;
 }
@@ -2525,6 +2573,7 @@ export function InboxThreadScreen() {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const chat = useChatAskPlace(listed?.item);
+  const feedAlone = useInboxFeedOn() && APP_SIDEBAR;
   const chatAgent = chat?.agentId;
   const chatMessage = chat?.message;
   const chatRoot = chat?.root;
@@ -2541,9 +2590,11 @@ export function InboxThreadScreen() {
     });
   }, [chatAgent, chatMessage, chatRoot, chatKnown]);
 
-  // Note that a thread opened from an agent's own Inbox stays a page over it, since the tab's root holds no list of that agent's threads to select it in; a Manager's ask is handed nowhere, since it opens its chat's thread.
+  // Note that a thread opened from an agent's own Inbox stays a page over it, since the tab's root holds no list of that agent's threads to select it in, as does every thread on an iPad while the feed stands alone in its page column (`InboxFeedPage`), which holds nothing to select it beside; a Manager's ask is handed nowhere, since it opens its chat's thread.
   const handing =
-    params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || chat !== undefined ? undefined : id;
+    params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || chat !== undefined || feedAlone
+      ? undefined
+      : id;
 
   const handed = useHandToSplit(SPLIT_TAB.INBOX, handing) && handing !== undefined;
   useSurfaceOpen(handed ? undefined : PRODUCT_SURFACE.THREAD, id);

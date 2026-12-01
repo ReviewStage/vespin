@@ -4,6 +4,7 @@ import { IOS_TAB, type IosTab, iosTabOfGroup } from "@repo/features/ios-app-link
 import { useSegments } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
+import { useInboxFeedOn } from "../inbox/use-inbox-feed.js";
 import { tabGroupOf } from "../tab-route.js";
 import { AutomationsListColumn, AutomationsSearchProvider } from "./automation-screens.js";
 import { InboxHeldProvider, InboxListColumn } from "./inbox-screens.js";
@@ -25,6 +26,19 @@ function usePlaceStanding(): IosTab | undefined {
   }, [here]);
 
   return here ?? kept;
+}
+
+/**
+ * Whether the Inbox feed stands alone in an iPad's page column beside the
+ * sidebar (`InboxFeedPage`): its place standing, or standing last under a
+ * sheet, with the feed on (`EXPERIMENT.INBOX_FEED`), so the root split view
+ * stands its middle column aside at no width while it does.
+ */
+export function useFeedStandsAlone(): boolean {
+  const place = usePlaceStanding();
+  const feedOn = useInboxFeedOn();
+
+  return place === IOS_TAB.INBOX && feedOn;
 }
 
 /**

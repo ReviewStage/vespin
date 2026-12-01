@@ -31,7 +31,11 @@ import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane, useComposeAction } from "../screens/app-sidebar.js";
-import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
+import {
+  PlaceListColumn,
+  PlacesHeldProvider,
+  useFeedStandsAlone,
+} from "../screens/place-columns.js";
 import { SidebarTasksProvider } from "../screens/task-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
@@ -122,6 +126,7 @@ function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
   const sidebar = useSplitSidebar();
   const compose = useComposeAction();
   const inspector = useInspectorProps();
+  const feedAlone = useFeedStandsAlone();
 
   // Note that the split view's collapse and expand are heard by both the sidebar's standing and the inspector's thread, so each event calls both.
   const onCollapse = () => {
@@ -147,7 +152,7 @@ function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
         displayModeButtonVisibility="automatic"
         presentsWithGesture
         topColumnForCollapsing="secondary"
-        columnMetrics={COLUMN_WIDTHS}
+        columnMetrics={feedAlone ? FEED_ALONE_WIDTHS : COLUMN_WIDTHS}
         preferredDisplayMode={signedIn ? sidebar.preferred : "secondaryOnly"}
       >
         <SplitView.Column>
@@ -177,6 +182,26 @@ const COLUMN_WIDTHS = {
   minimumSupplementaryColumnWidth: 280,
   preferredSupplementaryColumnWidthOrFraction: 340,
   maximumSupplementaryColumnWidth: 480,
+} as const;
+
+/**
+ * The widths while the Inbox feed stands alone in the page column beside
+ * the sidebar (`useFeedStandsAlone`), as Reminders stands a list beside its
+ * lists: the sidebar's as ever, and the list column at no width, which a
+ * person cannot drag open. Note that the split view stays three columns and
+ * its list column only stands aside, because UIKit's three-column split view
+ * has no display mode that stands the sidebar beside the page without the
+ * list, and a split view of two columns is another split view, built anew
+ * with the whole window whenever the root's count of columns changes; and
+ * that the list's preferred width is left as it stood, so its maximum alone
+ * holds it at none and it comes back at its own width.
+ */
+const FEED_ALONE_WIDTHS = {
+  minimumPrimaryColumnWidth: COLUMN_WIDTHS.minimumPrimaryColumnWidth,
+  preferredPrimaryColumnWidthOrFraction: COLUMN_WIDTHS.preferredPrimaryColumnWidthOrFraction,
+  maximumPrimaryColumnWidth: COLUMN_WIDTHS.maximumPrimaryColumnWidth,
+  minimumSupplementaryColumnWidth: 0,
+  maximumSupplementaryColumnWidth: 0,
 } as const;
 
 /** The screens, under what their pictures', recordings', files', and messages' menus do, which says its failures in the notice above them, each row pick kept for the open it leads to (`row-picks.ts`) and each key a composer heard for its lag (`input-lag.ts`), an iPad's sidebar and list columns' rows as much as its pages', and the one source every composer's `@` offers from (`MentionSourceProvider`). */

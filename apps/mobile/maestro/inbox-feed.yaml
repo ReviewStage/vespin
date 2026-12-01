@@ -3,8 +3,6 @@
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
-env:
-  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture with `-inboxFeed true`, which stands
 # the account with the Inbox feed experiment on (`fixture-host.ts`'s
@@ -22,14 +20,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 # The feed opens on Needs you, its lists the system's segmented control under
-# the title, Needs you and Unread each with its count; an iPad's narrow list
-# column stands them as the menu picker, its button naming Needs you alone.
+# the title, Needs you and Unread each with its count, on an iPad as on an
+# iPhone, since an iPad's feed stands alone in its page column beside the
+# sidebar, with no list column between them.
 - assertVisible: "Needs you.*"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible: "Unread.*"
+- assertVisible: "Unread.*"
 - takeScreenshot: inbox-feed
 # Each card is a row of the feed's list, so a short swipe from its trailing
 # edge reveals Resolve, and one from its leading edge Mark as read or unread,
@@ -100,46 +95,20 @@ env:
 # The release Manager's thread: the message the account answered, their
 # question, New, and the Manager's answer after it, which the account has
 # not read. Note that every card stands its box, so the answer is scrolled to
-# the middle of the screen, clear of the tab bar, and a phone's list then
+# the middle of the screen, clear of the tab bar, and the list then
 # drawn back until the thread's first message shows above it. Note too that the thread
 # stands pages down the feed, under the task threads active since its asks,
-# so an iPhone's scroll may take a minute and a half; and that an iPad's
-# feed is the narrow column beside the page it opens, where Maestro's scroll,
-# which swipes at the window's middle, never moved it, so there the column
-# itself is drawn up in slow steps until the message shows, then once more.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "#128, Invite a teammate by email.*"
-          direction: DOWN
-          timeout: 90000
-          centerElement: true
-      # Note that the card stands taller than the answer's half of the screen, so the thread's first message is drawn back down into sight.
-      - scrollUntilVisible:
-          element: "On it. The invitations agent has its pull request open.*"
-          direction: UP
-          timeout: 20000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - repeat:
-          times: 40
-          while:
-            notVisible: "#128, Invite a teammate by email.*"
-          commands:
-            - swipe:
-                start: "15%, 75%"
-                end: "15%, 45%"
-                duration: 1200
-            - waitForAnimationToEnd:
-                timeout: 5000
-      - swipe:
-          start: "15%, 75%"
-          end: "15%, 50%"
-          duration: 1200
+# so an iPhone's scroll may take a minute and a half.
+- scrollUntilVisible:
+    element: "#128, Invite a teammate by email.*"
+    direction: DOWN
+    timeout: 90000
+    centerElement: true
+# Note that the card stands taller than the answer's half of the screen, so the thread's first message is drawn back down into sight.
+- scrollUntilVisible:
+    element: "On it. The invitations agent has its pull request open.*"
+    direction: UP
+    timeout: 20000
 - assertVisible: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "New"
 - waitForAnimationToEnd:
@@ -204,29 +173,12 @@ env:
     env:
       LIST: "All"
 # Note that the reader is scrolled down first, since "↑ N new" stands only
-# over a reader scrolled down. An iPad's column stands the card in sight as
-# it opens, near its foot, and is never centered, since Maestro's centering
-# swipes at the window's middle, so there the column itself is drawn up a
-# quarter of the window, which leaves the card in sight.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "The Resend button lands today.*"
-          direction: DOWN
-          timeout: 20000
-          centerElement: true
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - swipe:
-          start: "15%, 70%"
-          end: "15%, 45%"
-          duration: 1200
-      - waitForAnimationToEnd:
-          timeout: 5000
+# over a reader scrolled down.
+- scrollUntilVisible:
+    element: "The Resend button lands today.*"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
 - extendedWaitUntil:
     visible: "\\d+ new"
     timeout: 30000

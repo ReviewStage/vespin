@@ -1,0 +1,48 @@
+# inbox-feed-open.yaml -- a feed card's thread opened from its fold of earlier replies, pushed over the feed in the feed's own column, on an iPad as on an iPhone, with no column of its own beside the feed; and Back, which comes back to the feed where it stood.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+---
+# Launched on the host's Inbox fixture with `-inboxFeed true`, as
+# `inbox-feed.yaml` launches it, so no server is reached.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      inboxFeed: "true"
+- extendedWaitUntil:
+    visible: "Release manager"
+    timeout: 30000
+- runFlow:
+    file: subflows/feed-list.yaml
+    env:
+      LIST: "All"
+# A card whose thread holds more replies than it draws folds them under one
+# line, which opens the whole thread.
+- scrollUntilVisible:
+    element: "(\\d+ earlier repl(y|ies)|Earlier replies)"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-open-card
+- tapOn: "(\\d+ earlier repl(y|ies)|Earlier replies)"
+# The thread stands pushed over the feed, under a back button, and the
+# feed's lists are gone from sight with it.
+- extendedWaitUntil:
+    visible:
+      id: "BackButton"
+    timeout: 10000
+- assertNotVisible: "Needs you.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-open-thread
+# Back comes back to the feed, its lists under the title again.
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "(\\d+ earlier repl(y|ies)|Earlier replies)"
+- takeScreenshot: inbox-feed-open-back
