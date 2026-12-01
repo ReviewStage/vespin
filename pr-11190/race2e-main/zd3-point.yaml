@@ -1,0 +1,20 @@
+appId: dev.vespin.ios
+---
+- stopApp
+- launchApp:
+    clearState: false
+    arguments:
+      fixture: inbox
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible: "Recorded the invite flow"
+    timeout: 30000
+- runFlow:
+    file: subflows/show-sidebar.yaml
+- tapOn:
+    id: workspace-switcher
+- waitForAnimationToEnd
+- tapOn:
+    point: "18.7%,35.2%"
+- waitForAnimationToEnd
+- takeScreenshot: d3-after-point-tap
