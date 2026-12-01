@@ -3,11 +3,12 @@
  *
  * Google's terms let a member's plan be used only by `agy` itself, so the
  * service never signs in, exchanges a code, calls Google, or refreshes a
- * token: `agy` does all of it. A start opens a sandbox of the account's own
- * from the agents' image, installs the pinned `agy` there
- * (`@repo/agent-runner/agy-install`), and starts `agy acp --login` with
- * file storage forced, its stdin held open and its output kept in a file
- * there. A poll reads the address `agy` printed, Google's sign-in page,
+ * token: `agy` does all of it. A start answers its login at once and, past
+ * the answer, opens a sandbox of the account's own from the agents' image,
+ * installs the pinned `agy` there (`@repo/agent-runner/agy-install`), and
+ * starts `agy acp --login` with file storage forced, its stdin held open and
+ * its output kept in a file there. Every delete of a login's sandbox runs
+ * past the answer too, after the login's outcome is kept. A poll reads the address `agy` printed, Google's sign-in page,
  * which the panel shows; the account signs in and pastes the code Google
  * shows back, and the code goes to `agy`'s stdin and nowhere else. Once `agy`
  * has written its token file, a poll reads it and the auth state beside it
@@ -52,6 +53,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { Sandbox } from "@repo/sandbox";
 import { Data, DateTime, Duration, Effect, Option, Redacted, Schema } from "effect";
+import { afterResponse } from "../http/after-response.js";
 
 /** How long a login stands, its sandbox with it: long enough to sign in with Google and paste a code back. */
 const LOGIN_LIFETIME = Duration.minutes(10);
@@ -163,6 +165,15 @@ const asRoot = (sandboxName: string, script: string) =>
 const sandboxDeleted = (sandboxName: string) =>
   Effect.ignore(Effect.flatMap(Sandbox, (api) => api.delete(sandboxName)));
 
+/**
+ * The login's sandbox deleted once the answer has left (`afterResponse`).
+ * Note that a delete waits on the provider's stop, which may take longer
+ * than a poll's deadline, so no answer waits on one, and none runs inside a
+ * login's transaction, whose outcome is kept first.
+ */
+const sandboxDeletedLater = (sandboxName: string) =>
+  afterResponse("A Google AI plan login's sandbox delete", sandboxDeleted(sandboxName));
+
 /** `agy`'s login started in the sandbox named: it opened from the image, `agy` installed, and `agy acp --login` running as `agent` with its stdin held open; answers the command's id. */
 const loginStarted = (sandboxName: string, image: string) =>
   Effect.gen(function* () {
@@ -187,10 +198,37 @@ const loginStarted = (sandboxName: string, image: string) =>
   });
 
 /**
+ * `agy`'s login started in the login's own sandbox and recorded on it: the
+ * sandbox deleted and the login settled refused where the sandbox could not
+ * run it, and the sandbox deleted where the login was dropped meanwhile, by
+ * a later start or a cancel, or its command could not be recorded, since
+ * nothing would ask after it again.
+ */
+const loginProvisioned = (owner: GeminiPlanLoginOwner, sandboxName: string, image: string) =>
+  Effect.gen(function* () {
+    const commandId = yield* Effect.option(loginStarted(sandboxName, image));
+
+    if (Option.isNone(commandId)) {
+      yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
+      yield* sandboxDeleted(sandboxName);
+
+      return;
+    }
+
+    const recorded = yield* recordGeminiPlanLoginCommand(owner, commandId.value).pipe(
+      Effect.tapError(() => sandboxDeleted(sandboxName)),
+    );
+
+    if (!recorded) yield* sandboxDeleted(sandboxName);
+  });
+
+/**
  * Begins a Google AI plan's login for the account: a pending login of its
- * own, dropping any other it held with its sandbox, and `agy`'s login
- * started in a sandbox of its own opened from `image`. None where the
- * sandbox could not run it, which deletes it and settles the login refused.
+ * own, dropping any other it held with its sandbox, answered at once, and
+ * `agy`'s login started in a sandbox of its own opened from `image` once the
+ * answer has left (`loginProvisioned`). Note that the sandbox is opened past
+ * the answer, because opening it and installing `agy` may take longer than a
+ * request's deadline; the login reads as starting until it is recorded.
  */
 export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -201,26 +239,11 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
   const now = yield* DateTime.nowAsDate;
   const expiresAt = new Date(now.getTime() + Duration.toMillis(LOGIN_LIFETIME));
   const dropped = yield* beginGeminiPlanLogin(owner, sandboxName, expiresAt, now);
-  yield* Effect.forEach(dropped, sandboxDeleted, { discard: true });
-  const commandId = yield* Effect.option(loginStarted(sandboxName, image));
-
-  if (Option.isNone(commandId)) {
-    yield* sandboxDeleted(sandboxName);
-    yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
-
-    return Option.none();
-  }
-
-  // Note that the sandbox goes where its login was dropped meanwhile, by a later start or a cancel, or could not be recorded, since nothing would ask after it again.
-  const recorded = yield* recordGeminiPlanLoginCommand(owner, commandId.value).pipe(
-    Effect.tapError(() => sandboxDeleted(sandboxName)),
+  yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
+  yield* afterResponse(
+    "A Google AI plan login's sandbox",
+    loginProvisioned(owner, sandboxName, image),
   );
-
-  if (!recorded) {
-    yield* sandboxDeleted(sandboxName);
-
-    return Option.none();
-  }
 
   const start: GeminiPlanLoginStartAnswer = {
     loginId: owner.loginId,
@@ -228,7 +251,7 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
     expiresAt: expiresAt.getTime(),
   };
 
-  return Option.some(start);
+  return start;
 });
 
 /**
@@ -300,7 +323,10 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
 
       const settle = (outcome: GeminiPlanLoginSettled) =>
         Effect.andThen(
-          Effect.andThen(sandboxDeleted(row.sandboxName), settleGeminiPlanLogin(owner, outcome)),
+          Effect.andThen(
+            settleGeminiPlanLogin(owner, outcome),
+            sandboxDeletedLater(row.sandboxName),
+          ),
           Effect.succeed(
             answer(outcome, { connectedNow: outcome === GEMINI_PLAN_LOGIN.CONNECTED }),
           ),
@@ -374,8 +400,8 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
 
       // Note that a lapsed login takes no code: it settles expired, its sandbox with it, as its next poll would.
       if (now.getTime() >= row.expiresAt.getTime()) {
-        yield* sandboxDeleted(row.sandboxName);
         yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.EXPIRED);
+        yield* sandboxDeletedLater(row.sandboxName);
 
         return GEMINI_PLAN_LOGIN.EXPIRED;
       }
@@ -390,8 +416,8 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
       );
 
       if (Option.isNone(sent)) {
-        yield* sandboxDeleted(row.sandboxName);
         yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
+        yield* sandboxDeletedLater(row.sandboxName);
 
         return GEMINI_PLAN_LOGIN.REFUSED;
       }
@@ -409,5 +435,5 @@ export const cancelGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function*
 ) {
   const dropped = yield* dropGeminiPlanLogin(owner);
 
-  if (Option.isSome(dropped)) yield* sandboxDeleted(dropped.value);
+  if (Option.isSome(dropped)) yield* sandboxDeletedLater(dropped.value);
 });

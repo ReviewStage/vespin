@@ -617,11 +617,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const image = yield* Effect.option(seams.agentImageReference);
 
       if (Option.isNone(image)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-      const started = yield* hostedStoreOrUnavailable(startGeminiPlanLogin(userId, image.value));
-
-      if (Option.isNone(started)) return yield* Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR);
-
-      return started.value;
+      return yield* hostedStoreOrUnavailable(startGeminiPlanLogin(userId, image.value));
     }),
 
     /** One check of the account's Google AI plan login, braked: the address to sign in at while it waits for the code, and once connected, the account's keys as they then stand. */
