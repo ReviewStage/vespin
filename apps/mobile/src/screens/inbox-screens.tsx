@@ -2413,15 +2413,22 @@ function InboxOwnRoot() {
   );
 }
 
-/** The Inbox's root laid out by the window's size class: the feed where the account has it on (`EXPERIMENT.INBOX_FEED`), alone in an iPad's page column, else the list. */
+/**
+ * The Inbox's root laid out by the window's size class: the feed where the
+ * account has it on (`EXPERIMENT.INBOX_FEED`), alone in a regular iPad
+ * window's page column, else the list. Note that a compact iPad window, a
+ * narrow Split View or Slide Over, collapses the root split view to the page
+ * alone, with no sidebar to hold the workspace switcher, so it stands the
+ * compact feed, whose bar leads with it, as an iPhone's does.
+ */
 function InboxLayouts({ held }: { readonly held: InboxHeld }) {
   const sizeClass = useWindowSizeClass();
   const { selected, select } = useSplitSelection(SPLIT_TAB.INBOX);
   const feedOn = useInboxFeedOn();
 
-  if (feedOn && APP_SIDEBAR) return <InboxFeedPage held={held} />;
-
   if (sizeClass === WINDOW_SIZE_CLASS.REGULAR) {
+    if (feedOn && APP_SIDEBAR) return <InboxFeedPage held={held} />;
+
     return feedOn ? (
       <InboxFeedSplitScreen selected={selected} select={select} held={held} />
     ) : (
