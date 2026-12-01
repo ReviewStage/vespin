@@ -15,12 +15,11 @@ import {
   keysOf,
   PLAN_DISCONNECT_WORDS,
   type PlanProvider,
+  planDownWords,
   plansOf,
   signInFix,
-  signInWords,
   planStanding as standing,
   tokenRejectionWords,
-  tokenWords,
 } from "@repo/features/agent-credentials-model";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
@@ -124,15 +123,15 @@ import {
   useAppStateSlice,
 } from "../use-app-state.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
-import { GeminiPlanRow } from "./gemini-plan.js";
+import { GeminiPlanLogin } from "./gemini-plan-login.js";
 import { ReadFailed } from "./marks.js";
 
 /**
- * agent-auth-section.tsx -- the agents' credentials, Settings › Agents' and setup's Connect an agent alike: a card each for Claude, Codex, and Cursor, its plans and its API key in the one order new turns try them, each added, replaced, renamed, reordered, and removed in place.
+ * agent-auth-section.tsx -- the agents' credentials, Settings › Agents' and setup's Connect an agent alike: a card each for Claude, Codex, Cursor, and Gemini, its plans and its API keys in the one order new turns try them, each added, replaced, renamed, reordered, and removed in place.
  *
  * The account holds as many plans per harness as it adds (Claude's
- * `claude setup-token`, or the Codex sign-in through ChatGPT), and as many
- * API keys. Each harness is a card of its own, opening on a header row: its
+ * `claude setup-token`, the Codex sign-in through ChatGPT, or Gemini's
+ * Google AI sign-in through `agy`), and as many API keys. Each harness is a card of its own, opening on a header row: its
  * harness's mark and name, and Add, whose menu adds a plan or an API key.
  * Under it its plans and its keys stand in the account's order, each led
  * by its provider's logo and dragged up and down by its grip (`@repo/ui`'s
@@ -140,17 +139,19 @@ import { ReadFailed } from "./marks.js";
  * with room, a key having it unless its provider refused it for credit, which the
  * page's own line under its title says once for both
  * (`../desktop/desktop-settings.tsx`'s `pageDescription`). A plan is
- * named by the name the account gave it, renamed in place for a Claude
- * plan, whose token names no account; else by the ChatGPT account it signed
- * in as; else by its harness's plan name, numbered where there are several.
+ * named by the name the account gave it, renamed in place for a Claude or
+ * a Google AI plan, whose credential names no account; else by the ChatGPT
+ * account it signed in as; else by its harness's plan name, numbered where
+ * there are several.
  * Under its name it says how much of its usage window it has used, with a
  * bar, nothing before a turn has said, or that it is at its limit until
  * when, its bar full in the attention ink, or what is wrong with it in the
  * attention tint; and ends in a ⋯ holding Rename, Replace
- * token, and Disconnect, the fix its state asks for standing beside it:
- * Replace token for a Claude token Anthropic refused, Reconnect for a
- * Codex plan whose sign-in expired (Sign in again for one whose plan has no
- * Codex, since another account mends it). A ChatGPT plan's ⋯ also holds
+ * token (Reconnect for a Google AI plan), and Disconnect, the fix its state
+ * asks for standing beside it: Replace token for a Claude token Anthropic
+ * refused, Reconnect for a Codex or Google AI plan whose sign-in no longer
+ * stands (Sign in again for a Codex plan whose plan has no Codex, since
+ * another account mends it). A ChatGPT plan's ⋯ also holds
  * Manage usage in ChatGPT, which opens ChatGPT's usage settings, and a plan
  * holding rate-limit reset credits offers one under its meters
  * (`reset-credit.tsx`). A key is named by the name the
@@ -166,10 +167,11 @@ import { ReadFailed } from "./marks.js";
  * row, one row at a time across both harnesses, the row's end turning into
  * Cancel, which puts them away as Escape in the field does, handing the
  * focus back to the press that opened them: a paste's two steps, getting
- * the secret and pasting it, or the Codex plan's device code
- * (`chatgpt-device-login.tsx`). Whatever is added joins the bottom of the
+ * the secret and pasting it, the Codex plan's device code
+ * (`chatgpt-device-login.tsx`), or the Google AI plan's `agy` login
+ * (`gemini-plan-login.tsx`). Whatever is added joins the bottom of the
  * order, but a Codex plan signed in as a ChatGPT account the order holds
- * replaces that one. The steps go once their credential is kept.
+ * replaces that one, and a Google AI plan's Reconnect lands in its place. The steps go once their credential is kept.
  *
  * The service never answers a key or a token, so nothing here holds one but
  * what is being pasted: it stands in the open field alone, is sent once,
@@ -183,11 +185,9 @@ import { ReadFailed } from "./marks.js";
  * Cursor keeps no plan here: its card, drawn only for an account with the
  * Cursor experiment on (`EXPERIMENT.CURSOR`), holds its API keys alone, its
  * Add opening a key's paste at once, with no plan to choose. Gemini's card
- * is drawn alike where any workspace the account is in has Gemini on
- * (`EXPERIMENT.GEMINI`), since a key is the member's own and launching on
- * it is each workspace's to allow. Under its keys stands its Google AI
- * plan's row (`gemini-plan.tsx`), connected through `agy`'s own login rather
- * than the plans' shared rows, its login one more of the page's open steps.
+ * is drawn where any workspace the account is in has Gemini on
+ * (`EXPERIMENT.GEMINI`), since its plans and keys are the member's own and
+ * launching on them is each workspace's to allow.
  *
  * Disconnecting a plan or removing a key asks first, over the window
  * (`ConfirmDialog`).
@@ -268,6 +268,10 @@ const PLAN_DISCONNECT_REFUSED = {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: WORDS.CHATGPT_DISCONNECT_FAILED,
   },
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: WORDS.GEMINI_DISCONNECT_FAILED,
+  },
 } as const satisfies Record<PlanProvider, ActionResult>;
 
 const KEY_REMOVE_REFUSED: ActionResult = {
@@ -283,6 +287,10 @@ const PLAN_DISCONNECT = {
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
     ...PLAN_DISCONNECT_WORDS[PROVIDER_KEY_PROVIDER.OPENAI],
+    loss: CONFIRM_LOSS.IRREVERSIBLE,
+  },
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    ...PLAN_DISCONNECT_WORDS[PROVIDER_KEY_PROVIDER.GOOGLE],
     loss: CONFIRM_LOSS.IRREVERSIBLE,
   },
 } as const satisfies Record<PlanProvider, DialogQuestion>;
@@ -314,9 +322,8 @@ function planLine(provider: PlanProvider, plan: SubscriptionKeySummary, now: num
   }
 
   if (standing(plan)) return usage === undefined ? { ok: true } : { ok: true, usage };
-  const words = provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? tokenWords(plan) : signInWords(plan);
 
-  return { words, ok: false };
+  return { words: planDownWords(provider, plan), ok: false };
 }
 
 /** Whether a refresh's answer holds a newer reading of the plan than the one it was pressed over. */
@@ -413,6 +420,8 @@ function CredentialMenu({
       {menu.drawn === undefined ? null : (
         <ActionMenu
           label={moreLabel(thing)}
+          // Note that the credential's name heads a phone's sheet as its subject, which a recording masks, since the account may have named it.
+          subject={{ name: moreLabel(thing) }}
           menu={menu.drawn}
           groups={groups}
           replayUnmasked
@@ -535,13 +544,13 @@ interface PasteKind {
   readonly refused: (rejection: ProviderKeyRejection) => string;
 }
 
-/** Where a pasted Claude token lands: on the plan of this id, or added at the bottom of the account's order. */
-type TokenPlacement = { readonly subscriptionId: string } | { readonly add: true };
+/** Where a plan its steps keep lands: on the plan of this id, or added at the bottom of the account's order. */
+type PlanPlacement = { readonly subscriptionId: string } | { readonly add: true };
 
-const ADD_TOKEN: TokenPlacement = { add: true };
+const ADD_PLAN: PlanPlacement = { add: true };
 
 /** Claude's setup-token, pasted as a plan where `placement` says. */
-function setupTokenPaste(placement: TokenPlacement): PasteKind {
+function setupTokenPaste(placement: PlanPlacement): PasteKind {
   return {
     first: SETUP_TOKEN_FIRST,
     label: WORDS.PASTE_TOKEN,
@@ -920,6 +929,51 @@ function AddPress({
   );
 }
 
+/** What mends a plan that does not stand, by its harness: a Claude token replaced, a Codex sign-in's own fix, or a Google AI plan reconnected. */
+function planFixWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
+  switch (provider) {
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
+      return WORDS.REPLACE_TOKEN;
+    case PROVIDER_KEY_PROVIDER.OPENAI:
+      return signInFix(plan);
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return WORDS.RECONNECT;
+  }
+}
+
+/** What a plan's row offers beyond Disconnect, by its harness. */
+interface PlanActs {
+  /** Whether its usage is read again on asking, which only Claude's and Codex's providers answer. */
+  readonly refreshed: boolean;
+  /** Whether it is renamed in place, which a plan whose credential names no account is. */
+  readonly renamed: boolean;
+  /** What its ⋯ calls opening its steps again over it, where it offers that. */
+  readonly replace: string | undefined;
+  /** Whether it is a ChatGPT plan, with ChatGPT's usage page and its reset credits. */
+  readonly chatGpt: boolean;
+}
+
+const PLAN_ACTS = {
+  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
+    refreshed: true,
+    renamed: true,
+    replace: WORDS.REPLACE_TOKEN,
+    chatGpt: false,
+  },
+  [PROVIDER_KEY_PROVIDER.OPENAI]: {
+    refreshed: true,
+    renamed: false,
+    replace: undefined,
+    chatGpt: true,
+  },
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    refreshed: false,
+    renamed: true,
+    replace: WORDS.RECONNECT,
+    chatGpt: false,
+  },
+} as const satisfies Record<PlanProvider, PlanActs>;
+
 /** A set-up plan's fix beside its ⋯, where its state asks for one. */
 function PlanFix({
   provider,
@@ -930,18 +984,20 @@ function PlanFix({
   plan: SubscriptionKeySummary;
   onOpen: () => void;
 }): React.JSX.Element | null {
-  const chatGpt = provider === PROVIDER_KEY_PROVIDER.OPENAI;
-
   if (standing(plan)) return null;
 
   return (
     <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOpen}>
-      {chatGpt ? signInFix(plan) : WORDS.REPLACE_TOKEN}
+      {planFixWords(provider, plan)}
     </Button>
   );
 }
 
-/** A plan's steps: a Claude token's paste, or a ChatGPT sign-in, which lands as a new plan unless it signs in as one the account holds. */
+/**
+ * A plan's steps: a Claude token's paste, a ChatGPT sign-in, which lands as
+ * a new plan unless it signs in as one the account holds, or a Google AI
+ * plan's `agy` login, which lands where `placement` says.
+ */
 function PlanSteps({
   provider,
   placement,
@@ -949,21 +1005,26 @@ function PlanSteps({
   onDone,
 }: {
   provider: PlanProvider;
-  /** Where a pasted token lands: on the plan it replaces, or at the bottom of the order. */
-  placement: TokenPlacement;
+  /** Where the plan lands: on the plan it replaces, or at the bottom of the order. */
+  placement: PlanPlacement;
   held: boolean;
   onDone: () => void;
 }): React.JSX.Element {
-  return provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (
-    <CredentialPasteSteps
-      kind={setupTokenPaste(placement)}
-      held={held}
-      onKept={onDone}
-      onEscape={onDone}
-    />
-  ) : (
-    <ChatGptDeviceLogin add onConnected={onDone} />
-  );
+  switch (provider) {
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
+      return (
+        <CredentialPasteSteps
+          kind={setupTokenPaste(placement)}
+          held={held}
+          onKept={onDone}
+          onEscape={onDone}
+        />
+      );
+    case PROVIDER_KEY_PROVIDER.OPENAI:
+      return <ChatGptDeviceLogin add onConnected={onDone} />;
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return <GeminiPlanLogin landing={placement} onDone={onDone} />;
+  }
 }
 
 /** A row's rename opened, the harness's other steps put away first, as opening any of them puts away the rest. */
@@ -974,10 +1035,11 @@ function renameIn(rename: InlineRename, onClose: () => void): void {
 
 /**
  * One plan's row in its harness's order: its logo, its name, renamed by
- * pressing it for a Claude plan (`RenamableName`), and its line, how much
- * of its window it has used with a bar under it, or how it stands; its fix where its state asks for
- * one, and a ⋯ holding Rename, Replace token, and
- * Disconnect. Its replace's steps open under it.
+ * pressing it for a Claude or a Google AI plan (`RenamableName`), and its
+ * line, how much of its window it has used with a bar under it, or how it
+ * stands; its fix where its state asks for one, and a ⋯ holding what its
+ * harness offers (`PLAN_ACTS`) and Disconnect. Its replace's steps open
+ * under it.
  */
 function PlanRow({
   provider,
@@ -1003,11 +1065,11 @@ function PlanRow({
   onUnconfirmed: (unconfirmed: boolean) => void;
 }): React.JSX.Element {
   const harness = HARNESS[provider];
-  const claude = provider === PROVIDER_KEY_PROVIDER.ANTHROPIC;
+  const acts = PLAN_ACTS[provider];
   const removal = usePlanRemoval(provider, plan, onUnconfirmed);
   const door = useRef<HTMLButtonElement | null>(null);
   const line = planLine(provider, plan, Date.now());
-  const offer = useResetCreditOffer(claude ? undefined : plan);
+  const offer = useResetCreditOffer(acts.chatGpt ? plan : undefined);
   const rename = useInlineRename(plan.id, renames);
   const openLink = useOpenLink();
   const refresh = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE));
@@ -1025,14 +1087,16 @@ function PlanRow({
   };
 
   const own = [
-    {
-      label: WORDS.REFRESH_USAGE,
-      disabled: refresh.isPending,
-      onSelect: refreshUsage,
-    },
-    ...(claude ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }] : []),
-    ...(claude ? [{ label: WORDS.REPLACE_TOKEN, onSelect: () => onOpen(STEPS.REPLACE) }] : []),
-    ...(claude ? [] : [{ label: WORDS.MANAGE_USAGE, onSelect: () => openLink(CHATGPT_USAGE_URL) }]),
+    ...(acts.refreshed
+      ? [{ label: WORDS.REFRESH_USAGE, disabled: refresh.isPending, onSelect: refreshUsage }]
+      : []),
+    ...(acts.renamed ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }] : []),
+    ...(acts.replace === undefined
+      ? []
+      : [{ label: acts.replace, onSelect: () => onOpen(STEPS.REPLACE) }]),
+    ...(acts.chatGpt
+      ? [{ label: WORDS.MANAGE_USAGE, onSelect: () => openLink(CHATGPT_USAGE_URL) }]
+      : []),
   ];
 
   return (
@@ -1044,7 +1108,7 @@ function PlanRow({
             value={rename.asked ?? name}
             label={WORDS.PLAN_NAME}
             editing={rename.editing}
-            onBegin={claude ? () => renameIn(rename, onClose) : undefined}
+            onBegin={acts.renamed ? () => renameIn(rename, onClose) : undefined}
             maxLength={SUBSCRIPTION_LABEL_MAX_CHARS}
             onEnd={({ value }) => rename.end(value === name ? undefined : value)}
           />
@@ -1303,7 +1367,7 @@ function HarnessCredentials({
             ? () => (
                 <PlanSteps
                   provider={planProvider}
-                  placement={ADD_TOKEN}
+                  placement={ADD_PLAN}
                   held={false}
                   onDone={close(STEPS.ADD)}
                 />
@@ -1382,14 +1446,6 @@ function HarnessCredentials({
           })}
         />
       )}
-      {provider === PROVIDER_KEY_PROVIDER.GOOGLE ? (
-        <GeminiPlanRow
-          answer={answer}
-          open={open?.steps === STEPS.ADD}
-          onOpen={() => onOpen({ steps: STEPS.ADD })}
-          onClose={onClose}
-        />
-      ) : null}
       {order.refused === undefined ? null : (
         <SettingsLine>
           <State ok={false}>{order.refused}</State>

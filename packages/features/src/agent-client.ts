@@ -76,6 +76,7 @@ import {
   type GeminiPlanLoginParams,
   type GeminiPlanPollAnswerView,
   type GeminiPlanStartAnswerView,
+  type GeminiPlanStartParams,
   type GitHubTokenAnswerView,
   type GitHubTokenSaveParams,
   type HostDoneAnswerView,
@@ -226,6 +227,7 @@ import {
   chatGptDeviceLoginRequestSchema,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
+  geminiPlanLoginStartRequestSchema,
   type ModelApiProvider,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
@@ -762,8 +764,19 @@ export class HostedAgentClient {
   }
 
   /** A Google AI plan's login through `agy`'s own login begun in a sandbox of the account's: the login to wait on. */
-  startGeminiPlanLogin(): Effect.Effect<GeminiPlanStartAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.account.startGeminiPlanLogin, undefined);
+  startGeminiPlanLogin(
+    params: GeminiPlanStartParams,
+  ): Effect.Effect<GeminiPlanStartAnswerView, never, HttpClient.HttpClient> {
+    // Note that a start that replaces the first sends no body, as every client before the plans' shared list did.
+    if (params === undefined || Object.keys(params).length === 0) {
+      return hostedCall(this.#hosted.account.startGeminiPlanLogin, undefined);
+    }
+
+    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginStartRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.startGeminiPlanLogin, admitted);
   }
 
   /** How a Google AI plan's login stands, the address to sign in at while it waits for the code, and the keys once it connected; a login id the service would refuse by shape never travels. */

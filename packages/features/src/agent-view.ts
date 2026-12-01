@@ -80,6 +80,7 @@ import {
   GEMINI_PLAN_LOGIN,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
+  geminiPlanLoginStartRequestSchema,
   modelApiProviderSchema,
   PROVIDER_KEY_PROVIDER,
   planUsageRefreshRequestSchema,
@@ -544,6 +545,13 @@ export type ChatGptDevicePollAnswerView = typeof chatGptDevicePollAnswerViewSche
 export const geminiPlanStartAnswerViewSchema = answerView(accountContract.startGeminiPlanLogin);
 
 export type GeminiPlanStartAnswerView = typeof geminiPlanStartAnswerViewSchema.Type;
+
+/** A Google AI plan's login begun, as the window names it: where the plan it connects lands, or nothing to replace the account's first. */
+export const geminiPlanStartParamsSchema = EffectSchema.UndefinedOr(
+  geminiPlanLoginStartRequestSchema,
+);
+
+export type GeminiPlanStartParams = typeof geminiPlanStartParamsSchema.Type;
 
 /** A Google AI plan's login canceled, as the window names it: by the login its start answered. */
 export const geminiPlanLoginParamsSchema = geminiPlanLoginRequestSchema;
