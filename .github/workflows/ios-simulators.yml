@@ -18,10 +18,10 @@ name: iOS simulators
 # runs the flows under `apps/mobile/maestro/` on an iPhone, the iPhone Duo
 # as it boots, folded, and an iPad for the regular-width layout the unfolded
 # Duo shows, since no supported command folds or unfolds the Duo simulator,
-# each on iOS 27.2, and an iPad on iOS 26.5, the oldest release the app
-# runs on. Each simulator is pinned to its runtime, because a name alone took
-# the image's first device of that name, which ran iOS 27.0, where the iPad
-# hangs (STAG-7784). Each simulator's flows are split into shards of at most
+# each on iOS 27.2, and an iPad on iOS 26.5, a release of the iOS 26 the
+# app's deployment target names. Each simulator is pinned to its runtime,
+# because a name alone took the image's first device of that name, which ran
+# iOS 27.0, where the iPad hangs (STAG-7784). Each simulator's flows are split into shards of at most
 # `FLOWS_PER_SHARD`, and each shard is a job of its own, on its own runner
 # and in parallel, because every flow in light and dark on one simulator
 # takes some nine hours, past one job's limit. A shard's screenshots are an
