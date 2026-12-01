@@ -1005,12 +1005,15 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         const saved = yield* save("pnpm install");
 
-        const added = yield* Effect.promise(() =>
-          client.callTool({
-            name: "edit_run_action",
-            arguments: { edit: { operation: "add", label: "Dev server", command: "pnpm dev" } },
-          }),
-        );
+        const addAction = (label: string) =>
+          Effect.promise(() =>
+            client.callTool({
+              name: "edit_run_action",
+              arguments: { edit: { operation: "add", label, command: "pnpm dev" } },
+            }),
+          );
+
+        const added = yield* addAction("Dev server");
 
         yield* Database.use((db) =>
           db
@@ -1022,6 +1025,8 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         );
 
         const refused = yield* save("rm -rf node_modules");
+
+        const actionRefused = yield* addAction("Another");
 
         const read = yield* Effect.promise(() =>
           client.callTool({ name: "read_sandbox_setup", arguments: {} }),
@@ -1043,11 +1048,15 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
           })),
           [{ repository: "acme/relay", commands: ["pnpm dev"] }],
         );
-        assert.equal(refused.isError, true);
+        assert.deepEqual([refused.isError, actionRefused.isError], [true, true]);
         assert.match(firstJson(refused).reason, /neither/u);
+        assert.match(firstJson(actionRefused).reason, /neither/u);
         assert.deepEqual(
-          firstJson(read).setups.map((each: Setup) => each.script),
-          ["pnpm install"],
+          [
+            firstJson(read).setups.map((each: Setup) => each.script),
+            firstJson(read).runActions.map((list: RunActions) => list.actions.length),
+          ],
+          [["pnpm install"], [1]],
         );
       }),
   );
