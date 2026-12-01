@@ -8,6 +8,7 @@
  * the iOS app, reads it here from the shared parse (`markdown-tree.ts`).
  */
 
+import { diffChars } from "diff";
 import type { Nodes, Root } from "mdast";
 import { textChange } from "./description-comment-anchor.js";
 import { DESCRIPTION_COMMENT_BOUNDS } from "./description-comment-wire.js";
@@ -149,6 +150,44 @@ function blocksIn(text: string, tree: Root): readonly DescriptionBlock[] {
 /** The object character a rich field draws in the place of an inline thing that holds no words, such as a pill or a card. */
 const OBJECT_CHARACTER = "\uFFFC";
 
+/** The most letters a selection's letter-by-letter reading may find changed, past which it reads nothing, as the anchor's own fine reads stop. */
+const MOST_DRAWN_EDITS = 4000;
+
+/**
+ * Where `from` to `to` in `drawn` stands in `markdown`, read letter by letter
+ * with nothing cleaned up; none where no letter of it is kept. Note that this
+ * is the selection's second reading, because the anchor's reading
+ * (`textChange`) takes a short word between two marks (`**OK**`) for an
+ * edit and keeps none of it.
+ */
+function drawnLetters(drawn: string, markdown: string, from: number, to: number) {
+  const parts = diffChars(drawn, markdown, { maxEditLength: MOST_DRAWN_EDITS }) ?? [];
+  let at = 0;
+  let there = 0;
+  let start: number | undefined;
+  let end: number | undefined;
+
+  for (const part of parts) {
+    const length = part.value.length;
+
+    if (!part.added && !part.removed) {
+      const first = Math.max(from, at);
+      const last = Math.min(to, at + length);
+
+      if (first < last) {
+        start = Math.min(start ?? Number.POSITIVE_INFINITY, there + (first - at));
+        end = Math.max(end ?? 0, there + (last - at));
+      }
+    }
+
+    if (!part.added) at += length;
+
+    if (!part.removed) there += length;
+  }
+
+  return start === undefined || end === undefined ? undefined : { from: start, to: end };
+}
+
 /**
  * The words selected in a rich field, `from` to `to` in `drawn`, the field's
  * words as it draws them (a line each, each pill and card the object
@@ -165,7 +204,11 @@ export function drawnSpan(
   to: number,
 ): { readonly from: number; readonly to: number; readonly quote: string } | undefined {
   const quote = drawn.slice(from, to).replaceAll(OBJECT_CHARACTER, "").trim();
-  const span = quote === "" ? undefined : textChange(drawn, markdown)({ from, to });
+
+  const span =
+    quote === ""
+      ? undefined
+      : (textChange(drawn, markdown)({ from, to }) ?? drawnLetters(drawn, markdown, from, to));
 
   if (span === undefined) return undefined;
 
