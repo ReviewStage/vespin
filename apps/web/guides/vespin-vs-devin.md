@@ -48,7 +48,7 @@ Vespin's cloud agents each get a Linux sandbox with a checkout of your repositor
 
 Devin's Teams plan adds shared sessions, SSO, and per-member usage tiers, and Enterprise adds VPC deployment and more admin controls ([pricing](https://devin.ai/pricing)). Devin also offers a code review product, Devin Review.
 
-In Vespin, the workspace is shared: teammates see each other's tasks and agents, can message an agent, and can fork one to carry on with their own plan. When an agent needs a decision or a review it posts a thread to your inbox. A Manager, a long-lived agent you hand work to, starts and follows agents for you, and Memory keeps the team's settled facts for every later agent. A Slack bot starts agents from a mention, and automations start them on a schedule or a GitHub or Sentry event.
+In Vespin, the workspace is shared: teammates see each other's tasks and agents, can message an agent, and can fork one to carry on with their own plan. When an agent needs a decision, an answer, a to-do done by hand, or a review it posts a thread to your inbox. A Manager, a long-lived agent you hand work to, starts and follows agents for you, and Memory keeps the team's settled facts for every later agent. A Slack bot starts agents from a mention, and automations start them on a schedule or a GitHub or Sentry event.
 
 ## When Devin is the better choice
 
