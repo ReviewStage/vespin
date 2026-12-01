@@ -81,6 +81,7 @@ const {
 export const MEMBER_MCP_COVERAGE = {
   [MEMBER_MCP_TOOL.LIST_WORKSPACES]: { workspaces: ["list"] },
   [MEMBER_MCP_TOOL.CREATE_WORKSPACE]: { workspaces: ["create"] },
+  [MEMBER_MCP_TOOL.SEND_FEEDBACK]: { account: ["sendFeedback"] },
   [MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS]: { workspaces: ["members"] },
   [MEMBER_MCP_TOOL.SET_WORKSPACE_SLUG]: { workspaces: ["setSlug"] },
   [MEMBER_MCP_TOOL.RENAME_WORKSPACE]: { workspaces: ["rename"] },
