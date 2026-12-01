@@ -1,6 +1,7 @@
 // fingerprint.config.js -- what `@expo/fingerprint` hashes as the app's native inputs, beyond what it finds on its own, so a simulator build is reused only for the native sources it was built from.
 
 const { readFileSync } = require("node:fs");
+const { createRequire } = require("node:module");
 const { join } = require("node:path");
 
 /**
@@ -13,13 +14,24 @@ const { join } = require("node:path");
  * how `scripts/simulator-build.sh` builds the app. Each of those is
  * hashed here whole, so a change to any of them builds the app afresh.
  * Note that `app.config.ts` is read as contents, because the fingerprint
- * ignores that file by name wherever it is listed.
+ * ignores that file by name wherever it is listed, and that lucide-react's
+ * version is named too, because the prebuild outlines every glyph of the
+ * copy `@repo/ui` resolves into the app's symbol catalog
+ * (`@repo/brand/every-lucide-symbol`), by a path the fingerprint cannot
+ * follow.
  */
 const NATIVE_INPUTS = [
   {
     type: "contents",
     id: "appConfigSource",
     contents: readFileSync(join(__dirname, "app.config.ts"), "utf8"),
+  },
+  {
+    type: "contents",
+    id: "lucideReactVersion",
+    contents: createRequire(join(__dirname, "../../packages/ui/package.json"))(
+      "lucide-react/package.json",
+    ).version,
   },
   { type: "file", filePath: "scripts/simulator-build.sh" },
   { type: "dir", filePath: "app-intents" },
