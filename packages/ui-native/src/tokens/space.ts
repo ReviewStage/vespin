@@ -46,10 +46,14 @@ export const MARK_SIZE = {
   UNREAD: 9,
   /** A row's end dot, such as a task's thread that needs you. */
   DOT: 6,
+  /** The least side of a row's end count of what needs you (`NeedsYouDot`'s count), so one figure stands in a circle, as Slack's mention count does. */
+  COUNT: 22,
   /** A row's leading mark, a status ring or an ask's glyph, and a chip's, sized to stand beside the body style's words. */
   GLYPH: 16,
   /** The column a row's leading mark stands centered in. */
   LEAD: 20,
+  /** A Home or DMs row's leading mark, filling its own column: a task's status ring, a Manager's face, an agent's tile, as Slack's channel and DM rows stand theirs (round 4, Nov 27, 2026). */
+  ROW_MARK: 24,
   /** A form's row's leading glyph, such as a Settings page's or an automation's, filling its own column, a little over the body style's words, as Settings' icons stand. */
   FORM_GLYPH: 17,
   /** A group's head glyph (`SECTION_LOOK.GROUP`), centered in the lead column, as large as the column. */
@@ -78,6 +82,12 @@ export const MARK_SIZE = {
   /** The play mark over a video's still, as large as a press iOS asks for, as Messages and Photos stand theirs. */
   VIDEO_PLAY: 44,
 } as const;
+
+/** How far a count's capsule (`NeedsYouDot`'s count) stands past its figures on each side, so two figures stand in a capsule rather than a squeezed circle. */
+export const COUNT_INSET = 6;
+
+/** How far a `KindBadge`'s fill stands past its word, in points, as Slack's APP badge stands. */
+export const BADGE_INSET = { HORIZONTAL: 6, VERTICAL: 2 } as const;
 
 /** The least a press stands as, in points, as Apple's guidelines ask of a target, whatever size its mark is drawn at. */
 export const PRESS_SIZE = 44;
@@ -108,6 +118,8 @@ export const RADIUS = {
   SIDEBAR_ROW: 10,
   /** A block set into words: a code block, a table, a picture, a video, a draft. */
   BLOCK: 8,
+  /** A kind's badge after a name (`KindBadge`), as Slack rounds its APP badge. */
+  BADGE: 4,
   /** A tile a press stands on: a file's chip, a choice's media, an attached picture. */
   TILE: 12,
   /** A message's bubble, as Messages rounds one. */
@@ -143,6 +155,8 @@ export const ROW_INSET = {
   GUTTER: 8,
   /** A row's top and bottom, so a row of one line in the body style stands 44 pt tall, as iOS's own list rows stand. */
   VERTICAL: 11,
+  /** A Home or DMs row's top and bottom, so a row of one line led by its 24 pt mark, which stands taller than the body style's line, stands 44 pt tall too. */
+  MARKED_VERTICAL: (PRESS_SIZE - MARK_SIZE.ROW_MARK) / 2,
   /** An Inbox thread's top and bottom, as Mail's message rows stand: its sender, subject and preview (17, 15 and 15 pt, ours too) in a 78 pt row, 8 pt over and under their lines. */
   THREAD_VERTICAL: 8,
   /** Between an Inbox thread's title and the line under it, as Mail's subject sits under its sender. */
@@ -171,6 +185,8 @@ export const ROW_INSET = {
 export const LEAD_COLUMN = {
   /** A task's or a thread's row: past the unread dot's gutter (`useRowInset`'s `lead`), its 16 pt mark centered in a 20 pt column, a header's a little smaller beside its small words. */
   ROW: { gutter: ROW_INSET.GUTTER, width: MARK_SIZE.LEAD, mark: MARK_SIZE.GLYPH - 2 },
+  /** A task's, a Manager's or an agent's row on Home, in DMs, and in the iPad's sidebar (`TaskRow`): at the layout margin, as Slack's channel rows stand their marks, its 24 pt mark filling its column. */
+  TASK: { gutter: 0, width: MARK_SIZE.ROW_MARK, mark: MARK_SIZE.ROW_MARK },
   /** A form's row, such as an automation's: at the layout margin, the row's 17 pt glyph filling its column. */
   FORM: { gutter: 0, width: MARK_SIZE.FORM_GLYPH, mark: MARK_SIZE.FORM_GLYPH },
 } as const;
