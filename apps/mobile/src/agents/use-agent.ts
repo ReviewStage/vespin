@@ -591,7 +591,8 @@ async function agentMediaSource(
   const kept = keptMedia(AGENT_MEDIA_PREFIX, pictureId);
 
   if (kept !== undefined) {
-    if (kept.kind === KEPT_MEDIA.PICTURE) shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, kept.bytes);
+    if (kept.kind === KEPT_MEDIA.PICTURE)
+      shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, { bytes: kept.bytes });
 
     return kept.uri;
   }
@@ -608,7 +609,7 @@ async function agentMediaSource(
   // Note that a picture is written to the app's caches and drawn from its file, so the page holds its address rather than its bytes, and the system's image cache holds what it decodes; a type no file can be named for keeps its `data:` address.
   const written = await cachedPicture(AGENT_MEDIA_PREFIX, pictureId, read.contentType, read.base64);
 
-  shown(PRODUCT_PICTURE_FROM.READ, askedAt, base64Bytes(read.base64));
+  shown(PRODUCT_PICTURE_FROM.READ, askedAt, { bytes: base64Bytes(read.base64) });
 
   return written ?? `data:${read.contentType};base64,${read.base64}`;
 }
