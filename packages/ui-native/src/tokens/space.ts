@@ -93,6 +93,21 @@ export const PRESS_SIZE = 44;
 /** How tall a bar of glass at a screen's foot stands holding one line, such as the composer's pill: a press (`PRESS_SIZE`) with a hair of glass around it, as Messages' field stands. */
 export const BAR_HEIGHT = 48;
 
+/** How far the system's circle around a round button's mark stands past the mark, on each axis, in points, as a bordered or glass button's circle pads its label: the composer's Send and New task's floating button alike. */
+export const ROUND_EDGE = 12;
+
+/**
+ * New task's round button floating over an iPhone's tab bar
+ * (`FloatingAction`), as Slack stands its compose over its tabs (round 4,
+ * Nov 28, 2026), in points.
+ */
+export const FLOATING_ACTION = {
+  /** The round's side: past a press (`PRESS_SIZE`), as the one act a tab's list is for. */
+  SIZE: 56,
+  /** Its glyph, past a row's, so it fills the round as a bar's glyph fills its glass. */
+  GLYPH: 24,
+} as const;
+
 /** How round the bordered pieces stand: a card, such as an ask's or a pull request's, and a tag. */
 export const RADIUS = {
   CARD: 14,

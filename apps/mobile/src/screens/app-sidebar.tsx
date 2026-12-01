@@ -1,10 +1,11 @@
-// app-sidebar.tsx -- a regular window's tab roots: an iPad's sidebar of places and tasks, headed by the workspace, the first column of the system's split view; each tab's list column beside its detail; and New task, the compose button leading the detail's bar.
+// app-sidebar.tsx -- a regular window's tab roots: an iPad's sidebar of places and tasks, headed by the workspace, the first column of the system's split view; each tab's list column beside its detail; and New task, the compose button leading the detail's bar, or the round floating over an iPhone's tab bar.
 
 import { IOS_TAB, type IosTab, iosTabOfGroup } from "@repo/features/ios-app-links";
 import {
   AccountBarItem,
   type BarAction,
   type ColumnBar,
+  FloatingActionDock,
   GLYPH,
   LIST_LOOK,
   ListSection,
@@ -215,6 +216,48 @@ export function useComposeAction(): BarAction {
   const router = useRouter();
 
   return { ...NEW_TASK, onPress: () => router.push("/start-task") };
+}
+
+/**
+ * Whether New task floats over the tab bar as a round (`NewTaskFloats`)
+ * on a compact tab root's list, in place of the compose its bar ends with:
+ * on an iPhone, whose tab bar it floats over, and never on an iPad, which
+ * stands no tab bar and keeps New task's compose, as Mail stands it.
+ */
+export const COMPOSE_FLOATS = !APP_SIDEBAR;
+
+/** What a flow taps New task's floating round by. */
+const NEW_TASK_FLOATING_ID = "new-task-floating";
+
+/**
+ * Home's, DMs' and Activity's own lists in a compact window, with New task
+ * floating over them as a round of the system's glass over an iPhone's tab
+ * bar, as Slack stands its compose over its tabs (round 4, Nov 28, 2026), in
+ * place of the compose those roots' bars ended with (Nov 23), the list
+ * leaving the round's room at its foot; the list alone on an iPad, whose bar
+ * keeps the compose (`COMPOSE_FLOATS`), and wherever `floats` is false, such
+ * as in Select mode.
+ */
+export function NewTaskFloats({
+  floats = true,
+  children,
+}: {
+  readonly floats?: boolean | undefined;
+  readonly children: ReactNode;
+}) {
+  const compose = useComposeAction();
+
+  const act =
+    COMPOSE_FLOATS && floats
+      ? {
+          label: compose.label,
+          symbol: GLYPH.NEW_TASK,
+          onPress: compose.onPress,
+          testId: NEW_TASK_FLOATING_ID,
+        }
+      : undefined;
+
+  return <FloatingActionDock act={act}>{children}</FloatingActionDock>;
 }
 
 /**

@@ -1,11 +1,11 @@
 import { FILE_ICON_INK, MANAGER_FACE_FILL } from "@repo/brand/palette";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
+import { glyphKey } from "@repo/features/section-icon-model";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { icons, type LucideIcon } from "../../icons/icons.js";
-import { glyphKey } from "../../section-icon-model.js";
 import { MANAGER_FACE_CHARACTER_DRAWING } from "./manager-face-characters.js";
 
 /**

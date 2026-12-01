@@ -41,9 +41,12 @@ import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import {
   MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
+  MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
   managerFaceEdge,
   managerFaceFill,
+  managerFaceGlyph,
+  managerFaceInk,
 } from "./manager-face-look.js";
 import {
   HARNESS_MARK_ASSET,
@@ -471,7 +474,9 @@ const FACE_DISC_OUT = 2;
  * drawn and cached by the system, so a long list of them costs no more than
  * its glyphs; an emoji is SwiftUI's own text, centered on a disc of the
  * face's fill in the theme's shade (`managerFaceFill`), inside a hairline in
- * the light (`managerFaceEdge`). At rest a character smiles;
+ * the light (`managerFaceEdge`); a Lucide glyph is drawn bare in its
+ * color's ink, as a section's glyph is and the panel draws one
+ * (`managerFaceGlyph`, `managerFaceInk`). At rest a character smiles;
  * while the Manager works the same character turns excited and, as a mark
  * of its own, wears the working mark on a disc of the ground at its end
  * corner (`MANAGER_FACE_SEAT`), so working changes how the face looks and
@@ -496,13 +501,23 @@ export const ManagerFace = memo(function ManagerFace({
   const dark = useColorScheme() === "dark";
   const disc = Math.max(FACE_DISC_LEAST, size * FACE_DISC_SCALE);
   const edge = managerFaceEdge(dark);
+  const glyph = managerFaceGlyph(face);
 
   return (
     <ZStack
       alignment="bottomTrailing"
       modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}
     >
-      {face.emoji === undefined ? (
+      {glyph !== undefined ? (
+        <Image
+          {...glyphImage(glyph)}
+          color={managerFaceInk(face, dark, colors.TEXT)}
+          modifiers={[
+            font({ size: size * MANAGER_FACE_GLYPH_SCALE }),
+            frame({ width: size, height: size }),
+          ]}
+        />
+      ) : face.emoji === undefined ? (
         <Image
           assetName={managerFaceAsset(face, working)}
           modifiers={[resizable(), frame({ width: size, height: size })]}

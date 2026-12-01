@@ -1,6 +1,15 @@
 // thread-page.tsx -- an Inbox thread: its path small in the bar, a menu of what it opens, its title as the page's heading, then each message flat, its writer's face or tile, name and time in SwiftUI and its words, pictures, videos, sound clips, and files in React Native views.
 
-import { Button, HStack, Image, Spacer, Toolbar, ToolbarItem, VStack } from "@expo/ui/swift-ui";
+import {
+  Button,
+  HStack,
+  Image,
+  Spacer,
+  Toolbar,
+  ToolbarItem,
+  useNativeState,
+  VStack,
+} from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   Animation,
@@ -16,10 +25,14 @@ import {
   defaultScrollAnchorForRole,
   foregroundStyle,
   frame,
+  id,
   lineLimit,
   monospacedDigit,
+  onScrollPhaseChange,
   padding,
   scrollDismissesKeyboard,
+  scrollPosition,
+  scrollTargetLayout,
   strikethrough,
 } from "@expo/ui/swift-ui/modifiers";
 import type { LinkStanding } from "@repo/features/link-standing-model";
@@ -28,7 +41,15 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
-import { type ReactNode, useDeferredValue, useMemo } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type StyleProp,
   StyleSheet,
@@ -40,6 +61,7 @@ import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
+import { LATEST_REACH, useDockSent, useLandedBelow, useOfferLatest } from "./dock-latest.js";
 import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
@@ -95,6 +117,9 @@ const RUN_GAP = SPACE.TIGHT * 2;
 
 /** How far a message's words stand in from the page's edge: past the writer's face, under the name, where a row's words start. */
 const WORDS_INSET = SPACE.EDGE + MARK_SIZE.WRITER + WRITER_GAP;
+
+/** The id of the room at the thread's foot, which Jump to latest scrolls to (`scrollPosition`). */
+const THREAD_END = "thread-end";
 
 const styles = StyleSheet.create({
   words: { paddingLeft: WORDS_INSET, paddingRight: SPACE.EDGE },
@@ -945,10 +970,52 @@ export function ThreadPage(props: ThreadPageProps) {
 
   // Note that a page docked under a composer leaves room under its last message for the bar as tall as it stands; one in a split view's column leaves none.
   const footRoom = useDockRoom();
+  // Note that the room at the thread's foot is a view of its own, the last of the stack, rather than the stack's padding, so Jump to latest scrolls to it and the newest message stands clear of the bar.
+  const endRoom = Math.max(0, SPACE.PAGE + footRoom - SPACE.EDGE);
   const reduceMotion = useReduceMotion();
   const bound = useFirstMeasureBound();
 
   const runs = useMemo(() => threadRuns(messages), [messages]);
+
+  // Whether the reader stands scrolled back from the newest message, read where each scroll settles, and the place the page scrolls to by id.
+  const [away, setAway] = useState(false);
+  const position = useNativeState<string | null>(null);
+  const keys = useMemo(() => messages.map((message) => message.id), [messages]);
+  const landed = useLandedBelow(keys, away);
+
+  const settled = useMemo(
+    () =>
+      onScrollPhaseChange((phase, at) => {
+        if (phase !== "idle") return;
+        setAway(at.contentHeight - at.contentOffsetY - at.containerHeight > LATEST_REACH);
+      }),
+    [],
+  );
+
+  const jumpToLatest = useCallback(() => {
+    setAway(false);
+    position.value = THREAD_END;
+  }, [position]);
+
+  // Note that the reader's own send brings them to the thread's foot, where their reply lands, as Slack's does, the foot then keeping to it as it is drawn; the sends made before the page opened move nothing.
+  const sent = useDockSent();
+  const sentBefore = useRef(sent);
+
+  useEffect(() => {
+    if (sentBefore.current === sent) return;
+    sentBefore.current = sent;
+    jumpToLatest();
+  }, [sent, jumpToLatest]);
+
+  // Note that the page offers Jump to latest to the dock it stands in while the reader stands scrolled back, counting the messages landed below them, as an agent's transcript does; a page in a split view's column has no dock and offers none.
+  const offerLatest = useOfferLatest();
+
+  useEffect(() => {
+    if (offerLatest === undefined || !away) return;
+    offerLatest({ onPress: jumpToLatest, count: landed });
+
+    return () => offerLatest(undefined);
+  }, [offerLatest, away, jumpToLatest, landed]);
 
   // Note that a long thread's first frame draws its newest runs alone, and React draws the runs before them in the render after it, above them, while the page holds to its foot, so opening a thread of many messages costs what one of a few does.
   const shown = useDeferredValue(runs, newestRuns(runs, FIRST_DRAWN));
@@ -965,6 +1032,7 @@ export function ThreadPage(props: ThreadPageProps) {
   );
 
   // Note that a thread keeps to its foot as it grows or the keyboard rises, while one too short to scroll stands under its heading; the anchor holds only because each message's words stand at their own height in the first layout (`useFirstMeasureBound`).
+  // A reader scrolled back is held where they read instead, a message landing below moving nothing, and Jump to latest takes them to the foot.
   // Note that the thread's pictures are one set its viewer swipes through, every message's together.
   return (
     <PictureSetProvider>
@@ -975,8 +1043,10 @@ export function ThreadPage(props: ThreadPageProps) {
             modifiers={[
               scrollDismissesKeyboard("interactively"),
               defaultScrollAnchorForRole("bottom", "initialOffset"),
-              defaultScrollAnchorForRole("bottom", "sizeChanges"),
+              defaultScrollAnchorForRole(away ? "top" : "bottom", "sizeChanges"),
               defaultScrollAnchorForRole("top", "alignment"),
+              scrollPosition(position, { anchor: "bottom" }),
+              settled,
             ]}
           >
             <VStack
@@ -986,7 +1056,7 @@ export function ThreadPage(props: ThreadPageProps) {
                 // Note that a wide window centers the thread's column at the reading width, as Mail centers a message, rather than running its lines across the screen.
                 frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
                 frame({ maxWidth: Number.POSITIVE_INFINITY }),
-                padding({ bottom: SPACE.PAGE + footRoom }),
+                scrollTargetLayout(),
                 // Note that a message landing, a reply's included, comes in on the system's default spring, as Messages' bubbles do; with Reduce Motion on it stands at once.
                 ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
               ]}
@@ -1037,6 +1107,7 @@ export function ThreadPage(props: ThreadPageProps) {
                   <Spacer />
                 </HStack>
               )}
+              <Spacer modifiers={[frame({ height: endRoom }), id(THREAD_END)]} />
             </VStack>
           </Scroll>
           {foot}
