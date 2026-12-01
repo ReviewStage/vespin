@@ -74,6 +74,7 @@ import { heldPeople } from "../workspace-people.js";
 import { useRemind } from "./inbox-remind.js";
 import { InboxItemRows } from "./inbox-screens.js";
 import {
+  MANAGER_ROW_AMONG,
   ManagerTaskRow,
   StatusQuestionAsk,
   TaskAgentRow,
@@ -322,7 +323,7 @@ function PersonPage({
     agentLine(each.agent, waitingByAgent, pullRequests);
 
   // A task's row acts as on the Tasks tab: Done or Canceled asks first where it stops agents, and a delete always asks.
-  const doors = useTaskRowDoors(workspaceId);
+  const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(read, doors);
   const { data: listStatus } = useQuery({ ...appStateQuery, select: selectListStatus });
   const listRead = listStatus === TASKS_READ.READY;
@@ -471,7 +472,12 @@ function PersonPage({
           {page.managers.length === 0 ? null : (
             <ListSection title={PERSON_PAGE_WORDS.MANAGERS} count={page.managers.length}>
               {page.managers.map((agent) => (
-                <ManagerTaskRow key={agent.id} agent={agent} asking={asking} />
+                <ManagerTaskRow
+                  key={agent.id}
+                  agent={agent}
+                  asking={asking}
+                  among={MANAGER_ROW_AMONG.MANAGERS}
+                />
               ))}
             </ListSection>
           )}

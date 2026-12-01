@@ -8,6 +8,7 @@ import {
   ScrollView,
   Button as SwiftUIButton,
   Toggle,
+  useNativeState,
   VStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -24,6 +25,7 @@ import {
   disabled as disabledModifier,
   foregroundStyle,
   frame,
+  id,
   labelsHidden,
   lineLimit,
   menuIndicator,
@@ -31,6 +33,8 @@ import {
   monospacedDigit,
   padding,
   pickerStyle,
+  scrollPosition,
+  scrollTargetLayout,
   strokeBorder,
   tag,
   tint,
@@ -38,12 +42,13 @@ import {
 import { labelFill } from "@repo/features/label-fill";
 import { TASK_PRIORITY_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
+import { useHeldSelection } from "./held-selection.js";
 import { choiceContent, LongPressMenu, type MenuChoice } from "./list-row.js";
 import {
   Avatar,
@@ -307,6 +312,7 @@ export type Scope = {
 export const SCOPE_LOOK = {
   SEGMENTED: "segmented",
   MENU: "menu",
+  CHIPS: "chips",
 } as const;
 
 export type ScopeLook = (typeof SCOPE_LOOK)[keyof typeof SCOPE_LOOK];
@@ -327,6 +333,67 @@ export type ListScopes = {
 };
 
 /**
+ * A list's scopes as a row of the system's glass buttons, scrolling sideways
+ * where they outrun the width, as Photos' search stands its scopes: the
+ * chosen one filled in copper, as a picked option is, the rest clear glass
+ * in the ink. Note that it is for a list whose scopes outrun a segmented
+ * control's width, as a search's five do on an iPhone, where a segment cut
+ * "Automations" short.
+ */
+function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
+  const colors = useColors();
+  const chosen = scopes.find((scope) => scope.selected)?.label ?? null;
+  const shown = useNativeState<string | null>(chosen);
+
+  // Note that the row scrolls the chosen chip into view as it mounts and as the choice changes, because a row drawn anew, as Search's is once its field is emptied and typed in again, starts at its leading chip, and a chosen Automations stood off screen while the results stood filtered by it.
+  useEffect(() => {
+    shown.value = chosen;
+  }, [shown, chosen]);
+
+  return (
+    <ScrollView
+      axes="horizontal"
+      showsIndicators={false}
+      modifiers={[accessibilityLabel(label), scrollPosition(shown, { anchor: "center" })]}
+    >
+      <HStack
+        spacing={SPACE.TIGHT * 2}
+        modifiers={[
+          scrollTargetLayout(),
+          padding({ horizontal: SPACE.EDGE, top: SPACE.TIGHT, bottom: SPACE.TIGHT * 2 }),
+        ]}
+      >
+        {scopes.map((scope) => (
+          <SwiftUIButton
+            key={scope.label}
+            onPress={scope.onPress}
+            modifiers={[
+              id(scope.label),
+              buttonStyle(scope.selected ? "glassProminent" : "glass"),
+              tint(scope.selected ? colors.ACCENT : colors.TEXT),
+              ...(scope.selected ? [accessibilityAddTraits(["isSelected"])] : []),
+            ]}
+          >
+            <Text
+              modifiers={[
+                font({
+                  textStyle: TYPE_ROLE.ROW_LINE,
+                  weight: scope.selected ? "semibold" : "medium",
+                }),
+                foregroundStyle(scope.selected ? colors.ON_ACCENT : colors.TEXT_BODY),
+                lineLimit(1),
+              ]}
+            >
+              {segmentWords(scope)}
+            </Text>
+          </SwiftUIButton>
+        ))}
+      </HStack>
+    </ScrollView>
+  );
+}
+
+/**
  * A list's scopes as the system draws them, in its own glass and its own
  * selection, so they read as iOS's rather than a row of capsules of our
  * own: its segmented control, as Mail and the App Store switch between a
@@ -335,13 +402,16 @@ export type ListScopes = {
  * chosen and opening the others.
  */
 export function ScopeControl({ label, scopes, look = SCOPE_LOOK.SEGMENTED }: ListScopes) {
-  const chosen = scopes.find((scope) => scope.selected);
+  const picker = useHeldSelection(scopes.find((scope) => scope.selected)?.label ?? "", (picked) =>
+    scopes.find((scope) => scope.label === picked)?.onPress(),
+  );
+
+  if (look === SCOPE_LOOK.CHIPS) return <ScopeChips label={label} scopes={scopes} />;
 
   return (
     <Picker<string>
       label={label}
-      selection={chosen?.label ?? ""}
-      onSelectionChange={(label) => scopes.find((scope) => scope.label === label)?.onPress()}
+      {...picker}
       modifiers={[
         pickerStyle(look),
         labelsHidden(),

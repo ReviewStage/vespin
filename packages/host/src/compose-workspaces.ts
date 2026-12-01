@@ -33,6 +33,7 @@ import {
   PRODUCT_SETTING_VALUE,
   type RecordProductEvent,
 } from "@repo/features/analytics";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type {
   SlackBotChannel,
@@ -196,7 +197,6 @@ export interface WorkspacesClient {
     | "saveVariables"
     | "deleteVariable"
     | "sandboxSetup"
-    | "mergeQueue"
     | "machines"
     | "putInstallScript"
     | "putRepositorySetup"
@@ -290,11 +290,23 @@ type WorkspaceSealed<Answer> = (
   after?: string,
 ) => Effect.Effect<Answer | { readonly failure: string; readonly gone: boolean }>;
 
-/** A workspace act refused for `failure`: in words that say why where the failure says it, and in the act's own sentence otherwise. */
-function workspaceRefused(failure: WorkspaceCallFailure): Effect.Effect<never, ActRefused> {
+/**
+ * A workspace act refused for `failure`: in words that say why where the
+ * failure says it, and in the act's own sentence otherwise, with the facts
+ * of what failed beneath it where the call reached no answer (`cause`).
+ */
+function workspaceRefused(
+  failure: WorkspaceCallFailure,
+  cause?: FailureFacts,
+): Effect.Effect<never, ActRefused> {
   const sentence = WORKSPACE_REFUSAL[failure];
 
-  return Effect.fail(new ActRefused(sentence === undefined ? {} : { sentence }));
+  return Effect.fail(
+    new ActRefused({
+      ...(sentence === undefined ? undefined : { sentence }),
+      ...(cause === undefined ? undefined : { cause }),
+    }),
+  );
 }
 
 /** Whether a live read's seal failed, rather than answered. */
@@ -1484,7 +1496,7 @@ function workspaceSettingActs(
   };
 }
 
-/** A workspace call asked where the gate stands open, answering its answer or refused for why not (`workspaceRefused`). */
+/** A workspace call asked where the gate stands open, answering its answer or refused for why not, with what failed beneath it (`workspaceRefused`). */
 function workspaceAsked<Answer>(
   { served, gate }: WorkspacesReach,
   call: Effect.Effect<WorkspaceCallResult<Answer>, never, HttpClient.HttpClient>,
@@ -1493,7 +1505,7 @@ function workspaceAsked<Answer>(
     if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
     const asked = yield* served(call);
 
-    if (!asked.ok) return yield* workspaceRefused(asked.failure);
+    if (!asked.ok) return yield* workspaceRefused(asked.failure, asked.cause);
 
     return asked.answer;
   });
@@ -1523,19 +1535,6 @@ function workspaceEnvironmentActs(
       workspaceAsked(reach, client.workspaces.saveVariables(request)),
     WORKSPACE_ENVIRONMENT_DELETE: ({ workspaceId, name }) =>
       workspaceAsked(reach, client.workspaces.deleteVariable(workspaceId, name)),
-  };
-}
-
-/** A workspace's merge queues' act: every pull request they hold, read. */
-function workspaceMergeQueueActs(
-  reach: WorkspacesReach,
-): Pick<HostActTable<typeof WORKSPACE_ACTS>, "WORKSPACE_MERGE_QUEUE_READ"> {
-  const { client } = reach.dependencies;
-
-  // Note that the queues are asked of the service on each act and held nowhere here, because the page reads them again while it stands.
-  return {
-    WORKSPACE_MERGE_QUEUE_READ: ({ workspaceId }) =>
-      workspaceAsked(reach, client.workspaces.mergeQueue(workspaceId)),
   };
 }
 
@@ -1712,7 +1711,6 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       ...workspaceSandboxSetupActs(reach),
       ...workspaceSandboxSizeActs(reach),
       ...workspaceBillingActs(reach),
-      ...workspaceMergeQueueActs(reach),
       ...workspaceMachinesActs(reach),
       ...github.acts,
       ...adminActs(reach),

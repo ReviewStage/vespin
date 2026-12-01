@@ -33,8 +33,6 @@ export const QUERY_ROOT = {
   WORKSPACE_SANDBOX_SIZE: "workspace-sandbox-size",
   /** A workspace's billing as its owners and admins read it (`billing.ts`). */
   WORKSPACE_BILLING: "workspace-billing",
-  /** The Merge queue page: every pull request a workspace's merge queues hold (`desktop/merge-queue-page.tsx`). */
-  MERGE_QUEUE: "merge-queue",
   /** The machines of a workspace's members, as the `@` list offers them and a machine's chip names its owner (`tasks/workspace-machines.tsx`). */
   WORKSPACE_MACHINES: "workspace-machines",
   /** Settings › This Mac's computer use: the Mac's grants and the apps agents use without asking, as the host reads them through the helper. */
@@ -56,7 +54,7 @@ export const QUERY_ROOT = {
   /** The place New task's Runs on picked in this window over the account's last pick, until the account's moves (`tasks/runs-on.tsx`). */
   RUNS_ON_PICK: "runs-on-pick",
   INSTALLED_SKILL: "installed-skill",
-  INSTALLED_SKILL_PREVIEW: "installed-skill-preview",
+  INSTALLED_SKILL_DRAFT: "installed-skill-draft",
   TASK_NEWEST_REVISION: "task-newest-revision",
   WORKSPACE_AGENTS: "workspace-agents",
   REPOSITORY_PATHS: "repository-paths",
@@ -88,7 +86,6 @@ export const QUERY_ROOT = {
   MAC_RUN_ACTIONS: "mac-run-actions",
   /** What this Mac spends on the app, read every few seconds while the Resources popover stands open (`desktop/mac-resources.tsx`). */
   MAC_RESOURCES: "mac-resources",
-  MAC_SKILLS: "mac-skills",
   /** One version of a plan, as its version history draws it (`tasks/use-description-history.ts`). */
   TASK_REVISION: "task-revision",
   /** A picture the window reads (`picture-query.ts`'s `pictureQuery`), by what it belongs to and its id there. */
@@ -117,13 +114,12 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.PULL_REQUEST_CHANGES,
   QUERY_ROOT.TASK_REVISION,
   QUERY_ROOT.INSTALLED_SKILL,
-  QUERY_ROOT.INSTALLED_SKILL_PREVIEW,
+  QUERY_ROOT.INSTALLED_SKILL_DRAFT,
   QUERY_ROOT.HOST_PAIRING,
   QUERY_ROOT.WORKSPACE_ENVIRONMENT,
   QUERY_ROOT.WORKSPACE_SANDBOX_SETUP,
   QUERY_ROOT.WORKSPACE_SANDBOX_SIZE,
   QUERY_ROOT.WORKSPACE_BILLING,
-  QUERY_ROOT.MERGE_QUEUE,
   QUERY_ROOT.MACHINE_ALLOWED_APPS,
   QUERY_ROOT.MAC_APP_ICON_ASKED,
   QUERY_ROOT.WORKSPACE_MACHINES,

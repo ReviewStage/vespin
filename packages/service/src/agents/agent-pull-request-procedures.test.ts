@@ -22,8 +22,9 @@ import { HTTP_METHOD } from "@repo/wire";
 import { type Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { HOSTED_BODY_CEILING_BYTES, hostedFetch } from "../orpc/handler.js";
+import { HOSTED_BODY_CEILING_BYTES } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { agentPullRequestProcedures } from "./agent-pull-request-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -58,7 +59,7 @@ const bytes = (request: Request) =>
       ),
     );
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       agentPullRequests: agentPullRequestProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(

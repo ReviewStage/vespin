@@ -20,6 +20,7 @@ import {
   productDrawnMilliseconds,
   productEventBuildFromWire,
   productEventFromWire,
+  productLagMilliseconds,
   productLaunchSeconds,
   productLoadCount,
   productLoadMilliseconds,
@@ -393,6 +394,49 @@ test("a reply's wait to stand in its thread travels on a rung, with what it carr
   );
 });
 
+test("a stretch of keys travels its lag on rungs, never the raw time or what was typed", () => {
+  // Note that a lag nobody feels, one a frame late, and one held behind a catch-up each land on rungs of their own.
+  assert.equal(productLagMilliseconds(3), 0);
+  assert.equal(productLagMilliseconds(37), 33);
+  assert.equal(productLagMilliseconds(640), 600);
+  assert.equal(productLagMilliseconds(42_000), 10_000);
+  assert.deepEqual(
+    productEventFromWire({
+      name: PRODUCT_EVENT.KEY_LAG,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
+        [PRODUCT_EVENT_PROPERTY.LAG_MS]: 33,
+        [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
+        words: "ship it",
+      },
+    }),
+    {
+      name: PRODUCT_EVENT.KEY_LAG,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
+        [PRODUCT_EVENT_PROPERTY.LAG_MS]: 33,
+        [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
+      },
+    },
+  );
+  assert.equal(
+    productEventFromWire({
+      name: PRODUCT_EVENT.KEY_LAG,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
+        [PRODUCT_EVENT_PROPERTY.LAG_MS]: 37,
+        [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+      },
+    }),
+    undefined,
+  );
+});
+
 test("a page's open travels its waits on rungs with its kind and order, never which page or the raw time", () => {
   // Note that an instant open, one that drags, and a first open that stalls each land on rungs of their own.
   assert.equal(productOpenMilliseconds(340), 300);
@@ -532,7 +576,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
       },
     },
   );
-  // A picture drawn travels its wait on the same rungs, where it came from, its kind, and its size on a rung, never which picture.
+  // A picture drawn travels its wait on the same rungs, the part of it its source took, where it came from, its kind, and its size on a rung, never which picture.
   assert.deepEqual(
     productEventFromWire({
       name: PRODUCT_EVENT.PICTURE_SHOWN,
@@ -542,6 +586,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: PRODUCT_PICTURE_FROM.READ,
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
+        [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
         pictureId: "9a0d2c1e-6f3b-4e8a-b2d4-1c7e5f9a3b6d",
       },
     }),
@@ -553,6 +598,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: PRODUCT_PICTURE_FROM.READ,
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
+        [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
       },
     },
   );

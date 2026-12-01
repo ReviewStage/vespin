@@ -10,8 +10,8 @@ import { afterEach, vi } from "vitest";
 import { AUTH_BASE_PATH } from "../auth/auth-policy.js";
 import { DESKTOP_OAUTH_CLIENT, IOS_OAUTH_CLIENT } from "../auth/oauth-clients.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import {
   allowConsent,
   authorize,
@@ -62,7 +62,7 @@ afterEach(() => {
 
 /** The resource over the standing's database: a member's bearer names them. */
 function resource(services: Context.Context<DatabaseServices>) {
-  const handle = hostedFetch({
+  const handle = hostedFetchAsClient({
     mcpClients: mcpClientsProcedures({
       resolveUserId: (incoming) =>
         Effect.succeed(

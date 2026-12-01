@@ -1,3 +1,4 @@
+import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { remedyLabel } from "@repo/features/failure-remedy";
 import {
@@ -71,7 +72,8 @@ import { useRepositoryRemedy } from "./repository-remedy.js";
  *
  * The shared searchable menu over the base models the service offers,
  * the newest of each family until a search reaches the rest, under their
- * harness's mark, each fast and Ultrafast version folded into
+ * harness's mark, and under their harness's name too where the chip offers
+ * more than one harness's (`grouped`), each fast and Ultrafast version folded into
  * its model, the choice standing checked with its effort, its speed, and the
  * standard window beside its name; a pick of a model keeps the effort it was
  * running or the model's first where it lacks that one, its version at the
@@ -133,13 +135,18 @@ const FOOT_ROW = {
  * model whose provider no credential of the account's pays for says what
  * connects it at its end, so a Start never fails late on it.
  */
-function modelRows(models: readonly CatalogModel[], chosen: ModelChoice | undefined): MenuRow[] {
+function modelRows(
+  models: readonly CatalogModel[],
+  chosen: ModelChoice | undefined,
+  grouped: boolean,
+): MenuRow[] {
   const read = chosen === undefined ? undefined : readModelChoice(models, chosen.model);
 
   return modelSearchRows(models, read?.base).map(({ model, label, terms, searchOnly }) => ({
     id: model.id,
     label,
     icon: <HarnessMark provider={model.provider} />,
+    section: grouped ? harnessNameOf(model.provider) : undefined,
     terms,
     detail:
       chosen !== undefined && model.id === read?.base
@@ -189,6 +196,8 @@ export function ModelMenu(props: {
   onClose: () => void;
   /** Focus left the menu for `left`; the owner closes unless that is still its own. */
   onLeave: (left: EventTarget | null) => void;
+  /** Whether the models stand under their harness's name, as the chip of an agent that may move to another harness offers them. */
+  grouped?: boolean | undefined;
   /** Whether the Fast switch is pinned under the list: not for an agent whose harness runs no fast version. */
   offersFast?: boolean | undefined;
   /** The muted last line under the pinned rows: who pays for the agent, on the chip's menu; nothing on an automation's, whose line says why its choice cannot run where it cannot. */
@@ -418,7 +427,7 @@ export function ModelMenu(props: {
       align={props.align}
       bounds={props.bounds}
       width={props.width}
-      rows={models === undefined ? [] : modelRows(models, chosen)}
+      rows={models === undefined ? [] : modelRows(models, chosen, props.grouped === true)}
       value={read?.base}
       note={
         models === undefined ? (

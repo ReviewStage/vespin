@@ -172,9 +172,10 @@ allow_notifications() {
 # Runs the Maestro flow or flows at `$3` on the simulator `$1`, its output
 # under `$2`. Maestro's own debug output, the screenshot it takes when a step
 # fails among it, lands beside the flow's screenshots, so a failure can be
-# read.
+# read. It runs under `maestro/config.yaml`, as the suite does.
 run_maestro() {
     maestro --udid "$1" test \
+        --config "$APP_DIRECTORY/maestro/config.yaml" \
         --env "FLOATING_TABS=$floating_tabs" \
         --env "DYNAMIC_ISLAND=$dynamic_island" \
         --test-output-dir "$2" \
@@ -191,12 +192,15 @@ run_maestro() {
 # config listing them, rather than as files of their own, because Maestro
 # looks for a file a flow names, `new-task.yaml`'s picture among them, only
 # under the paths it was handed, and refuses the run where it is not there.
+# That config starts as a copy of `maestro/config.yaml`, which a run of
+# every flow reads on its own, so named flows run under the same settings.
 run_suite() {
     local config=()
     if ((!all_flows)); then
         ((${#flows[@]} > 0)) || return 0
         mkdir -p "$2"
-        printf 'flows:\n' >"$2/flows.yaml"
+        cp "$APP_DIRECTORY/maestro/config.yaml" "$2/flows.yaml"
+        printf 'flows:\n' >>"$2/flows.yaml"
         printf '  - %s\n' "${flows[@]}" >>"$2/flows.yaml"
         config=(--config "$2/flows.yaml")
     fi

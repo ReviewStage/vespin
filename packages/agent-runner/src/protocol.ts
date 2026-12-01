@@ -203,14 +203,19 @@ export const CLAUDE_CODE_UNASKED_TOOLS = [
  */
 const AllowedCommandsSchema = Schema.Array(Schema.Array(Schema.String));
 
-/** The harness a launch runs, spelled as `conversations.runtime` spells it. */
+/**
+ * The harnesses an agent runs on, the one id set every other one spreads
+ * (`AGENT_RUNTIME`, `CONVERSATION_RUNTIME`): the harness a launch runs,
+ * spelled as `conversations.runtime` spells it.
+ */
 export const RUNNER_HARNESS = {
   CLAUDE_CODE: "claude_code",
   CODEX: "codex",
   CURSOR: "cursor",
+  GEMINI: "gemini",
 } as const;
 
-export type RunnerHarness = (typeof RUNNER_HARNESS)[keyof typeof RUNNER_HARNESS];
+export type Harness = (typeof RUNNER_HARNESS)[keyof typeof RUNNER_HARNESS];
 
 /**
  * How a message reached its runner, as the launch's trace names it: a place
@@ -1065,12 +1070,10 @@ export interface RunnerWaiting {
 }
 
 /**
- * The GOAL event: the agent's goal moved where nothing the harness puts out
- * on its own stream says so. Claude Code's `/goal` settling, met or judged
- * impossible, which the CLI writes only to its transcript (a `goal_status`
- * attachment), posted just ahead of the `result` that ends the turn it
- * settled in (`claude-goals.ts`); the checker's verdicts before it are on the
- * stream itself, as the CLI's `Stop hook feedback` lines.
+ * The GOAL event: the agent's goal moved, as the launch reads its harness's
+ * documented signals: for Claude Code, a `/goal` line handed to the CLI and
+ * the warning of an error that cleared it (`claude-goals.ts`); for Codex,
+ * app-server's thread goal (`codex-goals.ts`).
  */
 export interface RunnerGoal extends GoalNotice {
   readonly type: typeof RUNNER_EVENT.GOAL;

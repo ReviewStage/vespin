@@ -108,7 +108,7 @@ describe("the menu bar's drawer", () => {
     );
 
     show();
-    show({ experiments: experimentsOn(EXPERIMENT.SKILLS), capabilities: [] });
+    show({ experiments: experimentsOn(EXPERIMENT.TURN_CHANGES), capabilities: [] });
 
     const update = {
       act: "restart",
@@ -123,41 +123,6 @@ describe("the menu bar's drawer", () => {
     // The experiments moving keeps the update item it was last told.
     show({ experiments: {}, capabilities: [] });
     assert.ok(labelsOf(drawn.at(-1) ?? [], "Vespin").includes("Restart to Update"));
-  });
-});
-
-/** The labels of every item in the menus, chosen or dimmed, every submenu walked. */
-function everyLabel(items: readonly MenuItemConstructorOptions[]): string[] {
-  return items.flatMap((item) => [
-    ...(item.label === undefined ? [] : [item.label]),
-    ...(Array.isArray(item.submenu) ? everyLabel(item.submenu) : []),
-  ]);
-}
-
-describe("a workspace experiment's items", () => {
-  test("stand only while the focused window offers them, whatever another workspace or the account's old choice holds", () => {
-    const drawn: MenuItemConstructorOptions[][] = [];
-
-    const show = menuBarDrawer({ appName: "Vespin", packaged: false }, (template) =>
-      drawn.push(template),
-    );
-
-    // The account's store still holds Task descriptions on, as it held it for another workspace before it was each workspace's.
-    show({ experiments: experimentsOn(EXPERIMENT.DESCRIPTIONS), capabilities: [] });
-    assert.ok(!everyLabel(drawn.at(-1) ?? []).includes("Version History"), "no panel told yet");
-
-    // The focused window's workspace has it off, so its panel offers no version history.
-    show({ offered: [APP_COMMAND.COPY_LINK] });
-    assert.ok(
-      !everyLabel(drawn.at(-1) ?? []).includes("Version History"),
-      "its workspace has it off",
-    );
-
-    show({ offered: [APP_COMMAND.COPY_LINK, APP_COMMAND.VERSION_HISTORY] });
-    assert.ok(
-      everyLabel(drawn.at(-1) ?? []).includes("Version History"),
-      "its workspace has it on",
-    );
   });
 });
 
@@ -250,7 +215,7 @@ describe("the menu bar's dimmed items", () => {
       ["Close Other Tabs", false],
       ["Close Window", true],
       ["Copy Link", true],
-      ["Copy Transcript", false],
+      ["Copy Description or Transcript", false],
       ["Copy Full Transcript", false],
       ["Version History", false],
       ["Mark Done", false],

@@ -9,7 +9,6 @@ import { readAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { conversations, messages } from "@repo/database/schemas/storage";
@@ -24,7 +23,6 @@ import {
 import { INBOX_ASK_STATUS, INBOX_IMAGE_TYPE, type InboxItem } from "@repo/features/inbox-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { vercelSandboxOver } from "@repo/sandbox/vercel/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import {
@@ -93,7 +91,6 @@ import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { type InboxTitleModelOf, inboxProcedures } from "../inbox/inbox-procedures.js";
 import type { postInboxThread } from "../inbox/inbox-store.js";
 import { type MemberMcpAuth, memberMcpApp } from "../member-mcp/app.js";
-import { hostedFetch } from "../orpc/handler.js";
 import { PageLinks } from "../pages/page-links.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
@@ -123,6 +120,7 @@ import { refusedSession } from "../testing/recording-sessions.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { memoryBlobStore } from "./blob-store-fake.js";
+import { hostedFetchAsClient } from "./hosted-client.js";
 
 export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
@@ -582,7 +580,7 @@ export const standing = (
     // One cache of the kept published answers for both resources that read them, as the hosted router hands it.
     const shared = { ...seams, published: instancePublishedCache() };
 
-    const routed = hostedFetch({
+    const routed = hostedFetchAsClient({
       agentPullRequests: agentPullRequestProcedures(shared),
       agents: agentsProcedures({
         ...shared,
@@ -875,13 +873,6 @@ export const openTask = (
     });
 
     yield* saveDescriptionText(owner, task.id, SAVED);
-    // The task's workspace has Task descriptions on, so an agent started on the task is handed its description.
-    yield* setWorkspaceExperiment({
-      organizationId: task.workspaceId,
-      experiment: EXPERIMENT.DESCRIPTIONS,
-      on: true,
-      by: owner,
-    });
     const installation = freshInstallation();
     assert.equal(
       yield* connectWorkspaceGitHub(task.workspaceId, installation),

@@ -37,10 +37,10 @@ import { Cause, Context, Effect, Layer, Logger, Option, References, Schema, Trac
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { SessionUserIdResolver, UserIdResolver } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { recordingSentry } from "../testing/sentry-transport.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 import { bearerOnlyMiddleware, type HostedContext, hosted, sessionMiddleware } from "./base.js";
-import { hostedFetch } from "./handler.js";
 import { type HostedRouterSeams, hostedRouter } from "./router.js";
 
 const ORIGIN = "https://app.test";
@@ -88,7 +88,10 @@ const answer = (session: SessionUserIdResolver, path: string, headers: Record<st
     const services = Context.empty() as Context.Context<WebServices>;
 
     const response = yield* Effect.promise(() =>
-      hostedFetch(routerOver(session))(new Request(`${ORIGIN}${path}`, { headers }), services),
+      hostedFetchAsClient(routerOver(session))(
+        new Request(`${ORIGIN}${path}`, { headers }),
+        services,
+      ),
     );
 
     return { status: response.status, text: yield* Effect.promise(() => response.text()) };
@@ -298,7 +301,7 @@ it.effect.each(CALLER_TRACES)(
       )) as Context.Context<WebServices>;
 
       const response = yield* Effect.promise(() =>
-        hostedFetch(router)(
+        hostedFetchAsClient(router)(
           new Request(`${ORIGIN}${HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS}`, { headers }),
           services,
         ),
@@ -332,7 +335,7 @@ it.effect("a call to a procedure of the hosted router opens its server span once
     const services = Context.make(Tracer.Tracer, tracer) as Context.Context<WebServices>;
 
     const response = yield* Effect.promise(() =>
-      hostedFetch(hostedRouter(seams))(
+      hostedFetchAsClient(hostedRouter(seams))(
         new Request(`${ORIGIN}${HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS}`),
         services,
       ),

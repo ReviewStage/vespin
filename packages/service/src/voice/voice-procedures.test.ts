@@ -28,8 +28,8 @@ import { eq } from "drizzle-orm";
 import { Cause, type Context, Effect, Layer, Logger, Option } from "effect";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import {
   openVoiceCaller,
   VOICE_CALLER_ENVIRONMENT,
@@ -187,7 +187,7 @@ const openRouter = (live: LiveAnswer = { created: true }, queue = { takes: true 
       const webServices = services as Context.Context<WebServices>;
 
       const response = yield* Effect.promise(() =>
-        hostedFetch({ voice: procedures })(
+        hostedFetchAsClient({ voice: procedures })(
           new Request(new URL(path, ORIGIN), {
             method: "POST",
             headers: { "content-type": "application/json", authorization: `Bearer ${userId}` },

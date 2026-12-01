@@ -164,7 +164,7 @@ private let defaultMaxLines = 6
 private let space: unichar = 0x20
 private let lineBreak: unichar = 0x0A
 
-/// The least change in the field's height, in points, that is told to JavaScript.
+/// The least change in the field's height, in points, that the field sizes itself to and tells JavaScript of.
 private let heightStep: CGFloat = 0.5
 
 /// The pill's room around its glyph and words, and its corner, as the panel's chip stands (`markdown.tsx`'s `chip`).
@@ -927,7 +927,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   func textViewDidChange(_ textView: UITextView) {
     guard !quiet else { return }
-    changed()
+    // Note that a change the keyboard typed carries when it landed, on the clock React Native's performance clock counts, so JavaScript times how long it stood behind the key (`key:lag`).
+    changed(typedAt: ProcessInfo.processInfo.systemUptime)
   }
 
   func textViewDidChangeSelection(_ textView: UITextView) {
@@ -1068,28 +1069,29 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     setNeedsLayout()
   }
 
-  /// What a change typed does: counts it, keeps typing in the plain face, and tells JavaScript.
-  private func changed() {
+  /// What a change typed does: counts it, keeps typing in the plain face, and tells JavaScript, with when the keyboard typed it where it did.
+  private func changed(typedAt: TimeInterval? = nil) {
     changes += 1
     textView.typingAttributes = baseAttributes()
     placeholderLabel.isHidden = textView.textStorage.length > 0
     setNeedsLayout()
-    tell()
+    tell(typedAt: typedAt)
   }
 
-  /// Tells JavaScript the runs, so it writes the Markdown with a marker typed as words escaped, and the caret's line before and after it with each pill as the object character.
-  private func tell() {
+  /// Tells JavaScript the runs, and when a key typed them in milliseconds of uptime where one did, so it writes the Markdown with a marker typed as words escaped, and the caret's line before and after it with each pill as the object character.
+  private func tell(typedAt: TimeInterval? = nil) {
     let line = caretLine()
     let selected = textView.selectedRange
-
-    onWords([
+    var words: [String: Any] = [
       "runs": heldRuns().map(\.told),
       "before": line.before,
       "after": line.after,
       "caret": line.caret,
       "selected": selected.length > 0,
       "changes": changes,
-    ])
+    ]
+    if let typedAt { words["typedAt"] = typedAt * 1000 }
+    onWords(words)
     followOffer(before: line.before, selected: selected.length > 0)
   }
 
@@ -1343,7 +1345,18 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     placeholderLabel.textColor = look.placeholder
   }
 
-  /// Stands the text view over the whole field, grown to its words up to its most lines and scrolling past them, and tells JavaScript the height it asks for.
+  /**
+   * Stands the text view over the whole field, grown to its words up to its
+   * most lines and scrolling past them, and sizes the field to that height
+   * itself. Note that the height is committed as the view's own size in
+   * React Native's tree (`setViewSize`), which Expo commits at once on the
+   * main thread, so Fabric lays the field out and mounts its new frame in
+   * this same turn, and a SwiftUI host matching its contents grows with it,
+   * however long JavaScript is busy; a height JavaScript set as a style
+   * would wait on its render, and a late one would set the field back. The
+   * width stays Yoga's. JavaScript is still told the height, which it reads
+   * only to take the keyboard once the field first stands.
+   */
   override func layoutSubviews() {
     super.layoutSubviews()
     let width = bounds.width
@@ -1377,6 +1390,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
     if let toldHeight, abs(toldHeight - height) < heightStep { return }
     toldHeight = height
+    setViewSize(CGSize(width: CGFloat.nan, height: height))
     onHeight(["height": height])
   }
 }

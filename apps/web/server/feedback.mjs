@@ -24,6 +24,8 @@
  * each response to the team's Slack.
  */
 
+import { createHmac, timingSafeEqual } from "node:crypto";
+
 const RESEND_URL = "https://api.resend.com/emails";
 
 /**
@@ -63,6 +65,52 @@ const RATE_LIMIT = {
 /** @type {Map<string, { windowStart: number; count: number }>} */
 const recentSenders = new Map();
 
+/**
+ * The same brake for an agent's note the service sends for a member
+ * (`packages/service/src/accounts/agent-feedback.ts`), keyed by the member
+ * rather than by the service's own address, which every such note shares.
+ *
+ * @type {Map<string, { windowStart: number; count: number }>}
+ */
+const recentMembers = new Map();
+
+/**
+ * The headers the service names the member in and signs that with, as
+ * `@repo/features/feedback`'s `FEEDBACK_MEMBER_HEADER` spells them, and what
+ * the signature is made over ahead of the id.
+ */
+const MEMBER_HEADER = {
+  ID: "vespin-feedback-member",
+  SIGNATURE: "vespin-feedback-member-signature",
+};
+
+const MEMBER_SIGNATURE_PURPOSE = "agent-feedback-member-v1";
+
+/**
+ * The member a note names, where the service signed that with the mail key
+ * this endpoint also holds; nothing otherwise, and the note is braked by
+ * its address as any other.
+ *
+ * @param {Request} request
+ * @param {string} apiKey
+ */
+function attestedMember(request, apiKey) {
+  const member = request.headers.get(MEMBER_HEADER.ID)?.trim();
+  const signature = request.headers.get(MEMBER_HEADER.SIGNATURE)?.trim();
+
+  if (!member || !signature) return undefined;
+
+  const expected = createHmac("sha256", apiKey)
+    .update(`${MEMBER_SIGNATURE_PURPOSE}\n${member}`)
+    .digest();
+
+  const given = Buffer.from(signature, "hex");
+
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return undefined;
+
+  return member;
+}
+
 /** @param {Request} request */
 function senderAddress(request) {
   // `x-real-ip` is the client as Vercel itself saw it, set by the platform
@@ -77,15 +125,16 @@ function senderAddress(request) {
 }
 
 /**
+ * @param {Map<string, { windowStart: number; count: number }>} recent
  * @param {string} sender
  * @param {number} now
  */
-function rateLimited(sender, now) {
-  const held = recentSenders.get(sender);
+function rateLimited(recent, sender, now) {
+  const held = recent.get(sender);
 
   if (!held || now - held.windowStart >= RATE_LIMIT.WINDOW_MS) {
-    if (recentSenders.size >= RATE_LIMIT.MAX_TRACKED_SENDERS) recentSenders.clear();
-    recentSenders.set(sender, { windowStart: now, count: 1 });
+    if (recent.size >= RATE_LIMIT.MAX_TRACKED_SENDERS) recent.clear();
+    recent.set(sender, { windowStart: now, count: 1 });
 
     return false;
   }
@@ -415,8 +464,14 @@ export async function POST(request) {
     return json(503, { reason: "The feedback service is not configured." });
   }
 
-  if (rateLimited(senderAddress(request), Date.now())) {
-    return json(429, { reason: "Too many submissions from this address. Try again later." });
+  const member = attestedMember(request, apiKey);
+
+  const limited = member
+    ? rateLimited(recentMembers, member, Date.now())
+    : rateLimited(recentSenders, senderAddress(request), Date.now());
+
+  if (limited) {
+    return json(429, { reason: "Too many submissions from this sender. Try again later." });
   }
 
   let payload;

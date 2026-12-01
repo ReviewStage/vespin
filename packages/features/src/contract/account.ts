@@ -27,8 +27,9 @@
  * write refuses a value its key does not hold, or a workspace named for a
  * choice of the account's or none for a workspace's, as invalid, and a
  * workspace the account is not in as not found. A memory's keep
- * and search are refused as off while the member has Memory off, and a
- * workspace the account is not in as not found; a keep also refuses a
+ * and search refuse a workspace the account is not in as not found, and a
+ * service from before Memory left Experimental refused them as off while
+ * the workspace had it off; a keep also refuses a
  * correction of a memory gone as not found, words that look like a
  * credential, and one past the workspace's bound, and is refused under its
  * method by a service from before it, which served the path's read and
@@ -55,6 +56,7 @@ import {
   allowedCommandIdSchema,
   allowedCommandsAnswerSchema,
 } from "../allowed-command-wire.js";
+import { agentFeedbackAnswerSchema, agentFeedbackRequestSchema } from "../feedback-wire.js";
 import {
   MEMORY_QUERY,
   memoriesAnswerSchema,
@@ -114,6 +116,9 @@ const SUBSCRIPTION_ORDER_BODY_BYTES = 4_096;
 
 /** A memory's save is a workspace id, a statement of at most 400 characters at JSON's widest escape, and an id, so a body past this is not one. */
 const MEMORY_SAVE_BODY_BYTES = 4_096;
+
+/** An agent's note is at most 8,000 characters at JSON's widest escape, so a body past this is not one. */
+const AGENT_FEEDBACK_BODY_BYTES = 52_224;
 
 /** A sound's add is one clip as a `data:` URL at its byte bound, base64 being four characters for every three bytes, with room for its name, its slot, and their keys. */
 const SOUND_BODY_BYTES = Math.ceil(SOUND_CLIP_BOUNDS.MAX_BYTES / 3) * 4 + 1_024;
@@ -342,6 +347,12 @@ export const accountContract = {
       }),
     )
     .output(EffectSchema.flip(memorySearchAnswerSchema)),
+  sendFeedback: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.UPSTREAM_ERROR))
+    .meta(bodyCap(AGENT_FEEDBACK_BODY_BYTES))
+    .meta(openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.ACCOUNT_FEEDBACK }))
+    .input(exactInput(agentFeedbackRequestSchema))
+    .output(EffectSchema.flip(agentFeedbackAnswerSchema)),
   startChatGptDeviceLogin: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.QUOTA_EXHAUSTED, HOSTED_API_ERROR.UPSTREAM_ERROR))
     .meta(bodyCap(CHATGPT_DEVICE_LOGIN_BODY_BYTES))

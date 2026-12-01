@@ -6,7 +6,6 @@ import {
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
-  EXPERIMENT,
   type Experiment,
   type ExperimentChoices,
   experimentOn,
@@ -78,14 +77,11 @@ export const SETTINGS_PAGE_TITLE = {
 
 /**
  * The experiment a page stands on, for each page that is one experiment's:
- * while it is off, the account's own or, for Memory, the workspace's
- * Settings shows, the page is not listed, found, or drawn, on the desktop,
- * the web, and the iOS app alike.
+ * while it is off, the account's own or the workspace's Settings shows, the
+ * page is not listed, found, or drawn, on the desktop, the web, and the iOS
+ * app alike.
  */
-const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {
-  [SETTINGS_VIEW.SKILLS]: EXPERIMENT.SKILLS,
-  [SETTINGS_VIEW.MEMORY]: EXPERIMENT.MEMORY,
-};
+const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {};
 
 /** Whether a page stands for the experiments on where Settings shows: every page but one an experiment that is off holds. */
 export function settingsPageExperimentStands(
@@ -266,19 +262,23 @@ export interface SettingsLink {
   readonly listed?: true;
 }
 
-/** Each provider's harness row on Agents, where its plan and key are kept. */
+/** Each provider's harness row on Agents, where its plan and key are kept; none for a harness whose row Agents does not draw yet (Gemini's, while it is built). */
 const HARNESS_SECTION = {
   [MODEL_PROVIDER.ANTHROPIC]: SETTINGS_SECTION.CLAUDE,
   [MODEL_PROVIDER.OPENAI]: SETTINGS_SECTION.CODEX,
   [MODEL_PROVIDER.CURSOR]: SETTINGS_SECTION.CURSOR,
-} as const satisfies Record<ModelProvider, SettingsSection>;
+  [MODEL_PROVIDER.GOOGLE]: undefined,
+} as const satisfies Record<ModelProvider, SettingsSection | undefined>;
 
 /**
  * Where a press that connects an agent's credential lands: the provider's
- * harness row on Agents, or the top of Agents where no provider is known.
+ * harness row on Agents, or the top of Agents where no provider is known or
+ * its harness has no row.
  */
 export function agentKeyLink(provider: ModelProvider | undefined): SettingsLink {
-  if (provider === undefined) return { page: SETTINGS_VIEW.AGENTS };
+  const section = provider === undefined ? undefined : HARNESS_SECTION[provider];
 
-  return { page: SETTINGS_VIEW.AGENTS, section: HARNESS_SECTION[provider] };
+  if (section === undefined) return { page: SETTINGS_VIEW.AGENTS };
+
+  return { page: SETTINGS_VIEW.AGENTS, section };
 }

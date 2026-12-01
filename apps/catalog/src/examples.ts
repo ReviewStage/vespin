@@ -80,6 +80,7 @@ import { INLINE_EDITS_EXAMPLE } from "./examples/inline-edits";
 import { INLINE_REFS_EXAMPLE } from "./examples/inline-refs";
 import { INTRO_CARDS_EXAMPLE } from "./examples/intro-cards";
 import { KEEP_FOCUS_EXAMPLE } from "./examples/keep-focus";
+import { LABELED_RULE_EXAMPLE } from "./examples/labeled-rule";
 import { LANDING_EXAMPLE } from "./examples/landing";
 import { LAYOUT_EXAMPLE } from "./examples/layout";
 import { LENGTH_COUNTERS_EXAMPLE } from "./examples/length-counters";
@@ -373,4 +374,5 @@ export const EXAMPLES: readonly Example[] = [
   PICK_OUTLINE_EXAMPLE,
   MARKDOWN_EXAMPLE,
   EDITABLE_DOCUMENT_EXAMPLE,
+  LABELED_RULE_EXAMPLE,
 ];

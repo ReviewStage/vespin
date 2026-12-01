@@ -28,8 +28,8 @@ import type { AdminCatalog } from "@repo/features/admin-catalog-wire";
 import type { AdminCost } from "@repo/features/admin-cost-wire";
 import { ADMIN_ERROR, ADMIN_USERS_SEARCH_MAX_LENGTH } from "@repo/features/admin-wire";
 import { type Context, Effect, Layer, Logger } from "effect";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import type { AdminViewer } from "./admin-access.js";
 import { buildAdminDayDetail } from "./admin-day.js";
 import { type AdminProcedureSeams, adminProcedures } from "./admin-procedures.js";
@@ -150,7 +150,7 @@ const send = (handed: AdminProcedureSeams, request: Request, logged: string[] = 
     const webServices = services as Context.Context<WebServices>;
 
     const response = yield* Effect.promise(() =>
-      hostedFetch({ admin: adminProcedures(handed) })(request, webServices),
+      hostedFetchAsClient({ admin: adminProcedures(handed) })(request, webServices),
     );
 
     return {

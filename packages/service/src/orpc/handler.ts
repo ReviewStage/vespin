@@ -35,7 +35,8 @@ import { ORPCError, type Router } from "@orpc/server";
 import { ResponseHeadersHandlerPlugin } from "@orpc/server/plugins";
 import type { StandardHandlerInterceptor } from "@orpc/server/standard";
 import { presentedClient } from "@repo/features/client-identity";
-import { getBodyCap, RETIRED_TASK_PATHS } from "@repo/features/contract";
+import { getBodyCap, type HostedContract, RETIRED_TASK_PATHS } from "@repo/features/contract";
+import { HOST_WIRE } from "@repo/features/host-wire";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
 import { Context } from "effect";
@@ -87,11 +88,19 @@ export const HOSTED_BODY_CEILING_BYTES = FUNCTION_BODY_LIMIT_BYTES;
  * lower one is refused every procedure as needing an update, the refusal a
  * host daemon below its own floor gets. Moved up when the wire changes in
  * a way a build before the move cannot read. A request that names no
- * version, a build from before the headers, is served.
+ * version is refused the same, as a build from before the headers
+ * (`servedUnnamed` names what is not).
  */
-const HOSTED_API_FLOOR = 3;
+const HOSTED_API_FLOOR = 11;
 
 const HTTP_METHOD_HEAD = "HEAD";
+
+/** The resource a host daemon calls, naming itself by its own version (`HOST_WIRE.VERSION_HEADER`) rather than as a client. */
+const DEVICE_AGENTS: keyof HostedContract = "deviceAgents";
+
+/** The resource and procedure of a page's frame, which a browser navigates an `<iframe>` to. */
+const TASK_FILES: keyof HostedContract = "taskFiles";
+const PAGE_FRAME: keyof HostedContract["taskFiles"] = "pageFrame";
 
 /** oRPC's own code for a body past its cap, which the encoder answers as the hosted vocabulary's `request-too-large` (`errors.ts`). */
 const ORPC_PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE";
@@ -173,6 +182,22 @@ const bodyCapInterceptor: StandardHandlerInterceptor<HostedContext> = ({
   return next();
 };
 
+/**
+ * Whether a procedure, by its path, serves a request that names no client
+ * (`presentedClient`): a host daemon's call to the device agents, which
+ * names the daemon by its own version header, whose floor `base.ts` holds,
+ * and a page's frame, which a browser loads as an `<iframe>`'s address and
+ * so carries no header of ours, and which the session holds. Every other
+ * procedure refuses one as a build from before the headers.
+ */
+function servedUnnamed(path: readonly string[], request: Request): boolean {
+  const [resource, procedure] = path;
+
+  if (resource === DEVICE_AGENTS) return request.headers.has(HOST_WIRE.VERSION_HEADER);
+
+  return resource === TASK_FILES && procedure === PAGE_FRAME;
+}
+
 /** The methods a procedure may be declared under, which an unmatched request is checked against for a 405. */
 const PROCEDURE_METHODS: readonly string[] = Object.values(HTTP_METHOD);
 
@@ -237,11 +262,23 @@ export function hostedFetch(router: HostedRouter): HostedFetch {
     return false;
   };
 
+  // Note that a request that names no client is refused only where it names a procedure, so a path the router does not serve stays its 404 or 405.
+  const refusedUnnamed = async (request: Request): Promise<boolean> => {
+    const { pathname } = new URL(request.url);
+
+    if (!isHttpPath(pathname)) return false;
+    const found = await matcher.match(request.method, pathname, undefined);
+
+    return found !== undefined && !servedUnnamed(found.path, request);
+  };
+
   return async (incoming, services) => {
     const request = counted(incoming);
     const client = presentedClient(request.headers);
 
-    if (client !== undefined && client.apiVersion < HOSTED_API_FLOOR) {
+    if (
+      client === undefined ? await refusedUnnamed(request) : client.apiVersion < HOSTED_API_FLOOR
+    ) {
       return sameOriginOnly(
         refusalResponse(
           request,

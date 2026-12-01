@@ -146,7 +146,7 @@ export const SECTION = {
   HOSTS: SETTINGS_SEARCH_ROW.HOSTS,
   MCP_CLIENTS: SETTINGS_SEARCH_ROW.MCP_CLIENTS,
   CLI_SIGN_IN: SETTINGS_SEARCH_ROW.CLI_SIGN_IN,
-  /** Skills' first group, the workspace's or, in the account's first workspace, the reader's own, whose heading holds its Add skill. */
+  /** Skills' first group, the workspace's or, in the account's first workspace, the reader's own, whose heading holds its New skill. */
   SKILLS_FIRST: SETTINGS_SEARCH_ROW.ADD_SKILL,
   /** Skills' group of the reader's own, under the workspace's in a workspace of several members. */
   SKILLS_PERSONAL: SETTINGS_SEARCH_ROW.SKILLS_PERSONAL,
@@ -335,8 +335,8 @@ const SETTINGS_SECTIONS = {
       workspace.personal === true
         ? { text: SKILLS_LINE.PERSONAL }
         : { text: workspaceGroupTitle(workspace), maskedFrom: 0 },
-    label: SKILLS_LINE.ADD_SKILL,
-    words: "skills skill install import github repository SKILL.md instructions agents",
+    label: SKILLS_LINE.NEW_SKILL,
+    words: "skills skill new create edit paste github SKILL.md instructions agents",
     drawn: workspaceShown,
   },
   [SECTION.SKILLS_PERSONAL]: {

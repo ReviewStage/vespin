@@ -50,10 +50,10 @@ import {
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_KIND,
-  AGENT_MACHINE,
   AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentQueueChange,
+  type AgentStatus,
   type AgentSummary,
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
@@ -113,8 +113,10 @@ import {
 } from "@repo/features/inbox-writes";
 import {
   type InstalledSkillCandidate,
+  type InstalledSkillDraft,
   type InstalledSkillPreview,
   type InstalledSkillSummary,
+  SKILL_DRAFT_KIND,
   SKILL_PASTE_KIND,
   UNSUPPORTED_PREVIEW,
 } from "@repo/features/installed-skill-route-wire";
@@ -151,11 +153,6 @@ import type {
 } from "@repo/features/manager-threads-live";
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
-import {
-  MERGE_QUEUE_ENTRY_STATE,
-  type MergeQueueAnswer,
-  type MergeQueueEntry,
-} from "@repo/features/merge-queue-wire";
 import {
   MODEL_PROVIDER,
   MODEL_SPEED,
@@ -204,7 +201,6 @@ import {
   type Workspace,
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { Schema } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
@@ -229,6 +225,7 @@ import {
   fixtureDigestTranscript,
   fixtureLongTranscript,
   fixtureManagerTranscript,
+  fixtureStreamedManager,
 } from "./fixture-agent-transcript.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
@@ -263,11 +260,7 @@ import {
   fixtureOrchestratorAgent,
   fixtureOrchestratorTranscript,
 } from "./fixture-orchestrator-agent.js";
-import {
-  FIXTURE_PULL_REQUEST,
-  fixtureChanges,
-  fixtureGeneratedChapters,
-} from "./fixture-pull-requests.js";
+import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
 import { FIXTURE_IDS, FIXTURE_PAGE, FIXTURE_TASK_NAME } from "./fixture-stage.js";
 import {
   FIXTURE_STEERED_AGENT_ID,
@@ -360,20 +353,6 @@ const ACCOUNT: AccountSnapshot = {
   pictureUrl: PICTURE.ADA,
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
-
-/** The account's own experiments its screens stand behind: Skills', which a `/` typed in a composer offers skills by, Move agents', which an agent's Move to › stands behind, Merge queue's, whose page reads the fixture's queues ({@link MERGE_QUEUES}), and Goals', which the notices agent's goal moves stand behind (`fixture-notices-agent.ts`). Task descriptions' is its workspace's ({@link FIXTURE_WORKSPACE}). */
-const STAGED_EXPERIMENTS = {
-  [EXPERIMENT.SKILLS]: true,
-  [EXPERIMENT.MOVE_AGENTS]: true,
-  [EXPERIMENT.MERGE_QUEUE]: true,
-  [EXPERIMENT.GOALS]: true,
-} as const;
-
-/** Main's settings with the staged experiments on, one object for each of main's, so a staging that moves nothing of them hands nothing new. */
-const STAGED_SETTINGS = new WeakMap<
-  NonNullable<AppStateSnapshot["settings"]>,
-  NonNullable<AppStateSnapshot["settings"]>
->();
 
 /** The tasks holding items: the reference journey's, and two of the account's own beside it. */
 const TASK = {
@@ -1788,7 +1767,7 @@ const INVITES_PULL_REQUEST = {
   deletions: 37,
 } as const;
 
-/** The fixture's workspace where a list names none, as the panel's tasks fixture names it, with Task descriptions and Managers on. */
+/** The fixture's workspace where a list names none, as the panel's tasks fixture names it, with Managers on. */
 const FIXTURE_WORKSPACE: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
   name: ADA.name,
@@ -1798,27 +1777,7 @@ const FIXTURE_WORKSPACE: Workspace = {
   personal: true,
   memberCount: 1,
   pictureUrl: PICTURE.ADA,
-  experiments: [
-    {
-      experiment: EXPERIMENT.DESCRIPTIONS,
-      on: true,
-      changedBy: { id: ADA.userId, name: ADA.name },
-      changedAt: LANDED - 30 * DAY,
-    },
-    {
-      experiment: EXPERIMENT.MANAGERS,
-      on: true,
-      changedBy: { id: ADA.userId, name: ADA.name },
-      changedAt: LANDED - 30 * DAY,
-    },
-    // Note that the app's Settings lists Memory only while the workspace has it on, as the panel's sidebar does, and the Memory flows open it there.
-    {
-      experiment: EXPERIMENT.MEMORY,
-      on: true,
-      changedBy: { id: ADA.userId, name: ADA.name },
-      changedAt: LANDED - 30 * DAY,
-    },
-  ],
+  experiments: [],
 };
 
 /** The fixture workspace's people, as Settings › Workspace lists them: the account, its owner, an admin, and a member. */
@@ -2052,6 +2011,36 @@ function skillPreviewOf(text: string): InstalledSkillPreview {
     description: frontmatterValue(pasted, "description") ?? "",
     bytes: pasted.length,
     problems: [],
+  };
+}
+
+/** What a fixture run's Create skill drafts of a pasted source: the skill chosen, or the one the line names, filled in with its script left out; else its skills to choose from. */
+function skillDraftOf(text: string, chosen: string | undefined): InstalledSkillDraft {
+  const named = chosen ?? /--skill\s+(\S+)/u.exec(text)?.[1];
+  const found = SOURCE_SKILLS.find((each) => each.name === named);
+
+  if (found === undefined) {
+    return {
+      kind: SKILL_DRAFT_KIND.CHOOSE,
+      owner: "acme",
+      repo: "agent-skills",
+      skills: SOURCE_SKILLS.map(({ name, description, path }) => ({
+        name,
+        path,
+        ...(description === undefined ? undefined : { description }),
+      })),
+    };
+  }
+
+  return {
+    kind: SKILL_DRAFT_KIND.DRAFT,
+    form: {
+      name: found.name,
+      description: found.description ?? "",
+      modelInvocable: true,
+      instructions: `# ${found.name}\n\n${found.description ?? ""}`,
+    },
+    leftOut: found.fileCount - 1,
   };
 }
 
@@ -3162,6 +3151,62 @@ function stagedTranscripts(
   return staged;
 }
 
+/** The agent a fixture run streams a turn of: the release Manager, whose page a working Manager's is measured on (`-streamTurn`). */
+export const STREAMED_AGENT_ID = AGENT.MANAGER;
+
+/** The change that holds the streamed agent at work while its turn streams, laid over its row as a run's choices are (`chosenTasksView`). */
+export const STREAMED_AGENT_CHANGE: AgentChange = { status: AGENT_STATUS.RUNNING };
+
+/** The streamed turn last built, by how many changes it stands after. */
+let lastStreamed:
+  | { readonly changes: number; readonly streamed: ReturnType<typeof fixtureStreamedManager> }
+  | undefined;
+
+/**
+ * The document with the release Manager at work after `changes` changes of
+ * its streamed turn (`fixtureStreamedManager`): its transcript a chat's
+ * first page of exchanges long and its newest turn still running, and the
+ * messages that turn sent standing newest in its chat; the document itself
+ * before the first change.
+ */
+export function streamedTurnAppState(state: AppStateSnapshot, changes: number): AppStateSnapshot {
+  if (changes === 0) return state;
+  const transcripts = state[LIVE_READ.TRANSCRIPT];
+  const held = transcripts[AGENT.MANAGER]?.[OWN_TRANSCRIPT]?.rows;
+  const chat = state[LIVE_READ.MANAGER_CHAT][AGENT.MANAGER]?.rows;
+
+  if (held === undefined || chat === undefined) return state;
+
+  // Note that the turn is built once a change, since the run stages the document again on every change the host writes, and a turn built afresh each time would be walked whole to be found the same.
+  const streamed =
+    lastStreamed?.changes === changes
+      ? lastStreamed.streamed
+      : fixtureStreamedManager(
+          MANAGER_TRANSCRIPT,
+          MANAGER_STARTED,
+          ADA,
+          "Release manager",
+          changes,
+        );
+
+  lastStreamed = { changes, streamed };
+
+  return {
+    ...state,
+    [LIVE_READ.TRANSCRIPT]: {
+      ...transcripts,
+      [AGENT.MANAGER]: {
+        ...transcripts[AGENT.MANAGER],
+        [OWN_TRANSCRIPT]: { rows: streamed.transcript },
+      },
+    },
+    [LIVE_READ.MANAGER_CHAT]: {
+      ...state[LIVE_READ.MANAGER_CHAT],
+      [AGENT.MANAGER]: { rows: { ...chat, messages: [...streamed.chat, ...chat.messages] } },
+    },
+  };
+}
+
 /** Where the page older than the invitations agent's transcript is read below, which a phone's fixture run offers. */
 const INVITES_OLDER_CURSOR = "0:0";
 
@@ -3338,7 +3383,7 @@ export function queuedAppState(state: AppStateSnapshot, queues: KeptQueues): App
   return { ...state, [LIVE_READ.TRANSCRIPT]: laid };
 }
 
-/** The models the account may start an agent on, as the service's catalog lists them (Opus 5.5 with a fast version, Sonnet 5.5 with none, and GPT-6.1 Sol with a fast and an Ultrafast one, so the pickers stand Fast, Fast resting, and Speed), and the account's machines an agent may run or be moved to, as Settings › Machines lists them. */
+/** The models the account may start an agent on, as the service's catalog lists them (Opus 5.5 with a fast version, Sonnet 5.5 with none, and GPT-6.1 Sol with a fast and an Ultrafast one, so the pickers stand Fast, Fast resting, and Speed), and the account's machines an agent may run on, as Settings › Machines lists them. */
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -3499,123 +3544,8 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
-/** One pull request of the fixture's merge queues, at `position`, joined `ago` before the run landed. */
-function queuedEntry(
-  position: number,
-  repository: string,
-  pullRequest: { readonly number: number; readonly title: string; readonly author: string | null },
-  standing: Pick<MergeQueueEntry, "state" | "checks" | "estimatedMergeAt">,
-  ago: number,
-): MergeQueueEntry {
-  return {
-    position,
-    ...standing,
-    enqueuedAt: LANDED - ago,
-    pullRequest: {
-      number: pullRequest.number,
-      title: pullRequest.title,
-      url: `https://github.com/${repository}/pull/${pullRequest.number}`,
-      // Note that an author's picture is left empty, so a run reads nothing from GitHub and draws their letter.
-      author: pullRequest.author === null ? null : { login: pullRequest.author, avatarUrl: "" },
-    },
-    task: null,
-  };
-}
-
-/** The fixture workspace's merge queues, as the Merge queue page reads them: relay's front merging, one checking, one failing, one waiting its turn by a deleted account, and ledger's one checking. */
-const MERGE_QUEUES: MergeQueueAnswer = {
-  repositories: [
-    {
-      repository: "ada/relay",
-      url: "https://github.com/ada/relay/queue/main",
-      entries: [
-        queuedEntry(
-          1,
-          "ada/relay",
-          { number: INVITES_PULL_REQUEST.number, title: INVITES_PULL_REQUEST.title, author: "ada" },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.MERGEABLE,
-            checks: { total: 12, passed: 12, failedCount: 0, failed: [] },
-            estimatedMergeAt: LANDED + 4 * MINUTE,
-          },
-          40 * MINUTE,
-        ),
-        // Note that second in the queue is the pull request whose own page says Queued #2 (`fixture-pull-requests.ts`), so its state chip's View merge queue opens on its row.
-        queuedEntry(
-          2,
-          "ada/relay",
-          {
-            number: FIXTURE_PULL_REQUEST.QUEUED,
-            title: "Send the invite email from the workspace",
-            author: "ada",
-          },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.AWAITING_CHECKS,
-            checks: { total: 12, passed: 7, failedCount: 0, failed: [] },
-            estimatedMergeAt: LANDED + 18 * MINUTE,
-          },
-          25 * MINUTE,
-        ),
-        queuedEntry(
-          3,
-          "ada/relay",
-          { number: 133, title: "Retry the billing webhook on a 502", author: "linus-t" },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.UNMERGEABLE,
-            checks: { total: 12, passed: 10, failedCount: 2, failed: ["End-to-end"] },
-            estimatedMergeAt: null,
-          },
-          20 * MINUTE,
-        ),
-        queuedEntry(
-          4,
-          "ada/relay",
-          { number: 134, title: "Rename the audit job", author: null },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.QUEUED,
-            checks: null,
-            estimatedMergeAt: LANDED + 40 * MINUTE,
-          },
-          5 * MINUTE,
-        ),
-      ],
-    },
-    {
-      repository: "ada/ledger",
-      url: "https://github.com/ada/ledger/queue/main",
-      entries: [
-        queuedEntry(
-          1,
-          "ada/ledger",
-          { number: 57, title: "Close the books at month end", author: "ada" },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.AWAITING_CHECKS,
-            checks: null,
-            estimatedMergeAt: LANDED + 9 * MINUTE,
-          },
-          12 * MINUTE,
-        ),
-      ],
-    },
-  ],
-};
-
-/** Main's settings with the account's staged experiments on, the same object for the same settings. */
-function stagedSettings(
-  settings: NonNullable<AppStateSnapshot["settings"]>,
-): NonNullable<AppStateSnapshot["settings"]> {
-  const held = STAGED_SETTINGS.get(settings);
-
-  if (held !== undefined) return held;
-  const staged = { ...settings, experiments: { ...settings.experiments, ...STAGED_EXPERIMENTS } };
-  STAGED_SETTINGS.set(settings, staged);
-
-  return staged;
-}
-
 /**
- * Main's document as these profiles draw it: the account signed in with
- * its staged experiments on, its read of what waits naming the tasks
+ * Main's document as these profiles draw it: the account signed in, an admin, its read of what waits naming the tasks
  * holding items, and each of
  * `workspaceIds` held with no automation, so the person page and the
  * sidebar list none rather than reading for good. The same document, the
@@ -3633,7 +3563,8 @@ export function inboxAppState(
   return {
     ...state,
     account: ACCOUNT,
-    ...(state.settings === undefined ? undefined : { settings: stagedSettings(state.settings) }),
+    // Note that the account is an admin, so the workspace switcher offers Admin, as it does an admin's.
+    access: { admin: true },
     inbox: stagedInbox(state.inbox),
     [LIVE_READ.INBOX_ITEMS]: {
       rows: {
@@ -4100,6 +4031,8 @@ export interface AgentChange {
   readonly face?: ManagerFace;
   /** Whether the run archived the agent or brought it back. */
   readonly archived?: boolean;
+  /** Where the agent stands, as a run that streams its turn holds it at work. */
+  readonly status?: AgentStatus;
 }
 
 /** What a fixture run changed of its agents, by agent. */
@@ -4178,6 +4111,7 @@ const CHANGED_FIELDS = [
   "permissionMode",
   "disabledServers",
   "title",
+  "status",
 ] as const satisfies readonly Exclude<keyof AgentChange, "pinned" | "face" | "archived">[];
 
 /** Whether every field of the change already stands on the agent, a face by its character, color, and emoji. */
@@ -4646,7 +4580,6 @@ function fixturePictureSource(picture: PictureSourceParams): PictureSourceView {
 }
 
 const ANSWERS: StagedAnswers = {
-  [ACT_KIND.WORKSPACE_MERGE_QUEUE_READ]: () => MERGE_QUEUES,
   // Note that an automation's switch is taken as the service takes one, the automation answered turned, though nothing here moves; the iOS run lays it over the list itself (`inboxAutomationsAppState`).
   [ACT_KIND.AUTOMATIONS_CHANGE]: ({ automationId, change }) => {
     const automation = AUTOMATIONS.find((each) => each.id === automationId);
@@ -4686,6 +4619,18 @@ const ANSWERS: StagedAnswers = {
   }),
   // Note that Add skill's paste is read as the service reads one, though no repository is reached, and its install is taken and answered, though nothing here moves.
   [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: ({ text }) => skillPreviewOf(text),
+  // Note that Create skill's paste is drafted as the service drafts one, though no repository is reached, and its writes are taken and answered, though nothing here moves.
+  [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraftOf(text, skill),
+  [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope, workspaceId }) => ({
+    skill: {
+      ...installedSkill(form.name, form.description),
+      scope,
+      ...(scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? { workspaceId } : undefined),
+    },
+  }),
+  [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId, form }) => ({
+    skill: { ...installedSkill(form.name, form.description), id: skillId },
+  }),
   [ACT_KIND.INSTALLED_SKILLS_INSTALL]: (request) => ({
     skills:
       request.skills === undefined
@@ -4962,24 +4907,6 @@ const ANSWERS: StagedAnswers = {
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
     return { agent: { ...held, status: AGENT_STATUS.CANCELED } };
-  },
-  // Note that a move is taken as the service takes one, answered with the agent where it now runs, on the device named or in the cloud.
-  [ACT_KIND.AGENTS_MOVE]: ({ agentId, runsOn }) => {
-    const held = stagedAgent(agentId);
-
-    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-    const { machine: _machine, mac: _mac, ...cloud } = held;
-
-    if (runsOn.machine === AGENT_MACHINE.VERCEL) return { agent: cloud };
-    const host = HOSTS.find((each) => each.id === runsOn.deviceId);
-
-    return {
-      agent: {
-        ...cloud,
-        machine: AGENT_MACHINE.DEVICE,
-        mac: { name: host?.name ?? "", deviceId: runsOn.deviceId },
-      },
-    };
   },
   // Note that a change of model, of permission mode, of servers, of name, or of pin is taken as the service takes one, answered with the agent as it then stands; the iOS run lays it over the list itself (`chosenTasksView`).
   [ACT_KIND.AGENTS_CHOOSE]: ({ agentId, model, effort }) => {

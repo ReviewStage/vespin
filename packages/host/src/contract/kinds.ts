@@ -342,8 +342,6 @@ export const AGENT_ACT_KIND = {
   AGENTS_REWIND: "agents.rewind",
   /** One agent's harness started on a fresh session in the same agent, its transcript kept (`/clear`, `coder-host/clear.ts`). */
   AGENTS_CLEAR: "agents.clear",
-  /** One agent moved between the cloud and one of the member's devices in the same agent, its transcript kept (`coder-host/move.ts`). */
-  AGENTS_MOVE: "agents.move",
   /** An agent's failed first launch booted again, from its Retry (`coder-host/boot.ts`). */
   AGENTS_BOOT: "agents.boot",
   /** An agent's chat said shown, at once and then every minute while it stays shown, which holds its sandbox and keeps it warm for the next message, or said hidden as it stops being, which lets go (`use-warm-agent.ts`). */
@@ -491,9 +489,10 @@ export const CLI_ACT_KIND = {
 
 /**
  * Settings' Skills: the skills the account sees in a workspace held for the
- * window while it holds the stream open, a pasted GitHub source or skill
- * text previewed and installed for the account or its workspace, and one
- * removed. The hold's stream carries nothing:
+ * window while it holds the stream open, a paste drafted into Create
+ * skill's form, a skill created from it for the account or its workspace
+ * or written over, a pasted GitHub source or skill text previewed and
+ * installed as a released panel asks, and one removed. The hold's stream carries nothing:
  * what it holds reaches the panel on app state (`LIVE_READ.INSTALLED_SKILLS`),
  * and each write is drawn there as it is asked or answered.
  */
@@ -503,6 +502,9 @@ export const INSTALLED_SKILL_ACT_KIND = {
   INSTALLED_SKILLS_RETRY: "installedSkills.retry",
   INSTALLED_SKILLS_READ: "installedSkills.read",
   INSTALLED_SKILLS_PREVIEW: "installedSkills.preview",
+  INSTALLED_SKILLS_DRAFT: "installedSkills.draft",
+  INSTALLED_SKILLS_CREATE: "installedSkills.create",
+  INSTALLED_SKILLS_UPDATE: "installedSkills.update",
   INSTALLED_SKILLS_INSTALL: "installedSkills.install",
   INSTALLED_SKILLS_IMPORT: "installedSkills.import",
   INSTALLED_SKILLS_REMOVE: "installedSkills.remove",
@@ -783,15 +785,6 @@ export const MAC_PHOTO_ACT_KIND = {
 } as const;
 
 /**
- * The skills this Mac's own coding agents keep (`mac-skills.ts`), read from
- * their skills folders by the desktop's main, which Settings › Skills asks
- * as its Bring in from your Mac opens.
- */
-export const MAC_SKILLS_ACT_KIND = {
-  MAC_SKILLS_READ: "macSkills.read",
-} as const;
-
-/**
  * A shell on this Mac (`mac-shells.ts`): the developer's login shell opened
  * in a folder for the asking panel, attached, and closed, answered by the
  * desktop's main, which holds it; and a local agent's run action run in its
@@ -998,8 +991,6 @@ export const WORKSPACE_ACT_KIND = {
   WORKSPACE_BILLING_SETUP: "workspace.billingSetup",
   /** Stripe's Customer Portal page where a workspace's card is changed and its invoices read, opened in the browser. */
   WORKSPACE_BILLING_PORTAL: "workspace.billingPortal",
-  /** Every pull request GitHub's merge queues hold across a workspace's repositories, read as the Merge queue page opens and again while it stands; refused while the account's Merge queue experiment is off. */
-  WORKSPACE_MERGE_QUEUE_READ: "workspace.mergeQueueRead",
   /** The machines of a workspace's members, as the @ list offers them and a machine's chip names its owner, read as a place drawing them opens. */
   WORKSPACE_MACHINES_READ: "workspace.machinesRead",
 } as const;
@@ -1081,7 +1072,6 @@ export const PORT_ACT_KIND = {
   ...MACHINE_COMMAND_ACT_KIND,
   ...MAC_PHOTO_ACT_KIND,
   ...MAC_RESOURCES_ACT_KIND,
-  ...MAC_SKILLS_ACT_KIND,
   ...MAC_SHELL_ACT_KIND,
   ...MAC_TERMINAL_ACT_KIND,
   ...PORT_FORWARD_ACT_KIND,
@@ -1239,7 +1229,6 @@ export const PORT_ACT_USE = {
   AGENTS_STOP: ACT_USE.WRITE,
   AGENTS_REWIND: ACT_USE.WRITE,
   AGENTS_CLEAR: ACT_USE.WRITE,
-  AGENTS_MOVE: ACT_USE.WRITE,
   AGENTS_BOOT: ACT_USE.WRITE,
   AGENTS_WARM: ACT_USE.WRITE,
   AGENTS_UNSEND: ACT_USE.WRITE,
@@ -1307,6 +1296,9 @@ export const PORT_ACT_USE = {
   INSTALLED_SKILLS_RETRY: ACT_USE.READ,
   INSTALLED_SKILLS_READ: ACT_USE.FETCH,
   INSTALLED_SKILLS_PREVIEW: ACT_USE.FETCH,
+  INSTALLED_SKILLS_DRAFT: ACT_USE.FETCH,
+  INSTALLED_SKILLS_CREATE: ACT_USE.WRITE,
+  INSTALLED_SKILLS_UPDATE: ACT_USE.WRITE,
   INSTALLED_SKILLS_INSTALL: ACT_USE.WRITE,
   INSTALLED_SKILLS_IMPORT: ACT_USE.WRITE,
   INSTALLED_SKILLS_REMOVE: ACT_USE.WRITE,
@@ -1332,8 +1324,6 @@ export const PORT_ACT_USE = {
   MAC_PHOTO_TO_JPEG: ACT_USE.FETCH,
 
   MAC_RESOURCES_READ: ACT_USE.FETCH,
-
-  MAC_SKILLS_READ: ACT_USE.FETCH,
 
   MAC_SHELL_MIRROR: ACT_USE.WRITE,
   MAC_SHELL_OPEN: ACT_USE.WRITE,
@@ -1503,7 +1493,6 @@ export const PORT_ACT_USE = {
   WORKSPACE_BILLING_STATUS: ACT_USE.FETCH,
   WORKSPACE_BILLING_SETUP: ACT_USE.WRITE,
   WORKSPACE_BILLING_PORTAL: ACT_USE.WRITE,
-  WORKSPACE_MERGE_QUEUE_READ: ACT_USE.FETCH,
   WORKSPACE_MACHINES_READ: ACT_USE.FETCH,
 } as const satisfies Record<keyof typeof PORT_ACT_KIND, ActUse>;
 
@@ -1518,7 +1507,6 @@ export const PLATFORM_PORT_ACT_KIND = {
   ...MAC_APP_ACT_KIND,
   ...MAC_PHOTO_ACT_KIND,
   ...MAC_RESOURCES_ACT_KIND,
-  ...MAC_SKILLS_ACT_KIND,
   ...MAC_SHELL_ACT_KIND,
   ...MAC_TERMINAL_ACT_KIND,
   ...TERMINAL_ACT_KIND,

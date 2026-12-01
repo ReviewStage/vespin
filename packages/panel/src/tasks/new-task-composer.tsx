@@ -13,7 +13,6 @@ import type { TaskSection } from "@repo/features/task-section-wire";
 import { REMOVE_FROM_SECTION } from "@repo/features/task-sections-model";
 import { TASK_CREATE_RELATION_KIND, type TaskCreateRelationKind } from "@repo/features/task-wire";
 import { TERM } from "@repo/features/words";
-import { EXPERIMENT } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { SHORTCUT_KEY, type ShortcutChord, shortcutMatches } from "@repo/settings/shortcuts";
 import {
@@ -48,7 +47,7 @@ import { sectionGlyph } from "../desktop/section-icon-picker.js";
 import { MemberDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useRelatableTasks } from "../task-list-collections.js";
-import { appStateQuery, selectExperiment, selectNewAgentServersOff } from "../use-app-state.js";
+import { appStateQuery, selectNewAgentServersOff } from "../use-app-state.js";
 import type { CallWhenStarted } from "../voice-call.js";
 import { useNewAgentPermissionMode } from "./agent-approvals.js";
 import { AgentComposer, COMPOSER_DOCK_CLASS, type ComposerWords } from "./agent-composer.js";
@@ -605,15 +604,12 @@ export function NewTaskComposer({
     newTask.onShowMention,
   );
 
-  // A `/` offers no skill while the Skills experiment is off.
+  // A `/` offers the skills of the workspace and the repository the task starts in.
   const queryClient = useQueryClient();
-
-  const skillsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.SKILLS) }).data === true;
 
   const skills = useMemo(
     () =>
-      workspaceId === undefined || !skillsOn
+      workspaceId === undefined
         ? undefined
         : keptSkills(() =>
             queryClient.fetchQuery(
@@ -622,7 +618,7 @@ export function NewTaskComposer({
               ),
             ),
           ),
-    [queryClient, workspaceId, repository, skillsOn],
+    [queryClient, workspaceId, repository],
   );
 
   // A skill's chip opens its `SKILL.md` on GitHub, as on an agent's page no task holds, since no File tab stands here.

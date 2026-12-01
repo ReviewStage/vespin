@@ -27,6 +27,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { afterPaint } from "../../after-paint.js";
 import { joinRefs } from "../../join-refs.js";
 import { offsetWithin } from "../../offset-within.js";
@@ -155,6 +156,8 @@ export interface VirtualRowsHandle {
   readonly scrollToEnd: () => void;
   /** Scrolls the scroller by `delta` pixels (`scrollBy()`), as the virtualizer does, so none of its own scrolls is undone by a write beside it. */
   readonly scrollBy: (delta: number) => void;
+  /** Where the scroller's top stands among the rows now, as a run drawn again opens on it (`opensAt`); none while the run has no rows. */
+  readonly placeAt: () => VirtualRowAt | undefined;
 }
 
 /** Each run's handle by its block, so a row found in the page reaches the run that draws it (`runHolding`). */
@@ -220,6 +223,12 @@ export const VIRTUAL_ROWS_ANCHOR = {
 } as const;
 
 export type VirtualRowsAnchor = (typeof VIRTUAL_ROWS_ANCHOR)[keyof typeof VIRTUAL_ROWS_ANCHOR];
+
+/** A place among a run's rows: the row by its key, and how far, in pixels, the scroller's top stands into it, less than none where it stands above the row. */
+export interface VirtualRowAt {
+  readonly key: string;
+  readonly into: number;
+}
 
 /** The rows a run measured, by key, as TanStack Virtual's `measurementsCache` holds them, which a run drawn again starts from (`initialMeasurementsCache`). */
 export type VirtualRowMeasurements = readonly VirtualItem[];
@@ -299,6 +308,17 @@ function heldRowOf(virtualizer: Virtualizer<HTMLElement, HTMLElement>): HeldRow 
   const row = virtualizer.getVirtualItemForOffset(top);
 
   return row === undefined ? undefined : { key: String(row.key), into: top - row.start };
+}
+
+/** Where the scroller's top stands among `virtualizer`'s rows: the row there, or the first where it stands above them all; none while the run has no rows. */
+function placeAtOf(virtualizer: Virtualizer<HTMLElement, HTMLElement>): VirtualRowAt | undefined {
+  const top = virtualizer.scrollElement?.scrollTop ?? 0;
+  const first = virtualizer.measurementsCache[0];
+
+  if (first === undefined) return undefined;
+  const row = top <= first.start ? first : (virtualizer.getVirtualItemForOffset(top) ?? first);
+
+  return { key: String(row.key), into: top - row.start };
 }
 
 /** The keys as last handed, kept while they name the same rows in the same order, so a caller handing them anew on each draw has the virtualizer read nothing again. */
@@ -527,6 +547,7 @@ export function VirtualRows({
   block: wears,
   measurements = NO_MEASUREMENTS,
   onMeasurements,
+  opensAt,
   children,
 }: {
   /** The element that scrolls, which the rows stand in. */
@@ -569,6 +590,8 @@ export function VirtualRows({
   measurements?: VirtualRowMeasurements | undefined;
   /** Hears what the run measured as it goes, to hand back as `measurements` when it is drawn again. */
   onMeasurements?: ((measured: VirtualRowMeasurements) => void) | undefined;
+  /** Where a run anchored to its end opens instead of its end, as it was left scrolled (`placeAt`); its end where none is handed or its row is no longer among the keys. */
+  opensAt?: VirtualRowAt | undefined;
   /** Draws the row at an index, which wears `place` where its rows are list items or options of the caller's own. */
   children: (index: number, place: VirtualRowPlace) => ReactNode;
 }): ReactNode {
@@ -713,13 +736,32 @@ export function VirtualRows({
   }, [scroller, virtualizer]);
   // A run anchored to its end opens there once the virtualizer holds its scroller and the scroller is laid out, and only once, so a page kept hidden and shown again leaves it where the reader left it.
   // Note that a scroller not laid out, as one first drawn in a pane not shown yet, has no end to open at: the scroll would settle at its top and count as done, so the run waits for its size (`sized`).
+  // A run handed the place it was left at opens there instead, once, where its row still stands among the keys.
   const opened = useRef(false);
+  const leftAt = useRef(opensAt);
   useLayoutEffect(() => {
     const box = virtualizer.scrollElement;
 
     if (!fromEnd || opened.current || box === null || box.clientHeight === 0) return;
     opened.current = true;
-    virtualizer.scrollToEnd();
+    const at = leftAt.current;
+
+    const row =
+      at === undefined ? undefined : virtualizer.measurementsCache[steady.indexOf(at.key)];
+
+    const rows = block.current;
+
+    if (at === undefined || row === undefined || rows === null) {
+      virtualizer.scrollToEnd();
+
+      return;
+    }
+
+    // Note that the run is taken from its end first, so it draws only the rows near its place, and its block is read where it stands now, since the margin the virtualizer lays it by may not be known yet.
+    takenFromEnd.current = true;
+    drawsToEnd.current = false;
+    const within = row.start - virtualizer.options.scrollMargin;
+    virtualizer.scrollToOffset(Math.round(offsetWithin(rows, box)) + within + at.into);
   });
 
   const holdBlock = useCallback(
@@ -737,35 +779,73 @@ export function VirtualRows({
     [holdBlock, blockRef],
   );
 
-  // How often the scroller, or the box that moves the run, has been sized anew, which can move what stands above the rows.
+  // The run's place in the scroller as last read, so a read that finds the block where it stood draws nothing.
+  const marginRead = useRef(margin);
+
+  // Reads where the rows' block stands below whatever the scroller draws above it, its padding among it (`scrollMargin`), and lays the run by it where it moved, through `lay`.
+  const placeBlock = useCallback(
+    (lay: (at: number) => void) => {
+      const element = block.current;
+      const box = scroller.current;
+
+      if (element === null || box === null) return;
+      const at = Math.round(offsetWithin(element, box));
+
+      if (at === marginRead.current) return;
+      marginRead.current = at;
+      lay(at);
+    },
+    [scroller],
+  );
+
+  // How often the run has been drawn again for its scroller's size: as it first finds its scroller, and as it is sized while a run anchored to its end waits to open.
   const [sized, setSized] = useState(0);
+  // The observer that reads the block's place once a layout is done, which the rows' moving asks for again (below).
+  const watching = useRef<ResizeObserver | null>(null);
   // Note that the run draws again as it first finds its scroller, because the scroller is the caller's, whose ref is set only after the run's own layout effects, and the virtualizer takes it as it draws.
+  // Note that where the block stands is read once the layout that moved it is done, in the observer's callback, never mid-commit as the rows change or on a scroll's draw,
+  // because reading it then lays the whole window out again, once for every run whose rows moved. The observer hears the scroller, the box that moves the run, and the
+  // block sized anew, and the block observed anew as the rows move, which a run moved past another without a size changing needs. A place that moved is drawn before the
+  // frame is painted (`flushSync`), as the commit that moved the block would have drawn it.
   useEffect(() => {
     const box = scroller.current;
 
     if (box === null) return;
     setSized((count) => count + 1);
-    const heard = new ResizeObserver(() => setSized((count) => count + 1));
+
+    const heard = new ResizeObserver(() => {
+      placeBlock((at) => flushSync(() => setMargin(at)));
+
+      if (fromEnd && !opened.current) setSized((count) => count + 1);
+    });
+
     heard.observe(box);
     const shifting = shiftedBy?.current;
 
     if (shifting !== undefined && shifting !== null) heard.observe(shifting);
-
-    return () => heard.disconnect();
-  }, [scroller, shiftedBy]);
-  // The rows' block stands below whatever the scroller draws above it, its padding among it (`scrollMargin`).
-  // Note that it is read only as the rows or the scroller's size change, never on a scroll's
-  // draw, because reading where the block stands lays the whole log out again mid-frame; and
-  // the rows are the steady keys, because a caller hands its keys anew on each delivery of
-  // app state, which would read it on every one though no row moved.
-  useLayoutEffect(() => {
     const element = block.current;
-    const box = scroller.current;
 
-    if (element === null || box === null) return;
-    const at = Math.round(offsetWithin(element, box));
-    setMargin((was) => (was === at ? was : at));
-  }, [steady, sized, scroller]);
+    if (element !== null) heard.observe(element);
+    watching.current = heard;
+
+    return () => {
+      watching.current = null;
+      heard.disconnect();
+    };
+  }, [scroller, shiftedBy, placeBlock, fromEnd]);
+  // Note that the block is read before the screen is drawn as the run is first drawn and as it first finds its scroller, so its first frame lays the rows where they stand.
+  useLayoutEffect(() => {
+    placeBlock(setMargin);
+  }, [sized, placeBlock]);
+  // As the rows move, the block is observed anew, which the observer answers once the layout is done, so a run whose list moved it past another is read where it now stands.
+  useLayoutEffect(() => {
+    const heard = watching.current;
+    const element = block.current;
+
+    if (heard === null || element === null || steady.length === 0) return;
+    heard.unobserve(element);
+    heard.observe(element);
+  }, [steady]);
   const bringing = useRef<Bringing | undefined>(undefined);
 
   const rowElement = useCallback(
@@ -811,6 +891,7 @@ export function VirtualRows({
         takeFromEnd();
         virtualizer.scrollBy(delta);
       },
+      placeAt: () => placeAtOf(virtualizer),
     }),
     [virtualizer, rowElement, takeFromEnd],
   );

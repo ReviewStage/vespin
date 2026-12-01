@@ -26,9 +26,9 @@ import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { pullRequestChaptersProcedures } from "../chapters/pull-request-chapters-procedures.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { githubReaching, openGithubUser, standingGithubRow } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import type { GitHubApp } from "./github-app.js";
 import { pullRequestsApp } from "./pull-requests-app.js";
 import { repositoryPullRequestProcedures } from "./repository-pull-request-procedures.js";
@@ -152,7 +152,7 @@ it.layer(getTestDB())("a pull request by its repository and number", (it) => {
             ),
         };
 
-        const handle = hostedFetch({
+        const handle = hostedFetchAsClient({
           pullRequests: repositoryPullRequestProcedures(seams),
           pullRequestChapters: pullRequestChaptersProcedures(seams),
         });

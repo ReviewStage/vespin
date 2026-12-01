@@ -82,7 +82,6 @@ import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-ro
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useMemberPictures } from "../member-pictures.js";
-import { MERGE_QUEUE_ROUTE, useMergeQueueOn } from "../merge-queue/merge-queue-on.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
@@ -102,6 +101,7 @@ import { useRemind } from "./inbox-remind.js";
 import { InboxItemRow, InboxItemRows } from "./inbox-screens.js";
 import {
   type AgentAsking,
+  MANAGER_ROW_AMONG,
   ManagerTaskRow,
   StatusQuestionAsk,
   TaskAgentRow,
@@ -135,12 +135,8 @@ const SCOPES_WITHOUT_INBOX = SCOPES.filter((each) => each !== SEARCH_SCOPE.INBOX
 /** Every place Go to lists, in the order it lists them. */
 const GO_TO_PLACES: readonly GoTo[] = Object.values(GO_TO);
 
-/** The places Go to lists while the account has the Merge queue off. */
-const GO_TO_WITHOUT_QUEUE = GO_TO_PLACES.filter((place) => place !== GO_TO.MERGE_QUEUE);
-
 /** The glyph each place Go to lists leads with, the one its own button or row leads with elsewhere. */
 const GO_TO_GLYPH = {
-  [GO_TO.MERGE_QUEUE]: GLYPH.QUEUED,
   [GO_TO.AUTOMATIONS]: GLYPH.AUTOMATION,
   [GO_TO.SETTINGS]: GLYPH.SETTINGS,
 } as const satisfies Record<GoTo, Glyph>;
@@ -220,25 +216,16 @@ function useOpenPicked(
 
 /**
  * The places Go to lists, those the account reaches, and what opens each:
- * the Merge queue on the tab it belongs on, as a row found opens, while the
- * account has it on, and Automations and Settings as Settings opens, a
- * sheet over the tabs. The keyboard is lowered first, as a pick lowers it.
+ * Automations, and Settings as Settings opens, a sheet over the tabs. The keyboard is lowered first, as a pick lowers it.
  */
 function useGoTo(leave: (() => void) | undefined) {
-  const mergeQueueOn = useMergeQueueOn();
   const router = useRouter();
-  const onTab = useOnTab();
   const openSettings = useOpenSettings();
 
   const go = (place: GoTo) => {
     lowerKeyboard();
 
     switch (place) {
-      case GO_TO.MERGE_QUEUE:
-        leave?.();
-        router.push(onTab(MERGE_QUEUE_ROUTE));
-
-        return;
       case GO_TO.AUTOMATIONS:
         leave?.();
         router.navigate(AUTOMATIONS_ROUTE);
@@ -251,7 +238,7 @@ function useGoTo(leave: (() => void) | undefined) {
     }
   };
 
-  return { reached: mergeQueueOn ? GO_TO_PLACES : GO_TO_WITHOUT_QUEUE, go };
+  return { reached: GO_TO_PLACES, go };
 }
 
 /** How the places stand: under Go to by their names before anything is typed, or once something is, under Commands as "Go to …", as ⌘K lists the places it goes to among its commands. */
@@ -603,7 +590,7 @@ function useRecentScreen(leave: (() => void) | undefined) {
   const recent = useSearchRecent();
   const { mark, resolve, refresh, refreshTasks } = useInboxActs();
   const pictureOf = useMemberPictures();
-  const doors = useTaskRowDoors(recent.listing.workspace?.id);
+  const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(recent.listing, doors);
   const remind = useRemind();
   const asking = useAgentRowAsk();
@@ -691,7 +678,12 @@ function StartSections({
       {managers.length === 0 ? null : (
         <ListSection title={GO_TO_WORDS.MANAGERS}>
           {managers.map((agent) => (
-            <ManagerTaskRow key={agent.id} agent={agent} asking={asking} />
+            <ManagerTaskRow
+              key={agent.id}
+              agent={agent}
+              asking={asking}
+              among={MANAGER_ROW_AMONG.MANAGERS}
+            />
           ))}
         </ListSection>
       )}
@@ -772,10 +764,9 @@ function useSearchTabBegun(): boolean {
  */
 function useSearchScreen({ query, scope, setScope }: SearchWords, leave?: () => void) {
   const found = useSearchFound(query);
-  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const inboxShown = useInboxShown();
   // Note that a task found acts as on the Tasks tab: Done or Canceled asks first where it stops agents, and a delete always asks.
-  const doors = useTaskRowDoors(found.listing.workspace?.id);
+  const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(found.listing, doors);
   const remind = useRemind();
   const asking = useAgentRowAsk();
@@ -803,12 +794,8 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, leave?: () => 
   // Note that the scopes stand as the results' first row, so they scroll away with them, and over a scope that found nothing, so another is one tap away, a miss saying it in Apple's own words under the query. The list stands even where the scope found nothing, its words its one row, so a pull still reads the workspace again.
   const results = (
     <FoundList
-      // Note that a compact window stands the scopes as the system's menu picker, since five segments across an iPhone cut "Automations" short (seen on the iPhone 18 Pro).
-      scopes={{
-        label: SCOPE_LABEL,
-        scopes,
-        look: compact ? SCOPE_LOOK.MENU : SCOPE_LOOK.SEGMENTED,
-      }}
+      // Note that the scopes stand as a row of chips in either window, right under an iPad's field and over the results an iPhone's field stands under, since five segments across an iPhone cut "Automations" short (seen on the iPhone 18 Pro) and a menu picker hid the scopes in the screen's corner, away from the field (STAG-5203, the developer's pick, Nov 30, 2026). Note that they stand over the results rather than over an iPhone's field at the foot, since iOS offers no supported way to stand a view on its search tab's field.
+      scopes={{ label: SCOPE_LABEL, scopes, look: SCOPE_LOOK.CHIPS }}
       found={found}
       query={query}
       scope={scope}
@@ -862,10 +849,10 @@ function SearchStackFound({
 /**
  * Search under the Stack's bar, as ⌘K finds things for a phone: the system's
  * field in the Stack's bar over what it finds, or what it finds before
- * anything is typed, and that nothing matches where nothing does. The
- * system focuses the field as the tab is tapped (`role="search"`), so a query
- * is typed at once; where code opens Search instead, such as ⌘F, which the
- * system never activates for, it asks for the focus by a param, taken once.
+ * anything is typed, and that nothing matches where nothing does. A tap on
+ * the tab leaves the field as it was, as the system's search tabs do, so a
+ * query is typed once the field is pressed; where code opens Search to type,
+ * such as ⌘F, it asks for the focus by a param, taken once.
  * The keyboard's Search key lowers the keyboard, as Mail's does, so the
  * results stand whole under the field.
  */

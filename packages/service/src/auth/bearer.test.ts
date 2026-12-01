@@ -16,8 +16,8 @@ import { afterEach, vi } from "vitest";
 import { repositoryPinsProcedures } from "../github/repository-pins-procedures.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { UserIdResolver } from "../http/http-effect.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 import { auth } from "./auth.js";
 import { SESSION_COOKIE_CACHE } from "./auth-policy.js";
@@ -153,7 +153,10 @@ const answerTo = (resolveUserId: UserIdResolver, request: Request) =>
     // The procedure runs on the services handed to it, the test's clock among them: a pin's instant is read from it.
     // SAFETY: the pins procedures yield the database and the clock alone, which the test's own context holds.
     const services = (yield* Effect.context<never>()) as Context.Context<WebServices>;
-    const handle = hostedFetch({ repositoryPins: repositoryPinsProcedures({ resolveUserId }) });
+
+    const handle = hostedFetchAsClient({
+      repositoryPins: repositoryPinsProcedures({ resolveUserId }),
+    });
 
     return yield* Effect.promise(() => handle(request, services));
   });

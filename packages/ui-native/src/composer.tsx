@@ -52,6 +52,7 @@ import type { CaretAtWord } from "./caret-at-word.js";
 import { type ComposerSend, pressSend } from "./composer-press.js";
 import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
+import { useSaySent } from "./dock-latest.js";
 import { font } from "./font.js";
 import {
   BAR_EDGE,
@@ -71,7 +72,7 @@ import { PillField, type PillFieldHandle } from "./pill-field.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { MARK_SIZE, PRESS_SIZE, ROUND_EDGE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** The send button's round, in points. */
@@ -90,9 +91,6 @@ const PRESS_FRAME = [
   frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
   SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
 ];
-
-/** How far the round button's circle stands past the mark inside it, on each axis, in points. */
-const ROUND_EDGE = 12;
 
 /** The mark inside the round button, centered in the circle's own size less its edge, so the system's circle draws at Send's size around it. */
 function roundMark(round: number) {
@@ -888,7 +886,21 @@ function useComposerParts(props: ComposerProps): ComposerParts {
     void pressSend(taking, words, act);
   };
 
-  const send = onSend === undefined ? undefined : () => takeFor(onSend);
+  // Note that a send the composer's holder took says so to the dock the composer stands in, so its content, such as a thread, brings the reader to its newest row, where the reply lands; one it refused, as an answer that does not read, moves nothing.
+  const saySent = useSaySent();
+
+  const send =
+    onSend === undefined
+      ? undefined
+      : () =>
+          takeFor((words) => {
+            const went = onSend(words);
+
+            if (went) saySent?.();
+
+            return went;
+          });
+
   const { onSave, onSteer } = props.saving ?? {};
 
   // Note that a box's field keeps no room under its last line, which with the bar's double step and the row's press frames stood about thirty points of air between the words and the row under it; it keeps a press's height, the least target, so a press anywhere on it still takes the keyboard. The pill's field stands as a list row's words, its line centered on the presses beside it, the + leading it with no room of its own between.

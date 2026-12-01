@@ -154,7 +154,7 @@ test("opened from an experiment's row, the dialog is titled for it and its note 
       withQueryClient(
         createElement(FeedbackDialog, {
           kind: FEEDBACK_KIND.FEEDBACK,
-          about: EXPERIMENT.MEMORY,
+          about: EXPERIMENT.TURN_CHANGES,
           account: SIGNED_IN,
           onKind: () => undefined,
           onClose: () => undefined,
@@ -163,7 +163,7 @@ test("opened from an experiment's row, the dialog is titled for it and its note 
     ),
   );
 
-  assert.equal(dialog()?.querySelector("h2")?.textContent, "Feedback on Memory");
+  assert.equal(dialog()?.querySelector("h2")?.textContent, "Feedback on Turn changes");
   // React reads a typed value off the element's own setter, as a keystroke sets it.
   const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
   act(() => {
@@ -179,7 +179,7 @@ test("opened from an experiment's row, the dialog is titled for it and its note 
       name: SIGNED_IN.name,
       email: SIGNED_IN.email,
       images: [],
-      experiment: EXPERIMENT.MEMORY,
+      experiment: EXPERIMENT.TURN_CHANGES,
     },
   });
 });
@@ -190,7 +190,7 @@ test("a note kept from one experiment's row is not sent under another place's ti
   const root = createRoot(container);
   roots.push(root);
 
-  const draw = (about: typeof EXPERIMENT.MEMORY | undefined) =>
+  const draw = (about: typeof EXPERIMENT.TURN_CHANGES | undefined) =>
     act(() =>
       root.render(
         withQueryClient(
@@ -205,7 +205,7 @@ test("a note kept from one experiment's row is not sent under another place's ti
       ),
     );
 
-  draw(EXPERIMENT.MEMORY);
+  draw(EXPERIMENT.TURN_CHANGES);
   const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
   act(() => {
     setValue?.call(field(), "The board missed a plan.");

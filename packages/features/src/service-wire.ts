@@ -181,7 +181,7 @@ export const HOSTED_API_ERROR = {
   MEMORY_OFF: "memory-off",
   /** A memory's words look like they hold a credential, which is never kept; nothing was written. */
   MEMORY_CREDENTIAL: "memory-credential",
-  /** The workspace holds as many memories as it may (`MEMORY_BOUNDS.MAX_MEMORIES`), so a new one is refused until one is corrected or forgotten; nothing was written. */
+  /** The workspace held as many memories as it may (`MEMORY_BOUNDS.MAX_MEMORIES`) and a new one was refused; nothing was written. Note that the service no longer sends it, since a keep at the bound displaces the least recently used memory, and it stays for the clients released before that. */
   MEMORY_FULL: "memory-full",
   /** An answer named an ask that no longer waits: answered, denied by a message, withdrawn, or expired, as the refusal names it (`approval-settled`). Nothing reached the agent. */
   APPROVAL_SETTLED: "approval-settled",

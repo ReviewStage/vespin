@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { EXPERIMENT, HOST_CAPABILITY, NO_EXPERIMENTS } from "@repo/settings";
+import { HOST_CAPABILITY, NO_EXPERIMENTS } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { test } from "vitest";
 import { DESKTOP_CAPABILITIES } from "../testing/app-state.js";
@@ -28,24 +28,6 @@ test("a link to the This Mac page shows it where the platform runs commands on t
     SETTINGS_VIEW.APPEARANCE,
   );
 });
-
-test.each([{ name: "Memory", view: SETTINGS_VIEW.MEMORY, experiment: EXPERIMENT.MEMORY }])(
-  "a link to the $name page shows it only while the account has its experiment on, and Profile otherwise",
-  ({ view, experiment }) => {
-    assert.equal(
-      shownSettingsView(view, DESKTOP_CAPABILITIES, { [experiment]: true }, false),
-      view,
-    );
-    assert.equal(
-      shownSettingsView(view, DESKTOP_CAPABILITIES, NO_EXPERIMENTS, false),
-      SETTINGS_VIEW.ACCOUNT,
-    );
-    assert.equal(
-      shownSettingsView(view, DESKTOP_CAPABILITIES, { [experiment]: false }, false),
-      SETTINGS_VIEW.ACCOUNT,
-    );
-  },
-);
 
 test("a link to the Billing page shows it only where billing is on for a workspace the reader manages, and Profile otherwise", () => {
   assert.equal(

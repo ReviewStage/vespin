@@ -230,7 +230,6 @@ const pdfElsewhere: PdfWrite = () =>
 export function runAgentLookAtPicture(
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
-  descriptionsOn: boolean,
   sandbox: InboxSandboxDoor,
 ): Effect.Effect<PictureLookResult, never, DatabaseServices> {
   return Effect.gen(function* () {
@@ -243,9 +242,6 @@ export function runAgentLookAtPicture(
     const taskId = lookedTaskOf(input);
 
     if (taskId === undefined) return pictureNotLooked(PICTURE_LOOK_REFUSAL.UNREADABLE);
-
-    // A description's picture is none an agent is told of where its workspace has Task descriptions off.
-    if (!descriptionsOn) return pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE);
 
     // The address names its task by id, so the only miss is a task out of the agent's workspace.
     const task = yield* agentTaskOf(admitted, found.success, taskId, {
@@ -292,14 +288,12 @@ export function runAgentOpenPullRequest(
 /**
  * Runs one call of a comment tool (`tasks/comment-tools.ts`) on the description of
  * the task it names, or one of its pages, in the agent's workspace, as the
- * member whose turn it is, written under the agent; the description's threads only
- * where the agent's standing has Task descriptions open, as its workspace has them (`../tool-catalog/gates.ts`).
+ * member whose turn it is, written under the agent.
  */
 export function runAgentComment(
   admitted: AdmittedConversation,
   name: CommentToolName,
   input: UnparsedWireValue,
-  descriptionsOn: boolean,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return Effect.gen(function* () {
     const found = yield* agentOfConversation(admitted);
@@ -324,8 +318,7 @@ export function runAgentComment(
       agentId,
     } as const;
 
-    // A page's threads stand whatever the workspace's Task descriptions; the description's are left out while it is off.
-    return yield* runCommentTool(name, { taskId: task.success, writer, descriptionsOn }, input);
+    return yield* runCommentTool(name, { taskId: task.success, writer }, input);
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(commentToolRejected(COMMENT_TOOL_REFUSAL.UNAVAILABLE))),

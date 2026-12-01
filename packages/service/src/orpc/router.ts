@@ -57,10 +57,6 @@ import {
 } from "../agents/machine-commands-procedures.js";
 import { type MessagesProcedureSeams, messagesProcedures } from "../agents/messages-procedures.js";
 import {
-  type WorkspaceMachinesProcedureSeams,
-  workspaceMachinesProcedures,
-} from "../agents/workspace-machines-procedures.js";
-import {
   type AutomationsProcedureSeams,
   automationsProcedures,
 } from "../automations/automations-procedures.js";
@@ -79,10 +75,6 @@ import {
   type GitHubTokenProcedureSeams,
   githubTokenProcedures,
 } from "../github/github-token-procedures.js";
-import {
-  type MergeQueueProcedureSeams,
-  mergeQueueProcedures,
-} from "../github/merge-queue-procedures.js";
 import {
   type RepositoryPinsProcedureSeams,
   repositoryPinsProcedures,
@@ -170,7 +162,6 @@ export type HostedRouterSeams = AccountProcedureSeams &
   GitHubProcedureSeams &
   GitHubTokenProcedureSeams &
   HostsProcedureSeams &
-  WorkspaceMachinesProcedureSeams &
   InboxProcedureSeams &
   InstalledSkillsProcedureSeams &
   IntegrationsProcedureSeams &
@@ -179,7 +170,6 @@ export type HostedRouterSeams = AccountProcedureSeams &
   DeviceAgentsProcedureSeams &
   MachineCommandsProcedureSeams &
   McpClientsProcedureSeams &
-  MergeQueueProcedureSeams &
   MessagesProcedureSeams &
   ModelsProcedureSeams &
   DescriptionCommentsProcedureSeams &
@@ -249,10 +239,8 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     workspaceEnvironment: workspaceEnvironmentProcedures(seams),
     workspaceSandboxSetup: workspaceSandboxSetupProcedures(seams),
     workspaceSandboxSize: workspaceSandboxSizeProcedures(seams),
-    workspaceMachines: workspaceMachinesProcedures(seams),
     workspaceGithub: workspaceGithubProcedures(seams),
     workspaceInvitations: workspaceInvitationsProcedures(seams),
-    workspaceMergeQueue: mergeQueueProcedures(seams),
     workspaceSentry: sentryInstallProcedures(seams),
     workspaceSlackBot: slackBotProcedures(seams),
     workspaces: workspacesProcedures(seams),

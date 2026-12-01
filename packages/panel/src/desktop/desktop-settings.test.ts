@@ -5,7 +5,7 @@ import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
+import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsView } from "@repo/settings/settings-views";
@@ -15,7 +15,7 @@ import { UPDATE_STATUS } from "@repo/settings/update";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeEach, onTestFinished, test } from "vitest";
 import { runAppCommand } from "../app-commands.js";
 import type { NavigationHistory, WindowHistory } from "../places/window-history.js";
 import type { SettingsPanelProps } from "../settings/settings-panel.js";
@@ -44,12 +44,20 @@ import { SIDEBAR_OVERLAY } from "./sidebar-collapse.js";
 const ignore = () => undefined;
 const _accepted = () => Promise.resolve({ status: ACTION_RESULT_STATUS.ACCEPTED });
 
-/** The sidebar's groups and their rows, in the order the approved layout lists them, where no workspace is listed to head the first and no experiment is on. */
+/** The sidebar's groups and their rows, in the order the approved layout lists them, where no workspace is listed to head the first. */
 const PAGE_GROUPS = [
-  { heading: "Workspace", rows: ["Workspace", "Cloud environment"] },
+  { heading: "Workspace", rows: ["Workspace", "Cloud environment", "Memory"] },
   {
     heading: "Account",
-    rows: ["Account", "Preferences", "Agents", "Machines", "Integrations", "Vespin MCP & CLI"],
+    rows: [
+      "Account",
+      "Preferences",
+      "Agents",
+      "Machines",
+      "Integrations",
+      "Vespin MCP & CLI",
+      "Skills",
+    ],
   },
   {
     heading: "This Mac",
@@ -337,27 +345,7 @@ test("the sidebar's first group is headed by the listed workspace's name, over i
     pageGroups(page).map((group) => group.heading),
     ["Acme", "Account", "This Mac", undefined],
   );
-  assert.deepEqual(pageGroups(page)[0]?.rows, ["Workspace", "Cloud environment"]);
-});
-
-test("the sidebar lists Memory under Workspace and its search finds it only while the workspace Settings shows has the Memory experiment on", async () => {
-  const off = mount(createElement(SettingsHarness, { workspace: listing(PERSONAL) }));
-  assert.deepEqual(pageGroups(off)[0]?.rows, ["Workspace", "Cloud environment"]);
-  // While off, the search finds only the experiment's own switch, where Memory is turned on.
-  assert.deepEqual(foundUnder(off, "Memory"), ["Experimental"]);
-
-  const remembering: Workspace = {
-    ...PERSONAL,
-    experiments: [{ experiment: EXPERIMENT.MEMORY, on: true, changedBy: null, changedAt: 1 }],
-  };
-
-  const on = mount(createElement(SettingsHarness, { workspace: listing(remembering) }));
-  await vi.waitFor(() =>
-    expect(pageGroups(on)[0]?.rows).toEqual(["Workspace", "Cloud environment", "Memory"]),
-  );
-  assert.equal(shownTitle(on), "Account");
-  openPage(on, "Memory");
-  assert.equal(shownTitle(on), "Memory");
+  assert.deepEqual(pageGroups(page)[0]?.rows, ["Workspace", "Cloud environment", "Memory"]);
 });
 
 test("the search finds Machines' rows on its page", () => {

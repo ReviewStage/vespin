@@ -35,7 +35,7 @@
     "*.{js,jsx,mjs,ts,tsx,json,md,css}": "biome check --write --no-errors-on-unmatched"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.8",
+    "@biomejs/biome": "2.5.15",
     "@oxlint/plugins": "1.95.0",
     "effect": "catalog:",
     "husky": "9.1.7",

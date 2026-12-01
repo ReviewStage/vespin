@@ -50,9 +50,9 @@ import {
 } from "@repo/host/app-state";
 import type { PortActKind, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
-import { EXPERIMENT } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import type { SettingsLink } from "@repo/settings/settings-views";
-import { appSettingsWire, experimentsOn, settingsView } from "@repo/settings/testing";
+import { appSettingsWire, settingsView } from "@repo/settings/testing";
 import {
   agentTab,
   changesTab,
@@ -123,17 +123,23 @@ import {
 } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import {
+  handDocument,
   handHostReads,
   handState,
   holdPages,
   holdRepositoryLists,
   readExperiments,
   stateWith,
+  stateWithCaseWorkspaces,
   type WrittenTasksView,
-  writeExperiments,
   writeListedTasks,
 } from "../testing/app-state.js";
-import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import {
+  settleQueries,
+  testQueryClientNow,
+  withQueryClient,
+  writeAppState,
+} from "../testing/copy-feedback.js";
 import { standingTaskList } from "../testing/history-rows.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { listedAgent } from "../testing/tasks-control.js";
@@ -161,11 +167,10 @@ import { useListedInbox } from "./use-inbox-slices.js";
 import type { NewTaskShown } from "./use-new-task.js";
 import { type TasksControl, useTasksTab } from "./use-tasks-tab.js";
 
-// Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
-// Note that each case starts with the document handing Descriptions on, whatever an earlier case handed.
-beforeEach(() => handState(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+// Note that each case starts with the document listing the case's workspaces, whatever an earlier case handed.
+beforeEach(() => handDocument(stateWithCaseWorkspaces(NO_EXPERIMENTS, {})));
 
 const TASK: Task = {
   id: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
@@ -621,11 +626,11 @@ function mount(
   // Every address the router's history stood at, in order, each write and move among them.
   const passed: string[] = [];
   held.history.subscribe(({ location }) => passed.push(location.href));
-  // The test's Query client is handed the document here, its descriptions among it, rather than one an earlier test handed.
+  // The test's Query client is handed the document here, the case's workspaces listed, rather than one an earlier test handed.
   act(() => {
-    writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS), {
-      inbox: inboxRead(stateWith({}, {}), standing),
-    });
+    writeAppState(
+      stateWithCaseWorkspaces(NO_EXPERIMENTS, { inbox: inboxRead(stateWith({}, {}), standing) }),
+    );
     root.render(held.provide(withQueryClient(taskList.provide(surface))));
   });
 
@@ -1026,9 +1031,7 @@ test("with Open a task once it starts off, New task starts the task and its agen
   handState(
     {},
     {
-      settings: appSettingsWire(
-        settingsView({ openNewTask: false, experiments: experimentsOn(EXPERIMENT.DESCRIPTIONS) }),
-      ),
+      settings: appSettingsWire(settingsView({ openNewTask: false, experiments: NO_EXPERIMENTS })),
     },
   );
   const agent = { ...RUNNING_AGENT, taskId: OTHER_TASK_ID };
@@ -1084,7 +1087,7 @@ test("with Open a task once it starts off, New task starts the task and its agen
     { tab: agentTab(AGENT_ID), panel: false },
     "the task opens on its agent alone, no plan laid over it in a narrow room",
   );
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
 });
 
 /** A line of a file of the task's repository, as a place names it to open. */
@@ -2774,7 +2777,7 @@ test("a task whose description the host holds opens on its description in its fi
 
 test("a version history opened on a held task lists its versions in its first frame, with no page read", async () => {
   const versions = [revisionLine(2), revisionLine(1)];
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS), {
+  handState(NO_EXPERIMENTS, {
     [LIVE_READ.HISTORY]: { [TASK.id]: { rows: { revisions: versions } } },
   });
   const tab = mount({ shown: true, tasks: OPEN });
@@ -2902,7 +2905,7 @@ test("a tab its strip no longer draws, its page gone since, is passed over for t
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not in this test." }),
   });
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
   // Note that the open task's pages are held through the window's act port and laid on the document, as the host lays them.
   const reads = handHostReads({});
   const asked = holdPages(reads.deliverPages, () => ({ rows: [page] }));
@@ -3105,7 +3108,7 @@ test("a start refused after another agent's page was opened leaves that page sta
 });
 
 test("a start refused that was pressed on the page saying a workspace is not there stands that page again", async () => {
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS), { tasks: TWO_WORKSPACES });
+  handState(NO_EXPERIMENTS, { tasks: TWO_WORKSPACES });
   const answers: Array<(answer: PortActResult<typeof ACT_KIND.TASKS_START>) => void> = [];
 
   const tab = mount(
@@ -3790,7 +3793,7 @@ test("an agent profile opens its task on the agent it stages, beside the agent's
   const file = mount({ ...run, profile: RUN_PROFILE.AGENT_FILE });
   const terminal = mount({ ...run, profile: RUN_PROFILE.AGENT_TERMINAL });
   // Note that the page profile's page is held on the open task's pages, as its fixture run's document lays it (`fixtureAppState`).
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS), {
+  handState(NO_EXPERIMENTS, {
     run: { ...stateWith({}, {}).run, fixtureMode: true, profile: RUN_PROFILE.AGENT_PAGE },
   });
   const page = mount({ ...run, profile: RUN_PROFILE.AGENT_PAGE }, {});
@@ -4167,16 +4170,6 @@ test("a link to a task number the service finds none for, over an automation hol
 
   assert.equal(stays, true, "the automation still stands, its work unsaved");
   assert.equal(asks.length, 2, "leaving it later still asks");
-});
-
-test("a version's link from the Board, with Descriptions off, stands its task's own place on its Overview", async () => {
-  handState(experimentsOn());
-  const tab = await onInbox(FROM_BOARD);
-  act(() => tab.control().onOpenLink(linkAt(`${ON_BILLING}/version/1`)));
-  await settle();
-
-  assert.equal(views?.board, false);
-  assert.equal(tab.at(), `/personal/task/${BILLING.id}`);
 });
 
 test("a task pressed on the Board leaves the Board for its task's own place", async () => {

@@ -19,8 +19,7 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { dictationKeywords } from "@repo/features/dictation-keywords";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
-import { EXPERIMENT } from "@repo/settings";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { appPlatform } from "../app-platform.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
@@ -39,11 +38,10 @@ import {
 } from "../tasks/task-mentions.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
 
 /** What an agent on no task's page reads through the agent's own workspace and repository. */
 export interface OwnAgentPlace {
-  /** Where a `/` in its box reads the skills it offers; none while the Skills experiment is off. */
+  /** Where a `/` in its box reads the skills it offers. */
   readonly skills: SkillSource | undefined;
   /** The words a dictation into its box listens for. */
   readonly keywords: readonly string[];
@@ -67,22 +65,17 @@ export function useOwnAgentPlace(
   const linkWorkspace = listed?.slug ?? workspaceId;
   const queryClient = useQueryClient();
 
-  const skillsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.SKILLS) }).data === true;
-
   // Note that the skills are kept for the workspace and repository as they stand, so another repository reads afresh.
   const skills = useMemo(
     () =>
-      skillsOn
-        ? keptSkills(() =>
-            queryClient.fetchQuery(
-              repositorySkillsQueryOptions(
-                repository === null ? { workspaceId } : { workspaceId, repository },
-              ),
-            ),
-          )
-        : undefined,
-    [queryClient, skillsOn, workspaceId, repository],
+      keptSkills(() =>
+        queryClient.fetchQuery(
+          repositorySkillsQueryOptions(
+            repository === null ? { workspaceId } : { workspaceId, repository },
+          ),
+        ),
+      ),
+    [queryClient, workspaceId, repository],
   );
 
   // What an `@` offers, the workspace's agents named by the tasks the window lists.

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread. Synthetic throughout.
+ * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread, its chat scrolled where it was left, and its chat's box taking the caret over a thread that stood again. Synthetic throughout.
  */
 
 import assert from "node:assert/strict";
@@ -36,6 +36,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { experimentsOn } from "@repo/settings/testing";
+import { holdFrames, settleFrames } from "@repo/ui/testing/frames";
 import { relayout } from "@repo/ui/testing/resize-observer";
 import { MESSAGE_ROLE } from "@repo/wire";
 import {
@@ -202,6 +203,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
   vi.restoreAllMocks();
+  Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
 });
 
 test("an agent on no task docks the threads it posted over its box, counted from the account's feed, and the dock opens the Inbox on the oldest waiting", async () => {
@@ -234,7 +236,7 @@ test("an agent on no task docks the threads it posted over its box, counted from
 });
 
 test("a / in an agent on no task's box lists the skills of its own workspace and repository", async () => {
-  handState(experimentsOn(EXPERIMENT.SKILLS));
+  handState({});
   handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: {} } });
   pushedTranscripts(() => [
     { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
@@ -1211,7 +1213,7 @@ test("a Manager's open ask in its chat's thread is resolved without an answer as
     },
   });
 
-  const { thread, box } = await openChatAsk();
+  const { thread } = await openChatAsk();
 
   const asking =
     thread.querySelector(`[data-message-id="${CHAT_ASKING.key}"]`) ??
@@ -1227,7 +1229,7 @@ test("a Manager's open ask in its chat's thread is resolved without an answer as
   menuItem("Resolve");
 
   const close =
-    box.querySelector<HTMLButtonElement>('button[aria-label="Resolve"]') ??
+    thread.querySelector<HTMLButtonElement>('button[aria-label="Resolve"]') ??
     assert.fail("the ask's controls stand under Resolve's ×");
 
   act(() => close.click());
@@ -1331,4 +1333,190 @@ test("a link to a reply that brings the reader back to a Manager whose kept thre
     /The web app's\./u,
     "the reply's thread stands",
   );
+});
+
+/** Lays out every chat log drawn from now on as 2000px of messages in a 600px box, as jsdom lays out nothing, its scroll kept per box. */
+function chatsLaidOut(): void {
+  const tops = new WeakMap<Element, number>();
+  const isLog = (element: Element) => element.getAttribute("role") === "log";
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return isLog(this) ? 2000 : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return isLog(this) ? 600 : 0;
+  });
+  vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) {
+    return tops.get(this) ?? 0;
+  });
+  vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (
+    this: Element,
+    to: number,
+  ) {
+    tops.set(this, Math.max(0, Math.min(to, isLog(this) ? 1400 : 0)));
+  });
+  // jsdom has no `scrollTo` on an element, which the virtualizer writes through.
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", {
+    configurable: true,
+    value(this: HTMLElement, options?: ScrollToOptions) {
+      if (options?.top !== undefined) this.scrollTop = options.top;
+    },
+  });
+}
+
+test("a Manager's chat left scrolled up and come back to stands where the reader left it", async () => {
+  chatsLaidOut();
+  handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: {} } });
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+
+  // Twenty messages, newest first, as the service pages them.
+  const messages = Array.from({ length: 20 }, (_, at) =>
+    said(`m${String(20 - at)}`, 20 - at, `Message ${String(20 - at)}.`, null),
+  );
+
+  handState(
+    {},
+    {
+      tasks: IDLE_TASKS_VIEW,
+      [LIVE_READ.MANAGER_CHAT]: { [manager.id]: { rows: { messages, sending: [] } } },
+    },
+  );
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const held = new ManagerPagesHeld();
+
+  const container = await mountAgentPage(history, tasks, () =>
+    createElement(AgentRoutePage, { tasks, held }),
+  );
+
+  const chatLog = () =>
+    container.querySelector<HTMLElement>(".agent-page [role='log']") ??
+    assert.fail("the chat's log stands");
+
+  // The reader turns the wheel up and scrolls the chat to 300px.
+  const log = chatLog();
+  act(() => {
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+  });
+  log.scrollTop = 300;
+  act(() => {
+    log.dispatchEvent(new Event("scroll"));
+  });
+  await leaveAndComeBack(history);
+
+  assert.equal(chatLog().scrollTop, 300, "the chat stands where it was left");
+});
+
+test("a Manager's page opened with the thread it was left on beside its chat puts the caret in the chat's box, not the thread's, and a thread the reader opens takes it", async () => {
+  const manager = managerWithThread();
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const held = new ManagerPagesHeld();
+  held.of(MANAGER.id).besideThread.setState(() => "first");
+
+  const container = await mountAgentPage(history, tasks, () =>
+    createElement(AgentRoutePage, { tasks, held }),
+  );
+
+  const thread = threadShown(container) ?? assert.fail("the thread stands beside the chat");
+
+  const chat =
+    container.querySelector(".agent-page .desktop-task-column") ?? assert.fail("the chat stands");
+
+  assert.ok(chat.contains(document.activeElement), "the chat's box holds the caret");
+  assert.ok(!thread.contains(document.activeElement), "the thread's box does not");
+
+  // A thread the reader opens takes the caret into its own box, as it did.
+  const close =
+    container.querySelector<HTMLElement>("button[aria-label='Close thread']") ??
+    assert.fail("the thread offers its close");
+
+  act(() => close.click());
+  await settleQueries();
+  await openThread(container);
+
+  const opened = threadShown(container) ?? assert.fail("the thread opens again");
+
+  assert.ok(opened.contains(document.activeElement), "the opened thread's box holds the caret");
+});
+
+test("a Manager's page opened in a narrow Messages with the thread it was left on standing alone over its chat puts the caret in the thread's box", async () => {
+  // Messages stands narrower than the chat's least and the thread's together, so the thread stands alone.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("ui-side-split") ? new DOMRect(0, 0, 600, 800) : new DOMRect();
+  });
+
+  const manager = managerWithThread();
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const held = new ManagerPagesHeld();
+  held.of(MANAGER.id).besideThread.setState(() => "first");
+
+  const container = await mountAgentPage(history, tasks, () =>
+    createElement(AgentRoutePage, { tasks, held }),
+  );
+
+  act(() => relayout());
+  await settleQueries();
+
+  const split =
+    container.querySelector<HTMLElement>(".ui-side-split") ?? assert.fail("the split stands");
+
+  assert.equal(split.hasAttribute("data-alone"), true, "the thread stands alone over the chat");
+
+  const thread = threadShown(container) ?? assert.fail("the thread stands");
+
+  assert.ok(thread.contains(document.activeElement), "the thread's box holds the caret");
+});
+
+test("a Manager's lone thread waiting on its box to show leaves the caret in Find where the reader opened it meanwhile", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("ui-side-split") ? new DOMRect(0, 0, 600, 800) : new DOMRect();
+  });
+
+  holdFrames();
+
+  // The thread's box stands hidden, as a surface still arriving does, until it is let show.
+  let arriving = true;
+  const computed = globalThis.getComputedStyle.bind(globalThis);
+
+  vi.spyOn(globalThis, "getComputedStyle").mockImplementation((element, pseudo) => {
+    const style = computed(element, pseudo);
+
+    if (!arriving || !element.classList.contains("composer-editor")) return style;
+    const hidden = document.createElement("div").style;
+    hidden.cssText = style.cssText;
+    hidden.visibility = "hidden";
+
+    return hidden;
+  });
+
+  const manager = managerWithThread();
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const held = new ManagerPagesHeld();
+  held.of(MANAGER.id).besideThread.setState(() => "first");
+  await mountAgentPage(history, tasks, () => createElement(AgentRoutePage, { tasks, held }));
+  act(() => relayout());
+
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.FIND), "the page offers find");
+  });
+
+  const find = document.activeElement;
+
+  assert.ok(find instanceof HTMLInputElement, "Find holds the caret");
+  arriving = false;
+  await settleFrames();
+  assert.ok(document.activeElement === find, "Find keeps the caret");
 });

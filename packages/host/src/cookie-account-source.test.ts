@@ -1174,7 +1174,7 @@ it.effect("keys the account's preferences sync and experiments on the cookie ses
   const state: ServiceState = {
     user: { ...USER },
     outages: 0,
-    experiments: { [EXPERIMENT.MEMORY]: true },
+    experiments: { [EXPERIMENT.TURN_CHANGES]: true },
     // The account chose where its links open before; this browser's own choice is another.
     preferences: {},
     updatedAt: 1,
@@ -1219,27 +1219,27 @@ it.effect("keys the account's preferences sync and experiments on the cookie ses
     // The account reads as read only once its choices stand, so a window waiting on them never reads this device's in their place.
     yield* until(() => accountRead);
     assert.equal(yield* linkOpen, LINK_OPEN.MAC_APP);
-    assert.equal((yield* experiments)[EXPERIMENT.MEMORY], true);
+    assert.equal((yield* experiments)[EXPERIMENT.TURN_CHANGES], true);
     // The choice the account made is applied here, and the service keeps it.
     assert.equal(yield* linkOpen, LINK_OPEN.MAC_APP);
     assert.equal(state.linkOpen, LINK_OPEN.MAC_APP);
 
     // An experiment's switch is written for the same account and lands.
     const set = settings.acts.EXPERIMENT_SET;
-    const result = yield* Effect.orDie(set({ experiment: EXPERIMENT.MEMORY, on: true }));
+    const result = yield* Effect.orDie(set({ experiment: EXPERIMENT.TURN_CHANGES, on: true }));
     assert.equal(result.status, ACTION_RESULT_STATUS.ACCEPTED);
-    assert.equal((yield* experiments)[EXPERIMENT.MEMORY], true);
-    assert.equal(state.experiments[EXPERIMENT.MEMORY], true);
+    assert.equal((yield* experiments)[EXPERIMENT.TURN_CHANGES], true);
+    assert.equal(state.experiments[EXPERIMENT.TURN_CHANGES], true);
 
     // Another tab signs in as someone else; a switch pressed here for the first account is sent for no one.
     state.user = { ...USER, id: "user-2", email: "other@example.com" };
-    const stale = yield* Effect.orDie(set({ experiment: EXPERIMENT.SKILLS, on: true }));
+    const stale = yield* Effect.orDie(set({ experiment: EXPERIMENT.REWIND_FILES, on: true }));
     assert.equal(stale.status, ACTION_RESULT_STATUS.REJECTED);
     assert.equal(stale.reason, EXPERIMENT_ACCOUNT_CHANGED);
-    assert.equal(state.experiments[EXPERIMENT.SKILLS], undefined);
+    assert.equal(state.experiments[EXPERIMENT.REWIND_FILES], undefined);
     assert.equal(yield* account.token.readAccountKey?.() ?? Effect.void, "other@example.com");
     // The first account's choices are no longer drawn for the one now signed in.
-    assert.equal((yield* experiments)[EXPERIMENT.MEMORY], undefined);
+    assert.equal((yield* experiments)[EXPERIMENT.TURN_CHANGES], undefined);
     assert.equal(yield* linkOpen, undefined);
     assert.equal(yield* accountRead, false);
   }).pipe(
@@ -1324,12 +1324,12 @@ describe("a settings store that keeps no account of its own", () => {
       const directory = yield* temporaryDirectoryScoped("cookie-store-");
       const signedIn: SignedIn = { email: ADA };
       const store = yield* storeOver(directory, signedIn);
-      assert.equal(yield* store.cacheExperiments(ADA, { [EXPERIMENT.MEMORY]: true }), true);
+      assert.equal(yield* store.cacheExperiments(ADA, { [EXPERIMENT.TURN_CHANGES]: true }), true);
 
       const reopened = yield* storeOver(directory, signedIn);
-      assert.equal((yield* reopened.snapshot()).experiments[EXPERIMENT.MEMORY], true);
+      assert.equal((yield* reopened.snapshot()).experiments[EXPERIMENT.TURN_CHANGES], true);
       signedIn.email = BOB;
-      assert.equal((yield* reopened.snapshot()).experiments[EXPERIMENT.MEMORY], undefined);
+      assert.equal((yield* reopened.snapshot()).experiments[EXPERIMENT.TURN_CHANGES], undefined);
     }).pipe(Effect.orDie, Effect.provide([NodeFileSystem.layer, NodePath.layer])),
   );
 

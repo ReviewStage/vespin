@@ -1,6 +1,6 @@
 import { SHARED_FILES_DIRECTORY } from "@repo/agent-runner/pins";
+import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { type Agent, agentBriefOf } from "@repo/database/models/agent-store";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BRIEF,
@@ -69,21 +69,13 @@ const UNCLEAR_LINE =
  * its asks reach an Inbox, that every ask is an `ask` on its message.
  */
 function chatLine(asks: boolean): string {
-  return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people: your page is a chat that shows their messages and your \`${AGENT_TOOL.SEND_TO_USER}\` messages, never your plain text or other tool calls, and a turn that sends nothing shows nothing. ${asks ? `Use chat to answer, report, and ask. If you need someone to decide, answer, approve, or do something, even if it's a small question, add an \`ask\` to that \`${AGENT_TOOL.SEND_TO_USER}\` message rather than asking in words alone, so it waits on them in their Inbox too.` : "Answer, report, and ask there, as a coworker would on Slack."} Reply in the thread of the message you're answering or following up on, with \`thread_ts\`, and start a new message only for something new. Write several short messages rather than one long one, one point to each, straight to the point with no greeting, filler, or recap, and no headers or long lists unless what you say needs them.`;
+  return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people: your page is a chat that shows their messages and your \`${AGENT_TOOL.SEND_TO_USER}\` messages, never your plain text or other tool calls, and a turn that sends nothing shows nothing. An acknowledgment with nothing new to add is a 👍 reaction with \`${AGENT_TOOL.REACT_CHAT}\`, never a message. ${asks ? `Use chat to answer, report, and ask. If you need someone to decide, answer, approve, or do something, even if it's a small question, add an \`ask\` to that \`${AGENT_TOOL.SEND_TO_USER}\` message rather than asking in words alone, so it waits on them in their Inbox too.` : "Answer, report, and ask there, as a coworker would on Slack."} Reply in the thread of the message you're answering or following up on, with \`thread_ts\`, and start a new message only for something new. Write several short messages rather than one long one, one point to each, straight to the point with no greeting, filler, or recap, and no headers or long lists unless what you say needs them.`;
 }
 
 /** Whether a Manager's asks reach an Inbox: the member they would wait on keeps one, which words `chat_send`'s `ask`. */
 function asksInChat(standing: AgentStanding): boolean {
   return standing.open.has(TOOL_GATE.MANAGER) && standing.open.has(TOOL_GATE.INBOX);
 }
-
-export const CODER_HARNESS = {
-  CLAUDE_CODE: CONVERSATION_RUNTIME.CLAUDE_CODE,
-  CODEX: CONVERSATION_RUNTIME.CODEX,
-  CURSOR: CONVERSATION_RUNTIME.CURSOR,
-} as const;
-
-export type CoderHarness = (typeof CODER_HARNESS)[keyof typeof CODER_HARNESS];
 
 /**
  * Where an agent works: its own sandbox, or, for a local agent, straight on
@@ -369,7 +361,7 @@ export function coderInstructions(
   authorship: CommitAuthorship | undefined = undefined,
   startBranch: string | null = null,
   memberToken = false,
-  harness: CoderHarness = CODER_HARNESS.CLAUDE_CODE,
+  harness: Harness = RUNNER_HARNESS.CLAUDE_CODE,
   machine: CoderMachine = SANDBOX_MACHINE,
   workspace: string = EXAMPLE_WORKSPACE,
   wakesOff: readonly GitHubWake[] = [],
@@ -382,7 +374,7 @@ export function coderInstructions(
   // Note that a Manager posts no thread of its own, its asks standing on its chat's messages as Inbox threads all the same.
   const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);
-  const shell = harness === CODER_HARNESS.CLAUDE_CODE ? "Bash" : "your shell";
+  const shell = harness === RUNNER_HARNESS.CLAUDE_CODE ? "Bash" : "your shell";
   const branch = startBranch === null ? "" : ` on \`${startBranch}\``;
 
   const read =
@@ -517,7 +509,7 @@ export interface AgentInstructionsContext {
   readonly standing: AgentStanding;
   /** The kinds of GitHub activity its starter turned off as wakes, which it is told it reads itself; none where none is off. */
   readonly wakesOff?: readonly GitHubWake[] | undefined;
-  readonly harness: CoderHarness;
+  readonly harness: Harness;
   /** The repositories the agent works in, its own first (`readAgentRepositories`), which a Manager is told; its row's alone, where unread. */
   readonly repositories?: readonly string[] | undefined;
   /** Where the agent's machine keeps its checkout and the files the service reads back; where every sandbox keeps them, where unsaid. */

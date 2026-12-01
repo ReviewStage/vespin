@@ -37,8 +37,8 @@ env:
             TAB: Search
 - assertVisible: "Search Vespin"
 - takeScreenshot: search-empty
-# The field is focused as the tab opens; it is pressed anyway, which a
-# focused field takes as nothing. Words nothing answers say so.
+# The tab leaves its field as it was, unfocused at first, as the system's
+# search tabs do, so the field is pressed to type. Words nothing answers say so.
 - tapOn: "Search Vespin"
 - inputText: "zzqx"
 - assertVisible: "No results for “zzqx”"
@@ -102,7 +102,9 @@ env:
 # Apple's search tabs list their recents. A compact window pushed the task on
 # Search's own stack, whose tab, tapped again, pops back to the field still
 # holding the words; a regular one opened it on Tasks and ended the search,
-# so its Search tab stands with the field empty.
+# so its Search place stands with the field empty. Note that an iPad's
+# Search is its sidebar's row, above Tasks rather than beside it, so it is
+# picked as `tab.yaml` picks a place.
 - runFlow:
     when:
       visible:
@@ -112,11 +114,12 @@ env:
           id: "search-tab"
 - runFlow:
     when:
-      notVisible: "rounding"
+      true: ${FLOATING_TABS == 'true'}
     commands:
-      - tapOn:
-          text: "Search"
-          rightOf: "Tasks"
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Search
 - runFlow:
     when:
       visible: "rounding"
