@@ -617,6 +617,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const image = yield* Effect.option(seams.agentImageReference);
 
       if (Option.isNone(image)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+
       return yield* hostedStoreOrUnavailable(startGeminiPlanLogin(userId, image.value));
     }),
 
