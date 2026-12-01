@@ -115,12 +115,14 @@ recordings. We never send one to your devices, except to run an agent on your
 own machine (see Agents on your own machines below).
 
 If you connect your Google AI plan for Gemini agents, we keep the sign-in
-Google's Antigravity CLI wrote as you signed in, sealed the same way. When
-your plan pays for one of your agent's turns, we write it into that agent's
-own sandbox, readable only by the sandbox's agent user, for the Antigravity
-CLI to use and renew there. We never use it ourselves. The agent's commands
-run as that user, so like any program on your own machine, they could read
-it.
+Google's Antigravity CLI wrote as you signed in, sealed the same way, until
+you disconnect the plan or delete your account. When your plan pays for one
+of your agent's turns, we write it into that agent's own sandbox, readable
+only by the sandbox's agent user, for the Antigravity CLI to use and renew
+there. We never use it ourselves. That copy is kept outside the agent's
+checkout and drive, so it goes when the sandbox stops (Section 7 says when).
+The agent's commands run as that user, so they can read it, and what they
+print reaches the agent's model and its transcript.
 
 A workspace's owners and admins can save environment variables for the
 workspace, which we store sealed the same way. Each of the workspace's cloud

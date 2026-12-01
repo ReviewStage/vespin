@@ -786,10 +786,11 @@ const HOME_STAGING_MODE = 0o640;
 /**
  * The agent user's copy of each staged file into its home, by positional
  * arguments: the home, the staging folder, then each file's path under the
- * home, staged as its index. Every folder it makes is its own `0700`
- * (`umask`), and each file lands `HOME_FILE_MODE` whole, replacing
- * whatever stood there. Note that it runs as the agent user, never as root,
- * so a link in its home leads nowhere it could not write itself.
+ * home, staged as its index, or removed where none is staged for it.
+ * Every folder it makes is its own `0700` (`umask`), and each file lands
+ * `HOME_FILE_MODE` whole, replacing whatever stood there. Note that it
+ * runs as the agent user, never as root, so a link in its home leads
+ * nowhere it could not write itself.
  */
 const HOME_COPY_SCRIPT = [
   "set -eu",
@@ -798,15 +799,20 @@ const HOME_COPY_SCRIPT = [
   "index=0",
   'for path in "$@"; do',
   '  target="$home/$path"',
-  '  mkdir -p -- "$(dirname -- "$target")"',
-  `  install -m ${HOME_FILE_MODE.toString(8)} -- "$staging/$index" "$target"`,
+  '  if [ -e "$staging/$index" ]; then',
+  '    mkdir -p -- "$(dirname -- "$target")"',
+  `    install -m ${HOME_FILE_MODE.toString(8)} -- "$staging/$index" "$target"`,
+  "  else",
+  '    rm -f -- "$target"',
+  "  fi",
   "  index=$((index + 1))",
   "done",
 ].join("\n");
 
-/** The staging folder opened to the default user's group, the copy run as the agent user, and the folder removed whatever came of it, the copy's exit answered. */
+/** The staging folder, made where nothing was staged, opened to the default user's group, the copy run as the agent user, and the folder removed whatever came of it, the copy's exit answered. */
 const HOME_WRITE_SCRIPT = [
   'staging="$1"; shift',
+  'mkdir -p -- "$staging"',
   'chmod 0750 -- "$staging"',
   `sudo -n -u ${AGENT_USER} sh -c '${HOME_COPY_SCRIPT}' home-copy ${AGENT_HOME} "$staging" "$@"`,
   "copied=$?",
@@ -814,27 +820,54 @@ const HOME_WRITE_SCRIPT = [
   'exit "$copied"',
 ].join("\n");
 
-/** The files written under the agent's home in the sandbox given, as `writeHomeFiles` says: staged, copied by the agent user, and the staging removed. */
+/** How much of a failed copy's stderr the log keeps: its paths and `install`'s words, never a file's, which no step prints. */
+const HOME_COPY_STDERR_CHARS = 500;
+
+/**
+ * The files written under the agent's home in the sandbox given, as
+ * `writeHomeFiles` says: those with words staged, every one copied or
+ * removed by the agent user, and the staging removed, by the copy's own
+ * command or, where a step failed before it, by one of its own.
+ */
 const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: readonly HomeFile[]) =>
   Effect.gen(function* () {
     if (files.length === 0) return;
     const staging = `${HOME_STAGING}${randomUUID()}`;
 
-    yield* api.writeFiles(
-      place,
-      files.map((file, index) => ({
-        path: `${staging}/${index}`,
-        contents: new TextEncoder().encode(Redacted.value(file.contents)),
-        mode: HOME_STAGING_MODE,
-      })),
+    const staged = files.flatMap((file, index) =>
+      file.contents === undefined
+        ? []
+        : [
+            {
+              path: `${staging}/${index}`,
+              contents: new TextEncoder().encode(Redacted.value(file.contents)),
+              mode: HOME_STAGING_MODE,
+            },
+          ],
     );
 
-    const ran = yield* api.run(place, {
-      command: "bash",
-      args: ["-c", HOME_WRITE_SCRIPT, "home-write", staging, ...files.map((file) => file.path)],
+    const written = Effect.gen(function* () {
+      if (staged.length > 0) yield* api.writeFiles(place, staged);
+
+      const ran = yield* api.run(place, {
+        command: "bash",
+        args: ["-c", HOME_WRITE_SCRIPT, "home-write", staging, ...files.map((file) => file.path)],
+      });
+
+      if (ran.exitCode === 0) return;
+      yield* Effect.logWarning(
+        `The agent's home files were not written: exit ${ran.exitCode}, stderr: ${ran.stderr.slice(-HOME_COPY_STDERR_CHARS)}`,
+      );
+
+      return yield* new SandboxUnavailable({ detail: HOME_NOT_WRITTEN });
     });
 
-    if (ran.exitCode !== 0) return yield* new SandboxUnavailable({ detail: HOME_NOT_WRITTEN });
+    // Note that a write or run the API failed may leave the staging behind, so it is removed on its own.
+    yield* written.pipe(
+      Effect.onError(() =>
+        Effect.ignore(api.run(place, { command: "rm", args: ["-rf", "--", staging] })),
+      ),
+    );
   });
 
 /**

@@ -2,10 +2,10 @@
  * api-key-launch.ts -- the credential a launch on an API key starts with: the account's key for the provider, declared as the harness takes it, or none on a Mac's own sign-in.
  *
  * Cursor's and Gemini's launches share it (`cursor-sessions.ts`,
- * `gemini-sessions.ts`): each turn of a cloud agent Cursor runs is paid by
- * the account's key for the provider, as is each of Gemini's its plan does
- * not pay for, which the launch declares as a fixed
- * credential (`RunnerCredential`), a placeholder in the runner's
+ * `gemini-sessions.ts`). Every turn of a cloud agent on Cursor is paid by
+ * the account's key for the provider, and so is every turn of one on
+ * Gemini that the member's plan does not pay for. The launch declares that
+ * key as a fixed credential (`RunnerCredential`), a placeholder in the runner's
  * environment and the key swapped in at the sandbox's firewall. Which
  * variable, host, header, and slot carry it is the harness's own (`wire`).
  * A key gone or unreadable refuses the launch, saying which, but on a

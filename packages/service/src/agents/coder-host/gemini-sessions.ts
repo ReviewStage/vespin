@@ -222,9 +222,10 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
     const { token, authState } = files.value;
 
+    // Note that an auth state the plan holds none of is removed, so none an earlier sign-in left stands beside this one's token.
     const homeFiles: readonly HomeFile[] = [
       { path: AGY_SIGN_IN.TOKEN, contents: token },
-      ...(authState === undefined ? [] : [{ path: AGY_SIGN_IN.AUTH_STATE, contents: authState }]),
+      { path: AGY_SIGN_IN.AUTH_STATE, contents: authState },
     ];
 
     const launched: HarnessLaunch = { env: {}, homeFiles };

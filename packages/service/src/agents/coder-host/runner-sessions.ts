@@ -364,8 +364,9 @@ export interface HarnessLaunch {
   /**
    * The harness's sign-in as files it reads under the agent's home, as
    * `agy`'s on a Google AI plan: written there before the runner reads its
-   * config (`AgentMachineService`'s `writeHomeFiles`), and no part of the
-   * launch's fingerprint, since the harness reads them afresh itself.
+   * config (`AgentMachineService`'s `writeHomeFiles`), and digested in the
+   * launch's fingerprint as they stand at the store, so a sign-in the
+   * member made anew relaunches a warm runner on it.
    */
   readonly homeFiles?: readonly HomeFile[];
 }
@@ -684,7 +685,9 @@ function stopLine(launch: number): InputLine {
  * slot once named it by, so a digest reads as it did; that a declared
  * credential its machine hands the runner itself is read among the
  * variables, as one the harness set there itself once was; that a launch
- * holding none digests what it did before any was held; and that a launch
+ * holding none digests what it did before any was held; that a harness's
+ * sign-in written as files (`homeFiles`) is read by its words as the store
+ * holds them, not as the harness may since have renewed them; and that a launch
  * whose workspace holds no variable digests what it did before they were
  * read, so its runner stays warm across the change.
  */
@@ -727,8 +730,19 @@ function launchFingerprint(
 
   const stamps = variables.length === 0 ? undefined : variables;
 
+  // Note that a launch writing no sign-in digests what it did before sign-ins were written, so its runner stays warm across the change.
+  const homeFiles = credential.homeFiles ?? [];
+
+  const signIn =
+    homeFiles.length === 0
+      ? undefined
+      : homeFiles.map((file) => [
+          file.path,
+          file.contents === undefined ? null : Redacted.value(file.contents),
+        ]);
+
   return createHash("sha256")
-    .update(JSON.stringify({ env, names, held: swapped, mode: asks, variables: stamps }))
+    .update(JSON.stringify({ env, names, held: swapped, mode: asks, variables: stamps, signIn }))
     .digest("hex")
     .slice(0, FINGERPRINT_CHARS);
 }
@@ -1298,7 +1312,8 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      * the place's policy; then the launch's record written and the caller's
      * own steps (`alongside`) run, which the runner's start waits on
      * (`started`), and beside them and the runner's start the place's whole
-     * policy written, the files its lines name, and an earlier launch's
+     * policy written, the harness's sign-in written under the agent's home
+     * where it reads one from files, the files its lines name, and an earlier launch's
      * lines cleared, which only its config line waits on (`ready`); then
      * the runner, recorded by the machine before it reads anything, handed
      * its config line and first message as its first lines. On a machine whose runner

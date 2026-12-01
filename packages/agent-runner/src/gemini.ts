@@ -239,12 +239,13 @@ const LOGIN_SETTINGS: Record<GeminiLogin, Record<string, string>> = {
 /**
  * What a plan's sign-in `agy` could not use says, in its words: the open's
  * refusal with no sign-in it takes (STAG-7965), and Google's refusal of a
- * grant revoked or lapsed as Go's OAuth client words it. Note that the
+ * grant revoked or lapsed as Go's OAuth client words it, each `agy`'s own
+ * sign-in's alone, never a word another service, as an MCP server, answers
+ * a refusal of its own with. Note that the
  * grant's refusal is read from Google's OAuth documentation, not yet from
  * `agy` on a real plan, so each is matched anywhere in its error.
  */
-const PLAN_SIGNED_OUT =
-  /Authentication required|invalid_grant|Token has been expired or revoked|UNAUTHENTICATED/i;
+const PLAN_SIGNED_OUT = /Authentication required|invalid_grant|Token has been expired or revoked/i;
 
 /** The switch that keeps `agy`'s sign-in in its token file, since a sandbox has no keyring. */
 const PLAN_AGY_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true" } as const;

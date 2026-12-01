@@ -275,10 +275,10 @@ it.effect(
 );
 
 it.effect(
-  "runs on the plan's sign-in with no key, its settings naming no provider and its token kept as a file, and ends asking for a new sign-in where agy cannot sign in",
+  "runs on the plan's sign-in, withholding a key its environment holds, its settings naming no provider and its token kept as a file, and ends asking for a new sign-in where agy cannot sign in",
   () =>
     Effect.gen(function* () {
-      const { [RUNNER_ENV.GEMINI_API_KEY]: _key, ...planEnv } = sandboxEnv();
+      const planEnv = sandboxEnv();
       // A launch on the key in the same home left its provider in agy's settings.
       const folder = join(planEnv.HOME, ".gemini/antigravity-cli");
       mkdirSync(folder, { recursive: true });

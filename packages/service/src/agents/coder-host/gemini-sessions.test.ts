@@ -355,7 +355,9 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         assert.ok(copy?.args.includes(".gemini/antigravity-cli/cache/acp-auth-state.json"));
         assert.equal(
-          JSON.stringify([api.commands, api.runs, api.policies]).includes("fixture-plan"),
+          JSON.stringify([api.commands, api.runs, api.policies, api.sandboxes]).includes(
+            "fixture-plan",
+          ),
           false,
         );
       }),
