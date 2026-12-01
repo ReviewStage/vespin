@@ -29,7 +29,7 @@ We build Vespin, so we have a stake in this. We checked every OpenAI fact below 
 | Model billing | [A ChatGPT plan, with credits to extend it, or an API key](https://learn.chatgpt.com/docs/pricing) outside the cloud | Your ChatGPT or Claude plan, or an OpenAI or Anthropic API key |
 | Price | [Plus at $20 a month](https://learn.chatgpt.com/docs/pricing) for the CLI, IDE, web, and cloud integrations; Free and Go get the desktop app | Free app. $10 of cloud usage a month included per workspace; more needs billing set up |
 | Start work from | Any of its surfaces, ChatGPT on your phone, [scheduled tasks](https://learn.chatgpt.com/docs/automations), Slack, and [`codex exec`](https://learn.chatgpt.com/docs/cli) in scripts and CI | Mac app, web app, Slack, and automations on a schedule or a GitHub or Sentry event |
-| Code review on GitHub | [Automatic code review](https://learn.chatgpt.com/docs/pricing) on Plus and up | Agents hear about failed checks and review comments on their own pull requests |
+| Code review on GitHub | [Automatic code review](https://learn.chatgpt.com/docs/pricing) on Plus and up | With Vespin's GitHub App, agents hear about failed checks and review comments on their own pull requests |
 | Git hosts for cloud work | [GitHub or GitLab](https://learn.chatgpt.com/docs/cloud) | GitHub |
 | Source | The [CLI](https://github.com/openai/codex) is open source; the apps and cloud are hosted | Open source, Apache-2.0 |
 
@@ -37,7 +37,7 @@ We build Vespin, so we have a stake in this. We checked every OpenAI fact below 
 
 Codex is the agent: it reads your repository, edits files, runs commands, and opens pull requests. Vespin runs the same Codex CLI, so your repository's `AGENTS.md` and skills don't change when an agent runs in Vespin.
 
-What Vespin adds sits around the agent. A task holds its agents, sub-tasks, and pull requests. When an agent needs a decision, an answer, a to-do done by hand, or a review it posts a thread to your inbox, so you answer the ones waiting on you rather than checking each chat. A Manager, a long-lived agent you hand work to, starts and follows agents for you, and Memory keeps a workspace's settled facts for every later agent.
+What Vespin adds sits around the agent. A task holds its agents, sub-tasks, and pull requests. When an agent needs a decision, an answer, a to-do done by hand, or a review, it posts a thread to your inbox, so you answer the ones waiting on you rather than checking each chat. A Manager, a long-lived agent you hand work to, starts and follows agents for you, and Memory keeps a workspace's settled facts for every later agent.
 
 ## One agent or two
 
