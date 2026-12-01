@@ -16,12 +16,17 @@
  * It is woken on the account's topic, which its marks of threads, an Inbox
  * item of any of its workspaces, and its memberships name; on each
  * Manager's topic it reaches, which a message, a reaction, and an Inbox
- * item or message of that Manager name; and on each of its workspaces',
- * which a Manager made there names, so the next request looks the Managers
- * up again.
+ * item or message of that Manager name; and on each of its workspaces'
+ * Manager chats, which a message of any Manager there names, a new
+ * Manager's first among them, so the next request looks the Managers up
+ * again. Note that it is not woken on the workspace's own topic, which
+ * every task, agent, turn, and sandbox write names: a task or a teammate's
+ * membership moving who an ask waits on shows at the hold's end, within
+ * 25 s, or sooner with the next write it wakes on.
  */
 
 import { queryBuilder } from "@repo/database/core/query";
+import { memberWorkspaceIds } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
@@ -56,7 +61,6 @@ import {
   threadsMemberIsIn,
   threadUnreadFor,
 } from "../../inbox/manager-threads.js";
-import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, ownOrder } from "../live-read-binding.js";
 import { managerChatMessageColumns } from "../manager-chat-rows.js";
 
@@ -167,12 +171,13 @@ function messagesStatement(userId: string, before: string) {
   );
 }
 
-/** The account's own topic, each Manager's it reaches, and each of its workspaces', looked up as the read is asked for. */
+/** The account's own topic, each Manager's it reaches, and each of its workspaces' Manager chats, looked up as the read is asked for. */
 function topicsOf(userId: string) {
   return Effect.map(
-    Effect.all([reachedManagerIds(userId), readerAndWorkspaceTopics(userId)]),
-    ([managers, reader]): readonly SyncTopic[] => [
-      ...reader,
+    Effect.all([reachedManagerIds(userId), memberWorkspaceIds(userId)]),
+    ([managers, workspaceIds]): readonly SyncTopic[] => [
+      [TOPIC.ACCOUNT, userId],
+      ...workspaceIds.map((workspaceId): SyncTopic => [TOPIC.WORKSPACE_MANAGER_CHATS, workspaceId]),
       ...managers.map((agentId): SyncTopic => [TOPIC.AGENT, agentId]),
     ],
   );
