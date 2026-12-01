@@ -19,7 +19,10 @@
       ],
       "flows": []
     },
-
+    {
+      "paths": ["apps/mobile/scripts/simulator-screenshots.sh"],
+      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
+    },
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/",
