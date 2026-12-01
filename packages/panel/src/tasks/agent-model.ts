@@ -17,6 +17,7 @@ import {
   SHARED_FAILURE_NOTE,
   startFailureWords,
 } from "@repo/features/agent-refusal-words";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
@@ -620,19 +621,23 @@ export function modelConnectWords(model: CatalogModel): string | undefined {
 }
 
 /**
- * The catalog as a Start on `device` meets it: a model no credential of the
- * account's pays for (`credentialMissing`) runs there all the same where the
- * Mac lists its provider (`MacOffer.providers`, the service's
- * `macRunsProvider`), since a local agent runs on the Mac's own sign-in to
- * its harness (`AGENT_PAYER.MAC_SIGN_IN`) and needs none; in the cloud, and
- * for a provider the Mac runs no harness of, the catalog as read, the same
- * array where nothing changes. Every surface that offers a Start reads its
+ * The catalog as a Start on `device` in a workspace meets it. Gemini's
+ * models stand only where the workspace has Gemini on (`modelsInWorkspace`).
+ * A model no credential of the account's pays for (`credentialMissing`) runs
+ * there all the same where the Mac lists its provider (`MacOffer.providers`,
+ * the service's `macRunsProvider`), since a local agent runs on the Mac's own
+ * sign-in to its harness (`AGENT_PAYER.MAC_SIGN_IN`) and needs none; in the
+ * cloud, and for a provider the Mac runs no harness of, it stands as read.
+ * The same array where nothing changes. Every surface that offers a Start reads its
  * catalog through this, so its menu, its banner, and its hold agree.
  */
 export function modelsRunOn(
-  models: readonly CatalogModel[] | undefined,
+  read: readonly CatalogModel[] | undefined,
   device: Pick<MacOffer, "providers"> | undefined,
+  geminiOn: boolean,
 ): readonly CatalogModel[] | undefined {
+  const models = read === undefined ? undefined : modelsInWorkspace(read, geminiOn);
+
   if (models === undefined || device === undefined) return models;
 
   const runsThere = (model: CatalogModel) =>

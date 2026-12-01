@@ -17,9 +17,10 @@ import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
+import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { user } from "@repo/database/schemas/auth";
-import { DEVICE_LAYOUT, getTestDB } from "@repo/database/testing";
-import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
+import { DEVICE_LAYOUT, getTestDB, openWorkspace } from "@repo/database/testing";
+import { CLIENT_HEADER, CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   FAST_ACCESS,
@@ -361,6 +362,59 @@ it.layer(getTestDB())("the models route", (it) => {
           [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.CURSOR],
         ]);
         assert.deepEqual(yield* cursorOf("user-without-cursor", desktop), []);
+      }),
+  );
+
+  it.effect(
+    "Gemini's three models follow the catalog's, each with its four efforts and marked unconnected while no Gemini key pays, for a member of a workspace with Gemini on asking from a build from 12 on, and for no one else",
+    () =>
+      Effect.gen(function* () {
+        const catalog = modelCatalogOf(CATALOG);
+        const desktop = clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" });
+        const olderBuild = { ...desktop, [CLIENT_HEADER.API_VERSION]: "11" };
+
+        const geminiOf = (userId: string, client: Readonly<Record<string, string>>) =>
+          Effect.map(answer(catalog, request(MODELS, { userId, client })), (answered) => {
+            // SAFETY: the group answers the wire's models answer; the test reads the fields it compares.
+            const { models } = answered.body as {
+              models: readonly CatalogModel[];
+            };
+
+            return models
+              .filter((model) => model.provider === MODEL_PROVIDER.GOOGLE)
+              .map((model) => ({
+                id: model.id,
+                efforts: model.efforts,
+                unconnected: model.credentialMissing === true,
+              }));
+          });
+
+        const [member, outsider] = ["user-gemini", "user-not-gemini"];
+
+        for (const id of [member, outsider]) {
+          yield* Effect.flatMap(Database, (db) =>
+            db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` }),
+          );
+        }
+
+        const workspace = yield* openWorkspace(member);
+        yield* openWorkspace(outsider);
+        yield* setWorkspaceExperiment({
+          organizationId: workspace,
+          experiment: EXPERIMENT.GEMINI,
+          on: true,
+          by: member,
+        });
+
+        const efforts = ["low", "medium", "high", "xhigh"];
+
+        assert.deepEqual(yield* geminiOf(member, desktop), [
+          { id: "google/gemini-4-neon", efforts, unconnected: true },
+          { id: "google/gemini-4-hydrogen", efforts, unconnected: true },
+          { id: "google/gemini-4-carbon", efforts, unconnected: true },
+        ]);
+        assert.deepEqual(yield* geminiOf(member, olderBuild), []);
+        assert.deepEqual(yield* geminiOf(outsider, desktop), []);
       }),
   );
 });

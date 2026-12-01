@@ -839,7 +839,7 @@ test("a choice nothing of the account's pays for is held in the cloud and on a d
   const claudeOnly = { providers: [MODEL_PROVIDER.ANTHROPIC] };
 
   const heldFor = (device: typeof claudeOnly | undefined, model: string) =>
-    unrunnableChoice(modelsRunOn(unpaid, device) ?? [], { model, effort: "high" })?.provider;
+    unrunnableChoice(modelsRunOn(unpaid, device, false) ?? [], { model, effort: "high" })?.provider;
 
   assert.deepEqual(
     [
@@ -848,6 +848,31 @@ test("a choice nothing of the account's pays for is held in the cloud and on a d
       heldFor(claudeOnly, "openai/gpt-5.5"),
     ],
     [MODEL_PROVIDER.ANTHROPIC, undefined, MODEL_PROVIDER.OPENAI],
+  );
+});
+
+test("a Start offers Gemini's models only in a workspace with Gemini on, though the account's models list them", () => {
+  const listed: readonly CatalogModel[] = [
+    {
+      id: "anthropic/claude-opus-5.5",
+      name: "Claude Opus 5.5",
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      efforts: ["high"],
+    },
+    {
+      id: "google/gemini-4-neon",
+      name: "Gemini 4 Neon",
+      provider: MODEL_PROVIDER.GOOGLE,
+      efforts: ["high"],
+    },
+  ];
+
+  const offeredIn = (geminiOn: boolean) =>
+    modelsRunOn(listed, undefined, geminiOn)?.map((model) => model.id);
+
+  assert.deepEqual(
+    [offeredIn(true), offeredIn(false)],
+    [["anthropic/claude-opus-5.5", "google/gemini-4-neon"], ["anthropic/claude-opus-5.5"]],
   );
 });
 

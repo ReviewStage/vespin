@@ -49,7 +49,10 @@
  * built: a save of one is refused as an invalid request unless the account
  * has it on, as a provider the service does not offer it; that is the
  * refusal every procedure declares, so no client's contract widens for it.
- * Gemini's keys are refused alike for every account while Gemini is built.
+ * Gemini's keys stand behind `EXPERIMENT.GEMINI` alike: a save of one is
+ * refused unless a workspace the member is in has it on, and asked from a
+ * client from `HOSTED_API_VERSION` 12 on (`gemini-models.ts`); every answer
+ * leaves Gemini's keys out for an older client, which reads no Google.
  */
 
 import { accountExperimentOn } from "@repo/database/models/account-store";
@@ -96,6 +99,7 @@ import {
 } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { geminiOfferedTo, readsGemini } from "../providers/gemini-models.js";
 import {
   checkFastAccess,
   checkProviderKey,
@@ -205,20 +209,23 @@ const summariesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 });
 
-/** Who the keys are answered to: the account, under its deployment's ring. */
+/** Who the keys are answered to: the account, under its deployment's ring, and the request it asked in, whose build says whether it reads Gemini's keys. */
 interface KeysReader {
   readonly userId: string;
   readonly ring: KeyRing;
+  readonly request: Request;
 }
 
 const keysAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
-  { userId, ring }: KeysReader,
+  { userId, ring, request }: KeysReader,
   rejected?: ProviderKeyRejection,
   revocationUnconfirmed = false,
 ) {
-  const keys = (yield* summariesOf(userId, PROVIDER_KEY_KIND.API_KEY, ring)).map(
-    (read) => read.summary,
-  );
+  const geminiRead = readsGemini(request);
+
+  const keys = (yield* summariesOf(userId, PROVIDER_KEY_KIND.API_KEY, ring))
+    .map((read) => read.summary)
+    .filter((key) => geminiRead || key.provider !== PROVIDER_KEY_PROVIDER.GOOGLE);
 
   const subscriptions: SubscriptionKeySummary[] = [];
 
@@ -313,8 +320,11 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
-      // Note that a Gemini key is kept for no account yet, since Gemini is built behind `EXPERIMENT.GEMINI` and no build reads one.
-      if (provider === PROVIDER_KEY_PROVIDER.GOOGLE) {
+      // Note that a Gemini key is kept only for a member of a workspace with Gemini on, and only when asked from a build that reads one.
+      if (
+        provider === PROVIDER_KEY_PROVIDER.GOOGLE &&
+        !(yield* geminiOfferedTo(userId, context.request))
+      ) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 

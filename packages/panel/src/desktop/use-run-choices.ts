@@ -1,8 +1,9 @@
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
 import { pressMutation } from "../act-mutations.js";
 import { modelsRetryMutation } from "../live-reads.js";
@@ -22,6 +23,14 @@ import { workspaceAgentSearchQueryOptions } from "../tasks/workspace-agent-searc
  * unread, which the row says plainly rather than offering a list that is
  * not one.
  */
+
+/** The models as a workspace is offered them (`modelsInWorkspace`), none before they are read. */
+function inWorkspace(
+  models: readonly CatalogModel[] | undefined,
+  geminiOn: boolean,
+): readonly CatalogModel[] | undefined {
+  return models === undefined ? undefined : modelsInWorkspace(models, geminiOn);
+}
 
 export interface RunChoices {
   /** The catalog as last read; nothing before the first read lands. */
@@ -93,8 +102,12 @@ export function useRunChoices(input: {
     if (searching) void searchAgain();
   }, [refreshTasks, listFailed, searching, searchAgain]);
 
+  const read = offered.data?.models;
+  // Note that an automation's run is never offered Gemini's models, since its Save checks the choice against what a Start runs, which Gemini is not yet.
+  const models = useMemo(() => inWorkspace(read, false), [read]);
+
   return {
-    models: offered.data?.models,
+    models,
     modelsFailed: offered.isError,
     readModels,
     defaultChoice: drawnDefault.choice,

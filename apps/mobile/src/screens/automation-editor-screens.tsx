@@ -1,6 +1,7 @@
 // automation-editor-screens.tsx -- New automation and an automation's Edit, as a sheet of the desktop's automation editor: its name, who owns it, what fires it, its prompt, and where its runs work; and the time zone its schedule is read in, pushed over it in the sheet.
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { handedServers, switchedServers } from "@repo/features/agent-servers-model";
 import {
   type AutomationDraft,
@@ -402,7 +403,14 @@ function ModelRows({
   readonly choice: ModelChoice | null;
   readonly onChoice: (choice: ModelChoice) => void;
 }) {
-  const catalog = useModelCatalog()?.models;
+  const listed = useModelCatalog()?.models;
+
+  const catalog = useMemo(
+    // Note that an automation's run is never offered Gemini's models, since its Save checks the choice against what a Start runs, which Gemini is not yet.
+    () => (listed === undefined ? undefined : modelsInWorkspace(listed, false)),
+    [listed],
+  );
+
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const shown = choice ?? fallback;
   const models = useMemo(() => (catalog === undefined ? [] : modelOptions(catalog)), [catalog]);

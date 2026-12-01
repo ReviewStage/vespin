@@ -253,9 +253,11 @@ export function RefusalContinue({
   const remedy = useRepositoryRemedy();
 
   // Note that a continue runs where its source runs, so on the reader's own device a model of a harness it runs needs nothing of the reader's to pay for it.
+  // Note that a continue never offers Gemini's models, since its offer picks a model on its own and Gemini launches no agent yet; its launch's PR offers them where the workspace has Gemini on.
   const models = modelsRunOn(
     control.models,
     control.macs?.find((device) => device.deviceId === agent.mac?.deviceId),
+    false,
   );
 
   if (control.continueAgent === undefined || models === undefined) return null;
