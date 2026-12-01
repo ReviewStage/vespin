@@ -667,9 +667,9 @@ export function SplitView({
  * folded, for the list's bar to lead with; none while the sidebar stands,
  * and anywhere no system split view stands. Note that it stands in the
  * place of the system's own button, which the split view puts in the list
- * column's UIKit bar, standing aside under the list's own SwiftUI bar so the
- * column holds one bar (`patches/react-native-screens@4.30.1.patch`), since
- * no API puts UIKit's button in a SwiftUI bar.
+ * column's UIKit bar, hidden so the list's own SwiftUI bar is the column's
+ * one bar (`patches/react-native-screens@4.30.1.patch`), since no API puts
+ * UIKit's button in a SwiftUI bar.
  */
 export const ShowSidebarContext = createContext<BarAction | undefined>(undefined);
 

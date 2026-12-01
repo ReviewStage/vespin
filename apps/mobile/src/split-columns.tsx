@@ -75,8 +75,8 @@ const LIST_ALONE_MODES: ReadonlySet<string> = new Set(["oneBesideSecondary", "on
  * Show Sidebar, in the system's own words and symbol, asking the root split
  * view to show its sidebar as the system's own button does. Note that it
  * stands only where that button can't (`ShowSidebarContext`): the list's
- * bar, whose UIKit bar holding the system's stands aside, or a page's bar
- * where the list column stands no wider than nothing.
+ * own bar, since the UIKit bar that would hold the system's is hidden, or a
+ * page's bar where the list column stands no wider than nothing.
  */
 const SHOW_SIDEBAR: BarAction = {
   label: "Show Sidebar",

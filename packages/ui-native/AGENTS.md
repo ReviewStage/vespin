@@ -309,8 +309,8 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   button is the chevron alone, and a column's ⋯ is its glyph alone
   (`BarMenuItem`), never a menu's own button inside the bar's glass. An iPad's
   columns stand one bar each, on one row: the sidebar's holds the system's
-  own sidebar button, and the list's, whose UIKit bar stands aside under its
-  SwiftUI one, leads with Show Sidebar in that button's place while the
+  own sidebar button, and the list's, its SwiftUI bar alone (the UIKit bar
+  around the column is hidden), leads with Show Sidebar in that button's place while the
   sidebar is folded (`ShowSidebarContext`), in the system's words and symbol. In a
   compact window's stack, a bar's menu, such as View options or a page's ⋯,
   is the same SwiftUI menu hosted as the bar's item (`StackBarMenu`), as the
