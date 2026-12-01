@@ -160,7 +160,7 @@ env:
 - assertNotVisible: "Should an owner be able to resend an expired invite from this page?"
 - takeScreenshot: comment-row-resolved
 # Words selected in the description, edited in place, offer Comment in the
-# system's edit menu after its own acts, as a document's selection offers
+# system's edit menu before its own acts, as a document's selection offers
 # one, which opens a new thread on those words in the comment sheet. The word
 # is selected as `description-edit.yaml` selects one: a press on the first
 # paragraph opens the field there, a tap at the Context heading's word stands
@@ -183,6 +183,12 @@ env:
             ELEMENT: "Only an admin can add.*"
             DIRECTION: UP
             BESIDE: "true"
+      # Note that the scroll stops with the paragraph at the bar's edge,
+      # where a tap lands on the bar, so it draws the paragraph clear.
+      - swipe:
+          start: "85%, 40%"
+          end: "85%, 60%"
+          duration: 1200
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
     visible:
@@ -198,11 +204,6 @@ env:
     point: "8%,2%"
 - tapOn: "Select"
 - waitForAnimationToEnd
-- runFlow:
-    when:
-      notVisible: "Comment"
-    commands:
-      - tapOn: "Next Page"
 - takeScreenshot: description-words-menu
 - tapOn: "Comment"
 - assertVisible: "Add a comment"
