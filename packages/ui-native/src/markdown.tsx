@@ -800,14 +800,15 @@ const OPEN_COMMENT_WORDS = "Open comment on";
  */
 function lineOpenings(runs: readonly MarkdownRun[], drawing: Drawing): readonly LineOpening[] {
   const openings: LineOpening[] = [];
-  collectOpenings(runs, drawing, openings);
+  collectOpenings(runs, runs, drawing, openings);
 
   return openings;
 }
 
-/** Adds each chip and link in `runs` that opens somewhere to `openings`, a link's own first and then any its words hold, and each comment thread its words stand under once, by the first of its words. */
+/** Adds each chip and link in `runs` that opens somewhere to `openings`, a link's own first and then any its words hold, and each comment thread its words stand under once, named by its words across the whole `line`. */
 function collectOpenings(
   runs: readonly MarkdownRun[],
+  line: readonly MarkdownRun[],
   drawing: Drawing,
   openings: LineOpening[],
 ): void {
@@ -822,7 +823,7 @@ function collectOpenings(
       if (openMarked !== undefined && !openings.some((opening) => opening.thread === marked)) {
         openings.push({
           name: `open-${openings.length}`,
-          label: `${OPEN_COMMENT_WORDS} ${markedText(runs, marked)}`,
+          label: `${OPEN_COMMENT_WORDS} ${markedText(line, marked)}`,
           onOpen: () => openMarked(marked),
           thread: marked,
         });
@@ -884,21 +885,26 @@ function collectOpenings(
         openings.push({ name: `open-${openings.length}`, label: `${OPEN_WORD} ${words}`, onOpen });
       }
 
-      collectOpenings(run.runs, drawing, openings);
+      collectOpenings(run.runs, line, drawing, openings);
     }
   }
 }
 
-/** The words of a line's runs one comment thread stands on, across every run its words are cut into, as VoiceOver names the thread. */
+/** The words of a line's runs one comment thread stands on, across every run its words are cut into, a link's words among them, as VoiceOver names the thread. */
 function markedText(runs: readonly MarkdownRun[], thread: string): string {
-  return runs
-    .map((run) =>
-      (run.kind === MARKDOWN_RUN.WORDS || run.kind === MARKDOWN_RUN.CODE) && run.marked === thread
-        ? run.text
-        : "",
-    )
-    .join("")
-    .trim();
+  const words = (inside: readonly MarkdownRun[]): string =>
+    inside
+      .map((run) => {
+        if (run.kind === MARKDOWN_RUN.LINK) return words(run.runs);
+
+        return (run.kind === MARKDOWN_RUN.WORDS || run.kind === MARKDOWN_RUN.CODE) &&
+          run.marked === thread
+          ? run.text
+          : "";
+      })
+      .join("");
+
+  return words(runs).trim();
 }
 
 /** A run's plain words, as a link's text is heard. */
