@@ -42,7 +42,12 @@ env:
 - takeScreenshot: agent-calls-rows
 # A press on a message opens it on the words it sent, quoted whole, in the
 # place of its input and answer.
-- tapOn: "Messaged Build teammate invitations.*"
+# Note that each press lands at the row's leading glyph rather than its
+# center, where the agent's chip stands in a narrow column and opens the
+# agent instead.
+- tapOn:
+    text: "Messaged Build teammate invitations.*"
+    point: "4%,50%"
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -50,7 +55,9 @@ env:
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
 - assertNotVisible: "Input"
-- tapOn: "Started Send the weekly digest.*"
+- tapOn:
+    text: "Started Send the weekly digest.*"
+    point: "4%,50%"
 - runFlow:
     file: subflows/scroll-in.yaml
     env:

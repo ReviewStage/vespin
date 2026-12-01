@@ -500,7 +500,19 @@ export interface SaidCard {
   readonly open: boolean;
 }
 
-export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: number } & (
+/** The head an agent's turn opens under on its own page, over its first row, as a flat message's writer heads its words: when it began, none where that is not known or for the agent's words picking up again after a line that reached the turn. */
+export interface TurnHead {
+  readonly stamp: string | undefined;
+}
+
+export type TranscriptItem = {
+  readonly place: TranscriptPlace;
+  readonly depth: number;
+  /** Whether it is one of an agent's own rows on its page, which stand under the head its turn opens with, past its seat (`standsUnderWriter`); none for a line sent, a notice, or what the voice said on a call. */
+  readonly underWriter?: boolean | undefined;
+  /** On the first of an agent's rows that stand under its head, the head its turn opens under; none on every other row. */
+  readonly opensTurn?: TurnHead | undefined;
+} & (
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.SAID;
       readonly words: string;
@@ -544,7 +556,7 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly by: string | undefined;
       /** When it was sent; none where the row kept no time. */
       readonly at: number | undefined;
-      /** The day and time standing centered over it, as Messages heads talk that picks up again: on the first line with a time, and on one sent after a pause; none on the rest. */
+      /** The day and time beside its sender's name, on the first line of a run that has a time; none on the lines that go on the run. */
       readonly stamp: string | undefined;
       /** Whether it follows a line of the same sender's run closely, so it stands tight under it and names no sender. */
       readonly joinsAbove: boolean;
@@ -854,9 +866,6 @@ const ORIGIN_WORDS = {
 
 /** How long after one line the same sender's next still joins its run: five minutes, as a thread's runs reach. */
 const RUN_REACH_MS = 5 * 60 * 1000;
-
-/** How long a pause between two sent lines has to be for the later one to stand under the day and time again: a quarter of an hour. */
-const STAMP_PAUSE_MS = 15 * 60 * 1000;
 
 /** How many lines of a call's block its card draws, as the panel's card cuts one. */
 const BLOCK_LINES = 40;
@@ -2160,25 +2169,19 @@ function joinsRun(last: SaidItem, next: SaidItem): boolean {
 }
 
 /**
- * The items with the lines sent in runs and their times between them, as
- * Messages draws a conversation: lines one sender sent back to back stand
- * tight under one sender's name, and the day and time stand centered over
- * the first line with a time and over one sent after a pause of
- * `STAMP_PAUSE_MS` since the line before it, rather than under every line.
- * A Manager's chat (`chatRuns`) runs its messages as the panel does
- * (`managerChatView`), by each one's place in its run.
+ * The items with the lines sent in runs, as a channel draws a conversation:
+ * lines one sender sent back to back stand tight under one sender's name,
+ * the day and time standing beside the name of each run's first line
+ * rather than under every line. A Manager's chat (`chatRuns`) runs its
+ * messages as the panel does (`managerChatView`), by each one's place in
+ * its run.
  */
 function inRuns(
   items: readonly TranscriptItem[],
   now: number,
   chatRuns: ReadonlyMap<string, ChatRunPlace> | undefined,
 ): readonly TranscriptItem[] {
-  let lastSent: number | undefined;
-
   const timed = items.map((item, index): TranscriptItem => {
-    // Note that a call's start says when it began, so a line said soon after it stands under no time of its own.
-    if (item.kind === TRANSCRIPT_ITEM.CALL_MARK && item.at !== undefined) lastSent = item.at;
-
     if (item.kind !== TRANSCRIPT_ITEM.SAID) return item;
 
     const before = items[index - 1];
@@ -2189,14 +2192,8 @@ function inRuns(
         ? before?.kind === TRANSCRIPT_ITEM.SAID && joinsRun(before, item)
         : chatRuns.get(item.place.message)?.opens === false;
 
-    const paused =
-      item.at !== undefined && (lastSent === undefined || item.at - lastSent >= STAMP_PAUSE_MS);
-
-    // Note that a Manager's chat says when each run opened in its head, beside its sender's name, as a channel's row does, rather than over a pause.
-    const stamped = chatRuns === undefined ? paused : !joinsAbove;
-    const stamp = stamped && item.at !== undefined ? callHeading(item.at, now) : undefined;
-
-    if (item.at !== undefined) lastSent = item.at;
+    // Note that each run says when it opened in its head, beside its sender's name, as a flat message does (`MessageRow`), rather than over a pause.
+    const stamp = !joinsAbove && item.at !== undefined ? callHeading(item.at, now) : undefined;
 
     return { ...item, joinsAbove, stamp, chat: chatRuns !== undefined };
   });
@@ -2290,6 +2287,45 @@ function greetingItems(
       joinsBelow: false,
     },
   ];
+}
+
+/** The kinds of an agent's rows that stand under the head its turn opens with (`TurnHead`), past its seat, as a flat message's words stand past its writer's face: what the agent wrote, thought, called, and showed, and its turn's foot. */
+const UNDER_WRITER: ReadonlySet<TranscriptItem["kind"]> = new Set([
+  TRANSCRIPT_ITEM.WORDS,
+  TRANSCRIPT_ITEM.THOUGHT,
+  TRANSCRIPT_ITEM.CALL,
+  TRANSCRIPT_ITEM.WORKER,
+  TRANSCRIPT_ITEM.FOLD,
+  TRANSCRIPT_ITEM.MEDIA,
+  TRANSCRIPT_ITEM.PAGE,
+  TRANSCRIPT_ITEM.PULL_REQUEST,
+  TRANSCRIPT_ITEM.TODOS,
+  TRANSCRIPT_ITEM.CARRY_ON,
+  TRANSCRIPT_ITEM.FOOT,
+]);
+
+/** Whether a row stands under its turn's head, past its seat, on an agent's own page (`underWriter`); a Manager's chat's work stands past its message's seat by its own place (`TranscriptPlace.work`). */
+export function standsUnderWriter(item: TranscriptItem): boolean {
+  return item.underWriter === true;
+}
+
+/**
+ * A stretch of an agent's own turn with each row of a kind that stands
+ * under its head marked so (`underWriter`), and the first of them opening
+ * the turn (`opensTurn`), saying when it began (`stamp`); a notice among
+ * them stands at the margin.
+ */
+function underWriter(
+  items: readonly TranscriptItem[],
+  stamp: string | undefined,
+): readonly TranscriptItem[] {
+  const first = items.findIndex((item) => UNDER_WRITER.has(item.kind));
+
+  return items.map((item, at) => {
+    if (!UNDER_WRITER.has(item.kind)) return item;
+
+    return { ...item, underWriter: true, opensTurn: at === first ? { stamp } : undefined };
+  });
 }
 
 /** No voice calls standing, for a page that says none. */
@@ -2471,9 +2507,20 @@ export function transcriptItems(
       delegated: delegated.has(message.id),
     });
 
-    const turn = turnStretches(rows).flatMap((stretch) =>
+    // Note that what the voice said on a call stands as the agent's words do but under no head of the agent's, since the agent never said it.
+    const own = isAgentTurn(message);
+
+    const turn = turnStretches(rows).flatMap((stretch, at) =>
       stretch.line === undefined
-        ? rowItems(stretch.rows, message.id, 0, read)
+        ? own
+          ? underWriter(
+              rowItems(stretch.rows, message.id, 0, read),
+              // Note that the turn's head says when it began, and a head over its words picking up after a line that reached it says no time.
+              at === 0 && message.startedAt !== undefined
+                ? callHeading(message.startedAt, reading.now)
+                : undefined,
+            )
+          : rowItems(stretch.rows, message.id, 0, read)
         : [
             saidItem(
               stretch.line,
@@ -2495,6 +2542,8 @@ export function transcriptItems(
               place: { ...linePlace(message.id, message.id), piece: TRANSCRIPT_PIECE.FOOT },
               depth: 0,
               kind: TRANSCRIPT_ITEM.FOOT,
+              // Note that the foot stands past the seat only under a head the turn opened, so a turn of a notice alone ends at the margin with it.
+              underWriter: turn.some(standsUnderWriter),
               words: workedForText(startedAt, finishedAt, reading.now),
               // Note that the copy is the turn's words whole, as the panel's foot copies them (`messageWords`), so words a closed fold holds are copied too.
               copy: messageWords(message),

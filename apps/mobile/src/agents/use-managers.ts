@@ -44,7 +44,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import type { ChannelFaces } from "@repo/ui-native";
+import type { MessageFaces } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
@@ -502,7 +502,7 @@ export function useCreateManager(
 
 /** What a Manager's chat heads its messages with: its faces, and the names of the Manager and the reader, whose messages on their way carry none of their own yet. */
 export interface ChatFaces {
-  readonly faces: ChannelFaces;
+  readonly faces: MessageFaces;
   readonly managerName: string;
   readonly readerName: string | undefined;
 }
