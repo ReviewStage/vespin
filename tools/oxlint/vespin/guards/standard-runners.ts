@@ -56,10 +56,18 @@ function entriesOf(value: unknown): Record<string, unknown> {
     : {};
 }
 
-/** Every value a job's matrix gives `key`: its own list and each `include` entry's. */
+/**
+ * Every value a job's matrix gives `key`: its own list and each `include`
+ * entry's. Note that a matrix or an `include` written as an expression
+ * (`fromJSON(…)`) is handed back whole, so it fails as no label, since what
+ * it expands to cannot be read here.
+ */
 function matrixValues(job: Record<string, unknown>, key: string): readonly unknown[] {
-  const matrix = entriesOf(entriesOf(job.strategy).matrix);
+  const written = entriesOf(job.strategy).matrix;
+  if (typeof written === "string") return [written];
+  const matrix = entriesOf(written);
   const own = matrix[key] === undefined ? [] : [matrix[key]].flat();
+  if (typeof matrix.include === "string") return [...own, matrix.include];
   const included = [matrix.include ?? []].flat().flatMap((entry) => {
     const value = entriesOf(entry)[key];
     return value === undefined ? [] : [value];

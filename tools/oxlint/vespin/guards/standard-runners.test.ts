@@ -31,7 +31,7 @@ jobs:
     expect(runnerProblems(workflow)).toEqual([]);
   });
 
-  it("names a larger runner in any form, a group, a list no one label, and one a called workflow is handed can be read from", () => {
+  it("names a larger runner in any form, a group, a list no one label, one a called workflow is handed, and an include no label can be read from can be read from", () => {
     const workflow = `
 jobs:
   large:
@@ -52,6 +52,12 @@ jobs:
     uses: owner/repository/.github/workflows/fix.yml@v2
     with:
       runs-on: ubuntu-24.04-16core
+  expanded:
+    runs-on: \${{ matrix.runner }}
+    strategy:
+      matrix:
+        runner: [ubuntu-latest]
+        include: \${{ fromJSON(inputs.runners) }}
 `;
     expect(runnerProblems(workflow)).toEqual([
       'large: runs-on "macos-15-xlarge"',
@@ -59,6 +65,7 @@ jobs:
       'grouped: runs-on {"group":"big"}',
       'listed: runs-on ["self-hosted","linux"]',
       'called: with.runs-on "ubuntu-24.04-16core"',
+      `expanded: runs-on "\${{ fromJSON(inputs.runners) }}"`,
     ]);
   });
 });
