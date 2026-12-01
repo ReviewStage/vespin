@@ -94,10 +94,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-agent
-# A pull request's page: who opened it wrapping rather than cut, its
-# reviewers' faces on a line of their own under it, and its branches on two
-# lines, the one it merges into, then the arrow and the one
-# it merges from.
+# A pull request's page: who opened it wrapping rather than cut, and its
+# reviewers' faces on a line of their own under it. Note that the page is
+# known by its title, because at this size its state, stack, reviewers and
+# labels stand a window tall above "Ready to merge", which stands below the
+# window's foot.
 - launchApp:
     arguments:
       fixture: inbox
@@ -105,7 +106,7 @@ env:
       pullRequest: "128"
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: "Ready to merge"
+    visible: "Invite a teammate by email.*"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -183,7 +184,7 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "Settings(, .*)?"
+          element: "(?-i:Settings)"
           direction: DOWN
 - runFlow:
     when:
@@ -192,14 +193,14 @@ env:
       - repeat:
           times: 6
           while:
-            notVisible: "Settings(, .*)?"
+            notVisible: "(?-i:Settings)"
           commands:
             - swipe:
                 start: "20%, 45%"
                 end: "20%, 18%"
                 duration: 1000
-- tapOn:
-    id: "switcher-settings"
+- runFlow:
+    file: subflows/account-settings.yaml
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-settings
@@ -213,8 +214,8 @@ env:
     timeout: 15000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn:
-    id: "switcher-settings"
+- runFlow:
+    file: subflows/account-settings.yaml
 - waitForAnimationToEnd:
     timeout: 5000
 - tapOn:
@@ -236,8 +237,8 @@ env:
     timeout: 15000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn:
-    id: "switcher-settings"
+- runFlow:
+    file: subflows/account-settings.yaml
 - waitForAnimationToEnd:
     timeout: 5000
 - scrollUntilVisible:
@@ -257,8 +258,8 @@ env:
     timeout: 15000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn:
-    id: "switcher-settings"
+- runFlow:
+    file: subflows/account-settings.yaml
 - waitForAnimationToEnd:
     timeout: 5000
 - scrollUntilVisible:

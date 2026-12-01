@@ -11,7 +11,6 @@ import {
   FeedCard,
   FeedCardSkeleton,
   IconButton,
-  LineClamp,
   NewMessagesRule,
   SKELETON_KIND,
   Skeleton,
@@ -99,12 +98,10 @@ function FeedCards(): React.JSX.Element {
               name="Release manager"
               at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
             >
-              <LineClamp>
-                <Text>
-                  Every check on the release branch passed. Cut the release tonight, or wait for the
-                  invitations fix to land first?
-                </Text>
-              </LineClamp>
+              <Text>
+                Every check on the release branch passed. Cut the release tonight, or wait for the
+                invitations fix to land first?
+              </Text>
             </ChannelMessage>
             <div className="ps-channel-text text-caption">
               <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => {}}>

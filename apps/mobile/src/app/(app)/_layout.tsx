@@ -22,6 +22,7 @@ import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { appStateQuery } from "../../host/app-state-query.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
+import { useInputLagCount } from "../../input-lag.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
 import { useLiveActivity } from "../../live-activity/use-live-activity.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
@@ -36,6 +37,7 @@ import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { releaseSplashForLanding } from "../../splash.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
+import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
 import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 
 /** The routes the root stack presents as sheets over the app. */
@@ -160,6 +162,7 @@ export default function GuardedScreens() {
   useAppNotReadyCount(signedIn && !updateNeeded);
   useLaunchLoadCount();
   useResumeLoadCount();
+  useInputLagCount();
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);
   useLiveActivity(signedIn);
@@ -167,6 +170,7 @@ export default function GuardedScreens() {
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
+  usePageDraftsSignOut(signedIn);
   useNewTaskDraftsSignOut(signedIn);
   useHeldSendsSignOut(signedIn);
   useCrashReports();

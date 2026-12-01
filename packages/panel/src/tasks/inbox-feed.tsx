@@ -6,8 +6,8 @@
  * it lists, in what order, and what reads unread are the shared model's
  * (`@repo/features/inbox-feed-model`), which the iPhone's feed reads too:
  *
- * - A task agent's Inbox thread: a card holding its first message (six lines
- *   at most, `LineClamp`), "N earlier replies" folding the rest, a New rule
+ * - A task agent's Inbox thread: a card holding its first message, "N
+ *   earlier replies" folding the rest, a New rule
  *   (the chat's amber `NewMessagesRule`) before the newest reply someone else
  *   wrote while it is unread, its latest
  *   three replies, and under them the Inbox's own box (`InboxAnswerBox`) over
@@ -662,7 +662,6 @@ function ItemMessage({
   reader,
   inbox,
   agent,
-  clamp,
   images,
   under,
   onView,
@@ -676,7 +675,6 @@ function ItemMessage({
   /** The item's reply controller, which a reply not delivered is retried, edited, and deleted through. */
   inbox: TaskInboxControl | undefined;
   agent: ItemWriter;
-  clamp: boolean;
   images: InboxImageReads;
   under?: ReactNode;
   onView: (() => void) | undefined;
@@ -692,7 +690,7 @@ function ItemMessage({
         : { sending: false, reply: line.reply };
 
     return inbox === undefined ? null : (
-      <HeldReplyMessage held={held} item={item} inbox={inbox} author={reader} clamp={clamp} />
+      <HeldReplyMessage held={held} item={item} inbox={inbox} author={reader} />
     );
   }
 
@@ -701,7 +699,6 @@ function ItemMessage({
       item={item}
       message={line.message}
       agent={agent}
-      clamp={clamp}
       images={images}
       under={under}
       onView={onView}
@@ -1179,7 +1176,6 @@ function TaskThreadBody({
         reader={reader}
         inbox={inbox}
         agent={writer}
-        clamp={!allReplies}
         images={images}
         under={line.kind === ITEM_LINE.HELD && line.message.id === askedAt ? askUnder : undefined}
         onView={onView}
@@ -1777,7 +1773,6 @@ function ManagerThreadCard({
                   item={each.item}
                   message={each.message}
                   images={asks.inbox.images}
-                  clamp
                   onView={viewThread}
                   onRemoveDue={onRemoveDue}
                 />

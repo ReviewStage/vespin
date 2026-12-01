@@ -17,6 +17,7 @@ import { getTestDB } from "../../testing/index.js";
 import {
   accountExperimentOn,
   readAccountAccess,
+  readAccountCredit,
   readAccountPreferences,
   writeAccountPreferences,
 } from "../account-store.js";
@@ -32,7 +33,8 @@ import {
  * chapters model, which reads as Haiku until the account chooses and for a
  * stored value no build lists any more. The diff display's choices are
  * read back through their settings' guards, so a theme no build lists any
- * more reads as none. The role is read off the account's own row and no
+ * more reads as none. The role, and the name and address a note to the
+ * founders is signed with, are read off the account's own row and no
  * other's.
  *
  * Synthetic accounts throughout.
@@ -136,16 +138,23 @@ it.layer(getTestDB())("the account store's experiments", (it) => {
     () =>
       Effect.gen(function* () {
         const userId = yield* openAccount;
-        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), false);
+        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.REWIND_FILES), false);
         yield* writeAccountPreferences(userId, {
           experiments: { [EXPERIMENT.TURN_CHANGES]: true },
         });
-        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), false);
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: true } });
-        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), true);
-        assert.equal(yield* accountExperimentOn(yield* openAccount, EXPERIMENT.SKILLS), false);
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: false } });
-        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), false);
+        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.REWIND_FILES), false);
+        yield* writeAccountPreferences(userId, {
+          experiments: { [EXPERIMENT.REWIND_FILES]: true },
+        });
+        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.REWIND_FILES), true);
+        assert.equal(
+          yield* accountExperimentOn(yield* openAccount, EXPERIMENT.REWIND_FILES),
+          false,
+        );
+        yield* writeAccountPreferences(userId, {
+          experiments: { [EXPERIMENT.REWIND_FILES]: false },
+        });
+        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.REWIND_FILES), false);
       }),
   );
 
@@ -309,6 +318,19 @@ it.layer(getTestDB())("the account store's access", (it) => {
       const nothing = { role: undefined, supportAccessUntil: undefined };
       assert.deepEqual(yield* readAccountAccess(userId), nothing);
       assert.deepEqual(yield* readAccountAccess(`user-${randomUUID()}`), nothing);
+    }),
+  );
+
+  it.effect("reads the credit off the account's own row, and nothing for no such account", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      yield* openAccount;
+
+      assert.deepEqual(yield* readAccountCredit(userId), {
+        name: "Test User",
+        email: `${userId}@app.test`,
+      });
+      assert.equal(yield* readAccountCredit(`user-${randomUUID()}`), undefined);
     }),
   );
 });

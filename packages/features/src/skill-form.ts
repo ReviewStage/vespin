@@ -26,13 +26,8 @@ import {
   SKILL_KEY,
 } from "./skill-file.js";
 
-/** The bounds on a form's fields. */
-const SKILL_FORM_BOUNDS = {
-  /** The Agent Skills convention's longest description. */
-  MAX_DESCRIPTION_CHARS: 1024,
-  /** The other keys a pasted `SKILL.md` carries beside the form's, which fit in one. */
-  MAX_FRONTMATTER_CHARS: SKILL_FILE_BOUNDS.MAX_FILE_BYTES,
-} as const;
+/** The longest a description or the frontmatter's other keys may be: as long as the `SKILL.md` they are written into, which bounds them whole, so no skill installed before the form had its description cut by it. */
+const MAX_PART_CHARS = SKILL_FILE_BOUNDS.MAX_FILE_BYTES;
 
 /** The frontmatter keys the form says itself, which the other keys never restate. */
 const FORM_KEYS: ReadonlySet<string> = new Set([
@@ -45,9 +40,7 @@ const FORM_KEYS: ReadonlySet<string> = new Set([
 export const skillFormSchema = EffectSchema.Struct({
   name: EffectSchema.String.check(EffectSchema.isMaxLength(SKILL_FILE_BOUNDS.MAX_NAME_CHARS)),
   /** What it is for, which agents route on; its instructions' first line where empty. */
-  description: EffectSchema.String.check(
-    EffectSchema.isMaxLength(SKILL_FORM_BOUNDS.MAX_DESCRIPTION_CHARS),
-  ),
+  description: EffectSchema.String.check(EffectSchema.isMaxLength(MAX_PART_CHARS)),
   /** Whether an agent may use it on its own, rather than only when a member picks it. */
   modelInvocable: EffectSchema.Boolean,
   /** Its body, in Markdown. */
@@ -56,7 +49,7 @@ export const skillFormSchema = EffectSchema.Struct({
   ),
   /** Every other frontmatter key a pasted or installed `SKILL.md` held, as written; none where it held none. */
   frontmatter: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(SKILL_FORM_BOUNDS.MAX_FRONTMATTER_CHARS)),
+    EffectSchema.String.check(EffectSchema.isMaxLength(MAX_PART_CHARS)),
   ),
 });
 
@@ -70,20 +63,20 @@ export const EMPTY_SKILL_FORM: SkillForm = {
   instructions: "",
 };
 
-/** The description a form's skill is written with: its own, else its instructions' first non-empty line, within the bound. */
+/** The description a form's skill is written with: its own, else its instructions' first non-empty line. */
 function formDescription(form: Pick<SkillForm, "description" | "instructions">): string {
   const own = form.description.trim();
   const line = form.instructions.split(/\r?\n/u).find((each) => each.trim() !== "") ?? "";
 
-  return (own === "" ? line.trim() : own).slice(0, SKILL_FORM_BOUNDS.MAX_DESCRIPTION_CHARS);
+  return own === "" ? line.trim() : own;
 }
 
 /**
  * A `SKILL.md` read into the form: its name (the fallback where it declares
- * none), description, flag, body, and every other key, each cut to the
- * form's bound, so a name or description past it stands for the member to
+ * none), description, flag, body, and every other key, each whole but the
+ * name, cut to the rule's length so one past it stands for the member to
  * mend. A `SKILL.md` past its own bound is no skill's, which a caller
- * refuses first.
+ * refuses first, so nothing it holds is past the form's bounds.
  */
 export function skillFormOf(text: string, fallbackName = ""): SkillForm {
   const unmarked = text.replace(/^\uFEFF/u, "");
@@ -102,10 +95,7 @@ export function skillFormOf(text: string, fallbackName = ""): SkillForm {
 
   return {
     name: name(read.keys.get(SKILL_KEY.NAME)),
-    description: (read.keys.get(SKILL_KEY.DESCRIPTION)?.trim() ?? "").slice(
-      0,
-      SKILL_FORM_BOUNDS.MAX_DESCRIPTION_CHARS,
-    ),
+    description: read.keys.get(SKILL_KEY.DESCRIPTION)?.trim() ?? "",
     modelInvocable:
       read.keys.get(SKILL_KEY.DISABLE_MODEL_INVOCATION)?.trim().toLowerCase() !== "true",
     instructions: read.body,

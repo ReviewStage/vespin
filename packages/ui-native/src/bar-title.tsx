@@ -5,7 +5,12 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { StyleSheet } from "react-native";
 import { BAR_KIND, type BarTitleMark, barSubtitle } from "./interactions.js";
-import { managerFaceAsset, managerFaceEdge, managerFaceFill } from "./manager-face-look.js";
+import {
+  managerFaceAsset,
+  managerFaceEdge,
+  managerFaceFill,
+  managerFaceGlyph,
+} from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET } from "./mark-look.js";
 
 const styles = StyleSheet.create({
@@ -28,7 +33,8 @@ type BarFace = {
 
 /** The asset catalog's picture `face` names: the Manager's face, or the harness's mark; none where it names neither. */
 function faceAsset({ face, harness, working }: BarFace): string | undefined {
-  if (face !== undefined) return managerFaceAsset(face, working);
+  // Note that a Lucide face stands in the bar as its glyph, in the bar's own ink.
+  if (face !== undefined) return managerFaceGlyph(face) ?? managerFaceAsset(face, working);
 
   return harness === undefined ? undefined : HARNESS_MARK_ASSET[harness];
 }

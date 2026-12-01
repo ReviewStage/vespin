@@ -21,13 +21,15 @@ export const TILE_MARK_SCALE = 0.72;
 /**
  * The image sets each harness's mark is drawn from, which the app's config
  * writes into its asset catalog (`apps/mobile/app.config.ts`) from the
- * brand's paths: Claude's spark in its own clay, and OpenAI's blossom and
- * Cursor's cube in the row's ink, each as the panel's `HarnessMark` draws it.
+ * brand's paths: Claude's spark in its own clay, Gemini's spark in Google's
+ * blue to violet, and OpenAI's blossom and Cursor's cube in the row's ink,
+ * each as the panel's `HarnessMark` draws it.
  */
 export const HARNESS_MARK_ASSET = {
   [MODEL_PROVIDER.ANTHROPIC]: "ClaudeMark",
   [MODEL_PROVIDER.OPENAI]: "OpenAIMark",
   [MODEL_PROVIDER.CURSOR]: "CursorMark",
+  [MODEL_PROVIDER.GOOGLE]: "GeminiMark",
 } as const satisfies Record<ModelProvider, string>;
 
 /** How round a repository's picture stands, of its size: a tile's, as the panel draws a repository's owner, not a person's circle. */

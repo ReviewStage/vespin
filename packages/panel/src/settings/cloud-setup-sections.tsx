@@ -1481,6 +1481,7 @@ export function CloudSetupSections({
     <ReadFailed
       line={CLOUD_SCRIPT_WORDS.READ_FAILED}
       surface={FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_READ}
+      error={setup.error}
       onRetry={() => void setup.refetch()}
     />
   ) : answer === undefined ? (

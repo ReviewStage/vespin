@@ -59,7 +59,6 @@ import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { titleInboxThread } from "../agents/coder-host/title.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
-import { readsTasklessAgents } from "../agents/taskless-reads.js";
 import { reconsiderRunArchive } from "../automations/run-archive.js";
 import type { HostedEnvironment } from "../environment.js";
 import { recordServerEvent, recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
@@ -1000,11 +999,6 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       const home = yield* hostedStoreOrUnavailable(readInboxItemHome(context.userId, itemId));
 
       if (Option.isNone(home)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-      // Note that a build that reads no item on no task is answered as for one that does not exist.
-      if (home.value.taskId === null && !readsTasklessAgents(context.request)) {
-        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      }
 
       return home.value;
     }),

@@ -21,9 +21,7 @@ import {
 import { TALK_LABEL } from "@repo/features/voice-call-words";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
 import { agentKeyLink, SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
-import { experimentsOn } from "@repo/settings/testing";
 import { Effect, Predicate } from "effect";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -623,7 +621,7 @@ test("once a repository is chosen, an @ offers its files, read through the works
 test("a skill chosen from the / list is its chip, which opens its SKILL.md in the chosen repository on GitHub", async () => {
   const onGitHub: string[] = [];
   fakeAppPlatform(DESKTOP_LINKS);
-  handState(experimentsOn(EXPERIMENT.SKILLS));
+  handState({});
   fakeActPort({
     [ACT_KIND.GITHUB_OPEN]: ({ url }) => {
       onGitHub.push(url);

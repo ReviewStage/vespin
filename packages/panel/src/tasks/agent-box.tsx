@@ -1,9 +1,12 @@
 import { AGENT_STATUS, type AgentStatus, type AgentSummary } from "@repo/features/agent-wire";
-import type { CatalogModel } from "@repo/features/models-wire";
+import type { CatalogModel, ModelProvider } from "@repo/features/models-wire";
+import { EXPERIMENT } from "@repo/settings";
 import type { Actor } from "@repo/ui/actor-model";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { usePerson } from "../member-directory.js";
 import { STEADY_DOORS, useSteadyDoors } from "../steady-door.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { type AgentModeControl, useAgentPermissionMode } from "./agent-approvals.js";
 import { ForwardChip } from "./agent-forward.js";
 import { modelsRunOn, offersStop, teammateStarter, turnUnderWay } from "./agent-model.js";
@@ -63,6 +66,9 @@ export interface AgentBox {
   readonly place: (narrow: boolean) => ReactNode;
 }
 
+/** No provider a Mac runs a harness of, held as one value so a reach that names none reads the same each time. */
+const NO_PROVIDERS: readonly ModelProvider[] = [];
+
 /** No chip after a thread's +. */
 const NO_TOOLS = (): null => null;
 
@@ -97,12 +103,37 @@ export function useAgentBox(input: {
   agentId: string;
   agent: AgentSummary | undefined;
   agents: AgentsControl;
+  /** Whether the agent's goal runs, as its transcript reads it (`goalRuns`); none where no transcript is read, which, as a running goal does, offers no other harness's models. */
+  goalRuns?: boolean | undefined;
 }): AgentBox {
-  const { agentId, agent, agents } = input;
+  const { agentId, agent, agents, goalRuns } = input;
+
+  // Note that a teammate's agent is named as theirs, so its chip names their plan and none of the reader's.
+  const starter = usePerson(agent?.startedBy);
+  const teammate = teammateStarter(agent?.startedBy, agents.me) !== undefined;
+  const owner = teammate ? starter : undefined;
+  // Note that an agent on the reader's own device runs on that device's sign-in, so a model of a harness it runs is offered whatever pays for it.
+  const deviceId = agent?.mac?.deviceId;
+  const device = agents.macs?.find((each) => each.deviceId === deviceId);
+  // Note that only the agent's starter, known as the reader, may move it to another harness, so any other chip offers its own harness's models alone.
+  const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
+  const switchOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.HARNESS_SWITCH);
+  const own = agents.me !== undefined && agent?.startedBy?.userId === agents.me;
+  const permissionMode = agent?.permissionMode;
+  // Note that an agent on a Mac the reader's list no longer holds, or names by no id, may move to no other harness, since none is known to run there.
+  const macProviders = agent?.mac === undefined ? undefined : (device?.providers ?? NO_PROVIDERS);
+
+  // Note that a running goal holds the agent to its harness until it ends, so the chip offers its own harness's models alone meanwhile.
+  const switches = switchOn && own && goalRuns === false;
+
+  const switchReach = useMemo(
+    () => (switches ? { permissionMode, macProviders } : undefined),
+    [switches, permissionMode, macProviders],
+  );
 
   // Note that the model's and the servers' controls are steady, their presses calling the newest, so the box holds from write to write while they say the same.
   const model = useSteadyDoors(
-    useAgentModel({ agent, choose: agents.onChoose }),
+    useAgentModel({ agent, choose: agents.onChoose, switchReach }),
     STEADY_DOORS.OWN_FUNCTIONS,
   );
 
@@ -117,22 +148,13 @@ export function useAgentBox(input: {
     STEADY_DOORS.OWN_FUNCTIONS,
   );
 
-  // Note that an agent on the reader's own device runs on that device's sign-in, so a model of a harness it runs is offered whatever pays for it.
-  const deviceId = agent?.mac?.deviceId;
+  // Note that Gemini's models are offered only in a workspace with Gemini on, its own harness's included.
+  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
 
   const models = useMemo(
-    () =>
-      modelsRunOn(
-        agents.models,
-        agents.macs?.find((device) => device.deviceId === deviceId),
-      ),
-    [agents.models, agents.macs, deviceId],
+    () => modelsRunOn(agents.models, device, geminiOn),
+    [agents.models, device, geminiOn],
   );
-
-  // Note that a teammate's agent is named as theirs, so its chip names their plan and none of the reader's.
-  const starter = usePerson(agent?.startedBy);
-  const teammate = teammateStarter(agent?.startedBy, agents.me) !== undefined;
-  const owner = teammate ? starter : undefined;
 
   // Note that the box is the same object while what it says is, because the tab draws again on every write to the transcript and a box made afresh drew the whole dock again with it.
   const tools = useCallback(

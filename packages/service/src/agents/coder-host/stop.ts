@@ -46,6 +46,7 @@ import {
   summaryAccounts,
   summaryDevices,
 } from "./status.js";
+import { pendingChoiceOf } from "./switch-pending.js";
 
 /**
  * stop.ts -- the one Stop: the harness's cancel of a coding agent's turn under way, then the row's stamp.
@@ -113,7 +114,8 @@ export const standingsOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return (conversationId) => ({
     turn: turns.get(conversationId),
-    runtime: runtimes.get(conversationId),
+    runtime: runtimes.get(conversationId)?.runtime,
+    pending: pendingChoiceOf(runtimes.get(conversationId)?.pendingSwitch),
     sandboxOpen: sandboxes.has(conversationId),
     boot: bootOf.get(conversationId),
     sandboxVcpus: vcpusOf.get(conversationId),

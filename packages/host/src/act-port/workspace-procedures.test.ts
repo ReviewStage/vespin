@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { afterEach, it, vi } from "@effect/vitest";
+import { ORPCError } from "@orpc/client";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { HOSTED_API_ERROR } from "@repo/features";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { WORKSPACE_ROLE, WORKSPACE_SLUG_PROBLEM } from "@repo/features/workspace-wire";
 import { HTTP_METHOD, type WireBoundaryInput } from "@repo/wire";
 import { Effect } from "effect";
@@ -10,7 +12,7 @@ import {
   WORKSPACE_NOT_PERMITTED_REFUSAL,
   WORKSPACE_SLUG_REFUSAL,
 } from "../acts.js";
-import { WORKSPACE_ACT_KIND, WORKSPACE_ACTS } from "../contract/index.js";
+import { ACT_ERROR, WORKSPACE_ACT_KIND, WORKSPACE_ACTS } from "../contract/index.js";
 import { ActRefused } from "../host-acts.js";
 import { hostActPort } from "../testing/host-act-port.js";
 import type { ActSender } from "./base.js";
@@ -315,7 +317,7 @@ it.effect.each(ACTS)(
 );
 
 it.effect(
-  "a workspace act the service refuses for a reason it names is refused in words that say so, and one it does not answer in the act's own",
+  "a workspace act the service refuses for a reason it names is refused in words that say so, and one it does not answer in the act's own, carrying what failed beneath it",
   () =>
     Effect.gen(function* () {
       let refusal: string | undefined;
@@ -342,12 +344,28 @@ it.effect(
       refusal = undefined;
       const unanswered = yield* port.perform(invite, PANEL);
 
+      // Note that the window reports a read's failure by the facts its refusal carries, so a read the service did not answer is never reported as a bare unread.
+      const sizeRead = port.as(PANEL)[WORKSPACE_ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ](WORKSPACE);
+
+      const sizeRefusal = yield* Effect.promise(() =>
+        sizeRead.then(
+          () => undefined,
+          (error) => error,
+        ),
+      );
+
       assert.deepEqual(notPermitted, { refused: WORKSPACE_NOT_PERMITTED_REFUSAL });
       assert.deepEqual(alreadyInvited, { refused: ALREADY_INVITED_REFUSAL });
       assert.deepEqual(slugTaken, {
         refused: WORKSPACE_SLUG_REFUSAL[WORKSPACE_SLUG_PROBLEM.TAKEN],
       });
       assert.deepEqual(unanswered, { refused: invite.refusal });
+      assert.ok(sizeRefusal instanceof ORPCError);
+      assert.equal(sizeRefusal.code, ACT_ERROR.REFUSED);
+      assert.deepEqual(
+        { _tag: sizeRefusal.data._tag, status: sizeRefusal.data.status },
+        { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 503 },
+      );
     }),
 );
 

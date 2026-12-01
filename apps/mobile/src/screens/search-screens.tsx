@@ -101,6 +101,7 @@ import { useRemind } from "./inbox-remind.js";
 import { InboxItemRow, InboxItemRows } from "./inbox-screens.js";
 import {
   type AgentAsking,
+  MANAGER_ROW_AMONG,
   ManagerTaskRow,
   StatusQuestionAsk,
   TaskAgentRow,
@@ -677,7 +678,12 @@ function StartSections({
       {managers.length === 0 ? null : (
         <ListSection title={GO_TO_WORDS.MANAGERS}>
           {managers.map((agent) => (
-            <ManagerTaskRow key={agent.id} agent={agent} asking={asking} />
+            <ManagerTaskRow
+              key={agent.id}
+              agent={agent}
+              asking={asking}
+              among={MANAGER_ROW_AMONG.MANAGERS}
+            />
           ))}
         </ListSection>
       )}
@@ -758,7 +764,6 @@ function useSearchTabBegun(): boolean {
  */
 function useSearchScreen({ query, scope, setScope }: SearchWords, leave?: () => void) {
   const found = useSearchFound(query);
-  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const inboxShown = useInboxShown();
   // Note that a task found acts as on the Tasks tab: Done or Canceled asks first where it stops agents, and a delete always asks.
   const doors = useTaskRowDoors();
@@ -789,12 +794,8 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, leave?: () => 
   // Note that the scopes stand as the results' first row, so they scroll away with them, and over a scope that found nothing, so another is one tap away, a miss saying it in Apple's own words under the query. The list stands even where the scope found nothing, its words its one row, so a pull still reads the workspace again.
   const results = (
     <FoundList
-      // Note that a compact window stands the scopes as the system's menu picker, since five segments across an iPhone cut "Automations" short (seen on the iPhone 18 Pro).
-      scopes={{
-        label: SCOPE_LABEL,
-        scopes,
-        look: compact ? SCOPE_LOOK.MENU : SCOPE_LOOK.SEGMENTED,
-      }}
+      // Note that the scopes stand as a row of chips in either window, right under an iPad's field and over the results an iPhone's field stands under, since five segments across an iPhone cut "Automations" short (seen on the iPhone 18 Pro) and a menu picker hid the scopes in the screen's corner, away from the field (STAG-5203, the developer's pick, Nov 30, 2026). Note that they stand over the results rather than over an iPhone's field at the foot, since iOS offers no supported way to stand a view on its search tab's field.
+      scopes={{ label: SCOPE_LABEL, scopes, look: SCOPE_LOOK.CHIPS }}
       found={found}
       query={query}
       scope={scope}

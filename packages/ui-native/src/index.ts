@@ -73,8 +73,6 @@ export type { CaretAtWord } from "./caret-at-word.js";
 
 export { ChangedFileRow } from "./changed-file-row.js";
 
-export type { ChannelFaces } from "./channel-row.js";
-
 export {
   AppIconAskProvider,
   ChipMarkProvider,
@@ -172,6 +170,7 @@ export {
   FeedList,
   FeedNotice,
   FeedReplyPress,
+  type FeedSwipes,
 } from "./feed-card.js";
 
 export {
@@ -187,6 +186,12 @@ export {
 export { releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
+
+export {
+  type FloatingActionAct,
+  FloatingActionDock,
+  useFloatingRoom,
+} from "./floating-action.js";
 
 export {
   AttachRow,
@@ -251,6 +256,10 @@ export {
 } from "./keep-model.js";
 
 export { keptMembers, useKept } from "./kept.js";
+
+export { KeyHeardContext } from "./key-heard.js";
+
+export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
 export {
   NO_WRITES,
@@ -325,6 +334,8 @@ export {
   type SharedThreadMention,
   type WorkspaceMentions,
 } from "./mention-source-model.js";
+
+export type { MessageFaces } from "./message-row.js";
 
 export { useMinute, useToday } from "./minute.js";
 
@@ -482,6 +493,8 @@ export {
   type SearchFieldStands,
 } from "./search-field-model.js";
 
+export { SectionIconSheet } from "./section-icon-picker.js";
+
 export { sectionGlyphColor, sectionInk } from "./section-ink.js";
 
 export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
@@ -634,6 +647,7 @@ export {
   type MessageItem,
   type OlderPages,
   type TranscriptReveal,
+  type TranscriptWriters,
 } from "./transcript.js";
 
 export {
@@ -694,6 +708,7 @@ export {
 } from "./window-size-class.js";
 
 export {
+  adminAction,
   newWorkspaceAction,
   SWITCHER_LOOK,
   type SwitcherAccount,
@@ -702,6 +717,7 @@ export {
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
+  workspaceSettingsAction,
 } from "./workspace-switcher.js";
 
 export { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";

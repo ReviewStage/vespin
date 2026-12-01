@@ -389,10 +389,11 @@ export function ShownPictures({
 /**
  * Pictures and videos kept with their size, as a message of a thread draws
  * its files over its words, the Inbox's thread's alike (`inbox-message.tsx`):
- * thumbnails of one height (`PictureSet`'s `thumbnails`), a video as its
- * first frame under a play glyph, each opening one viewer over them all at
- * full size, its player for a video; a sound clip played where it stands,
- * having no picture to show. A Manager's, as its chat's row names them.
+ * a video or a sound clip played where it stands, its own block at the
+ * transcript's player size (`PictureBlock`), then the pictures as thumbnails
+ * of one height (`PictureSet`'s `thumbnails`), one viewer over them all at
+ * full size, which a picture's press and a player's Expand open alike. A
+ * Manager's, as its chat's row names them.
  */
 export function KeptPictureRow({ shown }: { shown: readonly ShownPicture[] }): ReactNode {
   const door = useContext(AgentPicturesContext);
@@ -400,13 +401,6 @@ export function KeptPictureRow({ shown }: { shown: readonly ShownPicture[] }): R
   if (door === undefined || shown.length === 0) return null;
 
   return <KeptRow door={door} shown={shown} />;
-}
-
-/** Whether a shown file was kept as a sound clip, which a set draws no tile of. */
-function isShownSound(
-  shown: ShownPicture,
-): shown is ShownPicture & { readonly picture: KeptPicture } {
-  return shown.picture?.mediaType.startsWith("audio/") === true;
 }
 
 /** The pictures, videos, and sound clips of `KeptPictureRow`, read through the door, one viewer over them all. */
@@ -418,10 +412,10 @@ function KeptRow({
   shown: readonly ShownPicture[];
 }): ReactNode {
   const { open, viewer } = useViewer(door);
-  const sounds = shown.filter(isShownSound);
-  const tiles = shown.filter((each) => !isShownSound(each));
+  const played = shown.filter(isShownPlayed);
+  const tiles = shown.filter((each) => !isShownPlayed(each));
 
-  const kept = [...sounds, ...tiles].flatMap((each) =>
+  const kept = [...played, ...tiles].flatMap((each) =>
     each.picture === undefined
       ? []
       : [{ picture: each.picture, words: each.caption === "" ? each.name : each.caption }],
@@ -432,7 +426,7 @@ function KeptRow({
   // Note that a picture's place among the message's is its identity: a message never reorders its files.
   return (
     <>
-      {sounds.map((each, index) => (
+      {played.map((each, index) => (
         <ShownOne key={index} door={door} shown={each} onOpen={() => openAt(each.picture.id)} />
       ))}
       {tiles.length === 0 ? null : (
@@ -766,7 +760,8 @@ export function WordFilesOf({
   sending?: boolean;
   children: ReactNode;
 }): ReactNode {
-  const shown = useWordFiles(useKeptChips(files), words, sending);
+  // Note that a picture its words draw opens with Add to description where the row's would, as the transcript is drawn on a task's page.
+  const shown = useWordFiles(useKeptChips(files), words, sending, useAddToDescription());
 
   if (shown.named === undefined) return children;
 

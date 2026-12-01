@@ -158,7 +158,7 @@ it.effect(
       const sent = [
         {
           kind: ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_SAVE,
-          payload: { provider: "google", key: PROVIDER_KEY },
+          payload: { provider: "mistral", key: PROVIDER_KEY },
         },
         {
           kind: ACCOUNT_ASK_ACT_KIND.MEMORIES_FORGET,

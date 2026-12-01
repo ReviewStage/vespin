@@ -245,6 +245,24 @@ export const managerChatAttachmentSchema = EffectSchema.Union([
 
 export type ManagerChatAttachment = typeof managerChatAttachmentSchema.Type;
 
+/** A file a person's line carries on its way to the chat, by its bytes in base64, as the send hands it. */
+interface SendingChatFile {
+  readonly name: string;
+  readonly mediaType: string;
+  readonly data: string;
+}
+
+/** The files of a person's line on its way to the chat as its row will carry them once it lands, each by its bytes, so a reader draws its pictures before the row is read back. */
+export function sendingChatAttachments(
+  files: readonly SendingChatFile[] | undefined,
+): readonly ManagerChatAttachment[] {
+  return (files ?? []).map((file) => ({
+    name: file.name,
+    mediaType: file.mediaType,
+    url: `data:${file.mediaType};base64,${file.data}`,
+  }));
+}
+
 /**
  * One message as its row delivers it: the key it was written under, its
  * author, its words and files, the root of the thread it replies in, the
@@ -309,7 +327,6 @@ export const MANAGER_CHAT_READ = liveRead({
     id: LIVE_PARAM.ID,
     before: LIVE_PARAM.OPTIONAL_TEXT,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
-    reactions: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.SNAPSHOT,
   parts: { messages: MESSAGES },

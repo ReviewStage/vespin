@@ -39,6 +39,7 @@ export const SETTINGS_SEARCH_ROW = {
   API_KEY_ANTHROPIC: "api-key-anthropic",
   API_KEY_OPENAI: "api-key-openai",
   API_KEY_CURSOR: "api-key-cursor",
+  API_KEY_GOOGLE: "api-key-google",
   /** Skills' first group, whose heading holds its Add skill. */
   ADD_SKILL: "add-skill",
   /** Our MCP & CLI page's Connected, the outside agents the account let in. */
@@ -87,11 +88,12 @@ export const SETTINGS_SEARCH_ROW = {
  * without one.
  */
 export const EXPERIMENT_ANCHOR = {
-  [EXPERIMENT.SKILLS]: "experiment-skills",
   [EXPERIMENT.REWIND_FILES]: "experiment-rewind-files",
   [EXPERIMENT.TURN_CHANGES]: "experiment-turn-changes",
   [EXPERIMENT.REPLY_BUTTONS]: "experiment-reply-buttons",
   [EXPERIMENT.COMPUTER_USE]: "experiment-computer-use",
   [EXPERIMENT.CURSOR]: "experiment-cursor",
   [EXPERIMENT.INBOX_FEED]: "experiment-inbox-feed",
+  [EXPERIMENT.HARNESS_SWITCH]: "experiment-harness-switch",
+  [EXPERIMENT.GEMINI]: "experiment-gemini",
 } as const satisfies Record<Experiment, string>;

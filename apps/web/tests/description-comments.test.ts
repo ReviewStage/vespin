@@ -46,7 +46,6 @@ import {
 import { recordingProductAnalytics, SERVER_EVENT } from "@repo/service/events/server-events";
 import { type AfterResponse, keptAfterResponse } from "@repo/service/http/after-response";
 import { HOSTED_HTTP_STATUS } from "@repo/service/http/http";
-import { hostedFetch } from "@repo/service/orpc/handler";
 import { modelCatalogOf } from "@repo/service/providers/model-catalog";
 import type { WebServices } from "@repo/service/runtime";
 import { descriptionCommentsProcedures } from "@repo/service/tasks/description-comments-procedures";
@@ -55,6 +54,7 @@ import { connectAgentApiKeys } from "@repo/service/testing/agent-credentials";
 import { memoryBlobStore } from "@repo/service/testing/blob-store-fake";
 import { announcingClock, driven } from "@repo/service/testing/clock-driven";
 import { NO_GITHUB } from "@repo/service/testing/github-app-fake";
+import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
 import {
   CONNECTOR_ASKED_NOTHING,
   integrationConnectOf,
@@ -195,7 +195,7 @@ const commentsAnswer = (request: Request, clock: Clock.Clock, after?: Layer.Laye
   Effect.gen(function* () {
     const services = yield* webServicesOver(clock, after);
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       descriptionComments: descriptionCommentsProcedures({
         resolveUserId,
       }),
@@ -216,7 +216,7 @@ const answer = (routes: "comments" | "tasks", request: Request) =>
     if (routes === "comments") return yield* commentsAnswer(request, yield* Clock.Clock);
     const services = yield* webServicesOver(yield* Clock.Clock);
 
-    const tasks = hostedFetch({
+    const tasks = hostedFetchAsClient({
       tasks: tasksProcedures({
         resolveUserId,
         workspaces: yield* fakeWorkspaceSeams,

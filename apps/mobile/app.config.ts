@@ -18,6 +18,9 @@ import {
   CLAUDE_PATH,
   CLAUDE_VIEW_BOX,
   CURSOR_PATH,
+  GEMINI_GRADIENT,
+  GEMINI_PATH,
+  GEMINI_VIEW_BOX,
   GITHUB_PATH,
   GOOGLE_MARK_LAYERS,
   OPENAI_PATH,
@@ -116,7 +119,7 @@ const PNG_COLOR_TYPE_RGB = 2;
 // marks from the brand's paths: GitHub's a template SwiftUI draws in the ink
 // of the words beside it, Google's in its own four colors; and the harness
 // marks `AgentTile` draws (`HARNESS_MARK_ASSET`), Claude's spark in its own
-// clay, and OpenAI's blossom and Cursor's cube templates in the ink of the
+// clay, Gemini's spark in Google's own gradient, and OpenAI's blossom and Cursor's cube templates in the ink of the
 // row they lead.
 const IMAGE_SETS = [
   {
@@ -145,6 +148,15 @@ const IMAGE_SETS = [
     NAME: "ClaudeMark",
     LIGHT: {
       SVG: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${CLAUDE_VIEW_BOX}"><path fill="#D97757" d="${CLAUDE_PATH}"/></svg>`,
+    },
+    TEMPLATE: false,
+  },
+  {
+    NAME: "GeminiMark",
+    LIGHT: {
+      SVG: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${GEMINI_VIEW_BOX}"><defs><linearGradient id="fill" x1="${GEMINI_GRADIENT.x1}" y1="${GEMINI_GRADIENT.y1}" x2="${GEMINI_GRADIENT.x2}" y2="${GEMINI_GRADIENT.y2}" gradientTransform="${GEMINI_GRADIENT.transform}" gradientUnits="userSpaceOnUse">${GEMINI_GRADIENT.stops
+        .map(({ offset, color }) => `<stop offset="${offset}" stop-color="${color}"/>`)
+        .join("")}</linearGradient></defs><path fill="url(#fill)" d="${GEMINI_PATH}"/></svg>`,
     },
     TEMPLATE: false,
   },

@@ -45,6 +45,7 @@
 
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { endLineParts } from "@repo/features/agent-end-line";
+import { goalRuns } from "@repo/features/agent-goal-model";
 import { computerAppsOf } from "@repo/features/agent-parts";
 import type {
   AgentChatSendParams,
@@ -893,6 +894,9 @@ const NONE_SENDING: readonly ManagerChatSending[] = [];
 /** No row, while a thread's message is not read yet. */
 const NO_ROWS: readonly ChatRow[] = [];
 
+/** A thread's words not drawn yet, which no Reply stands over. */
+const NO_SCOPE: RefObject<HTMLElement | null> = { current: null };
+
 /** Nothing to do. */
 const NOTHING = (): void => {};
 
@@ -1023,7 +1027,18 @@ function useManagerChatBox({
     shown,
   });
 
-  const box = useAgentBox({ agentId: agent.id, agent, agents: control });
+  const runtime = agent.runtime;
+
+  // Note that the goal is not known until the transcript's first page lands, an empty list before it reading as no goal.
+  const goalRunning = useMemo(
+    () =>
+      transcript.pages === 0
+        ? undefined
+        : goalRuns(transcript.messages, transcript.hasOlder, runtime),
+    [transcript.pages, transcript.messages, transcript.hasOlder, runtime],
+  );
+
+  const box = useAgentBox({ agentId: agent.id, agent, agents: control, goalRuns: goalRunning });
   const pictures = useAgentPictureDoor(agent.id);
   const callRoute = useCallRoute(agent.id);
   const computerApps = useMemo(() => computerAppsOf(transcript.messages), [transcript.messages]);
@@ -1638,7 +1653,7 @@ export function ManagerThreadTab({
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
-  // The place at the log's end where an ask waiting on the reader stands, so its options scroll with the thread and the box alone stays docked.
+  // The place at the log's end where the box holding an ask waiting on the reader stands whole, its options over its field, so it scrolls with the thread and nothing of it stays docked.
   const [askAt, setAskAt] = useState<HTMLElement | null>(null);
   // The Manager's asks, whose answers given in the Inbox stand among the thread's lines.
   const asks = useChatAsks();
@@ -1754,7 +1769,6 @@ export function ManagerThreadTab({
           item={row.item}
           message={row.message}
           images={asks.inbox.images}
-          clamp={false}
           onView={undefined}
         />
       );
@@ -1774,6 +1788,8 @@ export function ManagerThreadTab({
   // Note that the thread is read off the chat's own read, so it fails and stands as the chat does.
   // Note that the thread's words stand once its chat and root are read, and Reply mounts over them only then.
   const logDrawn = !read.isError && chat !== undefined && !lacksRoot && rootLine !== undefined;
+  // Note that the ask's box stays drawn as the log lands, so the words it quotes from are a scope of their own once the log stands, which its Reply binds to anew.
+  const askScope = logDrawn ? list : NO_SCOPE;
 
   const log = read.isError ? (
     <TranscriptReadFailed
@@ -1823,12 +1839,12 @@ export function ManagerThreadTab({
         <UndeliveredLines value={marks}>
           {log}
           <AgentTabFoot>
-            {/* Note that the root's ask, while it waits on the reader, stands in the thread's box, as an Inbox thread's box holds it. */}
+            {/* Note that while an ask waits on the reader, its box, the Inbox's, stands after the thread's last message rather than here, once the log is drawn. */}
             <ChatThreadBox
               messages={threadIds}
               shown={shown}
               agent={agent}
-              replyScope={list}
+              replyScope={askScope}
               inThread={composer.sendWords}
               askAt={logDrawn ? askAt : undefined}
               chatBox={chatBox.dock({

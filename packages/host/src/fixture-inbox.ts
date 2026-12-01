@@ -113,8 +113,10 @@ import {
 } from "@repo/features/inbox-writes";
 import {
   type InstalledSkillCandidate,
+  type InstalledSkillDraft,
   type InstalledSkillPreview,
   type InstalledSkillSummary,
+  SKILL_DRAFT_KIND,
   SKILL_PASTE_KIND,
   UNSUPPORTED_PREVIEW,
 } from "@repo/features/installed-skill-route-wire";
@@ -199,7 +201,6 @@ import {
   type Workspace,
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { Schema } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
@@ -352,17 +353,6 @@ const ACCOUNT: AccountSnapshot = {
   pictureUrl: PICTURE.ADA,
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
-
-/** The account's own experiments its screens stand behind: Skills', which a `/` typed in a composer offers skills by. Task descriptions' is its workspace's ({@link FIXTURE_WORKSPACE}). */
-const STAGED_EXPERIMENTS = {
-  [EXPERIMENT.SKILLS]: true,
-} as const;
-
-/** Main's settings with the staged experiments on, one object for each of main's, so a staging that moves nothing of them hands nothing new. */
-const STAGED_SETTINGS = new WeakMap<
-  NonNullable<AppStateSnapshot["settings"]>,
-  NonNullable<AppStateSnapshot["settings"]>
->();
 
 /** The tasks holding items: the reference journey's, and two of the account's own beside it. */
 const TASK = {
@@ -2024,6 +2014,36 @@ function skillPreviewOf(text: string): InstalledSkillPreview {
   };
 }
 
+/** What a fixture run's Create skill drafts of a pasted source: the skill chosen, or the one the line names, filled in with its script left out; else its skills to choose from. */
+function skillDraftOf(text: string, chosen: string | undefined): InstalledSkillDraft {
+  const named = chosen ?? /--skill\s+(\S+)/u.exec(text)?.[1];
+  const found = SOURCE_SKILLS.find((each) => each.name === named);
+
+  if (found === undefined) {
+    return {
+      kind: SKILL_DRAFT_KIND.CHOOSE,
+      owner: "acme",
+      repo: "agent-skills",
+      skills: SOURCE_SKILLS.map(({ name, description, path }) => ({
+        name,
+        path,
+        ...(description === undefined ? undefined : { description }),
+      })),
+    };
+  }
+
+  return {
+    kind: SKILL_DRAFT_KIND.DRAFT,
+    form: {
+      name: found.name,
+      description: found.description ?? "",
+      modelInvocable: true,
+      instructions: `# ${found.name}\n\n${found.description ?? ""}`,
+    },
+    leftOut: found.fileCount - 1,
+  };
+}
+
 /** A skill a fixture run's Add skill installed, as the service answers it: the account's own, by Ada. */
 function installedSkill(name: string, description: string): InstalledSkillSummary {
   return {
@@ -2630,6 +2650,39 @@ const INVITES_THREADS: readonly DescriptionCommentThread[] = [
   },
 ];
 
+/** The path the funnel page's Expired step stands at, as the page's pick writes an element's path. */
+const EXPIRED_STEP =
+  "body > table:nth-of-type(1) > tbody:nth-of-type(1) > tr:nth-of-type(5) > td:nth-of-type(1)";
+
+/** The threads on the funnel page the agent showed: Grace's question on the words of its Expired step, so the page opens with one tinted and its comments counted. */
+const PAGE_THREADS: readonly DescriptionCommentThread[] = [
+  {
+    id: fixtureId(310),
+    scope: DESCRIPTION_COMMENT_SCOPE.WORDS,
+    quote: "Expired",
+    page: { id: FIXTURE_PAGE.id, version: FIXTURE_PAGE.version, element: EXPIRED_STEP },
+    section: "Invite funnel",
+    status: DESCRIPTION_COMMENT_STATUS.OPEN,
+    entries: [
+      {
+        id: fixtureId(311),
+        kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: GRACE },
+        words: "Do expired invites count once each, or again after a resend?",
+        at: LANDED - HOUR,
+      },
+    ],
+    createdAt: LANDED - HOUR,
+    updatedAt: LANDED - HOUR,
+    revision: 1,
+  },
+];
+
+/** Whether a thread is the funnel page's, rather than the description's. */
+function onFixturePage(thread: DescriptionCommentThread): boolean {
+  return thread.page?.id === FIXTURE_PAGE.id;
+}
+
 /**
  * The threads a fixture run wrote on the invites task's description, by id,
  * each as the run last left it: one it started, or a staged one it replied
@@ -2683,23 +2736,38 @@ function stagedComments(
 
   if (staged?.writes === runThreadWrites) return staged.laid;
 
-  // Note that each staged thread stands as the run last left it, then each thread the run started, in the order it started them, then any other the host drew.
-  const standing = INVITES_THREADS.map((thread) => RUN_THREADS.get(thread.id) ?? thread);
-
-  const started = [...RUN_THREADS.values()].filter(
-    (thread) => !INVITES_THREADS.some((each) => each.id === thread.id),
-  );
-
-  const drawn = (held[COMMENT_SUBJECT.DESCRIPTION][TASK.INVITES]?.rows ?? []).filter(
-    (thread) =>
-      !RUN_THREADS.has(thread.id) && !INVITES_THREADS.some((each) => each.id === thread.id),
-  );
+  // Note that each staged thread stands as the run last left it, then each thread the run started, in the order it started them, then any other the host drew, the description's and the funnel page's apart.
+  const laidOver = (
+    staged: readonly DescriptionCommentThread[],
+    page: boolean,
+    drawn: readonly DescriptionCommentThread[] | undefined,
+  ) => [
+    ...staged.map((thread) => RUN_THREADS.get(thread.id) ?? thread),
+    ...[...RUN_THREADS.values()].filter(
+      (thread) => onFixturePage(thread) === page && !staged.some((each) => each.id === thread.id),
+    ),
+    ...(drawn ?? []).filter(
+      (thread) => !RUN_THREADS.has(thread.id) && !staged.some((each) => each.id === thread.id),
+    ),
+  ];
 
   const laid = {
     ...held,
     [COMMENT_SUBJECT.DESCRIPTION]: {
       ...held[COMMENT_SUBJECT.DESCRIPTION],
-      [TASK.INVITES]: { rows: [...standing, ...started, ...drawn] },
+      [TASK.INVITES]: {
+        rows: laidOver(
+          INVITES_THREADS,
+          false,
+          held[COMMENT_SUBJECT.DESCRIPTION][TASK.INVITES]?.rows,
+        ),
+      },
+    },
+    [COMMENT_SUBJECT.PAGE]: {
+      ...held[COMMENT_SUBJECT.PAGE],
+      [FIXTURE_PAGE.id]: {
+        rows: laidOver(PAGE_THREADS, true, held[COMMENT_SUBJECT.PAGE][FIXTURE_PAGE.id]?.rows),
+      },
     },
   };
 
@@ -3531,22 +3599,8 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
-/** Main's settings with the account's staged experiments on, the same object for the same settings. */
-function stagedSettings(
-  settings: NonNullable<AppStateSnapshot["settings"]>,
-): NonNullable<AppStateSnapshot["settings"]> {
-  const held = STAGED_SETTINGS.get(settings);
-
-  if (held !== undefined) return held;
-  const staged = { ...settings, experiments: { ...settings.experiments, ...STAGED_EXPERIMENTS } };
-  STAGED_SETTINGS.set(settings, staged);
-
-  return staged;
-}
-
 /**
- * Main's document as these profiles draw it: the account signed in with
- * its staged experiments on, its read of what waits naming the tasks
+ * Main's document as these profiles draw it: the account signed in, an admin, its read of what waits naming the tasks
  * holding items, and each of
  * `workspaceIds` held with no automation, so the person page and the
  * sidebar list none rather than reading for good. The same document, the
@@ -3564,7 +3618,8 @@ export function inboxAppState(
   return {
     ...state,
     account: ACCOUNT,
-    ...(state.settings === undefined ? undefined : { settings: stagedSettings(state.settings) }),
+    // Note that the account is an admin, so the workspace switcher offers Admin, as it does an admin's.
+    access: { admin: true },
     inbox: stagedInbox(state.inbox),
     [LIVE_READ.INBOX_ITEMS]: {
       rows: {
@@ -4619,6 +4674,18 @@ const ANSWERS: StagedAnswers = {
   }),
   // Note that Add skill's paste is read as the service reads one, though no repository is reached, and its install is taken and answered, though nothing here moves.
   [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: ({ text }) => skillPreviewOf(text),
+  // Note that Create skill's paste is drafted as the service drafts one, though no repository is reached, and its writes are taken and answered, though nothing here moves.
+  [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraftOf(text, skill),
+  [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope, workspaceId }) => ({
+    skill: {
+      ...installedSkill(form.name, form.description),
+      scope,
+      ...(scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? { workspaceId } : undefined),
+    },
+  }),
+  [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId, form }) => ({
+    skill: { ...installedSkill(form.name, form.description), id: skillId },
+  }),
   [ACT_KIND.INSTALLED_SKILLS_INSTALL]: (request) => ({
     skills:
       request.skills === undefined
@@ -5035,13 +5102,49 @@ const ANSWERS: StagedAnswers = {
   // Note that a description's edit is taken as the service takes one, though nothing here moves, so the page draws the description it held.
   [ACT_KIND.TASKS_EDIT]: () => ({ saved: true }),
   [ACT_KIND.TASKS_DELETE]: () => true,
-  // Note that a new comment on the invites task's description is taken as the service takes one, answered with its thread under the id the window chose and kept on the comments slice, so a flow sees the thread open with the words as its first comment.
+  // Note that a new comment on the invites task's description, or on its funnel page, is taken as the service takes one, answered with its thread under the id the window chose and kept on the comments slice, so a flow sees the thread open with the words as its first comment.
   [ACT_KIND.TASKS_COMMENT_START]: ({ taskId, start }) => {
-    if (taskId !== TASK.INVITES || !("scope" in start)) {
-      return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
-    }
+    if (taskId !== TASK.INVITES) return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
 
     const at = Date.now();
+
+    const first = {
+      id: fixtureId(308),
+      kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+      writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: ADA },
+      words: start.words,
+      at,
+    };
+
+    // Note that a thread on the page takes its element's words, or the page's title where it is on the page whole, as the service quotes one.
+    if ("page" in start) {
+      if (start.page.id !== FIXTURE_PAGE.id) {
+        return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
+      }
+
+      const { element } = start;
+      const page = { id: start.page.id, version: start.page.version };
+
+      return {
+        thread: keepRunThread({
+          id: start.id ?? fixtureId(312),
+          scope:
+            element === undefined
+              ? DESCRIPTION_COMMENT_SCOPE.PAGE
+              : element.words === true
+                ? DESCRIPTION_COMMENT_SCOPE.WORDS
+                : DESCRIPTION_COMMENT_SCOPE.ELEMENT,
+          quote: element?.quote ?? FIXTURE_PAGE.title,
+          page: element === undefined ? page : { ...page, element: element.path },
+          section: element?.section ?? "",
+          status: DESCRIPTION_COMMENT_STATUS.OPEN,
+          entries: [first],
+          createdAt: at,
+          updatedAt: at,
+          revision: 1,
+        }),
+      };
+    }
 
     const thread: DescriptionCommentThread = {
       id: start.id ?? fixtureId(307),
@@ -5050,15 +5153,7 @@ const ANSWERS: StagedAnswers = {
       anchor: start.anchor,
       section: "Goal",
       status: DESCRIPTION_COMMENT_STATUS.OPEN,
-      entries: [
-        {
-          id: fixtureId(308),
-          kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
-          writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: ADA },
-          words: start.words,
-          at,
-        },
-      ],
+      entries: [first],
       createdAt: at,
       updatedAt: at,
       revision: 1,
@@ -5069,7 +5164,8 @@ const ANSWERS: StagedAnswers = {
   // Note that a reply, a resolve, or a reopen is taken as the service takes one, on a staged thread or one the run started, answered with its thread as it then stands and kept on the comments slice, so the thread's page and its task's Comments draw it moved.
   [ACT_KIND.TASKS_COMMENT_ACT]: ({ taskId, threadId, action }) => {
     const thread =
-      RUN_THREADS.get(threadId) ?? INVITES_THREADS.find((each) => each.id === threadId);
+      RUN_THREADS.get(threadId) ??
+      [...INVITES_THREADS, ...PAGE_THREADS].find((each) => each.id === threadId);
 
     if (taskId !== TASK.INVITES || thread === undefined) {
       return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };

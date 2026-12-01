@@ -200,6 +200,7 @@ import {
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
 import { slackEscaped } from "./slack-markdown.js";
+import { slackSenderOf } from "./slack-sender.js";
 import { threadDmAt } from "./thread-dms.js";
 
 /** The events read: a mention of the bot in a channel, and a message in a conversation with it. */
@@ -1282,6 +1283,10 @@ export function postTurnToSlack(
     const [newest] = journal.ok ? journal.value : [];
     const words = newest === undefined ? undefined : lastSaid(newest.message);
     const link = yield* agentLink(turn.userId, agent.value.organizationId, agent.value.id);
+    // Note that a Manager's own turn posts under its name and face, as its send_slack_message does,
+    // and as the bot where that read fails, because the post is already claimed and a retry would skip it.
+    const sender = yield* slackSenderOf(agent.value).pipe(Effect.orElseSucceed(() => undefined));
+    const from = sender === undefined ? undefined : { sender };
 
     if ("run" in place.value) {
       const { userId, organizationId, automationName } = place.value.run;
@@ -1289,7 +1294,10 @@ export function postTurnToSlack(
       const uploads =
         newest === undefined ? [] : yield* shownUploads(turn.conversationId, newest.message);
 
-      const dm = yield* bot.dm(userId, runResultContent(automationName, link, turn, words));
+      const dm = yield* bot.dm(userId, {
+        ...runResultContent(automationName, link, turn, words),
+        ...from,
+      });
 
       if (Option.isNone(dm)) return;
       yield* recordSlackAgentThread({
@@ -1319,6 +1327,7 @@ export function postTurnToSlack(
             elements: [{ type: "mrkdwn", text: `<${link}|Open in ${PRODUCT_NAME}>` }],
           },
         ],
+        ...from,
       });
     }
   }).pipe(

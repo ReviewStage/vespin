@@ -31,6 +31,7 @@ import {
   type AgentRuntime,
   type AgentTranscriptMessage,
 } from "./agent-wire.js";
+import { GOAL_REACH, type GoalReach, HARNESS_SPEC } from "./harness-spec.js";
 import { leadingCommand, SLASH_COMMAND } from "./slash-command.js";
 import { opensTurn } from "./voice-call-lines.js";
 
@@ -49,26 +50,11 @@ export const AGENT_GOAL_STATE = {
 
 type AgentGoalState = (typeof AGENT_GOAL_STATE)[keyof typeof AGENT_GOAL_STATE];
 
-/** What an agent's harness does with a goal: keeps none, sets and clears one (Claude Code's `/goal`), or pauses and resumes it too (Codex's thread goal). */
-export const GOAL_REACH = {
-  NONE: "none",
-  SETS: "sets",
-  PAUSES: "pauses",
-} as const;
-
-export type GoalReach = (typeof GOAL_REACH)[keyof typeof GOAL_REACH];
-
-/** Each runtime's goal, so a new harness says what it does with one before it builds. */
-const RUNTIME_GOAL_REACH = {
-  [AGENT_RUNTIME.RETIRED]: GOAL_REACH.NONE,
-  [AGENT_RUNTIME.CLAUDE_CODE]: GOAL_REACH.SETS,
-  [AGENT_RUNTIME.CODEX]: GOAL_REACH.PAUSES,
-  [AGENT_RUNTIME.CURSOR]: GOAL_REACH.NONE,
-} as const satisfies Record<AgentRuntime, GoalReach>;
-
 /** What the agent's harness does with a goal; one that sets it where the runtime is not known yet, as a Start's box before its model decides one. */
 export function goalReachOf(runtime: AgentRuntime | undefined): GoalReach {
-  return runtime === undefined ? GOAL_REACH.SETS : RUNTIME_GOAL_REACH[runtime];
+  if (runtime === undefined) return GOAL_REACH.SETS;
+
+  return runtime === AGENT_RUNTIME.RETIRED ? GOAL_REACH.NONE : HARNESS_SPEC[runtime].goal;
 }
 
 /** Whether the agent's harness runs a goal at all. */
@@ -565,6 +551,22 @@ export function readGoal(
   }
 
   return { goal, asked };
+}
+
+/**
+ * Whether the agent's goal runs, as its transcript reads it (`readGoal`):
+ * set and active, and not marked ended by a later turn; a paused, settled,
+ * or cleared goal runs no more. While one runs, the model chip offers no
+ * other harness's models, since a switch is refused until it ends.
+ */
+export function goalRuns(
+  messages: readonly AgentTranscriptMessage[],
+  older: boolean,
+  runtime: AgentRuntime | undefined,
+): boolean {
+  const { goal } = readGoal(messages, older, goalReachOf(runtime));
+
+  return goal?.state === AGENT_GOAL_STATE.ACTIVE && goal.ended !== true;
 }
 
 /**

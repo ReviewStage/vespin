@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { createAgent } from "@repo/database/models/agent-store";
 import {
   type InstalledSkillFile,
@@ -12,7 +11,6 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { noNetwork } from "@repo/wire/testing";
 import { sql } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
@@ -22,9 +20,7 @@ import { nativeSkills } from "./skills.js";
 /**
  * The installed skills a native harness is handed, through `nativeSkills`
  * over the real migrations on PGlite: the workspace's, then the member's personal ones, a name offered once by
- * the earliest; none while the member
- * has the Skills experiment off; and an installed read that fails offering
- * none.
+ * the earliest; and an installed read that fails offering none.
  *
  * Synthetic accounts, repositories, and skills throughout.
  */
@@ -57,11 +53,10 @@ const install = (
 
 const PERSONAL: InstalledSkillOwner = { scope: INSTALLED_SKILL_SCOPE.PERSONAL };
 
-/** An account with an agent on a task of its own workspace, on acme/relay or on no repository, with the Skills experiment on unless asked otherwise. */
-const startAgent = (repository: string | null, skillsOn = true) =>
+/** An account with an agent on a task of its own workspace, on acme/relay or on no repository. */
+const startAgent = (repository: string | null) =>
   Effect.gen(function* () {
     const userId = yield* openGithubUser();
-    yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: skillsOn } });
 
     const task = yield* startTask(userId, {
       name: "Teammate invitations",
@@ -133,17 +128,5 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork))("a native harness's skills", (i
           skillText("release-notes", "The workspace's release notes."),
         );
       }),
-  );
-
-  it.effect("hands none of the installed skills while the member has Skills off", () =>
-    Effect.gen(function* () {
-      const { userId, agent, target, workspace } = yield* startAgent(null, false);
-      yield* install(userId, workspace, "release-notes", "The workspace's release notes.");
-      yield* install(userId, PERSONAL, "pr-style", "My pr style.");
-
-      const skills = yield* nativeSkills(target, agent);
-
-      assert.deepEqual(skills, []);
-    }),
   );
 });

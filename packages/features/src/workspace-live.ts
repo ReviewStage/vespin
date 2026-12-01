@@ -64,8 +64,6 @@ export const WORKSPACES_READ = liveRead({
         personal: Schema.Boolean,
         /** The plugin's role text, which may list several roles comma-separated. */
         role: Schema.String,
-        /** Always null: no workspace connects Linear any more, but a desktop from v0.22.0 fails its follow on a row without it, so the service still answers it and this build reads a row without it too. The key goes with the minimum supported desktop version. */
-        linearActive: Schema.optionalKey(Schema.Null),
         memberCount: countedNumber,
         photoVersion: Schema.NullOr(Schema.String),
         /** The reader's own sign-in picture on their own first workspace, else null. */

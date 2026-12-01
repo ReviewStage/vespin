@@ -16,7 +16,6 @@ import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { expectTopicsFire, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { CLIENT_HEADER, clientHeaders } from "@repo/features/client-identity";
 import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_PAGE,
@@ -28,7 +27,6 @@ import {
 import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { reactionsLiveParam } from "../../agents/reaction-emoji.js";
 import { managerChatRead } from "./manager-chat.js";
 
 /**
@@ -126,22 +124,8 @@ const react = (
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-/** A build of this commit asking, as its headers name it. */
-const THIS_BUILD = clientHeaders({ platform: "desktop", version: "1.0.0" });
-
-/** A build from before any reaction kind but 👍 and 👎 was read, as its headers name it. */
-const BUILD_BEFORE_ANY_KIND = {
-  [CLIENT_HEADER.CLIENT]: "desktop/0.43.0",
-  [CLIENT_HEADER.API_VERSION]: "9",
-};
-
-/** One page of the chat as its live read answers `reader` on the build `headers` name, as a reader decodes and draws it. */
-const livePageOf = (
-  reader: string,
-  agentId: string,
-  before?: number,
-  headers: Readonly<Record<string, string>> = THIS_BUILD,
-) =>
+/** One page of the chat as its live read answers `reader`, as a reader decodes and draws it. */
+const livePageOf = (reader: string, agentId: string, before?: number) =>
   Effect.gen(function* () {
     const asked = {
       userId: reader,
@@ -149,12 +133,7 @@ const livePageOf = (
       before: before === undefined ? "" : String(before),
     };
 
-    // Note that the read binds which reactions it carries from the build asking, as its serve does.
-    const served = {
-      reactions: reactionsLiveParam(new Request("https://vespin.test", { headers })),
-    };
-
-    const statements = Option.getOrThrow(managerChatRead.statements({ ...asked, ...served }));
+    const statements = Option.getOrThrow(managerChatRead.statements(asked));
 
     const rows = yield* Schema.decodeUnknownEffect(MANAGER_CHAT_READ.rows)({
       messages: yield* runLive(statements.messages),
@@ -177,13 +156,17 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         // Note that the outsider keeps a Manager of their own, so they read as a member of a workspace, only not this one.
         yield* openManager(outsider, yield* openWorkspace(outsider));
 
-        // Note that a message written wakes the read on the Manager's topic, which it is held on.
+        // Note that a message written wakes the read on the Manager's topic, which it is held on, and names its workspace's Manager chats for the members' threads.
         const chatTopic: SyncTopic = [TOPIC.AGENT, agentId];
-        const first = yield* expectTopicsFire(say(owner, agentId, "Message 0"), [chatTopic]);
+
+        const first = yield* expectTopicsFire(say(owner, agentId, "Message 0"), [
+          chatTopic,
+          [TOPIC.WORKSPACE_MANAGER_CHATS, workspace],
+        ]);
 
         assert.ok(
           managerChatRead
-            .topics({ userId: teammate, id: agentId, before: "", reactions: "" })
+            .topics({ userId: teammate, id: agentId, before: "" })
             .some((topic) => topic[0] === chatTopic[0] && topic[1] === chatTopic[1]),
         );
         const written = [first.value];
@@ -284,38 +267,30 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
       }),
   );
 
-  it.effect(
-    "carries a reaction of any kind to a build that reads one, and 👍 and 👎 alone to a build from before",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const workspace = yield* openWorkspace(owner);
-        const agentId = yield* openManager(owner, workspace);
-        const { id: messageId } = yield* say(owner, agentId, "Shipped.");
-        yield* react(owner, agentId, messageId, THUMBS_UP, MANAGER_CHAT_AUTHOR.PERSON, 1);
-        yield* react(
-          owner,
-          agentId,
-          messageId,
-          { kind: "fox_face", emoji: "🦊" },
-          MANAGER_CHAT_AUTHOR.PERSON,
-          2,
-        );
+  it.effect("carries a reaction of any kind, by Slack's name for it", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const workspace = yield* openWorkspace(owner);
+      const agentId = yield* openManager(owner, workspace);
+      const { id: messageId } = yield* say(owner, agentId, "Shipped.");
+      yield* react(owner, agentId, messageId, THUMBS_UP, MANAGER_CHAT_AUTHOR.PERSON, 1);
+      yield* react(
+        owner,
+        agentId,
+        messageId,
+        { kind: "fox_face", emoji: "🦊" },
+        MANAGER_CHAT_AUTHOR.PERSON,
+        2,
+      );
 
-        const kindsOn = (page: {
-          readonly messages: readonly {
-            readonly reactions?: readonly { readonly kind: string }[];
-          }[];
-        }) =>
-          page.messages.map((message) =>
-            (message.reactions ?? []).map((reaction) => reaction.kind),
-          );
+      const kindsOn = (page: {
+        readonly messages: readonly {
+          readonly reactions?: readonly { readonly kind: string }[];
+        }[];
+      }) =>
+        page.messages.map((message) => (message.reactions ?? []).map((reaction) => reaction.kind));
 
-        assert.deepEqual(kindsOn(yield* livePageOf(owner, agentId)), [["thumbsup", "fox_face"]]);
-        assert.deepEqual(
-          kindsOn(yield* livePageOf(owner, agentId, undefined, BUILD_BEFORE_ANY_KIND)),
-          [["thumbsup"]],
-        );
-      }),
+      assert.deepEqual(kindsOn(yield* livePageOf(owner, agentId)), [["thumbsup", "fox_face"]]);
+    }),
   );
 });

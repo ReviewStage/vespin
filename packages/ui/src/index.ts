@@ -214,6 +214,8 @@ export * from "./components/intro-card/intro-card.js";
 
 export * from "./components/keep-focus/keep-focus.js";
 
+export * from "./components/labeled-rule/labeled-rule.js";
+
 export * from "./components/landing/landing-page.js";
 
 export * from "./components/landing/lost-page.js";
@@ -225,8 +227,6 @@ export * from "./components/layout/layout.js";
 export * from "./components/length-counter/length-counter.js";
 
 export * from "./components/line-button/line-button.js";
-
-export * from "./components/line-clamp/line-clamp.js";
 
 export * from "./components/link-field/link-field.js";
 

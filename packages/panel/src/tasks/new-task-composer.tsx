@@ -7,7 +7,8 @@ import {
 import { FAILURE_REASON, type Failure, rejectedFailure } from "@repo/features/failure-remedy";
 import { wordsWithoutMarkers } from "@repo/features/file-marker";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
-import type { MacOffer, ModelChoice } from "@repo/features/models-wire";
+import { providerOf } from "@repo/features/model-label";
+import { type MacOffer, MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { TaskSection } from "@repo/features/task-section-wire";
 import { REMOVE_FROM_SECTION } from "@repo/features/task-sections-model";
@@ -48,8 +49,9 @@ import { sectionGlyph } from "../desktop/section-icon-picker.js";
 import { MemberDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useRelatableTasks } from "../task-list-collections.js";
-import { appStateQuery, selectExperiment, selectNewAgentServersOff } from "../use-app-state.js";
+import { appStateQuery, selectNewAgentServersOff } from "../use-app-state.js";
 import type { CallWhenStarted } from "../voice-call.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { useNewAgentPermissionMode } from "./agent-approvals.js";
 import { AgentComposer, COMPOSER_DOCK_CLASS, type ComposerWords } from "./agent-composer.js";
 import { modelsRunOn, unrunnableChoice } from "./agent-model.js";
@@ -265,10 +267,13 @@ const TOO_LONG = CREATE_WITH_AGENT_WORDS.TOO_LONG;
 /** Why the chip is held on a tree's card, whose tasks share the other's repository. */
 const REPOSITORY_HELD = "A sub-task and its parent share one repository";
 
-/** What the card says where the member's devices could not be read, with Retry, rather than starting the task in the cloud. */
+/**
+ * What the card says where the models' read, which lists the member's devices beside them, failed, with Retry, rather than starting the task in the cloud.
+ * Note that it names that read rather than the devices alone, because the catalog is what failed, and a member new to devices would not know what theirs are.
+ */
 const DEVICES_UNREAD: Failure = {
   reason: FAILURE_REASON.OTHER,
-  text: `Couldn't read your devices, so ${PRODUCT_NAME} can't tell where this task should run.`,
+  text: "Couldn't load the models and devices this task can run on.",
 };
 
 /** What the card says where the account's last Runs on pick could not be read, with Retry, rather than starting the task in the cloud. */
@@ -359,12 +364,20 @@ function SectionChip({
  * which runs this one agent and leaves the default as it stands. Note that a
  * start names only the pick, because a start naming no model runs on the
  * default stored as it is pressed, which a default drawn here may trail.
+ * A pick of Gemini's stands only while the workspace has Gemini on, so a
+ * composer moved to a workspace with it off stands on the default again.
  */
 function useDefaultChoice(
   kept: ModelChoice | undefined,
+  geminiOn: boolean,
 ): readonly [ModelChoice | undefined, ModelChoice | undefined, (next: ModelChoice) => void] {
-  const [picked, setPicked] = useState<ModelChoice | undefined>(kept);
+  const [held, setPicked] = useState<ModelChoice | undefined>(kept);
   const { choice } = useAgentDefault();
+
+  const picked =
+    held !== undefined && !geminiOn && providerOf(held.model) === MODEL_PROVIDER.GOOGLE
+      ? undefined
+      : held;
 
   return [picked ?? choice, picked, setPicked];
 }
@@ -443,7 +456,8 @@ export function NewTaskComposer({
 
   const { chosen, choose: setChosen } = repositoryDefault;
 
-  const [choice, pickedModel, choose] = useDefaultChoice(refused?.card.choice);
+  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
+  const [choice, pickedModel, choose] = useDefaultChoice(refused?.card.choice, geminiOn);
 
   // The section the press that opened the card chose, or the refused card's, which the chip's × lets go.
   const [sectionId, setSectionId] = useState<string | undefined>(
@@ -575,7 +589,10 @@ export function NewTaskComposer({
   const pickFailed = runsOnStands && runsOnPick.failed;
 
   // Note that a model nothing of the account's pays for runs all the same on a picked device that runs its harness, on the device's own sign-in.
-  const models = useMemo(() => modelsRunOn(newTask.models, device), [newTask.models, device]);
+  const models = useMemo(
+    () => modelsRunOn(newTask.models, device, geminiOn),
+    [newTask.models, device, geminiOn],
+  );
 
   // Note that a card whose chip says Cloud names the cloud, because the service keeps the pick as where the tasks an agent makes for the member run.
   const runsOn = runsOnStands ? newTaskRunsOn(device) : undefined;
@@ -605,15 +622,12 @@ export function NewTaskComposer({
     newTask.onShowMention,
   );
 
-  // A `/` offers no skill while the Skills experiment is off.
+  // A `/` offers the skills of the workspace and the repository the task starts in.
   const queryClient = useQueryClient();
-
-  const skillsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.SKILLS) }).data === true;
 
   const skills = useMemo(
     () =>
-      workspaceId === undefined || !skillsOn
+      workspaceId === undefined
         ? undefined
         : keptSkills(() =>
             queryClient.fetchQuery(
@@ -622,7 +636,7 @@ export function NewTaskComposer({
               ),
             ),
           ),
-    [queryClient, workspaceId, repository, skillsOn],
+    [queryClient, workspaceId, repository],
   );
 
   // A skill's chip opens its `SKILL.md` on GitHub, as on an agent's page no task holds, since no File tab stands here.

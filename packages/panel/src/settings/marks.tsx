@@ -2,13 +2,15 @@ import type { FailureAbout, FailureSurface } from "@repo/features/shown-failure"
 import { ErrorState, SettingsLine } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { unreadShown } from "../failure-report.js";
+import { actFailureFacts } from "../act.js";
+import { readFailedShown } from "../failure-report.js";
 
 /** A card's line where the read of its rows did not land: the read failure, then Retry, in the rows' place. */
 export function ReadFailed({
   line,
   surface,
   about,
+  error,
   onRetry,
 }: {
   line: string;
@@ -16,11 +18,16 @@ export function ReadFailed({
   surface: FailureSurface;
   /** The ids the read was about, which its report names too. */
   about?: FailureAbout;
+  /** The error the read's act failed with, whose report carries what failed beneath it where the host named it, and unread where it did not. */
+  error?: unknown;
   onRetry?: (() => void) | undefined;
 }): React.JSX.Element {
   return (
     <SettingsLine>
-      <ErrorState failure={unreadShown(surface, about)} onRetry={onRetry}>
+      <ErrorState
+        failure={readFailedShown(surface, actFailureFacts(error), about)}
+        onRetry={onRetry}
+      >
         {line}
       </ErrorState>
     </SettingsLine>

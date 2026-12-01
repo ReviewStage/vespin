@@ -80,11 +80,11 @@ import { INLINE_EDITS_EXAMPLE } from "./examples/inline-edits";
 import { INLINE_REFS_EXAMPLE } from "./examples/inline-refs";
 import { INTRO_CARDS_EXAMPLE } from "./examples/intro-cards";
 import { KEEP_FOCUS_EXAMPLE } from "./examples/keep-focus";
+import { LABELED_RULE_EXAMPLE } from "./examples/labeled-rule";
 import { LANDING_EXAMPLE } from "./examples/landing";
 import { LAYOUT_EXAMPLE } from "./examples/layout";
 import { LENGTH_COUNTERS_EXAMPLE } from "./examples/length-counters";
 import { LINE_BUTTONS_EXAMPLE } from "./examples/line-buttons";
-import { LINE_CLAMP_EXAMPLE } from "./examples/line-clamp";
 import { LINK_FIELD_EXAMPLE } from "./examples/link-field";
 import { LIST_ROW_EXAMPLE } from "./examples/list-row";
 import { LOADING_INDICATORS_EXAMPLE } from "./examples/loading-indicators";
@@ -363,7 +363,6 @@ export const EXAMPLES: readonly Example[] = [
   MESSAGES_EXAMPLE,
   FEED_CARDS_EXAMPLE,
   NEW_ABOVE_EXAMPLE,
-  LINE_CLAMP_EXAMPLE,
   VOICE_CALLS_EXAMPLE,
   WINDOW_FRAME_EXAMPLE,
   PANE_PINS_EXAMPLE,
@@ -373,4 +372,5 @@ export const EXAMPLES: readonly Example[] = [
   PICK_OUTLINE_EXAMPLE,
   MARKDOWN_EXAMPLE,
   EDITABLE_DOCUMENT_EXAMPLE,
+  LABELED_RULE_EXAMPLE,
 ];

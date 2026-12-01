@@ -201,6 +201,7 @@ import {
   useSuggestionSender,
 } from "../agents/use-suggestions.js";
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
+import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 
@@ -1033,7 +1034,7 @@ const AgentConversation = memo(function AgentConversation({
     [agent?.repository, openLink],
   );
 
-  // Note that the chat stands an ask waiting on another member held under its message, and draws no answer, which its thread's page lays in.
+  // Note that the chat stands an ask waiting on another member held under its message, and draws no answer, which its thread's page lays in, though each thread's summary counts and faces it.
   const askDrawing = useChatAskDrawing({
     agentId: chat ? id : undefined,
     thread: undefined,
@@ -1091,6 +1092,7 @@ const AgentConversation = memo(function AgentConversation({
             newAfter: chatMark.newAfter,
             newOverOwn: chatMark.newOverOwn,
             threadReasons,
+            asks: askDrawing.asks,
             // Note that the greeting stands over the chat's first message, so it waits until no older page is left to read, as the panel draws it above its first message.
             greeting:
               shown !== undefined && chatPage.before === undefined
@@ -1114,6 +1116,7 @@ const AgentConversation = memo(function AgentConversation({
       chatMark.newAfter,
       chatMark.newOverOwn,
       threadReasons,
+      askDrawing.asks,
     ],
   );
 
@@ -1324,6 +1327,15 @@ const AgentConversation = memo(function AgentConversation({
     shown === undefined ? (transcript?.word?.title ?? brief ?? "") : agentName(shown);
 
   const title = cardTitle(barWords, useTitleLinkNames(barWords)) || UNLISTED_AGENT;
+
+  // Note that the agent's turns and the lines sent to it stand as flat messages under their writers, the agent named as its bar names it.
+  const writers = useTranscriptWriters({
+    name: title,
+    harness: agent === undefined ? undefined : providerOf(agent.model),
+    face: shown?.face,
+    readerId,
+    workspaceId: shown?.workspaceId,
+  });
 
   useScreenActivity((workspaces) =>
     shown === undefined || shown.taskId === null
@@ -1655,6 +1667,8 @@ const AgentConversation = memo(function AgentConversation({
           messageGroups={reminders.groups}
           messageReminded={reminders.reminded}
           channel={chatFaces?.faces}
+          // Note that a Manager's chat names its writers by its own faces (`channel`).
+          writers={chat ? undefined : writers}
           onOpenChatThread={chat ? openChatThread : undefined}
           onReact={chat ? reacting.react : undefined}
           chatAsk={chat ? askDrawing.chatAsk : undefined}

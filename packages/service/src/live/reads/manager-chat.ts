@@ -7,9 +7,7 @@
  * it names one. The account's membership of the Manager's workspace is
  * joined, so a member taken out of the workspace stops hearing the chat at
  * once rather than at the next seal. Each message carries its reactions as
- * lists of one length (`manager-chat-rows.ts`), every kind to a build that
- * reads any and 👍 and 👎 alone to one before, as the service binds from
- * the build asking (`reactionsLiveParam`). It reads no clock, as a live read must
+ * lists of one length (`manager-chat-rows.ts`). It reads no clock, as a live read must
  * (`live-statement.ts`).
  *
  * It is woken by a message written, edited, or deleted, a reaction given
@@ -37,7 +35,6 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_PAGE, MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
 import { and, desc, eq, lt, type SQL, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
-import { reactionsLiveParam } from "../../agents/reaction-emoji.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
 import { managerChatMessageColumns } from "../manager-chat-rows.js";
@@ -53,12 +50,12 @@ function beforeOf(before: string): SQL | undefined {
 }
 
 /** The page's messages, one past the page, as `readManagerChatPage` reads them, each with its reactions. */
-function messagesStatement(userId: string, agentId: string, before: string, reactions: string) {
+function messagesStatement(userId: string, agentId: string, before: string) {
   return liveRowsStatement(
     MANAGER_CHAT_READ.parts.messages,
     {
       ordered: false,
-      ...managerChatMessageColumns(userId, reactions),
+      ...managerChatMessageColumns(userId),
     },
     (selection) =>
       ownOrder(
@@ -99,10 +96,9 @@ export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
     [TOPIC.AGENT, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, id, before, reactions }) => ({
-    messages: messagesStatement(userId, id, before, reactions),
+  statements: ({ userId, id, before }) => ({
+    messages: messagesStatement(userId, id, before),
   }),
-  serve: (_params, _query, request) => Effect.succeed({ reactions: reactionsLiveParam(request) }),
   admit: ({ userId, id }) =>
     Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>
       Option.isSome(agent) && agent.value.kind === AGENT_KIND.MANAGER

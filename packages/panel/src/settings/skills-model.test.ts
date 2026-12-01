@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
-import { installScopes } from "@repo/features/skill-install-model";
+import { installScopes } from "@repo/features/skill-form-model";
 import {
   failureLine,
   fencedSkillFile,
@@ -83,15 +83,15 @@ test("the workspace's skills come before the account's own, by name, each with i
   assert.deepEqual(
     groups.workspace.map((row) => [row.skill.name, row.source, row.line]),
     [
-      ["release-notes", "workspace", "acme/agent-skills @ 3f9c2e1, installed by you"],
-      ["triage", "workspace", "Pasted, installed by Dean"],
+      ["release-notes", "workspace", "acme/agent-skills @ 3f9c2e1, added by you"],
+      ["triage", "workspace", "Added by Dean"],
     ],
   );
   assert.deepEqual(
     groups.personal.map((row) => [row.skill.name, row.source, row.line]),
     [
       ["alpha", "personal", "acme/agent-skills @ 3f9c2e1"],
-      ["zeta", "personal", "Pasted"],
+      ["zeta", "personal", undefined],
     ],
   );
 });
@@ -108,7 +108,7 @@ test("a workspace skill whose installer is gone or unknown names nobody", () => 
 
   assert.deepEqual(
     groups.workspace.map((row) => row.line),
-    ["Pasted", "Pasted"],
+    [undefined, undefined],
   );
 });
 
@@ -138,7 +138,7 @@ test("every failure is said in words, a refused skill named where the service na
   );
   assert.equal(
     failureLine({ failure: INSTALLED_SKILL_CALL_FAILURE.NAME_TAKEN }),
-    "This skill is already installed there. Remove it first, or install for the other scope.",
+    "That name is already taken there. Choose another.",
   );
 });
 
@@ -149,14 +149,14 @@ function rowOf(one: InstalledSkillSummary) {
   return [...groups.workspace, ...groups.personal][0] ?? assert.fail("no row");
 }
 
-test("a row's ⋯ holds View, then Remove, and View alone for a skill the account may not remove", () => {
+test("a row's ⋯ holds Edit, then Remove, and View alone for a skill the account may not change", () => {
   const own = rowOf(skill("pr-style", INSTALLED_SKILL_SCOPE.PERSONAL));
 
   const locked = rowOf(
     skill("release-notes", INSTALLED_SKILL_SCOPE.WORKSPACE, { manageable: false }),
   );
 
-  assert.deepEqual(skillActions(own), [[SKILL_ACTION.VIEW], [SKILL_ACTION.REMOVE]]);
+  assert.deepEqual(skillActions(own), [[SKILL_ACTION.EDIT], [SKILL_ACTION.REMOVE]]);
   assert.deepEqual(skillActions(locked), [[SKILL_ACTION.VIEW]]);
 });
 

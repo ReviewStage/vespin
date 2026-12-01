@@ -19,9 +19,12 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import {
   MANAGER_FACE_EMOJI_SCALE,
+  MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
   managerFaceEdge,
   managerFaceFill,
+  managerFaceGlyph,
+  managerFaceInk,
 } from "./manager-face-look.js";
 import {
   HARNESS_MARK_ASSET,
@@ -492,6 +495,19 @@ function agentTile(
   look: PreviewLook,
   face?: ManagerFace | undefined,
 ): PreviewNode {
+  const glyph = face === undefined ? undefined : managerFaceGlyph(face);
+
+  // Note that a Lucide face stands bare in its color's ink on the preview's ground, as its row draws it.
+  if (face !== undefined && glyph !== undefined)
+    return {
+      kind: PREVIEW_NODE.TILE,
+      size,
+      corner: 0,
+      well: NO_WELL,
+      ink: managerFaceInk(face, look.dark, look.colors.TEXT),
+      glyph: { ...previewGlyph(glyph), size: size * MANAGER_FACE_GLYPH_SCALE },
+    };
+
   // Note that an emoji face stands on its disc as a person's letter stands on their hue, so it is drawn as a face's letter.
   if (face?.emoji !== undefined)
     return {

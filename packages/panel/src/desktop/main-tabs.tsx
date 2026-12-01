@@ -49,6 +49,7 @@ import { leftMark } from "../draft-mark.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { useSteadyDoors } from "../steady-door.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { agentName } from "../tasks/agent-model.js";
 import { agentCardReading } from "../tasks/agent-ref.js";
 import { AgentTab } from "../tasks/agent-tab.js";
@@ -698,7 +699,7 @@ export const DETAILS_WORDS = { HINT: "Task details", PLACE: "agents" } as const;
  * (`details`), as a channel's name opens its details, and whose right-click
  * is the task's own menu (`descriptionMenu`), whichever the page shows,
  * renamed where it stands while `rename` is editing, and led on a run's task
- * by the path to the automation whose run made it (`trail`); then `actions`. No ⋯ stands on the bar, as none stands on the tab rows under
+ * by the path to the automation whose run made it (`trail`) and followed by what fired that run (`tag` or `detail`); then `actions`. No ⋯ stands on the bar, as none stands on the tab rows under
  * it: every menu there is a right-click.
  */
 export function TaskTopbar({
@@ -708,10 +709,16 @@ export function TaskTopbar({
   rename,
   shown,
   trail,
+  detail,
+  tag,
   actions,
 }: {
   /** The places above the task, a run's task's alone: Automations and the automation whose run made it (`automation-agent-run.tsx`). */
   trail?: readonly ToolbarPlace[] | undefined;
+  /** Quiet words after the task's name, a run's task's alone: what fired the run, when, and where its agent stands (`automation-agent-run.tsx`). */
+  detail?: React.ReactNode;
+  /** A capsule after the task's name that keeps its width while the name is cut, a run's task's alone: the chip of the pull request that fired the run (`automation-agent-run.tsx`). */
+  tag?: React.ReactNode;
   /** The task as the list names it now, its name and status first there. */
   task: Pick<TaskSummary, "id" | "name" | "status"> | undefined;
   /** Whether the task's details stand in the column, and the press that opens or leaves them. */
@@ -749,6 +756,8 @@ export function TaskTopbar({
             : undefined
         }
         trail={trail}
+        detail={detail}
+        tag={tag}
         titleMenu={
           task === undefined || descriptionMenu === undefined
             ? undefined
@@ -1048,12 +1057,22 @@ export function MainTabContent({
     tab.kind === STRIP_TAB_KIND.AGENT ? tab.agent : undefined,
   );
 
+  // The task's workspace, which a draft's models are offered by.
+  const taskId = "rows" in agentsSource ? agentsSource.rows.taskId : undefined;
+  const workspaceId = useTaskListRow(useTaskListCollections().tasks, taskId)?.workspaceId;
+
   switch (tab.kind) {
     case STRIP_TAB_KIND.DRAFT:
       // The tab stands for a draft the task no longer holds only until the
       // column moves back to the task, a render away.
       return agents.draft?.id === tab.draft ? (
-        <DraftAgentTab key={tab.draft} draft={agents.draft} control={agents} cards={cards.call} />
+        <DraftAgentTab
+          key={tab.draft}
+          draft={agents.draft}
+          control={agents}
+          cards={cards.call}
+          workspaceId={workspaceId}
+        />
       ) : (
         <AgentTabSkeleton />
       );
