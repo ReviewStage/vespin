@@ -21,8 +21,11 @@ jobs:
           echo "Build runner: $RUNNER_OS"
   called:
     uses: ./.github/workflows/other.yml
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
     with:
-      runs-on: ubuntu-24.04
+      runs-on: \${{ matrix.runner }}
       setup: ./scripts/bootstrap.sh
 `;
     expect(runnerProblems(workflow)).toEqual([]);
@@ -51,10 +54,10 @@ jobs:
       runs-on: ubuntu-24.04-16core
 `;
     expect(runnerProblems(workflow)).toEqual([
-      'large: "macos-15-xlarge"',
-      'flow: "ubuntu-24.04-16core"',
-      'grouped: {"group":"big"}',
-      'listed: ["self-hosted","linux"]',
+      'large: runs-on "macos-15-xlarge"',
+      'flow: runs-on "ubuntu-24.04-16core"',
+      'grouped: runs-on {"group":"big"}',
+      'listed: runs-on ["self-hosted","linux"]',
       'called: with.runs-on "ubuntu-24.04-16core"',
     ]);
   });

@@ -67,26 +67,27 @@ function matrixValues(job: Record<string, unknown>, key: string): readonly unkno
   return [...own, ...included];
 }
 
-/** Each job of a workflow's text whose runner is not a standard label, as `job: label`. */
+/** Where a job's runner is named, each as its place and the value written there. */
+function runnerFields(job: Record<string, unknown>): readonly { place: string; value: unknown }[] {
+  if (job["runs-on"] !== undefined) return [{ place: "runs-on", value: job["runs-on"] }];
+  return Object.entries(entriesOf(job.with))
+    .filter(([input]) => RUNNER_INPUT.test(input))
+    .map(([input, value]) => ({ place: `with.${input}`, value }));
+}
+
+/** Each job of a workflow's text whose runner is not a standard label, as `job: place label`. */
 export function runnerProblems(workflow: string): readonly string[] {
   const jobs = entriesOf(entriesOf(parse(workflow)).jobs);
   return Object.entries(jobs).flatMap(([name, value]) => {
     const job = entriesOf(value);
-    if (job["runs-on"] === undefined) {
-      return Object.entries(entriesOf(job.with))
-        .filter(
-          ([input, label]) =>
-            RUNNER_INPUT.test(input) && !(typeof label === "string" && STANDARD_RUNNERS.has(label)),
-        )
-        .map(([input, label]) => `${name}: with.${input} ${JSON.stringify(label)}`);
-    }
-    const runsOn = job["runs-on"];
-    const key = typeof runsOn === "string" ? MATRIX_KEY.exec(runsOn)?.[1] : undefined;
-    const labels = key === undefined ? [runsOn] : matrixValues(job, key);
-    if (labels.length === 0) return [`${name}: matrix.${key} takes no value`];
-    return labels
-      .filter((label) => typeof label !== "string" || !STANDARD_RUNNERS.has(label))
-      .map((label) => `${name}: ${JSON.stringify(label)}`);
+    return runnerFields(job).flatMap(({ place, value: written }) => {
+      const key = typeof written === "string" ? MATRIX_KEY.exec(written)?.[1] : undefined;
+      const labels = key === undefined ? [written] : matrixValues(job, key);
+      if (labels.length === 0) return [`${name}: ${place} matrix.${key} takes no value`];
+      return labels
+        .filter((label) => typeof label !== "string" || !STANDARD_RUNNERS.has(label))
+        .map((label) => `${name}: ${place} ${JSON.stringify(label)}`);
+    });
   });
 }
 
