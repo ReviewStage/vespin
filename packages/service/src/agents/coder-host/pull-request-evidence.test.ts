@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createAgent, hasRepository, readAgent } from "@repo/database/models/agent-store";
+import {
+  createAgent,
+  hasRepository,
+  readAgent,
+  updateAgentBranch,
+} from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -38,7 +43,17 @@ const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
 const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
 const REPO = `/repos/${RELAY_FULL_NAME}`;
 const NUMBER = 12;
-const DESCRIPTION = "Invitations now expire after a week.";
+
+/** A teammate's pull request in the same repository, from a branch the agent does not work on. */
+const TEAMMATE_NUMBER = 13;
+const HEAD_BRANCH = "agent/invitation-expiry";
+
+/** A description that quotes the section's marks in its words, which no call may take for the section. */
+const DESCRIPTION =
+  "Invitations now expire after a week. The section stands between `<!-- vespin:checked -->` and `<!-- /vespin:checked -->`.";
+
+/** What the author saves to the description while the pictures go up. */
+const AUTHOR_EDIT = "- [x] Ticked while the pictures went up.";
 
 const LINES = [
   "Ran `pnpm exec vitest run invitations.test.ts`: passes.",
@@ -78,6 +93,13 @@ function repository(assets: Assets) {
         return Response.json({
           html_url: `https://github.com/${RELAY_FULL_NAME}/pull/${NUMBER}`,
           body,
+          head: { ref: HEAD_BRANCH, repo: { full_name: RELAY_FULL_NAME } },
+        });
+      case `GET ${REPO}/pulls/${TEAMMATE_NUMBER}`:
+        return Response.json({
+          html_url: `https://github.com/${RELAY_FULL_NAME}/pull/${TEAMMATE_NUMBER}`,
+          body: "A teammate's change.",
+          head: { ref: "luke/teammate-change", repo: { full_name: RELAY_FULL_NAME } },
         });
       case `PATCH ${REPO}/pulls/${NUMBER}`:
         body = asked.body ?? body;
@@ -88,9 +110,16 @@ function repository(assets: Assets) {
           ? Response.json({ object: { sha: `head-${refMoves}` } })
           : Response.json({ message: "Not Found" }, { status: 404 });
       case `POST ${REPO}/git/blobs`:
-        return assets === ASSETS.REFUSING
-          ? Response.json({ message: "Resource not accessible by integration" }, { status: 403 })
-          : Response.json({ sha: "blob-1" }, { status: 201 });
+        if (assets === ASSETS.REFUSING) {
+          return Response.json(
+            { message: "Resource not accessible by integration" },
+            { status: 403 },
+          );
+        }
+
+        body = `${body}\n\n${AUTHOR_EDIT}`;
+
+        return Response.json({ sha: "blob-1" }, { status: 201 });
       case `POST ${REPO}/git/trees`:
         return Response.json({ sha: "tree-1" }, { status: 201 });
       case `POST ${REPO}/git/commits`:
@@ -139,7 +168,9 @@ const openAgent = (installationId: number) =>
         (started) => Option.getOrThrow(started).agent,
       );
 
-    const agent = Option.getOrThrow(yield* readAgent(userId, (yield* start("start-1")).id));
+    const started = yield* start("start-1");
+    yield* updateAgentBranch(userId, started.id, HEAD_BRANCH);
+    const agent = Option.getOrThrow(yield* readAgent(userId, started.id));
     const other = yield* start("start-2");
     assert.ok(hasRepository(agent));
 
@@ -223,12 +254,20 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
           posted: 1,
         });
 
-        const address = `https://github.com/${RELAY_FULL_NAME}/blob/pr-assets/pr-12/1-the-expired-invitation.png?raw=true`;
+        // Note that the file's name carries the first 12 characters of its bytes' SHA-256, so a later picture never takes an address a description already draws.
+        const hash = createHash("sha256")
+          .update(pngBytes(4, 3, 1))
+          .digest("hex")
+          .slice(0, 12);
+
+        const name = `1-the-expired-invitation-${hash}.png`;
+        const address = `https://github.com/${RELAY_FULL_NAME}/blob/pr-assets/pr-12/${name}?raw=true`;
 
         assert.equal(
           github.body(),
           [
             DESCRIPTION,
+            AUTHOR_EDIT,
             "<!-- vespin:checked -->",
             "### How I checked this",
             `- ${LINES[0]}\n- ${LINES[1]}`,
@@ -245,7 +284,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
         assert.equal(trees.length, 2);
         assert.deepEqual(
           trees[1]?.body.tree?.map((each) => each.path),
-          ["pr-12/1-the-expired-invitation.png"],
+          [`pr-12/${name}`],
         );
         assert.deepEqual(commits[1]?.body.parents, ["head-1"]);
         assert.match(String(commits[1]?.body.message), /\[skip ci\]/u);
@@ -262,6 +301,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
           github.body(),
           [
             DESCRIPTION,
+            AUTHOR_EDIT,
             "<!-- vespin:checked -->",
             "### How I checked this",
             "- Ran the whole suite again after the review: passes.",
@@ -327,7 +367,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
   );
 
   it.effect(
-    "a picture this transcript did not show with show_media, another transcript's, or a sound clip writes nothing",
+    "a picture this transcript did not show with show_media, another transcript's, a sound clip, or a teammate's pull request writes nothing",
     () =>
       Effect.gen(function* () {
         const opened = yield* openAgent(43);
@@ -364,6 +404,21 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
 
           assert.ok(github.sent.every((each) => each.method === "GET"));
         }
+
+        const github = repository(ASSETS.STANDS);
+
+        const teammates = yield* post(opened, github, {
+          repository: RELAY_FULL_NAME,
+          number: TEAMMATE_NUMBER,
+          lines: LINES,
+        });
+
+        assert.deepEqual(teammates, {
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: EVIDENCE_WORDS.NOT_YOURS,
+        });
+
+        assert.ok(github.sent.every((each) => each.method === "GET"));
       }),
   );
 });

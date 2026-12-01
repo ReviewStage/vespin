@@ -26,6 +26,7 @@ import {
 } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
+import { sha256Hex } from "../../storage/attachment-keeps.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import { chosenExtra, listedRepositories } from "./pull-request.js";
@@ -52,8 +53,14 @@ import { chosenExtra, listedRepositories } from "./pull-request.js";
  * a recording is linked, its MP4 copy where one is kept, since GitHub plays
  * no video a repository holds.
  *
- * The section stands between two hidden marks, so a later call replaces it
- * whole and leaves the rest of the description as it was written. A copy
+ * The pull request is the agent's own, opened from the branch it works on
+ * in that repository; a teammate's is refused, though the token reaches it.
+ * Each file's name carries its bytes' hash, so a picture never changes
+ * under an address a description already draws. The section stands
+ * between two hidden marks, each on a line of its own, so a later call
+ * replaces it whole, a mark quoted in the words is never taken for one, and
+ * the rest of the description stands as it was written, read again just
+ * before the write so an edit saved while the pictures went up is kept. A copy
  * that fails still writes the words, and says the pictures did not go up; a
  * pull request that cannot be read or edited writes nothing.
  */
@@ -64,6 +71,8 @@ const EVIDENCE_BOUNDS = {
   MAX_LINE_CHARS: 300,
   MAX_MEDIA: 6,
   MAX_BODY_CHARS: 65_536,
+  /** How much of a file's hash its name carries. */
+  NAME_HASH_CHARS: 12,
   /** The most of a caption a file's name carries. */
   MAX_SLUG_CHARS: 40,
   /** How many times a commit is made again where another push moved the branch first. */
@@ -141,6 +150,8 @@ export const EVIDENCE_WORDS = {
     `and media, where given, at most ${EVIDENCE_BOUNDS.MAX_MEDIA} files, each an id ${AGENT_TOOL.SHOW_MEDIA} answered and a caption.`,
   UNAVAILABLE: "Not written: GitHub could not be reached. The call may be made again.",
   NO_PULL_REQUEST: "Not written: GitHub has no such pull request in that repository.",
+  NOT_YOURS:
+    "Not written: that pull request is not yours. Write only on a pull request opened from the branch you work on, in that repository.",
   NOT_SHOWN: `Not written: this id names no picture or recording you showed with ${AGENT_TOOL.SHOW_MEDIA} in this transcript:`,
   SOUND: "Not written: a pull request plays no sound clip:",
   TOO_LONG: `Not written: the description would pass GitHub's ${EVIDENCE_BOUNDS.MAX_BODY_CHARS} characters. Write fewer or shorter lines.`,
@@ -198,7 +209,13 @@ interface PostedFile {
 const PullRequestSchema = Schema.Struct({
   html_url: Schema.String,
   body: Schema.NullOr(Schema.String),
+  head: Schema.Struct({
+    ref: Schema.String,
+    repo: Schema.NullOr(Schema.Struct({ full_name: Schema.String })),
+  }),
 });
+
+type PullRequestRead = typeof PullRequestSchema.Type;
 
 const ShaSchema = Schema.Struct({ sha: Schema.String });
 const RefSchema = Schema.Struct({ object: ShaSchema });
@@ -286,15 +303,20 @@ function evidenceSection(
   return [SECTION_MARK.OPEN, ...blocks, SECTION_MARK.CLOSE].join("\n\n");
 }
 
-/** The description with the section in place of the one it holds between the marks, or after it where it holds none. */
+/** The section a description holds: its opening mark and its closing one each standing on a line of its own, so a mark quoted in the words, such as in code, is never taken for one. */
+const STANDING_SECTION = new RegExp(
+  `(?<=^|\\n)${escapedPattern(SECTION_MARK.OPEN)}\\n[\\s\\S]*?\\n${escapedPattern(SECTION_MARK.CLOSE)}(?=\\n|$)`,
+  "u",
+);
+
+/** The text as a regular expression matches it, every character taken as it is. */
+function escapedPattern(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+/** The description with the section in place of the one it holds, or after it where it holds none. */
 function withEvidence(body: string, section: string): string {
-  const open = body.indexOf(SECTION_MARK.OPEN);
-  const close = open < 0 ? -1 : body.indexOf(SECTION_MARK.CLOSE, open);
-
-  if (close >= 0) {
-    return `${body.slice(0, open)}${section}${body.slice(close + SECTION_MARK.CLOSE.length)}`;
-  }
-
+  if (STANDING_SECTION.test(body)) return body.replace(STANDING_SECTION, () => section);
   const kept = body.trimEnd();
 
   return kept === "" ? section : `${kept}\n\n${section}`;
@@ -332,7 +354,8 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
 
     files.push({
       bytes: bytes.value,
-      name: `${index + 1}-${slugOf(each.caption)}.${extension}`,
+      // Note that the name carries the bytes' hash, because a file at an address a description already draws must never change under it.
+      name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.${extension}`,
       drawn:
         type === CONVERSATION_MEDIA_TYPE.MP4 || type === CONVERSATION_MEDIA_TYPE.WEBM
           ? DRAWN.RECORDING
@@ -500,11 +523,66 @@ function readPullRequest(bearer: GitHubBearer, fullName: string, number: number)
   );
 }
 
+/** Whether the pull request is the agent's own: opened from the branch it works on in that repository, not a teammate's or a fork's. */
+function isOwnPullRequest(
+  pullRequest: PullRequestRead,
+  fullName: string,
+  agent: Agent,
+  extra: AgentRepositoryEntry | undefined,
+): boolean {
+  const branch = extra === undefined ? agent.branch : extra.headBranch;
+  const headRepository = pullRequest.head.repo?.full_name.toLowerCase();
+
+  return (
+    branch !== null && pullRequest.head.ref === branch && headRepository === fullName.toLowerCase()
+  );
+}
+
 /**
- * The section written on the pull request the input names, in a repository
- * the agent works in, on the token it pushes with: its files read first,
- * then put on the branch, then the description written with the section in
- * place.
+ * The description written with the section in place, read again just
+ * before, so an edit its author saved while the pictures went up stands;
+ * the address answered, or why nothing was written.
+ */
+const writeDescription = /* @__PURE__ */ Effect.fn("web/evidenceDescription")(function* (
+  bearer: GitHubBearer,
+  fullName: string,
+  number: number,
+  section: string,
+): Effect.fn.Return<Result.Result<string, string>> {
+  const read = yield* Effect.result(readPullRequest(bearer, fullName, number));
+
+  if (Result.isFailure(read)) return Result.fail(EVIDENCE_WORDS.UNAVAILABLE);
+
+  if (Option.isNone(read.success)) return Result.fail(EVIDENCE_WORDS.NO_PULL_REQUEST);
+  const pullRequest = read.success.value;
+  const body = withEvidence(pullRequest.body ?? "", section);
+
+  if (body.length > EVIDENCE_BOUNDS.MAX_BODY_CHARS) return Result.fail(EVIDENCE_WORDS.TOO_LONG);
+
+  const written = yield* Effect.result(
+    bearer.client.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+      ...repositoryParts(fullName),
+      pull_number: number,
+      body,
+    }),
+  );
+
+  if (Result.isFailure(written)) {
+    yield* Effect.logWarning(
+      `A pull request's description was not written: ${written.failure._tag}`,
+    );
+
+    return Result.fail(EVIDENCE_WORDS.UNAVAILABLE);
+  }
+
+  return Result.succeed(pullRequest.html_url);
+});
+
+/**
+ * The section written on the pull request the input names, the agent's own
+ * in a repository it works in, on the token it pushes with: its files read
+ * first, then held to the description's bound, then put on the branch, then
+ * the description written with the section in place.
  */
 const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
   target: ConversationTarget,
@@ -521,7 +599,11 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
   if (Result.isFailure(read)) return evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE);
 
   if (Option.isNone(read.success)) return evidenceRejected(EVIDENCE_WORDS.NO_PULL_REQUEST);
-  const pullRequest = read.success.value;
+
+  if (!isOwnPullRequest(read.success.value, fullName, agent, extra)) {
+    return evidenceRejected(EVIDENCE_WORDS.NOT_YOURS);
+  }
+
   const files = yield* Effect.result(postedFiles(target, input));
 
   if (Result.isFailure(files)) {
@@ -534,39 +616,26 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
 
   if (Result.isFailure(named)) return evidenceRejected(named.failure);
 
-  const address = (name: string) => fileAddress(fullName, input.number, name);
-
-  const bodyWith = (files: readonly PostedFile[]) =>
-    withEvidence(pullRequest.body ?? "", evidenceSection(input.lines, files, address));
+  const sectionWith = (posted: readonly PostedFile[]) =>
+    evidenceSection(input.lines, posted, (name) => fileAddress(fullName, input.number, name));
 
   // Note that the description is held to its bound with every picture drawn before any goes up, because a refusal after the copy would leave files on the branch.
-  if (bodyWith(named.success).length > EVIDENCE_BOUNDS.MAX_BODY_CHARS) {
+  if (
+    withEvidence(read.success.value.body ?? "", sectionWith(named.success)).length >
+    EVIDENCE_BOUNDS.MAX_BODY_CHARS
+  ) {
     return evidenceRejected(EVIDENCE_WORDS.TOO_LONG);
   }
 
   const note = yield* copiedNote(bearer, fullName, input.number, named.success);
   const posted = note === undefined ? named.success : [];
-  const body = bodyWith(posted);
+  const written = yield* writeDescription(bearer, fullName, input.number, sectionWith(posted));
 
-  const written = yield* Effect.result(
-    bearer.client.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
-      ...repositoryParts(fullName),
-      pull_number: input.number,
-      body,
-    }),
-  );
-
-  if (Result.isFailure(written)) {
-    yield* Effect.logWarning(
-      `Conversation ${target.conversationId}'s pull request description was not written: ${written.failure._tag}`,
-    );
-
-    return evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE);
-  }
+  if (Result.isFailure(written)) return evidenceRejected(written.failure);
 
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
-    url: pullRequest.html_url,
+    url: written.success,
     posted: posted.length,
     ...(note === undefined ? undefined : { note }),
   };
