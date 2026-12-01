@@ -40,7 +40,6 @@
     "./microphone-access": "./src/microphone-access.js",
     "./sort-direction": "./src/sort-direction.js",
     "./tab-strip-model": "./src/tab-strip-model.js",
-    "./section-icon-model": "./src/section-icon-model.js",
     "./github-html": "./src/github-html.js",
     "./held-link": "./src/held-link.js",
     "./link-route": "./src/link-route.js",
@@ -104,7 +103,7 @@
     "recharts": "catalog:",
     "remark-gfm": "4.0.1",
     "streamdown": "2.7.1",
-    "tailwind-merge": "3.7.1"
+    "tailwind-merge": "3.7.2"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "catalog:",

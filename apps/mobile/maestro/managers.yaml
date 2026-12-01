@@ -1,4 +1,4 @@
-# managers.yaml -- the workspace's Managers: their section leading the Tasks list above Pinned, the pinned ones under Pinned among its tasks by their pins and a kept one in its section, the Managers head wearing the Manager's glyph, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the section's +, its press opening its chat (its messages to the account alone, its other words left out, a message's reactions under it and any emoji given from its long press), its face changed in the full-screen face picker from its row's Change face…, its page's ⋯, and its Settings, a character and an emoji each in the swatch's color, its Settings from the chat's ⋯ and the page listing its repositories, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
+# managers.yaml -- the workspace's Managers: their section leading the Tasks list above Pinned, the pinned ones under Pinned among its tasks by their pins and a kept one in its section, the Managers head wearing the Manager's glyph, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the section's +, its press opening its chat (its messages to the account alone, its other words left out, a message's reactions under it and any emoji given from its long press), its face changed in the full-screen face picker from its row's Change face…, its page's ⋯, and its Settings, a character, an emoji, and a Lucide glyph each in the swatch's color, its Settings from the chat's ⋯ and the page listing its repositories, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -177,6 +177,15 @@ env:
 - assertVisible: "Quick reactions"
 - waitForAnimationToEnd
 - takeScreenshot: managers-reaction-picker-open
+# Its bar of categories across the top, the panel's glyphs, scrolls the grid
+# to one, ruled under it, its name standing at the top while its emoji
+# scroll under it; the bar's is the first "Animals & Nature" on screen.
+- tapOn:
+    text: "Animals & Nature"
+    index: 0
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-reaction-picker-nature
 - tapOn: "Search emoji"
 - inputText: "heart"
 - extendedWaitUntil:
@@ -295,6 +304,26 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-emoji
+# Icons offers the section picker's Lucide glyphs, Suggested first, each
+# bare in the swatch's ink, and a glyph tapped is the face in that color.
+- tapOn:
+    id: "manager-face"
+- tapOn: "Icons"
+- extendedWaitUntil:
+    visible: "Suggested"
+    timeout: 10000
+- tapOn: "Color, .*"
+- extendedWaitUntil:
+    visible: "Blue"
+    timeout: 10000
+- tapOn: "Blue"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-face-icons
+- tapOn: "Rocket"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-settings-icon
 - tapOn: "Cancel"
 # The bar's Overview opens what the Manager is doing: its counts, the two
 # agents it started, and the pull request the invitations agent opened.

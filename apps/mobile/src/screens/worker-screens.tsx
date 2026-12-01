@@ -37,6 +37,7 @@ import {
   useWholeParts,
 } from "../agents/use-agent.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
+import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -122,6 +123,15 @@ export function WorkerScreen() {
   const title =
     delegated?.job ?? (cardTitle(transcript?.word?.title ?? "") || WORKER_WORDS.SUBAGENT);
 
+  // Note that the worker's turns stand under its job's name, its harness unknown to its page.
+  const writers = useTranscriptWriters({
+    name: title,
+    harness: undefined,
+    face: undefined,
+    readerId,
+    workspaceId: shown?.workspaceId,
+  });
+
   const subtitle = [status === undefined ? undefined : agentStateWords(status), delegated?.pair]
     .filter((each) => each !== undefined && each !== "")
     .join(" · ");
@@ -137,6 +147,7 @@ export function WorkerScreen() {
       <GlassDock bar={<LatestFoot />}>
         <AgentTranscript
           items={items}
+          writers={writers}
           head={null}
           empty={{
             title: failed ? WORKER_WORDS.FAILED : WORKER_WORDS.READING,

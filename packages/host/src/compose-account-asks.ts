@@ -7,7 +7,7 @@
  * while held, the keys and the token told on their slices (`liveTold`) and
  * the beats as their own event, to the app state every window draws; and the
  * live follows of each workspace's memories Settings › Memory
- * holds and of the account's hosts Settings › Hosts holds, followed into the
+ * holds and of the account's hosts Settings › Machines holds, followed into the
  * sync engine's pool (`memory-follow.ts`, `hosts-follow.ts`) and told on
  * their slices (`liveTold`), a forget or a removal drawn gone over them the
  * moment it is asked. A write's answer of the keys or the token is laid where
@@ -173,7 +173,7 @@ export interface AccountAsksComposer extends Composer {
 interface LiveFollows {
   /** Every workspace's memories Settings › Memory holds, by the workspace. */
   readonly memories: HeldSlice<MemoriesKey>;
-  /** The account's hosts Settings › Hosts holds, by the account. */
+  /** The account's hosts Settings › Machines holds, by the account. */
   readonly hosts: HeldSlice<string>;
   /** The windows' one hold on the hosts, under the account signed in. */
   readonly hostsHold: AccountHeld;
@@ -691,7 +691,7 @@ function actsOf(
     HOSTS_PAIRING_READ: ({ code }) => asked(client.readHostPairing(code)),
     HOSTS_PAIRING_APPROVE: ({ code }) => asked(client.approveHostPairing(code)),
     HOSTS_PAIRING_DENY: ({ code }) => asked(client.denyHostPairing(code)),
-    // The hosts are held for the windows while Settings › Hosts draws them, under the account signed in; a removal is drawn gone over them the moment it is asked.
+    // The hosts are held for the windows while Settings › Machines draws them, under the account signed in; a removal is drawn gone over them the moment it is asked.
     HOSTS_FOLLOW: {
       hold: () => hostsHold.hold,
       retry: () => retriedFor(dependencies.accountId, hosts),

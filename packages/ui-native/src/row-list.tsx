@@ -66,6 +66,7 @@ import {
 import { useColorScheme } from "react-native";
 import { useAnnounced, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
+import { FloatingRoomRow } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -529,6 +530,8 @@ export function RowList({
                   </RowChoosingContext>
                 </RowSearchedContext>
                 {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
+                {/* Note that a round floating over the list leaves its room under the last row, so the row scrolls clear of it. */}
+                <FloatingRoomRow />
               </RowSidebarPickedContext>
             </RowSelectedContext>
           </RowOpenContext>

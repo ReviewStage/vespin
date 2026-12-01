@@ -95,7 +95,7 @@ import {
 } from "./suggestion-look.js";
 import { type BrandColors, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { RADIUS, SPACE } from "./tokens/space.js";
-import { MONOSPACE_FONT, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
+import { MONOSPACE_FONT, PROSE_LEADING, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
 import { Video } from "./video.js";
 
 /** Each heading level's size and weight, a step above the body's words, never past a page's own heading. */
@@ -872,6 +872,7 @@ function Line({
   const openings = lineOpenings(runs, drawing);
   const heard = lineHeard(runs, drawing);
   const lined = { ...drawing, lineSize: style?.fontSize ?? drawing.lineSize };
+  const leading = lineLeading(drawing.prose, style);
 
   const actions =
     openings.length === 0
@@ -889,7 +890,7 @@ function Line({
       {...(heading === true ? { accessibilityRole: "header" as const } : {})}
       {...actions}
       {...(onFirstLine === undefined ? {} : { onTextLayout: firstLineOf(onFirstLine) })}
-      style={[drawing.prose, style]}
+      style={[drawing.prose, style, leading]}
     >
       <Runs runs={runs} drawing={lined} />
       {after === undefined ? null : (
@@ -1838,11 +1839,28 @@ function Blocks({
 /** How a run of words is set: as a message's, in the body's size and ink, as a row's muted line under its title, an option's detail say, or in the body's size in the muted ink, as an ask asked no longer stands stepped back (`SteppedBack`). */
 export const MARKDOWN_LOOK = {
   MESSAGE: "message",
+  /** A conversation's words, a flat message's (`MessageRow`) and an agent's under its name: a message's, its lines at the prose's leading (`PROSE_LEADING`). */
+  CONVERSATION: "conversation",
   LINE: "line",
   STEPPED_BACK: "stepped-back",
 } as const;
 
 export type MarkdownLook = (typeof MARKDOWN_LOOK)[keyof typeof MARKDOWN_LOOK];
+
+/**
+ * How tall a line of its own size stands (`style`) where the look sets its
+ * words' leading, such as a conversation's (`PROSE_LEADING`): the look's
+ * share of the line's size, so a heading keeps its words' room rather than
+ * the body's height; none where the look sets none or the line keeps the
+ * look's size.
+ */
+function lineLeading(prose: TextStyle, style: TextStyle | undefined): TextStyle | undefined {
+  const size = style?.fontSize;
+
+  if (prose.lineHeight === undefined || size === undefined) return undefined;
+
+  return { lineHeight: (size * prose.lineHeight) / (prose.fontSize ?? PROSE_SIZE) };
+}
 
 /** What a line's words are set in, by the look and the window's colors. */
 function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {
@@ -1853,6 +1871,12 @@ function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {
       return { fontSize: PROSE_SIZE, color: colors.TEXT_MUTED };
     case MARKDOWN_LOOK.MESSAGE:
       return { fontSize: PROSE_SIZE, color: colors.TEXT_BODY };
+    case MARKDOWN_LOOK.CONVERSATION:
+      return {
+        fontSize: PROSE_SIZE,
+        lineHeight: PROSE_SIZE * PROSE_LEADING,
+        color: colors.TEXT_BODY,
+      };
   }
 }
 

@@ -20,6 +20,8 @@ import {
   chatWorkWords,
   MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
+import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { ModelProvider } from "@repo/features/models-wire";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { workingTime } from "@repo/features/time-format";
 import type { SentWords } from "@repo/features/tool-call-model";
@@ -56,16 +58,7 @@ import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessib
 import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { CallMarkRule } from "./call-mark.js";
-import {
-  CHANNEL_SEAT,
-  type ChannelFaces,
-  ChannelMessage,
-  NewRule,
-  SenderPress,
-  ThreadReplies,
-  ThreadRule,
-} from "./channel-row.js";
-import { BUBBLE_PADDING, BUBBLE_SHARE, CHAT_SIDE, ChatBubble, chatRunOf } from "./chat-bubble.js";
+import { NewRule, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
@@ -92,10 +85,25 @@ import { emojiIndex, IconPickerEmojiSheet } from "./icon-picker-emoji.js";
 import { InlineHost } from "./inline-host.js";
 import { useKept } from "./kept.js";
 import { ROW_ACTION_TONE } from "./list-row.js";
-import { Markdown, type MarkdownWordPicture, Picture, QUOTE_INSET, Quote } from "./markdown.js";
-import { IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
+import {
+  MARKDOWN_LOOK,
+  Markdown,
+  type MarkdownWordPicture,
+  Picture,
+  QUOTE_INSET,
+  Quote,
+} from "./markdown.js";
+import { AgentTile, IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
 import { MediaCaption } from "./media-caption.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
+import {
+  FaceHost,
+  MESSAGE_SEAT,
+  type MessageFaces,
+  MessageRow,
+  SenderFace,
+  SenderPress,
+} from "./message-row.js";
 import { NativeText as Text } from "./native-text.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
@@ -108,7 +116,7 @@ import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, RADIUS, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, RADIUS, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 import { CALL_SYMBOL } from "./transcript-look.js";
 import {
@@ -127,9 +135,11 @@ import {
   type SaidPicture,
   SHOWN_MEDIA,
   type ShownMedia,
+  standsUnderWriter,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
   type TranscriptPlace,
+  type TurnHead,
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
 import { TurnEndLine } from "./turn-end-line.js";
@@ -138,12 +148,6 @@ import { Video } from "./video.js";
 
 /** Who the reader's own line is from, as a picture's viewer names it. */
 const SENT_BY_YOU = "You";
-
-/** How far a sent line stands from the line of its run beside it, so a run's bubbles stand 2 pt apart, as Messages draws a sender's run; runs stand `SPACE.ROW` twice apart. */
-const RUN_GAP = 1;
-
-/** How far a chat's message pads above, within its sender's run, and below, so a run's messages stand 8 pt apart, as the panel's channel spaces them; a run opens `SPACE.ROW` above its first. */
-const CHANNEL_RUN_GAP = SPACE.TIGHT;
 
 /** How far a row a fold or a group holds stands in, for each step it is held. */
 const DEPTH_INSET = 18;
@@ -233,8 +237,8 @@ const styles = StyleSheet.create({
   chatWorking: { flexDirection: "row", alignItems: "center", paddingVertical: SPACE.ROW },
   // Note that the face stands centered where the messages' faces stand, and the seat as wide as theirs with its gap, so the chevron and words start from the words column.
   chatWorkingSeat: {
-    width: CHANNEL_SEAT,
-    paddingRight: CHANNEL_SEAT - MARK_SIZE.AVATAR,
+    width: MESSAGE_SEAT,
+    paddingRight: GLYPH_GAP.MESSAGE,
     alignItems: "center",
   },
   chatWorkingHead: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.TIGHT * 2 },
@@ -254,12 +258,12 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.CARD,
   },
   row: { paddingHorizontal: SPACE.EDGE, paddingVertical: SPACE.TIGHT },
-  saidRow: { alignItems: "flex-end", gap: SPACE.TIGHT + 2, paddingVertical: SPACE.ROW },
-  // Note that the line's menu spans the row, so its bubble stands at the row's end inside it as it stands outside.
-  saidHeld: { alignSelf: "stretch", alignItems: "flex-end" },
-  undelivered: { alignSelf: "flex-end", paddingTop: SPACE.TIGHT },
-  // Note that a line anyone but the reader sent stands at the column's leading edge, its pictures, files and bubble with it, as the panel stands a received line at its left.
-  received: { alignItems: "flex-start" },
+  // Note that a message pads its sides alone, since it stands its own room over it (`MessageRow`).
+  message: { paddingHorizontal: SPACE.EDGE },
+  seated: { paddingLeft: MESSAGE_SEAT },
+  // Note that a card a line stands in, an automation's prompt or an agent's description, spans the row under what it says it is from.
+  cardRow: { gap: SPACE.TIGHT + 2, paddingTop: SPACE.MESSAGE },
+  undelivered: { alignSelf: "flex-start", paddingTop: SPACE.TIGHT },
   // Note that the turn's acts stand their first glyph flush with the words above it, each glyph centered in its 44 pt target.
   turnActs: { alignSelf: "flex-start", marginStart: -(PRESS_SIZE - MARK_SIZE.GLYPH) / 2 },
   originBody: { alignSelf: "stretch", gap: SPACE.TIGHT },
@@ -278,7 +282,6 @@ const styles = StyleSheet.create({
     paddingVertical: SPACE.ROW,
   },
   openingWords: { gap: SPACE.ROW, paddingHorizontal: SPACE.EDGE - 4, paddingBottom: SPACE.ROW },
-  stamp: { alignSelf: "center", fontWeight: "500", paddingBottom: SPACE.TIGHT },
   callLine: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW - 2, minHeight: 28 },
   callWords: { flex: 1, flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0 },
   wrapped: { flexWrap: "wrap" },
@@ -383,7 +386,7 @@ function rowWidth(column: number, depth = 0): number {
 /** How much further a Manager's chat's work stands in than a transcript's: its first step is the messages' words column, past their faces, as the panel's chat stands a turn's work; none for any other row. */
 function chatWorkShift(item: TranscriptItem, drawing: RowDrawing): number {
   return item.place.work !== undefined && drawing.channel !== undefined
-    ? CHANNEL_SEAT - DEPTH_INSET
+    ? MESSAGE_SEAT - DEPTH_INSET
     : 0;
 }
 
@@ -395,11 +398,6 @@ function rowInset(item: TranscriptItem, drawing: RowDrawing): InsetResult {
 /** How wide a row's own content stands, inside its sides and wherever it stands in (`rowInset`). */
 function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
   return rowWidth(drawing.column, item.depth) - chatWorkShift(item, drawing);
-}
-
-/** The widest a sent line's words stand inside its bubble, in a column of `column` points, past any room its sender's face takes (`room`). */
-function bubbleWordsWidth(column: number, room = 0): number {
-  return Math.floor((rowWidth(column) - room) * BUBBLE_SHARE) - BUBBLE_PADDING.HORIZONTAL * 2;
 }
 
 /** What the press in a message's Add reaction that opens the picker over every emoji is called. */
@@ -593,7 +591,7 @@ function ShownRun({
 }
 
 /**
- * A message of a Manager's chat as a channel's row (`ChannelMessage`): its
+ * A message of a Manager's chat as a flat message (`MessageRow`): its
  * sender's face, name, and time where it opens their run, then what it
  * carried, its pictures and files, then its words, held for its menu,
  * which leads with Reply in thread where the channel opens threads and
@@ -610,10 +608,10 @@ function ChannelSaid({
 }: {
   readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
   readonly sender: ChatSender;
-  readonly faces: ChannelFaces;
+  readonly faces: MessageFaces;
   readonly drawing: RowDrawing;
 }) {
-  const width = rowWidth(drawing.column) - CHANNEL_SEAT;
+  const width = rowWidth(drawing.column) - MESSAGE_SEAT;
   const open = drawing.onOpenChatThread;
   const thread = open === undefined ? undefined : item.thread;
   // Note that a line's words are drawn as marked, each picture its sender put in standing as its chip (`drawn`), while its menu copies the words sent.
@@ -639,9 +637,10 @@ function ChannelSaid({
   const threadAct = [...replyAct, ...turnWorkActs(item, drawing)];
 
   const message = (
-    <ChannelMessage
-      sender={sender}
-      faces={faces}
+    <MessageRow
+      name={sender.name}
+      face={<SenderFace sender={sender} faces={faces} size={MARK_SIZE.MESSAGE_FACE} />}
+      address={sender.address}
       opens={!item.joinsAbove}
       stamp={item.stamp}
       onOpenLink={drawing.onOpenLink}
@@ -697,6 +696,7 @@ function ChannelSaid({
               <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
                 <Markdown
                   words={words}
+                  look={MARKDOWN_LOOK.CONVERSATION}
                   typed={!sender.manager}
                   repository={drawing.repository}
                   onOpenLink={drawing.onOpenLink}
@@ -718,7 +718,7 @@ function ChannelSaid({
         <ThreadReplies thread={thread} faces={faces} onOpen={open} />
       )}
       <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
-    </ChannelMessage>
+    </MessageRow>
   );
 
   // Note that a line of no words and nothing it carried or showed offers Reply in thread on a long press of its head, since it holds nothing to hold.
@@ -727,15 +727,7 @@ function ChannelSaid({
     (item.pictures ?? []).length + (item.files ?? []).length + (item.shown ?? []).length === 0;
 
   return (
-    <View
-      style={[
-        styles.row,
-        {
-          paddingTop: item.joinsAbove ? CHANNEL_RUN_GAP : SPACE.ROW,
-          paddingBottom: CHANNEL_RUN_GAP,
-        },
-      ]}
-    >
+    <View style={styles.message}>
       {bare ? (
         <HeldMenu acts={threadAct} groups={reacting} width={rowWidth(drawing.column)}>
           {message}
@@ -1721,6 +1713,24 @@ function UndeliveredUnder({ line }: { readonly line: UndeliveredLine | undefined
   );
 }
 
+/**
+ * Who an agent's own page names its messages by, as flat messages
+ * (`MessageRow`): the agent, whose turns open under its tile or a Manager's
+ * face and its name, the reader, whose own lines stand under their name and
+ * picture, and the pictures of the people who sent the rest.
+ */
+export interface TranscriptWriters {
+  readonly agent: {
+    readonly name: string;
+    /** The provider whose harness the agent runs in, whose mark its tile wears; none where it is not known. */
+    readonly harness: ModelProvider | undefined;
+    /** A Manager's face, in its tile's place; none for any other agent. */
+    readonly face: ManagerFaceValue | undefined;
+  };
+  readonly reader: { readonly name: string; readonly userId: string | undefined };
+  readonly faces: MessageFaces;
+}
+
 /** What drawing the list's rows needs beyond the rows. */
 interface RowDrawing {
   readonly repository: string | null | undefined;
@@ -1774,7 +1784,11 @@ interface RowDrawing {
   /** That a line of the reader's did not go, by the id it is drawn under, with what mends it; none for a line that went. */
   readonly undelivered?: ((lineId: string) => UndeliveredLine | undefined) | undefined;
   /** The faces of a Manager's chat, which draws as a channel, each message headed by its sender's face and name, where the transcript is one; none for any other agent. */
-  readonly channel?: ChannelFaces | undefined;
+  readonly channel?: MessageFaces | undefined;
+  /** On an agent's own page, who its messages are written by, each line and turn headed by its writer's face and name; none in a Manager's chat (`channel`), or where the page names none, when a line's sender is named alone and a turn stands with no head. */
+  readonly writers?: TranscriptWriters | undefined;
+  /** The same drawing for a row standing past its turn's head (`standsUnderWriter`), its column narrower by the seat; set by the list where the page names its writers. */
+  readonly seated?: RowDrawing | undefined;
   /** Opens a Manager chat message's thread, by the message it hangs on, from Reply in thread or the summary of its replies; none where the chat opens no thread, as on a thread's own page. */
   readonly onOpenChatThread?: ((root: string) => void) | undefined;
   /** The reset credit the agent's plan offers, which a usage limit's pause still standing draws as Use reset; none where it offers none. */
@@ -2116,6 +2130,186 @@ function saidAt(
   return undefined;
 }
 
+/** When a card's line was sent, over its card, in the time's muted ink, since a card stands under no writer's name to stand it beside. */
+function SaidTime({ stamp }: { readonly stamp: string }) {
+  const colors = useColors();
+
+  return <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{stamp}</Text>;
+}
+
+/** No faces, where a page names none: each person stands by their letters. */
+const NO_FACES: MessageFaces = { manager: undefined };
+
+/**
+ * A line sent to an agent on its own page as a flat message (`MessageRow`),
+ * as the panel's channel stands one: who sent it, by their face and name
+ * with when, where it opens their run, the reader's own under their own
+ * name; then where it came from (`OriginFrom`) or what it answers
+ * (`LineHead`), its pictures and files, its words, held for its menu, and a
+ * webhook's body. An automation's prompt, the description an agent was
+ * handed, or a worker's task stands across the row in its card instead,
+ * under where it came from, as the panel's cards stand.
+ */
+function LineSaid({
+  item,
+  drawing,
+}: {
+  readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
+  readonly drawing: RowDrawing;
+}) {
+  const { writers } = drawing;
+
+  // Note that the pictures a line carried that its words name none of stand over its words, as the panel stands a message's photos: one by the media's one rule, several as a set side by side; a picture its words name stands where they name it, as its chip. A line's pictures name who sent it and when in their viewer's bar, and its other files, such as a PDF, stand under them as their chips.
+  const carried = (
+    <>
+      <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
+        <PictureSet
+          atEnd={false}
+          pictures={(item.pictures ?? []).map((picture) => ({
+            key: picture.key,
+            source: picture.url ?? saidSource(drawing, picture.pictureId),
+            alt: picture.name,
+            onRetry:
+              picture.pictureId === undefined ? undefined : retryOf(drawing, picture.pictureId),
+          }))}
+        />
+      </PictureOriginProvider>
+      {(item.files ?? []).map((file) => (
+        <FileChip
+          key={file.key}
+          atEnd={false}
+          held={file.base64 !== undefined}
+          name={file.name}
+          mediaType={file.mediaType}
+          source={sentFileSource(drawing, item.place.row, file)}
+          size={file.size}
+          onRetry={sentFileRetry(drawing, item.place.row, file)}
+        />
+      ))}
+    </>
+  );
+
+  // Note that a card's line stands what it carried over the card, as a sent line stands it over its words, so a description's pictures stand whether or not the card is open.
+  if (item.card !== undefined) {
+    return (
+      <View style={[styles.row, styles.cardRow]}>
+        {item.from === undefined ? null : (
+          <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
+        )}
+        {item.stamp === undefined ? null : <SaidTime stamp={item.stamp} />}
+        {carried}
+        <OpeningCard item={item} card={item.card} drawing={drawing} />
+        <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
+      </View>
+    );
+  }
+
+  // Note that a line no one is named for, such as a started agent's first, whose head names who started it, stands past the seat with no head of its own.
+  const name = item.received ? item.sender : (writers?.reader.name ?? SENT_BY_YOU);
+  const opens = name !== undefined && !item.joinsAbove;
+  const userId = item.received ? item.by : writers?.reader.userId;
+  const width = rowWidth(drawing.column) - MESSAGE_SEAT;
+
+  return (
+    <View style={styles.message}>
+      <MessageRow
+        name={name ?? ""}
+        face={
+          <SenderFace
+            sender={{ name: name ?? "", manager: false, userId }}
+            faces={writers?.faces ?? NO_FACES}
+            size={MARK_SIZE.MESSAGE_FACE}
+          />
+        }
+        address={item.senderAddress}
+        opens={opens}
+        stamp={item.stamp}
+        onOpenLink={drawing.onOpenLink}
+      >
+        {item.from === undefined ? null : (
+          <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
+        )}
+        {/* Note that a head names its sender where no name over it does, as the panel's head reads on from their name. */}
+        {item.head === undefined ? null : (
+          <LineHead
+            head={item.head}
+            sender={opens ? undefined : item.sender}
+            senderAddress={item.senderAddress}
+            drawing={drawing}
+          />
+        )}
+        {carried}
+        {/* Note that a line of no words, files alone or another agent's message whose words were only its head, draws no words, as the panel's draws none; a line of pictures alone draws them as their chips in its words (`drawn`), while its menu copies the words sent. */}
+        {(item.drawn ?? item.words).trim() === "" ? null : (
+          <MessageMenu
+            words={item.words}
+            at={item.at}
+            // Note that a line that reached a turn under way stands in the turn's message, so it is linked by its own row's id.
+            link={drawing.messageLink?.(item.place.row)}
+            more={drawing.messageMore?.(item)}
+            groups={drawing.messageGroups?.(item)}
+            width={width}
+          >
+            <View>
+              {/* Note that Select text selects the words in the row itself (`MessageWords`). */}
+              <MessageWords>
+                {/* Note that a picture its words draw as its chip names who sent it and when in its viewer's bar, as the pictures over them do. */}
+                <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
+                  <Markdown
+                    words={item.drawn ?? item.words}
+                    look={MARKDOWN_LOOK.CONVERSATION}
+                    typed
+                    repository={drawing.repository}
+                    onOpenLink={drawing.onOpenLink}
+                    width={width}
+                    wordPictures={item.wordPictures}
+                    wordPicture={(picture) =>
+                      wordPictureOf(drawing, item.wordPictures?.get(picture))
+                    }
+                  />
+                </PictureOriginProvider>
+              </MessageWords>
+            </View>
+          </MessageMenu>
+        )}
+        {item.body === undefined ? null : <OriginBody body={item.body} />}
+        <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
+      </MessageRow>
+    </View>
+  );
+}
+
+/**
+ * The head an agent's turn opens under on its own page, as a flat message
+ * opens its writer's run (`MessageRow`): the agent's tile, or a Manager's
+ * face, then its name and when the turn began (`head`), its rows standing
+ * past the seat under it.
+ */
+function TurnWriter({
+  agent,
+  head,
+}: {
+  readonly agent: TranscriptWriters["agent"];
+  readonly head: TurnHead;
+}) {
+  return (
+    <View style={styles.message}>
+      <MessageRow
+        name={agent.name}
+        face={
+          <FaceHost size={MARK_SIZE.MESSAGE_FACE}>
+            <AgentTile harness={agent.harness} face={agent.face} size={MARK_SIZE.MESSAGE_FACE} />
+          </FaceHost>
+        }
+        opens
+        stamp={head.stamp}
+      >
+        {null}
+      </MessageRow>
+    </View>
+  );
+}
+
 /**
  * One of the transcript's rows, as its kind draws it. Note that it is drawn
  * again only as its item or the list's drawing moves, because a working
@@ -2135,6 +2329,20 @@ const TranscriptRow = memo(function TranscriptRow({
   const pageChevron = useScaledSize(MARK_SIZE.GLYPH - 3);
   const copyWords = useCopyWords();
 
+  // Note that an agent's own rows stand past the seat of the head its turn opened under, which stands over its first, as a flat message's words stand past its writer's face.
+  if (drawing.seated !== undefined && drawing.writers !== undefined && standsUnderWriter(item)) {
+    return (
+      <View>
+        {item.opensTurn === undefined ? null : (
+          <TurnWriter agent={drawing.writers.agent} head={item.opensTurn} />
+        )}
+        <View style={styles.seated}>
+          <TranscriptRow item={item} drawing={drawing.seated} />
+        </View>
+      </View>
+    );
+  }
+
   switch (item.kind) {
     case TRANSCRIPT_ITEM.SAID: {
       // Note that a Manager's chat stands every message as a channel's row, whoever sent it, as the panel's chat does.
@@ -2149,109 +2357,7 @@ const TranscriptRow = memo(function TranscriptRow({
         );
       }
 
-      return (
-        <View
-          style={[
-            styles.row,
-            styles.saidRow,
-            item.received ? styles.received : null,
-            item.joinsAbove ? { paddingTop: RUN_GAP } : null,
-            item.joinsBelow ? { paddingBottom: RUN_GAP } : null,
-          ]}
-        >
-          {item.stamp === undefined ? null : (
-            <Text style={[styles.stamp, { fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }]}>
-              {item.stamp}
-            </Text>
-          )}
-          {item.from === undefined ? null : (
-            <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
-          )}
-          {/* Note that a line under a head names its sender inside it, as the panel's head reads on from their name, so the head stands even in a run. */}
-          {item.head !== undefined ? (
-            <LineHead
-              head={item.head}
-              sender={item.sender}
-              senderAddress={item.senderAddress}
-              drawing={drawing}
-            />
-          ) : item.sender === undefined || item.joinsAbove ? null : (
-            <SenderName
-              name={item.sender}
-              address={item.senderAddress}
-              onOpenLink={drawing.onOpenLink}
-            />
-          )}
-          {/* Note that the pictures a line carried that its words name none of stand over its words at its end, as Messages and the panel stand a message's photos over its bubble: one by the media's one rule, several as a set side by side; a picture its words name stands where they name it, as its chip. */}
-          {/* Note that a line's pictures name who sent it and when in their viewer's bar, the reader's own as theirs. */}
-          <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
-            <PictureSet
-              atEnd={!item.received}
-              pictures={(item.pictures ?? []).map((picture) => ({
-                key: picture.key,
-                source: picture.url ?? saidSource(drawing, picture.pictureId),
-                alt: picture.name,
-                onRetry:
-                  picture.pictureId === undefined ? undefined : retryOf(drawing, picture.pictureId),
-              }))}
-            />
-          </PictureOriginProvider>
-          {/* Note that the other files a line carried, such as a PDF, stand under its pictures as their chips, as the panel stands a message's files over its bubble. */}
-          {(item.files ?? []).map((file) => (
-            <FileChip
-              key={file.key}
-              atEnd={!item.received}
-              held={file.base64 !== undefined}
-              name={file.name}
-              mediaType={file.mediaType}
-              source={sentFileSource(drawing, item.place.row, file)}
-              size={file.size}
-              onRetry={sentFileRetry(drawing, item.place.row, file)}
-            />
-          ))}
-          {/* Note that a line of no words, files alone or another agent's message whose words were only its head, draws no empty bubble, as the panel's draws none, and an automation's prompt or an agent's description stands in its card rather than a bubble. */}
-          {item.card !== undefined ? (
-            <OpeningCard item={item} card={item.card} drawing={drawing} />
-          ) : (item.drawn ?? item.words).trim() === "" ? null : (
-            <MessageMenu
-              words={item.words}
-              at={item.at}
-              // Note that a line that reached a turn under way stands in the turn's message, so it is linked by its own row's id.
-              link={drawing.messageLink?.(item.place.row)}
-              more={drawing.messageMore?.(item)}
-              groups={drawing.messageGroups?.(item)}
-              width={rowWidth(drawing.column)}
-            >
-              <View style={[styles.saidHeld, item.received ? styles.received : null]}>
-                <ChatBubble
-                  side={item.received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
-                  run={chatRunOf(item.joinsAbove, item.joinsBelow)}
-                >
-                  {/* Note that Select text selects the words in the bubble itself, as Messages does (`MessageWords`). */}
-                  <MessageWords>
-                    {/* Note that a picture its words draw as its chip names who sent it and when in its viewer's bar, as the pictures over them do. */}
-                    <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
-                      <Markdown
-                        words={item.drawn ?? item.words}
-                        typed
-                        repository={drawing.repository}
-                        onOpenLink={drawing.onOpenLink}
-                        width={bubbleWordsWidth(drawing.column)}
-                        wordPictures={item.wordPictures}
-                        wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
-                      />
-                    </PictureOriginProvider>
-                  </MessageWords>
-                </ChatBubble>
-              </View>
-            </MessageMenu>
-          )}
-          {item.body === undefined || item.card !== undefined ? null : (
-            <OriginBody body={item.body} />
-          )}
-          <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
-        </View>
-      );
+      return <LineSaid item={item} drawing={drawing} />;
     }
 
     case TRANSCRIPT_ITEM.FOOT:
@@ -2351,7 +2457,7 @@ const TranscriptRow = memo(function TranscriptRow({
           inset={
             drawing.channel === undefined || item.depth > 0
               ? rowInset(item, drawing)
-              : { paddingLeft: SPACE.EDGE + CHANNEL_SEAT }
+              : { paddingLeft: SPACE.EDGE + MESSAGE_SEAT }
           }
         />
       );
@@ -2360,7 +2466,7 @@ const TranscriptRow = memo(function TranscriptRow({
       const mediaInset =
         drawing.channel === undefined || item.depth > 0
           ? rowInset(item, drawing)
-          : { paddingLeft: SPACE.EDGE + CHANNEL_SEAT };
+          : { paddingLeft: SPACE.EDGE + MESSAGE_SEAT };
 
       // Note that each picture's long press leads with Show work where its message opens a turn's work, since a message of pictures alone joined to the run above draws no row of its own to hold.
       const workActs = turnWorkActs(item, drawing);
@@ -2564,7 +2670,7 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction"> & {
 };
 
 /** What a list's caller hands its rows: the drawing less what the list measures and places itself. */
-type HandedDrawing = Omit<RowDrawing, "column" | "placeCall" | "onPickReaction">;
+type HandedDrawing = Omit<RowDrawing, "column" | "placeCall" | "onPickReaction" | "seated">;
 
 /** A drawing's presses, by their names (`onOpenLink`, `onToggle`), which a row calls only as it is pressed. */
 const PRESS_NAME = /^on[A-Z]/;
@@ -2645,12 +2751,17 @@ function useRowDrawing(
     });
 
     // SAFETY: every field is the kept drawing's own, each press standing in for the one of its name.
-    return {
+    const row: RowDrawing = {
       ...(Object.fromEntries(fields) as HandedDrawing),
       column,
       placeCall,
       onPickReaction,
     };
+
+    // Note that a page naming its writers stands its agent's rows past their turn's head, in a column that much narrower, made once with the drawing rather than for each row.
+    return row.writers === undefined
+      ? row
+      : { ...row, seated: { ...row, column: column - MESSAGE_SEAT } };
   }, [kept, column, placeCall, onPickReaction, letGo]);
 }
 

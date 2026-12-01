@@ -1,20 +1,24 @@
-// manager-face-picker.tsx -- where a Manager's face is picked on iOS: the app's one icon picker (`IconPickerSheet`) over Characters and Emoji, as the panel picks a face, in the color its swatch holds.
+// manager-face-picker.tsx -- where a Manager's face is picked on iOS: the app's one icon picker (`IconPickerSheet`) over Characters, Icons, and Emoji, as the panel picks a face, in the color its swatch holds.
 
-import { type EmojiGroup, emojiGroups } from "@repo/features/emoji-model";
 import {
+  MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR_NAME,
   type ManagerFace,
   type ManagerFaceColor,
   managerFaceName,
 } from "@repo/features/manager-face";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useColorScheme } from "react-native";
+import { useEmoji } from "./emoji-read.js";
+import { readGlyphs } from "./glyph-choices.js";
 import { ICON_PICKER_LOOK, type IconPickerChoice, IconPickerSheet } from "./icon-picker.js";
 import {
   managerColorFill,
   managerFaceAsset,
   managerFaceEdge,
   managerFaceFill,
+  managerFaceGlyph,
+  managerFaceInk,
 } from "./manager-face-look.js";
 import {
   FACE_COLORS,
@@ -28,6 +32,7 @@ import {
 } from "./manager-face-picker-model.js";
 import { MANAGER_FACE_SEAT, ManagerFace as ManagerFaceMark } from "./marks.js";
 import { PictureRow } from "./settings-form.js";
+import { useColors } from "./tokens/colors.js";
 
 /** The picker's words, the panel's own (`@repo/ui`'s `ManagerFacePicker`). */
 const WORDS = {
@@ -39,81 +44,48 @@ const WORDS = {
   LOADING: "Loading emoji…",
 } as const;
 
-/** Every emoji by category, read once, the first time a picker asks. */
-let emojiRead: Promise<readonly EmojiGroup[]> | undefined;
-
-/**
- * Every emoji by category, `@repo/features/emoji-data`'s, read the first time a
- * picker shows its Emoji tab or a search is typed. Note that the data is
- * imported only then, because it is some 220 KB of data that would otherwise
- * be evaluated in every launch before the first frame; a read that fails is
- * forgotten, so the next one tries again.
- */
-function readEmoji(): Promise<readonly EmojiGroup[]> {
-  if (emojiRead !== undefined) return emojiRead;
-
-  const read = import("@repo/features/emoji-data").then((module) => emojiGroups(module.EMOJI_DATA));
-
-  read.catch(() => {
-    emojiRead = undefined;
-  });
-  emojiRead = read;
-
-  return read;
-}
-
-/** Every emoji by category once `wanted` and read; none before. */
-function useEmoji(wanted: boolean): readonly EmojiGroup[] | undefined {
-  const [emoji, setEmoji] = useState<readonly EmojiGroup[] | undefined>(undefined);
-
-  useEffect(() => {
-    if (!wanted || emoji !== undefined) return;
-    let standing = true;
-
-    readEmoji().then(
-      (read) => {
-        if (standing) setEmoji(read);
-      },
-      () => undefined,
-    );
-
-    return () => {
-      standing = false;
-    };
-  }, [wanted, emoji]);
-
-  return emoji;
-}
-
-/** A face's cell as the icon picker draws it, heard by its whole name where it is the face standing and by its character or its emoji otherwise: its character's picture, or its emoji, on its disc in the theme's shade where it stands on one. */
-function faceChoice(cell: FaceCell, dark: boolean): IconPickerChoice {
+/** How a face's cell is drawn: its Lucide glyph bare in its ink, its emoji, on its disc in the theme's shade where it stands on one, or its character's picture. */
+function faceLook(cell: FaceCell, dark: boolean, text: string): IconPickerChoice["look"] {
   const face = cell.face;
+  const glyph = managerFaceGlyph(face);
+
+  if (glyph !== undefined)
+    return { kind: ICON_PICKER_LOOK.GLYPH, glyph, ink: managerFaceInk(face, dark, text) };
+
+  if (face.emoji === undefined)
+    return { kind: ICON_PICKER_LOOK.PICTURE, asset: managerFaceAsset(face, false) };
 
   return {
+    kind: ICON_PICKER_LOOK.EMOJI,
+    emoji: face.emoji,
+    disc: cell.disc ? managerFaceFill(face, dark) : undefined,
+    edge: cell.disc ? managerFaceEdge(dark) : undefined,
+  };
+}
+
+/** A face's cell as the icon picker draws it, heard by its whole name where it is the face standing and by its character, its glyph, or its emoji otherwise. */
+function faceChoice(cell: FaceCell, dark: boolean, text: string): IconPickerChoice {
+  return {
     key: cell.key,
-    label: cell.picked ? managerFaceName(face) : cell.label,
-    look:
-      face.emoji === undefined
-        ? { kind: ICON_PICKER_LOOK.PICTURE, asset: managerFaceAsset(face, false) }
-        : {
-            kind: ICON_PICKER_LOOK.EMOJI,
-            emoji: face.emoji,
-            disc: cell.disc ? managerFaceFill(face, dark) : undefined,
-            edge: cell.disc ? managerFaceEdge(dark) : undefined,
-          },
+    label: cell.picked ? managerFaceName(cell.face) : cell.label,
+    look: faceLook(cell, dark, text),
     picked: cell.picked,
   };
 }
 
 /**
  * A Manager's face as the panel picks it, in the app's one icon picker:
- * Characters and Emoji as its tabs, and a filter that finds both, each
- * under its kind (`manager-face-picker-model.ts`), with the color a face is
- * picked in as the swatch beside it, gray first, opening on the face
- * standing's color. Characters offers Recent, the faces the account picked
- * last in the colors they were picked in, then the six characters; Emoji
- * offers every emoji by category, read the first time it is shown. A
- * character or an emoji stands in the swatch's color, and a tap picks it in
+ * Characters, Icons, and Emoji as its tabs, in the panel's order, and a
+ * filter that finds all three, each under its kind
+ * (`manager-face-picker-model.ts`), with the color a face is picked in as
+ * the swatch beside it, gray first, opening on the face standing's color,
+ * its colors shown as inks on Icons, where a glyph is drawn bare in its
+ * ink, and as fills elsewhere. Characters offers Recent, the faces the
+ * account picked last in the colors they were picked in, then the six
+ * characters; Icons every Lucide glyph the asset catalog holds, Suggested
+ * first, each bare in its ink, as a section's glyph stands; Emoji every
+ * emoji by category, read the first time it is shown. A character, a
+ * glyph, or an emoji stands in the swatch's color, and a tap picks it in
  * that color, a recent face in its own, hands it on, and puts the sheet
  * away, as the panel's pick puts its picker away. There is no Remove, since
  * a Manager always wears a face. The caller keeps Recent (`recent`).
@@ -134,6 +106,7 @@ export function ManagerFaceSheet({
   readonly onPick: (face: ManagerFace) => void;
 }) {
   const dark = useColorScheme() === "dark";
+  const text = useColors(true).TEXT;
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<FaceTab>(() => openingTab(face));
   const [color, setColor] = useState<ManagerFaceColor>(() => openingColor(face));
@@ -153,7 +126,7 @@ export function ManagerFaceSheet({
   const emoji = useEmoji(presented && (searching || tab === FACE_TAB.EMOJI));
 
   const groups = useMemo(
-    () => faceGroups({ tab, query, color, recent, standing: face, emoji }),
+    () => faceGroups({ tab, query, color, recent, standing: face, glyphs: readGlyphs(), emoji }),
     [tab, query, color, recent, face, emoji],
   );
 
@@ -162,13 +135,14 @@ export function ManagerFaceSheet({
       groups.map((group) => ({
         key: group.key,
         name: group.name,
-        choices: group.cells.map((cell) => faceChoice(cell, dark)),
+        choices: group.cells.map((cell) => faceChoice(cell, dark, text)),
       })),
-    [groups, dark],
+    [groups, dark, text],
   );
 
   const tabs = [
     { tab: FACE_TAB.CHARACTERS, label: FACE_PICKER_WORDS.CHARACTERS },
+    { tab: FACE_TAB.ICONS, label: FACE_PICKER_WORDS.ICONS },
     { tab: FACE_TAB.EMOJI, label: FACE_PICKER_WORDS.EMOJI },
   ];
 
@@ -200,7 +174,11 @@ export function ManagerFaceSheet({
         colors: FACE_COLORS.map((each) => ({
           key: each,
           label: MANAGER_FACE_COLOR_NAME[each],
-          fill: managerColorFill(each, dark),
+          // Note that on Icons a color is shown as the ink a glyph is drawn in, gray as the words' own, since a glyph face stands bare rather than on its fill.
+          fill:
+            tab === FACE_TAB.ICONS
+              ? managerFaceInk({ character: MANAGER_FACE_CHARACTER.GHOST, color: each }, dark, text)
+              : managerColorFill(each, dark),
         })),
         chosen: color,
         onChoose: (key) => setColor(FACE_COLORS.find((each) => each === key) ?? color),

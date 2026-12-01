@@ -29,6 +29,7 @@ import {
   SHOWN_MEDIA,
   shownFiles,
   shownMediaIds,
+  standsUnderWriter,
   standsUsagePause,
   TRANSCRIPT_ITEM,
   TRANSCRIPT_NOTICE,
@@ -401,6 +402,88 @@ describe("transcriptItems", () => {
     expect(shownMediaIds(items)).toEqual(["picture-9"]);
   });
 
+  it("opens an agent's turn under its head on its first row, saying when it began, again with no time where its words pick up after a line that reached it, and never over what the voice said on a call or a notice alone", () => {
+    const items = transcriptItems(
+      [
+        { id: "ask", role: MESSAGE_ROLE.USER, parts: [{ type: "text", text: "Go." }] },
+        {
+          id: "note",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Also the docs." }],
+          arrivedIn: { journalId: "turn", afterStep: 1 },
+        },
+        {
+          id: "turn",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            { type: "step-start" },
+            { type: "text", text: "Looking." },
+            { type: "step-start" },
+            { type: "text", text: "Done." },
+          ],
+          startedAt: 0,
+          finishedAt: 1,
+        },
+        {
+          id: "voice",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [{ type: "text", text: "Done, it says." }],
+          metadata: {
+            author: MESSAGE_AUTHOR.VOICE_MODEL,
+            channel: MESSAGE_CHANNEL.VOICE,
+            voice_session_id: "call-1",
+          },
+        },
+      ],
+      { writing: false, readerId: undefined, toggles: NO_TOGGLES, now: 1, pullRequests: [] },
+    );
+
+    expect(
+      items.flatMap((item) =>
+        item.kind === TRANSCRIPT_ITEM.CALL_MARK
+          ? []
+          : [
+              [
+                item.kind,
+                standsUnderWriter(item),
+                item.opensTurn !== undefined,
+                item.opensTurn?.stamp,
+              ],
+            ],
+      ),
+    ).toEqual([
+      [TRANSCRIPT_ITEM.SAID, false, false, undefined],
+      [TRANSCRIPT_ITEM.WORDS, true, true, expect.any(String)],
+      [TRANSCRIPT_ITEM.SAID, false, false, undefined],
+      [TRANSCRIPT_ITEM.WORDS, true, true, undefined],
+      [TRANSCRIPT_ITEM.FOOT, true, false, undefined],
+      [TRANSCRIPT_ITEM.WORDS, false, false, undefined],
+      [TRANSCRIPT_ITEM.FOOT, false, false, undefined],
+    ]);
+
+    // A turn of a notice alone opens under no head, so its foot stands at the margin with it.
+    const noticed = transcriptItems(
+      [
+        {
+          id: "paused",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            { type: USAGE_LIMIT_PART, data: { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: null } },
+          ],
+          startedAt: 0,
+          finishedAt: 1,
+        },
+      ],
+      { writing: false, readerId: undefined, toggles: NO_TOGGLES, now: 1, pullRequests: [] },
+    );
+
+    expect(noticed.map((item) => item.kind)).toEqual([
+      TRANSCRIPT_ITEM.NOTICE,
+      TRANSCRIPT_ITEM.FOOT,
+    ]);
+    expect(noticed.filter(standsUnderWriter)).toEqual([]);
+  });
+
   it("keeps each line's files apart where two lines reach one turn while it runs", () => {
     const note = (id: string, name: string) => ({
       id,
@@ -554,7 +637,7 @@ describe("transcriptItems", () => {
     },
   );
 
-  it("stands one sender's lines sent close together in a run, and the day and time only over talk that picks up again, never joining the reader to an app, and stands every line but the reader's own received", () => {
+  it("stands one sender's lines sent close together in a run, and the day and time beside each run's first line alone, never joining the reader to an app, and stands every line but the reader's own received", () => {
     const minute = 60 * 1000;
     const ada = { name: "Ada", userId: "u1" };
     const grace = { name: "Grace", userId: "u2" };
@@ -612,11 +695,11 @@ describe("transcriptItems", () => {
     ).toEqual([
       ["a", false, true, undefined, true, false],
       ["b", true, false, undefined, false, false],
-      ["c", false, true, "Grace", false, true],
+      ["c", false, true, "Grace", true, true],
       ["d", true, false, "Grace", false, true],
       ["e", false, false, undefined, true, false],
-      ["f", false, false, "Morning triage", false, true],
-      ["Ship it.", false, false, "Triage", false, true],
+      ["f", false, false, "Morning triage", true, true],
+      ["Ship it.", false, false, "Triage", true, true],
     ]);
   });
 
@@ -1034,9 +1117,9 @@ describe("transcriptItems", () => {
     });
 
     expect(drawn).toEqual([
-      // Grace's call starts before her first line, which stands under no time of its own, since the mark says when it began.
+      // Grace's call starts before her first line, which says its time beside her name, as every run's first line does.
       ["start", "Grace", "started a call", false],
-      [TRANSCRIPT_ITEM.SAID, "Grace", false],
+      [TRANSCRIPT_ITEM.SAID, "Grace", true],
       [TRANSCRIPT_ITEM.WORDS],
       [TRANSCRIPT_ITEM.FOOT, true, "It is, all checks passed.", true],
       // It ran to the end of the voice's last line on the call's clock: 65 seconds.

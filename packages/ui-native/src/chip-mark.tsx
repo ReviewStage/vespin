@@ -19,9 +19,12 @@ import {
 import {
   MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
+  MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
   managerFaceEdge,
   managerFaceFill,
+  managerFaceGlyph,
+  managerFaceInk,
 } from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET, TILE_ROUNDING } from "./mark-look.js";
 import { WorkingMark } from "./marks.js";
@@ -304,8 +307,19 @@ export function ChipMarkView({
           accessibilityElementsHidden
         />
       );
-    case CHIP_MARK.MANAGER:
+    case CHIP_MARK.MANAGER: {
+      const glyph = managerFaceGlyph(mark.face);
+
       // Note that among words a face is too small to hold the working disc, so its mood alone says it works, as the panel's face among words does.
+      if (glyph !== undefined)
+        return (
+          <ChipSymbol
+            glyph={glyph}
+            size={size * MANAGER_FACE_GLYPH_SCALE}
+            color={managerFaceInk(mark.face, dark, colors.TEXT)}
+          />
+        );
+
       if (mark.face.emoji !== undefined)
         return (
           <PictureOverLetters
@@ -328,6 +342,8 @@ export function ChipMarkView({
           accessibilityElementsHidden
         />
       );
+    }
+
     case CHIP_MARK.PROVIDER:
       return (
         <ProviderMarkImage

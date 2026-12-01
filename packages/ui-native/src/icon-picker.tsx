@@ -8,6 +8,7 @@ import {
   Host,
   HStack,
   Image,
+  Label,
   LazyVStack,
   Menu,
   NavigationStack,
@@ -52,7 +53,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
 import { font } from "./font.js";
-import { GLYPH, type Glyph } from "./glyph.js";
+import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { MANAGER_FACE_EDGE_WIDTH, MANAGER_FACE_EMOJI_SCALE } from "./manager-face-look.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
@@ -61,8 +62,11 @@ import { ElevatedGround, useColors } from "./tokens/colors.js";
 import { RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-/** How many choices stand in one row of the grid: eight even columns, so the six characters fit one row and a phone's width holds a finger's press for each. */
+/** How many choices stand in one row of the grid at the default text size: eight even columns, so the six characters fit one row and a phone's width holds a finger's press for each. */
 const GRID_COLUMNS = 8;
+
+/** The width the grid's columns are fitted to, in points: eight choices at the default text size, within the narrowest phone's sheet, so a larger text size stands fewer columns rather than running past the sheet's edge. */
+const GRID_WIDTH = 320;
 
 /** A choice's side in the grid, in points at the default text size. */
 const CHOICE_SIDE = 30;
@@ -73,6 +77,9 @@ const RING_WIDTH = 2;
 
 /** How much of a choice's side a bare emoji fills, a little under it, since its line stands taller than its face. */
 const BARE_EMOJI_SCALE = 0.8;
+
+/** How much of a choice's side a glyph's symbol is set at, so its strokes stand as a row's glyph does rather than filling the cell edge to edge. */
+const GLYPH_SCALE = 0.75;
 
 /** A group's mark in the bar of groups, in points at the default text size, a step smaller than a choice's. */
 const BAR_MARK_SIDE = 22;
@@ -101,14 +108,21 @@ const GRID_ROW = {
   CHOICES: "choices",
 } as const;
 
-/** What a choice is drawn as: a picture of the asset catalog, or an emoji, on a disc of its color where it has one. */
+/** What a choice is drawn as: a picture of the asset catalog, a glyph in its ink, or an emoji, on a disc of its color where it has one. */
 export const ICON_PICKER_LOOK = {
   PICTURE: "picture",
+  GLYPH: "glyph",
   EMOJI: "emoji",
 } as const;
 
 type IconPickerLook =
   | { readonly kind: typeof ICON_PICKER_LOOK.PICTURE; readonly asset: string }
+  | {
+      readonly kind: typeof ICON_PICKER_LOOK.GLYPH;
+      readonly glyph: Glyph;
+      /** Its ink in the theme's shade, as a section's glyph wears its color. */
+      readonly ink: string;
+    }
   | {
       readonly kind: typeof ICON_PICKER_LOOK.EMOJI;
       readonly emoji: string;
@@ -173,7 +187,7 @@ type IconPickerSheetProps = {
   readonly onPick: (group: string, key: string) => void;
 };
 
-/** One row of the grid, by the key of the group it stands in: the group's name over its choices, or up to `GRID_COLUMNS` of its choices. */
+/** One row of the grid, by the key of the group it stands in: the group's name over its choices, or up to a row's columns of its choices. */
 type GridRow = { readonly group: string } & (
   | { readonly kind: typeof GRID_ROW.NAME; readonly name: string }
   | { readonly kind: typeof GRID_ROW.CHOICES; readonly choices: readonly IconPickerChoice[] }
@@ -182,13 +196,22 @@ type GridRow = { readonly group: string } & (
 /** What the grid hands a press: the choice's group and its key. */
 type PickChoice = (group: string, key: string) => void;
 
-/** A choice's face: its picture, or its emoji, on its disc where it has one. */
+/** A choice's face: its picture, its glyph in its ink, or its emoji, on its disc where it has one. */
 function ChoiceFace({ look, side }: { readonly look: IconPickerLook; readonly side: number }) {
   if (look.kind === ICON_PICKER_LOOK.PICTURE)
     return (
       <Image
         assetName={look.asset}
         modifiers={[resizable(), frame({ width: side, height: side })]}
+      />
+    );
+
+  if (look.kind === ICON_PICKER_LOOK.GLYPH)
+    return (
+      <Image
+        {...glyphImage(look.glyph)}
+        color={look.ink}
+        modifiers={[font({ size: side * GLYPH_SCALE }), frame({ width: side, height: side })]}
       />
     );
 
@@ -266,14 +289,19 @@ function EmptyColumn() {
   return <Spacer modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY })]} />;
 }
 
-/** Every group as the grid's rows, in order: its name, then its choices in rows of `GRID_COLUMNS`, so the lazy stack builds only the rows near the screen however many choices there are. */
-function gridRows(groups: readonly IconPickerGroup[]): readonly GridRow[] {
+/** How many columns the grid stands at a choice's ringed side: eight at the default text size, fewer as the reader's text grows, so every choice stays on the sheet. */
+function gridColumns(ringed: number): number {
+  return Math.max(1, Math.min(GRID_COLUMNS, Math.floor(GRID_WIDTH / ringed)));
+}
+
+/** Every group as the grid's rows, in order: its name, then its choices in rows of `columns`, so the lazy stack builds only the rows near the screen however many choices there are. */
+function gridRows(groups: readonly IconPickerGroup[], columns: number): readonly GridRow[] {
   return groups.flatMap((group) => [
     { group: group.key, kind: GRID_ROW.NAME, name: group.name },
-    ...Array.from({ length: Math.ceil(group.choices.length / GRID_COLUMNS) }, (_, at) => ({
+    ...Array.from({ length: Math.ceil(group.choices.length / columns) }, (_, at) => ({
       group: group.key,
       kind: GRID_ROW.CHOICES,
-      choices: group.choices.slice(at * GRID_COLUMNS, (at + 1) * GRID_COLUMNS),
+      choices: group.choices.slice(at * columns, (at + 1) * columns),
     })),
   ]);
 }
@@ -340,10 +368,18 @@ function NameBand({ name }: { readonly name: string }) {
 }
 
 /** One row of the grid as it is drawn: a group's name, or its choices in even columns, a short row keeping the room of those it lacks. */
-function GridRowView({ row, onPick }: { readonly row: GridRow; readonly onPick: PickChoice }) {
+function GridRowView({
+  row,
+  columns,
+  onPick,
+}: {
+  readonly row: GridRow;
+  readonly columns: number;
+  readonly onPick: PickChoice;
+}) {
   if (row.kind === GRID_ROW.NAME) return <GroupName name={row.name} />;
 
-  const lacking = GRID_COLUMNS - row.choices.length;
+  const lacking = columns - row.choices.length;
 
   return (
     <HStack spacing={0}>
@@ -428,7 +464,7 @@ function GroupBar({
   );
 }
 
-/** The swatch: the color a pick takes as a filled circle, whose press opens the system's palette of the colors, the one chosen marked as the system marks it. */
+/** The swatch: the color a pick takes as a filled circle, whose press opens the system's palette of the colors, each heard by its name, the one chosen marked and heard selected as the system marks it. */
 function Swatch({ swatch }: { readonly swatch: IconPickerSwatch }) {
   const colors = useColors();
   const side = useScaledSize(SWATCH_SIDE);
@@ -453,11 +489,12 @@ function Swatch({ swatch }: { readonly swatch: IconPickerSwatch }) {
         modifiers={[pickerStyle("palette"), labelsHidden()]}
       >
         {swatch.colors.map((each) => (
-          <Image
+          // Note that each color is a Label, never a bare Image, because a palette draws its image alone and hands VoiceOver its title, where an image's own label never reaches the menu.
+          <Label
             key={each.key}
-            systemName="circle.fill"
-            color={each.fill}
-            modifiers={[tint(each.fill), tag(each.key), accessibilityLabel(each.label)]}
+            title={each.label}
+            systemImage="circle.fill"
+            modifiers={[foregroundStyle(each.fill), tint(each.fill), tag(each.key)]}
           />
         ))}
       </Picker>
@@ -522,9 +559,10 @@ function IconPickerPage(props: IconPickerSheetProps) {
   const [leading, setLeading] = useState<string | undefined>(undefined);
   const [filtering, setFiltering] = useState(false);
   const { groups, onQuery } = props;
-  const rows = useMemo(() => gridRows(groups), [groups]);
-  const names = useMemo(() => nameRows(rows), [rows]);
   const rowSide = useScaledSize(CHOICE_SIDE) + 2 * (RING_GAP + RING_WIDTH);
+  const columns = gridColumns(rowSide);
+  const rows = useMemo(() => gridRows(groups, columns), [groups, columns]);
+  const names = useMemo(() => nameRows(rows), [rows]);
   const leadRow = leading === undefined ? undefined : rows[Number(leading)];
   const inView = groups.find((group) => group.key === (leadRow?.group ?? groups[0]?.key));
 
@@ -556,8 +594,10 @@ function IconPickerPage(props: IconPickerSheetProps) {
   };
 
   const drawRow = useCallback(
-    ({ item }: { readonly item: GridRow }) => <GridRowView row={item} onPick={onPick} />,
-    [onPick],
+    ({ item }: { readonly item: GridRow }) => (
+      <GridRowView row={item} columns={columns} onPick={onPick} />
+    ),
+    [columns, onPick],
   );
 
   const tabs = props.tabs !== undefined && props.tabs.scopes.length > 1 ? props.tabs : undefined;
@@ -651,8 +691,8 @@ function IconPickerPage(props: IconPickerSheetProps) {
  * end; its tabs, where it has more than one, as the system's segmented
  * control; a filter under them with the color a pick takes beside it, a
  * swatch opening the system's palette, where the tab shown picks a color;
- * and the choices in named groups, each a grid eight even columns wide of
- * pictures or emoji, the ones chosen ringed in copper. Where it offers more
+ * and the choices in named groups, each a grid of even columns, eight at the
+ * default text size and fewer as the reader's text grows, of pictures or emoji, the ones chosen ringed in copper. Where it offers more
  * than one group and nothing is filtered, a bar of them stands over the
  * grid, as the panel's category bar does, each group's glyph or first
  * choice scrolling to it and the group in view ruled under; the name of
