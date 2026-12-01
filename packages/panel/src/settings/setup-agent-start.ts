@@ -31,7 +31,7 @@ import { useToast } from "../toast.js";
 const AGENT_NOT_STARTED = "Task started, but its agent did not";
 
 /** One press: the repository, what is asked of it, and how its script last exited, where a failing one is to be fixed. */
-export interface SetupAgentAsk {
+interface SetupAgentAsk {
   readonly repository: string;
   readonly ask: CloudSetupAsk;
   readonly exitCode?: number | undefined;
