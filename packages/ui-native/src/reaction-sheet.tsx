@@ -9,6 +9,7 @@ import {
   presentationDetents,
   presentationDragIndicator,
 } from "@expo/ui/swift-ui/modifiers";
+import { useState } from "react";
 import { useReduceTransparency } from "./accessibility.js";
 import { font } from "./font.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
@@ -47,6 +48,10 @@ export function ReactionSheet({
 }) {
   const colors = useColors();
   const solid = useReduceTransparency();
+  // Note that the last words asked for stay drawn while the sheet slides away, so it never closes blank.
+  const [shown, setShown] = useState(look);
+
+  if (look !== undefined && look !== shown) setShown(look);
 
   return (
     <Host matchContents style={{ position: "absolute" }}>
@@ -75,7 +80,7 @@ export function ReactionSheet({
               <Text
                 modifiers={[font({ textStyle: TYPE_ROLE.ROW_LEAD }), foregroundStyle(colors.TEXT)]}
               >
-                {look?.who ?? ""}
+                {shown?.who ?? ""}
               </Text>
               <Text
                 modifiers={[
@@ -83,7 +88,7 @@ export function ReactionSheet({
                   foregroundStyle(colors.TEXT_MUTED),
                 ]}
               >
-                {look?.what ?? ""}
+                {shown?.what ?? ""}
               </Text>
             </VStack>
           </Scroll>

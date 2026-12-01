@@ -764,7 +764,7 @@ test("a review that only left line comments draws each thread under it: its file
 /** A reaction's pill in a row of them, a press or a count, named by who reacted. */
 const REACTION_PILL = '[aria-label*=" reacted with "]';
 
-test("the description, a comment, a review, and a thread comment wear their reactions under their words, each its emoji and count, the reader's own lit only where the read named them among who gave it", async () => {
+test("the description, a comment, a review, and a thread comment wear their reactions under their words, each its emoji and count, the reader's own lit where the read named them or GitHub marked it theirs", async () => {
   const dana = { login: "danak", bot: false, userId: "user-dana" };
 
   const review = {
