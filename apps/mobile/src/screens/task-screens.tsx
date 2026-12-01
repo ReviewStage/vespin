@@ -1647,11 +1647,12 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
     );
   }
 
-  // Note that a list still reading or that failed says so in the system's empty view, as the Inbox's does, rather than a bare list, and an empty workspace says it holds no task.
-  if (treeEmpty(tree)) {
-    return notRead(read, onRefresh) ?? <EmptyState title={WORDS.NO_TASKS} symbol={GLYPH.TASK} />;
-  }
+  // Note that a list still reading or that failed says so in the system's empty view, as the Inbox's does, rather than a bare list.
+  const unread = treeEmpty(tree) ? notRead(read, onRefresh) : undefined;
 
+  if (unread !== undefined) return unread;
+
+  // Note that a list holding no task still draws its heads, so an empty section keeps its Rename and Delete and My tasks its New section, with No tasks said under them once the tasks are read.
   return (
     <RowList
       look={look}
@@ -1661,6 +1662,9 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
       newAbove={newAbove}
     >
       <TreeSections listing={listing} hold={hold} />
+      {treeEmpty(tree) && read === TASKS_READ.READY ? (
+        <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
+      ) : null}
     </RowList>
   );
 }
