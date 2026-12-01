@@ -475,6 +475,10 @@ describe("transcriptItems", () => {
       { writing: false, readerId: undefined, toggles: NO_TOGGLES, now: 1, pullRequests: [] },
     );
 
+    expect(noticed.map((item) => item.kind)).toEqual([
+      TRANSCRIPT_ITEM.NOTICE,
+      TRANSCRIPT_ITEM.FOOT,
+    ]);
     expect(noticed.filter(standsUnderWriter)).toEqual([]);
   });
 
