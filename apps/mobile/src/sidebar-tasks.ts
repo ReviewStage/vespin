@@ -4,7 +4,7 @@ import { createContext, type ReactNode, useContext } from "react";
 
 /** The tasks' part of an iPad's sidebar, read once for every tab. */
 export type SidebarTasks = {
-  /** The tree's sections, as the Tasks list draws them: Managers, Pinned, Following, the member's sections, and the repository groups, each row a task's own. */
+  /** The tree's sections, as the Tasks list draws them: Pinned, Managers, Following, the member's sections, and the repository groups, each row a task's own. */
   readonly sections: ReactNode;
   /** Opens a row pressed that is no task, such as a Manager's, whose page is pushed; false for a task's, which the sidebar opens on Tasks. */
   readonly opens: (id: string) => boolean;
