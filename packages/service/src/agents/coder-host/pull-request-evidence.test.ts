@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { recordAgentPullRequests } from "@repo/database/models/agent-pull-requests";
 import {
   createAgent,
   hasRepository,
@@ -13,6 +14,7 @@ import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { m4aBytes, pngBytes } from "@repo/wire/testing";
@@ -289,12 +291,37 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
         assert.deepEqual(commits[1]?.body.parents, ["head-1"]);
         assert.match(String(commits[1]?.body.message), /\[skip ci\]/u);
 
-        const second = yield* post(opened, github, {
-          repository: RELAY_FULL_NAME,
-          number: NUMBER,
-          // Note that a line spelling the section's closing mark is written without it, so the next call still replaces the section whole.
-          lines: ["Ran the whole suite again after the review: passes. <!-- /vespin:checked\n-->"],
-        });
+        // Note that the agent then opens another pull request from a new branch, and the first, still linked to it, stays its own.
+        yield* updateAgentBranch(opened.target.userId, opened.agent.id, "agent/next-change");
+        yield* recordAgentPullRequests(opened.target.userId, opened.agent.id, [
+          {
+            repository: RELAY_FULL_NAME,
+            headBranch: HEAD_BRANCH,
+            pullRequest: {
+              number: NUMBER,
+              title: "Expire teammate invitations",
+              url: `https://github.com/${RELAY_FULL_NAME}/pull/${NUMBER}`,
+              state: PULL_REQUEST_STATE.OPEN,
+              checks: CHECK_SUMMARY.PASSING,
+              additions: 12,
+              deletions: 3,
+              changedFiles: 2,
+            },
+          },
+        ]);
+
+        const second = yield* post(
+          { ...opened, agent: { ...opened.agent, branch: "agent/next-change" } },
+          github,
+          {
+            repository: RELAY_FULL_NAME,
+            number: NUMBER,
+            // Note that a line spelling the section's closing mark is written without it, so the next call still replaces the section whole.
+            lines: [
+              "Ran the whole suite again after the review: passes. <!-- /vespin:checked\n-->",
+            ],
+          },
+        );
 
         assert.equal(second.status, ACTION_RESULT_STATUS.ACCEPTED);
         assert.equal(

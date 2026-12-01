@@ -1,5 +1,9 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
+  type AgentPullRequestRow,
+  readAgentPullRequests,
+} from "@repo/database/models/agent-pull-requests";
+import {
   type AgentRepositoryEntry,
   readAgentRepositories,
 } from "@repo/database/models/agent-repositories";
@@ -54,7 +58,8 @@ import { chosenExtra, listedRepositories } from "./pull-request.js";
  * no video a repository holds.
  *
  * The pull request is the agent's own, opened from the branch it works on
- * in that repository; a teammate's is refused, though the token reaches it.
+ * in that repository or one it opened before and is still linked to; a
+ * teammate's is refused, though the token reaches it.
  * Each file's name carries its bytes' hash, so a picture never changes
  * under an address a description already draws. The section stands
  * between two hidden marks, each on a line of its own, so a later call
@@ -523,18 +528,31 @@ function readPullRequest(bearer: GitHubBearer, fullName: string, number: number)
   );
 }
 
-/** Whether the pull request is the agent's own: opened from the branch it works on in that repository, not a teammate's or a fork's. */
+/**
+ * Whether the pull request is the agent's own: opened, in that repository
+ * and not from a fork, from the branch it works on, or one it opened before
+ * from another branch and is still linked to (`readAgentPullRequests`); not
+ * a teammate's.
+ */
 function isOwnPullRequest(
   pullRequest: PullRequestRead,
-  fullName: string,
-  agent: Agent,
-  extra: AgentRepositoryEntry | undefined,
+  asked: { readonly fullName: string; readonly number: number },
+  branch: string | null,
+  linked: readonly AgentPullRequestRow[],
 ): boolean {
-  const branch = extra === undefined ? agent.branch : extra.headBranch;
-  const headRepository = pullRequest.head.repo?.full_name.toLowerCase();
+  const lowered = asked.fullName.toLowerCase();
+  const { ref } = pullRequest.head;
+
+  if (pullRequest.head.repo?.full_name.toLowerCase() !== lowered) return false;
 
   return (
-    branch !== null && pullRequest.head.ref === branch && headRepository === fullName.toLowerCase()
+    ref === branch ||
+    linked.some(
+      (each) =>
+        each.repository.toLowerCase() === lowered &&
+        each.pullRequest.number === asked.number &&
+        each.headBranch === ref,
+    )
   );
 }
 
@@ -600,7 +618,16 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
 
   if (Option.isNone(read.success)) return evidenceRejected(EVIDENCE_WORDS.NO_PULL_REQUEST);
 
-  if (!isOwnPullRequest(read.success.value, fullName, agent, extra)) {
+  const linked = yield* Effect.result(
+    Effect.tapError(readAgentPullRequests(target.userId, agent.id), logStoreFailure),
+  );
+
+  if (Result.isFailure(linked)) return evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE);
+
+  const branch = extra === undefined ? agent.branch : extra.headBranch;
+  const asked = { fullName, number: input.number };
+
+  if (!isOwnPullRequest(read.success.value, asked, branch, linked.success)) {
     return evidenceRejected(EVIDENCE_WORDS.NOT_YOURS);
   }
 
