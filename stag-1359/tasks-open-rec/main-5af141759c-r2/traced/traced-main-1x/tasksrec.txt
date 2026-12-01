@@ -1,0 +1,1 @@
+tasksrec: touch frame None, first-row frame None, settled frame None (frames 1695); Maestro tap->paint 1140 ms

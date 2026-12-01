@@ -1,0 +1,15 @@
+-- jtasksrec2: main pinned to 5af141759c: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 5af141759c
+== bundle PJjtasksrec2 base 5af141759ce
+  built 5af141759ce base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+frames-1x (1x, 5af141759c): tasksrec: touch frame None, first-row frame None, settled frame None (frames 1589); Maestro tap->paint 1124 ms
+  frames-1x: tap at +-1796097217 s, inside the 240 s window
+  frames-1x: no video or tasksrec.json, no frames
+traced-main-1x (TRACED, 1x, 5af141759c): tasksrec: touch frame None, first-row frame None, settled frame None (frames 1695); Maestro tap->paint 1140 ms | trace duration>240.783164
+  traced-main-1x: tap at +-1796097496 s, inside the 240 s window
+traced-main-3x (TRACED, 3x, 5af141759c): tasksrec: touch frame None, first-row frame None, settled frame None (frames 2236); Maestro tap->paint 1215 ms | trace duration>240.798254
+  traced-main-3x: tap at +-1796097858 s, inside the 240 s window
