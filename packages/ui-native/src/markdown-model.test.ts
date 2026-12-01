@@ -45,6 +45,26 @@ describe("markdownBlocks", () => {
     });
   });
 
+  // Raw HTML in a description is drawn as its words, so a thread on them must underline them as it does any other words.
+  it("marks raw HTML's words a thread stands on", () => {
+    const text = "Send <kbd> now.";
+    const from = text.indexOf("<kbd>");
+
+    const [paragraph] = markdownBlocks(text, {
+      ...READING,
+      marked: [{ from, to: from + "<kbd>".length, id: "t1" }],
+    });
+
+    expect(paragraph).toEqual({
+      kind: MARKDOWN_BLOCK.PARAGRAPH,
+      runs: [
+        { ...words("Send "), marked: undefined },
+        { ...words("<kbd>"), marked: "t1" },
+        { ...words(" now."), marked: undefined },
+      ],
+    });
+  });
+
   // A pull request's chip named by its whole title moved to a line of its own and cut it there, where the panel's stands in the line by its key.
   it("draws a mention as its chip, a pull request by its key alone, a date by its day, and any other link as a link", () => {
     const [paragraph] = markdownBlocks(

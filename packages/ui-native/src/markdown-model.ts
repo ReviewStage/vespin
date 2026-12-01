@@ -688,13 +688,13 @@ function markedOver(node: Nodes, marked: readonly MarkedWords[]): string | undef
 }
 
 /**
- * A text node's run cut where the threads' words start and end, each piece
+ * A text node's run, or raw HTML's drawn as words, cut where the threads' words start and end, each piece
  * under the thread it stands in. Note that the cut is counted in the words
  * as written, so a node whose words read otherwise than they are spelled,
  * an escape or an entity in them, is marked whole where any of it is, and
  * so are words a picture's chip cuts.
  */
-function markedRuns(node: Text, runs: MarkdownRun[], reader: Reader): MarkdownRun[] {
+function markedRuns(node: Text | Html, runs: MarkdownRun[], reader: Reader): MarkdownRun[] {
   const marked = reader.reading.marked ?? [];
   const from = node.position?.start.offset;
   const to = node.position?.end.offset;
@@ -742,9 +742,11 @@ function runsOf(node: PhrasingContent, marks: WordMarks, reader: Reader): Markdo
 
       const text = reader.reading.typed === true ? node.value : node.value.replace(SOFT_BREAK, " ");
 
-      return node.type === "html"
-        ? wordsRun(text, marks)
-        : markedRuns(node, wordsWithPictures(node, text, marks, reader), reader);
+      return markedRuns(
+        node,
+        node.type === "html" ? wordsRun(text, marks) : wordsWithPictures(node, text, marks, reader),
+        reader,
+      );
     }
 
     case "inlineCode":

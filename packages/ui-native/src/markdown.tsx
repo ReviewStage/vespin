@@ -778,14 +778,22 @@ function lineHeard(runs: readonly MarkdownRun[], drawing: Drawing): string | und
   );
 }
 
-/** What opens from a line of words: each chip and link that goes anywhere, by the words it is heard as. */
-type LineOpening = { readonly name: string; readonly label: string; readonly onOpen: () => void };
+/** What opens from a line of words: each chip and link that goes anywhere, by the words it is heard as, and each comment thread its words stand under, by its id. */
+type LineOpening = {
+  readonly name: string;
+  readonly label: string;
+  readonly onOpen: () => void;
+  readonly thread?: string | undefined;
+};
 
 /** What a line's custom action says before what it opens. */
 const OPEN_WORD = "Open";
 
+/** What a line's custom action says before the words a comment thread stands on. */
+const OPEN_COMMENT_WORDS = "Open comment on";
+
 /**
- * Each chip and link in a line that opens somewhere, in the order they
+ * Each chip, link, and comment thread in a line that opens somewhere, in the order they
  * stand. Note that iOS lists only a paragraph's words to VoiceOver, never a
  * view standing in it, so a chip is never its own element; it is offered as
  * one of the line's actions instead, named by what it opens.
@@ -797,13 +805,30 @@ function lineOpenings(runs: readonly MarkdownRun[], drawing: Drawing): readonly 
   return openings;
 }
 
-/** Adds each chip and link in `runs` that opens somewhere to `openings`, a link's own first and then any its words hold. */
+/** Adds each chip and link in `runs` that opens somewhere to `openings`, a link's own first and then any its words hold, and each comment thread its words stand under once, by the first of its words. */
 function collectOpenings(
   runs: readonly MarkdownRun[],
   drawing: Drawing,
   openings: LineOpening[],
 ): void {
   for (const run of runs) {
+    if (
+      (run.kind === MARKDOWN_RUN.WORDS || run.kind === MARKDOWN_RUN.CODE) &&
+      run.marked !== undefined
+    ) {
+      const { marked } = run;
+      const { openMarked } = drawing;
+
+      if (openMarked !== undefined && !openings.some((opening) => opening.thread === marked)) {
+        openings.push({
+          name: `open-${openings.length}`,
+          label: `${OPEN_COMMENT_WORDS} ${run.text.trim()}`,
+          onOpen: () => openMarked(marked),
+          thread: marked,
+        });
+      }
+    }
+
     if (run.kind === MARKDOWN_RUN.CHIP) {
       const onOpen = open(run.chip.target, drawing);
 
