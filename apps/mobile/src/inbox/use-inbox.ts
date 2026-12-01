@@ -933,11 +933,9 @@ export function useInboxActs(): {
       );
     };
 
-    // Marks several threads read or unread at once, as one write, which a card's own read goes through too (`readEach`).
-    const markMany = (items: readonly InboxRow[], unread: boolean) => {
+    // Marks several threads read or unread at once, as one write, nodding none of them, which `markMany` and a card's own read (`readEach`) go through.
+    const markState = (items: readonly InboxRow[], unread: boolean) => {
       if (items.length === 0) return;
-
-      if (!unread) nodRead(items);
       const itemIds = items.map((item) => item.id);
       // Note that Try again sends only the marks that did not land, and the note counts every mark that did.
       let pending = itemIds;
@@ -964,6 +962,11 @@ export function useInboxActs(): {
           went: BUZZ.SUCCESS,
         },
       );
+    };
+
+    const markMany = (items: readonly InboxRow[], unread: boolean) => {
+      if (!unread) nodRead(items);
+      markState(items, unread);
     };
 
     return {
@@ -1052,9 +1055,10 @@ export function useInboxActs(): {
         });
       },
       markMany,
+      // Note that every item is nodded in one write, so one notice offers the Undo for every Got it.
       readEach: (items) => {
-        nodRead(items.filter((item) => !isUnread(item)));
-        markMany(items.filter(isUnread), false);
+        nodRead(items);
+        markState(items.filter(isUnread), false);
       },
       remindMany: (itemIds, until) => {
         if (itemIds.length === 0) return;
@@ -1135,11 +1139,12 @@ export function useInboxActs(): {
               const undoable = taken.filter(({ item }) => !item.needsReply);
 
               if (undoable.length === 0) return;
+              // Note that the notice names every close that went, asks among them, while its Undo takes back only those it can.
               settled(
                 undoable,
                 SETTLE.RESOLVE,
                 taken.length === keyed.length
-                  ? undefined
+                  ? SETTLE.RESOLVE.words(taken.map(({ item }) => item))
                   : closedNote(taken.length, keyed.length - taken.length),
               );
             },

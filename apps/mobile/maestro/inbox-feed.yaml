@@ -35,14 +35,16 @@ env:
 # edge reveals Resolve, and one from its leading edge Mark as read or unread,
 # as the Inbox's rows reveal theirs; a swipe back puts each away. Note that
 # the swipes stop short of a full one, which would run the act, and stand on
-# a phone's one column alone, an iPad's list column standing elsewhere.
+# a phone's one column alone, an iPad's list column standing elsewhere. The
+# trailing swipe starts a fifth of the window in from its edge, as the
+# Inbox's does, since the iPhone Duo stands its tabs as a rail along it.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - swipe:
-          start: 88%, 45%
-          end: 52%, 45%
+          start: 80%, 45%
+          end: 44%, 45%
           duration: 600
       - assertVisible: "Resolve"
       - takeScreenshot: inbox-feed-swipe-resolve

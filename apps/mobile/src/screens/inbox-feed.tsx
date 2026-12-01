@@ -1187,9 +1187,7 @@ function openItemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
 
 /** The Inbox items of an entry its read mark reaches: its item, or the asks folded into its thread; none for an agent that failed. */
 function itemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
-  if (entry.kind === FEED_ENTRY.TASK_THREAD) return [entry.item];
-
-  return entry.kind === FEED_ENTRY.MANAGER_THREAD ? entry.asks.map(({ item }) => item) : [];
+  return feedEntryRead(entry).items;
 }
 
 /**

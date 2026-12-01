@@ -5,6 +5,7 @@ import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
   accessibilityElement,
+  accessibilityHidden,
   accessibilityHint,
   accessibilityLabel,
   background,
@@ -171,7 +172,8 @@ export function FeedList<Entry>({
 }) {
   const colors = useColors();
   const keys = useMemo(() => entries.map(keyOf), [entries, keyOf]);
-  const landed = useListNewAbove(keys, [narrowing === true], undefined);
+  const narrowed = useMemo(() => [narrowing === true], [narrowing]);
+  const landed = useListNewAbove(keys, narrowed, undefined);
 
   const draw = useCallback(
     ({ item }: { readonly item: Entry }) => (
@@ -199,7 +201,7 @@ export function FeedList<Entry>({
           ]}
         >
           {scopes === undefined ? null : (
-            <HStack modifiers={PLAIN_ROW}>
+            <HStack modifiers={[...PLAIN_ROW, padding({ bottom: CARD_GAP })]}>
               <ScopeControl {...scopes} />
             </HStack>
           )}
@@ -212,7 +214,10 @@ export function FeedList<Entry>({
               {draw}
             </List.ForEach>
           )}
-          {/* Note that a round floating over the feed leaves its room under the last card, so the card's Send scrolls clear of it. */}
+          {/* Note that the page's foot stands under the last card, and a round floating over the feed leaves its room under that, so the card's Send scrolls clear of it. */}
+          <Spacer
+            modifiers={[frame({ height: SPACE.PAGE }), ...PLAIN_ROW, accessibilityHidden()]}
+          />
           <FloatingRoomRow />
         </List>
         <Overlay.Content>
