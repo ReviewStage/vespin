@@ -221,6 +221,8 @@ import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
+  COMPOSE_FLOATS,
+  NewTaskFloats,
   useComposeAction,
   useDetailColumnBar,
   useListColumn,
@@ -1772,8 +1774,8 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
             <StackBarMenu menu={menu} />
           </Stack.Toolbar.View>
         )}
-        {/* Note that New task's compose ends the bar, as Messages' and Mail's stand, on the tab's own Inbox alone. */}
-        {choosing !== undefined || held.agent !== undefined ? null : (
+        {/* Note that New task's compose ends the bar, as Messages' and Mail's stand, on the tab's own Inbox alone, where it does not float over the tab bar (`COMPOSE_FLOATS`). */}
+        {choosing !== undefined || held.agent !== undefined || COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button
             icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
             accessibilityLabel={compose.label}
@@ -1812,54 +1814,57 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
           <Stack.Toolbar.Spacer />
         </Stack.Toolbar>
       )}
-      <Screen>
-        {/* Note that the list stands even with no thread, its empty state its one row, so a pull still reads the Inbox again. */}
-        <InboxRows
-          look={LIST_LOOK.PLAIN}
-          listed={listing.shown}
-          runs={listing.runs}
-          readerId={listing.readerId}
-          onSelect={(id) => {
-            handedOrders.set(
-              id,
-              listing.shown.map(({ item }) => item.id),
-            );
+      {/* Note that New task floats over the tab bar on the tab's own Inbox alone, and steps aside in Select mode, as the tab bar does. */}
+      <NewTaskFloats floats={choosing === undefined && held.agent === undefined}>
+        <Screen>
+          {/* Note that the list stands even with no thread, its empty state its one row, so a pull still reads the Inbox again. */}
+          <InboxRows
+            look={LIST_LOOK.PLAIN}
+            listed={listing.shown}
+            runs={listing.runs}
+            readerId={listing.readerId}
+            onSelect={(id) => {
+              handedOrders.set(
+                id,
+                listing.shown.map(({ item }) => item.id),
+              );
 
-            const route = onOwnTab(
-              iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }),
-            );
+              const route = onOwnTab(
+                iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }),
+              );
 
-            router.push(
-              held.agent === undefined
-                ? route
-                : { pathname: route, params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE } },
-            );
-          }}
-          onRefresh={acts.refresh}
-          onMark={acts.mark}
-          remindMenu={remind.itemMenu}
-          onResolve={acts.resolve}
-          choosing={choosing?.rows}
-          onChooseStart={chooseStart}
-          olderPages={listing.olderPages}
-          empty={
-            listing.listed.length === 0 ? (
-              <InboxEmpty
-                show={show}
-                whose={whose}
-                search={search}
-                searching={listing.searching}
-                feed={listing.feed}
-                read={listing.read}
-                counts={listing.counts}
-                onRetry={() => void acts.refresh()}
-                onShow={choose}
-                words={words}
-              />
-            ) : undefined
-          }
-        />
-      </Screen>
+              router.push(
+                held.agent === undefined
+                  ? route
+                  : { pathname: route, params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE } },
+              );
+            }}
+            onRefresh={acts.refresh}
+            onMark={acts.mark}
+            remindMenu={remind.itemMenu}
+            onResolve={acts.resolve}
+            choosing={choosing?.rows}
+            onChooseStart={chooseStart}
+            olderPages={listing.olderPages}
+            empty={
+              listing.listed.length === 0 ? (
+                <InboxEmpty
+                  show={show}
+                  whose={whose}
+                  search={search}
+                  searching={listing.searching}
+                  feed={listing.feed}
+                  read={listing.read}
+                  counts={listing.counts}
+                  onRetry={() => void acts.refresh()}
+                  onShow={choose}
+                  words={words}
+                />
+              ) : undefined
+            }
+          />
+        </Screen>
+      </NewTaskFloats>
     </>
   );
 }
@@ -2183,6 +2188,7 @@ function feedView(
       narrowing={screen.list !== FEED_LIST.ALL}
       scopes={screen.scopes}
       messageMenu={held.remind.messageMenu}
+      removeDue={held.remind.removeDue}
       empty={shown.entries.length === 0 ? <FeedEmpty screen={screen} /> : undefined}
     />
   );
@@ -2205,7 +2211,8 @@ function inboxFeedColumn(
  * The Inbox feed in a compact window, as the panel's feed stands on a
  * phone: its cards under the large title, the account's photo and the
  * workspace switcher leading the bar, its lists under the title, and its ⋯
- * (Mark all as read) and compose at its trailing edge; a card's thread pushed as the
+ * (Mark all as read) at its trailing edge, with New task's compose beside
+ * it where it does not float over the tab bar; a card's thread pushed as the
  * Stack's next screen, a Manager's chat thread on the tab's stack.
  */
 function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
@@ -2226,15 +2233,19 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
         <Stack.Toolbar.View>
           <StackBarMenu menu={screen.menu} />
         </Stack.Toolbar.View>
-        <Stack.Toolbar.Button
-          icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-          accessibilityLabel={compose.label}
-          onPress={compose.onPress}
-        >
-          {compose.label}
-        </Stack.Toolbar.Button>
+        {COMPOSE_FLOATS ? null : (
+          <Stack.Toolbar.Button
+            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
+            accessibilityLabel={compose.label}
+            onPress={compose.onPress}
+          >
+            {compose.label}
+          </Stack.Toolbar.Button>
+        )}
       </Stack.Toolbar>
-      <Screen>{feedView(screen, held, open)}</Screen>
+      <NewTaskFloats>
+        <Screen>{feedView(screen, held, open)}</Screen>
+      </NewTaskFloats>
     </>
   );
 }

@@ -7,7 +7,9 @@
  * repository's skill is; a name the member already holds is refused as
  * taken by the store, never renamed. The folder is held to the one check every install is
  * (`@repo/features/installed-skill-check`), and to a bound on its bytes
- * together, which one request carries whole.
+ * together, which one request carries whole. The skill keeps its
+ * `SKILL.md` alone, as every skill made now does; the other files are
+ * checked and left out.
  */
 
 import {
@@ -67,6 +69,7 @@ export function madeFromMac(
     description: own.description,
     userInvocable: own.userInvocable,
     source: { type: INSTALLED_SKILL_SOURCE.TEXT, mac: asked.mac },
-    files: sent,
+    // Note that a skill keeps its `SKILL.md` alone, as every skill made now does.
+    files: main === undefined ? [] : [main],
   });
 }

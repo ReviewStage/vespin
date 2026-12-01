@@ -1157,6 +1157,40 @@ it.effect(
     }),
 );
 
+it.effect(
+  "clears the goal the transcript shows on a goal line to a thread that holds none, as one a move to a fresh thread left behind",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService("turn/completed");
+
+      const script: Script = {
+        exchanges: [
+          ...RESUME,
+          { method: "thread/goal/clear", reply: [{ id: 3, result: { cleared: false } }] },
+        ],
+      };
+
+      const { write, run } = yield* launch([script], service);
+      yield* write({ ...CONFIG, threadId: THREAD });
+      yield* write({
+        type: INPUT_LINE.MESSAGE,
+        uuid: LINE.FIRST,
+        content: [{ type: "text", text: "/goal clear" }],
+        goal: true,
+      });
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      assert.deepEqual(
+        service.applied.flatMap(({ message: posted }) =>
+          "type" in posted && posted.type === RUNNER_EVENT.GOAL
+            ? [[posted.event, posted.condition]]
+            : [],
+        ),
+        [["cleared", ""]],
+      );
+    }),
+);
+
 it.effect("starts the next turn for a message Vespin sent just before the turn completed", () =>
   Effect.gen(function* () {
     const service = fakeService("turn/completed");

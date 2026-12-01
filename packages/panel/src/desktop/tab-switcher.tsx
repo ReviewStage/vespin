@@ -41,7 +41,6 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND, commandForKey } from "@repo/settings/shortcuts";
 import { createWait, DIALOG_SIZE, Dialog, TabCard, TabCards, VisuallyHidden } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Effect } from "effect";
 import { HistoryIcon } from "lucide-react";
@@ -54,7 +53,6 @@ import {
   AUTOMATIONS_WORDS,
   HOME_WORDS,
   INBOX_WORDS,
-  MERGE_QUEUE_WORDS,
   SETTINGS_WORDS,
   VERSION_HISTORY_WORDS,
 } from "../history-titles.js";
@@ -111,7 +109,6 @@ const PLACE_LOOKS: ReadonlyMap<
     { icon: <EntityGlyph kind={ENTITY_KIND.SETTINGS} />, word: SETTINGS_WORDS },
   ],
   [ROUTED_PLACE.ADMIN, { icon: <EntityGlyph kind={ENTITY_KIND.ADMIN} />, word: ADMIN_WORDS }],
-  [ROUTED_PLACE.MERGE_QUEUE, { icon: <GLYPH.QUEUED />, word: MERGE_QUEUE_WORDS }],
   [ROUTED_PLACE.VERSION_HISTORY, { icon: <HistoryIcon />, word: VERSION_HISTORY_WORDS }],
 ]);
 

@@ -25,7 +25,7 @@ builds a control of its own.
   `BarMenu` such as the ⋯ menu, an
   act, a search, and the acts at its foot, the list shown or hidden as its
   caller says), `EmptyState`, `PageHeader`, `ThreadPage`, `Button`, `Chip` and
-  `ScopePicker` (a list's scopes as the system's segmented control, or its menu picker in a split view's narrow list column), `FieldChip` and `StatusChip`, the ask's rows (`ChoiceList`
+  `ScopePicker` (a list's scopes as the system's segmented control, its menu picker in a split view's narrow list column, or a row of glass chips where they outrun a segmented control), `FieldChip` and `StatusChip`, the ask's rows (`ChoiceList`
   for a decide, `StepList` for a do with its `AskActs`, `AnswerFields` for an
   answer's fields, each with no press handed it standing as an answer left
   it, its picks checked, at the head of the reply that answered it, as the
@@ -355,8 +355,8 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   screen's title keeps its place beside it, as the App Store's photo does), whose menu, the
   system's own (`Menu` in `Section`s, as Notion's), holds each workspace by
   its photo, read from a file (`MenuPhoto`), or its letter tile in its hue,
-  the chosen one checked as a `Toggle`, then New workspace, then the chosen
-  workspace's Manage in a section its name heads, and last the account by its
+  the chosen one checked as a `Toggle`, then New workspace and Workspace
+  settings, in the panel's words and order, and last the account by its
   photo as Settings, every row one line at the default size, in every window; the account's
   photo (`AccountButton`) only before the workspaces are read, opening
   Settings, which the system stands in the same round glass, the photo
@@ -464,7 +464,10 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   control under its title, as Mail and the App Store switch a list's views;
   in a split view's 320 pt list column, which cuts the segments' words
   short, the system's menu picker naming the scope chosen
-  (`SCOPE_LOOK.MENU`). A list with rows stands them as its first row
+  (`SCOPE_LOOK.MENU`); and where they outrun a segmented control, as
+  Search's five do on an iPhone, a row of the system's glass buttons
+  scrolling sideways, the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
+  developer's pick, Nov 30, 2026). A list with rows stands them as its first row
   (`RowList`'s `scopes`), so they scroll away with the rows as Mail's
   categories do; one listing nothing stands them over its empty state
   (`ScopePicker`), so another scope is one tap away. The Inbox's list stands

@@ -77,10 +77,11 @@ function heldChoices(accountId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.VIEW_CHOICES][accountId]?.rows;
 }
 
-/** One view choice as a screen reads it: its value, none where the account keeps none or keeps one this build cannot read; whether the host has read the account's choices; and the press that keeps another, or forgets it with null, answering whether the account kept it. */
+/** One view choice as a screen reads it: its value, none where the account keeps none or keeps one this build cannot read; whether the host has read the account's choices; the account it is read for, none while none is signed in; and the press that keeps another, or forgets it with null, answering whether the account kept it. */
 export interface ViewChoiceControl<Key extends ViewChoiceKey> {
   readonly value: Option.Option<ViewChoiceValue<Key>>;
   readonly answered: boolean;
+  readonly accountId: string | undefined;
   readonly choose: (value: ViewChoiceValue<Key> | null) => Promise<boolean>;
 }
 
@@ -161,6 +162,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   return {
     value,
     answered: workspaceId !== undefined && heldRows !== undefined,
+    accountId,
     choose,
   };
 }

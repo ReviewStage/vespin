@@ -97,7 +97,7 @@ import { ACTOR_SIZE, ActorMark, AutomationCard, automationActor, YouBadge } from
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { LinkWorkspaceProvider, linkItems, useLinkItems, useOpenInTab } from "../copy-link-item.js";
-import { unreadShown } from "../failure-report.js";
+import { readFailedShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
 import { useThisMac } from "../machine-name.js";
@@ -1292,7 +1292,7 @@ function PersonColumn({
           {tasks.listFailed ? (
             <div className="home-note my-tight-gap">
               <ErrorState
-                failure={unreadShown(FAILURE_SURFACE.PERSON_TASKS_READ)}
+                failure={readFailedShown(FAILURE_SURFACE.PERSON_TASKS_READ, tasks.listFailure)}
                 onRetry={tasks.onRetryList}
               >
                 {`${you ? "Your" : "Their"} tasks could not be read.`}

@@ -46,11 +46,11 @@ export interface CliRelease {
  * published, and the script served meanwhile says there is none yet.
  */
 export const CLI_RELEASE: CliRelease | undefined = {
-  VERSION: "0.5.0",
+  VERSION: "0.6.0",
   SHA256: {
-    [HOST_TARGET.LINUX_X64]: "18be4cff4c8d66d24481616450c130a1b3de256813c298ade5c8b15edb46e83a",
-    [HOST_TARGET.LINUX_ARM64]: "140059ac944a2b15fbc332ffde3a7a73c2478ebceff36dd150a33aeda7a9865a",
-    [HOST_TARGET.DARWIN_ARM64]: "30630021dd35ea790e051ddb721023c8a77043878f15b6ad2c68961269bb0f6f",
+    [HOST_TARGET.LINUX_X64]: "01ad3a84c23b485eeb477eaf8a512c530e015cdb64889b5543b987824e57ac3d",
+    [HOST_TARGET.LINUX_ARM64]: "51fffed7185803325321793398528d93cca8ddec13309ffd7aa0c294b91b4b30",
+    [HOST_TARGET.DARWIN_ARM64]: "f8f2a88691d02611b8049d5a86f6d3ea9f527a94525d370c066ef8aa8c0c71b9",
   },
 };
 

@@ -50,11 +50,15 @@ env:
     element: "The Resend button lands today.*"
     direction: DOWN
     timeout: 20000
+# Note that the card's last option is scrolled to the middle of the screen,
+# since an option standing behind the floating tab bar reads as visible to
+# a scroll that stops on it, and the one under it stays off screen.
 - scrollUntilVisible:
-    element: "Ship without it"
+    element: "Hold for the audit log"
     direction: DOWN
     timeout: 15000
-- assertVisible: "Hold for the audit log"
+    centerElement: true
+- assertVisible: "Ship without it"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-ask

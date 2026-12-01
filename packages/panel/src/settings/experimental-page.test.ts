@@ -25,7 +25,7 @@ import { ExperimentalPage } from "./experimental-page.js";
  * note while signed out.
  */
 
-/** The workspace Settings shows: Task descriptions turned on by Dean, Memory never chosen. */
+/** The workspace Settings shows: Suggestions turned on by Dean, Managers never chosen. */
 const ACME: Workspace = {
   id: "workspace-acme",
   name: "Acme",
@@ -34,7 +34,7 @@ const ACME: Workspace = {
   memberCount: 6,
   experiments: [
     {
-      experiment: EXPERIMENT.DESCRIPTIONS,
+      experiment: EXPERIMENT.REPLY_BUTTONS,
       on: true,
       changedBy: { id: "user-dean", name: "Dean Stratakos" },
       changedAt: Date.UTC(2026, 10, 6, 12),
@@ -138,15 +138,9 @@ test("the workspace's experiments and the account's own stand in two groups, eac
   assert.deepEqual(
     [...page.querySelectorAll('[role="switch"]')].map((each) => each.getAttribute("aria-label")),
     [
-      "Managers",
-      "Memory",
       "Suggestions",
-      "Task descriptions",
       "Computer use",
-      "Goals",
       "Inbox feed",
-      "Merge queue",
-      "Move agents",
       "Rewind restores files",
       "Skills",
       "Turn changes",
@@ -156,17 +150,17 @@ test("the workspace's experiments and the account's own stand in two groups, eac
 
 test("a workspace switch says who last turned it on and when, and an admin's flip asks first, then turns it for everyone", async () => {
   const page = draw({});
-  const descriptions = switchNamed(page, "Task descriptions");
-  assert.equal(descriptions.getAttribute("aria-checked"), "true");
+  const suggestions = switchNamed(page, "Suggestions");
+  assert.equal(suggestions.getAttribute("aria-checked"), "true");
   const chip = page.querySelector("[data-actor-ref]");
   assert.equal(chip?.querySelector(".ui-inline-ref-label")?.textContent, "Dean Stratakos");
   assert.match(chip?.parentElement?.textContent ?? "", /^Turned on by .*Dean Stratakos on Nov 6$/u);
 
-  await act(async () => descriptions.click());
+  await act(async () => suggestions.click());
 
   assert.deepEqual(sent, [], "nothing is sent before the question is answered");
   const dialog = document.querySelector('[role="alertdialog"]');
-  assert.match(dialog?.textContent ?? "", /Turn off Task descriptions for everyone in Acme\?/u);
+  assert.match(dialog?.textContent ?? "", /Turn off Suggestions for everyone in Acme\?/u);
   assert.match(dialog?.textContent ?? "", /all 6 members of Acme/u);
   assert.match(dialog?.textContent ?? "", /Nothing is deleted/u);
   await act(async () => answer("Turn off for everyone").click());
@@ -174,7 +168,7 @@ test("a workspace switch says who last turned it on and when, and an admin's fli
     assert.deepEqual(sent, [
       {
         kind: WORKSPACE_ACT_KIND.WORKSPACE_EXPERIMENT_SET,
-        payload: { workspaceId: ACME.id, experiment: EXPERIMENT.DESCRIPTIONS, on: false },
+        payload: { workspaceId: ACME.id, experiment: EXPERIMENT.REPLY_BUTTONS, on: false },
       },
     ]),
   );
@@ -182,13 +176,13 @@ test("a workspace switch says who last turned it on and when, and an admin's fli
 
 test("a member who is no admin sees the workspace's switches locked, saying only an admin can change them, and a press asks nothing", async () => {
   const page = draw({ workspace: { ...ACME, role: WORKSPACE_ROLE.MEMBER } });
-  const memory = switchNamed(page, "Memory");
+  const suggestions = switchNamed(page, "Suggestions");
 
-  await act(async () => memory.click());
+  await act(async () => suggestions.click());
 
-  assert.equal(memory.getAttribute("aria-readonly"), "true");
+  assert.equal(suggestions.getAttribute("aria-readonly"), "true");
 
-  const described = (memory.getAttribute("aria-describedby") ?? "")
+  const described = (suggestions.getAttribute("aria-describedby") ?? "")
     .split(" ")
     .map((id) => document.getElementById(id)?.textContent)
     .join(" ");
@@ -224,15 +218,9 @@ test("an experiment's Send feedback opens the dialog about that experiment", () 
     for (const button of feedback) button.click();
   });
   assert.deepEqual(feedbackAbout, [
-    EXPERIMENT.MANAGERS,
-    EXPERIMENT.MEMORY,
     EXPERIMENT.REPLY_BUTTONS,
-    EXPERIMENT.DESCRIPTIONS,
     EXPERIMENT.COMPUTER_USE,
-    EXPERIMENT.GOALS,
     EXPERIMENT.INBOX_FEED,
-    EXPERIMENT.MERGE_QUEUE,
-    EXPERIMENT.MOVE_AGENTS,
     EXPERIMENT.REWIND_FILES,
     EXPERIMENT.SKILLS,
     EXPERIMENT.TURN_CHANGES,

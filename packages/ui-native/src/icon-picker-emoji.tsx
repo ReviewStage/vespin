@@ -2,6 +2,8 @@
 
 import { EMOJI_DATA } from "@repo/features/emoji-data";
 import {
+  EMOJI_CATEGORY,
+  type EmojiCategory,
   type EmojiChoice,
   type EmojiGroup,
   emojiGroups,
@@ -10,6 +12,7 @@ import {
 import { slackEmojiIndex } from "@repo/features/slack-emoji";
 import { SLACK_EMOJI_NAMES } from "@repo/features/slack-emoji-names";
 import { useMemo, useState } from "react";
+import { GLYPH, type Glyph } from "./glyph.js";
 import { ICON_PICKER_LOOK, IconPickerSheet } from "./icon-picker.js";
 
 /** What the sheet's search asks for and says where it finds nothing, as the panel's picker words them. */
@@ -17,6 +20,23 @@ const EMOJI_WORDS = {
   SEARCH: "Search emoji",
   NONE: "No emoji found",
 } as const;
+
+/** The glyph each category wears in the sheet's bar of groups, as the panel's category bar draws it. */
+const CATEGORY_GLYPH = {
+  [EMOJI_CATEGORY.SMILEYS_PEOPLE]: GLYPH.EMOJI_SMILEYS_PEOPLE,
+  [EMOJI_CATEGORY.NATURE]: GLYPH.EMOJI_NATURE,
+  [EMOJI_CATEGORY.FOOD]: GLYPH.EMOJI_FOOD,
+  [EMOJI_CATEGORY.TRAVEL]: GLYPH.EMOJI_TRAVEL,
+  [EMOJI_CATEGORY.ACTIVITIES]: GLYPH.EMOJI_ACTIVITIES,
+  [EMOJI_CATEGORY.OBJECTS]: GLYPH.EMOJI_OBJECTS,
+  [EMOJI_CATEGORY.SYMBOLS]: GLYPH.EMOJI_SYMBOLS,
+  [EMOJI_CATEGORY.FLAGS]: GLYPH.EMOJI_FLAGS,
+} as const satisfies Record<EmojiCategory, Glyph>;
+
+/** The glyph a group wears in the bar: its category's, or the lead's, an owner's own group standing under none. */
+function groupGlyph(group: EmojiGroup): Glyph {
+  return group.category === undefined ? GLYPH.EMOJI_LEAD : CATEGORY_GLYPH[group.category];
+}
 
 /** The group a search's finds stand in, an emoji typed into it first, as the panel's picker names it. */
 const FOUND_GROUP = "Emoji";
@@ -71,7 +91,8 @@ function listedFor(query: string, lead: EmojiGroup | undefined): readonly EmojiG
 }
 
 /**
- * The app's one icon picker over every emoji: each category of the app's
+ * The app's one icon picker over every emoji, its full-screen sheet with no
+ * tabs, swatch, or Remove: each category of the app's
  * one table of emoji (`@repo/features/emoji-model`) under its name, the
  * owner's own group first where it leads with one (`lead`, as a reaction's
  * 👍 and 👎), its search finding emoji by name, keyword, or shortcode,
@@ -114,14 +135,15 @@ export function IconPickerEmojiSheet({
   return (
     <IconPickerSheet
       title={title}
-      searchPrompt={EMOJI_WORDS.SEARCH}
+      filterPrompt={EMOJI_WORDS.SEARCH}
       empty={EMOJI_WORDS.NONE}
       presented={presented}
-      onDismiss={onDismiss}
+      onClose={onDismiss}
       onQuery={setQuery}
       groups={listed.map((group) => ({
         key: group.name,
         name: group.name,
+        glyph: groupGlyph(group),
         choices: group.emojis.map((one) => ({
           key: one.emoji,
           label: one.name,
@@ -129,7 +151,7 @@ export function IconPickerEmojiSheet({
           picked: ringed.has(bareEmoji(one.emoji)),
         })),
       }))}
-      onPick={(key) => onPick(key)}
+      onPick={(_group, key) => onPick(key)}
     />
   );
 }

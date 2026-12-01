@@ -4,8 +4,7 @@ import assert from "node:assert/strict";
 import type { Task } from "@repo/features/task-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { Effect } from "effect";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -33,7 +32,7 @@ import { HISTORY_READ } from "./use-description-history.js";
 import { VersionView } from "./version-view.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 /**
  * plain-links.test.ts -- a link the window has no chip for is one plain

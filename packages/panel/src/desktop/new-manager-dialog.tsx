@@ -4,9 +4,9 @@
  * A Manager is an agent of kind `manager` on no task that its workspace
  * shares (`manager-wire.ts`). The card asks its name, kept as typed, since
  * no generated title ever replaces a Manager's; the repositories it works
- * in, one or more, picked from New task's own list (`RepositoriesChip`),
+ * in, none or more, picked from New task's own list (`RepositoriesChip`),
  * the first its checkout, which stands on New task's own default until a
- * pick (`repository-default.ts`); its Face, a well hanging the app's icon
+ * pick (`repository-default.ts`), or No repository, as a task may start in none; its Face, a well hanging the app's icon
  * picker over every face (`ManagerFaceWell`), none picked until a press, so
  * the service picks one no other Manager of the workspace wears unless the
  * member picks one, which then stands whoever else wears it; its Machine, where it runs, New task's
@@ -76,9 +76,9 @@ export const NEW_MANAGER = "New Manager";
 /** No device, before the member's devices are read. */
 const NO_DEVICES: readonly never[] = [];
 
-/** What the card says where Create is pressed with no name or no repository. */
+/** What the card says where Create is pressed with no name, or with no repository picked and none to default to. */
 const NAME_ASKED = "Name the Manager.";
-const REPOSITORY_ASKED = "Choose a repository for the Manager.";
+const REPOSITORY_ASKED = "Choose a repository for the Manager, or No repository.";
 
 /** What a refused Create says, by why: a Start's words, but for the refusals a Manager's Create means otherwise. */
 function createFailureWords(failure: AgentCallFailure): string {
@@ -151,6 +151,8 @@ function ManagerCard({
     readonly chooser: RepositoryChooser;
     readonly onToggle: (repository: string) => void;
     readonly onListed?: ((repositories: readonly string[]) => void) | undefined;
+    readonly onClear: () => void;
+    readonly owed: boolean;
   };
   machine: {
     readonly devices: readonly MacOffer[];
@@ -224,6 +226,8 @@ function ManagerCard({
               chooser={repositories.chooser}
               onToggle={repositories.onToggle}
               onListed={repositories.onListed}
+              onClear={repositories.onClear}
+              owed={repositories.owed}
             />
           )}
         </FormField>
@@ -322,12 +326,12 @@ export function useNewManagerDialog({
   const creating = useMutation({
     mutationKey: [ACT_KIND.AGENTS_CREATE_MANAGER, workspaceId],
     mutationFn: async (): Promise<ActionResult> => {
-      const [first, ...rest] = repositories;
       const trimmed = name.trim();
 
       if (trimmed === "") return refused(NAME_ASKED);
 
-      if (first === undefined) return refused(REPOSITORY_ASKED);
+      // Note that a Manager in no repository is made only on No repository picked, never on a default that names none, since a list still read or refreshed may name one yet.
+      if (picks === undefined && repositories.length === 0) return refused(REPOSITORY_ASKED);
 
       if (workspaceId === undefined || choice === undefined) {
         return refused(createFailureWords(AGENT_CALL_FAILURE.UNANSWERED));
@@ -345,7 +349,7 @@ export function useNewManagerDialog({
         idempotencyKey: key.current,
         workspaceId,
         name: trimmed,
-        repositories: [first, ...rest],
+        repositories,
         runsOn,
         model: choice.model,
         effort: choice.effort,
@@ -373,11 +377,7 @@ export function useNewManagerDialog({
   );
 
   const valid =
-    name.trim() !== "" &&
-    repositories.length > 0 &&
-    choice !== undefined &&
-    workspaceId !== undefined &&
-    !devicesUnread;
+    name.trim() !== "" && choice !== undefined && workspaceId !== undefined && !devicesUnread;
 
   const form = useFormDialog(confirm, valid);
 
@@ -425,6 +425,12 @@ export function useNewManagerDialog({
         chooser,
         onToggle: toggle,
         onListed: repositoryDefault.onListed,
+        onClear: () => {
+          setPicks([]);
+          changed();
+        },
+        // Note that no pick over a default of none owes one, so the chip asks for it rather than reading No repository.
+        owed: picks === undefined && repositoryDefault.repository === null,
       }}
       machine={{
         devices,

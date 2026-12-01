@@ -91,6 +91,7 @@ import {
 } from "./marks.js";
 import { useMinute } from "./minute.js";
 import { PickedCheck } from "./picked-check.js";
+import { ReminderDue } from "./reminder-mark.js";
 import {
   choiceLook,
   filledGroups,
@@ -502,35 +503,6 @@ export function RowTime({ at, now }: { readonly at: number; readonly now: number
     >
       {sinceText(at, now ?? Date.now())}
     </Text>
-  );
-}
-
-/** When a reminder comes back, in the time's place: the clock in the accent ink and its time as a row says a moment to come, heard as a reminder. */
-function RowDue({ due, now }: { readonly due: number; readonly now: number | undefined }) {
-  const colors = useColors();
-  const words = dueText(due, now ?? Date.now());
-  const clock = useScaledSize(MARK_SIZE.GLYPH - 4);
-
-  return (
-    <HStack spacing={GLYPH_GAP.COMPACT}>
-      <Image
-        {...glyphImage(GLYPH.TIME)}
-        size={clock}
-        color={colors.ACCENT_TEXT}
-        modifiers={[accessibilityHidden(true)]}
-      />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.TIME }),
-          monospacedDigit(),
-          foregroundStyle(colors.ACCENT_TEXT),
-          accessibilityLabel(`${REMIND_WORDS.DUE} ${words}`),
-          fixedSize(),
-        ]}
-      >
-        {words}
-      </Text>
-    </HStack>
   );
 }
 
@@ -1244,7 +1216,7 @@ export function ListRow(props: ListRowProps) {
         <Avatar name={face.name} id={face.id} picture={face.picture} size={MARK_SIZE.FACE} />
       )}
       {due !== undefined ? (
-        <RowDue due={due} now={now} />
+        <ReminderDue at={due} now={now} />
       ) : at === undefined ? null : (
         <RowTime at={at} now={now} />
       )}

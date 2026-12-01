@@ -192,8 +192,10 @@ function menuItem(label: string): HTMLElement {
 /** The Tasks head's View options, which drops the view's menu. */
 function viewOptions(sidebar: HTMLElement): HTMLButtonElement {
   return (
-    sidebar.querySelector<HTMLButtonElement>('button[aria-label="View options"]') ??
-    assert.fail("the Tasks head offers View options")
+    // Note that the Managers head offers View options of its own, so the Tasks head's is the one outside it.
+    [...sidebar.querySelectorAll<HTMLButtonElement>('button[aria-label="View options"]')].find(
+      (button) => button.closest('nav[aria-label="Managers"]') === null,
+    ) ?? assert.fail("the Tasks head offers View options")
   );
 }
 
@@ -497,16 +499,16 @@ function noteLines(sidebar: HTMLElement): readonly (string | null)[] {
   );
 }
 
-test("an empty workspace says only that it holds no tasks", async () => {
+test("an empty workspace says only that it holds no Managers and no tasks", async () => {
   const sidebar = await mountRead(ACME, [], { taskWorkspaces: [] });
 
-  assert.deepEqual(noteLines(sidebar), ["No tasks yet."]);
+  assert.deepEqual(noteLines(sidebar), ["No Managers yet.", "No tasks yet."]);
 });
 
 test("a workspace whose tasks the list does not hold, old and finished ones, says none match its view rather than none yet", async () => {
   const sidebar = await mountRead(ACME, [], { taskWorkspaces: [ACME.id] });
 
-  assert.deepEqual(noteLines(sidebar), ["No tasks match this view. Show all"]);
+  assert.deepEqual(noteLines(sidebar), ["No Managers yet.", "No tasks match this view. Show all"]);
 });
 
 test("⌘K offers each view choice only while it would change the list, and running one changes it as the menu would", async () => {
