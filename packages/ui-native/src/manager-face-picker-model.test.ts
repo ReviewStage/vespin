@@ -9,6 +9,7 @@ import {
   FACE_TAB,
   type FacePickerState,
   faceGroups,
+  openingColor,
   openingTab,
   recentFaces,
 } from "./manager-face-picker-model.js";
@@ -156,6 +157,13 @@ describe("a glyph face standing", () => {
 
     expect(cat?.picked).toBe(false);
     expect(cat?.face).toEqual({ character: "cat", color: "red" });
+  });
+});
+
+describe("openingColor", () => {
+  // Note that the regression this catches is a face still in peach, no longer offered, opening the swatch on a color it does not hold, drawn muted and unnamed.
+  it("opens a peach face on orange, the fills peach is drawn in", () => {
+    expect(openingColor({ character: "cat", color: "peach" })).toBe("orange");
   });
 });
 

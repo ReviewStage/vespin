@@ -243,7 +243,10 @@ export function openingTab(standing: ManagerFace | undefined): FaceTab {
   return standing?.glyph === undefined ? FACE_TAB.CHARACTERS : FACE_TAB.ICONS;
 }
 
-/** The color the swatch opens on: the face standing's, or gray, the first it offers, before a pick at New Manager. */
+/** The color the swatch opens on: the face standing's, orange for a face still in the `peach` no longer offered, or gray, the first it offers, before a pick at New Manager. */
 export function openingColor(standing: ManagerFace | undefined): ManagerFaceColor {
+  // Note that `peach`, no longer offered, opens on orange, whose fills it is drawn in, so the swatch always holds a color it offers.
+  if (standing?.color === MANAGER_FACE_COLOR.PEACH) return MANAGER_FACE_COLOR.ORANGE;
+
   return standing?.color ?? MANAGER_FACE_COLOR.GRAY;
 }
