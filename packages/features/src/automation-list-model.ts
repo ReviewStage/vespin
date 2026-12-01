@@ -544,6 +544,22 @@ export function finishedAutomations(
 }
 
 /**
+ * The automation a page with none picked opens on, as Mail and Notes open on
+ * their newest message or note: the one changed latest among those the list
+ * stands under an owner, else the finished one that ran last; none where the
+ * list holds none.
+ */
+export function latestAutomation(
+  automations: readonly AutomationSummary[],
+): AutomationSummary | undefined {
+  const standing = automations
+    .filter((automation) => !automationFinished(automation))
+    .toSorted(byOrder(AUTOMATIONS_ORDER.UPDATED));
+
+  return standing[0] ?? finishedAutomations(automations)[0];
+}
+
+/**
  * A trigger as one sentence, as a row and the editor say what fires it: a
  * schedule in words, a GitHub event with the repositories it is heard in and
  * the labels, branches, and tags it keeps to, the default branch named first, a webhook's call, and an

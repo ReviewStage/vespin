@@ -45,6 +45,7 @@ import {
   ActionRow,
   AUTOMATION_ROW_LOOK,
   AutomationRow,
+  type BarAction,
   type BarMenu,
   ConfirmAsk,
   EmptyState,
@@ -90,6 +91,7 @@ import {
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { StackColumnBar } from "../stack-column-bar.js";
 import { useOnOwnTab } from "../tab-route.js";
 
 /** The bar's title before the automation is read: none, since its name comes with it. */
@@ -265,14 +267,47 @@ function AutomationPage({
   return <AutomationDetail automation={automation} workspace={workspace} acts={acts} />;
 }
 
+/**
+ * An automation's page as an iPad's Automations root stands it in the page
+ * column, beside or under the list, rather than pushed: its name, Edit and ⋯
+ * in the column's bar (`StackColumnBar`) after what the column leads with,
+ * such as Show Sidebar and New task where no list stands beside it. Note
+ * that it is drawn anew for each automation, so a question asked of one is
+ * never left standing over the next.
+ */
+export function AutomationColumnPage({
+  automation,
+  workspace,
+  lead,
+}: {
+  readonly automation: AutomationSummary;
+  readonly workspace: Workspace;
+  readonly lead: readonly BarAction[];
+}) {
+  const acts = useAutomationActs();
+
+  return (
+    <AutomationDetail
+      key={automation.id}
+      automation={automation}
+      workspace={workspace}
+      acts={acts}
+      lead={lead}
+    />
+  );
+}
+
 function AutomationDetail({
   automation,
   workspace,
   acts,
+  lead,
 }: {
   readonly automation: AutomationSummary;
   readonly workspace: Workspace;
   readonly acts: AutomationActs;
+  /** What the bar leads with where the page stands as its place's root in an iPad's page column (`AutomationColumnPage`), rather than pushed. */
+  readonly lead?: readonly BarAction[] | undefined;
 }) {
   const router = useRouter();
   const colors = useColors();
@@ -290,21 +325,34 @@ function AutomationDetail({
 
   return (
     <>
-      <Stack.Screen options={{ title: automation.name }} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.View>
-          <StackBarMenu menu={menu} />
-        </Stack.Toolbar.View>
-        {/* Note that Edit stands as a glyph before ⋯, as a page's main act stands in its bar; it is written after ⋯ because a right bar's first item stands at its edge. */}
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.EDIT)}
-          tintColor={colors.TEXT}
-          accessibilityLabel={AUTOMATION_PHONE_WORDS.EDIT}
-          onPress={edit}
-        >
-          {AUTOMATION_PHONE_WORDS.EDIT}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      {lead !== undefined ? (
+        <StackColumnBar
+          bar={{
+            title: automation.name,
+            lead,
+            menu,
+            acts: [{ label: AUTOMATION_PHONE_WORDS.EDIT, symbol: GLYPH.EDIT, onPress: edit }],
+          }}
+        />
+      ) : (
+        <>
+          <Stack.Screen options={{ title: automation.name }} />
+          <Stack.Toolbar placement="right">
+            <Stack.Toolbar.View>
+              <StackBarMenu menu={menu} />
+            </Stack.Toolbar.View>
+            {/* Note that Edit stands as a glyph before ⋯, as a page's main act stands in its bar; it is written after ⋯ because a right bar's first item stands at its edge. */}
+            <Stack.Toolbar.Button
+              icon={glyphSymbol(GLYPH.EDIT)}
+              tintColor={colors.TEXT}
+              accessibilityLabel={AUTOMATION_PHONE_WORDS.EDIT}
+              onPress={edit}
+            >
+              {AUTOMATION_PHONE_WORDS.EDIT}
+            </Stack.Toolbar.Button>
+          </Stack.Toolbar>
+        </>
+      )}
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
           <ListSection>
@@ -397,8 +445,8 @@ function AutomationDetail({
           setAsking(false);
           acts.remove(automation);
 
-          // Note that the page gives way to the list it stood over as the deletion goes, rather than saying the automation is gone.
-          if (router.canGoBack()) router.back();
+          // Note that the page gives way to the list it stood over as the deletion goes, rather than saying the automation is gone; as its place's root it gives way to the next automation instead (`AutomationColumnPage`).
+          if (lead === undefined && router.canGoBack()) router.back();
         }}
       />
     </>
