@@ -259,7 +259,7 @@ export const SHARE_EXTENSION_WORDS = {
 } as const;
 
 /** The notification's words, which name nothing of the task. */
-export const SHARE_NOTICE_WORDS = {
+const SHARE_NOTICE_WORDS = {
   TITLE: "Task started",
   AGENT: `Tap to open its agent in ${PRODUCT_NAME}.`,
   TASK: `Its agent didn't start. Tap to open the task in ${PRODUCT_NAME}.`,
