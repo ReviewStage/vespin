@@ -72,7 +72,7 @@ import {
   TASK_RELATION_ORDER,
   TASK_RELATION_VERBS,
 } from "@repo/features/task-relation-model";
-import type { TaskSection, TaskSectionIcon } from "@repo/features/task-section-wire";
+import type { TaskSection } from "@repo/features/task-section-wire";
 import {
   MOVE_TO_SECTION,
   NEW_SECTION,
@@ -148,7 +148,6 @@ import {
   BUTTON_LOOK,
   BUZZ,
   buzz,
-  CHOICE_MARK,
   type ColumnBar,
   ConfirmAsk,
   DocumentField,
