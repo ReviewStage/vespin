@@ -1,0 +1,4 @@
+appId: com.apple.mobilesafari
+---
+- tapOn:
+    point: "332,668"

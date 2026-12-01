@@ -1,0 +1,2 @@
+2026-12-01 00:40:53.876 Df MobileSafari[11054:29b00f] [com.apple.ShareSheet:ShareSheet] UIAVC: perform activity:dev.vespin.ios.ShareExtension
+2026-12-01 00:40:53.897 Df MobileSafari[11054:29b00f] [com.apple.ShareSheet:ShareSheet] UIAVC: execute activity

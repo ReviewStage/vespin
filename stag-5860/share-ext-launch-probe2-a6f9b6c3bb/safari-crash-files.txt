@@ -1,0 +1,2 @@
+== ~/Library/Logs/DiagnosticReports (new since lane start)
+== device CrashReporter (new since lane start)
