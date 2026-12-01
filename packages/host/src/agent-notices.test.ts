@@ -9,12 +9,26 @@ import {
   type AgentSummary,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_RUN_REASON } from "@repo/features/automation-wire";
+import { type InboxRow, inboxDigestOf } from "@repo/features/inbox-digest";
+import { FEED_BADGE, type FeedBadge } from "@repo/features/inbox-feed-model";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+} from "@repo/features/inbox-wire";
 import { SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import { TURN_STATUS } from "@repo/wire";
 import { COMPLETION_SOUND, type CompletionSound } from "@repo/wire/app-settings";
 import { Duration, Effect, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { type AgentNotice, AgentNoticeDoors, createAgentNotices } from "./agent-notices.js";
+import {
+  type AgentNotice,
+  AgentNoticeDoors,
+  createAgentNotices,
+  type InboxFeedCounted,
+} from "./agent-notices.js";
 import type { AppInboxSlice, AppInboxTask, AppInboxTaskHolding } from "./app-state.js";
 
 const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
@@ -46,6 +60,24 @@ type InboxAnswerGiven =
       readonly tasks?: Extract<AgentAccountInboxAnswerView, { readonly tasks: unknown }>["tasks"];
     });
 
+/** What the Dock's badge drew, as a test reads it: a count, a dot, or none as 0. */
+type Badged = number | typeof DOT;
+
+/** The Dock's dot, as a test reads it. */
+const DOT = "•";
+
+/** A badge as a test reads it (`Badged`). */
+function badgedOf(badge: FeedBadge): Badged {
+  switch (badge.kind) {
+    case FEED_BADGE.COUNT:
+      return badge.count;
+    case FEED_BADGE.DOT:
+      return DOT;
+    default:
+      return 0;
+  }
+}
+
 /**
  * The notices over a scripted host: the account's inbox read holds until the
  * test answers it, and everything posted, badged, and written is kept for
@@ -54,7 +86,7 @@ type InboxAnswerGiven =
  */
 function fixture() {
   const posted: AgentNotice[] = [];
-  const badges: number[] = [];
+  const badges: Badged[] = [];
   const chimes: CompletionSound[] = [];
   /** When the account plays a sound, which no sound unless a test turns one on. */
   let soundWhen: SoundWhen = SOUND_WHEN.OFF;
@@ -67,9 +99,9 @@ function fixture() {
     post: (notice) => {
       posted.push(notice);
     },
-    badge: (count) => {
+    badge: (badge) => {
       if (refusingBadges) throw new TypeError("Illegal invocation");
-      badges.push(count);
+      badges.push(badgedOf(badge));
     },
     chime: (sound) => {
       chimes.push(sound);
@@ -83,6 +115,7 @@ function fixture() {
   const failedRuns: AppInboxSlice["failedRuns"][] = [];
   let inboxAnswers: Queue.Queue<AgentAccountInboxAnswerView> | undefined;
   let accounts: Queue.Queue<string | undefined> | undefined;
+  let feeds: Queue.Queue<InboxFeedCounted | undefined> | undefined;
   const unseen: (readonly string[])[] = [];
   let focus: ((focused: boolean) => void) | undefined;
   let accountChanged: ((signedInAs: string | undefined) => void) | undefined;
@@ -92,6 +125,7 @@ function fixture() {
   const notices = Effect.gen(function* () {
     inboxAnswers = yield* Queue.unbounded<AgentAccountInboxAnswerView>();
     accounts = yield* Queue.unbounded<string | undefined>();
+    feeds = yield* Queue.unbounded<InboxFeedCounted | undefined>();
     Queue.offerUnsafe(accounts, signedInAs);
 
     return yield* createAgentNotices({
@@ -120,6 +154,7 @@ function fixture() {
           return Stream.fromQueue(inboxAnswers);
         }),
       accounts: Stream.fromQueue(accounts),
+      inboxFeed: Stream.fromQueue(feeds),
       onInboxChanged: (next) => {
         waiting.push(next.waiting);
         holding.push(next.tasks);
@@ -166,6 +201,11 @@ function fixture() {
     answerInbox: (answer: InboxAnswerGiven) => {
       assert.ok(inboxAnswers);
       Queue.offerUnsafe(inboxAnswers, "failure" in answer ? answer : { tasks: [], ...answer });
+    },
+    /** The account's Inbox feed as the windows draw it next; none while the account has it off. */
+    drawFeed: (feed: InboxFeedCounted | undefined) => {
+      assert.ok(feeds);
+      Queue.offerUnsafe(feeds, feed);
     },
     inboxFollows: () => inboxFollows,
     waiting,
@@ -801,6 +841,87 @@ it.effect(
       yield* settled;
 
       assert.deepEqual([before, due, f.badges.at(-1)], [2, 3, 2]);
+    }),
+);
+
+/** A thread of the account's Inbox feed, as the windows draw it: read, asking nothing, but where `patch` says otherwise. */
+function feedRow(id: string, patch: Partial<InboxRow> = {}): InboxRow {
+  return {
+    digest: inboxDigestOf([]),
+    id,
+    agentId: AGENT_ID,
+    key: id,
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: id,
+    needsReply: false,
+    status: INBOX_STATUS.OPEN,
+    postedAt: READ_AT,
+    updatedAt: READ_AT,
+    ...patch,
+  };
+}
+
+it.effect(
+  "with the Inbox feed on, the badge is Slack's: how many threads need the account, else a dot where one is unread, else nothing, an ask put off counting once its reminder comes due",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(READ_AT);
+      const f = fixture();
+      yield* f.notices;
+
+      const asked = feedRow(ITEM_A, {
+        waitsOn: { userId: ACCOUNT_ID, name: "Dana" },
+        digest: inboxDigestOf([
+          {
+            id: "asking",
+            author: INBOX_MESSAGE_AUTHOR.AGENT,
+            text: "Which plan?",
+            createdAt: READ_AT,
+            ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+          },
+        ]),
+      });
+
+      const unread = feedRow(ITEM_B, { unread: true });
+
+      const draw = (items: readonly InboxRow[]) =>
+        f.drawFeed({
+          groups: [{ holder: TASK_ID, items }],
+          threads: [],
+          agents: [],
+          readerId: ACCOUNT_ID,
+        });
+
+      // Note that Open counts three, so a badge of the feed's is not Open's.
+      f.answerInbox({
+        items: [waitingItem(ITEM_A), waitingItem(ITEM_B), waitingItem(ITEM_C)],
+        cursor: "1",
+        readAt: READ_AT,
+      });
+      yield* settled;
+      draw([asked, unread]);
+      yield* settled;
+      const needing = f.badges.at(-1);
+      draw([unread]);
+      yield* settled;
+      const unreadOnly = f.badges.at(-1);
+      draw([feedRow(ITEM_B)]);
+      yield* settled;
+      const caughtUp = f.badges.at(-1);
+      draw([{ ...asked, remindAt: READ_AT + DAY }]);
+      yield* settled;
+      const putOff = f.badges.at(-1);
+      yield* TestClock.adjust(Duration.days(1));
+      yield* settled;
+      const due = f.badges.at(-1);
+      f.drawFeed(undefined);
+      yield* settled;
+
+      assert.deepEqual(
+        [needing, unreadOnly, caughtUp, putOff, due, f.badges.at(-1)],
+        [1, DOT, 0, 0, 1, 3],
+      );
     }),
 );
 

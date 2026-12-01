@@ -3,19 +3,27 @@
  */
 import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
 import type { AgentAccountInboxAnswerView } from "@repo/features/agent-view";
-import type { ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { inboxRowsOf } from "@repo/features/inbox-digest";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { APP_SETTING_DEFAULTS } from "@repo/settings";
-import { Duration, Effect, FiberSet, Queue, type Scope, Stream } from "effect";
+import { APP_SETTING_DEFAULTS, EXPERIMENT } from "@repo/settings";
+import { Duration, Effect, FiberSet, Queue, type Scope, Stream, SubscriptionRef } from "effect";
 import {
   AgentNoticeDoors,
   type AgentNotices,
   type AgentNoticesDependencies,
   createAgentNotices,
+  type InboxFeedCounted,
   NOTICE_KIND,
 } from "../agent-notices.js";
-import { type AppTranscripts, OWN_TRANSCRIPT } from "../app-state.js";
+import { type AppState, type AppTranscripts, OWN_TRANSCRIPT } from "../app-state.js";
+import {
+  memoizedSelect,
+  selectExperiment,
+  selectInboxHoldings,
+  selectInboxReader,
+} from "../app-state-reads.js";
 import type { HostOperator } from "../host-operator.js";
 import type { ListMove } from "../list-moves.js";
 import type { TaskListMoved } from "../task-list-moved.js";
@@ -82,6 +90,80 @@ function accountInboxOf(host: NoticeHost): Stream.Stream<AgentAccountInboxAnswer
       );
     }),
   );
+}
+
+/** No item, thread, or agent: what the feed counts of a holder or a read that holds none. */
+const NONE: readonly never[] = [];
+
+/** Whether the account has the Inbox feed on, which the Dock's badge counts while it does. */
+const selectFeedOn = selectExperiment(EXPERIMENT.INBOX_FEED);
+
+/**
+ * The account's Inbox feed as the document holds it, every workspace's,
+ * while the account has it on: the items of each task main says holds one,
+ * as the window's Inbox groups them (`selectInboxHoldings`), and of each
+ * agent on no task, a Manager's among them, and the Manager threads the
+ * account is in as the windows hold them; none while it has the feed off or
+ * nobody is signed in. Note that each group names its holder by id alone,
+ * since the feed only hands it on and a count draws none. The agents are
+ * read beside it (`failedAgentsOf`).
+ */
+const selectFeedCounted = memoizedSelect(
+  (state: AppState) => [
+    selectInboxReader(state),
+    selectFeedOn(state),
+    selectInboxHoldings(state),
+    state[LIVE_READ.MANAGER_THREADS],
+  ],
+  (readerId, on, holdings, threads): Omit<InboxFeedCounted, "agents"> | undefined => {
+    if (readerId === undefined || !on) return undefined;
+
+    const onTasks = holdings.tasks.map(({ taskId }) => ({
+      holder: taskId,
+      items: inboxRowsOf(holdings.read.get(taskId) ?? NONE),
+    }));
+
+    const onAgents = Object.entries(holdings.agents).map(([agentId, items]) => ({
+      holder: agentId,
+      items: inboxRowsOf(items),
+    }));
+
+    return {
+      groups: [...onTasks, ...onAgents],
+      threads: threads[readerId]?.rows?.threads ?? NONE,
+      readerId,
+    };
+  },
+);
+
+/** Whether two lists hold the very same agents, alike in order, so the feed is counted again only as one of them moved. */
+function sameAgents(one: readonly ListedAgent[], other: readonly ListedAgent[]): boolean {
+  return one.length === other.length && one.every((agent, at) => agent === other[at]);
+}
+
+/**
+ * The failed agents on a task as each drawing of the followed list moves
+ * them, kept from one drawing to the next in `failed`: every one the feed
+ * could tell the reader of (`feedFailedAgents`), which reads them unread
+ * until the reader reads them, so the Dock's dot stands for them as Unreads
+ * lists them. An agent no longer failed, or gone from the list, leaves it.
+ */
+function failedAgentsOf(
+  moved: TaskListMoved,
+  failed: Map<string, ListedAgent>,
+): readonly ListedAgent[] {
+  if (moved.whole) failed.clear();
+
+  const moves = moved.whole
+    ? moved.drawn.taskAgents.map((now) => ({ was: undefined, now }))
+    : moved.agents;
+
+  for (const { was, now } of moves) {
+    if (now?.status === AGENT_STATUS.FAILED) failed.set(now.id, now);
+    else if (was !== undefined) failed.delete(was.id);
+  }
+
+  return [...failed.values()];
 }
 
 /** The agent as the followed list names it: none where it is archived, which the list names no longer. */
@@ -194,6 +276,16 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
     );
   };
 
+  /** The failed agents on a task as the followed list last drew them, which the feed is counted with; none before its first drawing. */
+  const failed = new Map<string, ListedAgent>();
+  const failedListed = yield* SubscriptionRef.make<readonly ListedAgent[]>(NONE);
+  const failedAgents = Stream.changesWith(SubscriptionRef.changes(failedListed), sameAgents);
+
+  const feedCounted = Stream.changesWith(
+    Stream.map(state.changes, selectFeedCounted),
+    (one, other) => one === other,
+  );
+
   const notices = yield* createAgentNotices({
     onUnseenChanged: (unseen) => state.update({ agents: { unseen } }),
     onPanelFocusChanged,
@@ -208,6 +300,9 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
     followAccountInbox: () => accountInboxOf(host),
     accounts: Stream.map(state.changes, (document) => accountKey(document.account)),
     onInboxChanged: (inbox) => state.update({ inbox }),
+    inboxFeed: Stream.map(Stream.zipLatest(feedCounted, failedAgents), ([counted, agents]) =>
+      counted === undefined ? undefined : { ...counted, agents },
+    ),
     sound: () => {
       const stored = state.snapshot().settings?.stored;
 
@@ -227,7 +322,10 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
   yield* Effect.forkScoped(
     Stream.runForEach(yield* taskList, (moved) =>
       Effect.catchDefect(
-        Effect.sync(() => observeList(moved, names, notices)),
+        Effect.andThen(
+          Effect.sync(() => observeList(moved, names, notices)),
+          Effect.suspend(() => SubscriptionRef.set(failedListed, failedAgentsOf(moved, failed))),
+        ),
         (defect) =>
           Effect.sync(() =>
             report(

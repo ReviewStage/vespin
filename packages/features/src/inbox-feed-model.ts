@@ -46,7 +46,9 @@
  * row carries);
  * and a reminder of theirs come due. Each entry counts once, whatever of it
  * needs them. A plain unread reply, a notice that asks nothing, and an
- * agent's failure read unread and are counted by Unreads alone.
+ * agent's failure read unread and are counted by Unreads alone. An app's
+ * badge reads both (`feedBadge`): the count where anything needs the reader,
+ * else a dot where anything is unread.
  *
  * It reads no DOM and no React, so the panel and the iPhone draw the same
  * feed from it.
@@ -58,7 +60,6 @@ import {
   holderRepository,
   holderWorkspaceId,
   type InboxAnyHolder,
-  type InboxGroup,
   inboxItemAtNow,
   isUnread,
   readersItem,
@@ -179,13 +180,13 @@ interface FeedStanding {
 }
 
 /** One Inbox item as the feed holds it: the item, as it stands for the reader now, and what holds it. */
-export interface FeedItem<Holder extends InboxAnyHolder, Item extends InboxRow> {
+export interface FeedItem<Holder, Item extends InboxRow> {
   readonly holder: Holder;
   readonly item: Item;
 }
 
 /** A task agent's Inbox thread, or a Manager's item standing apart. */
-export interface FeedTaskThread<Holder extends InboxAnyHolder, Item extends InboxRow>
+export interface FeedTaskThread<Holder, Item extends InboxRow>
   extends FeedStanding,
     FeedItem<Holder, Item> {
   readonly kind: typeof FEED_ENTRY.TASK_THREAD;
@@ -198,8 +199,7 @@ export interface FeedDueItem<Item> {
 }
 
 /** A Manager's chat thread, with the Inbox items its Manager keyed by its messages, the oldest posted first. */
-export interface FeedManagerThread<Holder extends InboxAnyHolder, Item extends InboxRow>
-  extends FeedStanding {
+export interface FeedManagerThread<Holder, Item extends InboxRow> extends FeedStanding {
   readonly kind: typeof FEED_ENTRY.MANAGER_THREAD;
   readonly thread: ManagerThreadView;
   readonly asks: readonly FeedItem<Holder, Item>[];
@@ -238,19 +238,15 @@ export interface FeedThreadPlace {
 
 /** One entry of the feed. */
 export type FeedEntry<
-  Holder extends InboxAnyHolder = InboxAnyHolder,
+  Holder = InboxAnyHolder,
   Item extends InboxRow = InboxRow,
   Agent extends FeedAgent = FeedAgent,
 > = FeedTaskThread<Holder, Item> | FeedManagerThread<Holder, Item> | FeedAgentFailed<Agent>;
 
 /** What the feed is read from. */
-export interface FeedSources<
-  Holder extends InboxAnyHolder,
-  Item extends InboxRow,
-  Agent extends FeedAgent,
-> {
-  /** The reader's Inbox, by what holds each item: a task, or an agent on no task. */
-  readonly groups: readonly InboxGroup<Holder, Item>[];
+export interface FeedSources<Holder, Item extends InboxRow, Agent extends FeedAgent> {
+  /** The reader's Inbox, by what holds each item: a task, or an agent on no task (`InboxGroup`); the feed only hands each holder on, so a count may name none. */
+  readonly groups: readonly { readonly holder: Holder; readonly items: readonly Item[] }[];
   /** The Manager chat threads the reader is in, as the threads read delivers them. */
   readonly threads: readonly ManagerThreadView[];
   /** The agents the task list carries, of which those the reader started that failed are entries. */
@@ -514,7 +510,7 @@ export function managerThreadReason(
 }
 
 /** A Manager thread's entry, its asks folded in: active and unread as the thread or any of its asks is. */
-function managerEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
+function managerEntry<Holder, Item extends InboxRow>(
   thread: ManagerThreadView,
   asks: readonly FeedItem<Holder, Item>[],
   readerId: string | undefined,
@@ -569,7 +565,7 @@ function managerEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
 }
 
 /** An item's entry, as it stands for the reader at `now`. */
-function itemEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
+function itemEntry<Holder, Item extends InboxRow>(
   holder: Holder,
   item: Item,
   readerId: string | undefined,
@@ -652,11 +648,9 @@ export function feedFailedAgents<Agent extends FeedAgent>(
  * failed, as the module's head says, narrowed to one Manager where
  * `managerId` names one.
  */
-export function inboxFeedEntries<
-  Holder extends InboxAnyHolder,
-  Item extends InboxRow,
-  Agent extends FeedAgent,
->(sources: FeedSources<Holder, Item, Agent>): readonly FeedEntry<Holder, Item, Agent>[] {
+export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  sources: FeedSources<Holder, Item, Agent>,
+): readonly FeedEntry<Holder, Item, Agent>[] {
   const { readerId, now, managerId } = sources;
   const narrowed = (agentId: string) => managerId === undefined || agentId === managerId;
   const threads = sources.threads.filter((thread) => narrowed(thread.agentId));
@@ -864,6 +858,49 @@ export function feedNeedsYouCount(entries: readonly FeedStanding[]): number {
   return entries.filter((entry) => entry.need !== undefined).length;
 }
 
+/** What an app's badge says of the feed, as Slack's badge does. */
+export const FEED_BADGE = {
+  /** How many entries need the reader (`feedNeedsYouCount`). */
+  COUNT: "count",
+  /** Nothing needs the reader, but something is unread. */
+  DOT: "dot",
+  /** Nothing needs the reader and nothing is unread: caught up. */
+  NONE: "none",
+} as const;
+
+export type FeedBadge =
+  | { readonly kind: typeof FEED_BADGE.COUNT; readonly count: number }
+  | { readonly kind: typeof FEED_BADGE.DOT }
+  | { readonly kind: typeof FEED_BADGE.NONE };
+
+/** The badge the entries draw, and the instant it may next say otherwise with nothing else moving: the soonest reminder still ahead of them, as it comes due. */
+export interface FeedBadgeAt {
+  readonly badge: FeedBadge;
+  readonly changesAt?: number;
+}
+
+/**
+ * The badge the entries draw (`FEED_BADGE`): how many need the reader, the
+ * Inbox's count, so the badge and the cards it counts are the same; else a
+ * dot where any is unread, as Unreads lists them; else nothing. Each entry
+ * was weighed at one instant, so the badge holds only until the soonest
+ * reminder still ahead comes due (`changesAt`), when the entries are to be
+ * weighed again.
+ */
+export function feedBadge(entries: readonly FeedStanding[]): FeedBadgeAt {
+  const needing = feedNeedsYouCount(entries);
+  const ahead = entries.flatMap((entry) => (entry.remindAt === undefined ? [] : [entry.remindAt]));
+
+  const badge: FeedBadge =
+    needing > 0
+      ? { kind: FEED_BADGE.COUNT, count: needing }
+      : feedUnreadCount(entries) > 0
+        ? { kind: FEED_BADGE.DOT }
+        : { kind: FEED_BADGE.NONE };
+
+  return ahead.length === 0 ? { badge } : { badge, changesAt: Math.min(...ahead) };
+}
+
 /**
  * The entries a list shows, in the order given, and the keys to hold for the
  * next delivery: every entry the list takes (unread for Unread, needing the
@@ -914,11 +951,9 @@ export interface FeedEntryRead<Item extends InboxRow> {
  * to let go. A reminder still ahead stands, the mark leaving one set on a
  * Manager thread since, and nothing of it answers an ask.
  */
-export function feedEntryRead<
-  Holder extends InboxAnyHolder,
-  Item extends InboxRow,
-  Agent extends FeedAgent,
->(entry: FeedEntry<Holder, Item, Agent>): FeedEntryRead<Item> {
+export function feedEntryRead<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+): FeedEntryRead<Item> {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
       return {

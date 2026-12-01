@@ -1,3 +1,4 @@
+import { FEED_BADGE } from "@repo/features/inbox-feed-model";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { type AgentNoticeDoorsSurface, NOTICE_KIND } from "@repo/host/agent-notices";
 import { PUSH } from "@repo/host/contract";
@@ -12,9 +13,16 @@ interface PostedNotification {
   show(): void;
 }
 
+/** What the Dock's label says where nothing needs the developer but something is unread. */
+const DOCK_DOT = "•";
+
 /** The system's doors a notice leaves through: Electron's, unless a test stands its own in. */
 interface NoticeSystem {
-  readonly app: { setBadgeCount(count: number): void };
+  readonly app: {
+    setBadgeCount(count: number): void;
+    /** The Dock's own label, which a dot is written on; none off macOS. */
+    readonly dock?: { setBadge(text: string): void } | undefined;
+  };
   readonly Notification: {
     isSupported(): boolean;
     new (options: { title: string; body: string; silent: boolean }): PostedNotification;
@@ -35,9 +43,12 @@ interface NoticeSystem {
  * it is handed on, since that is the only word Electron gives of whether
  * notifications are on for the app, which This Mac says under Ask every time.
  *
- * The Dock's badge is Electron's own count, which macOS draws only where
- * notifications are allowed for the app and its badges are not turned off in
- * System Settings, so the developer's own switch for it is the system's.
+ * The Dock's badge is Slack's: a number is Electron's own count, a dot where
+ * nothing needs the developer but something is unread is the Dock's label
+ * written as one, and nothing clears the label. macOS draws either only
+ * where notifications are allowed for the app and its badges are not turned
+ * off in System Settings, so the developer's own switch for it is the
+ * system's.
  *
  * A chime is played by a renderer, since main has no Web Audio: it is pushed
  * to one panel window alone (`PanelManager`'s `pushToOne`), which plays it
@@ -77,8 +88,19 @@ export function electronNoticeDoors(dependencies: {
 
   return {
     post,
-    badge: (count) => {
-      system.app.setBadgeCount(count);
+    badge: (badge) => {
+      switch (badge.kind) {
+        case FEED_BADGE.COUNT:
+          system.app.setBadgeCount(badge.count);
+
+          return;
+        case FEED_BADGE.DOT:
+          system.app.dock?.setBadge(DOCK_DOT);
+
+          return;
+        default:
+          system.app.dock?.setBadge("");
+      }
     },
     chime: (sound) => panels.pushToOne(PUSH.CHIME, sound),
   };
