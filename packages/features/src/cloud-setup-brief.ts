@@ -81,7 +81,10 @@ export function cloudSetupBrief(repository: string, ask: CloudSetupAsk, exitCode
       "and the tests.",
     "",
     `1. Read what's saved with ${AGENT_TOOL.READ_SANDBOX_SETUP}. Your sandbox already ran ` +
-      "it as it was made, and the tool says where the log of that run is.",
+      "it as it was made, and the tool says where the log of that run is. Setup runs in the " +
+      "background, so it may still be running as you start: wait until the log ends with a " +
+      "`--- exit` line before you read it or run anything again, giving it up to 15 minutes " +
+      "and saying so if it never finishes.",
     "2. Read the repository: the lockfiles and package manager, version files (.nvmrc, " +
       ".tool-versions, engines), Dockerfile and docker-compose (Docker runs in your sandbox), " +
       "the CI workflows, the README's setup steps, .env.example, the Makefile or package " +

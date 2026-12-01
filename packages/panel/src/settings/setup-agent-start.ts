@@ -7,7 +7,9 @@
  * the start New task's own composer sends (`ACT_KIND.TASKS_START`), so the
  * task's row stands at once. Once the start answers, the agent's page opens;
  * where the task started but its agent did not, the task opens and a toast
- * says so; where no task started, a toast says why. A press while one is
+ * says so; where no task started, a toast says why. Where the member left
+ * the page while the start was under way, nothing opens over where they
+ * went: a toast says it started, its Open opening it. A press while one is
  * under way starts nothing more.
  */
 
@@ -23,12 +25,19 @@ import { startFailureNote } from "@repo/features/tasks-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { STATUS_TONE } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { actFailureWords, askAct } from "../act.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import { useToast } from "../toast.js";
 
 /** What the toast says where the task started but its agent did not. */
 const AGENT_NOT_STARTED = "Task started, but its agent did not";
+
+/** What the toast says where the agent started after the member left the page. */
+const AGENT_STARTED = "Setup agent started";
+
+/** That toast's action, which opens the agent. */
+const OPEN_STARTED = "Open";
 
 /** One press: the repository, what is asked of it, and how its script last exited, where a failing one is to be fixed. */
 interface SetupAgentAsk {
@@ -47,6 +56,16 @@ export interface SetupAgentStart {
 export function useSetupAgentStart(workspaceId: string): SetupAgentStart {
   const openPlace = useOpenPlace();
   const toast = useToast();
+  // Whether the page that pressed still stands, since a start answers after the member may have gone elsewhere.
+  const shown = useRef(true);
+
+  useEffect(() => {
+    shown.current = true;
+
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   const starting = useMutation({
     mutationFn: ({ repository, ask, exitCode }: SetupAgentAsk) =>
@@ -75,17 +94,36 @@ export function useSetupAgentStart(workspaceId: string): SetupAgentStart {
       const started = answer.agentStart;
 
       if (started !== undefined && !("failure" in started)) {
-        openPlace?.({
-          kind: LINK_DESTINATION.AGENT,
-          taskId: answer.taskId,
-          agentId: started.agent.id,
-        });
+        const open = () =>
+          openPlace?.({
+            kind: LINK_DESTINATION.AGENT,
+            taskId: answer.taskId,
+            agentId: started.agent.id,
+          });
+
+        // Note that a member who left the page is never taken from where they went: the toast opens it instead.
+        if (shown.current) open();
+        else {
+          toast({
+            words: AGENT_STARTED,
+            tone: STATUS_TONE.COMPLETE,
+            replayUnmasked: true,
+            action: { label: OPEN_STARTED, replayUnmasked: true, onPress: open },
+          });
+        }
 
         return;
       }
 
-      openPlace?.({ kind: LINK_DESTINATION.TASK, taskId: answer.taskId });
-      toast({ words: AGENT_NOT_STARTED, tone: STATUS_TONE.ATTENTION, replayUnmasked: true });
+      const openTask = () => openPlace?.({ kind: LINK_DESTINATION.TASK, taskId: answer.taskId });
+
+      if (shown.current) openTask();
+      toast({
+        words: AGENT_NOT_STARTED,
+        tone: STATUS_TONE.ATTENTION,
+        replayUnmasked: true,
+        action: { label: OPEN_STARTED, replayUnmasked: true, onPress: openTask },
+      });
     },
     onError: (cause) =>
       toast({
