@@ -169,9 +169,9 @@ export class ProductEventSender {
   readonly #keptDays: RecordedDayStore;
   readonly #queue: QueuedEvent[] = [];
   /**
-   * The holder the sender read at its last flush, which an event is queued
-   * under, since queuing is synchronous and reading the holder is not; none
-   * before the first flush and while nobody is signed in.
+   * The holder the sender last read, at a flush or a tick's day mark, which
+   * an event is queued under, since queuing is synchronous and reading the
+   * holder is not; none before the first read and while nobody is signed in.
    */
   #knownHolder: string | undefined;
   /**
@@ -325,6 +325,8 @@ export class ProductEventSender {
     return Effect.gen({ self: this }, function* () {
       if (!this.#allowed()) return;
       const account = yield* this.#readHolder();
+      // Note that the day's mark, which every tick asks for, keeps the holder counts are queued under fresh while nothing is queued to flush.
+      this.#knownHolder = account;
 
       if (account === undefined) return;
       const day = utcDay(this.#now());
@@ -406,13 +408,7 @@ export class ProductEventSender {
 
   #flushEffect(): Effect.Effect<void, never, HttpClient.HttpClient> {
     return Effect.gen({ self: this }, function* () {
-      // Note that the holder is read on an empty tick too, so a count queued after a sign-out or a sign-in is never filed under the account before it.
-      if (this.#queue.length === 0) {
-        this.#knownHolder = yield* this.#readHolder();
-
-        return;
-      }
-
+      if (this.#queue.length === 0) return;
       yield* this.#confirmAccount();
       const holder = yield* this.#readHolder();
       this.#holdUnder(holder);
