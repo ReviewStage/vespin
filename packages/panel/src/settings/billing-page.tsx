@@ -203,6 +203,7 @@ export function BillingPage({ workspace }: { workspace: Workspace }): React.JSX.
         <ReadFailed
           line={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
+          error={billing.error}
           onRetry={() => void billing.refetch()}
         />
       </SettingsSection>

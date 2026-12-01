@@ -13,6 +13,7 @@
  * `liveTold`, which the client writes into app state whatever read it is.
  */
 
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { carried, GATEWAY_EVENT } from "@repo/gateway";
 import type { ACT, DeclaredHandler } from "@repo/sync";
 import { Context, Data, type Effect, type Scope } from "effect";
@@ -32,10 +33,13 @@ import type { HostKernel } from "./host-kernel.js";
 /**
  * A handler's refusal in words of its own: the window hears `sentence`, or
  * the act's own refusal where none is given, and never the act's
- * `unanswered`. It is an answer, not a failure, so nothing logs it.
+ * `unanswered`. It is an answer, not a failure, so nothing logs it. Where
+ * a call beneath it failed, the window hears that call's facts (`cause`)
+ * beside the words, which it reports and never draws.
  */
 export class ActRefused extends Data.TaggedError("ActRefused")<{
   readonly sentence?: string;
+  readonly cause?: FailureFacts;
 }> {}
 
 /**
