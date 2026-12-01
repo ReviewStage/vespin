@@ -56,6 +56,8 @@ env:
     timeout: 30000
 - assertVisible: "Send to"
 - assertVisible: "New task"
+# Recent stands only over places the snapshot holds, so a sheet the app left no places for fails here.
+- assertVisible: "Recent"
 - waitForAnimationToEnd
 - takeScreenshot: share-extension
 # A tap ticks New task, and the "To" capsule names it.

@@ -173,7 +173,7 @@ export interface SharePageProps {
   readonly pills: ComposerPills;
   readonly holdsPictures: boolean;
   readonly initialTicked?: readonly string[] | undefined;
-  /** Whether Send is held and the field read-only whatever is ticked, as while a send is out, so nothing typed meanwhile is lost to it, or once the share sheet kept the share for the app. */
+  /** Whether Send is held, the field read-only and the places fixed, whatever is ticked, as while a send is out, so nothing changed meanwhile is lost to it, or once the share sheet kept the share for the app. */
   readonly held?: boolean | undefined;
   /** What a send that did not go said, standing over the field; none while nothing did. */
   readonly note?: string | undefined;
@@ -186,8 +186,14 @@ export function SharePage(props: SharePageProps) {
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState<readonly string[]>(props.initialTicked ?? []);
 
-  const togglePick = (id: string) =>
-    setChosen((now) => (now.includes(id) ? now.filter((each) => each !== id) : [...now, id]));
+  // Note that a tap on a row picks it, or takes its pick back, in the order places were picked, as a To line lists its names.
+  // Note that the places stand as they were while the share is held, as while it is out or once it was kept, so the To line never names places other than those it went or was kept for.
+  const pickable = props.held !== true;
+
+  const togglePick = (id: string) => {
+    if (pickable)
+      setChosen((now) => (now.includes(id) ? now.filter((each) => each !== id) : [...now, id]));
+  };
 
   const rows = destinations?.rows ?? [];
   const sections = useMemo(() => shareSections(rows, search), [rows, search]);
@@ -229,7 +235,9 @@ export function SharePage(props: SharePageProps) {
             tools={
               <ToChip
                 ticked={ticked}
-                onUntick={(id) => setChosen((now) => now.filter((each) => each !== id))}
+                onUntick={(id) => {
+                  if (pickable) setChosen((now) => now.filter((each) => each !== id));
+                }}
               />
             }
             testIds={{ field: SHARE_PAGE_TEST_ID.FIELD, add: SHARE_PAGE_TEST_ID.ADD }}

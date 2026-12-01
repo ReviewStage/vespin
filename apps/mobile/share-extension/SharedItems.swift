@@ -16,8 +16,8 @@
 // time, and the JPEG is written from those pixels alone, so none of the
 // source's metadata (its GPS, EXIF or TIFF) leaves the phone. Each is written
 // to a file of its own under the extension's temporary folder, which the
-// page draws its pill from and reads as it sends, and which goes with the
-// sheet.
+// page draws its pill from and reads as it sends, readable while the phone
+// locks mid-send as the draft's files are, and which goes with the sheet.
 
 import Foundation
 import ImageIO
@@ -79,7 +79,7 @@ enum SharedItems {
         continue
       }
       let file = folder.appendingPathComponent("\(UUID().uuidString).jpg")
-      guard (try? jpeg.write(to: file, options: [.atomic, .completeFileProtection])) != nil else {
+      guard (try? jpeg.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else {
         leftOut += 1
         continue
       }

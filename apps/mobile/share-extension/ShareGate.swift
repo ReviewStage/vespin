@@ -22,6 +22,8 @@ final class ShareGate {
   private static let settle: TimeInterval = 3
   private var timer: Timer?
   private var peak: UInt64 = 0
+  /// Whether any sample was read, so a sheet the kernel never measured logs as unmeasured, never as a peak of nothing.
+  private var measured = false
   private var drawnOnce = false
   private var ended = false
 
@@ -57,6 +59,10 @@ final class ShareGate {
   }
 
   private func logPeak(at moment: String) {
+    guard measured else {
+      logger.log("peak footprint unmeasured at \(moment, privacy: .public)")
+      return
+    }
     let megabytes = Double(peak) / 1_048_576
     logger.log(
       "peak footprint \(megabytes, format: .fixed(precision: 1), privacy: .public) MB at \(moment, privacy: .public)"
@@ -65,6 +71,7 @@ final class ShareGate {
 
   private func sample() {
     guard let now = Self.footprint() else { return }
+    measured = true
     peak = max(peak, now.current, now.peak)
   }
 

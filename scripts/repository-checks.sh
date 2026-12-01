@@ -479,16 +479,17 @@ if [[ "$(grep -c . <<<"$share_token_reads")" != 1 || "$share_token_reads" != app
         "$share_token_reads" >&2
     exit 1
 fi
-share_token_asks=$(grep -rln 'accessToken()' "$APP_REPO_ROOT/apps/mobile/src/share" "$APP_REPO_ROOT/apps/mobile/share.ts" |
-    sed "s|^$APP_REPO_ROOT/||" | grep -v '^apps/mobile/src/share/share-extension-module.ts$' || true)
-if [[ "$share_token_asks" != apps/mobile/src/share/share-extension-page.tsx ]]; then
+share_token_asks=$(grep -rn 'accessToken()' "$APP_REPO_ROOT/apps/mobile/src/share" "$APP_REPO_ROOT/apps/mobile/share.ts" |
+    sed "s|^$APP_REPO_ROOT/||" | grep -v '^apps/mobile/src/share/share-extension-module.ts:' || true)
+if [[ "$(grep -c . <<<"$share_token_asks")" != 1 || "$share_token_asks" != apps/mobile/src/share/share-extension-page.tsx:* ]]; then
     printf 'error: the share page asks for the token only as it sends, in share-extension-page.tsx; found:\n%s\n' \
         "$share_token_asks" >&2
     exit 1
 fi
-share_logs=$( (grep -rnE '\b(Logger|os_log|NSLog|print)\(' "$share_extension" "$APP_REPO_ROOT/apps/mobile/modules/share-extension" |
+share_logs=$( (grep -rnE '\b(Logger|os_log|NSLog|print|debugPrint|dump)\(' "$share_extension" "$APP_REPO_ROOT/apps/mobile/modules/share-extension" \
+    "$APP_REPO_ROOT/apps/mobile/modules/share-token/ios/ShareToken.swift" |
     grep -v '^[^:]*/ShareGate\.swift:' || true; grep -nE '\bconsole\.' "$APP_REPO_ROOT"/apps/mobile/src/share/share-extension-*.ts* \
-    "$APP_REPO_ROOT/apps/mobile/share.ts" || true) | sed "s|^$APP_REPO_ROOT/||")
+    "$APP_REPO_ROOT/apps/mobile/src/share/share-page.tsx" "$APP_REPO_ROOT/apps/mobile/share.ts" || true) | sed "s|^$APP_REPO_ROOT/||")
 if [[ -n "$share_logs" ]]; then
     printf 'error: the share extension logs nothing but its own measure (ShareGate.swift), since what it holds may be the token:\n%s\n' \
         "$share_logs" >&2

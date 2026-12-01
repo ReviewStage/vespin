@@ -100,7 +100,12 @@ export const SHARE_DRAFT_PICTURE_FILES = [
 
 export type ShareDraftPictureFile = (typeof SHARE_DRAFT_PICTURE_FILES)[number];
 
-const SHARE_DRAFT_MAX_DESTINATIONS = 50;
+const SHARE_DRAFT_MAX_DESTINATIONS =
+  SHARE_DESTINATION_BOUNDS.MANAGERS +
+  SHARE_DESTINATION_BOUNDS.THREADS +
+  SHARE_DESTINATION_BOUNDS.TASKS +
+  SHARE_DESTINATION_BOUNDS.AGENTS +
+  1;
 
 const shareDraftSchema = EffectSchema.Struct({
   accountId: EffectSchema.String,

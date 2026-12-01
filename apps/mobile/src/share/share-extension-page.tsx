@@ -35,7 +35,7 @@ import {
   shareDraftJson,
   shareSnapshotRead,
 } from "@repo/features/ios-share-wire";
-import type { CaretAtWord, ComposerPills, PillFieldHandle } from "@repo/ui-native";
+import type { ComposerPills, PillFieldHandle } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { shareExtensionModule } from "./share-extension-module.js";
@@ -99,12 +99,12 @@ function newTaskPlace(snapshot: ShareSnapshotRead) {
 /** The field's pills over what was shared: each picture's marker drawn as its thumbnail's pill, from its file. */
 function useSharedPills(pictures: readonly SharedPicture[]): ComposerPills {
   const field = useRef<PillFieldHandle>(null);
-  const [, setAtWord] = useState<CaretAtWord | undefined>(undefined);
 
+  // Note that the field offers no mentions in the share sheet, so the `@` word the caret stands in is read by nothing.
   return useMemo(
     () => ({
       field,
-      onAtWord: setAtWord,
+      onAtWord: () => undefined,
       files: new Set(pictures.map(({ name }) => name)),
       thumbnails: new Map(pictures.map(({ name, file }) => [name, file])),
     }),
@@ -202,17 +202,21 @@ export function ShareExtensionPage() {
       newTask: { taskId, ...place },
     });
 
-    // Note that the token is read here, as the share is sent, and handed to nothing but the send.
-    const token = (await shareExtensionModule.accessToken()) ?? undefined;
+    // Note that the token is read here, as the share is sent, and handed to nothing but the send; one that could not be read is none, so the share is kept for the app.
+    const token = (await shareExtensionModule.accessToken().catch(() => null)) ?? undefined;
 
+    // Note that a send that failed whole is every place not gone, so it is kept for the app as a refusal is.
     const { failed, started } = await sendFromExtension(sends, token, {
       origin: snapshot.service.origin,
       client: { platform: CLIENT_PLATFORM.IOS, version: shareExtensionModule.appVersion },
-    });
+    }).catch(() => ({ failed: sends.map(({ to: place }) => place), started: undefined }));
 
+    // Note that a notification that could not be posted leaves the share as it went.
     if (started !== undefined) {
       const notice = shareStartedNotice(started);
-      await shareExtensionModule.notify(notice.id, notice.title, notice.body, notice.payload);
+      await shareExtensionModule
+        .notify(notice.id, notice.title, notice.body, notice.payload)
+        .catch(() => false);
     }
 
     if (failed.length === 0) {

@@ -68,8 +68,8 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
 
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
-    // Note that a sheet swiped away ends here, with neither finish nor cancel.
-    tearDown()
+    // Note that a sheet swiped away ends here, with neither finish nor cancel, and keeps its page standing, so a send still out can keep its draft for the app before the system ends the process.
+    gate.end()
   }
 
   /// React Native's page in a navigation controller of its own, under the system's bar with its search field and close button.

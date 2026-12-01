@@ -38,11 +38,13 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
   const pictures = useAttachedPictures(setNote, draft.pictures);
   const field = usePillField(words, setWords, pictures);
 
-  const keyed = useRef<KeyedWords>({
+  const [firstKeyed] = useState<KeyedWords>(() => ({
     words: draft.prompt,
     keys: new Map(draft.keys),
     taskId: draft.taskId ?? randomUUID(),
-  });
+  }));
+
+  const keyed = useRef(firstKeyed);
 
   const keyOf = (to: string) => {
     const kept = keyed.current.keys.get(to) ?? randomUUID();
