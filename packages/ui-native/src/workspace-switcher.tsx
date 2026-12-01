@@ -27,6 +27,7 @@ import {
   menuIndicator,
   menuStyle,
   offset,
+  tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { identityLetter, WORKSPACE_SWITCHER_WORDS } from "@repo/features/workspace-tile";
 import { memo } from "react";
@@ -350,16 +351,19 @@ export const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow({
   /** New task at the row's end, as the panel's sidebar ends its workspace's row with it. */
   readonly compose?: SwitcherAction | undefined;
 }) {
+  const colors = useColors();
+
   // Note that the row keeps the system sidebar list's own insets, as the rows under it do (`rowPlacement`), so its tile stands in their marks' column and New task's glyph ends on their counts' edge.
   return (
     <HStack modifiers={[listRowBackground("clear"), listRowSeparator("hidden")]}>
       <WorkspaceSwitcherItem {...props} look={SWITCHER_LOOK.NAMED} />
       <Spacer />
+      {/* Note that New task's glyph keeps the brand's accent, since the sidebar's tint is its selection's fill, darker in dark (`SidebarColumn`). */}
       {compose === undefined ? null : (
         <SwiftUIButton
           {...actContent(compose.label, compose.symbol)}
           onPress={compose.onPress}
-          modifiers={[labelStyle("iconOnly"), buttonStyle("borderless")]}
+          modifiers={[labelStyle("iconOnly"), buttonStyle("borderless"), tint(colors.ACCENT)]}
         />
       )}
     </HStack>

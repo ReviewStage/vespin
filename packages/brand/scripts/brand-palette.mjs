@@ -57,7 +57,10 @@ const AVATAR = { TILE: "#171412", INK: COPPER.DARK.FILL };
 // Note that words on the dark fill are the light theme's gray-1000, since
 // white reads on that orange at under 2:1, and attention's fill and its
 // words are the accent's, so one orange means the same in every place it is
-// drawn.
+// drawn. The one fill a theme's words can't be chosen for is a selection the
+// system draws, an iPad sidebar's selected row, whose words the system draws
+// white: its fill (SELECTION_FILL) is the light theme's burnt orange in both
+// themes, as copper's attention fill was the light copper.
 const GEIST_LIGHT = geistTheme("LIGHT");
 const GEIST_DARK = geistTheme("DARK");
 
@@ -93,6 +96,7 @@ const BRAND_PALETTES = {
       DANGER_FILL: "#db3643",
       ATTENTION: COPPER.LIGHT.INK,
       ATTENTION_FILL: COPPER.LIGHT.FILL,
+      SELECTION_FILL: COPPER.LIGHT.FILL,
       WORKING: "#1666aa",
       STARTING: "#8a6a00",
       COMPLETE: "#067040",
@@ -132,6 +136,9 @@ const BRAND_PALETTES = {
       // White words sit on attention's fill in either theme, and the dark
       // accent is too light to hold them, so the fill is the light one.
       ATTENTION_FILL: COPPER.LIGHT.FILL,
+      // The system draws a selected row's words white on its selection, so the
+      // selection's fill is the light one too, as attention's is.
+      SELECTION_FILL: COPPER.LIGHT.FILL,
       WORKING: "#76bafe",
       STARTING: "#f2c94c",
       COMPLETE: "#56d089",
@@ -171,6 +178,7 @@ const BRAND_PALETTES = {
       DANGER_FILL: GEIST_LIGHT.RED[900],
       ATTENTION: GEIST_LIGHT.AMBER[900],
       ATTENTION_FILL: GEIST_LIGHT.AMBER[900],
+      SELECTION_FILL: GEIST_LIGHT.AMBER[900],
       WORKING: GEIST_LIGHT.BLUE[900],
       STARTING: GEIST_LIGHT.AMBER[900],
       COMPLETE: GEIST_LIGHT.GREEN[900],
@@ -208,6 +216,10 @@ const BRAND_PALETTES = {
       DANGER_FILL: GEIST_DARK.RED[800],
       ATTENTION: GEIST_DARK.AMBER[900],
       ATTENTION_FILL: GEIST_DARK.AMBER[900],
+      // The system draws a selected row's words white on its selection, which
+      // reads on the dark orange at about 2:1, so the selection's fill is the
+      // light theme's burnt orange, where white reads at about 5.6:1.
+      SELECTION_FILL: GEIST_LIGHT.AMBER[900],
       WORKING: GEIST_DARK.BLUE[900],
       STARTING: GEIST_DARK.AMBER[900],
       COMPLETE: GEIST_DARK.GREEN[900],
