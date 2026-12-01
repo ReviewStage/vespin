@@ -392,7 +392,7 @@ type TaskRowLead =
       /** What kind it is, its badge's; a Manager's face, or the provider whose harness an agent runs in, which its tile wears in its place; and whether it works, which a face wears. */
       readonly agent: {
         readonly kind: KindBadgeKind;
-        /** Whether its kind's badge stands after its name: false where the section it stands in already names the kind, as a Managers section does, so no row there repeats it; it is still heard. */
+        /** Whether its kind's badge stands after its name: false where the section it stands in already names the kind, as a Managers section does, so no row there repeats it; it is still heard. A row in an iPad's own sidebar wears none whatever this says, as the desktop's sidebar draws none. */
         readonly badged?: boolean | undefined;
         readonly face?: ManagerFaceValue | undefined;
         readonly harness?: ModelProvider | undefined;
@@ -1776,9 +1776,10 @@ export function useNestColumn(look: RowHeadLook = ROW_HEAD_LOOK.LIST): number {
  * folds them; the row offers Show and Hide sub-tasks in its long press too
  * (`fold`), and says which. A Manager or an agent the list stands beside its
  * tasks is drawn by the same row, its tile in the ring's place and its
- * kind's badge after its name (`agent`), so its height, insets, words, and
- * end line up with the tasks under it, as the panel's sidebar draws its
- * Managers in a task row's anatomy.
+ * kind's badge after its name (`agent`), but under a heading that names its
+ * kind or in an iPad's own sidebar, which the desktop's sidebar draws with
+ * none, so its height, insets, words, and end line up with the tasks under
+ * it, as the panel's sidebar draws its Managers in a task row's anatomy.
  */
 export function TaskRow(props: TaskRowProps) {
   const { id, name, unread = false, finished = false, taskKey, fold, depth = 0 } = props;
@@ -1797,7 +1798,10 @@ export function TaskRow(props: TaskRowProps) {
 
   const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
 
-  const badged = props.agent !== undefined && props.agent.badged !== false;
+  const system = useContext(RowSystemLookContext);
+
+  // Note that a row in the system's sidebar list wears no kind's badge, as the desktop's sidebar draws none, since there it came and went with the sidebar's width, as a long name sent it aside.
+  const badged = props.agent !== undefined && props.agent.badged !== false && !system;
 
   // Note that a narrow column, such as an iPad's 320 pt list, cut a long name to its first word while its marks kept their room, so the agents' mark and then the sub-tasks' progress step aside first.
   const spared = useSparedMarks(id, [
