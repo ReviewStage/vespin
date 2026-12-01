@@ -1029,9 +1029,13 @@ function useManagerChatBox({
 
   const runtime = agent.runtime;
 
+  // Note that the goal is not known until the transcript's first page lands, an empty list before it reading as no goal.
   const goalRunning = useMemo(
-    () => goalRuns(transcript.messages, transcript.hasOlder, runtime),
-    [transcript.messages, transcript.hasOlder, runtime],
+    () =>
+      transcript.pages === 0
+        ? undefined
+        : goalRuns(transcript.messages, transcript.hasOlder, runtime),
+    [transcript.pages, transcript.messages, transcript.hasOlder, runtime],
   );
 
   const box = useAgentBox({ agentId: agent.id, agent, agents: control, goalRuns: goalRunning });

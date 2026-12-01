@@ -112,14 +112,17 @@ export function useAgentModelPick(agentId: string): AgentModelPick {
   );
 
   const { data: switchOn = false } = useQuery({ ...appStateQuery, select: experimentSelect });
-  // Note that the goal is read off the transcript the host already holds, never followed for it; where it holds none, the goal is not known, and the picker offers no other harness's models, as while one runs.
+  // Note that the goal is read off the transcript the host already holds, never followed for it, which the agent's page and a Manager's Settings follow; until a page of it lands, the goal is not known, and the picker offers no other harness's models, as while one runs.
   const transcript = useHeldTranscript(agentId)?.rows;
   const messages = transcript?.messages;
   const older = transcript?.before !== undefined;
 
+  const transcriptRead = transcript !== undefined && transcript.pages > 0;
+
   const goalRunning = useMemo(
-    () => (messages === undefined ? undefined : goalRuns(messages, older, runtime)),
-    [messages, older, runtime],
+    () =>
+      !transcriptRead || messages === undefined ? undefined : goalRuns(messages, older, runtime),
+    [transcriptRead, messages, older, runtime],
   );
 
   // Note that only the agent's starter, known as the reader, may move it to another harness, and never while its goal runs, so any other picker offers its own harness's models alone, as the panel's chip does.
