@@ -38,7 +38,11 @@ import { PRODUCT_NAME } from "./product-name.js";
 import {
   SENTRY_TRIGGER_EVENT,
   type SentryTriggerEvent,
+  SLACK_TRIGGER_EVENT,
+  type SlackTriggerEvent,
   TRIGGER_PROVIDER,
+  type TriggerEvent,
+  type TriggerProvider,
 } from "./trigger-catalog.js";
 
 /**
@@ -289,14 +293,23 @@ function sameSettings(one: GitHubTriggerSettings, other: GitHubTriggerSettings):
   );
 }
 
+/** An integration trigger's filters as every provider's fields read them, none where it names none. */
+export function integrationFiltersOf(trigger: IntegrationTrigger): IntegrationTriggerFilters {
+  return trigger.filters ?? {};
+}
+
 /** Whether two integration triggers listen for the same event under the same filters, each filter's values in any order. */
 function sameIntegrationTrigger(one: IntegrationTrigger, other: IntegrationTrigger): boolean {
+  const ones = integrationFiltersOf(one);
+  const others = integrationFiltersOf(other);
+
   return (
     one.provider === other.provider &&
     one.event === other.event &&
-    sameSet(one.filters?.project, other.filters?.project) &&
-    sameSet(one.filters?.environment, other.filters?.environment) &&
-    sameSet(one.filters?.level, other.filters?.level)
+    sameSet(ones.project, others.project) &&
+    sameSet(ones.environment, others.environment) &&
+    sameSet(ones.level, others.level) &&
+    sameSet(ones.channel, others.channel)
   );
 }
 
@@ -309,8 +322,10 @@ export function filterAdmitted(values: readonly string[] = []): boolean {
 }
 
 /** Whether an integration trigger's filters are each within the wire's bounds. */
-function filtersAdmitted(filters: IntegrationTriggerFilters | undefined): boolean {
-  return [filters?.project, filters?.environment, filters?.level].every(filterAdmitted);
+function filtersAdmitted(filters: IntegrationTriggerFilters): boolean {
+  return [filters.project, filters.environment, filters.level, filters.channel].every(
+    filterAdmitted,
+  );
 }
 
 /** The trigger a draft writes: its schedule's cron and zone, its GitHub event with the filters it kept, its webhook, or its integration's event. */
@@ -589,7 +604,7 @@ export function draftProblems(
   const integration = draft.triggerKind === AUTOMATION_TRIGGER.INTEGRATION;
 
   const filters =
-    integration && !filtersAdmitted(draft.integrationTrigger.filters)
+    integration && !filtersAdmitted(integrationFiltersOf(draft.integrationTrigger))
       ? `Keep each filter to ${AUTOMATION_BOUNDS.MAX_FILTER_VALUES} values of up to ${AUTOMATION_BOUNDS.MAX_FILTER_VALUE_CHARS} characters.`
       : undefined;
 
@@ -818,15 +833,86 @@ export function presetDraft(
   }
 }
 
+const SENTRY_EVENTS: ReadonlySet<TriggerEvent> = new Set(Object.values(SENTRY_TRIGGER_EVENT));
+
+const SLACK_EVENTS: ReadonlySet<TriggerEvent> = new Set(Object.values(SLACK_TRIGGER_EVENT));
+
+function isSentryEvent(event: TriggerEvent): event is SentryTriggerEvent {
+  return SENTRY_EVENTS.has(event);
+}
+
+function isSlackEvent(event: TriggerEvent): event is SlackTriggerEvent {
+  return SLACK_EVENTS.has(event);
+}
+
+/** The filters given with every empty field dropped, since an empty one keeps nothing out; none where no field is left. */
+function keptFilters<Filters extends IntegrationTriggerFilters>(
+  filters: Filters,
+): { readonly filters?: Filters } {
+  const kept = Object.fromEntries(
+    Object.entries(filters).filter(([, values]) => values !== undefined && values.length > 0),
+  );
+
+  // SAFETY: the entries kept are some of the filters' own, each as it was.
+  return Object.keys(kept).length === 0 ? {} : { filters: kept as Filters };
+}
+
+/**
+ * The provider's trigger on the event given, or on the provider's first
+ * where it delivers no such event, keeping of the filters given only the
+ * fields its provider reads, each one left empty dropped.
+ */
+function integrationTriggerOf(
+  provider: TriggerProvider,
+  event: TriggerEvent,
+  filters: IntegrationTriggerFilters,
+): IntegrationTrigger {
+  const kind = AUTOMATION_TRIGGER.INTEGRATION;
+
+  switch (provider) {
+    case TRIGGER_PROVIDER.SENTRY: {
+      const { project, environment, level } = filters;
+
+      return {
+        kind,
+        provider,
+        event: isSentryEvent(event) ? event : SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
+        ...keptFilters({
+          ...(project === undefined ? undefined : { project }),
+          ...(environment === undefined ? undefined : { environment }),
+          ...(level === undefined ? undefined : { level }),
+        }),
+      };
+    }
+
+    case TRIGGER_PROVIDER.SLACK: {
+      const { channel } = filters;
+
+      return {
+        kind,
+        provider,
+        event: isSlackEvent(event) ? event : SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+        ...keptFilters(channel === undefined ? {} : { channel }),
+      };
+    }
+  }
+}
+
 /**
  * A draft moved to another event of its integration. The filters stay,
  * since every event of a provider carries the same fields.
  */
-export function withIntegrationEvent(
-  draft: AutomationDraft,
-  event: SentryTriggerEvent,
-): AutomationDraft {
-  return { ...draft, integrationTrigger: { ...draft.integrationTrigger, event } };
+export function withIntegrationEvent(draft: AutomationDraft, event: TriggerEvent): AutomationDraft {
+  const trigger = draft.integrationTrigger;
+
+  return {
+    ...draft,
+    integrationTrigger: integrationTriggerOf(
+      trigger.provider,
+      event,
+      integrationFiltersOf(trigger),
+    ),
+  };
 }
 
 /**
@@ -838,25 +924,13 @@ export function withIntegrationFilters(
   draft: AutomationDraft,
   filters: IntegrationTriggerFilters,
 ): AutomationDraft {
-  const { filters: had, ...trigger } = draft.integrationTrigger;
-  const merged = { ...had, ...filters };
+  const trigger = draft.integrationTrigger;
+  const merged = { ...integrationFiltersOf(trigger), ...filters };
 
-  const kept: {
-    -readonly [Key in keyof IntegrationTriggerFilters]: IntegrationTriggerFilters[Key];
-  } = {};
-
-  if (merged.project !== undefined && merged.project.length > 0) kept.project = merged.project;
-
-  if (merged.environment !== undefined && merged.environment.length > 0) {
-    kept.environment = merged.environment;
-  }
-
-  if (merged.level !== undefined && merged.level.length > 0) kept.level = merged.level;
-
-  const integrationTrigger =
-    Object.keys(kept).length === 0 ? trigger : { ...trigger, filters: kept };
-
-  return { ...draft, integrationTrigger };
+  return {
+    ...draft,
+    integrationTrigger: integrationTriggerOf(trigger.provider, trigger.event, merged),
+  };
 }
 
 /** The values a filter's field spells, comma-separated, each trimmed, empty ones and repeats left out. */

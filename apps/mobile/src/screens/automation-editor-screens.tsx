@@ -18,6 +18,7 @@ import {
   filterAdmitted,
   filterValuesOf,
   type GitHubTriggerSettings,
+  integrationFiltersOf,
   presetDraft,
   repositoryHeld,
   SCHEDULE_KIND,
@@ -647,25 +648,25 @@ function SentrySections({
     );
   }
 
-  const filters = draft.integrationTrigger.filters;
+  const filters = integrationFiltersOf(draft.integrationTrigger);
   const filter = (next: IntegrationTriggerFilters) => onDraft(withIntegrationFilters(draft, next));
   const problem = problems[DRAFT_FIELD.FILTERS];
-  const levels = filters?.level ?? [];
+  const levels = filters.level ?? [];
 
   return (
     <>
       <FilterSection
         title={SENTRY_WORDS.PROJECTS}
         detail={SENTRY_WORDS.PROJECTS_DETAIL}
-        values={filters?.project ?? []}
-        problem={filterAdmitted(filters?.project) ? undefined : problem}
+        values={filters.project ?? []}
+        problem={filterAdmitted(filters.project) ? undefined : problem}
         onValues={(project) => filter({ project })}
       />
       <FilterSection
         title={SENTRY_WORDS.ENVIRONMENTS}
         detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
-        values={filters?.environment ?? []}
-        problem={filterAdmitted(filters?.environment) ? undefined : problem}
+        values={filters.environment ?? []}
+        problem={filterAdmitted(filters.environment) ? undefined : problem}
         onValues={(environment) => filter({ environment })}
       />
       <ListSection title={SENTRY_WORDS.LEVELS} footer={SENTRY_WORDS.LEVELS_DETAIL}>
