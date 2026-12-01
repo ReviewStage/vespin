@@ -1,4 +1,9 @@
-# _to-row.yaml -- scrolls the Inbox down to the row ROW names, past however many rows the fixture stands above it (inbox-large pins about 200), and lets it settle clear of the tab bar.
+# _to-row.yaml -- scrolls the Activity list down to the row ROW names, past however many rows the fixture stands above it (inbox-large pins about 200), and lets it settle at the window's middle, clear of the bar above it and the tab bar below.
+#
+# Note that the row is centered, because a scroll that stops as the row first
+# shows leaves it under the list's navigation bar, where Maestro still reads it
+# as visible, and the tap lands on the bar, which scrolls the list to its top
+# rather than opening the thread (vjnat11439's j05 and j05b on main bba246bd43).
 appId: dev.vespin.ios
 ---
 - scrollUntilVisible:
@@ -6,4 +11,5 @@ appId: dev.vespin.ios
     direction: DOWN
     timeout: 120000
     speed: 60
+    centerElement: true
 - runFlow: { file: ../../subflows/clear-of-tabs.yaml }

@@ -25,7 +25,7 @@ appId: dev.vespin.ios
 - eraseText: 6
 - inputText: { text: "rounding", optional: true }
 - runFlow: { file: _pause.yaml, env: { MS: "2000" } }
-- tapOn: { id: "inbox-tab", optional: true }
+- tapOn: { id: "activity-tab", optional: true }
 - runFlow: { file: _pause.yaml, env: { MS: "1200" } }
 - tapOn: { id: "search-tab", optional: true }
 - runFlow: { file: _pause.yaml, env: { MS: "2000" } }

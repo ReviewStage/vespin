@@ -40,7 +40,7 @@ env:
 # Away to the Inbox and back: does Tasks keep its place?
 - runFlow: { file: _flick.yaml, env: { DIR: down } }
 - runFlow: { file: _pause.yaml, env: { MS: "800" } }
-- runFlow: { file: ../../subflows/tab.yaml, env: { TAB: Inbox } }
+- runFlow: { file: ../../subflows/tab.yaml, env: { TAB: Activity } }
 - runFlow: { file: _pause.yaml, env: { MS: "1500" } }
 - runFlow: { file: ../../subflows/tab.yaml, env: { TAB: Tasks } }
 - runFlow: { file: _pause.yaml, env: { MS: "2000" } }

@@ -4,7 +4,7 @@ env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - extendedWaitUntil:
-    visible: { id: "inbox-tab" }
+    visible: { id: "activity-tab" }
     timeout: 60000
 - runFlow: { file: _pause.yaml, env: { MS: "1500" } }
 - runFlow: { file: _flick.yaml, env: { DIR: down } }
@@ -31,6 +31,6 @@ env:
 - runFlow: { file: _pause.yaml, env: { MS: "3000" } }
 - tapOn: { id: "BackButton", optional: true }
 - runFlow: { file: _pause.yaml, env: { MS: "1500" } }
-- runFlow: { file: ../../subflows/tab.yaml, env: { TAB: Inbox } }
+- runFlow: { file: ../../subflows/tab.yaml, env: { TAB: Activity } }
 - runFlow: { file: _pause.yaml, env: { MS: "1500" } }
 - pressKey: Home
