@@ -2443,14 +2443,24 @@ body,
 }
 
 /* While the panel stands beside the column, its hairline runs up through the
-   title's row, so the row's words end a column's inset short of that line
-   (`TaskTopbarRow` carries the panel's width), its toggles standing over the
-   panel past it. */
+   title's row, so the row's words end a column's inset short of that line,
+   its toggles standing over the panel past it. The panel is drawn as wide as
+   it was dragged (`TaskTopbarRow` carries that width) but no wider than the
+   task's grid leaves it beside the conversation's least (above), so the row
+   reads the same bound; the row is as wide as the grid, so `100%` here is
+   the grid's width. */
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room][data-side-panel]
   > .desktop-main
   .task-topbar[data-panel-beside="true"] {
-  --ui-toolbar-end-at: calc(var(--task-panel-beside) + var(--column-inset));
+  --ui-toolbar-end-at: calc(
+    min(
+      var(--task-panel-beside),
+      100% -
+      max(0px, min(var(--document-reserve), calc(100% - 280px)))
+    ) +
+    var(--column-inset)
+  );
 }
 
 /* The foot's boxes: on the composer's edges, a block's gap apart and from
