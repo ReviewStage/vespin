@@ -8,6 +8,7 @@ import {
   readRewindSnapshot,
   rewindConversation,
 } from "@repo/database/models/conversation-rewind";
+import { standsBeforeSwitch } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { listStandingVoiceCalls } from "@repo/database/models/voice-calls";
 import type { ConversationTarget } from "@repo/database/models/writer";
@@ -178,6 +179,11 @@ export const rewoundAgent = /* @__PURE__ */ Effect.fn("web/rewoundAgent")(functi
 
   if (Result.isFailure(rewindable)) {
     return yield* Effect.fail(REFUSAL_OF_REWIND[rewindable.failure]);
+  }
+
+  // Note that a line before the agent's latest switch to another harness was heard by the other harness's session, which no cut reaches (`switch.ts`).
+  if (yield* hostedStoreOrUnavailable(standsBeforeSwitch(target, messageId))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
   const snapshot = restoreFiles ? yield* restorePointOf(target, messageId) : undefined;

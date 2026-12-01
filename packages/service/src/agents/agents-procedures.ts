@@ -146,6 +146,7 @@ import {
   summaryDevices,
 } from "./coder-host/status.js";
 import { continuedByOf, standingsOf, stoppedAgent, summaryOf } from "./coder-host/stop.js";
+import { harnessOfModel, harnessSwitchOn, switchedAgent } from "./coder-host/switch.js";
 import { startedFromBefore } from "./coder-host/takeover.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { turnChangesOf } from "./coder-host/turn-changes.js";
@@ -776,7 +777,22 @@ export function agentsProcedures(
       );
 
       if (runtimeChoiceRefusal(route?.runtime, body, route?.payer) !== undefined) {
-        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+        // Another provider's model moves the agent to that provider's harness where its workspace has the
+        // switch on (`coder-host/switch.ts`), if that harness takes the choice; refused as always otherwise.
+        const to = harnessOfModel(body.model);
+
+        const switching =
+          route !== undefined &&
+          to !== undefined &&
+          to !== route.runtime &&
+          runtimeChoiceRefusal(to, body) === undefined &&
+          (yield* hostedStoreOrUnavailable(harnessSwitchOn(agent)));
+
+        if (!switching) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+        const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
+        const switched = yield* switchedAgent(writer, userId, agent, choice, yield* summaryModelOf);
+
+        return { agent: yield* summaryOf(userId, switched) };
       }
 
       const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));

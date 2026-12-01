@@ -24,6 +24,8 @@ export const EXPERIMENT = {
   CURSOR: "cursor",
   /** Inbox feed: the Inbox as one feed of cards, every thread the reader is in, a Manager's chat threads among them, each read and answered in place. */
   INBOX_FEED: "inbox-feed",
+  /** Harness switch: a model of another provider's chosen for an agent mid-chat moves it to that provider's harness, a fresh session there handed the chat so far as history. */
+  HARNESS_SWITCH: "harness-switch",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -114,6 +116,17 @@ export interface ExperimentEntry {
  * Settings sets it, and every other read treats it as any experiment.
  */
 export const EXPERIMENTS = [
+  {
+    key: EXPERIMENT.HARNESS_SWITCH,
+    scope: EXPERIMENT_SCOPE.WORKSPACE,
+    // Note that it is unlisted until the model chip offers another harness's models and draws the switch's divider (STAG-7881).
+    listed: false,
+    name: "Switch harness mid-chat",
+    detail:
+      "Move an agent to another provider's model mid-chat; it goes on in a fresh session with the chat so far as history.",
+    owner: "Charles",
+    since: "2026-12-01",
+  },
   {
     key: EXPERIMENT.INBOX_FEED,
     scope: EXPERIMENT_SCOPE.ACCOUNT,

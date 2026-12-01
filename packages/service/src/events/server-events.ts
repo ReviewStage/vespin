@@ -127,6 +127,7 @@ export const SERVER_EVENT = {
   WORKSPACE_MEMBER_CHANGE: "workspace:member_change",
   AUTOMATION_CHANGE: "automation:change",
   AGENT_TOOL_OPEN: "agent:tool_open",
+  AGENT_HARNESS_SWITCH: "agent:harness_switch",
 } as const;
 
 type ServerEventName = (typeof SERVER_EVENT)[keyof typeof SERVER_EVENT];
@@ -175,6 +176,28 @@ export const SERVER_HANDOFF_PATH = {
   RELAUNCHED: "relaunched",
   RESUMED: "resumed",
   FRESH: "fresh",
+} as const;
+
+/**
+ * How a switch of an agent to another provider's harness handed it its
+ * history: all of it verbatim, its oldest steps summarized on the account's
+ * API key, or those left to a file the agent reads, where no key wrote a
+ * summary (`switch.ts`).
+ */
+export const SERVER_SWITCH_HISTORY = {
+  VERBATIM: "verbatim",
+  SUMMARIZED: "summarized",
+  FILE: "file",
+} as const;
+
+/** Why a switch to another provider's harness was refused, as `switch.ts` refuses it. */
+export const SERVER_SWITCH_REFUSAL = {
+  NOT_PERMITTED: "not_permitted",
+  TURN_RUNNING: "turn_running",
+  GOAL_RUNNING: "goal_running",
+  MODE: "mode",
+  MAC: "mac",
+  NO_PAYER: "no_payer",
 } as const;
 
 /** How an agent's turn ended: answered, failed, stopped by a Stop, or settled by the sweep with no end heard. */
@@ -498,6 +521,16 @@ export interface ServerEventProperties {
     source: Values<typeof SERVER_AUTOMATION_SOURCE>;
   };
   [SERVER_EVENT.AGENT_TOOL_OPEN]: { tool: Values<typeof SERVER_AGENT_TOOL> };
+  /** A switch of an agent to another provider's harness, or its refusal: the harnesses, what the agent is, where it runs, and how its history went, or why it was refused; counts alone, never a word of the transcript or the summary. */
+  [SERVER_EVENT.AGENT_HARNESS_SWITCH]: {
+    from: Harness;
+    to: Harness;
+    agent_kind: AgentKind;
+    machine: AgentMachineKind;
+    history?: Values<typeof SERVER_SWITCH_HISTORY>;
+    older_steps?: number;
+    refused?: Values<typeof SERVER_SWITCH_REFUSAL>;
+  };
 }
 
 /**
