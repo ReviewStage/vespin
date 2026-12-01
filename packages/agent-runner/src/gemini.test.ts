@@ -1,5 +1,5 @@
 /**
- * gemini.test.ts -- one Gemini launch of the runner against a scripted `agy acp` (`testing/fake-agy.ts`) and a fake service: `agy` installed and spawned on the launch's key with no other credential, a conversation made on the agent's model or loaded from `agy`'s own, messages as prompts with a tool call and usage, a message mid-turn as the next prompt, an ask held for the member, Stop as a cancel, and silence.
+ * gemini.test.ts -- one Gemini launch of the runner against a scripted `agy acp` (`testing/fake-agy.ts`) and a fake service: `agy` installed and spawned on the launch's key with no other credential, a conversation made on the agent's model or loaded from `agy`'s own, messages as prompts with a tool call and usage, a message mid-turn as the next prompt, compactions asked mid-turn as one, a warm launch's stdin closed mid-turn, an ask held for the member, Stop as a cancel, and silence.
  */
 
 import assert from "node:assert/strict";
@@ -150,7 +150,7 @@ function launch(
       Effect.forkScoped,
     );
 
-    return { agy, write, run, env };
+    return { agy, write, close: Queue.end(stdin), run, env };
   });
 }
 
@@ -570,15 +570,20 @@ it.effect(
 
       yield* write(CONFIG);
       yield* write(message("Run the tests.", LINE.FIRST));
-      yield* write({
-        type: INPUT_LINE.MESSAGE,
-        uuid: LINE.SECOND,
-        content: [{ type: "text", text: "/compact" }],
-        compact: true,
-      });
+
+      // Two compactions asked while the prompt goes are one, each said taken.
+      for (const uuid of [LINE.SECOND, LINE.THIRD]) {
+        yield* write({
+          type: INPUT_LINE.MESSAGE,
+          uuid,
+          content: [{ type: "text", text: "/compact" }],
+          compact: true,
+        });
+      }
 
       assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
       const prompts = receivedParams(agy.spawned[0], "session/prompt");
+      assert.equal(prompts.length, 2);
       assert.deepEqual(prompts[1], {
         sessionId: FAKE_SESSION,
         prompt: [{ type: "text", text: "/compact" }],
@@ -591,6 +596,32 @@ it.effect(
       );
 
       assert.deepEqual(marks, [false, true]);
+
+      const accepted = messagesOf(service.applied).flatMap((each) =>
+        "type" in each && each.type === RUNNER_EVENT.ACCEPTED ? [each.uuid] : [],
+      );
+
+      assert.deepEqual(accepted, [LINE.FIRST, LINE.SECOND, LINE.THIRD]);
+    }),
+);
+
+it.effect(
+  "ends a warm launch whose stdin closed while its last prompt went once that prompt is answered, posting no IDLE",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      const { write, close, run } = yield* launch([{ prompts: [{}] }], service);
+
+      yield* write({ ...CONFIG, warm: true });
+      yield* write(message("Run the tests.", LINE.FIRST));
+      yield* close;
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      assert.ok(
+        !messagesOf(service.applied).some(
+          (each) => "type" in each && each.type === RUNNER_EVENT.IDLE,
+        ),
+      );
     }),
 );
 
