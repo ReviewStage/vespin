@@ -1,0 +1,9 @@
+newtask 1 real  nodes 170
+newtask 2 real  nodes 170
+newtask 3 real  nodes 170
+agent 1 real  nodes 537
+agent 2 real  nodes 537
+agent 3 real  nodes 537
+rename 1 real  nodes 620
+rename 2 real  nodes 620
+rename 3 real  nodes 620
