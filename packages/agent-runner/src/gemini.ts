@@ -32,7 +32,9 @@
  * Conversations. A config naming `agy`'s `session` loads it
  * (`session/load`), and `agy` replays its history as it loads, which the
  * launch reads but never posts again; a session `agy` no longer holds, as
- * on a sandbox made anew, is made anew, and SESSION says so. `agy` opens a
+ * on a sandbox made anew on an empty drive, is made anew, and SESSION says
+ * so. Its sessions stand on the agent's drive, linked from its home
+ * (`AGY_FOLDER`), so a stop alone loses none. `agy` opens a
  * session on a model of its own choosing, and a load resets it, so the
  * launch sets the agent's model and thinking level (`session/set_model`,
  * `gemini-4-neon-high`) after each open, and again before a prompt where a
@@ -102,6 +104,7 @@ import {
 } from "./gemini-permissions.js";
 import { type LaunchContext, type LaunchOutcome, runsOnHost, toolEnvOf } from "./launch.js";
 import { mcpServersOf } from "./mcp-servers.js";
+import { AGY_FOLDER } from "./pins.js";
 import {
   APPROVAL_BY,
   APPROVAL_DECISION,
@@ -200,7 +203,7 @@ const REQUEST_TIMEOUT = {
 const INSTALL_TIMEOUT = Duration.minutes(5);
 
 /** Where `agy` keeps its settings, under the home it runs in. */
-const SETTINGS = { FOLDER: ".gemini/antigravity-cli", FILE: "settings.json" } as const;
+const SETTINGS = { FOLDER: AGY_FOLDER.IN_HOME, FILE: "settings.json" } as const;
 
 /**
  * How `agy` signs in to Gemini: on the account's API key, the provider its
