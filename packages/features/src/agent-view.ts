@@ -77,8 +77,8 @@ import { modelChoiceSchema, modelProviderSchema } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
   chatGptDeviceStartRequestSchema,
+  GEMINI_PLAN_LOGIN,
   geminiPlanLoginCodeRequestSchema,
-  geminiPlanLoginPollAnswerSchema,
   geminiPlanLoginRequestSchema,
   modelApiProviderSchema,
   PROVIDER_KEY_PROVIDER,
@@ -566,7 +566,12 @@ export const geminiPlanWaitParamsSchema = EffectSchema.Struct({
     EffectSchema.isGreaterThan(0),
     EffectSchema.isLessThanOrEqualTo(CHATGPT_DEVICE_INTERVAL_MAX_SECONDS),
   ),
-  since: geminiPlanLoginPollAnswerSchema.fields.outcome,
+  /** Only an outcome the login moves on from, since one settled never moves and its wait would never end. */
+  since: EffectSchema.Literals([
+    GEMINI_PLAN_LOGIN.STARTING,
+    GEMINI_PLAN_LOGIN.AWAITING_CODE,
+    GEMINI_PLAN_LOGIN.SIGNING_IN,
+  ]),
 });
 
 /** How a Google AI plan's login stands, as the window hears a wait, a code, or a cancel end; or why there is no answer. */

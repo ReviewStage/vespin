@@ -230,7 +230,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.deepEqual(yield* listProviderKeyRows(other, PROVIDER_KEY_KIND.GEMINI_PLAN), []);
 
         for (const secret of ["ya29.test-access", "1//test-refresh", CODE]) {
-          assert.ok(!connected.text.includes(secret));
+          assert.ok(![coded.text, connected.text].some((text) => text.includes(secret)));
           assert.ok(!logged.some((line) => line.includes(secret)));
           assert.ok(!JSON.stringify(row).includes(secret));
         }

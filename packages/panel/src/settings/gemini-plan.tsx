@@ -1,16 +1,14 @@
-import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
+import { CREDENTIAL_WORDS, planStanding } from "@repo/features/agent-credentials-model";
 import { AGENT_CALL_FAILURE, type GeminiPlanPollAnswerView } from "@repo/features/agent-view";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   GEMINI_PLAN_LOGIN,
   GEMINI_PLAN_LOGIN_FAILURE_MESSAGE,
-  type GeminiPlanLoginOutcome,
   type GeminiPlanLoginStartAnswer,
   geminiPlanLoginPending,
   PLAN_NAME,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
-  PROVIDER_KEY_STATUS,
   type ProviderKeysAnswer,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
@@ -116,12 +114,19 @@ const STANDING = {
   FAILED: "failed",
 } as const;
 
+/** An outcome the login still moves on from. */
+type PendingOutcome =
+  | typeof GEMINI_PLAN_LOGIN.STARTING
+  | typeof GEMINI_PLAN_LOGIN.AWAITING_CODE
+  | typeof GEMINI_PLAN_LOGIN.SIGNING_IN;
+
 type Standing =
   | { readonly kind: typeof STANDING.STARTING }
   | {
       readonly kind: typeof STANDING.STANDING;
       readonly login: GeminiPlanLoginStartAnswer;
-      readonly outcome: GeminiPlanLoginOutcome;
+      /** Only a pending outcome: a settled one ends the login, as `moved` says. */
+      readonly outcome: PendingOutcome;
       readonly loginUrl: string | undefined;
     }
   | { readonly kind: typeof STANDING.FAILED; readonly words: string };
@@ -131,13 +136,6 @@ const STARTING: Standing = { kind: STANDING.STARTING };
 /** The member's Google AI plan among the keys, where it holds one. */
 function geminiPlanOf(answer: ProviderKeysAnswer): SubscriptionKeySummary | undefined {
   return answer.subscriptions?.find((plan) => plan.kind === PROVIDER_KEY_KIND.GEMINI_PLAN);
-}
-
-/** Whether a plan still signs `agy` in, as far as the service knows: anything but a sign-in it can no longer open or Google refused. */
-function signsIn(plan: SubscriptionKeySummary): boolean {
-  return (
-    plan.status !== PROVIDER_KEY_STATUS.UNREADABLE && plan.status !== PROVIDER_KEY_STATUS.INVALID
-  );
 }
 
 /**
@@ -194,6 +192,11 @@ function useGeminiPlanLogin(onConnected: () => void) {
   const start = useCallback(() => {
     starts.current += 1;
     const mine = starts.current;
+    // Note that a login still standing is withdrawn first, so a retry the service refuses leaves no sandbox of the last one waiting out its lapse.
+    const standingId = standingLogin.current;
+    standingLogin.current = undefined;
+
+    if (standingId !== undefined) sendCancel({ loginId: standingId });
     setStanding(STARTING);
     setCode({ pasted: "", sending: false, refused: false });
     void sendStart(undefined)
@@ -383,7 +386,7 @@ export function GeminiPlanRow({ answer }: { answer: ProviderKeysAnswer }): React
   const plan = geminiPlanOf(answer);
   const [open, setOpen] = useState(false);
   const disconnect = useDisconnect(plan);
-  const ok = plan !== undefined && signsIn(plan);
+  const ok = plan !== undefined && planStanding(plan);
 
   const words =
     plan === undefined ? WORDS.NOT_CONNECTED : ok ? WORDS.CONNECTED : WORDS.SIGN_IN_AGAIN;
