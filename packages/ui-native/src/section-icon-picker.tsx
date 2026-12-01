@@ -1,7 +1,5 @@
 // section-icon-picker.tsx -- where a sidebar section's icon is picked on iOS: the app's one icon picker (`IconPickerSheet`) over Icons and Emoji, as the panel picks a section's icon, a glyph in the swatch's ink, and Remove in its bar while the section wears one.
 
-import type { GlyphChoice } from "@repo/features/section-icon-model";
-import { glyphChoices } from "@repo/features/section-icon-model";
 import {
   TASK_SECTION_ICON_KIND,
   type TaskSectionIcon,
@@ -13,6 +11,7 @@ import { useMemo, useState } from "react";
 import { useColorScheme } from "react-native";
 import { useEmoji } from "./emoji-read.js";
 import { sectionGlyph } from "./glyph.js";
+import { readGlyphs } from "./glyph-choices.js";
 import { ICON_PICKER_LOOK, type IconPickerChoice, IconPickerSheet } from "./icon-picker.js";
 import {
   ICON_COLORS,
@@ -27,7 +26,6 @@ import {
 } from "./section-icon-picker-model.js";
 import { sectionInk } from "./section-ink.js";
 import { useColors } from "./tokens/colors.js";
-import { EVERY_LUCIDE_SYMBOL } from "./tokens/every-lucide-symbol.js";
 
 /** The picker's words, the panel's own (`section-icon-picker.tsx`'s). */
 const WORDS = {
@@ -41,16 +39,6 @@ const WORDS = {
 
 /** The swatch's key for the text's own ink, which a glyph wears as no color at all. */
 const TEXT_INK = "text";
-
-/** Every Lucide glyph the asset catalog holds, the suggested first, read once, the first time a picker opens. */
-let everyGlyph: readonly GlyphChoice[] | undefined;
-
-/** Every Lucide glyph the picker offers, as the panel's Icons tab lists them. */
-function readGlyphs(): readonly GlyphChoice[] {
-  everyGlyph ??= glyphChoices(EVERY_LUCIDE_SYMBOL);
-
-  return everyGlyph;
-}
 
 /** The inks a glyph is drawn in, in the theme's shade: the text's own and the palette's, as the section's header draws them. */
 type Inks = { readonly text: string; readonly dark: boolean };

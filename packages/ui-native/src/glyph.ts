@@ -498,10 +498,15 @@ export function sectionGlyph(icon: TaskSectionIcon | undefined): Glyph {
 
   if (isSectionGlyph(icon.glyph)) return SECTION_GLYPH[icon.glyph];
 
-  const name = glyphKey(icon.glyph);
+  return lucideGlyph(icon.glyph) ?? GLYPH.FOLDER;
+}
+
+/** A Lucide glyph by its name on the wire, as the asset catalog holds it ("book-open" as "BookOpen"); none where the catalog holds no symbol of that name, such as one a newer Lucide added. */
+export function lucideGlyph(glyph: string): Glyph | undefined {
+  const name = glyphKey(glyph);
 
   // SAFETY: a name the catalog holds a symbol set of is a glyph's name, minted here as `lucide` mints the table's.
-  return EVERY_LUCIDE.has(name) ? (name as Glyph) : GLYPH.FOLDER;
+  return EVERY_LUCIDE.has(name) ? (name as Glyph) : undefined;
 }
 
 /** The emoji a section leads with, drawn as words in its glyph's place, as the panel's sidebar draws it; none for a glyph or no icon. */

@@ -2,6 +2,7 @@
 
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
+import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
 import {
@@ -12,7 +13,12 @@ import {
 import { TASK_STATUS, type TaskPriority, type TaskStatus } from "@repo/features/task-wire";
 import { GLYPH, type Glyph, glyphImage, type MarkLayer, UNASSIGNED_UNDER } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
-import { managerFaceAsset, managerFaceEdge, managerFaceFill } from "./manager-face-look.js";
+import {
+  managerFaceAsset,
+  managerFaceEdge,
+  managerFaceFill,
+  managerFaceGlyph,
+} from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET, REPOSITORY_CORNER } from "./mark-look.js";
 import {
   PRIORITY_MARK_SYMBOL,
@@ -253,7 +259,13 @@ export function markLook(mark: ChoiceMark): ChoiceLook {
             fallback: GLYPH.REPOSITORY,
           };
     // Note that a menu holds one image to an item, so an emoji face's disc is drawn into that image under its emoji, in both themes' fills, the native module's menu picking between them and `LookIcon` drawing the theme's own.
-    case CHOICE_MARK.MANAGER:
+    case CHOICE_MARK.MANAGER: {
+      const glyph = managerFaceGlyph(mark.face);
+
+      // Note that a Lucide face stands bare in its color's section ink, as a section's glyph stands in a menu.
+      if (glyph !== undefined)
+        return { kind: MENU_ICON.GLYPH, glyph, section: MANAGER_FACE_GLYPH_INK[mark.face.color] };
+
       return mark.face.emoji === undefined
         ? { kind: MENU_ICON.MARK, asset: managerFaceAsset(mark.face, false), sized: false }
         : {
@@ -265,6 +277,8 @@ export function markLook(mark: ChoiceMark): ChoiceLook {
               edge: managerFaceEdge(false),
             },
           };
+    }
+
     case CHOICE_MARK.SECTION_GLYPH:
       return { kind: MENU_ICON.GLYPH, glyph: mark.glyph, section: mark.color };
   }
