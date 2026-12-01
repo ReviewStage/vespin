@@ -113,6 +113,8 @@ export const GLYPH = {
   TASK: lucide(LUCIDE_SYMBOL.LIST_TODO),
   SEARCH: system("magnifyingglass"),
   NEW_TASK: system("square.and.pencil"),
+  /** Show Sidebar, by the symbol the system's own split view button draws, where a list's bar stands it in that button's place (`ShowSidebarContext`). */
+  SHOW_SIDEBAR: system("sidebar.leading"),
   SETTINGS: system("gear"),
   HOME: lucide(LUCIDE_SYMBOL.HOUSE),
   AUTOMATION: lucide(LUCIDE_SYMBOL.ZAP),

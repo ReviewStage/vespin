@@ -277,12 +277,17 @@ patchedDependencies:
 # dismisses the search controller without the search bar's cancel, so the
 # field went back behind its button while the list kept the words typed; the
 # patch hears the controller's dismissal (`didDismissSearchController:`) and
-# clears the words, saying so as a cancel does. And a Split's secondary column
-# stands its own navigation bar over the page's native-stack header, two bars
-# stacked over an iPad's page column; the patch hides that bar while the
-# supplementary column stands beside or over it in a three-column split, where
-# the system never places its display mode button in the secondary, and stands
-# it again whenever the secondary stands alone or the split collapses. Delete
+# clears the words, saying so as a cancel does. And a Split's supplementary and
+# secondary columns each stand their own navigation bar over the bar their view
+# brings (the list's SwiftUI navigation stack, the page's native-stack header),
+# two bars stacked over an iPad's list and page columns; the patch hides both
+# while the supplementary column stands beside or over the secondary in a
+# three-column split, so each column's own bar stands on the sidebar's row,
+# and stands them again whenever the secondary stands alone or the split
+# collapses. The system's display mode button stands in the sidebar's bar,
+# which the patch never hides, while the sidebar stands; while it is folded,
+# the list's own bar leads with Show Sidebar in the hidden button's place
+# (`ShowSidebarContext` in `@repo/ui-native`). Delete
 # the first when a react-native-screens release carries #4851, the second when
 # one reads a bar item's symbol from the catalog, the third when one says a
 # dismissal, and the fourth once expo-router adopts react-native-screens'
