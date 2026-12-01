@@ -193,7 +193,11 @@ jobs:
               and .workflow_run.head_repository_id == .workflow_run.repository_id)]
             | first | .workflow_run.id // empty')
           echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "${run:+Reusing run $run's build of $NAME}${run:-No build of $NAME on $BRANCH: building it}"
+          if [ -n "$run" ]; then
+            echo "Reusing the build of $NAME from run $run"
+          else
+            echo "No build of $NAME on $BRANCH: building it"
+          fi
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         if: ${{ steps.base.outputs.run != '' && github.event_name != 'push' }}
         with:
