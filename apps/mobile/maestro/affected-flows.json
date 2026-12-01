@@ -548,10 +548,11 @@
     {
       "paths": [
         "packages/ui-native/src/accessibility.ts",
+        "packages/ui-native/src/column-width-model.ts",
         "packages/ui-native/src/font.ts",
         "packages/ui-native/src/text.tsx"
       ],
-      "flows": ["accessibility", "accessibility-ax3"]
+      "flows": ["accessibility", "accessibility-ax3", "ipad-accessibility"]
     }
   ]
 }
