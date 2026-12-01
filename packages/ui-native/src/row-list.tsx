@@ -31,6 +31,7 @@ import {
   environment,
   foregroundStyle,
   frame,
+  lineLimit,
   listRowBackground,
   listRowInsets,
   listRowSeparator,
@@ -64,7 +65,12 @@ import {
   useState,
 } from "react";
 import { useColorScheme } from "react-native";
-import { useAnnounced, useReduceMotion, useScaledSize } from "./accessibility.js";
+import {
+  useAccessibilitySize,
+  useAnnounced,
+  useReduceMotion,
+  useScaledSize,
+} from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
 import { FloatingRoomRow } from "./floating-action.js";
 import { font } from "./font.js";
@@ -102,6 +108,7 @@ import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
+  LEAD_COLUMN,
   type LeadColumn,
   MARK_SIZE,
   PRESS_SIZE,
@@ -129,6 +136,9 @@ const FOLD_TURN = { OPEN: 0, FOLDED: -90 } as const;
 
 /** The least a section's + answers a press across, in points: Apple's least target, wider than it draws so a finger finds it beside the header's small words. */
 const ADD_TARGET = { WIDTH: PRESS_SIZE, HEIGHT: PRESS_SIZE } as const;
+
+/** The lines a head in the system's sidebar list takes: one, cut short, as the sidebar's own labels stand, but at an accessibility size, where its words wrap rather than cut to a letter or two. */
+const SIDEBAR_HEAD_LINES = { STANDARD: 1, ACCESSIBILITY: 3 } as const;
 
 /**
  * How a section's header stands. A caption, small and muted with its count,
@@ -766,8 +776,9 @@ function GroupHeader({
   emoji,
   repository,
   owner,
-  leadColumn,
+  leadColumn: ownColumn,
   look,
+  sidebar,
   folded,
 }: {
   readonly title: string;
@@ -781,12 +792,17 @@ function GroupHeader({
   readonly owner: SectionOwner | undefined;
   readonly leadColumn: LeadColumn | undefined;
   readonly look: SectionLook;
+  /** Whether it heads a section of the system's sidebar list, which sets its words in the system's own sidebar header and draws the fold's chevron itself. */
+  readonly sidebar: boolean;
   readonly folded: boolean | undefined;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const reduceMotion = useReduceMotion();
+  const stacked = useAccessibilitySize();
   const group = look === SECTION_LOOK.GROUP;
+  // Note that a head in the system's sidebar list leads in the sidebar's one column, as its rows do (`RowHead`), so its glyph stands centered on theirs and its title starts where theirs do.
+  const leadColumn = sidebar && ownColumn !== undefined ? LEAD_COLUMN.SIDEBAR : ownColumn;
   const chevron = useScaledSize(MARK_SIZE.FOLD);
   const leadSize = group ? MARK_SIZE.SECTION_GLYPH : (leadColumn?.mark ?? MARK_SIZE.GLYPH - 2);
   const glyphSize = useScaledSize(leadSize);
@@ -809,9 +825,10 @@ function GroupHeader({
     ) : emoji !== undefined ? (
       <Text modifiers={[font({ textStyle }), accessibilityHidden()]}>{emoji}</Text>
     ) : glyph === undefined ? null : (
+      // Note that a sidebar head's glyph takes no size of its own, so it stands at its words' size, as a label's icon does, in whatever style the sidebar's head sets them.
       <Image
         {...glyphImage(glyph)}
-        size={glyphSize}
+        {...(sidebar ? {} : { size: glyphSize })}
         color={glyphColor === undefined ? colors.TEXT_MUTED : sectionInk(glyphColor, dark)}
         modifiers={[accessibilityHidden()]}
       />
@@ -835,11 +852,20 @@ function GroupHeader({
         ) : (
           <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
         )}
+        {/* Note that a sidebar head's words stand in the system's own sidebar header, as Mail's and Files' heads do, on one line cut short rather than wrapped but at an accessibility size, so its count and + keep their column. */}
         <Text
-          modifiers={[
-            font({ textStyle, weight: group ? "bold" : "medium" }),
-            foregroundStyle(group ? colors.TEXT : colors.TEXT_MUTED),
-          ]}
+          modifiers={
+            sidebar
+              ? [
+                  lineLimit(
+                    stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD,
+                  ),
+                ]
+              : [
+                  font({ textStyle, weight: group ? "bold" : "medium" }),
+                  foregroundStyle(group ? colors.TEXT : colors.TEXT_MUTED),
+                ]
+          }
         >
           {title}
         </Text>
@@ -847,10 +873,12 @@ function GroupHeader({
       {mark === undefined ? null : (
         <ToneGlyph glyph={mark.symbol} tone={mark.tone} textStyle={textStyle} hidden />
       )}
+      {/* Note that a sidebar head's count stands at its end, in the trailing column its rows' counts stand in, before its + and the system's chevron, as Notes counts a folder before its chevron. */}
+      {sidebar ? <Spacer /> : null}
       {progress !== undefined ? (
         <Text
           modifiers={[
-            font({ textStyle }),
+            ...(sidebar ? [] : [font({ textStyle })]),
             monospacedDigit(),
             foregroundStyle(colors.TEXT_MUTED),
             accessibilityLabel(progress.heard),
@@ -862,7 +890,7 @@ function GroupHeader({
       ) : count === undefined ? null : (
         <Text
           modifiers={[
-            font({ textStyle }),
+            ...(sidebar ? [] : [font({ textStyle })]),
             monospacedDigit(),
             foregroundStyle(colors.TEXT_MUTED),
             ...rolling,
@@ -871,7 +899,7 @@ function GroupHeader({
           {String(count)}
         </Text>
       )}
-      <Spacer />
+      {sidebar ? null : <Spacer />}
       {/* Note that the fold chevron stands at the header's trailing end, as Mail's mailboxes, Files' sidebar and Reminders' groups fold, and as a parent row's disclosure stands its own. It is one glyph turned as the section folds, as Mail turns its own, so the turn reads as motion and no frame of it stands between two glyphs, where swapping the open glyph for the folded one crossfaded them. */}
       {folded === undefined ? null : (
         <Image
@@ -895,7 +923,14 @@ function GroupHeader({
  * hears it apart from the heading, and borderless, so it takes only its own
  * press.
  */
-function SectionAddButton({ add }: { readonly add: SectionAdd }) {
+function SectionAddButton({
+  add,
+  sidebar = false,
+}: {
+  readonly add: SectionAdd;
+  /** Whether it stands in a head of the system's sidebar list, centered in its slot between the count and the system's chevron, rather than on the head's trailing edge. */
+  readonly sidebar?: boolean | undefined;
+}) {
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.GLYPH);
   const [only, ...rest] = add.acts;
@@ -909,7 +944,11 @@ function SectionAddButton({ add }: { readonly add: SectionAdd }) {
       size={size}
       color={colors.TEXT_MUTED}
       modifiers={[
-        frame({ minWidth: ADD_TARGET.WIDTH, minHeight: ADD_TARGET.HEIGHT, alignment: "trailing" }),
+        frame({
+          minWidth: ADD_TARGET.WIDTH,
+          minHeight: ADD_TARGET.HEIGHT,
+          alignment: sidebar ? "center" : "trailing",
+        }),
         SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
       ]}
     />
@@ -931,6 +970,17 @@ function SectionAddButton({ add }: { readonly add: SectionAdd }) {
         <Button key={act.label} {...actContent(act.label, act.symbol)} onPress={act.onPress} />
       ))}
     </Menu>
+  );
+}
+
+/**
+ * The room a sidebar head's + takes, kept where the head adds nothing, so
+ * its count stands in the column the counts of heads with a + stand in.
+ * Never heard or pressed.
+ */
+function SectionAddRoom() {
+  return (
+    <Spacer modifiers={[frame({ width: ADD_TARGET.WIDTH, height: 0 }), accessibilityHidden()]} />
   );
 }
 
@@ -1068,6 +1118,7 @@ export function ListSection({
   const [own, setOwn] = useState(false);
   const folded = held ?? own;
   const look = useContext(ListLookContext);
+  const sidebar = look === LIST_LOOK.SIDEBAR;
   const parted = useContext(SectionPartedContext);
   const reduceMotion = useReduceMotion();
   const inset = useRowInset();
@@ -1098,7 +1149,9 @@ export function ListSection({
         owner={owner}
         leadColumn={leadColumn}
         look={sectionLook}
-        folded={foldable ? folded : undefined}
+        sidebar={sidebar}
+        // Note that in the system's sidebar list the system draws the fold's chevron itself (`isExpanded`), so the head draws none.
+        folded={foldable && !sidebar ? folded : undefined}
       />
     );
 
@@ -1161,8 +1214,24 @@ export function ListSection({
   // Note that a lone + stands over the header's trailing end rather than beside it, so its 44 pt target lays out nothing and the header keeps its title's height, as a section with no + does; a press is taken across the whole of the overlay's own frame, where a target padded back to its glyph's height answered only inside it. The header keeps the +'s width clear at its end, so a long title or count at a large text size wraps before it rather than running under it. A section with words beside its +, such as Show all, stands them in a row after the header, since their width is the words'.
   const words = more ?? act;
 
+  // Note that in the system's sidebar list the + stands after the head's count, in a slot every counted head keeps, the + or its room alike, so the counts, the +s and the system's chevrons each stand in one column down the sidebar, as Mail's counts stand.
+  const addSlot =
+    add !== undefined ? (
+      <SectionAddButton add={add} sidebar={sidebar} />
+    ) : shown === undefined && progress === undefined ? null : (
+      <SectionAddRoom />
+    );
+
   const header =
-    dropped === undefined || (add === undefined && words === undefined) ? (
+    dropped === undefined ? (
+      dropped
+    ) : sidebar ? (
+      <HStack spacing={0}>
+        {dropped}
+        {words === undefined ? null : <SectionWordsButton more={words} />}
+        {addSlot}
+      </HStack>
+    ) : add === undefined && words === undefined ? (
       dropped
     ) : words === undefined && add !== undefined ? (
       <Overlay alignment="trailing">
@@ -1197,9 +1266,9 @@ export function ListSection({
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" as const }),
   ];
 
-  // Note that a group's head under another group of its `PartedSections` is parted from it by a gap and a hairline across the list's whole width, the system's own divider in the rows' hairline ink, as Slack's Home parts its sections; the first group, and a caption, stand unparted.
+  // Note that a group's head under another group of its `PartedSections` is parted from it by a gap and a hairline across the list's whole width, the system's own divider in the rows' hairline ink, as Slack's Home parts its sections; the first group, and a caption, stand unparted. A head in the system's sidebar list keeps the system's own header insets and the sidebar's own gap between sections, as Mail's and Files' heads stand, with no rule of ours.
   const grounded =
-    header === undefined || look === LIST_LOOK.DETAIL ? (
+    header === undefined || look === LIST_LOOK.DETAIL || sidebar ? (
       header
     ) : sectionLook === SECTION_LOOK.GROUP && parted ? (
       <VStack spacing={0} modifiers={[edges, padding({ top: SPACE.SECTION })]}>
@@ -1210,9 +1279,16 @@ export function ListSection({
       <HStack modifiers={[edges, ...padded]}>{header}</HStack>
     );
 
+  // Note that a foldable section of the system's sidebar list folds as the sidebar's own sections do (`isExpanded`), the system standing its chevron at the head's trailing end and folding on its press as on the head's; a folding section there draws no footer, which SwiftUI's folding section holds none of.
+  const expansion =
+    sidebar && foldable
+      ? { isExpanded: !folded, onIsExpandedChange: (expanded: boolean) => setFolded(!expanded) }
+      : {};
+
   return (
     <Section
       modifiers={modifiers}
+      {...expansion}
       {...(grounded === undefined ? {} : { header: grounded })}
       {...(footer === undefined
         ? {}

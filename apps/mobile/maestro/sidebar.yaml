@@ -1,0 +1,66 @@
+# sidebar.yaml -- an iPad's own sidebar as iPadOS's sidebar list stands it: the workspace's row, the places and the tasks' groups on the system's own row and header metrics, every title on one line in one column, the counts, +s and the system's fold chevrons each in one trailing column; a task picked standing on the sidebar's selection, a group folded by its head, the sidebar shown over an upright window, and the third accessibility text size (AX3). Nothing on an iPhone, which stands no sidebar.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+# Note that the window is turned back upright however the flow ends, because
+# a run left in landscape fails every flow after it.
+onFlowComplete:
+  - setOrientation: PORTRAIT
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      # Launched on the host's Inbox fixture, as `navigation.yaml` is, so the
+      # sidebar lists the fixture's Managers, Pinned, Following and sections
+      # and no server is reached.
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+      - extendedWaitUntil:
+          visible: "Recorded the invite flow"
+          timeout: 30000
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd
+      - takeScreenshot: sidebar-landscape
+      # A task picked on Tasks stands on the sidebar's own selection.
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Tasks
+      - tapOn: "Weekly digest email"
+      - assertVisible: "Created by .*"
+      - waitForAnimationToEnd
+      - takeScreenshot: sidebar-task-picked
+      # Note that Pinned is pressed by its first match, the sidebar's head, since the sidebar is the split view's first column and Tasks' own list heads a group Pinned too.
+      - tapOn:
+          text: "Pinned"
+          index: 0
+      - waitForAnimationToEnd
+      - takeScreenshot: sidebar-pinned-folded
+      - tapOn:
+          text: "Pinned"
+          index: 0
+      - waitForAnimationToEnd
+      # Upright, the sidebar stands over the list once shown.
+      - setOrientation: PORTRAIT
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/show-sidebar.yaml
+      - takeScreenshot: sidebar-portrait
+      # The third accessibility text size, where a head's words wrap rather than cut and its count and + keep their column.
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+            UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
+      - setOrientation: LANDSCAPE_LEFT
+      - runFlow:
+          file: subflows/show-sidebar.yaml
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: sidebar-ax3
