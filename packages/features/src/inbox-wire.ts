@@ -1,12 +1,15 @@
 import {
+  arrayReadingKnown,
   isWireBoolean,
   isWireNumber,
   isWireString,
+  itemKind,
   literalsReadingUnknown,
+  optionalReadingUnknown,
   THREAD_LINE_EVENT,
   type ThreadLineMetadata,
 } from "@repo/wire";
-import { Schema as EffectSchema, Predicate } from "effect";
+import { Record as EffectRecord, Schema as EffectSchema, Predicate } from "effect";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
@@ -382,8 +385,7 @@ export const INBOX_ASK_STATUS_MOVES = {
 export function statusesMovingTo<Status extends string>(
   moves: Readonly<Record<Status, readonly Status[]>>,
   to: Status,
-  // SAFETY: a moves table is keyed by every status it lists, and by nothing else.
-  from: readonly Status[] = Object.keys(moves) as Status[],
+  from: readonly Status[] = EffectRecord.keys(moves),
 ): Status[] {
   return from.filter((status) => moves[status].includes(to));
 }
@@ -500,14 +502,14 @@ export const INBOX_OPTION_MEDIA = {
 /** An option's media as a read carries it: a file by the attachment its message keeps it as, a page by its id on the place it stands, or a link. */
 const KNOWN_OPTION_MEDIA = [
   EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_OPTION_MEDIA.FILE),
+    type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.FILE)),
     attachmentId: wireUuidSchema,
     /** The type it is served under, read as words, as a message's file's is (`inboxAnswerFileSchema`). */
     mediaType: EffectSchema.String,
     caption: EffectSchema.optionalKey(EffectSchema.String),
   }),
   EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_OPTION_MEDIA.PAGE),
+    type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.PAGE)),
     pageId: wireUuidSchema,
     /** The version the agent showed as it asked, which the card draws. */
     version: pageVersionNumberSchema,
@@ -515,7 +517,7 @@ const KNOWN_OPTION_MEDIA = [
     place: pagePlaceSchema,
   }),
   EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_OPTION_MEDIA.LINK),
+    type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.LINK)),
     url: EffectSchema.String.check(EffectSchema.isPattern(WEB_ADDRESS)),
     label: EffectSchema.optionalKey(EffectSchema.String),
   }),
@@ -573,8 +575,9 @@ export type InboxOptionPage = Extract<InboxOptionMedia, { type: typeof INBOX_OPT
 const inboxOptionSchema = EffectSchema.Struct({
   label: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),
   detail: EffectSchema.optionalKey(boundedText(INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS)),
+  /** A piece of a kind this build does not know reads as its type alone (`inboxOptionMediaSchema`), and one it cannot read is left out. */
   media: EffectSchema.optionalKey(
-    EffectSchema.Array(inboxOptionMediaSchema).check(
+    arrayReadingKnown(inboxOptionMediaSchema).check(
       EffectSchema.isMinLength(1),
       EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_OPTION_MEDIA),
     ),
@@ -599,6 +602,12 @@ const inboxFieldSchema = EffectSchema.Struct({
 });
 
 export type InboxField = typeof inboxFieldSchema.Type;
+
+/** A form's field as a read carries it: a type this build does not know reads as a line of words, which the member may still fill. */
+const inboxReadFieldSchema = EffectSchema.Struct({
+  ...inboxFieldSchema.fields,
+  type: literalsReadingUnknown(Object.values(INBOX_FIELD), INBOX_FIELD.TEXT),
+});
 
 /** A field's own keys whatever its type: its label and whether it must be filled. */
 const FIELD_INPUT_KEYS = {
@@ -1035,9 +1044,17 @@ const ASK_STANDING_FIELDS = {
  * it waits.
  */
 export const inboxReadAskSchema = EffectSchema.Union([
-  EffectSchema.Struct({ ...DECIDE_FIELDS, ...ASK_STANDING_FIELDS }),
-  EffectSchema.Struct({ ...DO_FIELDS, ...ASK_STANDING_FIELDS }),
-  EffectSchema.Struct({ ...ANSWER_FIELDS, ...ASK_STANDING_FIELDS }),
+  EffectSchema.Struct({
+    ...DECIDE_FIELDS,
+    type: itemKind(DECIDE_FIELDS.type),
+    ...ASK_STANDING_FIELDS,
+  }),
+  EffectSchema.Struct({ ...DO_FIELDS, type: itemKind(DO_FIELDS.type), ...ASK_STANDING_FIELDS }),
+  EffectSchema.Struct({
+    ...answerFields(inboxReadFieldSchema),
+    type: itemKind(ANSWER_FIELDS.type),
+    ...ASK_STANDING_FIELDS,
+  }),
   EffectSchema.Struct({
     type: unknownTypeOf(Object.values(INBOX_ASK)),
     ...ASK_STANDING_FIELDS,
@@ -1064,21 +1081,52 @@ export const inboxAnswersSchema = EffectSchema.Struct({
 
 export type InboxAnswers = typeof inboxAnswersSchema.Type;
 
+/** A picture's side in pixels, as its header states it. */
+export const inboxPictureSideSchema = EffectSchema.Int.check(EffectSchema.isGreaterThan(0));
+
 /**
  * One file the developer's answer carried, as an item names it: the
  * attachment the service keeps it as, which the desktop fetches under the
- * account, its own name, and the media type it traveled as. Note that the
- * type is read as words rather than one of the types a message carries,
- * because a newer service that takes one more type must not leave a
- * desktop behind it unable to read the whole inbox.
+ * account, its own name, the media type it traveled as, and, for a
+ * picture whose header states it, its size in pixels, so a reader stands
+ * it at its shape before its bytes arrive. Note that the type is read as
+ * words rather than one of the types a message carries, because a newer
+ * service that takes one more type must not leave a desktop behind it
+ * unable to read the whole inbox; and that the size is absent for any
+ * other file and for a picture kept before the service kept its size.
  */
 export const inboxAnswerFileSchema = EffectSchema.Struct({
   attachmentId: wireUuidSchema,
   name: EffectSchema.String,
   mediaType: EffectSchema.String,
+  width: EffectSchema.optionalKey(inboxPictureSideSchema),
+  height: EffectSchema.optionalKey(inboxPictureSideSchema),
 });
 
 type InboxAnswerFile = typeof inboxAnswerFileSchema.Type;
+
+/** A file as a row of the service's holds it, its size null where it is unknown. */
+interface InboxFileRow {
+  readonly attachmentId: string;
+  readonly name: string;
+  readonly mediaType: string;
+  readonly width?: number | null | undefined;
+  readonly height?: number | null | undefined;
+}
+
+/** A file as an item names it, from its row: its size carried only where both sides are known, so a reader never stands a picture on half a size. */
+export function inboxFileOfRow(row: InboxFileRow): InboxAnswerFile {
+  const { attachmentId, name, mediaType, width, height } = row;
+
+  return {
+    attachmentId,
+    name,
+    mediaType,
+    ...(width === undefined || width === null || height === undefined || height === null
+      ? undefined
+      : { width, height }),
+  };
+}
 
 /** Who wrote a message on an item's thread: a member of the item's workspace, or the item's own agent. */
 export const INBOX_MESSAGE_AUTHOR = {
@@ -1087,6 +1135,16 @@ export const INBOX_MESSAGE_AUTHOR = {
 } as const;
 
 export type InboxMessageAuthor = (typeof INBOX_MESSAGE_AUTHOR)[keyof typeof INBOX_MESSAGE_AUTHOR];
+
+/** A thread's messages oldest first, those written at one instant by id in code-unit order, as every read of a thread orders it. */
+export function inboxThreadOrder(
+  one: { readonly createdAt: number; readonly id: string },
+  other: { readonly createdAt: number; readonly id: string },
+): number {
+  if (one.createdAt !== other.createdAt) return one.createdAt - other.createdAt;
+
+  return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;
+}
 
 /**
  * One message on an item's thread as an item read carries it: who wrote it,
@@ -1108,8 +1166,8 @@ export const inboxMessageSchema = EffectSchema.Struct({
   text: EffectSchema.String,
   /** The files it carried, in the order they were attached; absent where it carried none. */
   files: EffectSchema.optionalKey(EffectSchema.Array(inboxAnswerFileSchema)),
-  /** The ask the message ends with, and where it stands; absent where it asks nothing. */
-  ask: EffectSchema.optionalKey(inboxReadAskSchema),
+  /** The ask the message ends with, and where it stands; absent where it asks nothing, and where this build cannot read it. */
+  ask: optionalReadingUnknown(inboxReadAskSchema),
   /** The answer the message carries to an earlier message's ask; absent where it answers none. */
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
   /**
@@ -1220,6 +1278,12 @@ export const inboxItemSchema = EffectSchema.Struct({
    */
   remindAt: EffectSchema.optionalKey(countedNumber),
   /**
+   * The message of the item's thread the reminder stands on, which it marks
+   * when it comes due; absent where it stands on the item as a whole, where
+   * `remindAt` is, and from a service before it.
+   */
+  remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
+  /**
    * `remindAt` under the key a desktop from before the rename reads, which
    * the service still fills and no client reads: the key goes with the
    * minimum supported desktop version.
@@ -1252,43 +1316,17 @@ export function openAskOf(thread: readonly InboxMessage[]): InboxAsking | undefi
  * (`inbox-store.ts`'s `WAITS_ON`); its starter from a service before it
  * said; none where it names neither.
  */
-export function inboxWaitsOn(item: InboxItem): InboxPerson | undefined {
+export function inboxWaitsOn(
+  item: Pick<InboxItem, "waitsOn" | "startedBy">,
+): InboxPerson | undefined {
   return item.waitsOn ?? item.startedBy;
 }
 
 /** The member an item's agent addressed it to by name (`addressed`), whom it waits on; none where it waits on whoever the service derives. */
-export function inboxAddressedTo(item: InboxItem): InboxPerson | undefined {
+export function inboxAddressedTo(
+  item: Pick<InboxItem, "addressed" | "waitsOn">,
+): InboxPerson | undefined {
   return item.addressed === true ? item.waitsOn : undefined;
-}
-
-/** Whether a thread still asks someone something: open, and holding an ask open, as the service's `ASKING` reads it. */
-function inboxAsksOpen(item: InboxItem): boolean {
-  return item.status === INBOX_STATUS.OPEN && openAskOf(item.thread ?? []) !== undefined;
-}
-
-/**
- * Whether the thread is its agent's turn: its ask stands open and a
- * member wrote last, a follow-up asked before answering, which the agent
- * hears and answers on the thread. The ask still stands, so it may be
- * answered at once all the same; the turn comes back with the agent's
- * next post.
- */
-export function inboxAgentsTurn(item: InboxItem): boolean {
-  return inboxAsksOpen(item) && item.thread?.at(-1)?.author === INBOX_MESSAGE_AUTHOR.MEMBER;
-}
-
-/**
- * Whether a thread needs the reader: its ask stands open and waits on them,
- * and it is not its agent's turn (`inboxAgentsTurn`). The one reading of it,
- * which Needs you and the tint draw from.
- */
-export function threadNeedsReader(item: InboxItem, readerId: string | undefined): boolean {
-  return (
-    readerId !== undefined &&
-    inboxAsksOpen(item) &&
-    !inboxAgentsTurn(item) &&
-    inboxWaitsOn(item)?.userId === readerId
-  );
 }
 
 /** Where a reader of an inbox starts: before anything. */
@@ -1388,7 +1426,8 @@ export const INBOX_TAKE_BACK = {
 /** What a take-back comes back as: the item as it then stands, and what came of the take-back. */
 export const inboxTakenBackSchema = EffectSchema.Struct({
   item: inboxItemSchema,
-  outcome: EffectSchema.Literals(Object.values(INBOX_TAKE_BACK)),
+  /** An outcome this build does not know reads as the item having moved on, which the item answered beside it shows. */
+  outcome: literalsReadingUnknown(Object.values(INBOX_TAKE_BACK), INBOX_TAKE_BACK.MOVED_ON),
 });
 
 /** How a member's close opens, in the message that tells the agent of it. */
@@ -1426,6 +1465,8 @@ export const inboxMessageRequestSchema = EffectSchema.Struct({
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
   /** The revision of the notice the reply was written on, which it settles where the notice still stands there; absent where it settles none, as from a client before it. */
   revision: EffectSchema.optionalKey(countedNumber),
+  /** Taken and ignored: a released client's "Also send to chat", which Dean took out (STAG-6962); kept named since a request frame refuses a key it did not name. */
+  broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(
   EffectSchema.makeFilter(
     ({ text, attachments, answers }) => answers !== undefined || hasWordsOrFiles(text, attachments),
@@ -1543,9 +1584,32 @@ const LATEST_INSTANT = 8_640_000_000_000_000;
 /** Setting an item's reminder for the member for an instant, in epoch milliseconds, or canceling it where none is named. */
 export const inboxRemindRequestSchema = EffectSchema.Struct({
   until: EffectSchema.NullOr(countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT))),
+  /**
+   * The message of the thread the reminder is set on, which it marks when
+   * it comes due; absent to set it on the thread as a whole, as a client
+   * from before messages could be named does. A member keeps one reminder
+   * on a thread, so setting it on another message moves it there.
+   */
+  messageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type InboxRemindRequest = typeof inboxRemindRequestSchema.Type;
+
+/** Setting an Inbox item's reminder (`inboxRemindRequestSchema`), or canceling it, the one that came due at an instant alone where one is named. */
+export const inboxItemRemindRequestSchema = EffectSchema.Struct({
+  ...inboxRemindRequestSchema.fields,
+  /**
+   * On a cancel, the instant the reminder the caller saw came due at, which
+   * cancels that reminder alone, so one set again since stands, as a feed
+   * letting a reminder go once it is seen names it; absent to cancel
+   * whichever stands, as Remove does, and a client from before it did.
+   */
+  dueAt: EffectSchema.optionalKey(
+    countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT)),
+  ),
+});
+
+export type InboxItemRemindRequest = typeof inboxItemRemindRequestSchema.Type;
 
 /**
  * Marking every item of the reader's Inbox read: every item it lists, in

@@ -23,16 +23,17 @@ import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { accountPreferencesWriteSchema } from "@repo/features/account-wire";
 import { contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL_DEFAULT, isChaptersModel } from "@repo/features/chapters-model-choice";
-import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { failureKind } from "@repo/runtime/effect";
 import {
   accountPreferencesFromWire,
   accountPreferencesParts,
+  DIFF_DISPLAY_FIELDS,
   EXPERIMENT,
   experimentChoicesFrom,
   experimentOn,
+  GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
   introsSeenUnion,
   isOlderOnboardingSurveyJson,
@@ -53,7 +54,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { CursorModelCatalog, offersCursor, withCursorModels } from "../providers/cursor-models.js";
+import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
 import {
   type AccountFastOffer,
   ModelCatalog,
@@ -113,7 +114,10 @@ const snapshotAgent = (
  * preferences were ever written, and the link choice as a part of its own
  * where the account made one. The intros seen are the launch's for an
  * account made before they shipped that dismissed none
- * (`introsSeenAnswered`), which is answered and never stored.
+ * (`introsSeenAnswered`), which is answered and never stored. Note that the
+ * experiments carry every graduated account experiment on beside the
+ * account's own choices, because a released build still gates on its key and
+ * would hide the feature otherwise; this build reads none of them.
  */
 function snapshotAnswer(
   row: AccountPreferencesRow | undefined,
@@ -130,7 +134,7 @@ function snapshotAnswer(
     ),
     agent,
     chaptersModel: row?.chaptersModel ?? CHAPTERS_MODEL_DEFAULT,
-    experiments: row?.experiments ?? NO_EXPERIMENTS,
+    experiments: { ...(row?.experiments ?? NO_EXPERIMENTS), ...GRADUATED_ACCOUNT_EXPERIMENTS_ON },
     ...(updatedAt === undefined ? undefined : { updatedAt: updatedAt.getTime() }),
   };
 }
@@ -167,14 +171,9 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId));
 
   // Note that Cursor's models are offered as a Start offers them (`accountModelChoices`), so a default the model menu offers is one it takes.
-  const cursor = {
-    experimentOn: row !== undefined && experimentOn(row.experiments, EXPERIMENT.CURSOR),
-    apiVersion: HOSTED_API_VERSION,
-  };
+  const cursor = row !== undefined && experimentOn(row.experiments, EXPERIMENT.CURSOR);
 
-  const cursorModels = offersCursor(cursor)
-    ? yield* (yield* CursorModelCatalog).forAccount(userId)
-    : [];
+  const cursorModels = cursor ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
   const offered = withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels);
   const validated = validateModelChoice(offered, read.success);
@@ -244,6 +243,7 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     body.githubWakesOff === undefined &&
     body.newAgentServersOff === undefined &&
     body.inbox === undefined &&
+    DIFF_DISPLAY_FIELDS.every((field) => body[field] === undefined) &&
     body.agent === undefined &&
     body.chaptersModel === undefined &&
     body.experiments === undefined
@@ -399,6 +399,15 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     if (inbox === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     write.inbox = inbox;
+  }
+
+  // Each of the diff display's choices is read by its own setting's guard, as every own part is.
+  for (const field of DIFF_DISPLAY_FIELDS) {
+    if (body[field] === undefined) continue;
+    const chosen = ownPreferenceFromWire(field, body[field]);
+
+    if (chosen === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    Object.assign(write, { [field]: chosen });
   }
 
   if (body.agent !== undefined) {

@@ -13,6 +13,7 @@
 
 import assert from "node:assert/strict";
 import { CLIENT_HEADER } from "@repo/features/client-identity";
+import { HOST_WIRE } from "@repo/features/host-wire";
 import "@orpc/experimental-effect/extensions/effect";
 import { it } from "@effect/vitest";
 import { oc } from "@orpc/contract";
@@ -33,6 +34,7 @@ import {
   repositoryNotReachable,
 } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import type { HostedContext } from "./base.js";
 import { UndeclaredRefusal } from "./errors.js";
 import { HOSTED_BODY_CEILING_BYTES, hostedFetch } from "./handler.js";
@@ -109,6 +111,35 @@ const testContract = {
 };
 
 const test = implement(testContract).$context<HostedContext>();
+
+const ITEM_PATH = "/api/test/item";
+const BEAT_PATH = "/api/test/beat";
+const FRAME_PATH = "/api/test/frame";
+
+/** Procedures under the names the handler serves a request naming no client by, and one beside them it refuses one. */
+const unnamedContract = {
+  item: oc
+    .meta(openapi({ method: HTTP_METHOD.GET, path: ITEM_PATH }))
+    .output(Schema.flip(itemSchema)),
+  deviceAgents: {
+    beat: oc
+      .meta(openapi({ method: HTTP_METHOD.GET, path: BEAT_PATH }))
+      .output(Schema.flip(itemSchema)),
+  },
+  taskFiles: {
+    pageFrame: oc
+      .meta(openapi({ method: HTTP_METHOD.GET, path: FRAME_PATH }))
+      .output(Schema.flip(itemSchema)),
+  },
+};
+
+const unnamed = implement(unnamedContract).$context<HostedContext>();
+
+const unnamedRouter = unnamed.router({
+  item: unnamed.item.handler(() => ({ name: "item" })),
+  deviceAgents: { beat: unnamed.deviceAgents.beat.handler(() => ({ name: "beat" })) },
+  taskFiles: { pageFrame: unnamed.taskFiles.pageFrame.handler(() => ({ name: "frame" })) },
+});
 
 const testRouter = test.router({
   when: test.when.handler(({ input }) => ({ id: input.id.toLowerCase(), at: AT })),
@@ -202,7 +233,7 @@ const bothAnswer = (
       return new Request(new URL(init.path, ORIGIN), requestInit);
     };
 
-    const handle = hostedFetch(testRouter);
+    const handle = hostedFetchAsClient(testRouter);
     const orpc = yield* read(yield* Effect.promise(() => handle(request(), services)));
     const { handler, dispose } = HttpRouter.toWebHandler(oldGroup, { disableLogger: true });
     const old = yield* read(yield* Effect.promise(() => handler(request())));
@@ -305,7 +336,7 @@ it.effect(
     Effect.gen(function* () {
       // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
       const services = Context.empty() as Context.Context<WebServices>;
-      const handle = hostedFetch(testRouter);
+      const handle = hostedFetchAsClient(testRouter);
 
       for (const [path, status] of [
         ["/api/test/ABC/when", HOSTED_HTTP_STATUS.OK],
@@ -329,7 +360,7 @@ it.effect(
     Effect.gen(function* () {
       // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
       const services = Context.empty() as Context.Context<WebServices>;
-      const handle = hostedFetch(testRouter);
+      const handle = hostedFetchAsClient(testRouter);
 
       for (const [method, path] of [
         [HTTP_METHOD.GET, "/api/plans"],
@@ -357,7 +388,7 @@ it.effect(
 );
 
 it.effect(
-  "a build naming an API version below the floor is refused as needing an update, and one naming none is served",
+  "a build naming an API version below the floor is refused as needing an update, and one naming none is answered a path the router does not serve",
   () =>
     Effect.gen(function* () {
       // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
@@ -367,7 +398,7 @@ it.effect(
       const below = yield* Effect.promise(() =>
         handle(
           new Request(new URL("/api/tasks/ABC/edits", ORIGIN), {
-            headers: { [CLIENT_HEADER.CLIENT]: "ios/0.1.0", [CLIENT_HEADER.API_VERSION]: "2" },
+            headers: { [CLIENT_HEADER.CLIENT]: "ios/0.1.0", [CLIENT_HEADER.API_VERSION]: "10" },
           }),
           services,
         ),
@@ -377,7 +408,7 @@ it.effect(
         [below.status, yield* Effect.promise(() => below.json())],
         [
           HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
-          { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "3" },
+          { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "11" },
         ],
       );
 
@@ -386,6 +417,41 @@ it.effect(
       );
 
       assert.equal(unnamed.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+    }),
+);
+
+it.effect(
+  "a request naming no client is refused a procedure as needing an update, but for a host daemon naming its version and a page's frame",
+  () =>
+    Effect.gen(function* () {
+      // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
+      const services = Context.empty() as Context.Context<WebServices>;
+      const handle = hostedFetch(unnamedRouter);
+
+      const answered = (path: string, headers: Record<string, string> = {}) =>
+        Effect.promise(() => handle(new Request(new URL(path, ORIGIN), { headers }), services));
+
+      const refused = yield* answered(ITEM_PATH);
+
+      assert.deepEqual(
+        [refused.status, (yield* Effect.promise(() => refused.json())).error],
+        [HOSTED_HTTP_STATUS.UPGRADE_REQUIRED, HOSTED_API_ERROR.HOST_UPGRADE_NEEDED],
+      );
+
+      assert.deepEqual(
+        [
+          (yield* answered(BEAT_PATH)).status,
+          (yield* answered(BEAT_PATH, { [HOST_WIRE.VERSION_HEADER]: "0.16.0" })).status,
+          (yield* answered(FRAME_PATH)).status,
+          (yield* answered("/api/test/nowhere")).status,
+        ],
+        [
+          HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
+          HOSTED_HTTP_STATUS.OK,
+          HOSTED_HTTP_STATUS.OK,
+          HOSTED_HTTP_STATUS.NOT_FOUND,
+        ],
+      );
     }),
 );
 
@@ -414,7 +480,7 @@ it.effect(
       const services = Context.empty() as Context.Context<WebServices>;
 
       const answered = yield* read(
-        yield* Effect.promise(() => hostedFetch(testRouter)(request, services)),
+        yield* Effect.promise(() => hostedFetchAsClient(testRouter)(request, services)),
       );
 
       assert.deepEqual(answered, {
@@ -466,7 +532,9 @@ const cappedAnswer = (
     // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
     const services = Context.empty() as Context.Context<WebServices>;
 
-    return yield* read(yield* Effect.promise(() => hostedFetch(testRouter)(request, services)));
+    return yield* read(
+      yield* Effect.promise(() => hostedFetchAsClient(testRouter)(request, services)),
+    );
   });
 
 const TOO_LARGE: Bytes = {

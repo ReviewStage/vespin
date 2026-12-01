@@ -15,12 +15,7 @@ import {
   taskNamesOf,
 } from "@repo/database/models/agent-store";
 import { currentAutomationRun } from "@repo/database/models/automation-store";
-import {
-  type Device,
-  devicesSeenSince,
-  type WorkspaceOwnedMachine,
-  workspaceOwnedMachinesOf,
-} from "@repo/database/models/device-store";
+import { type Device, devicesSeenSince } from "@repo/database/models/device-store";
 import {
   listMessagesBefore,
   listMessagesFrom,
@@ -41,7 +36,7 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { turnAsker } from "@repo/database/models/turn-asker";
+import { startAsker, turnAsker } from "@repo/database/models/turn-asker";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
@@ -57,7 +52,6 @@ import {
   runtimeChoiceRefusal,
   runtimeChoiceRefusalWords,
   runtimeModels,
-  runtimeOfProvider,
 } from "@repo/features/agent-runtime-models";
 import { modesOf, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -79,13 +73,14 @@ import {
   LOCAL_AGENT_REFUSAL,
   type LocalAgentRefusal,
   MAC_PRESENCE,
-  personalRunsOnSchema,
   type RefusedDevice,
   startBranchSchema,
 } from "@repo/features/agent-wire";
 import { deviceAgentRegisterRequestSchema } from "@repo/features/device-agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
+import { harnessOfProvider } from "@repo/features/harness-spec";
 import { cleanMachineName } from "@repo/features/machine-name";
+import { type ManagerFace, managerFacePickSchema } from "@repo/features/manager-face";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { contextWindowsOf, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
@@ -107,7 +102,6 @@ import {
 } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
 import type { Sandbox } from "@repo/sandbox";
-import { EXPERIMENT } from "@repo/settings";
 import { describeWire } from "@repo/wire/effect";
 import { isTextUIPart } from "ai";
 import { Clock, Data, Effect, Option, Predicate, Result, Schema } from "effect";
@@ -127,7 +121,7 @@ import {
 import type { GitHubApp } from "../github/github-app.js";
 import { ownAgentWorkspace } from "../github/workspace-repository.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
-import { logStoreFailure } from "../http/store-failure.js";
+import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
@@ -146,7 +140,7 @@ import {
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
-import { callEntry, cutText, lineWords, senderName } from "./coder-host/replay.js";
+import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
 import type { SummaryModelOf } from "./coder-host/replay-summary.js";
 import {
   accountModelChoices,
@@ -157,6 +151,12 @@ import {
 } from "./coder-host/start.js";
 import { agentFailureOf, agentStatusOf, startedBlank } from "./coder-host/status.js";
 import { stoppedAgent, standingsOf as turnStandingsOf } from "./coder-host/stop.js";
+import {
+  harnessOfModel,
+  harnessSwitchOn,
+  pendingSwitchLetGo,
+  switchedAgent,
+} from "./coder-host/switch.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
@@ -176,6 +176,7 @@ import {
   writeTaskBlocks,
 } from "./task-block-changes.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdOfInput } from "./task-ref.js";
+import { cutText } from "./text-cut.js";
 import {
   AGENT_LIST_INPUT,
   type AgentTask,
@@ -187,11 +188,6 @@ import {
   workspaceAgent,
   workspaceAgentsOf,
 } from "./workspace-agents.js";
-import {
-  EVERY_EXPERIMENT_ON,
-  type ExperimentsOn,
-  experimentOnIn,
-} from "./workspace-experiment-on.js";
 import { workspaceNamingOf } from "./written-mentions.js";
 
 /**
@@ -445,9 +441,6 @@ export const START_AGENT_REFUSAL = {
     "Not started: name the task to start the agent on as taskId: your own is the taskId in your " +
     `instructions' own values, another the id ${AGENT_TOOL.LIST_TASKS} answered, and with from the ` +
     `task of the agent it starts from. ${START_BRANCH_MISSING_WORDS}`,
-  PROMPT_NEEDED:
-    "Not started: give the agent a prompt carrying everything it needs to start on its work; " +
-    "every start takes one but a start from another agent.",
   BRANCH_NO_REPOSITORY:
     "Not started: the task works in no repository, so there is no branch to clone; leave branch " +
     `out, or give the task a repository with ${AGENT_TOOL.UPDATE_TASK} first.`,
@@ -491,7 +484,6 @@ export const START_AGENT_REFUSAL = {
   BILLING_REQUIRED: `Not started: the workspace has used its free cloud usage for the month and has no billing set up, or its last payment failed; an owner or admin sets up or manages billing in Settings › Billing, or start it on a member's Mac.`,
   DEVICE_REMOVED: `Not started: the machine it would run on was removed. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or ask the member to add the machine again.`,
   NO_DEVICES: `Not started: the member has no device registered to run agents on. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or ask the member to add a machine in Settings › Machines.`,
-  NO_WORKSPACE_MACHINES: `Not started: the workspace owns no machine to run agents on. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or ask a workspace admin to connect one in Settings › Machines.`,
   NO_SOURCE:
     "Not started: no agent of your workspace has that id to start from; " +
     `${AGENT_TOOL.LIST_AGENTS} names them.`,
@@ -589,31 +581,6 @@ function namedMachines<M extends { readonly name: string }>(
 }
 
 /**
- * Why a start naming a workspace's machine by its name started nothing: the
- * name matches none of the workspace's machines, or more than one, said
- * with every one of them by name, id, and whether it is online, so the call
- * can be made again naming one; or the workspace has none to list.
- */
-function workspaceMachineNameRefusal(
-  name: string,
-  matched: number,
-  machines: readonly WorkspaceOwnedMachine[],
-  now: number,
-): string {
-  if (machines.length === 0) return START_AGENT_REFUSAL.NO_WORKSPACE_MACHINES;
-  const named = JSON.stringify(name);
-
-  const why =
-    matched === 0
-      ? `no machine of the workspace's is named ${named}`
-      : `${matched} machines of the workspace's are named ${named}, so name the one you mean by its deviceId`;
-
-  const listed = machines.map((machine) => listedDevice(machine, now)).join("; ");
-
-  return `Not started: ${why}. Its machines: ${listed}. Name one by its name or its deviceId, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`;
-}
-
-/**
  * Why a start naming a device by its name started nothing: the name matches
  * none of the member's devices, or more than one, said with every device of
  * theirs by name, id, and whether it is online, so the call can be made again
@@ -649,16 +616,12 @@ export const AGENT_CALLER = {
  * said: a coding agent, acting for the member who started it, on its own
  * task; or a member, as an outside agent acts for them through the member
  * MCP server (`../member-mcp/`) on a token minted to an OAuth client, in the
- * one workspace the call is about, on no task and as no agent. A coding
- * agent carries whether it reaches tasks' descriptions, read once with the
- * rest of its standing by the catalog (`tool-catalog/gates.ts`); a member's
- * own Task descriptions are read where a tool needs them.
+ * one workspace the call is about, on no task and as no agent.
  */
 export type AgentCaller =
   | {
       readonly kind: typeof AGENT_CALLER.AGENT;
       readonly agent: Agent;
-      readonly descriptionsOn: boolean;
     }
   | {
       readonly kind: typeof AGENT_CALLER.MEMBER;
@@ -799,34 +762,21 @@ const DEVICE_BY_NAME = Schema.Struct({
 
 /**
  * Where an automation's runs start, as its tools name it: as the automation
- * keeps it (`personalRunsOnSchema`), the cloud or one of its creator's
+ * keeps it (`agentRunsOnRequestSchema`), the cloud or one of its creator's
  * devices by its id, or one of those devices by its name.
  */
-export const AUTOMATION_RUNS_ON = Schema.Union([...personalRunsOnSchema.members, DEVICE_BY_NAME]);
-
-/**
- * Where a started agent may run, as a start names it: as a start request
- * does (`agentRunsOnRequestSchema`), or one of the member's own devices, or
- * a machine the workspace owns, by its name, which the call matches to its
- * id (`runsOnOfStart`) before the start is asked.
- */
-const START_RUNS_ON = Schema.Union([
+export const AUTOMATION_RUNS_ON = Schema.Union([
   ...agentRunsOnRequestSchema.members,
   DEVICE_BY_NAME,
-  Schema.Struct({
-    machine: Schema.Literal(AGENT_MACHINE.WORKSPACE),
-    name: deviceAgentRegisterRequestSchema.fields.name,
-  }),
 ]);
 
 /**
- * Where `start_agent` offers to run an agent: the cloud or one of the
- * member's own devices, by its id or its name, and no machine the workspace
- * owns, since every launch on one is refused until a machine of ours runs
- * it (`machine/agent-machines.ts`). Note that PR 8 of the workspace-hosts
- * rollout (STAG-3712), which runs them, offers `START_RUNS_ON` here again.
+ * Where a started agent may run, as a start names it: as a start request
+ * does (`agentRunsOnRequestSchema`), or one of the member's own devices by
+ * its name, which the call matches to its id (`runsOnOfStart`) before the
+ * start is asked.
  */
-const OFFERED_START_RUNS_ON = Schema.Union([...personalRunsOnSchema.members, DEVICE_BY_NAME]);
+const START_RUNS_ON = Schema.Union([...agentRunsOnRequestSchema.members, DEVICE_BY_NAME]);
 
 const START_FROM_AGENT_ID = describeWire(
   wireUuidSchema,
@@ -856,37 +806,16 @@ const START_FROM = Schema.Union([
   }),
 ]);
 
-/**
- * `start_agent`'s `prompt` and `note` as a workspace with Task descriptions on
- * or off words them: off, a start is handed no description, so its prompt
- * carries everything the agent needs, and nothing names a description.
- */
+/** `start_agent`'s `prompt` and `note`. */
 const START_WORDS = {
-  on: {
-    prompt:
-      "What the agent should do, typed to it as its first message; the developer's words where " +
-      "they named the job. Leave it out to start the agent on the task's description itself.",
-    note:
-      "Everything else the agent should hear as it starts (what to start with, what to watch out " +
-      "for, what to leave alone), handed to it after the description or the prompt in the same first " +
-      "message; leave it out where there is nothing beyond the description.",
-  },
-  off: {
-    prompt:
-      "What the agent should do, typed to it as its first message: everything it needs to start " +
-      "on its work, or the developer's words where they named the job. Every start takes one but " +
-      "a start from another agent, which takes none.",
-    note:
-      "Everything else the agent should hear as it starts (what to start with, what to watch out " +
-      "for, what to leave alone), handed to it after the prompt in the same first message; leave " +
-      "it out where there is nothing beyond the prompt.",
-  },
+  prompt:
+    "What the agent should do, typed to it as its first message; the developer's words where " +
+    "they named the job. Leave it out to start the agent on the task's description itself.",
+  note:
+    "Everything else the agent should hear as it starts (what to start with, what to watch out " +
+    "for, what to leave alone), handed to it after the description or the prompt in the same first " +
+    "message; leave it out where there is nothing beyond the description.",
 } as const;
-
-/** Which of a tool's two wordings a workspace reads: the one naming its description, or the one naming none. */
-function wordsOf(on: Pick<ExperimentsOn, "descriptionsOn">): "on" | "off" {
-  return on.descriptionsOn ? "on" : "off";
-}
 
 /** Where a start runs, as `start_agent`'s runsOn says it, before what leaving it out means. */
 const START_RUNS_ON_WORDS =
@@ -941,7 +870,7 @@ const START_CHOICE_FIELDS = {
     ),
     runsOn: Schema.optionalKey(
       describeWire(
-        OFFERED_START_RUNS_ON,
+        START_RUNS_ON,
         START_RUNS_ON_WORDS +
           "Leave it out to run where you run, the runsOn your instructions' own values name, " +
           "or with from where the agent it starts from runs; naming another place moves it there.",
@@ -969,7 +898,7 @@ const START_CHOICE_FIELDS = {
     ),
     runsOn: Schema.optionalKey(
       describeWire(
-        OFFERED_START_RUNS_ON,
+        START_RUNS_ON,
         START_RUNS_ON_WORDS +
           "Every start names it but one with from, which runs where the agent it starts from " +
           "runs unless it names another place, which moves it there.",
@@ -981,58 +910,53 @@ const START_CHOICE_FIELDS = {
 /** The model, effort, permissionMode, and runsOn of a member's start, who is no agent and names each. */
 export const MEMBER_START_CHOICE_FIELDS = START_CHOICE_FIELDS.named;
 
-/** `start_agent`'s input in the words of the workspace's experiments. */
-function startAgentInputOf(on: Pick<ExperimentsOn, "descriptionsOn">) {
-  return Schema.Struct({
-    taskId: describeWire(
-      TASK_REF_INPUT,
-      "The task to start the agent on, by its id or its key, such as ACME-42: the taskId in " +
-        `your instructions' own values for your own, the id ${AGENT_TOOL.LIST_TASKS} answered or ` +
-        "the key for another, and with from the task of the agent it starts from.",
+const START_AGENT_INPUT = Schema.Struct({
+  taskId: describeWire(
+    TASK_REF_INPUT,
+    "The task to start the agent on, by its id or its key, such as ACME-42: the taskId in " +
+      `your instructions' own values for your own, the id ${AGENT_TOOL.LIST_TASKS} answered or ` +
+      "the key for another, and with from the task of the agent it starts from.",
+  ),
+  prompt: Schema.optionalKey(describeWire(START_PROMPT, START_WORDS.prompt)),
+  note: Schema.optionalKey(describeWire(START_PROMPT, START_WORDS.note)),
+  images: Schema.optionalKey(
+    describeWire(
+      Schema.Array(wireUuidSchema).check(Schema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS)),
+      "Pictures handed to the agent with its first message: at most " +
+        `${AGENT_BOUNDS.MAX_ATTACHMENTS} attachment ids of pictures in your own ` +
+        `conversation, such as one ${AGENT_TOOL.SHOW_MEDIA} kept, each at most ${megabytesOf(AGENT_BOUNDS.MAX_IMAGE_BYTES)} and all of them ` +
+        `${megabytesOf(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES)} together; a larger one is refused.`,
     ),
-    prompt: Schema.optionalKey(describeWire(START_PROMPT, START_WORDS[wordsOf(on)].prompt)),
-    note: Schema.optionalKey(describeWire(START_PROMPT, START_WORDS[wordsOf(on)].note)),
-    images: Schema.optionalKey(
-      describeWire(
-        Schema.Array(wireUuidSchema).check(Schema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS)),
-        "Pictures handed to the agent with its first message: at most " +
-          `${AGENT_BOUNDS.MAX_ATTACHMENTS} attachment ids of pictures in your own ` +
-          `conversation, such as one ${AGENT_TOOL.SHOW_MEDIA} kept, each at most ${megabytesOf(AGENT_BOUNDS.MAX_IMAGE_BYTES)} and all of them ` +
-          `${megabytesOf(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES)} together; a larger one is refused.`,
-      ),
+  ),
+  title: Schema.optionalKey(
+    describeWire(
+      START_TITLE,
+      "The agent's title from the start, how the developer sees it named, such as the pull " +
+        "request it will open; leave it out to have it named from what it is told.",
     ),
-    title: Schema.optionalKey(
-      describeWire(
-        START_TITLE,
-        "The agent's title from the start, how the developer sees it named, such as the pull " +
-          "request it will open; leave it out to have it named from what it is told.",
-      ),
+  ),
+  branch: Schema.optionalKey(
+    describeWire(
+      START_BRANCH,
+      "The branch of the task's repository to clone the agent's checkout at and cut its own " +
+        "branch from, such as the repository's default branch or the head branch of a pull " +
+        "request it builds on; it must already be on GitHub. Required on a task with a " +
+        "repository, except with from; leave it out for a task with no repository or a start " +
+        "from another agent.",
     ),
-    branch: Schema.optionalKey(
-      describeWire(
-        START_BRANCH,
-        "The branch of the task's repository to clone the agent's checkout at and cut its own " +
-          "branch from, such as the repository's default branch or the head branch of a pull " +
-          "request it builds on; it must already be on GitHub. Required on a task with a " +
-          "repository, except with from; leave it out for a task with no repository or a start " +
-          "from another agent.",
-      ),
+  ),
+  ...START_CHOICE_FIELDS.inherited,
+  from: Schema.optionalKey(
+    describeWire(
+      START_FROM,
+      "Another agent of your workspace to take over from, on its own task: the new agent is " +
+        `handed its brief, its transcript (with ${PRODUCT_NAME}'s summary of the steps that do not fit), ` +
+        "and a copy of its work, runs on its model unless you name one, and hears the note after them; " +
+        `it takes no prompt and no branch. mode ${START_FROM_MODE.CONTINUE} continues the agent, ` +
+        `which is stopped; mode ${START_FROM_MODE.FORK} forks it at messageId, and it goes on.`,
     ),
-    ...START_CHOICE_FIELDS.inherited,
-    from: Schema.optionalKey(
-      describeWire(
-        START_FROM,
-        "Another agent of your workspace to take over from, on its own task: the new agent is " +
-          `handed its brief, its transcript (with ${PRODUCT_NAME}'s summary of the steps that do not fit), ` +
-          "and a copy of its work, runs on its model unless you name one, and hears the note after them; " +
-          `it takes no prompt and no branch. mode ${START_FROM_MODE.CONTINUE} continues the agent, ` +
-          `which is stopped; mode ${START_FROM_MODE.FORK} forks it at messageId, and it goes on.`,
-      ),
-    ),
-  });
-}
-
-const START_AGENT_INPUT = startAgentInputOf(EVERY_EXPERIMENT_ON);
+  ),
+});
 
 const readAgentRef = Schema.decodeUnknownResult(READ_AGENT_INPUT);
 const readAgentAsked = Schema.decodeUnknownResult(CODER_READ_AGENT_INPUT);
@@ -1042,66 +966,55 @@ const readAgentAsked = Schema.decodeUnknownResult(CODER_READ_AGENT_INPUT);
  * menu changes of it: its name, its repository, where it stands, and the
  * member's own pin.
  */
-/** `update_task`'s `name` as a workspace with Task descriptions on or off words it. */
-const UPDATE_NAME_WORDS = {
-  on: "Its new name, as the sidebar shows it, which its description's heading follows.",
-  off: "Its new name, as the sidebar shows it.",
-} as const;
-
-/** `update_task`'s input in the words of the workspace's experiments. */
-function updateTaskInputOf(on: Pick<ExperimentsOn, "descriptionsOn">) {
-  return Schema.Struct({
-    taskId: describeWire(
-      TASK_REF_INPUT,
-      `The task, by its id as ${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.LIST_AGENTS} answered it, or by its key, such as ACME-42.`,
+const UPDATE_TASK_INPUT = Schema.Struct({
+  taskId: describeWire(
+    TASK_REF_INPUT,
+    `The task, by its id as ${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.LIST_AGENTS} answered it, or by its key, such as ACME-42.`,
+  ),
+  name: Schema.optionalKey(
+    describeWire(
+      Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(TASK_BOUNDS.MAX_NAME_CHARS)),
+      "Its new name, as the sidebar shows it, which its description's heading follows.",
     ),
-    name: Schema.optionalKey(
-      describeWire(
-        Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(TASK_BOUNDS.MAX_NAME_CHARS)),
-        UPDATE_NAME_WORDS[wordsOf(on)],
-      ),
+  ),
+  repository: Schema.optionalKey(
+    describeWire(
+      Schema.NullOr(githubRepositoryFullNameSchema),
+      "The GitHub repository its agents work in, as owner/name, which the workspace's GitHub " +
+        "installation must reach; null for none.",
     ),
-    repository: Schema.optionalKey(
-      describeWire(
-        Schema.NullOr(githubRepositoryFullNameSchema),
-        "The GitHub repository its agents work in, as owner/name, which the workspace's GitHub " +
-          "installation must reach; null for none.",
-      ),
+  ),
+  pinned: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "true to pin it in the sidebar of the developer you work for, false to unpin it; their pin " +
+        "alone, no other member's.",
     ),
-    pinned: Schema.optionalKey(
-      describeWire(
-        Schema.Boolean,
-        "true to pin it in the sidebar of the developer you work for, false to unpin it; their pin " +
-          "alone, no other member's.",
-      ),
+  ),
+  status: Schema.optionalKey(describeWire(taskStatusSchema, "Where the task now stands.")),
+  priority: Schema.optionalKey(describeWire(taskPrioritySchema, TASK_PRIORITY_WORDS)),
+  assignee: Schema.optionalKey(TASK_ASSIGNEE_INPUT),
+  sectionId: Schema.optionalKey(
+    describeWire(
+      Schema.NullOr(wireUuidSchema),
+      "The sidebar section the developer you work for keeps it in, by the id " +
+        `${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.CREATE_SECTION} answered; it leaves the section ` +
+        "it stood in and lands at the top of this one. null takes it out of its section, back " +
+        "under Tasks.",
     ),
-    status: Schema.optionalKey(describeWire(taskStatusSchema, "Where the task now stands.")),
-    priority: Schema.optionalKey(describeWire(taskPrioritySchema, TASK_PRIORITY_WORDS)),
-    assignee: Schema.optionalKey(TASK_ASSIGNEE_INPUT),
-    sectionId: Schema.optionalKey(
-      describeWire(
-        Schema.NullOr(wireUuidSchema),
-        "The sidebar section the developer you work for keeps it in, by the id " +
-          `${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.CREATE_SECTION} answered; it leaves the section ` +
-          "it stood in and lands at the top of this one. null takes it out of its section, back " +
-          "under Tasks.",
-      ),
+  ),
+  parentTaskId: Schema.optionalKey(
+    describeWire(
+      Schema.NullOr(TASK_REF_INPUT),
+      `The task to make it a child of, by ${TASK_REF_WORDS}: a task of ` +
+        "your workspace working in the same repository, and neither this task nor one of its " +
+        "sub-tasks; where its agents run stays its own. null takes it out from under its parent, " +
+        "to stand at the top.",
     ),
-    parentTaskId: Schema.optionalKey(
-      describeWire(
-        Schema.NullOr(TASK_REF_INPUT),
-        `The task to make it a child of, by ${TASK_REF_WORDS}: a task of ` +
-          "your workspace working in the same repository, and neither this task nor one of its " +
-          "sub-tasks; where its agents run stays its own. null takes it out from under its parent, " +
-          "to stand at the top.",
-      ),
-    ),
-    blockedBy: Schema.optionalKey(BLOCKED_BY_INPUT),
-    blocks: Schema.optionalKey(BLOCKS_INPUT),
-  });
-}
-
-const UPDATE_TASK_INPUT = updateTaskInputOf(EVERY_EXPERIMENT_ON);
+  ),
+  blockedBy: Schema.optionalKey(BLOCKED_BY_INPUT),
+  blocks: Schema.optionalKey(BLOCKS_INPUT),
+});
 
 /**
  * A task's change as a call carries it: `archived`, which a session still
@@ -1150,7 +1063,7 @@ export const LIST_AGENTS_TOOL = {
     "List the agents of your workspace, on any task and started by any member, yourself left out: " +
     "each with its id, title, model and effort, status (starting, running, completed, failed, canceled) " +
     "and why where it failed, its branch, one line of what it last did, its task and whether that is yours, " +
-    "and whether it is archived. The agents that matter to you come first: the agent that started you and " +
+    "whether it is archived, and a Manager's face. The agents that matter to you come first: the agent that started you and " +
     "the agents you started, then those on your task, then the rest, the newest started first, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand. ` +
     "Failed covers a session that ended for good, which no message reaches again: tell the " +
@@ -1181,17 +1094,6 @@ export const CODER_READ_AGENT_TOOL = {
   inputSchema: CODER_READ_AGENT_INPUT,
 } as const;
 
-/** How a start is handed what it is told, as a workspace with Task descriptions on or off words it. */
-const START_HANDED_WORDS = {
-  on:
-    "on the task's description itself with no prompt, or on the prompt given in the " +
-    "description's place, with the note after either and any pictures images names, which it sees as " +
-    "images.",
-  off:
-    "on the prompt given, with the note after it and any pictures images names, which it sees as " +
-    "images.",
-} as const;
-
 /** What a tool's start does to its task, which the coding agent's and the member MCP's descriptions share: nothing, but for its first turn's move. */
 export const START_LEAVES_TASK_WORDS =
   "The start leaves the task's assignee and status as they stand, and the agent's first turn " +
@@ -1206,21 +1108,13 @@ export const START_PAYER_WORDS =
   "which may switch it between a subscription and an API key; an agent on a device runs on that " +
   "machine's own login whatever the member keeps.";
 
-/** `start_agent` in the words of the workspace's experiments: its name, its words, and its input schema. */
-export function startAgentToolOf(on: Pick<ExperimentsOn, "descriptionsOn">) {
-  return {
-    name: AGENT_TOOL.START_AGENT,
-    description: startAgentWords(on),
-    inputSchema: startAgentInputOf(on),
-  } as const;
-}
-
-function startAgentWords(on: Pick<ExperimentsOn, "descriptionsOn">): string {
-  const words = wordsOf(on);
-
-  return (
+export const START_AGENT_TOOL = {
+  name: AGENT_TOOL.START_AGENT,
+  description:
     "Start a new agent on the task its taskId names, your own or another of your workspace, " +
-    `${START_HANDED_WORDS[words]} ${START_LEAVES_TASK_WORDS} ${START_PAYER_WORDS} ` +
+    "on the task's description itself with no prompt, or on the prompt given in the " +
+    "description's place, with the note after either and any pictures images names, which it sees as " +
+    `images. ${START_LEAVES_TASK_WORDS} ${START_PAYER_WORDS} ` +
     "Start it on the task you work on, by your own taskId, for any part of that task's work, even one " +
     "that runs apart from yours, so its branch, pull request, and transcript stand under that task; " +
     "name another task only for work unrelated to it, or where the developer asked for that, and for " +
@@ -1234,11 +1128,9 @@ function startAgentWords(on: Pick<ExperimentsOn, "descriptionsOn">): string {
     "ended, or ran out of context, with mode continue, which stops it, or forks one with mode fork at a " +
     "messageId to try another direction while it goes on; one already continued may be continued again, and the answer names " +
     "the earlier continuations (earlierContinuations). A start from another agent copies its work " +
-    "and summarizes its transcript, so it may take a minute to answer."
-  );
-}
-
-export const START_AGENT_TOOL = startAgentToolOf(EVERY_EXPERIMENT_ON);
+    "and summarizes its transcript, so it may take a minute to answer.",
+  inputSchema: START_AGENT_INPUT,
+} as const;
 
 export const LIST_MODELS_TOOL = {
   name: AGENT_TOOL.LIST_MODELS,
@@ -1258,11 +1150,6 @@ export const LIST_MODELS_TOOL = {
     "Codex GPT models alone, with no fast version, and neither takes a choice of context window.",
   inputSchema: LIST_MODELS_INPUT,
 } as const;
-
-/** `update_task` in the words of the workspace's experiments. */
-export function updateTaskToolOf(on: Pick<ExperimentsOn, "descriptionsOn">) {
-  return { ...UPDATE_TASK_TOOL, inputSchema: updateTaskInputOf(on) } as const;
-}
 
 export const UPDATE_TASK_TOOL = {
   name: AGENT_TOOL.UPDATE_TASK,
@@ -1332,9 +1219,24 @@ export const UPDATE_AGENT_REFUSAL = {
   UNREADABLE:
     `Not changed: name the agent by the id ${AGENT_TOOL.LIST_AGENTS} answered and at least one ` +
     `change: a title of at most ${AGENT_BOUNDS.MAX_TITLE_CHARS} characters (empty clears ` +
-    "it), a model with its effort, both or neither, a contextWindow only with them, pinned, or " +
-    `disabledServers as connection names; archive it with ${AGENT_TOOL.ARCHIVE_AGENT}.`,
+    "it), a model with its effort, both or neither, a contextWindow only with them, pinned, " +
+    "disabledServers as connection names, or a Manager's face; archive it with " +
+    `${AGENT_TOOL.ARCHIVE_AGENT}.`,
   UNAVAILABLE: "Not changed: the models could not be read just now. The call may be made again.",
+  NOT_A_MANAGER:
+    "Not changed: only a Manager wears a face, and that agent is a coding agent; leave face out.",
+  SWITCH_NOT_PERMITTED:
+    "Not changed: only its starter and their agents can move that agent to another provider's model.",
+  SWITCH_BUSY:
+    "Not changed: that agent is working, or its goal runs, so it cannot move to another provider's model now; try again once it is idle.",
+  SWITCH_MODE:
+    "Not changed: that model's harness does not take the agent's permission mode; change its mode first.",
+  SWITCH_MAC:
+    "Not changed: the device that agent runs on has no harness for that model's provider set up.",
+  SWITCH_NO_PAYER:
+    "Not changed: no subscription or API key of its starter's pays for that model's provider.",
+  SWITCH_UNAVAILABLE:
+    "Not changed: the agent could not be moved just now. The call may be made again.",
 } as const;
 
 /** Why an archive or a bring-back changed nothing, in words the model can act on; one refused for its starter's subscription names the starter (`archiveRefusalWords`). */
@@ -1394,9 +1296,10 @@ function updateNamesAChange(update: {
   readonly contextWindow?: string;
   readonly pinned?: boolean;
   readonly disabledServers?: readonly string[];
+  readonly face?: ManagerFace;
 }): boolean {
-  const { title, model, effort, contextWindow, pinned, disabledServers } = update;
-  const changes = [title, model, pinned, disabledServers];
+  const { title, model, effort, contextWindow, pinned, disabledServers, face } = update;
+  const changes = [title, model, pinned, disabledServers, face];
 
   if ((model === undefined) !== (effort === undefined)) return false;
 
@@ -1408,9 +1311,10 @@ function updateNamesAChange(update: {
 /**
  * A change names the agent and at least one of: a title, the model with its
  * effort and, at most, its context window, which the catalog then checks,
- * whether the member pins it, and the MCP servers switched off for it, the
- * whole list. Each is the change a member makes from the agent's own menu, model chip,
- * or composer.
+ * whether the member pins it, the MCP servers switched off for it, the
+ * whole list, and a Manager's face, as `create_manager` and the face picker
+ * take it. Each is the change a member makes from the agent's own menu, model
+ * chip, or composer, or from a Manager's Settings › General.
  */
 const UPDATE_AGENT_INPUT = Schema.Struct({
   agentId: AGENT_ID,
@@ -1454,6 +1358,14 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
         "replaces the one standing; empty switches every server back on. Its next turn reads it.",
     ),
   ),
+  face: Schema.optionalKey(
+    describeWire(
+      managerFacePickSchema,
+      "A Manager's face, the whole of it, as its Settings pick it: a character and a color, " +
+        "and one emoji or one Lucide icon, by its kebab-case name, worn in the character's " +
+        "place, or neither. Refused for a coding agent.",
+    ),
+  ),
 }).check(Schema.makeFilter(updateNamesAChange));
 
 const readUpdateAsked = Schema.decodeUnknownResult(UPDATE_AGENT_INPUT);
@@ -1465,7 +1377,8 @@ export const UPDATE_AGENT_TOOL = {
     "composer would, for the developer you work for: rename it, move it to another model, effort, " +
     "and context window from its next step, the window named wherever the model's " +
     `${AGENT_TOOL.LIST_MODELS} contextWindows are not empty, pin it, or replace the MCP servers ` +
-    "switched off for it; the changes land together or not at all. Change a teammate's agent " +
+    "switched off for it, or change a Manager's face as its Settings would; the changes land " +
+    "together or not at all. Change a teammate's agent " +
     "still in use only where the developer asked for it. A rejected model or effort lists the " +
     "choices. Then say which agent you changed and how.",
   inputSchema: UPDATE_AGENT_INPUT,
@@ -1621,6 +1534,8 @@ interface AgentReading {
   readonly repository: string | null;
   readonly branch: string | null;
   readonly activity: string | null;
+  /** A Manager's face, which update_agent changes; absent for a coding agent, so its presence marks a Manager. */
+  readonly face?: ManagerFace;
 }
 
 /** The agents' standings, read once for the lot: each one's newest turn and first launch's boot. The agents were read through their workspace's gate, so their conversations are read by id. */
@@ -1650,13 +1565,12 @@ const standingsOf = (agents: readonly Agent[]) =>
   });
 
 /**
- * The models offered as the catalog last read them, or none where it cannot
- * be read: a model is then named from its id, as the screen names it before
- * the catalog arrives.
+ * The models offered as this instance already holds them, or none: a model
+ * is then named from its id, as the screen names it before the catalog
+ * arrives. Note that this never fetches, because a call that only names
+ * models by the catalog is not worth a cold instance's wait on the gateway.
  */
-const offeredModels = Effect.flatMap(ModelCatalog, (catalog) =>
-  Effect.orElseSucceed(catalog.read, (): readonly OfferedModel[] => []),
-);
+const offeredModels = Effect.flatMap(ModelCatalog, (catalog) => catalog.held);
 
 /** The newest journal of each agent's conversation, read once for the lot, keyed by conversation. The agents were read through their workspace's gate, so their conversations are read by id. */
 const newestJournalsOf = (agents: readonly Agent[]) =>
@@ -1697,6 +1611,7 @@ const readAgentReading = (
     repository: agent.repository,
     branch: agent.branch,
     activity: activity ?? null,
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
   };
 };
 
@@ -1709,8 +1624,9 @@ const publishedOf = (
   never,
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > =>
-  Effect.map(Effect.result(agentPublishedUnwritten(userId, agent)), (read) =>
-    Result.isSuccess(read) ? read.success : undefined,
+  Effect.map(
+    Effect.result(Effect.tapError(agentPublishedUnwritten(userId, agent), logStoreFailureAmong)),
+    (read) => (Result.isSuccess(read) ? read.success : undefined),
   );
 
 /** The coding agent calling; none for a member, who is never one of the agents a tool reaches as itself. */
@@ -1721,6 +1637,21 @@ export function callerAgent(caller: AgentCaller): Agent | undefined {
 /** The member a call acts for: the starter of the coding agent calling, or the member calling. */
 export function callerUserId(caller: AgentCaller): string {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.userId : caller.userId;
+}
+
+/**
+ * The member a write acts as: a Manager's, the member who asked for its turn
+ * under way (`turnAsker`), its owner standing in where no member did, since a
+ * Manager is shared across its workspace; any other caller's own member.
+ */
+export function askingMember(
+  caller: AgentCaller,
+): Effect.Effect<string, StoreFailure, DatabaseServices> {
+  const agent = callerAgent(caller);
+
+  if (agent?.kind !== AGENT_KIND.MANAGER) return Effect.succeed(callerUserId(caller));
+
+  return turnAsker({ userId: agent.userId, conversationId: agent.conversationId });
 }
 
 /** The workspace a call is in, whose experiments it reads: the coding agent's own, or the one the member's call is about. */
@@ -1836,7 +1767,7 @@ function withReset(words: string, refusal: HostedRefusal): string {
 }
 
 /** A start's refusal in the model's words. */
-function startRefusalWords(refusal: HostedRefusal): string {
+export function startRefusalWords(refusal: HostedRefusal): string {
   if (refusal.localAgentRefusal === LOCAL_AGENT_REFUSAL.NOT_OWNER) {
     return notOwnerWords(refusal.refusedDevice);
   }
@@ -1996,7 +1927,13 @@ const startedBefore = (call: AgentCall, userId: string) =>
 
 /** An agent as the reading spells it, which the wire holds to be JSON all the way down. */
 function readingRecord(reading: AgentReading): WireRecord {
-  return { ...reading, task: reading.task === null ? null : { ...reading.task } };
+  const { face, ...rest } = reading;
+
+  return {
+    ...rest,
+    task: reading.task === null ? null : { ...reading.task },
+    ...(face === undefined ? undefined : { face: { ...face } }),
+  };
 }
 
 /** One call of `list_agents`: a page of the agents of the caller's workspace, or of one task of it, or those the words name, the calling agent left out, archived ones marked, the caller's own first and then the newest, and the next page's offset where more stand. */
@@ -2516,7 +2453,7 @@ function startModeRefusal(
   const provider = model === undefined ? undefined : providerOf(model);
 
   if (provider === undefined) return undefined;
-  const runtime = runtimeOfProvider(provider);
+  const runtime = harnessOfProvider(provider);
 
   if (runtimeTakesMode(runtime, mode)) return undefined;
   const named = own ? `${mode}, your own, which a start leaving permissionMode out runs on` : mode;
@@ -2529,8 +2466,8 @@ function startModeRefusal(
 
 /**
  * Where the agent its row names runs, as `start_agent`'s runsOn names it: the
- * cloud, its starter's device, or its workspace's machine, each by its id;
- * none for one on a device or machine whose row is gone.
+ * cloud, or its starter's device by its id; none for one on a device whose
+ * row is gone.
  */
 export function agentRunsOnOf(
   agent: Pick<Agent, "machine" | "deviceId">,
@@ -2640,16 +2577,13 @@ function startValuesOf(
 /**
  * The place a start's runsOn names, as a start request names it: a device
  * named by its name is the starting member's own registered device of that
- * name, any case, by its id, and a workspace's machine named by its name is
- * one of that name the workspace the start lands in owns (`workspaceId`);
- * a name that matches none of those, or more than one, is refused with them
- * listed (`machineNameRefusal`). Note that only the member's own devices
- * and the workspace's own machines are read, so a teammate's device of that
- * name never matches and is never listed.
+ * name, any case, by its id; a name that matches none of them, or more than
+ * one, is refused with them listed (`deviceNameRefusal`). Note that only the
+ * member's own devices are read, so a teammate's device of that name never
+ * matches and is never listed.
  */
 const runsOnOfStart = Effect.fnUntraced(function* (
   userId: string,
-  workspaceId: string,
   runsOn: typeof START_RUNS_ON.Type | undefined,
 ): Effect.fn.Return<
   Result.Result<AgentRunsOnRequest | undefined, string>,
@@ -2672,30 +2606,16 @@ const runsOnOfStart = Effect.fnUntraced(function* (
     return Result.fail(deviceNameRefusal(runsOn.device, matched.length, devices, now));
   }
 
-  if ("name" in runsOn) {
-    const machines = yield* workspaceOwnedMachinesOf(userId, workspaceId);
-    const matched = namedMachines(machines, runsOn.name);
-    const [only] = matched;
-
-    if (matched.length === 1 && only !== undefined) {
-      return Result.succeed({ machine: AGENT_MACHINE.WORKSPACE, deviceId: only.id });
-    }
-
-    const now = yield* Clock.currentTimeMillis;
-
-    return Result.fail(workspaceMachineNameRefusal(runsOn.name, matched.length, machines, now));
-  }
-
   return Result.succeed(runsOn);
 });
 
 /**
- * The account a start makes its agent under. A Manager's fresh start, where
- * its workspace has Managers act for whoever asked on, is the account of the
- * member whose line opened the Manager's turn under way (`turnAsker`), so
- * their payer, machines, skills, and GitHub identity carry the work and the
- * agent is theirs; a turn no member opened has no asker, and the Manager's
- * owner stands in. Every other start is the caller's own: a coding agent on
+ * The account a start makes its agent under. A Manager's fresh start is the
+ * account of the member whose line opened the Manager's turn under way
+ * (`startAsker`), so their payer, machines, skills, and GitHub identity carry
+ * the work and the agent is theirs; in a turn no member opened, such as a
+ * wakeup's or a GitHub event's, it is the member who last wrote to the
+ * Manager, and its owner stands in only where no member ever did. Every other start is the caller's own: a coding agent on
  * a task acts for its starter, and a start from another agent lands where
  * that agent stands, which the caller reads as itself.
  */
@@ -2706,11 +2626,7 @@ const startAccountOf = (caller: AgentCaller, from: AgentStartFrom | undefined) =
 
     if (calling?.kind !== AGENT_KIND.MANAGER || from !== undefined) return owner;
 
-    if (!(yield* experimentOnIn(calling.organizationId, EXPERIMENT.MANAGER_ACTS_FOR_ASKER))) {
-      return owner;
-    }
-
-    return yield* turnAsker({ userId: calling.userId, conversationId: calling.conversationId });
+    return yield* startAsker({ userId: calling.userId, conversationId: calling.conversationId });
   });
 
 /** Why a Manager's start for the member who asked was refused for want of a payer: none of theirs pays for the model, and the owner's never stands in for theirs. */
@@ -2718,7 +2634,7 @@ function askerCredentialWords(asker: string | undefined): string {
   const who = asker ?? "the member who asked";
 
   return (
-    `Not started: an agent you start is ${who}'s, who asked for this turn, and no subscription or API key of theirs ` +
+    `Not started: an agent you start is ${who}'s, who asked for this work, and no subscription or API key of theirs ` +
     `pays for that model, and ${PRODUCT_NAME}'s key pays for no agent. Start it on a model whose provider ` +
     `they connected, or tell them to connect one in Settings › Agents.`
   );
@@ -2861,15 +2777,6 @@ export function runStartAgent(
 
       if (modeRefused !== undefined) return agentToolRejected(modeRefused);
 
-      // Note that a workspace with Task descriptions off has no description to hand a start, so every start but one from another agent names its prompt.
-      if (
-        landing === undefined &&
-        prompt === undefined &&
-        !(yield* experimentOnIn(callerWorkspaceId(caller), EXPERIMENT.DESCRIPTIONS))
-      ) {
-        return agentToolRejected(START_AGENT_REFUSAL.PROMPT_NEEDED);
-      }
-
       // The pictures it is handed are read as the caller may read them, and refused whole where one is not.
       const images =
         asked.success.images === undefined
@@ -2880,7 +2787,7 @@ export function runStartAgent(
         return agentToolRejected(`Not started: ${forwardedImageRefusalWords(images.failure)}`);
       }
 
-      const runsOn = yield* runsOnOfStart(account, callerWorkspaceId(caller), runsOnAsked);
+      const runsOn = yield* runsOnOfStart(account, runsOnAsked);
 
       if (Result.isFailure(runsOn)) return agentToolRejected(runsOn.failure);
       const place: StartWhere = landing?.success.place ?? { taskId };
@@ -3086,6 +2993,26 @@ export function repositoryRefusalWords(refusal: HostedRefusal): string {
   return refusal.error === HOSTED_API_ERROR.GITHUB_UNANSWERED
     ? UPDATE_TASK_REFUSAL.GITHUB_UNANSWERED
     : AGENT_TOOL_REFUSAL.STORE;
+}
+
+/** A switch's refusal in the model's words (`coder-host/switch.ts`): the caller not the starter, the agent at work, a mode or a Mac the new harness lacks, or no payer for its provider. */
+function switchRefusalWords(refusal: HostedRefusal): string {
+  switch (refusal.error) {
+    case HOSTED_API_ERROR.LOCAL_AGENT_REFUSED:
+      return UPDATE_AGENT_REFUSAL.SWITCH_MAC;
+    case HOSTED_API_ERROR.NOT_FOUND:
+      return AGENT_TOOL_REFUSAL.NO_AGENT;
+    case HOSTED_API_ERROR.NOT_PERMITTED:
+      return UPDATE_AGENT_REFUSAL.SWITCH_NOT_PERMITTED;
+    case HOSTED_API_ERROR.AGENT_NOT_READY:
+      return UPDATE_AGENT_REFUSAL.SWITCH_BUSY;
+    case HOSTED_API_ERROR.PERMISSION_MODE_REFUSED:
+      return UPDATE_AGENT_REFUSAL.SWITCH_MODE;
+    case HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING:
+      return withReset(UPDATE_AGENT_REFUSAL.SWITCH_NO_PAYER, refusal);
+    default:
+      return UPDATE_AGENT_REFUSAL.SWITCH_UNAVAILABLE;
+  }
 }
 
 /** A change's refusal in the model's words (`taskChangeAsked`, `taskChangeWritten`): a task gone, an assignee who is no member, a repository its tree holds, or the repository's own. */
@@ -3541,11 +3468,13 @@ export function runUnarchiveAgent(
 /**
  * One call of `update_agent`: an agent of the caller's workspace renamed,
  * moved to another choice the catalog takes, pinned or unpinned for the
- * caller's member, or given another list of servers switched off, by the
- * one operation the app's menu runs (`agent-change.ts`). A choice is
- * checked before anything is written, so one refused changes nothing, and
- * every change asked is written in one transaction, so none stands where
- * another failed.
+ * caller's member, given another list of servers switched off, or, a
+ * Manager alone, given another face, by the one operation the app's menu and
+ * a Manager's Settings run (`agent-change.ts`), written as the member who
+ * asked (`askingMember`); a choice is checked against the catalog
+ * `list_models` reads. A choice and a face are checked before anything is
+ * written, so one refused changes nothing, and every change asked is written
+ * in one transaction, so none stands where another failed.
  */
 export function runUpdateAgent(
   call: AgentCall,
@@ -3557,9 +3486,10 @@ export function runUpdateAgent(
     return Effect.succeed(agentToolRejected(UPDATE_AGENT_REFUSAL.UNREADABLE));
   }
 
-  const { agentId, title, model, effort, contextWindow, pinned, disabledServers } = asked.success;
+  const { agentId, title, model, effort, contextWindow, pinned, disabledServers, face } =
+    asked.success;
+
   const { caller } = call;
-  const userId = callerUserId(caller);
 
   return orStoreRefusal(
     Effect.gen(function* () {
@@ -3567,7 +3497,14 @@ export function runUpdateAgent(
 
       if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { task } = found.value;
-      const choices = yield* Effect.result(accountModelChoices(userId));
+
+      // Note that only a Manager wears a face, so a coder asked for one is refused rather than not found.
+      if (face !== undefined && found.value.agent.kind !== AGENT_KIND.MANAGER) {
+        return agentToolRejected(UPDATE_AGENT_REFUSAL.NOT_A_MANAGER);
+      }
+
+      // Note that the choices are read as list_models reads them, so what it lists is what is taken.
+      const choices = yield* Effect.result(accountModelChoices(callerUserId(caller)));
 
       if (Result.isFailure(choices)) return agentToolRejected(UPDATE_AGENT_REFUSAL.UNAVAILABLE);
       const { offered } = choices.success;
@@ -3579,16 +3516,31 @@ export function runUpdateAgent(
 
       // A provider's own harness takes only what it runs (`agent-runtime-models.ts`).
       const route = asked === undefined ? undefined : yield* agentRouteOf(found.value.agent);
-      const runtime = route?.runtime;
+      const standing = route?.runtime;
 
       const refused =
-        asked === undefined ? undefined : runtimeChoiceRefusal(runtime, asked, route?.payer);
+        asked === undefined ? undefined : runtimeChoiceRefusal(standing, asked, route?.payer);
 
-      if (refused !== undefined) {
+      // Another provider's model moves the agent to that provider's harness where its workspace has the
+      // switch on (`coder-host/switch.ts`), if that harness takes the choice; refused as always otherwise.
+      const switchTo = asked === undefined ? undefined : harnessOfModel(asked.model);
+
+      const switching =
+        refused !== undefined &&
+        asked !== undefined &&
+        standing !== undefined &&
+        switchTo !== undefined &&
+        switchTo !== standing &&
+        runtimeChoiceRefusal(switchTo, asked) === undefined &&
+        (yield* harnessSwitchOn(found.value.agent));
+
+      if (refused !== undefined && !switching) {
         return agentToolRejected(
-          `${UPDATE_CHOICE_LEAD}: ${runtimeChoiceRefusalWords(runtime, refused)}`,
+          `${UPDATE_CHOICE_LEAD}: ${runtimeChoiceRefusalWords(standing, refused)}`,
         );
       }
+
+      const runtime = switching ? switchTo : standing;
 
       const accepted = asked === undefined ? undefined : validateModelChoice(offered, asked);
 
@@ -3599,7 +3551,10 @@ export function runUpdateAgent(
       const windowRefused =
         asked === undefined
           ? undefined
-          : contextWindowRefusal(asked, runtimeModels(offered, runtime, route?.payer));
+          : contextWindowRefusal(
+              asked,
+              runtimeModels(offered, runtime, switching ? undefined : route?.payer),
+            );
 
       if (windowRefused !== undefined) {
         return agentToolRejected(`${UPDATE_CHOICE_LEAD}: ${windowRefused}`);
@@ -3607,16 +3562,36 @@ export function runUpdateAgent(
 
       // The catalog's own reading of the choice is written, a window the model does not offer apart dropped.
       const choice = accepted === undefined ? undefined : Result.getOrUndefined(accepted);
+      const member = yield* askingMember(caller);
 
-      const written = yield* changedAgent(userId, found.value.agent, {
+      // Note that a switch is written on its own, before the rest, so one refused changes nothing, and the
+      // rest is written on the agent as it moved, which the answer names.
+      let standingAgent = found.value.agent;
+
+      if (switching && choice !== undefined) {
+        const moved = yield* Effect.result(
+          switchedAgent(member, standingAgent, choice, call.summaryModel),
+        );
+
+        if (Result.isFailure(moved)) return agentToolRejected(switchRefusalWords(moved.failure));
+        standingAgent = moved.success;
+      }
+
+      const written = yield* changedAgent(member, standingAgent, {
         title,
-        choice,
+        choice: switching ? undefined : choice,
         pinned,
         disabledServers,
+        face,
       });
 
       if (Option.isNone(written)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent } = written.value;
+
+      // A model of the harness the agent runs on lets go of a switch that waited on its turn, read off the route already read.
+      if (!switching && choice !== undefined && route?.switchPending === true) {
+        yield* pendingSwitchLetGo(agent);
+      }
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -3632,6 +3607,9 @@ export function runUpdateAgent(
           onYourTask: task.onYourTask,
           archived: agent.archivedAt !== null,
           ...(pinned === undefined ? undefined : { pinned }),
+          ...(face === undefined
+            ? undefined
+            : { face: agent.face == null ? null : { ...agent.face } }),
         },
       };
     }),

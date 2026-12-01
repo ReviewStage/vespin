@@ -193,6 +193,8 @@ interface DocumentFieldProps {
   readonly opensAt?: DocumentFieldOpening | undefined;
   /** How the document's pictures are drawn, each as the media it names in its own line, as the read rows draw it; none draws each as a pill of its words. */
   readonly media?: DocumentMedia | undefined;
+  /** Told as the field gives up the keyboard, such as the keyboard put away or a scroll that dismissed it; never while its own link prompt holds the keyboard, after which the field takes it back. */
+  readonly onBlur?: (() => void) | undefined;
 }
 
 /** What the field last told: the Markdown it wrote, the Markdown that was written against, and its lines as the blocks it wrote read them. */
@@ -237,7 +239,6 @@ function blockAt(blocks: readonly DocumentBlock[], markdown: string, at: number)
 /** The least a field grown to its words stands before it first tells its height: one body line and its insets. */
 const FIT_LEAST = 44;
 
-/** No files held. */
 const NO_FILES: ReadonlySet<string> = new Set();
 
 /** A link pressed in the read-only head, which opens nothing: the field stands in its place a frame later. */
@@ -422,9 +423,12 @@ export function DocumentField({
   keepClear,
   opensAt,
   media,
+  onBlur,
 }: DocumentFieldProps) {
   const colors = useColors();
   const native = useRef<NativeDocumentFieldDoors>(null);
+  // Whether the link prompt stands, whose own field holds the keyboard meanwhile, so the field's giving it up then is no blur.
+  const linkAsking = useRef(false);
   // The height the words ask for while the field grows to them, none until the field first tells it.
   const [height, setHeight] = useState<number | undefined>(undefined);
 
@@ -508,13 +512,24 @@ export function DocumentField({
       takesBlank: true,
     };
 
+    linkAsking.current = true;
+
+    // Note that the field takes the keyboard back as the prompt goes, its selection kept, so writing goes on where the link was laid.
     askForWords({
       title: WRITING_SHORTCUTS[WRITING_MARK.LINK].label,
       message: FORMAT_WORDS.LINK_MESSAGE,
       initial: nativeEvent.address,
       kind: WORDS_KIND.URL,
       acts: nativeEvent.address === "" ? [done] : [remove, done],
+      onClosed: () => {
+        linkAsking.current = false;
+        void native.current?.focus();
+      },
     });
+  };
+
+  const onFocusChange = ({ nativeEvent }: NativeSyntheticEvent<{ readonly focused: boolean }>) => {
+    if (!nativeEvent.focused && !linkAsking.current) onBlur?.();
   };
 
   // The lines the field told last, written once a frame, so fast typing writes the document once for every frame rather than once for every key.
@@ -640,7 +655,7 @@ export function DocumentField({
       onLinkAsk={onLinkAsk}
       onCaret={onCaret}
       onLines={onLines}
-      onFocusChange={() => undefined}
+      onFocusChange={onFocusChange}
     />
   );
 }

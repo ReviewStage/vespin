@@ -23,8 +23,9 @@ import {
   PORTS_LOOK_EVERY_MS,
   type PortRow,
   portRows,
+  type SharedPort,
 } from "@repo/features/agent-ports-model";
-import { AGENT_MACHINE, agentMachineOf } from "@repo/features/agent-wire";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import type { AgentSharedPortAnswerView } from "@repo/features/port-forward-acts";
 import { ACT_KIND } from "@repo/host/acts";
 import { BUZZ, buzz } from "@repo/ui-native";
@@ -42,11 +43,37 @@ const QUERY_ROOT = {
   SHARED: "agent-shared-port",
 } as const;
 
-/** Whether the agent `agentId` names has ports to list: one that runs in the cloud, since neither a device nor a workspace's machine forwards one, read once the list holds it. */
+/** Whether the agent `agentId` names has ports to list: one that runs in the cloud, read once the list holds it. */
 export function useAgentHasPorts(agentId: string): boolean {
   const agent = useFollowedAgent(agentId);
 
-  return agent !== undefined && agentMachineOf(agent) === AGENT_MACHINE.VERCEL;
+  return agent !== undefined && agent.machine !== AGENT_MACHINE.DEVICE;
+}
+
+/**
+ * The port the agent `agentId` names shares by public link, which lights its
+ * plug, as the panel's plug reads it: read once for an agent with ports, and
+ * kept under the same query its Ports sheet reads every few seconds and lays
+ * its shares over, so a share there lights the plug at once. None where none
+ * is shared or the link is not read.
+ */
+export function useAgentSharedPort(agentId: string): SharedPort | undefined {
+  const acts = useHostActs();
+  const hasPorts = useAgentHasPorts(agentId);
+
+  const { data: accountId } = useQuery({
+    ...appStateQuery,
+    select: (state) => signedInAccountId(state.account),
+  });
+
+  const { data: linked } = useQuery({
+    queryKey: [QUERY_ROOT.SHARED, accountId, agentId],
+    enabled: hasPorts,
+    retry: false,
+    queryFn: () => acts[ACT_KIND.AGENTS_PORT_SHARED]({ agentId }),
+  });
+
+  return hostedPorts(undefined, linked).shared;
 }
 
 /** The agent's ports as its sheet draws them. */

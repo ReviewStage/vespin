@@ -11,6 +11,7 @@ import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { it } from "@effect/vitest";
 import type { WireValue } from "@repo/wire";
 import { type FakeResponder, fakeHttpClientLayer } from "@repo/wire/testing";
+import { GOAL_EVENT } from "@repo/wire/ui-messages";
 import {
   Cause,
   Clock,
@@ -31,6 +32,7 @@ import { RunnerFailed } from "./launch.js";
 import {
   APPROVAL_BY,
   APPROVAL_DECISION,
+  type ClaudeCodeConfig,
   CONNECTION_LOST_DETAIL,
   connectionLostFailure,
   EFFORT,
@@ -71,10 +73,14 @@ import {
   CREDENTIAL_REFUSED_TURN,
   FOLLOW_UP_TURNS,
   GOAL_CLEARED_TURN,
+  GOAL_REFUSED_TURN,
+  GOAL_REPLACED_PAST_UNRECOVERABLE,
+  GOAL_UNRECOVERABLE_TURN,
   SHORT_TURN,
   STOPPED_COMMAND,
   STOPPED_TURN,
   STRAY_RESULT,
+  STRAY_RESULT_THEN_GOAL_REFUSED,
   STRAY_RESULT_THEN_SILENCE,
   STRAY_RESULT_THEN_TURN,
   type Step,
@@ -356,6 +362,67 @@ it.effect(
         "result/success",
         RUNNER_EVENT.END,
       ]);
+    }),
+);
+
+it.effect.each([
+  { content: ["/goal every billing test passes"], steps: SHORT_TURN, goal: [GOAL_EVENT.SET] },
+  // Handed as words, the turn's words after it, the CLI runs no command, so the goal moves nowhere.
+  { content: ["/goal pause", "The turn's words."], steps: SHORT_TURN, goal: [] },
+  // A /goal the CLI answers without entering the agent loop set no goal.
+  { content: ["/goal every billing test passes"], steps: GOAL_REFUSED_TURN, goal: [] },
+  // A stray result names no line, so it answers none.
+  { content: ["/goal every billing test passes"], steps: STRAY_RESULT_THEN_GOAL_REFUSED, goal: [] },
+  // An error that cleared the goal in its own turn leaves it cleared.
+  {
+    content: ["/goal every billing test passes"],
+    steps: GOAL_UNRECOVERABLE_TURN,
+    goal: [GOAL_EVENT.CLEARED],
+  },
+])(
+  "posts a goal set only for a /goal line the CLI runs as a command and takes: $content",
+  ({ content, steps, goal }) =>
+    Effect.gen(function* () {
+      const service = fakeService([], "Done.");
+      const { write, run } = yield* launch(steps, service);
+      yield* write(CONFIG);
+      yield* write({
+        type: INPUT_LINE.MESSAGE,
+        content: content.map((text) => ({ type: "text", text })),
+      });
+
+      yield* Fiber.join(run);
+      assert.deepEqual(
+        service.applied.flatMap(({ message }) =>
+          "type" in message && message.type === RUNNER_EVENT.GOAL ? [message.event] : [],
+        ),
+        goal,
+      );
+    }),
+);
+
+it.effect(
+  "sets a goal whose line interrupted a turn an error cleared the goal in, the warning being that turn's",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([], "Working toward the goal.");
+      const { prompted, write, run } = yield* launch(GOAL_REPLACED_PAST_UNRECOVERABLE, service);
+      yield* write(CONFIG);
+      yield* write(FIRST_MESSAGE);
+      yield* service.seen;
+      yield* Queue.take(prompted);
+      yield* write({
+        type: INPUT_LINE.MESSAGE,
+        content: [{ type: "text", text: "/goal every billing test passes" }],
+      });
+
+      yield* Fiber.join(run);
+      assert.deepEqual(
+        service.applied.flatMap(({ message }) =>
+          "type" in message && message.type === RUNNER_EVENT.GOAL ? [message.event] : [],
+        ),
+        [GOAL_EVENT.CLEARED, GOAL_EVENT.SET],
+      );
     }),
 );
 
@@ -2175,6 +2242,45 @@ it.effect(
       );
 
       assert.deepEqual([accepted, cli.prompts.length], [[line], 1]);
+    }),
+);
+
+/** A resume of each kind, and whether its store loads the main transcript from the latest compaction. */
+const RESUMES: ReadonlyArray<{
+  readonly resumed: string;
+  readonly config: Pick<ClaudeCodeConfig, "rewindBefore" | "fork">;
+  readonly fromLatestCompaction: true | undefined;
+}> = [
+  { resumed: "a resume", config: {}, fromLatestCompaction: true },
+  {
+    resumed: "a rewind",
+    config: { rewindBefore: "10000000-0000-4000-8000-000000000003" },
+    fromLatestCompaction: undefined,
+  },
+  { resumed: "a fork", config: { fork: true }, fromLatestCompaction: undefined },
+];
+
+it.effect.each(RESUMES)(
+  "hands the CLI a store that loads $resumed's main transcript from its latest compaction only where it neither rewinds nor forks",
+  ({ config, fromLatestCompaction }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      const { cli, write, run } = yield* launch(SHORT_TURN, service, ENV, REWOUND_CHAIN);
+      yield* write({ ...CONFIG, ...config, transcriptsUrl: "https://app.test/runner/transcripts" });
+      yield* write(FIRST_MESSAGE);
+      yield* Fiber.join(run);
+
+      const loads = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => Response.json({ entries: [], next: null }));
+
+      yield* Effect.promise(async () =>
+        cli.options?.sessionStore?.load({ projectKey: "p", sessionId: CONFIG.resume ?? "" }),
+      );
+      const [, init] = loads.mock.calls[0] ?? [];
+      vi.restoreAllMocks();
+
+      assert.equal(JSON.parse(String(init?.body)).fromLatestCompaction, fromLatestCompaction);
     }),
 );
 

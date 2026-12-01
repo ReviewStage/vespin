@@ -15,7 +15,7 @@
  * (`WaitingRow`); nothing while none waits. Under it stand two
  * columns. The first lists its agents, each the row a task's agents stand
  * in (`AgentListRow`), and the pull requests they opened, each in a task
- * row's anatomy as the Merge queue page draws one, opening in its Pull
+ * row's anatomy, opening in its Pull
  * request tab. The second lists its open tasks and those done this week,
  * each the Tasks page's own row (`RecentTasks`). A section with nothing to
  * list stands nowhere, and a list longer than its cap shows its first rows
@@ -23,6 +23,7 @@
  */
 
 import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
+import { inboxRowOf } from "@repo/features/inbox-digest";
 import { inboxLineKind, inboxPreview } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
@@ -73,6 +74,7 @@ import { inboxLineGlyph } from "../tasks/inbox-item-parts.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import type { AgentThreads } from "../tasks/threads-dock.js";
 import { type AgentsControl, placeAgents, readAgentById } from "../tasks/use-agents.js";
+import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { useUnreadTasks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import {
@@ -166,11 +168,14 @@ function WaitingRow({
   const nameOf = (member: Parameters<typeof personActor>[0]) =>
     actorName(personActor(member, directory.members, directory.readerId, directory.former));
 
+  const row = inboxRowOf(item);
+  const links = usePlainLinkNames();
+
   return (
     <ListRow
-      leading={inboxLineGlyph(inboxLineKind(item))}
+      leading={inboxLineGlyph(inboxLineKind(row))}
       title={item.title}
-      description={inboxPreview(item, nameOf)}
+      description={inboxPreview(row, nameOf, undefined, links)}
       chevron
       onPress={() => threads.onOpen(item)}
     />
@@ -323,7 +328,7 @@ function PullRequestKey({ number }: { number: number }): React.JSX.Element {
 
 /**
  * Pull requests: those the Manager's agents opened, the open ones first,
- * each a task's row's anatomy as the Merge queue page stands its own: its
+ * each in a task's row's anatomy: its
  * number where a task's key stands, its mark where its status does, its
  * title, and how many lines it changes, a press opening it in its Pull
  * request tab on its task.

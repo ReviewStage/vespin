@@ -1,23 +1,37 @@
-// workspace-switcher.tsx -- the workspace the phone works in as a tab's root names it: its tile at the bar's leading edge, opening the system's menu of every workspace, New workspace, the chosen workspace's Manage under its name, then the account opening Settings.
+// workspace-switcher.tsx -- the workspace the phone works in as a tab's root names it: its tile at the bar's leading edge, opening the system's menu of every workspace, New workspace, Workspace settings, and for an admin Admin, then the account opening Settings.
 
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { workspaceSharedWords } from "@repo/features/workspace-tile";
+import {
+  waitingInOthers,
+  workspaceSharedWords,
+  workspaceSwitcherLine,
+} from "@repo/features/workspace-tile";
 import type { Workspace } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccount, selectAdminAccess, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
+  adminAction,
   MARK_SIZE,
   newWorkspaceAction,
   type SwitcherWorkspace,
   type WorkspaceSwitcher,
+  workspaceSettingsAction,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { type ComponentProps, useMemo } from "react";
 import { useChosenWorkspace } from "./chosen-workspace.js";
 import { appStateQuery } from "./host/app-state-query.js";
+import { useInboxWaitingIn } from "./inbox/inbox-groups.js";
+import { useInboxShown } from "./inbox/inbox-shown.js";
 import { type MenuPictures, menuAddress, useMenuPictures } from "./menu-photos.js";
+import { openInSafari } from "./open-link.js";
 import { SETTINGS_ROUTE, useOpenSettings, useSettingsAccount } from "./settings-button.js";
+
+/** What parts the account's name from its address in the line that heads its row. */
+const SIGNED_IN_PART = " · ";
 
 /** No workspaces read yet, one list for every render. */
 const NO_WORKSPACES: readonly Workspace[] = [];
@@ -37,13 +51,15 @@ export function selectPhotos(
  * (`workspace-tile.tsx`, `workspace-switcher.tsx`): its photo where the host
  * holds the one at the version the list names, else its owner's picture
  * where it has no photo, else its letter; and who shares it, the account's
- * first workspace said as its own while no one else is in it.
+ * first workspace said as its own while no one else is in it, then how many
+ * threads wait on the reader there where `waiting` counts any.
  */
 export function switcherWorkspace(
   workspace: Workspace,
   first: boolean,
   photos: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_PHOTOS] | undefined,
   pictures?: MenuPictures,
+  waiting = 0,
 ): SwitcherWorkspace {
   const held = photos?.[workspace.id]?.rows;
 
@@ -62,7 +78,7 @@ export function switcherWorkspace(
   return {
     id: workspace.id,
     name: workspace.name,
-    line: workspaceSharedWords(workspace.memberCount, first),
+    line: workspaceSwitcherLine(workspaceSharedWords(workspace.memberCount, first), waiting),
     photo: missed ? undefined : photo,
     picture: missed ? undefined : picture,
     menuPhoto,
@@ -80,11 +96,17 @@ function menuPictureAddress(photo: string | undefined, picture: string | undefin
  * choice is kept as the phone's (`chosen-workspace.ts`), which the Inbox, its
  * count, Tasks, and New task follow at once; the account opens Settings on
  * its main list, as Notion's one workspace button does, so the bar holds no
- * photo of its own beside it; New workspace opens its sheet, and Workspace
- * settings opens Settings on the chosen workspace's page. A landscape iPad's
+ * photo of its own beside it; New workspace opens its sheet, Workspace
+ * settings opens Settings on the chosen workspace's page, and Admin, offered
+ * to an admin alone as the panel's switcher offers it, opens Admin on
+ * vespin.dev in Safari, since the app draws no Admin of its own. A landscape iPad's
  * sidebar draws it without the account, which its foot holds instead. Each
  * workspace's photo and the account's are kept as files for the menu to
- * draw. None before the account's workspaces are read.
+ * draw. Each other workspace says how many threads wait on the reader there,
+ * and the button is marked while any does (`waitingInOthers`), since the
+ * app's badge counts every workspace's threads and the Inbox the chosen
+ * one's alone; none while the member keeps no Inbox. None before the
+ * account's workspaces are read.
  */
 export function useWorkspaceSwitcher(): SwitcherProps | undefined {
   const router = useRouter();
@@ -97,7 +119,21 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
   });
 
   const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
+  const admin = useQuery({ ...appStateQuery, select: selectAdminAccess }).data === true;
+  // Note that who is signed in heads the account's row, their name and address on one line, as the panel's account menu names them.
+  const { data: signedInAccount } = useQuery({ ...appStateQuery, select: selectAccount });
+
+  const signedInAs =
+    signedInAccount?.status !== ACCOUNT_STATUS.SIGNED_IN
+      ? undefined
+      : signedInAccount.name === undefined
+        ? signedInAccount.email
+        : `${signedInAccount.name}${SIGNED_IN_PART}${signedInAccount.email}`;
+
   const { chosen, choose } = useChosenWorkspace(workspaces);
+  const ids = useMemo(() => workspaces.map((workspace) => workspace.id), [workspaces]);
+  const totals = useInboxWaitingIn(ids);
+  const shown = useInboxShown();
   const signedIn = account !== undefined;
   const accountName = account?.name;
   const accountPicture = account?.picture;
@@ -125,25 +161,49 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
     if (chosen === undefined) return undefined;
     const first = workspaces[0]?.id;
 
+    // Note that nothing waits anywhere while the member keeps no Inbox, since no Inbox stands to open it in.
+    const totalOf = new Map(ids.map((id, at) => [id, shown ? (totals[at] ?? 0) : 0]));
+    const waiting = waitingInOthers(ids, chosen.id, (id) => totalOf.get(id) ?? 0);
+
     return {
-      workspaces: workspaces.map((workspace) =>
-        switcherWorkspace(workspace, workspace.id === first, photos, pictures),
+      workspaces: workspaces.map((workspace, at) =>
+        switcherWorkspace(
+          workspace,
+          workspace.id === first,
+          photos,
+          pictures,
+          waiting.counts[at] ?? 0,
+        ),
       ),
       chosen: switcherWorkspace(chosen, chosen.id === first, photos, pictures),
+      waitingElsewhere: waiting.elsewhere,
       onChoose: choose,
       account: signedIn
         ? {
             name: accountName ?? "",
+            signedInAs,
             picture: accountPicture,
             menuPhoto: accountMenuPhoto,
             onPress: () => openSettings(),
           }
         : undefined,
-      actions: [newWorkspaceAction(() => router.push("/new-workspace"))],
-      onWorkspaceSettings: () => openSettings(SETTINGS_ROUTE.WORKSPACE),
+      actions: [
+        newWorkspaceAction(() => router.push("/new-workspace")),
+        workspaceSettingsAction(() => openSettings(SETTINGS_ROUTE.WORKSPACE)),
+        ...(admin
+          ? [
+              adminAction(() =>
+                openInSafari(linkOf({ kind: LINK_DESTINATION.ADMIN }, chosen.slug ?? chosen.id)),
+              ),
+            ]
+          : []),
+      ],
     };
   }, [
     workspaces,
+    ids,
+    totals,
+    shown,
     photos,
     chosen,
     choose,
@@ -154,5 +214,7 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
     router,
     pictures,
     accountMenuPhoto,
+    admin,
+    signedInAs,
   ]);
 }

@@ -16,6 +16,7 @@ import {
   ChartTooltipContent,
 } from "@repo/ui/chart";
 import { partialDayKey } from "@repo/ui/daily-series";
+import { Record } from "effect";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { retiredTitle } from "../chrome/notes.js";
 import { ChartEmpty, ChartFrame, ChartFrameSkeleton, SeriesLegend } from "./chart-frame.js";
@@ -33,8 +34,7 @@ const FAILURE_RATES_CHART = {
 
 type FailureSeries = keyof typeof FAILURE_RATES_CHART;
 
-// SAFETY: `Object.keys` widens the config's own keys to string.
-const SERIES = Object.keys(FAILURE_RATES_CHART) as FailureSeries[];
+const SERIES: readonly FailureSeries[] = Record.keys(FAILURE_RATES_CHART);
 
 const FAILURE_RATES_TITLE = "Failure rate per day";
 

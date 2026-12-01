@@ -1,7 +1,8 @@
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
+import type { SwitchReach } from "@repo/features/agent-runtime-models";
 import type { AgentRuntime, AgentSummary } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { AgentActAnswer } from "../act.js";
 
 /**
@@ -30,6 +31,8 @@ export interface AgentModelControl {
   choose: (next: ModelChoice) => void;
   /** The provider's own harness the agent runs on, which narrows what the chip offers; none on the retired runtime. */
   runtime?: AgentRuntime | undefined;
+  /** What decides which other harnesses' models the chip offers too, a pick of one asking first and moving the agent to that harness (`EXPERIMENT.HARNESS_SWITCH`); none where it offers none, as for a teammate's agent. */
+  switchReach?: SwitchReach | undefined;
 }
 
 interface Held {
@@ -45,6 +48,8 @@ function fresh(agentId: string): Held {
 export function useAgentModel(input: {
   agent: Pick<AgentSummary, "id" | "model" | "effort" | "contextWindow" | "runtime"> | undefined;
   choose: ChoiceWriter;
+  /** What decides which other harnesses' models the chip offers, where the agent's workspace has the harness switch on and the reader started the agent; none otherwise. */
+  switchReach: SwitchReach | undefined;
 }): AgentModelControl | undefined {
   const { agent } = input;
   const agentId = agent?.id ?? "";
@@ -58,7 +63,20 @@ export function useAgentModel(input: {
   /** How many changes have been sent, so an answer to an earlier one is told apart from the latest. */
   const writes = useRef(0);
 
-  if (agent === undefined) return undefined;
+  const model = agent?.model;
+  const effort = agent?.effort;
+  const contextWindow = agent?.contextWindow;
+
+  // Note that the choice is the same object while what it names is, so the box drawn from it holds from write to write.
+  const choice = useMemo(
+    () =>
+      model === undefined || effort === undefined
+        ? undefined
+        : { model, effort, ...(contextWindow === undefined ? undefined : { contextWindow }) },
+    [model, effort, contextWindow],
+  );
+
+  if (agent === undefined || choice === undefined) return undefined;
 
   const choose = (next: ModelChoice) => {
     writes.current += 1;
@@ -74,13 +92,10 @@ export function useAgentModel(input: {
   };
 
   return {
-    choice: {
-      model: agent.model,
-      effort: agent.effort,
-      ...(agent.contextWindow === undefined ? undefined : { contextWindow: agent.contextWindow }),
-    },
+    choice,
     note: held.note,
     choose,
     runtime: agent.runtime,
+    switchReach: input.switchReach,
   };
 }

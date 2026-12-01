@@ -11,6 +11,7 @@
  * it stands. Every instant is epoch milliseconds.
  */
 
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { countedNumber } from "./service-wire.js";
 
@@ -29,7 +30,8 @@ export type SandboxState = (typeof SANDBOX_STATE)[keyof typeof SANDBOX_STATE];
  * unless touched again, null otherwise.
  */
 export const agentSandboxSchema = EffectSchema.Struct({
-  state: EffectSchema.Literals(Object.values(SANDBOX_STATE)),
+  /** A state this build does not know reads as off, a sandbox to be opened again before it is reached. */
+  state: literalsReadingUnknown(Object.values(SANDBOX_STATE), SANDBOX_STATE.OFF),
   stateAt: countedNumber,
   runsUntil: EffectSchema.NullOr(countedNumber),
 });

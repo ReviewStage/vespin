@@ -3,7 +3,11 @@
  */
 
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import type { AccountPreferencesLive } from "@repo/features/account-preferences-live";
+import {
+  type AccountPreferencesLive,
+  accountPreferencesOfLiveRows,
+  accountSoundsOfLiveRows,
+} from "@repo/features/account-preferences-live";
 import {
   type AgentBrowserTab,
   type BrowserTabsPlace,
@@ -51,6 +55,7 @@ import {
   type AppHostRead,
   type AppHostReads,
   type AppHostsHeld,
+  type AppInboxFoundPlaces,
   type AppInboxItems,
   type AppInboxSlice,
   type AppIntegrationTools,
@@ -76,6 +81,7 @@ import {
   NO_BROWSER_TABS,
   NO_DESCRIPTION_COMMENTS,
   NO_HOLDER_INBOXES,
+  NO_INBOX_FOUND,
   NO_KEYS_HELD,
   NO_PAGES,
   NO_TRANSCRIPTS,
@@ -155,12 +161,17 @@ const CASE_WORKSPACES: readonly { readonly id: string; readonly slug?: string }[
 /**
  * A tasks' view with the workspace experiments among `experiments` on in
  * every workspace it lists that chose none of its own, and in each of
- * `CASE_WORKSPACES` it does not list: as it stands where none of them is on.
+ * `CASE_WORKSPACES` it does not list: as it stands where none of them is on,
+ * unless `listed` asks for the case's workspaces all the same.
  */
-function withWorkspaceExperiments(view: TasksView, experiments: ExperimentChoices): TasksView {
+function withWorkspaceExperiments(
+  view: TasksView,
+  experiments: ExperimentChoices,
+  listed: boolean,
+): TasksView {
   const chosen = WORKSPACE_EXPERIMENT_LIST.filter((experiment) => experiments[experiment] === true);
 
-  if (chosen.length === 0) return view;
+  if (chosen.length === 0 && !listed) return view;
 
   const on = chosen.map((experiment) => ({
     experiment,
@@ -224,6 +235,8 @@ function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
     [LIVE_READ.ACCOUNT_PREFERENCES]: NO_KEYS_HELD,
     [LIVE_READ.AGENT_ORIGINS]: NO_AGENT_ORIGINS,
     [LIVE_READ.INBOX_ITEMS]: UNREAD,
+    [LIVE_READ.INBOX_OLDER]: UNREAD,
+    [LIVE_READ.INBOX_FOUND]: NO_INBOX_FOUND,
     [LIVE_READ.HOLDER_INBOX]: NO_HOLDER_INBOXES,
     [LIVE_READ.INSTALLED_SKILLS]: NO_KEYS_HELD,
     [LIVE_READ.INTEGRATIONS]: NO_KEYS_HELD,
@@ -249,8 +262,8 @@ function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
     [LIVE_READ.HOSTS]: NO_KEYS_HELD,
     [LIVE_READ.MACHINES]: NO_KEYS_HELD,
     [LIVE_READ.MACHINE_ASKS]: NO_KEYS_HELD,
+    [LIVE_READ.VIEW_CHOICES]: NO_KEYS_HELD,
     [LIVE_READ.WORKSPACE_INVITATIONS]: NO_KEYS_HELD,
-    [LIVE_READ.WORKSPACE_MACHINES]: NO_KEYS_HELD,
     [LIVE_READ.THIS_MAC_HOST]: NO_KEYS_HELD,
     [LIVE_READ.TRANSCRIPT]: NO_TRANSCRIPTS,
     [LIVE_READ.WORKSPACE_MEMBERS]: NO_KEYS_HELD,
@@ -266,6 +279,7 @@ function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
     [LIVE_READ.DESCRIPTION_COMMENTS]: NO_DESCRIPTION_COMMENTS,
     [LIVE_READ.HISTORY]: NO_KEYS_HELD,
     [LIVE_READ.MANAGER_CHAT]: NO_KEYS_HELD,
+    [LIVE_READ.MANAGER_THREADS]: NO_KEYS_HELD,
     [LIVE_READ.HELD_TASK]: NO_KEYS_HELD,
     machineCommands: { asks: [] },
     notifications: { status: NOTIFICATIONS_STATUS.UNKNOWN },
@@ -289,8 +303,9 @@ function inCaseWorkspaces(
   snapshot: AppStateSnapshot,
   experiments: ExperimentChoices,
   patch: Partial<ListedAppState>,
+  listed = false,
 ): AppStateSnapshot {
-  const tasks = withWorkspaceExperiments(snapshot.tasks, experiments);
+  const tasks = withWorkspaceExperiments(snapshot.tasks, experiments, listed);
 
   if (tasks === snapshot.tasks) return snapshot;
   const automations = Object.fromEntries(tasks.workspaces.map(({ id }) => [id, { rows: [] }]));
@@ -327,6 +342,14 @@ export function stateWith(
   patch: Partial<ListedAppState>,
 ): AppStateSnapshot {
   return inCaseWorkspaces({ ...idleDocument(experiments), ...patch }, experiments, patch);
+}
+
+/** Main's document as `stateWith` makes it, the workspaces the cases file tasks under listed whatever workspace experiment is on, as a mention's place reads them. */
+export function stateWithCaseWorkspaces(
+  experiments: ExperimentChoices,
+  patch: Partial<ListedAppState>,
+): AppStateSnapshot {
+  return inCaseWorkspaces({ ...idleDocument(experiments), ...patch }, experiments, patch, true);
 }
 
 /**
@@ -407,7 +430,11 @@ export function handState(
   experiments: ExperimentChoices,
   patch: Partial<ListedAppState> = {},
 ): void {
-  const snapshot = stateWith(experiments, patch);
+  handDocument(stateWith(experiments, patch));
+}
+
+/** Hands the window main's document as given, as `handState` does. */
+export function handDocument(snapshot: AppStateSnapshot): void {
   fakeAppBridge({
     ...fakeAppBridgeCalls(),
     onAppState: () => () => undefined,
@@ -499,6 +526,8 @@ export function handSettings(
 /** How the host's reads are delivered again as each moves, as the host tells them. */
 export interface HostReadsHanded {
   readonly deliverItems: (next: AppHostRead<AppInboxItems>) => void;
+  readonly deliverOlder: (next: AppHostRead<AppInboxItems>) => void;
+  readonly deliverFound: (next: AppInboxFoundPlaces) => void;
   readonly deliverHolders: (next: AppHolderInboxes) => void;
   readonly deliverPages: (next: AppPages) => void;
   readonly deliverChapters: (next: AppRepositoryChapters) => void;
@@ -541,6 +570,15 @@ function withAccountId(snapshot: AppStateSnapshot): AppStateSnapshot {
   if (account.status !== ACCOUNT_STATUS.SIGNED_IN || account.id !== undefined) return snapshot;
 
   return { ...snapshot, account: { ...account, id: HELD_ACCOUNT_ID } };
+}
+
+/** The account's preferences as the host holds them once read: nothing chosen, as an account that stored no row reads, beside what `chosen` names. */
+export function heldPreferences(
+  chosen: Partial<AccountPreferencesLive> = {},
+): AppHostRead<AccountPreferencesLive> {
+  return {
+    rows: { ...accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])), ...chosen },
+  };
 }
 
 /**
@@ -647,6 +685,8 @@ export function handHostReads(first: {
 
   return {
     deliverItems: (next) => deliver({ [LIVE_READ.INBOX_ITEMS]: next }),
+    deliverOlder: (next) => deliver({ [LIVE_READ.INBOX_OLDER]: next }),
+    deliverFound: (next) => deliver({ [LIVE_READ.INBOX_FOUND]: next }),
     deliverHolders: (next) => deliver({ [LIVE_READ.HOLDER_INBOX]: next }),
     deliverPages: (next) => deliver({ [LIVE_READ.PAGES]: next }),
     deliverChapters: (next) => deliver({ [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: next }),

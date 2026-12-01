@@ -68,6 +68,7 @@ afterEach(() => {
   uninstall();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** Lets an observer's report, and an effect's, land. */
@@ -102,6 +103,26 @@ async function sidebarOver(tasks: TasksControl): Promise<(next: TasksControl) =>
   await draw(tasks);
 
   return draw;
+}
+
+/** The tasks posted through a `HeldMessageChannel` and not yet run, oldest first. */
+const posted: (() => void)[] = [];
+
+/** The port a `HeldMessageChannel` hears its messages on. */
+interface HeldPort {
+  onmessage: (() => void) | null;
+  close: () => void;
+}
+
+/** A `MessageChannel` whose messages arrive only when the test runs what was posted, as the task after a frame does once that frame is done. */
+class HeldMessageChannel {
+  readonly port1: HeldPort = { onmessage: null, close: () => undefined };
+
+  readonly port2 = {
+    postMessage: () => {
+      posted.push(() => this.port1.onmessage?.());
+    },
+  };
 }
 
 /** A box whose keystrokes are timed under `name` while it stands. */
@@ -174,7 +195,9 @@ test("a window whose first task list read fails is not timed through its Retry",
   assert.deepEqual(recorded(), []);
 });
 
-test("a key pressed in a timed box is timed to the paint after it, saying how long it waited and ran, and a key pressed elsewhere is not", async () => {
+test("a key pressed in a timed box is timed to the paint after it, on the wall's clock however long the Mac slept, saying how long it waited and ran, and a key pressed elsewhere is not", async () => {
+  // The page's clock reads 2 s at the wall's 5,000 s, whatever its origin says, as after a sleep.
+  vi.spyOn(performance, "now").mockReturnValue(2_000);
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
   act(() => root.render(createElement(TimedBox, { name: PANEL_SPAN.KEYSTROKE_COMPOSER })));
@@ -197,11 +220,74 @@ test("a key pressed in a timed box is timed to the paint after it, saying how lo
   assert.deepEqual(recorded(), [
     {
       name: PANEL_SPAN.KEYSTROKE_COMPOSER,
-      startedAt: performance.timeOrigin + 1_000,
+      startedAt: 4_999_000,
       waited: 72,
       measured: { "keystroke.input_delay_ms": 12, "keystroke.processing_ms": 28 },
     },
   ]);
+});
+
+test("a slow key is split past its handlers at the frame that drew it, beside the display's refresh interval", () => {
+  // The page's clock is the test's, and each animation frame runs when the test lets it, at the time it says.
+  let clock = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
+  vi.stubGlobal("MessageChannel", HeldMessageChannel);
+  const frames: FrameRequestCallback[] = [];
+
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    frames.push(frame);
+
+    return frames.length;
+  });
+
+  const frameAt = (at: number) => {
+    clock = at;
+
+    for (const frame of frames.splice(0)) frame(at);
+  };
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  act(() => root.render(createElement(TimedBox, { name: PANEL_SPAN.KEYSTROKE_COMPOSER })));
+  const inside = document.querySelector("p");
+  assert.ok(inside);
+  const key = new KeyboardEvent("keydown", { bubbles: true });
+  inside.dispatchEvent(key);
+  const pressed = key.timeStamp;
+
+  // Its handlers end 9 ms in, its frame starts at 14 ms and its work there ends at 20 ms, and the paint lands at 32 ms.
+  frameAt(pressed + 14);
+  clock = pressed + 20;
+
+  for (const task of posted.splice(0)) task();
+  keyPressed(inside, {
+    startTime: pressed,
+    processingStart: pressed + 3,
+    processingEnd: pressed + 9,
+    duration: 32,
+  });
+  // The display's next frames come 8 ms apart, one dropped between the last two.
+  frameAt(pressed + 40);
+  frameAt(pressed + 48);
+  frameAt(pressed + 64);
+
+  assert.deepEqual(
+    recorded().map(({ name, waited, measured }) => ({ name, waited, measured })),
+    [
+      {
+        name: PANEL_SPAN.KEYSTROKE_COMPOSER,
+        waited: 32,
+        measured: {
+          "keystroke.input_delay_ms": 3,
+          "keystroke.processing_ms": 6,
+          "keystroke.frame_wait_ms": 5,
+          "keystroke.frame_main_ms": 6,
+          "keystroke.present_ms": 12,
+          "keystroke.refresh_interval_ms": 8,
+        },
+      },
+    ],
+  );
 });
 
 test("a box gone, or one in a window that records nothing, times no key", () => {

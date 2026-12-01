@@ -102,11 +102,16 @@ function spelledForOther(provider: ProviderKeyProvider, key: string): boolean {
       return anthropic || cursor;
     case PROVIDER_KEY_PROVIDER.CURSOR:
       return anthropic || openai;
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return anthropic || openai || cursor;
   }
 }
 
+/** The providers a key is checked with: every one but Google, whose keys no account keeps yet (`provider-keys-procedures.ts`). */
+type CheckedProvider = Exclude<ProviderKeyProvider, typeof PROVIDER_KEY_PROVIDER.GOOGLE>;
+
 function checkRequest(
-  provider: ProviderKeyProvider,
+  provider: CheckedProvider,
   key: Redacted.Redacted<string>,
 ): HttpClientRequest.HttpClientRequest {
   switch (provider) {
@@ -148,6 +153,9 @@ export const checkProviderKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   key: Redacted.Redacted<string>,
 ): Effect.fn.Return<ProviderKeyCheck, never, HttpClient.HttpClient> {
   if (spelledForOther(provider, Redacted.value(key))) return PROVIDER_KEY_CHECK.WRONG_PROVIDER;
+
+  // Note that a Google key is never sent anywhere, as no account keeps one yet.
+  if (provider === PROVIDER_KEY_PROVIDER.GOOGLE) return PROVIDER_KEY_CHECK.INVALID;
   const client = yield* HttpClient.HttpClient;
 
   // A request that failed or timed out is no answer, and its cause is dropped unread.

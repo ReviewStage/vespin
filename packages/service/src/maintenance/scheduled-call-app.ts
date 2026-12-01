@@ -29,7 +29,7 @@ const handleScheduledCall = /* @__PURE__ */ Effect.fn("web/handleScheduledCall")
 >(
   request: Request,
   cronSecret: Redacted.Redacted | undefined,
-  job: Effect.Effect<A, E, R>,
+  job: (request: Request) => Effect.Effect<A, E, R>,
 ): Effect.fn.Return<Response, E, R> {
   if (request.method !== "GET") {
     return errorResponse(
@@ -46,13 +46,13 @@ const handleScheduledCall = /* @__PURE__ */ Effect.fn("web/handleScheduledCall")
     return errorResponse(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN);
   }
 
-  return jsonResponse(HOSTED_HTTP_STATUS.OK, yield* job);
+  return jsonResponse(HOSTED_HTTP_STATUS.OK, yield* job(request));
 });
 
-/** The daily job's group: its one path, and the hosted vocabulary's own refusal for any other. */
+/** The daily job's group: its one path, and the hosted vocabulary's own refusal for any other; the job is handed the call, so its address may say how it runs. */
 export function scheduledCallApp<A extends object, E, R>(
   path: HttpRouter.PathInput,
-  job: Effect.Effect<A, E, R>,
+  job: (request: Request) => Effect.Effect<A, E, R>,
 ): WebRoutes<R | HostedEnvironment> {
   const answer = Effect.fn("web/scheduledCallEffect")(function* (request: Request) {
     const environment = yield* HostedEnvironment;

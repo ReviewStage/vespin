@@ -14,7 +14,7 @@ import {
 } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
-import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import {
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDevicePollAnswer,
@@ -143,7 +143,6 @@ const NO_ENVIRONMENT: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: undefined,
@@ -307,8 +306,8 @@ function request(
 const save = (userId: string, provider: ProviderKeyProvider, key: string, apiVersion?: number) =>
   request(userId, { method: "PUT", body: { provider, key }, apiVersion });
 
-/** The first hosted API version whose builds read a Cursor key. */
-const CURSOR_READ = 4;
+/** A build that reads a Cursor key: every build the floor serves. */
+const CURSOR_READ = HOSTED_API_VERSION;
 
 /** The account with its Cursor experiment on, as a builder of Cursor turns it on. */
 const turnCursorOn = (userId: string) =>
@@ -719,29 +718,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a build that cannot read a Cursor key, one below Cursor's API version or one naming none, is answered the account's other keys without it",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts({ ring: KEK.ONE });
-        yield* turnCursorOn(owner);
-        yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC, CURSOR_READ));
-        yield* ask(save(owner, PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR, CURSOR_READ));
-
-        const providersFor = (apiVersion: number | undefined) =>
-          Effect.map(ask(request(owner, { apiVersion })), (answered) =>
-            keysOf(answered).keys.map((key) => key.provider),
-          );
-
-        assert.deepEqual(yield* providersFor(CURSOR_READ - 1), [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
-        assert.deepEqual(yield* providersFor(undefined), [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
-        assert.deepEqual(yield* providersFor(CURSOR_READ), [
-          PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          PROVIDER_KEY_PROVIDER.CURSOR,
-        ]);
-      }),
-  );
-
-  it.effect(
     "a save adds a key at the bottom of its provider's keys or replaces the one it names in place, a rename names one, and a removal takes one out, for the bearer's account alone",
     () =>
       Effect.gen(function* () {
@@ -865,7 +841,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.deepEqual(
           ofAnswer(
             yield* ask(
-              request(owner, { method: "PUT", body: { provider: "google", key: KEY.OPENAI } }),
+              request(owner, { method: "PUT", body: { provider: "mistral", key: KEY.OPENAI } }),
             ),
           ),
           invalid,
@@ -874,7 +850,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           ofAnswer(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, "sk-short"))),
           invalid,
         );
-        assert.deepEqual(ofAnswer(yield* ask(remove(owner, "google"))), invalid);
+        assert.deepEqual(ofAnswer(yield* ask(remove(owner, "mistral"))), invalid);
         assert.deepEqual(
           ofAnswer(yield* ask(request(undefined))),
           refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),

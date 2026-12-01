@@ -25,8 +25,6 @@ export const FAILURE_REASON = {
   AUTHORIZE_TOKEN: "authorize-token",
   /** No subscription or API key of the member's pays for the model's provider: its harness's row on Settings › Agents connects one. */
   CONNECT_AGENTS: "connect-agents",
-  /** The agent's own machine is offline: the agent continued in the cloud carries the message on. */
-  CONTINUE_IN_CLOUD: "continue-in-cloud",
   /** The task's workspace is past the month's included cloud usage with no billing: Stripe's Checkout sets it up, for an owner or admin. */
   SET_UP_BILLING: "set-up-billing",
   /** The task's workspace is blocked by an invoice given up on: Stripe's Customer Portal updates its card, for an owner or admin. */
@@ -35,9 +33,6 @@ export const FAILURE_REASON = {
 } as const;
 
 export type FailureReason = (typeof FAILURE_REASON)[keyof typeof FAILURE_REASON];
-
-/** What a press that continues an agent in the cloud, off its machine gone offline, says. */
-export const CONTINUE_IN_CLOUD_LABEL = "Continue in the cloud";
 
 /** The remedies that mend a task's repository, or its workspace's billing, in the task's own place, and so name the task. */
 type TaskRemedyReason =
@@ -79,10 +74,7 @@ export type Failure =
       readonly provider?: ModelProvider | undefined;
     }
   | {
-      readonly reason:
-        | typeof FAILURE_REASON.GITHUB_TOKEN
-        | typeof FAILURE_REASON.CONTINUE_IN_CLOUD
-        | typeof FAILURE_REASON.OTHER;
+      readonly reason: typeof FAILURE_REASON.GITHUB_TOKEN | typeof FAILURE_REASON.OTHER;
       readonly text: string;
     };
 
@@ -120,8 +112,6 @@ export function remedyLabel(failure: Failure): string | undefined {
       return `Authorize token for ${failure.organization}`;
     case FAILURE_REASON.CONNECT_AGENTS:
       return connectLabel(failure.provider);
-    case FAILURE_REASON.CONTINUE_IN_CLOUD:
-      return CONTINUE_IN_CLOUD_LABEL;
     case FAILURE_REASON.SET_UP_BILLING:
       return "Set up billing";
     case FAILURE_REASON.MANAGE_BILLING:
@@ -144,7 +134,6 @@ export function retriesBesideRemedy(failure: Failure): boolean {
     failure.reason === FAILURE_REASON.GITHUB_TOKEN ||
     failure.reason === FAILURE_REASON.AUTHORIZE_TOKEN ||
     failure.reason === FAILURE_REASON.CONNECT_AGENTS ||
-    failure.reason === FAILURE_REASON.CONTINUE_IN_CLOUD ||
     failure.reason === FAILURE_REASON.SET_UP_BILLING ||
     failure.reason === FAILURE_REASON.MANAGE_BILLING
   );

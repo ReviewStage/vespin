@@ -9,7 +9,6 @@ import { readAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { conversations, messages } from "@repo/database/schemas/storage";
@@ -24,7 +23,6 @@ import {
 import { INBOX_ASK_STATUS, INBOX_IMAGE_TYPE, type InboxItem } from "@repo/features/inbox-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { vercelSandboxOver } from "@repo/sandbox/vercel/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import {
@@ -93,7 +91,6 @@ import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { type InboxTitleModelOf, inboxProcedures } from "../inbox/inbox-procedures.js";
 import type { postInboxThread } from "../inbox/inbox-store.js";
 import { type MemberMcpAuth, memberMcpApp } from "../member-mcp/app.js";
-import { hostedFetch } from "../orpc/handler.js";
 import { PageLinks } from "../pages/page-links.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
@@ -105,6 +102,7 @@ import {
   connectWorkspaceGitHub,
   type FakeGitHub,
   githubReaching,
+  handedRepositoryMint,
   type InstallationFixture,
   openGithubUser,
   type RepositoryScript,
@@ -122,6 +120,7 @@ import { refusedSession } from "../testing/recording-sessions.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { memoryBlobStore } from "./blob-store-fake.js";
+import { hostedFetchAsClient } from "./hosted-client.js";
 
 export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
@@ -172,8 +171,9 @@ const AGENT_APPROVAL_PATH = /^\/api\/agents\/[^/]+\/approvals\/[^/]+$/u;
 /** A suggestion in an agent's reply, read or sent, at its public path on the hosted oRPC router. */
 const AGENT_BUTTON_PATH = /^\/api\/agents\/[^/]+\/buttons\/[^/]+(?:\/press)?$/u;
 
-/** A member's reaction on a message of a Manager's chat, at its public path on the hosted oRPC router. */
-const CHAT_REACTION_PATH = /^\/api\/agents\/[^/]+\/chat-messages\/[^/]+\/reactions$/u;
+/** A member's reaction on a message of a Manager's chat, their edit of one, or their reminder on one of its threads, at its public path on the hosted oRPC router. */
+const CHAT_MESSAGE_PATH =
+  /^\/api\/agents\/[^/]+\/(?:chat-messages\/[^/]+(?:\/reactions)?|chat-threads\/[^/]+\/remind)$/u;
 
 export const RELAY = { owner: "Acme", name: "Relay" } as const;
 export const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
@@ -428,7 +428,6 @@ const NO_KEYS: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
@@ -581,7 +580,7 @@ export const standing = (
     // One cache of the kept published answers for both resources that read them, as the hosted router hands it.
     const shared = { ...seams, published: instancePublishedCache() };
 
-    const routed = hostedFetch({
+    const routed = hostedFetchAsClient({
       agentPullRequests: agentPullRequestProcedures(shared),
       agents: agentsProcedures({
         ...shared,
@@ -651,7 +650,7 @@ export const standing = (
           TRANSCRIPT_PART_PATH.test(pathname) ||
           AGENT_APPROVAL_PATH.test(pathname) ||
           AGENT_BUTTON_PATH.test(pathname) ||
-          CHAT_REACTION_PATH.test(pathname)
+          CHAT_MESSAGE_PATH.test(pathname)
         ) {
           return routed(request, webServices);
         }
@@ -703,6 +702,14 @@ const ID_SEGMENT = "{id}";
 /** The public path of a member's reaction on this message of a Manager's chat, its agent's id named by `request`. */
 export const chatReactionPath = (messageId: string) =>
   `/api/agents/${ID_SEGMENT}/chat-messages/${encodeURIComponent(messageId)}/reactions`;
+
+/** The public path of a member's edit of this message of a Manager's chat, its agent's id named by `request`. */
+export const chatMessagePath = (messageId: string) =>
+  `/api/agents/${ID_SEGMENT}/chat-messages/${encodeURIComponent(messageId)}`;
+
+/** The public path of a member's reminder on this thread of a Manager's chat, by its root message's id, its agent's id named by `request`. */
+export const chatThreadRemindPath = (thread: string) =>
+  `/api/agents/${ID_SEGMENT}/chat-threads/${encodeURIComponent(thread)}/remind`;
 
 export function request(
   path: string,
@@ -866,13 +873,6 @@ export const openTask = (
     });
 
     yield* saveDescriptionText(owner, task.id, SAVED);
-    // The task's workspace has Task descriptions on, so an agent started on the task is handed its description.
-    yield* setWorkspaceExperiment({
-      organizationId: task.workspaceId,
-      experiment: EXPERIMENT.DESCRIPTIONS,
-      on: true,
-      by: owner,
-    });
     const installation = freshInstallation();
     assert.equal(
       yield* connectWorkspaceGitHub(task.workspaceId, installation),
@@ -977,18 +977,20 @@ export const publishedPullRequestDrafted =
 
 export const publishedPullRequest = publishedPullRequestDrafted(() => false);
 
-/** What GitHub was asked on the way to a repository token: the installation read, its listing and the token minted for it, and the repository's own token. */
+/** What GitHub was asked on the way to a repository token: the installation read, the reach's read of the one repository and the token minted for it, the listing (which a reach never pages), and the repository's own token. */
 export function reachRequests(sent: readonly SentToGitHub[], installationId: number) {
   const app = `https://api.github.com/app/installations/${installationId}`;
   const mints = sent.filter((one) => one.url === `${app}/access_tokens`);
-  const forRepository = (one: SentToGitHub) => "repositories" in JSON.parse(one.body);
 
   return {
     installationReads: sent.filter((one) => one.url === app).length,
+    repositoryReads: sent.filter((one) =>
+      /^\/repos\/[^/]+\/[^/]+$/u.test(new URL(one.url).pathname),
+    ).length,
+    reachMints: mints.filter((one) => !handedRepositoryMint(one)).length,
     listings: sent.filter((one) => new URL(one.url).pathname === "/installation/repositories")
       .length,
-    listingMints: mints.filter((one) => !forRepository(one)).length,
-    repositoryMints: mints.filter(forRepository).length,
+    repositoryMints: mints.filter(handedRepositoryMint).length,
   };
 }
 

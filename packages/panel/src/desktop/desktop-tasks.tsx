@@ -1,6 +1,6 @@
 import type { AgentStatus } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { NO_ITEMS, taskHolder, waitingByAgent } from "@repo/features/inbox-list-model";
+import { taskHolder, waitingByAgent } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import {
   LINK_DESTINATION,
@@ -19,7 +19,7 @@ import { RENAME_FAILED_NOTE, TASK_REGION, TASKS_PAGE } from "@repo/features/task
 import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { readingWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import { EXPERIMENT, INTRO } from "@repo/settings";
+import { INTRO } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -55,6 +55,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
+import { Struct } from "effect";
 import { Activity, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { AutomationDirectory } from "../automation-directory.js";
@@ -97,12 +98,7 @@ import { peopleOf } from "../tasks/pull-request-card.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
 import { TAB_KIND } from "../tasks/tab-look.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
-import {
-  heldTaskMentions,
-  TaskMentions,
-  type TaskMentionsValue,
-  useMentionAgentsReader,
-} from "../tasks/task-mentions.js";
+import { TaskMentions, useHeldTaskMentions } from "../tasks/task-mentions.js";
 import { taskLinkDestination, useOfferTaskRename } from "../tasks/task-menu-items.js";
 import type { TaskRelationsDoor } from "../tasks/task-relation-menu.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
@@ -127,7 +123,6 @@ import type { TaskLooks } from "../tasks/use-task-looks.js";
 import { useTaskRelationWrites } from "../tasks/use-task-relation-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWindowAccount } from "../tasks/window-account.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import type { MenuEntry } from "./action-menu.js";
 import { useAgentDraftDoors, useAgentTerminalDoors } from "./agent-actions.js";
 import { AGENTS_SECTION } from "./agent-entries.js";
@@ -136,6 +131,9 @@ import {
   AutomationRunSteps,
   automationTrail,
   openRunAgent,
+  RunFiringWords,
+  RunPullRequestChip,
+  runPullRequestUrl,
   TaskRunStrip,
   useAutomationRunPlace,
   useTaskRun,
@@ -160,6 +158,7 @@ import {
   phoneFindGroups,
   type TaskHeadBack,
 } from "./phone-head.js";
+import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
   listedAgentOf,
   SIDE_PANEL_HOLDER,
@@ -237,6 +236,9 @@ import { useStandingDoor } from "./task-row-parts.js";
  * which, with the press that moves it there (`stranded-task-banner.tsx`).
  */
 
+/** No thread of an agent's waiting on the developer, one array so an agent with none hands down the same one. */
+const NO_WAITING: readonly InboxItem[] = [];
+
 /** No task open: what a task's relation menus offer while none is. */
 const NO_TASKS: readonly TaskSummary[] = [];
 
@@ -272,11 +274,14 @@ function TaskPage({
   column: React.ReactNode;
   children?: React.ReactNode;
 }): React.JSX.Element {
+  useShellMark(SHELL_MARK.TASK_PAGE);
+
   return (
     <div
       ref={areaRef}
       className="desktop-task relative flex min-h-0 flex-1"
       data-panel-open={String(panelOpen)}
+      data-panel-beside={panelOpen && !fullScreen ? "true" : undefined}
       data-barless={barless ? "true" : undefined}
     >
       {tabs}
@@ -294,6 +299,26 @@ function TaskBody({ children }: { children: React.ReactNode }): React.JSX.Elemen
 }
 
 /**
+ * The row the task's topbar stands in, which a task's page closes with its
+ * title's hairline (desktop.css's `task-topbar`): drawn by the loaded page
+ * and its skeleton alike, so the line stands where it will as the task
+ * lands; `hidden` on a phone, whose head names the task instead.
+ */
+function TaskTopbarRow({
+  hidden,
+  children,
+}: {
+  hidden: boolean;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className={hidden ? "task-topbar" : "task-topbar contents"} hidden={hidden}>
+      {children}
+    </div>
+  );
+}
+
+/**
  * The row the agents' tabs stand in under the task's topbar, which a task's
  * page tightens under the topbar (desktop.css's `task-tabs`): drawn by the
  * loaded page and its skeleton alike, so the row stands where it will as the
@@ -306,6 +331,8 @@ function TaskTabsRow({
   hidden: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
+  useShellMark(hidden ? undefined : SHELL_MARK.AGENTS_ROW);
+
   return (
     <div className={hidden ? undefined : "task-tabs contents"} hidden={hidden}>
       {children}
@@ -342,7 +369,11 @@ function TaskPageSkeleton({
     <>
       {head}
       {/* Note that the bars stand empty, never in blocks for the words, tabs, and actions they land with, and a phone, whose page hides them, draws none. */}
-      {head === undefined ? <Toolbar measure /> : null}
+      {head === undefined ? (
+        <TaskTopbarRow hidden={false}>
+          <Toolbar measure />
+        </TaskTopbarRow>
+      ) : null}
       <TaskPage
         panelOpen={panel !== undefined}
         fullScreen={panel?.fullScreen === true}
@@ -416,19 +447,8 @@ function AgentColumn({ children }: { children: React.ReactNode }): React.JSX.Ele
  * A focused agent's pane or tab offers its transcript's copy over it
  * (`main-tabs.tsx`, `side-panel.tsx`).
  */
-function CopyChord({
-  copy,
-  workspaceId,
-}: {
-  copy: TasksControl["copy"];
-  /** The workspace of the task drawn. */
-  workspaceId: string;
-}): null {
-  // While the task's workspace has Descriptions off there is no description to copy, so the chord is an agent's alone.
-  useAppCommand(
-    APP_COMMAND.COPY_CONTENT,
-    useWorkspaceExperiment(workspaceId, EXPERIMENT.DESCRIPTIONS) ? copy.onPress : undefined,
-  );
+function CopyChord({ copy }: { copy: TasksControl["copy"] }): null {
+  useAppCommand(APP_COMMAND.COPY_CONTENT, copy.onPress);
 
   return null;
 }
@@ -564,18 +584,11 @@ function DescriptionDocument({
     agents: tasks.agents,
   });
 
-  // The task's comments are held from its open while it is shown, for its description's margin and list, so its first ready frame marks them; none are read while its workspace, the listed one while it is read, has Descriptions off.
+  // The task's comments are held from its open while it is shown, for its description's margin and list, so its first ready frame marks them.
   // The open task as the list holds it, read by its id, its name as it is being typed.
   const listedActive = useNamedTask(tasks.activeTaskId, tasks.typedNames);
 
-  const shownWorkspaceId =
-    region.kind === TASK_REGION.READY
-      ? region.task.workspaceId
-      : (listedActive?.workspaceId ?? tasks.workspace?.id);
-
-  const descriptionsOn = useWorkspaceExperiment(shownWorkspaceId, EXPERIMENT.DESCRIPTIONS);
-
-  const commentsTaskId = tasks.shown && descriptionsOn ? tasks.activeTaskId : undefined;
+  const commentsTaskId = tasks.shown ? tasks.activeTaskId : undefined;
 
   const comments = useDescriptionComments(
     useMemo(
@@ -680,12 +693,8 @@ function DescriptionDocument({
 
   const stranded = useStrandedTaskBanner(tasks, listedOpen);
 
-  // The workspace's agents an `@` offers after the task's own, named by the tasks the window lists.
-  const readMentionAgents = useMentionAgentsReader(
-    opened?.workspaceId,
-    useTaskNames(tasks.typedNames),
-    tasks.agents.models,
-  );
+  // The tasks the window lists, which name the workspace's agents an `@` offers after the task's own.
+  const taskNames = useTaskNames(tasks.typedNames);
 
   const openMention = tasks.onShowMention;
   const revealed = tasks.sectionReveal;
@@ -714,6 +723,7 @@ function DescriptionDocument({
   const run = useTaskRun(agents);
   const runAgent = run.agent;
   const runPlace = useAutomationRunPlace(runAgent);
+  const runPullRequest = runPlace === undefined ? undefined : runPullRequestUrl(runPlace);
   const { tab } = mainTabs;
 
   const home =
@@ -1027,7 +1037,7 @@ function DescriptionDocument({
       .filter((item) => item.agentId === tabAgent)
       .toSorted((a, b) => b.updatedAt - a.updatedAt);
 
-    const waiting = waitingOf.get(tabAgent) ?? NO_ITEMS;
+    const waiting = waitingOf.get(tabAgent) ?? NO_WAITING;
 
     return posted.length === 0 ? undefined : { waiting, posted, onOpen: openWaitingThread };
   }, [tabAgent, boardOpen, boardSettled, waitingOf, openWaitingThread]);
@@ -1363,35 +1373,20 @@ function DescriptionDocument({
   );
 
   // What every place on the page that picks or draws a mention reads (`task-mentions.tsx`).
-  const mentions = useMemo<TaskMentionsValue | undefined>(() => {
-    if (opened === undefined || workspace === undefined) return undefined;
-
-    return heldTaskMentions(
-      opened,
-      workspace,
-      read?.description.body,
-      { pages, agents, readAgents: readMentionAgents },
-      {
-        onOpenTask: openMention,
-        onOpenFile: openMentionedFileDoor,
-        onOpenTurnChanges: openTurnChangesDoor,
-        agentOf: agentLookDoor,
-        pullRequestOf: pullRequestCardDoor,
-      },
-    );
-  }, [
+  const mentions = useHeldTaskMentions(
     opened,
-    read,
     workspace,
-    pages,
-    agents,
-    readMentionAgents,
-    openMention,
-    openMentionedFileDoor,
-    openTurnChangesDoor,
-    agentLookDoor,
-    pullRequestCardDoor,
-  ]);
+    read?.description.body,
+    { pages, agents },
+    { tasks: taskNames, models: tasks.agents.models },
+    {
+      onOpenTask: openMention,
+      onOpenFile: openMentionedFileDoor,
+      onOpenTurnChanges: openTurnChangesDoor,
+      agentOf: agentLookDoor,
+      pullRequestOf: pullRequestCardDoor,
+    },
+  );
 
   // Note that a task the list does not hold, as a link may open, waits on its description, which alone names it.
   if (region.kind === TASK_REGION.READING && opened === undefined) {
@@ -1672,13 +1667,24 @@ function DescriptionDocument({
                   />
                   {head}
                   {/* On a phone no bar stands, its head naming the task instead, the bars drawn hidden so the chords they hold still answer. */}
-                  <div className={phone ? "task-topbar" : "task-topbar contents"} hidden={phone}>
+                  <TaskTopbarRow hidden={phone}>
                     <TaskTopbar
                       task={listed}
                       trail={
                         runAgent === undefined
                           ? undefined
                           : automationTrail(runAgent, task.workspaceId, onOpenAutomations)
+                      }
+                      // A run's task says what fired the run after its name, over every tab of the column: a pull request's chip, kept whole, or the firing's words, which give way first.
+                      tag={
+                        runPullRequest === undefined ? undefined : (
+                          <RunPullRequestChip url={runPullRequest} />
+                        )
+                      }
+                      detail={
+                        runPlace === undefined || runPullRequest !== undefined ? undefined : (
+                          <RunFiringWords place={runPlace} />
+                        )
                       }
                       // A phone's head offers the task's menu and its details itself (`TaskHead`).
                       details={
@@ -1706,7 +1712,7 @@ function DescriptionDocument({
                               onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
                             />
                           )}
-                          <CopyChord copy={tasks.copy} workspaceId={task.workspaceId} />
+                          <CopyChord copy={tasks.copy} />
                           {terminalDoors.terminals ? (
                             <TerminalCommands
                               here={terminalHere}
@@ -1730,7 +1736,7 @@ function DescriptionDocument({
                         </>
                       }
                     />
-                  </div>
+                  </TaskTopbarRow>
                   {/* Note that the column is hidden rather than left out while the
           panel fills the window, and keeps its layout beneath the panel, so
           leaving full screen uncovers it as it was. */}
@@ -1773,10 +1779,10 @@ function DescriptionDocument({
                         {/* The plan's banner is the whole plan's, so it stands over every
             tab of the column, and over the panel's while that fills the window. */}
                         {sidePanel.fullScreen ? null : stranded.banner}
-                        {/* A run's task says what fired the run over every tab of the column. */}
-                        {runPlace === undefined || runAgent === undefined ? null : (
+                        {/* A phone's head has no room for the run's words and hides the title row holding them, so they stand over the column there. */}
+                        {phone && runPlace !== undefined && runAgent !== undefined ? (
                           <TaskRunStrip agents={agents} agentId={runAgent.id} place={runPlace} />
-                        )}
+                        ) : null}
                         <TaskBody>
                           <FindScope
                             className="desktop-task-column"
@@ -1980,8 +1986,7 @@ const UNDRAWN_ON_PAGE = ["boundFor", "taskView"] as const satisfies readonly (ke
 function samePageTasks(was: TasksControl, now: TasksControl): boolean {
   if (was === now) return true;
   const undrawn: readonly (keyof TasksControl)[] = UNDRAWN_ON_PAGE;
-  // SAFETY: a tab's own keys are the fields of its shape, the one both sides are drawn from.
-  const keys = Object.keys(now) as (keyof TasksControl)[];
+  const keys = Struct.keys(now);
 
   if (keys.length !== Object.keys(was).length) return false;
 

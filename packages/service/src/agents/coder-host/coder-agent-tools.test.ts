@@ -23,7 +23,7 @@ import {
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
 import { listRevisions } from "@repo/database/models/description-revisions";
-import { deviceAgentLinesWaiting, ownDeviceHost } from "@repo/database/models/device-agent-store";
+import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { linkIntegrationInstallation } from "@repo/database/models/integration-installation-store";
@@ -62,7 +62,6 @@ import {
   MESSAGE_SENDER,
 } from "@repo/database/storage-vocabulary";
 import {
-  connectWorkspaceMachine,
   DEVICE_LAYOUT,
   joinWorkspace,
   leaveWorkspace,
@@ -98,6 +97,7 @@ import {
 import { DEVICE_AGENT_LINE_KIND, DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import {
@@ -125,7 +125,7 @@ import {
 } from "@repo/wire";
 import { settleJsonSchemaGolden } from "@repo/wire/testing";
 import { MockLanguageModelV4 } from "ai/test";
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Predicate, Redacted } from "effect";
 import { afterAll, test } from "vitest";
 import {
@@ -190,7 +190,6 @@ import {
   START_AGENT_REFUSAL,
   START_AGENT_TOOL,
   STOP_AGENT_REFUSAL,
-  startAgentToolOf,
   UPDATE_AGENT_REFUSAL,
   UPDATE_TASK_REFUSAL,
 } from "../agent-tools.js";
@@ -221,7 +220,6 @@ import {
 import { AgentSandbox } from "../terminal/agent-sandbox.js";
 import { callTool, type ServedTool } from "../tool-catalog/catalog.js";
 import { AGENT_LIST_FILTER_REFUSAL, WORKSPACE_AGENTS_LIST_LIMIT } from "../workspace-agents.js";
-import { EXPERIMENT_OFF_REFUSAL, NO_EXPERIMENT_ON } from "../workspace-experiment-on.js";
 import { LIST_WORKSPACE_MEMBERS_TOOL } from "../workspace-member-tool.js";
 import type { AgentDoorSeams } from "./agent-doors.js";
 import {
@@ -237,6 +235,7 @@ import {
   READ_CHAT_THREAD_TOOL,
   SEARCH_CHAT_TOOL,
 } from "./manager-chat-tools.js";
+import { CREATE_MANAGER_TOOL } from "./manager-create.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import type { SummaryModelOf } from "./replay-summary.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
@@ -390,6 +389,28 @@ async function agentOn(
     automationRunId,
     runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
   });
+}
+
+/**
+ * An agent started by the account on the task under the id named, so two
+ * ids may open alike: the id column's default is that id for the start
+ * alone, so every row the start writes beside the agent names it.
+ */
+async function agentUnderId(userId: string, taskId: string, id: string): Promise<StartedAgent> {
+  const defaultTo = (value: string) =>
+    database.run(
+      Database.use((db) =>
+        db.execute(sql.raw(`alter table agent alter column id set default ${value}`)),
+      ),
+    );
+
+  await defaultTo(`'${id}'::uuid`);
+
+  try {
+    return await agentOn(userId, taskId);
+  } finally {
+    await defaultTo("gen_random_uuid()");
+  }
 }
 
 /** An agent started by the account on a task of its own in the workspace, as an automation's run starts one, its session recorded; it belongs to the run named, or to none. */
@@ -942,7 +963,7 @@ test("list_agents names every other agent of the caller's workspace, on any task
   assert.equal(agentSessions.sent.length, 0, "a list sends nothing");
 });
 
-test("list_agents narrows by archive, by whose agents, by an automation's runs, by where their task stands, and by the pull request they linked, refusing a starter named by no person or by the retired mine", async () => {
+test("list_agents narrows by archive, by whose agents, by Managers or coding agents, by an automation's runs, by where their task stands, and by the pull request they linked, refusing a starter named by no person or by the retired mine", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -1014,6 +1035,42 @@ test("list_agents narrows by archive, by whose agents, by an automation's runs, 
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: AGENT_LIST_FILTER_REFUSAL.NO_MEMBER,
   });
+
+  // A Manager is listed by kind and carries its face, which a coding agent's reading leaves out.
+  const face = {
+    character: MANAGER_FACE_CHARACTER.CAT,
+    color: MANAGER_FACE_COLOR.TEAL,
+    emoji: "🧹",
+  };
+
+  const manager = await database.run(
+    createAgent(agents.caller.userId, {
+      ...AGENT_CHOICE,
+      payer: AGENT_PAYER.API_KEY,
+      idempotencyKey: randomUUID(),
+      taskId: null,
+      workspaceId,
+      descriptionSnapshot: null,
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      kind: AGENT_KIND.MANAGER,
+      face,
+    }),
+  );
+
+  assert.ok(Option.isSome(manager));
+
+  const managers = await call(AGENT_TOOL.LIST_AGENTS, { manager: true });
+  assert.ok(Array.isArray(managers.agents), JSON.stringify(managers));
+  assert.deepEqual(
+    managers.agents.map((agent) => (isRecord(agent) ? [agent.id, agent.face] : assert.fail())),
+    [[manager.value.agent.id, face]],
+  );
+  assert.deepEqual(await idsOf({ manager: false }), [
+    agents.archived.id,
+    sweeper.id,
+    agents.teammates.id,
+  ]);
 });
 
 test("list_agents from an agent another started names its starter first, ahead of newer agents on its own task past the list's bound, pages the rest by nextOffset, and searches the workspace by words of a title or a task's name", async () => {
@@ -1436,7 +1493,7 @@ async function managerOn(userId: string, workspaceId: string): Promise<CallingAg
   return { ...target, sessionId: session };
 }
 
-test("start_agent from a Manager, with Managers act for whoever asked on, starts the agent as the member whose line opened its turn, refuses one whose asker pays for none of the model rather than paying as the owner, and with it off starts the owner's", async () => {
+test("start_agent from a Manager starts the agent as the member whose line opened its turn, and refuses one whose asker pays for none of the model rather than paying as the owner", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const asker = agents.teammates.userId;
@@ -1447,7 +1504,6 @@ test("start_agent from a Manager, with Managers act for whoever asked on, starts
   const manager = await managerOn(owner, workspaceId);
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), manager, agentSessions.services);
-  await turnExperiment(workspaceId, owner, EXPERIMENT.MANAGER_ACTS_FOR_ASKER, true);
 
   const start = (callId: string) =>
     call(
@@ -1471,12 +1527,31 @@ test("start_agent from a Manager, with Managers act for whoever asked on, starts
   assert.deepEqual(await start("call-keyless"), {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason:
-      "Not started: an agent you start is Test User's, who asked for this turn, and no subscription or API key of theirs pays for that model, and Vespin's key pays for no agent. Start it on a model whose provider they connected, or tell them to connect one in Settings › Agents.",
+      "Not started: an agent you start is Test User's, who asked for this work, and no subscription or API key of theirs pays for that model, and Vespin's key pays for no agent. Start it on a model whose provider they connected, or tell them to connect one in Settings › Agents.",
   });
+});
 
-  await turnExperiment(workspaceId, owner, EXPERIMENT.MANAGER_ACTS_FOR_ASKER, false);
-  const owners = await storedStart(owner, await start("call-off"));
-  assert.equal(owners.userId, owner);
+test("create_manager makes the Manager in its caller's workspace as the member whose line opened its turn", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const asker = agents.teammates.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  await database.run(openRunningTurn(manager, [{ member: asker }]));
+
+  const made = await storedStart(
+    asker,
+    await call(
+      AGENT_TOOL.CREATE_MANAGER,
+      { name: "Billing", repositories: [RELAY_FULL_NAME], model: OPUS, effort: "low" },
+      "call-manager",
+    ),
+  );
+
+  assert.equal(made.userId, asker);
+  assert.equal(made.organizationId, workspaceId);
+  assert.equal(made.kind, AGENT_KIND.MANAGER);
 });
 
 test("start_agent leaves an unassigned backlog task's assignee and status as they stood", async () => {
@@ -1508,6 +1583,47 @@ test("start_agent leaves an unassigned backlog task's assignee and status as the
   assert.equal(started.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(started));
   const stored = Option.getOrThrow(await database.run(readTask(agents.caller.userId, filed.id)));
   assert.deepEqual([stored.task.status, stored.task.assignee], [TASK_STATUS.BACKLOG, undefined]);
+});
+
+test("start_agent naming no prompt on a task whose description was never written hands the agent the task's brief, and on one whose description was cleared hands no brief", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const brief = "Bill by seat, not by workspace.";
+
+  const filed = await database.run(
+    createTask(agents.caller.userId, {
+      organizationId: workspaceId,
+      name: "Metered billing",
+      repository: RELAY_FULL_NAME,
+      status: TASK_STATUS.TODO,
+      brief,
+    }),
+  );
+
+  const started = await call(
+    AGENT_TOOL.START_AGENT,
+    { ...CHOSEN, taskId: filed.id, branch: DEFAULT_BRANCH, runsOn: IN_THE_CLOUD },
+    "call-start-briefed",
+  );
+
+  assert.equal(started.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(started));
+  assert.ok(sentWords(agentSessions.sent.at(-1)?.body).startsWith(brief));
+
+  // An agent wrote the description and it was cleared since, so the brief it replaced is not brought back.
+  const written = [{ agentId: agents.caller.id, at: Date.now(), notes: [] }];
+  await database.run(
+    saveDescriptionText(agents.caller.userId, filed.id, "", { agentEdits: written }),
+  );
+
+  const restarted = await call(
+    AGENT_TOOL.START_AGENT,
+    { ...CHOSEN, taskId: filed.id, branch: DEFAULT_BRANCH, runsOn: IN_THE_CLOUD },
+    "call-start-cleared",
+  );
+
+  assert.equal(restarted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(restarted));
+  assert.ok(!sentWords(agentSessions.sent.at(-1)?.body).includes(brief));
 });
 
 test("start_agent naming another member's device is refused in words that name where to run it, starting nothing, and runs in the cloud once runsOn names it, kept as no pick of the member's", async () => {
@@ -1736,7 +1852,7 @@ test("start_agent naming a device by its name runs on the caller's member's own 
   assert.deepEqual([stored.machine, stored.deviceId], [AGENT_MACHINE.DEVICE, studio]);
 });
 
-test("list_machines lists the cloud and the starter's own devices to start on, and only machines the agent's Mac tools may reach, a teammate's and the workspace's in neither; a start naming a workspace's machine is refused as unreadable", async () => {
+test("list_machines lists the cloud and the starter's own devices to start on, and only machines the agent's Mac tools may reach, a teammate's in neither", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -1750,7 +1866,6 @@ test("list_machines lists the cloud and the starter's own devices to start on, a
         name: "Garage",
         ...DEVICE_LAYOUT,
       });
-      yield* connectWorkspaceMachine(workspaceId, agents.teammates.userId);
     }),
   );
 
@@ -1772,24 +1887,6 @@ test("list_machines lists the cloud and the starter's own devices to start on, a
     listed.macTools.map((machine) => (isRecord(machine) ? machine.id : undefined)),
     [studio],
   );
-
-  const onBox = await call(
-    AGENT_TOOL.START_AGENT,
-    {
-      ...CHOSEN,
-      taskId: agents.caller.taskId,
-      branch: DEFAULT_BRANCH,
-      prompt: "Bill by seat.",
-      runsOn: { machine: AGENT_MACHINE.WORKSPACE, name: "build-box" },
-    },
-    "call-on-box",
-  );
-
-  assert.deepEqual(onBox, {
-    status: ACTION_RESULT_STATUS.REJECTED,
-    reason: START_AGENT_REFUSAL.UNREADABLE,
-  });
-  assert.equal(agentSessions.sent.length, 0, "nothing was started");
 });
 
 test("start_agent hands over a prompt and a note each as long as a start allows, whole in the agent's first message, and refuses either past it, starting nothing", async () => {
@@ -1878,7 +1975,6 @@ function forwardedPng(attachmentId: string, bytes: Uint8Array) {
 test("start_agent on the description with a note hands the agent the pictures images names, kept beside the caller's own conversation, as file parts of its first message", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const { caller } = agents;
-  await turnDescriptions(workspaceId, caller.userId, true);
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), caller, agentSessions.services);
   const shown = pngOf(64, 1);
@@ -1942,13 +2038,8 @@ test("start_agent on the description with a note hands the agent the pictures im
 /** The JSON Schema goldens of this package, where a tool's input a model is shown is recorded. */
 const GOLDEN_ROOT = path.join(fileURLToPath(import.meta.url), "../../../../fixtures/json-schema");
 
-test("start_agent shows the model the recorded input, images among it, and one that names no description where the workspace has Task descriptions off", async () => {
+test("start_agent shows the model the recorded input, images among it", async () => {
   await settleJsonSchemaGolden(GOLDEN_ROOT, "start-agent-input", START_AGENT_TOOL.inputSchema);
-  await settleJsonSchemaGolden(
-    GOLDEN_ROOT,
-    "start-agent-input-off",
-    startAgentToolOf(NO_EXPERIMENT_ON).inputSchema,
-  );
 });
 
 test("run_on_mac and computer show the model the recorded input", async () => {
@@ -1988,6 +2079,14 @@ test("a Manager's chat reads show the model the recorded inputs", async () => {
 
 test("chat_react shows the model the recorded input", async () => {
   await settleJsonSchemaGolden(GOLDEN_ROOT, "react-chat-input", REACT_CHAT_TOOL.inputSchema);
+});
+
+test("create_manager shows the model the recorded input", async () => {
+  await settleJsonSchemaGolden(
+    GOLDEN_ROOT,
+    "create-manager-input",
+    CREATE_MANAGER_TOOL.inputSchema,
+  );
 });
 
 test("send_slack_message shows the model the recorded input", async () => {
@@ -2067,6 +2166,65 @@ test("message_agent refuses a malformed id, empty words, and words over the boun
       reason: "Not sent: message_agent takes no message; pass what to tell the agent as text.",
     },
   );
+  assert.equal(agentSessions.sent.length, 0, "a refusal sends nothing");
+});
+
+test("message_agent takes an id's first characters for the one agent of the workspace whose id opens with them", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  const sent = await call(AGENT_TOOL.MESSAGE_AGENT, {
+    agentId: agents.teammates.id.slice(0, 8).toUpperCase(),
+    text: NOTE,
+  });
+
+  assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
+  assert.equal(isRecord(sent.agent) ? sent.agent.id : undefined, agents.teammates.id);
+  assert.ok(sentWords(agentSessions.sent.at(-1)?.body).includes(NOTE));
+});
+
+test("message_agent refuses an id's start that opens several agents' ids, naming each, and counts none of another workspace's", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  // A head of the test's own, since the file's tests share one database.
+  const head = randomUUID().slice(0, 8);
+  const bob = agents.teammates.userId;
+  const first = await agentUnderId(bob, tasks.billing, `${head}-0000-4000-8000-000000000001`);
+  const second = await agentUnderId(bob, tasks.billing, `${head}-0000-4000-8000-000000000002`);
+  const carol = agents.otherWorkspaces.userId;
+  await agentUnderId(carol, tasks.elsewhere, `${head}-0000-4000-8000-000000000003`);
+
+  const refused = await call(AGENT_TOOL.MESSAGE_AGENT, { agentId: head, text: NOTE });
+
+  assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
+  const reason = String(refused.reason);
+  assert.ok(reason.includes(first.id) && reason.includes(second.id), reason);
+  assert.ok(!reason.includes(`${head}-0000-4000-8000-000000000003`), reason);
+  assert.equal(agentSessions.sent.length, 0, "a refusal sends nothing");
+});
+
+test("message_agent refuses a whole id that names no agent, naming the one agent whose id opens the same", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  // A head of the test's own, since the file's tests share one database.
+  const head = randomUUID().slice(0, 8);
+
+  const meant = await agentUnderId(
+    agents.teammates.userId,
+    tasks.billing,
+    `${head}-0000-4000-8000-000000000001`,
+  );
+
+  const refused = await call(AGENT_TOOL.MESSAGE_AGENT, {
+    agentId: `${head}-0000-4000-8000-00000000000f`,
+    text: NOTE,
+  });
+
+  assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
+  assert.ok(String(refused.reason).includes(meant.id), String(refused.reason));
   assert.equal(agentSessions.sent.length, 0, "a refusal sends nothing");
 });
 
@@ -2489,6 +2647,7 @@ test("list_models says the default is no longer offered where the catalog droppe
         ? Effect.succeed([sol])
         : Effect.fail(new ModelCatalogUnavailable({ cause: "offline" }));
     }),
+    held: Effect.succeed([sol]),
   });
 
   const once = await peerCaller(hostOf(), agents.caller, agentSessions.services, flaky);
@@ -2512,6 +2671,7 @@ test("list_models says the default is no longer offered where the catalog droppe
 
   const unreadable = Layer.succeed(ModelCatalog, {
     read: Effect.fail(new ModelCatalogUnavailable({ cause: "offline" })),
+    held: Effect.succeed([]),
   });
 
   const blind = await peerCaller(hostOf(), agents.caller, agentSessions.services, unreadable);
@@ -3097,7 +3257,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
   const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
   // Bob's agent on Alice's task: the task it makes is Bob's, not the owner's of the task it works on.
   const bob = agents.teammates.userId;
-  await turnDescriptions(workspaceId, bob, true);
   const caller = await agentOn(bob, tasks.invitations);
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), caller, agentSessions.services);
@@ -3309,33 +3468,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
   assert.deepEqual(await tasksNamed(bob, workspaceId, "Old way"), []);
   assert.equal(agentSessions.sent.length, 1, "a refused start starts nothing");
-
-  // With Task descriptions off a description given is not written, and a start names its prompt, since no description is handed.
-  await turnDescriptions(workspaceId, bob, false);
-
-  const planless = await call(
-    AGENT_TOOL.CREATE_TASK,
-    {
-      name: "Seat audit",
-      repository: null,
-      status: TASK_STATUS.TODO,
-      brief: "Audit seat counts.",
-      description: "## Goal\n\nCount seats.",
-    },
-    "call-planless",
-  );
-
-  assert.ok(isRecord(planless.task) && isWireString(planless.task.id), JSON.stringify(planless));
-  assert.equal(Option.getOrThrow(await database.run(readTask(bob, planless.task.id))).text, "");
-  assert.deepEqual(
-    await call(
-      AGENT_TOOL.START_AGENT,
-      { ...CHOSEN, runsOn: IN_THE_CLOUD, taskId: planless.task.id, branch: DEFAULT_BRANCH },
-      "call-planless-start",
-    ),
-    { status: ACTION_RESULT_STATUS.REJECTED, reason: START_AGENT_REFUSAL.PROMPT_NEEDED },
-  );
-  assert.equal(agentSessions.sent.length, 1, "a start with no prompt starts nothing");
 
   // An agent on no task has none to start beside, so a start naming no task is refused rather than made one.
   await database.run(
@@ -3604,10 +3736,7 @@ test("archive_agent's archive of a teammate's agent on its starter's device queu
 
   await call(AGENT_TOOL.ARCHIVE_AGENT, { agentId: teammates.id, reason: "Merged." });
 
-  const waiting = await database.run(
-    deviceAgentLinesWaiting(ownDeviceHost(teammates.userId, deviceId)),
-  );
-
+  const waiting = await database.run(deviceAgentLinesWaiting(teammates.userId, deviceId));
   assert.deepEqual(
     waiting.map((line) => [line.agentId, line.kind]),
     [[teammates.id, DEVICE_AGENT_LINE_KIND.DISCARD]],
@@ -4647,7 +4776,7 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
   });
 });
 
-test("update_agent renames a teammate's agent on the retired runtime, moves it to a model the catalog offers as the catalog reads the choice, and switches its servers, pins an agent on a task, refuses a model the catalog refuses with nothing written, and changes no agent of another workspace", async () => {
+test("update_agent renames a teammate's agent on the retired runtime, moves it to a model the catalog offers as the catalog reads the choice, and switches its servers, pins an agent on a task, refuses a model the catalog refuses with nothing written, changes no agent of another workspace, and changes a Manager's face but refuses a coder one", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const { caller, otherWorkspaces } = agents;
   // Note that only an agent on the retired runtime moves to another provider's model and takes a window, so the teammate's is one.
@@ -4748,6 +4877,36 @@ test("update_agent renames a teammate's agent on the retired runtime, moves it t
   );
 
   assert.equal(theirs.title, null);
+
+  // A Manager's face is changed as its Settings change it, and a coder asked for one is refused with nothing written.
+  const manager = await managerOn(teammates.userId, workspaceId);
+
+  const face = {
+    character: MANAGER_FACE_CHARACTER.CAT,
+    color: MANAGER_FACE_COLOR.TEAL,
+    emoji: "🚀",
+  };
+
+  const [managerRow] = await database.run(
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(eq(agentTable.conversationId, manager.conversationId)),
+    ),
+  );
+
+  assert.ok(managerRow !== undefined);
+  const faced = await call(AGENT_TOOL.UPDATE_AGENT, { agentId: managerRow.id, face });
+  assert.equal(faced.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(faced));
+  const managerAfter = await database.run(readAgent(teammates.userId, managerRow.id));
+  assert.deepEqual(Option.getOrThrow(managerAfter).face, face);
+
+  assert.deepEqual(
+    await call(AGENT_TOOL.UPDATE_AGENT, { agentId: teammates.id, title: "Not this", face }),
+    { status: ACTION_RESULT_STATUS.REJECTED, reason: UPDATE_AGENT_REFUSAL.NOT_A_MANAGER },
+  );
+  assert.equal((await stored()).title, null);
 });
 
 /**
@@ -5200,10 +5359,9 @@ test("update_task names its task and the tasks it blocks by their keys, read in 
   );
 });
 
-test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, cuts a long description on a line, reads no description once the caller's workspace turned Task descriptions off, and reads no task of another workspace", async () => {
+test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, cuts a long description on a line, and reads no task of another workspace", async () => {
   const { workspaceId, plans: taskIds, agents } = await openWorkspaces();
   const { caller, teammates } = agents;
-  await turnDescriptions(workspaceId, caller.userId, true);
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), caller, agentSessions.services);
   const description = "# Billing\n\nCharge by seat.";
@@ -5249,12 +5407,6 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
   );
   assert.equal(cut.description.text, line.repeat(40).slice(0, -1));
   assert.equal(cut.description.leftOutChars, long.length - (line.length * 40 - 1));
-
-  // With Task descriptions off the task is read all the same, without its description.
-  await turnDescriptions(workspaceId, caller.userId, false);
-  const planless = await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.billing });
-  assert.equal(planless.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(planless));
-  assert.deepEqual([isRecord(planless.task), "description" in planless], [true, false]);
 
   // A task started from a brief, its description still untouched, is read with the developer's words.
   const briefed = await database.run(
@@ -5774,6 +5926,20 @@ test("list_automations, create_automation, update_automation, and delete_automat
       "Agent audit",
     ],
   );
+
+  // An agentId lists only the automations whose runs land on that agent.
+  const landingOn = async (agentId: string) => {
+    const answer = await call(AGENT_TOOL.LIST_AUTOMATIONS, { agentId });
+
+    return Array.isArray(answer.automations)
+      ? answer.automations.map((each) => (isRecord(each) ? each.id : undefined))
+      : answer;
+  };
+
+  assert.deepEqual(
+    [await landingOn(agents.teammates.id), await landingOn(agents.caller.id)],
+    [[id], []],
+  );
   assert.deepEqual(await update({}), rejected(AUTOMATION_TOOL_REFUSAL.UNREADABLE_UPDATE));
 
   // A change moves its runs to another machine of the starter's, never a teammate's, and what it leaves out keeps the machine.
@@ -6043,7 +6209,7 @@ test("create_automation and update_automation take a Sentry trigger once the wor
   assert.deepEqual(automationOf(switched).trigger, toSentry.trigger);
 });
 
-/** Turns the experiment on or off for everyone in the workspace, as the admin named would; its agents read and write no description, or keep no memory, while it is off. */
+/** Turns the experiment on or off for everyone in the workspace, as the admin named would. */
 async function turnExperiment(
   organizationId: string,
   by: string,
@@ -6051,16 +6217,6 @@ async function turnExperiment(
   on: boolean,
 ): Promise<void> {
   await database.run(setWorkspaceExperiment({ organizationId, experiment, on, by }));
-}
-
-/** Turns Task descriptions on or off for everyone in the workspace. */
-async function turnDescriptions(organizationId: string, by: string, on: boolean): Promise<void> {
-  await turnExperiment(organizationId, by, EXPERIMENT.DESCRIPTIONS, on);
-}
-
-/** Turns Memory on for everyone in the workspace, whose agents are refused memory otherwise. */
-async function turnMemoryOn(organizationId: string, by: string): Promise<void> {
-  await turnExperiment(organizationId, by, EXPERIMENT.MEMORY, true);
 }
 
 /** The words of the memories a recall answered. */
@@ -6076,8 +6232,6 @@ test("a coding agent remembers for its workspace, as its starter's words: a team
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
   const fact = "Every hosted route is an oRPC procedure declared in the features contract.";
-  await turnMemoryOn(workspaceId, agents.caller.userId);
-  await turnMemoryOn(elsewhere, agents.otherWorkspaces.userId);
   const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
 
   const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, {
@@ -6109,7 +6263,6 @@ test("a teammate's agent corrects a memory in place as its own starter's words, 
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
-  await turnMemoryOn(workspaceId, agents.caller.userId);
   const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
   const asTeammate = await peerCaller(host, agents.teammates, agentSessions.services);
   const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." });
@@ -6129,31 +6282,6 @@ test("a teammate's agent corrects a memory in place as its own starter's words, 
   assert.deepEqual(
     (await database.run(listMemories(workspaceId))).map((memory) => [memory.text, memory.userId]),
     [["Deploys go out from the release branch.", agents.teammates.userId]],
-  );
-});
-
-test("while its workspace has Memory off, a coding agent's remember and recall are refused at the catalog's gate and nothing is kept", async () => {
-  const { workspaceId, agents } = await openWorkspaces();
-  const agentSessions = await fakeCoderSessions(workspaceId);
-  const host = hostOf();
-  await turnMemoryOn(workspaceId, agents.teammates.userId);
-  const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
-  const asTeammate = await peerCaller(host, agents.teammates, agentSessions.services);
-  await asTeammate(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." });
-  await turnExperiment(workspaceId, agents.teammates.userId, EXPERIMENT.MEMORY, false);
-
-  const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, {
-    text: "Every route is an oRPC procedure.",
-  });
-
-  const recalled = await asCaller(AGENT_TOOL.SEARCH_MEMORY, { query: "deploys" });
-
-  const refused = { status: ACTION_RESULT_STATUS.REJECTED, reason: EXPERIMENT_OFF_REFUSAL };
-  assert.deepEqual(kept, refused);
-  assert.deepEqual(recalled, refused);
-  assert.deepEqual(
-    (await database.run(listMemories(workspaceId))).map((memory) => memory.text),
-    ["Deploys go out from main."],
   );
 });
 
@@ -6179,8 +6307,6 @@ test("list_memories answers only the memories of the agent's own workspace kept 
   const { workspaceId, elsewhere, plans, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
-  await turnMemoryOn(workspaceId, agents.caller.userId);
-  await turnMemoryOn(elsewhere, agents.otherWorkspaces.userId);
   const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
   const asOtherWorkspace = await peerCaller(host, agents.otherWorkspaces, agentSessions.services);
   await asCaller(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." });
@@ -6206,7 +6332,6 @@ test("forget_memory is refused for a memory in another member's words where the 
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
-  await turnMemoryOn(workspaceId, agents.caller.userId);
   const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
   const asTeammate = await peerCaller(host, agents.teammates, agentSessions.services);
   const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." });

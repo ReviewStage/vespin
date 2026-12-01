@@ -16,8 +16,8 @@
  *
  * Each option is its glyph, its name, and a count. The name is always
  * given. A bar narrower than its options need keeps them on one row and
- * scrolls sideways, its cut edges fading as a scroll area's do
- * (`scrollFadeMarks`), the chosen option brought into view as it is chosen;
+ * scrolls sideways, as a sideways scroll area does, the chosen option
+ * brought into view as it is chosen;
  * a fill bar shows an option other than the chosen one by its glyph alone
  * too, its name left to a reader who cannot see it, and one standing in a
  * toolbar beside other controls folds once their names no longer fit,
@@ -92,7 +92,7 @@ import {
   rovingItem,
   useRovingKeys,
 } from "../roving-keys/roving-keys.js";
-import { SCROLL_AXIS, SCROLL_FADE, scrollFadeMarks } from "../scroll-area/scroll-area.js";
+import { SCROLL_AXIS } from "../scroll-area/scroll-area.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 /** The role a bar's options carry, which decides the keys it steps by: a tab's, or a radio's. */
@@ -103,10 +103,11 @@ const CHOICE_ROLE = {
 
 type ChoiceRole = (typeof CHOICE_ROLE)[keyof typeof CHOICE_ROLE];
 
-/** How the bar draws its chosen option: a fill under it, or a thumb raised in a trough. */
+/** How the bar draws its chosen option: a fill under it, a thumb raised in a trough, or a bar under its words, standing on the bar's foot, as a chat app marks the tab a conversation shows. */
 export const CHOICE_BAR_LOOK = {
   FILL: "fill",
   SEGMENTED: "segmented",
+  UNDERLINE: "underline",
 } as const;
 
 export type ChoiceBarLook = (typeof CHOICE_BAR_LOOK)[keyof typeof CHOICE_BAR_LOOK];
@@ -205,26 +206,24 @@ const CHOSEN = ':scope > [aria-selected="true"], :scope > [aria-checked="true"]'
 
 /**
  * The bar's box: one row of its options, never wider than its container,
- * scrolling sideways past it with no bar drawn, its cut edges fading
- * (`BAR_FADE`). A fill bar takes its container's width, and is the container
- * its narrow fold measures (`choice-bar.css`); a segmented one hugs its
+ * scrolling sideways past it with no bar drawn, as a sideways scroll area
+ * does (`ui-scroll-area`, keyed on its `data-axis`). A fill bar takes its
+ * container's width, and is the container its narrow fold measures
+ * (`choice-bar.css`); a segmented one hugs its
  * options in a trough, or, stretched, fills its row. Note that a fill bar in
  * a PaneBar's middle grows to the middle's room, because the container it is
  * sizes itself as if it held nothing, so as a flex item that only hugs its
  * options it would stand 0px wide.
  */
 const BAR =
-  "ui-choice-bar relative items-center flex-nowrap min-w-0 max-w-full [scrollbar-width:none]";
-
-/** The scroll area's sideways fade, which eases in only while the row has options past an edge. */
-const BAR_FADE = scrollFadeMarks(SCROLL_FADE.BOTH, SCROLL_AXIS.HORIZONTAL);
+  "ui-choice-bar ui-scroll-area relative items-center flex-nowrap min-w-0 max-w-full [scrollbar-width:none]";
 
 /**
  * A bar a finger works (`words`) stands in a frame of its own, which takes
  * the bar's place in its row, the bar filling it but for a glyph's room at
- * its end, where a mark stands outside the bar's fade: a chevron saying
- * more options wait past the end, which `choice-bar.css` shows only while
- * they do. It is a mark, not a press: a finger swipes the row.
+ * its end, where a mark stands outside the bar: a chevron saying more
+ * options wait past the end, which `choice-bar.css` shows only while they
+ * do. It is a mark, not a press: a finger swipes the row.
  */
 const WORDS_FRAME =
   "ui-choice-bar-frame relative flex min-w-0 max-w-full self-stretch items-center pe-control-icon [.ui-pane-bar-middle>&]:flex-1";
@@ -246,6 +245,8 @@ const WORDS_MORE =
  */
 const BAR_LOOK = {
   fill: "flex flex-none [.ui-pane-bar-middle>&]:flex-1 self-stretch @container/ui-choice-bar",
+  underline:
+    "flex flex-none [.ui-pane-bar-middle>&]:flex-1 self-stretch items-stretch @container/ui-choice-bar",
   segmented: "inline-flex gap-0.5 p-0 rounded-control bg-muted bg-clip-content",
 } as const satisfies Record<ChoiceBarLook, string>;
 
@@ -261,6 +262,12 @@ const SEGMENTED_REACH = {
 const FILL_GAP = {
   regular: "gap-0.5",
   compact: "gap-0",
+} as const satisfies Record<ChoiceBarSize, string>;
+
+/** An underlined bar's room between its options: a section's gap, since no fill parts them. */
+const UNDERLINE_GAP = {
+  regular: "gap-section-gap",
+  compact: "gap-ui-12",
 } as const satisfies Record<ChoiceBarSize, string>;
 
 /** A segmented bar's width: hugging its options, or filling its row. */
@@ -307,12 +314,17 @@ const OPTION = cn(
  */
 const OPTION_LOOK = {
   fill: {
-    regular: "h-control py-0 px-2 gap-1.5 text-label",
-    compact: "h-choice-fill-compact py-0 px-1.5 gap-1 text-caption",
+    regular: "h-control py-0 px-2 gap-icon-gap-regular text-label",
+    compact: "h-choice-fill-compact py-0 px-1.5 gap-icon-gap-compact text-caption",
   },
   segmented: {
-    regular: "h-choice-segment py-0 px-3 gap-1.5 text-label",
-    compact: "h-choice-segment-compact py-0 px-2 gap-1 text-caption",
+    regular: "h-choice-segment py-0 px-3 gap-icon-gap-regular text-label",
+    compact: "h-choice-segment-compact py-0 px-2 gap-icon-gap-compact text-caption",
+  },
+  underline: {
+    regular: "h-auto min-h-control self-stretch py-0 px-0 gap-icon-gap-regular text-label",
+    compact:
+      "h-auto min-h-choice-fill-compact self-stretch py-0 px-0 gap-icon-gap-compact text-caption",
   },
 } as const satisfies Record<ChoiceBarLook, Record<ChoiceBarSize, string>>;
 
@@ -320,6 +332,7 @@ const OPTION_LOOK_STATE = {
   fill: "rounded-control hover:not-disabled:not-aria-selected:not-aria-checked:bg-muted",
   segmented:
     "my-0.5 first-of-type:ms-0.5 last-of-type:me-0.5 rounded-choice-segment [[data-ui-profile=web]_&]:text-foreground",
+  underline: "rounded-none",
 } as const satisfies Record<ChoiceBarLook, string>;
 
 /** A stretched segment shares its row alike with the others; any other option keeps its own width. */
@@ -339,6 +352,8 @@ const THUMB_BOX =
 
 const THUMB_LOOK = {
   fill: "rounded-control bg-fill-strong",
+  underline:
+    "after:absolute after:inset-x-0 after:bottom-0 after:h-ui-2 after:rounded-ui-full after:bg-foreground after:content-['']",
   segmented:
     "rounded-choice-segment bg-choice-thumb [box-shadow:0_0_0_0.5px_var(--ui-color-border-strong),0_1px_2px_var(--ui-color-shadow-soft)]",
 } as const satisfies Record<ChoiceBarLook, string>;
@@ -446,23 +461,17 @@ function placeThumb(bar: HTMLElement, slide: boolean): void {
 }
 
 /**
- * Scrolls `bar` the least that brings its chosen option clear of the faded
- * edges, where the row is cut past it. Note that it moves the bar's own
- * scroll rather than calling `scrollIntoView`, which would scroll every box
- * around the bar too.
+ * Scrolls `bar` the least that brings its chosen option into view, where
+ * the row is cut past it. Note that it moves the bar's own scroll rather
+ * than calling `scrollIntoView`, which would scroll every box around the
+ * bar too.
  */
 function revealChosen(bar: HTMLElement): void {
   const chosen = bar.querySelector<HTMLElement>(CHOSEN);
 
   if (chosen === null || bar.scrollWidth <= bar.clientWidth) return;
-  const style = getComputedStyle(bar);
-  const start = chosen.offsetLeft - (Number.parseFloat(style.scrollPaddingInlineStart) || 0);
-
-  const end =
-    chosen.offsetLeft +
-    chosen.offsetWidth +
-    (Number.parseFloat(style.scrollPaddingInlineEnd) || 0) -
-    bar.clientWidth;
+  const start = chosen.offsetLeft;
+  const end = chosen.offsetLeft + chosen.offsetWidth - bar.clientWidth;
 
   if (start < bar.scrollLeft) bar.scrollLeft = start;
   else if (end > bar.scrollLeft) bar.scrollLeft = end;
@@ -879,7 +888,12 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
   );
 
   const step = useMeasuredFold(measured, inSteps, thumb.bar, named);
-  const ownFolds = fold === CHOICE_BAR_FOLD.OWN && look === CHOICE_BAR_LOOK.FILL;
+
+  // Note that an underlined bar folds its options' names as a filled one does, so its options take the same hints.
+  const ownFolds =
+    fold === CHOICE_BAR_FOLD.OWN &&
+    (look === CHOICE_BAR_LOOK.FILL || look === CHOICE_BAR_LOOK.UNDERLINE);
+
   const ownFold = useOwnFold(ownFolds);
 
   const optionRef = useMemo(
@@ -935,15 +949,16 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
       onFocus={keys.onFocus}
       {...groupAttributes(role, label, disabled || !roving ? undefined : keys.onKeyDown)}
       {...appAttributes}
-      data-axis={BAR_FADE["data-axis"]}
-      data-fade={BAR_FADE["data-fade"]}
+      data-axis={SCROLL_AXIS.HORIZONTAL}
       className={cn(
         BAR,
-        BAR_FADE.className,
         BAR_LOOK[look],
         segmented
           ? [SEGMENTED_WIDTH[stretch ? "stretch" : "hug"], SEGMENTED_REACH[size]]
-          : [FILL_GAP[size], tight && FILL_TIGHT_BAR],
+          : [
+              look === CHOICE_BAR_LOOK.UNDERLINE ? UNDERLINE_GAP[size] : FILL_GAP[size],
+              tight && FILL_TIGHT_BAR,
+            ],
         words && WORDS_BAR,
       )}
       data-look={look}

@@ -1,5 +1,5 @@
 /**
- * agent-runtime-choice.ts -- the runtime a coding agent runs on, decided once as it starts, and who pays for each of its turns, chosen afresh at every launch.
+ * agent-runtime-choice.ts -- the runtime a coding agent runs on, decided as it starts and changed only by a switch to another provider's model, and who pays for each of its turns, chosen afresh at every launch.
  *
  * An agent runs on a native harness when, and only when, that provider's
  * plan or the account's API key for it pays for it. The plan is offered to
@@ -28,8 +28,9 @@
  * API key the account has not saved or the Preview cannot open
  * (`accounts/own-api-key.ts`).
  *
- * The runtime is written on the agent's conversation as it starts and never
- * changes. Who pays is chosen again at each launch, a message to a warm
+ * The runtime is written on the agent's conversation as it starts, and
+ * changes only where a switch to another provider's model moves the agent
+ * to that provider's harness (`switch.ts`). Who pays is chosen again at each launch, a message to a warm
  * runner among them (`turnPayerOf`): the first credential of the
  * provider's, in the one order the account keeps its subscriptions of the
  * harness's plan and its API keys in, with room, a subscription having room
@@ -55,19 +56,13 @@
  * the machine's own login to its harness (`AGENT_PAYER.MAC_SIGN_IN`), never on
  * a credential the account saved in the app, so a Start on a machine needs
  * none (`localAgentRuntimeChoice`), and each of its launches records that
- * payer rather than choosing one (`launchPayerOf`). A Start may also be
- * placed on a machine the agent's workspace owns, which runs it in a VM of
- * its own on the starter's credentials, chosen as a cloud agent's are.
+ * payer rather than choosing one (`launchPayerOf`).
  */
 
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, recordAgentPayer } from "@repo/database/models/agent-store";
-import {
-  type Device,
-  deviceLayout,
-  devicesSeenSince,
-  workspaceMachineStanding,
-} from "@repo/database/models/device-store";
+import { type Device, deviceLayout, devicesSeenSince } from "@repo/database/models/device-store";
 import { openProviderKey, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
   listAccountProviderKeyRows,
@@ -89,6 +84,7 @@ import {
   DEVICE_SETUP,
   type DeviceSetup,
 } from "@repo/features/device-agent-wire";
+import { HARNESS_SPEC, harnessOfProvider, planPayerOfHarness } from "@repo/features/harness-spec";
 import { type MacOffer, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import {
   apiKeyName,
@@ -122,21 +118,7 @@ export const THIS_MAC = {
   FRESH: Duration.millis(MAC_PRESENCE.FRESH_MS),
 } as const;
 
-/**
- * Where a Start asks its agent to run, once its place is admitted
- * (`machineOfStart`): the cloud, one of the starter's devices, or a machine
- * the agent's workspace owns, named with that workspace.
- */
-export type AskedMachine =
-  | { readonly machine: typeof AGENT_MACHINE.VERCEL }
-  | { readonly machine: typeof AGENT_MACHINE.DEVICE; readonly deviceId: string }
-  | {
-      readonly machine: typeof AGENT_MACHINE.WORKSPACE;
-      readonly deviceId: string;
-      readonly workspaceId: string;
-    };
-
-/** Where a new agent runs: its machine, and the device or workspace's machine it is pinned to. */
+/** Where a new agent runs: its machine, and the Mac a local agent is pinned to. */
 export interface AgentMachineChoice {
   readonly machine: AgentMachineKind;
   readonly deviceId: string | undefined;
@@ -153,54 +135,27 @@ export interface AgentRuntimeChoice {
   readonly payer: AgentPayer | undefined;
 }
 
-const ON_CLAUDE_CODE: AgentRuntimeChoice = {
-  runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-  payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
-};
+/**
+ * The runtime and payer the provider's API key runs its agents on: Claude
+ * Code on the CLI's documented `ANTHROPIC_API_KEY`, Codex through its
+ * provider's documented `env_key`, and Cursor on the only credential its
+ * agents run on.
+ */
+function onApiKey(provider: ModelProvider): AgentRuntimeChoice {
+  return { runtime: harnessOfProvider(provider), payer: AGENT_PAYER.API_KEY };
+}
 
-/** Claude Code on the account's own Anthropic API key, the CLI's documented `ANTHROPIC_API_KEY`. */
-const ON_CLAUDE_CODE_API_KEY: AgentRuntimeChoice = {
-  runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-  payer: AGENT_PAYER.API_KEY,
-};
+/**
+ * The plan's runtime and payer for a model of the provider's: Claude Code
+ * for Anthropic's, Codex for OpenAI's; Cursor keeps no plan, so its agents
+ * run on its API key alone, and a Cursor agent with none is recorded on the
+ * key it lacks.
+ */
+function onPlan(provider: ModelProvider): AgentRuntimeChoice {
+  const runtime = harnessOfProvider(provider);
 
-/** Codex on the account's own OpenAI API key, through its provider's documented `env_key`. */
-const ON_CODEX_API_KEY: AgentRuntimeChoice = {
-  runtime: CONVERSATION_RUNTIME.CODEX,
-  payer: AGENT_PAYER.API_KEY,
-};
-
-/** Cursor on the account's own Cursor API key, the only credential its agents run on. */
-const ON_CURSOR_API_KEY: AgentRuntimeChoice = {
-  runtime: CONVERSATION_RUNTIME.CURSOR,
-  payer: AGENT_PAYER.API_KEY,
-};
-
-/** The runtime and payer each provider's API key runs its agents on. */
-const ON_API_KEY = {
-  [MODEL_PROVIDER.ANTHROPIC]: ON_CLAUDE_CODE_API_KEY,
-  [MODEL_PROVIDER.OPENAI]: ON_CODEX_API_KEY,
-  [MODEL_PROVIDER.CURSOR]: ON_CURSOR_API_KEY,
-} as const satisfies Record<ModelProvider, AgentRuntimeChoice>;
-
-const ON_CODEX: AgentRuntimeChoice = {
-  runtime: CONVERSATION_RUNTIME.CODEX,
-  payer: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
-};
-
-/** The runtime each provider's models run on, whoever pays. */
-const PROVIDER_RUNTIME = {
-  [MODEL_PROVIDER.ANTHROPIC]: CONVERSATION_RUNTIME.CLAUDE_CODE,
-  [MODEL_PROVIDER.OPENAI]: CONVERSATION_RUNTIME.CODEX,
-  [MODEL_PROVIDER.CURSOR]: CONVERSATION_RUNTIME.CURSOR,
-} as const satisfies Record<ModelProvider, NativeRuntime>;
-
-/** The payer each provider's plan is recorded as; Cursor's agents run on its API key alone, so a Cursor agent with none is recorded on the key it lacks. */
-const PLAN_PAYER = {
-  [MODEL_PROVIDER.ANTHROPIC]: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
-  [MODEL_PROVIDER.OPENAI]: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
-  [MODEL_PROVIDER.CURSOR]: AGENT_PAYER.API_KEY,
-} as const satisfies Record<ModelProvider, AgentPayer>;
+  return { runtime, payer: planPayerOfHarness(runtime) };
+}
 
 /** Who pays for an agent's turn, and which of its starter's subscriptions or API keys, by its row's id; a Preview's stand-in names none. */
 export interface TurnPayer {
@@ -301,13 +256,6 @@ function soonestReset(plans: readonly ProviderKeyRow[], now: number): ProviderKe
   return soonest?.row ?? plans[0];
 }
 
-/** The plan's runtime and payer for a model of the provider's: Claude Code for Anthropic's, Codex for OpenAI's; Cursor keeps no plan, so its key's. */
-const ON_PLAN = {
-  [MODEL_PROVIDER.ANTHROPIC]: ON_CLAUDE_CODE,
-  [MODEL_PROVIDER.OPENAI]: ON_CODEX,
-  [MODEL_PROVIDER.CURSOR]: ON_CURSOR_API_KEY,
-} as const satisfies Record<ModelProvider, AgentRuntimeChoice>;
-
 /**
  * Whether an API key pays for the account's agents on the provider's
  * harness: its own, saved among `rows`, or on a Preview, the Preview's
@@ -357,13 +305,13 @@ const providerRuntimeChoice = Effect.fnUntraced(function* (
   const environment = yield* deploymentEnvironment;
   const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
 
-  if (plans.length > 0) return ON_PLAN[provider];
+  if (plans.length > 0) return onPlan(provider);
 
   // Our key pays for no coding agent, so an account with no API key of the provider's is refused by name.
   if (!(yield* keepsApiKey(userId, provider, rows, environment)))
     return yield* Effect.fail(new AgentCredentialMissing({ provider }));
 
-  return ON_API_KEY[provider];
+  return onApiKey(provider);
 });
 
 /**
@@ -387,7 +335,7 @@ export const agentRuntimeChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
  * `landedInheriting`), which a credential never changes.
  */
 export const modelRuntimeOf = (model: string): Effect.Effect<NativeRuntime> =>
-  Effect.map(providerOfModel(model), (provider) => PROVIDER_RUNTIME[provider]);
+  Effect.map(providerOfModel(model), harnessOfProvider);
 
 /**
  * The runtime and payer of a new local agent on the model given: the
@@ -397,12 +345,10 @@ export const modelRuntimeOf = (model: string): Effect.Effect<NativeRuntime> =>
 export const localAgentRuntimeChoice = (model: string): Effect.Effect<AgentRuntimeChoice> =>
   Effect.map(modelRuntimeOf(model), (runtime) => ({ runtime, payer: AGENT_PAYER.MAC_SIGN_IN }));
 
-/** The model providers a Mac may run a Start of: Claude Code's, Codex's on a Mac that checked a Codex (`runsCodex`), and Cursor's on a Mac that keeps Cursor's SDK (`runsCursor`). */
-const MAC_PROVIDERS: readonly ModelProvider[] = [
-  MODEL_PROVIDER.ANTHROPIC,
-  MODEL_PROVIDER.OPENAI,
-  MODEL_PROVIDER.CURSOR,
-];
+/** The model providers a Mac may run a Start of, those of each harness a member's Mac runs: Claude Code's, Codex's on a Mac that checked a Codex (`runsCodex`), and Cursor's on a Mac that keeps Cursor's SDK (`runsCursor`). */
+const MAC_PROVIDERS: readonly ModelProvider[] = Object.values(RUNNER_HARNESS)
+  .filter((harness) => HARNESS_SPEC[harness].onMac)
+  .map((harness) => HARNESS_SPEC[harness].provider);
 
 /** Whether the Mac runs Codex agents: it registered a Codex it checked against the pin. */
 const runsCodex = (device: Device): boolean => device.codexExecutable !== null;
@@ -410,7 +356,7 @@ const runsCodex = (device: Device): boolean => device.codexExecutable !== null;
 /** Whether the Mac runs Cursor agents: it registered a Cursor SDK it checked against the pin, which a Linux host and a host from before it never do. */
 const runsCursor = (device: Device): boolean => device.cursorSdk !== null;
 
-/** Whether the machine runs a Start of the provider's models: Claude Code's anywhere, Codex's where it checked a Codex, and Cursor's where it keeps Cursor's SDK. */
+/** Whether the machine runs a Start of the provider's models: Claude Code's anywhere, Codex's where it checked a Codex, Cursor's where it keeps Cursor's SDK, and Gemini's nowhere yet. */
 function macRunsProvider(device: Device, provider: ModelProvider): boolean {
   switch (provider) {
     case MODEL_PROVIDER.ANTHROPIC:
@@ -419,15 +365,10 @@ function macRunsProvider(device: Device, provider: ModelProvider): boolean {
       return runsCodex(device);
     case MODEL_PROVIDER.CURSOR:
       return runsCursor(device);
+    case MODEL_PROVIDER.GOOGLE:
+      return false;
   }
 }
-
-/** The provider whose models a native runtime runs, which the Mac a Start names must list. */
-const RUNTIME_PROVIDER = {
-  [CONVERSATION_RUNTIME.CLAUDE_CODE]: MODEL_PROVIDER.ANTHROPIC,
-  [CONVERSATION_RUNTIME.CODEX]: MODEL_PROVIDER.OPENAI,
-  [CONVERSATION_RUNTIME.CURSOR]: MODEL_PROVIDER.CURSOR,
-} as const satisfies Record<NativeRuntime, ModelProvider>;
 
 /**
  * The devices a task of the account's may run its agents on, as the menus
@@ -461,11 +402,12 @@ export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   }));
 });
 
-/** Why a Mac that lists no provider of the runtime's refuses its Start: Codex or Cursor not had there yet; Claude Code, which every Mac runs, never so. */
+/** Why a Mac that lists no provider of the runtime's refuses its Start: Codex or Cursor not had there yet, or Gemini, which no Mac runs yet; Claude Code, which every Mac runs, never so. */
 const MISSING_HARNESS_REFUSAL = {
   [CONVERSATION_RUNTIME.CLAUDE_CODE]: LOCAL_AGENT_REFUSAL.NO_HARNESS,
   [CONVERSATION_RUNTIME.CODEX]: LOCAL_AGENT_REFUSAL.CODEX,
   [CONVERSATION_RUNTIME.CURSOR]: LOCAL_AGENT_REFUSAL.CURSOR,
+  [CONVERSATION_RUNTIME.GEMINI]: LOCAL_AGENT_REFUSAL.NO_HARNESS,
 } as const satisfies Record<NativeRuntime, LocalAgentRefusal>;
 
 /** Why a device still setting itself up takes no agent, by where its setup stands. */
@@ -490,42 +432,25 @@ const freshOffer = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 /**
  * Where a new agent of the account's runs on the runtime given, as its
- * Start asks: a sandbox, one of the account's devices (`deviceChoice`), or
- * a machine its workspace owns (`workspaceMachineChoice`), each refused by
- * name where it would not take the agent.
+ * Start asks: a sandbox where it asks for none, or the Mac it names, where
+ * that Mac is one the account is offered and there now (`freshOffer`) and lists the
+ * provider the runtime runs; refused by name otherwise: a Mac that is
+ * another account's or is not there as away, Codex on a Mac that runs none,
+ * and an agent in a repository on a host from before it works in every
+ * repository on its own GitHub sign-in (`DEVICE_CAPABILITY.GITHUB_SIGN_IN`),
+ * whose launch would ask for a token the service never hands a device.
  */
 export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  asked: AskedMachine,
+  asked: {
+    readonly machine?: AgentMachineKind | undefined;
+    readonly deviceId?: string | undefined;
+  },
   runtime: NativeRuntime,
   inRepository: boolean,
 ): Effect.fn.Return<AgentMachineChoice, StoreFailure | LocalAgentRefused, DatabaseServices> {
-  switch (asked.machine) {
-    case AGENT_MACHINE.VERCEL:
-      return IN_A_SANDBOX;
-    case AGENT_MACHINE.DEVICE:
-      return yield* deviceChoice(userId, asked.deviceId, runtime, inRepository);
-    case AGENT_MACHINE.WORKSPACE:
-      return yield* workspaceMachineChoice(asked.workspaceId, asked.deviceId);
-  }
-});
-
-/**
- * The account's device a Start names, where that device is one the account
- * is offered and there now (`freshOffer`) and lists the provider the
- * runtime runs; refused by name otherwise: a device that is another
- * account's or is not there as away, Codex on a Mac that runs none, and an
- * agent in a repository on a host from before it works in every repository
- * on its own GitHub sign-in (`DEVICE_CAPABILITY.GITHUB_SIGN_IN`), whose
- * launch would ask for a token the service never hands a device.
- */
-const deviceChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  deviceId: string,
-  runtime: NativeRuntime,
-  inRepository: boolean,
-): Effect.fn.Return<AgentMachineChoice, StoreFailure | LocalAgentRefused, DatabaseServices> {
-  const offer = yield* freshOffer(userId, deviceId);
+  if (asked.machine !== AGENT_MACHINE.DEVICE) return IN_A_SANDBOX;
+  const offer = yield* freshOffer(userId, asked.deviceId);
 
   if (offer === undefined) {
     return yield* new LocalAgentRefused({ reason: LOCAL_AGENT_REFUSAL.MAC_AWAY });
@@ -536,7 +461,7 @@ const deviceChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   // Note that a Mac runs only the providers it lists, so Codex or Cursor on one that lists none of theirs is refused by its harness's name.
-  if (!offer.providers.includes(RUNTIME_PROVIDER[runtime])) {
+  if (!offer.providers.includes(HARNESS_SPEC[runtime].provider)) {
     return yield* new LocalAgentRefused({ reason: MISSING_HARNESS_REFUSAL[runtime] });
   }
 
@@ -548,40 +473,21 @@ const deviceChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 /**
- * The machine of the workspace's a Start names, where its workspace owns
- * it, it beat within `THIS_MAC.FRESH`, its setup is done, and its host runs
- * agents in VMs (`DEVICE_CAPABILITY.VM_AGENTS`); refused by name otherwise:
- * one gone, removed, another workspace's, or not there as away, one still
- * setting up or whose setup failed as such, and one not yet running VMs as
- * still preparing, since its host registers that once its agent image is
- * pulled. Note that neither its providers nor its GitHub sign-in are read,
- * because each agent runs in a VM of the agent image, which carries every
- * harness, on the starter's own credentials and the workspace's
- * installation.
+ * Why the account's device would refuse an agent on the runtime given, as a
+ * Start on it is refused where it lists none of the runtime's provider
+ * (`MISSING_HARNESS_REFUSAL`), whether or not it beats now, since an agent
+ * already on it waits for it; none where it runs that harness.
  */
-const workspaceMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
-  workspaceId: string,
+export const deviceHarnessRefusal = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
   deviceId: string,
-): Effect.fn.Return<AgentMachineChoice, StoreFailure | LocalAgentRefused, DatabaseServices> {
-  const standing = Option.getOrUndefined(yield* workspaceMachineStanding(workspaceId, deviceId));
-  const now = yield* Clock.currentTimeMillis;
+  runtime: NativeRuntime,
+): Effect.fn.Return<LocalAgentRefusal | undefined, StoreFailure, DatabaseServices> {
+  const offer = (yield* macOffers(userId)).find((each) => each.deviceId === deviceId);
 
-  if (
-    standing === undefined ||
-    standing.lastSeenAt.getTime() < now - Duration.toMillis(THIS_MAC.FRESH)
-  ) {
-    return yield* new LocalAgentRefused({ reason: LOCAL_AGENT_REFUSAL.MAC_AWAY });
-  }
+  if (offer?.providers.includes(HARNESS_SPEC[runtime].provider) === true) return undefined;
 
-  if (standing.setup !== null) {
-    return yield* new LocalAgentRefused({ reason: SETUP_REFUSAL[standing.setup] });
-  }
-
-  if (!standing.capabilities.includes(DEVICE_CAPABILITY.VM_AGENTS)) {
-    return yield* new LocalAgentRefused({ reason: LOCAL_AGENT_REFUSAL.PREPARING });
-  }
-
-  return { machine: AGENT_MACHINE.WORKSPACE, deviceId: standing.id };
+  return MISSING_HARNESS_REFUSAL[runtime];
 });
 
 /** Whether the account's device registered that it launches an agent on its own GitHub sign-in (`DEVICE_CAPABILITY.GITHUB_SIGN_IN`). */
@@ -661,12 +567,15 @@ export const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   let chosen: TurnPayer =
     first?.kind === PROVIDER_KEY_KIND.API_KEY
       ? { payer: AGENT_PAYER.API_KEY, subscriptionId: first.id }
-      : { payer: PLAN_PAYER[provider], subscriptionId: first?.id };
+      : { payer: planPayerOfHarness(harnessOfProvider(provider)), subscriptionId: first?.id };
 
   if (first === undefined) {
     chosen = (yield* keepsApiKey(userId, provider, rows, environment))
       ? { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined }
-      : { payer: PLAN_PAYER[provider], subscriptionId: soonestReset(plans, now)?.id };
+      : {
+          payer: planPayerOfHarness(harnessOfProvider(provider)),
+          subscriptionId: soonestReset(plans, now)?.id,
+        };
   }
 
   yield* recordAgentPayer(userId, agentId, chosen.payer, chosen.subscriptionId ?? null);
@@ -677,9 +586,7 @@ export const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 /**
  * Who pays for the next turn of the account's agent, chosen now and written
  * on the agent: a local agent's machine's own login, which needs no choice
- * (`AGENT_PAYER.MAC_SIGN_IN`); any other's, in the cloud or on a
- * workspace's machine, as `turnPayerOf` chooses it, since a workspace's
- * machine holds no login of the starter's.
+ * (`AGENT_PAYER.MAC_SIGN_IN`); any other's as `turnPayerOf` chooses it.
  */
 export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -844,7 +751,8 @@ export const providerPayerKinds = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   for (const provider of Object.values(MODEL_PROVIDER)) {
     const plan =
-      provider !== MODEL_PROVIDER.CURSOR && keptPlans(userId, provider, ring, rows).length > 0;
+      HARNESS_SPEC[harnessOfProvider(provider)].plan !== undefined &&
+      keptPlans(userId, provider, ring, rows).length > 0;
 
     const key = yield* keepsApiKey(userId, provider, rows, environment);
 

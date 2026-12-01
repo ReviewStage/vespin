@@ -4,16 +4,26 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ARCHIVE_WRITE_GUARD_RULE, namesArchiveWrite } from "./shared/archive-write-guard.ts";
 import { ARROW_KEY_GUARD_RULE, NAMES_ARROW_KEY } from "./shared/arrow-key-guard.ts";
+import { BAR_ITEM_GUARD_RULE } from "./shared/bar-item-guard.ts";
 import { BUSY_GUARD_RULE } from "./shared/busy-guard.ts";
+import {
+  CYCLE_BASELINE,
+  CYCLE_GUARD_PLUGIN,
+  CYCLE_GUARD_RULE,
+  cycleSuppressionProblems,
+} from "./shared/cycle-guard.ts";
 import { ENTITY_CHOICE_GUARD_RULE, isMobileSource } from "./shared/entity-choice-guard.ts";
 import { GITHUB_MODULE_GUARD_RULE, namesGitHubBypass } from "./shared/github-module-guard.ts";
 import { HEADING_GUARD_RULE } from "./shared/heading-guard.ts";
 import { HOST_READ_GUARD_RULE, isWatchedSource } from "./shared/host-read-guard.ts";
 import { KEPT_GUARD_RULE } from "./shared/kept-guard.ts";
+import { LIVE_QUERY_GUARD_RULE, LIVE_QUERY_HOOK } from "./shared/live-query-guard.ts";
 import { LIVE_REGION_GUARD_RULE } from "./shared/live-region-guard.ts";
 import { LUCIDE_GUARD_RULE } from "./shared/lucide-guard.ts";
+import { MESSAGE_BODY_GUARD_RULE, namesBodyPart } from "./shared/message-body-guard.ts";
 import { MESSAGE_BOX_GUARD_RULE, namesBoxPart } from "./shared/message-box-guard.ts";
 import { isOutsideUiNative, NATIVE_PRESS_GUARD_RULE } from "./shared/native-press-guard.ts";
+import { namesObjectKeys, OBJECT_KEYS_GUARD_RULE } from "./shared/object-keys-guard.ts";
 import { OPEN_PAGE_GUARD_RULE } from "./shared/open-page-guard.ts";
 import { namesEllipsisPlaceholder, PLACEHOLDER_GUARD_RULE } from "./shared/placeholder-guard.ts";
 import {
@@ -29,11 +39,13 @@ import { TYPESCRIPT_SOURCE } from "./shared/repository-path.ts";
 import { namesRetired, RETIRED_GUARD_RULE } from "./shared/retired.ts";
 import { ROW_BEHAVIOR_GUARD_RULE } from "./shared/row-behavior-guard.ts";
 import { namesSandboxDelete, SANDBOX_DELETE_GUARD_RULE } from "./shared/sandbox-delete-guard.ts";
+import { SCROLL_BAR_GUARD_RULE } from "./shared/scroll-bar-guard.ts";
 import { SETTINGS_ROW_END_GUARD_RULE } from "./shared/settings-row-end-guard.ts";
 import { isSettingsPage, SETTINGS_SECTION_GUARD_RULE } from "./shared/settings-section-guard.ts";
 import { SHADCN_FOCUS_GUARD_RULE, SHADCN_SOURCE } from "./shared/shadcn-focus-guard.ts";
 import { callsSubjectBuilder, SHORTCUT_FLAG_GUARD_RULE } from "./shared/shortcut-flag-guard.ts";
 import { SKELETON_GUARD_RULE } from "./shared/skeleton-guard.ts";
+import { namesStoreModel, STORE_FAILURE_GUARD_RULE } from "./shared/store-failure-guard.ts";
 import {
   isWatchedTest,
   SKIPPED_TEST_GUARD_RULE,
@@ -49,14 +61,21 @@ import { WRITE_MUTATION_GUARD_RULE } from "./shared/write-mutation-guard.ts";
  * directive that would silence `no-raw-press-outside-ui`, on one outside
  * `@repo/ui-native` holding one that would silence
  * `no-raw-press-outside-ui-native`, on any of the iOS app's TypeScript files
- * holding one that would silence `entity-choice-through-helper`, which has no
- * way past it, on any JSX-capable
+ * holding one that would silence `entity-choice-through-helper` or, where it
+ * draws JSX, `bar-item-titled`, neither of which has a way past it, on any
+ * JSX-capable file holding one that would silence `scroll-names-bar`, which
+ * has no way past it, on any
+ * of the iOS app's or its design system's TypeScript files naming
+ * `useLiveQuery` and holding one that would silence
+ * `live-query-through-window`, which has no way past it, on any JSX-capable
  * file holding one that would silence `skeleton-through-components`,
  * `settings-row-end`, `row-behavior-in-row`, whose list of row components
  * is the only way past it, on a Settings page's file holding one that would
  * silence `settings-section-declared`, which has no way past it, on any TypeScript file holding one that would
- * silence `one-message-box`, whose list of builders is the only way past it, or
- * `sandbox-delete-in-one-place`, whose list of deleters is the only way past it, or `async-press-needs-busy`, whose baseline is the
+ * silence `one-message-box`, whose list of builders is the only way past it,
+ * `one-message-body`, whose list of drawers is the only way past it, or
+ * `sandbox-delete-in-one-place`, whose list of deleters is the only way past it, or, where it
+ * imports a store model, `store-failure-logged`, which has no way past it, or `async-press-needs-busy`, whose baseline is the
  * only way past it, on a
  * JSX-capable file outside `@repo/ui` holding one that would silence
  * `no-open-page-from-button`, `no-raw-heading-outside-ui` or
@@ -68,7 +87,9 @@ import { WRITE_MUTATION_GUARD_RULE } from "./shared/write-mutation-guard.ts";
  * its helpers, `no-direct-view-storage`, whose baselines are the only way past
  * them, on any TypeScript file that names a placeholder and words ending in
  * an ellipsis and holds one that would silence `no-placeholder-ellipsis`,
- * which has no way past it, on any of the panel's or the design system's own
+ * which has no way past it, on any TypeScript file that calls `Object.keys`
+ * and holds one that would silence `no-object-keys-cast`, which has no way
+ * past it, on any of the panel's or the design system's own
  * TypeScript files
  * holding one that would silence `no-follow-outside-host-read`, which has no
  * way past it, or `write-through-mutation`, whose baseline is the only way
@@ -86,7 +107,10 @@ import { WRITE_MUTATION_GUARD_RULE } from "./shared/write-mutation-guard.ts";
  * `no-source-read-in-test`, which hold rules
  * root AGENTS.md's "Testing" says never bend, and on an `.oxlintrc.json` that
  * leaves any of them short of an error anywhere or whose `ignorePatterns`
- * hide a file one of them watches.
+ * hide a file one of them watches. It holds `import/no-cycle` the same way,
+ * but that the cycles `cycle-baseline.json` names each keep the one
+ * directive over their import that the baseline allows
+ * (`shared/cycle-guard.ts`), and the configuration must enable its plugin.
  */
 const REPOSITORY_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -131,11 +155,25 @@ const GUARDS = [
     remedy: "Move the press onto a @repo/ui-native component or variant instead",
   },
   {
+    rule: BAR_ITEM_GUARD_RULE,
+    sources: JSX_SOURCE,
+    watches: (absolute: string) => isMobileSource(absolute),
+    remedy:
+      "Hand the bar item its words as its title: a Button's children, or a Stack.Toolbar.Label among a Menu's",
+  },
+  {
     rule: ENTITY_CHOICE_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
     watches: (absolute: string) => isMobileSource(absolute),
     remedy:
       "Build the choice with @repo/ui-native's statusChoice, priorityChoice, personChoice, unassignedChoice, taskChoice, or repositoryChoice, or add a helper there for a new kind",
+  },
+  {
+    rule: SCROLL_BAR_GUARD_RULE,
+    sources: JSX_SOURCE,
+    watches: () => true,
+    remedy:
+      "Draw the scroll with @repo/ui-native's Scroll, naming whether the stack's bar follows it, or hand a List stackScrollEdge()",
   },
   {
     rule: SETTINGS_ROW_END_GUARD_RULE,
@@ -159,6 +197,17 @@ const GUARDS = [
       "Build the menu, rename, selection, or muted or unread state inside the row component every list of its kind draws, or name a new row component in tools/oxlint/vespin/row-behavior.json with its reason",
   },
   {
+    rule: MESSAGE_BODY_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    // A file that never names a part has nothing to silence; the guards' own tests spell fixtures.
+    watches: (absolute: string) =>
+      !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
+      existsSync(absolute) &&
+      namesBodyPart(readFileSync(absolute, "utf8")),
+    remedy:
+      "Draw the message through FeedMessage's rows (feed-message.tsx) or ChatMessageBody (manager-chat-tab.tsx), adding what it lacks there, or name a surface that differs on purpose in tools/oxlint/vespin/message-body.json with its reason",
+  },
+  {
     rule: MESSAGE_BOX_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
     // A file that never names a part has nothing to silence; the guards' own tests spell fixtures.
@@ -179,6 +228,17 @@ const GUARDS = [
       namesSandboxDelete(readFileSync(absolute, "utf8")),
     remedy:
       "Delete the agent's sandbox through packages/service/src/agents/session-sandboxes.ts, or name a file that must delete one in tools/oxlint/vespin/sandbox-deletes.json with its reason",
+  },
+  {
+    rule: STORE_FAILURE_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    // A file that imports no store model has no read for the rule to see; the guards' own tests spell fixtures.
+    watches: (absolute: string) =>
+      !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
+      existsSync(absolute) &&
+      namesStoreModel(readFileSync(absolute, "utf8")),
+    remedy:
+      "Write the failure down before the recovery passes over it, with Effect.tapError(logStoreFailure) or logStoreFailureAmong from packages/service/src/http/store-failure.ts",
   },
   {
     rule: GITHUB_MODULE_GUARD_RULE,
@@ -249,6 +309,17 @@ const GUARDS = [
     remedy: "Import the icon from @repo/ui/icons instead",
   },
   {
+    rule: LIVE_QUERY_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    // A file that never names the live query has nothing to silence; the guards' own tests spell fixtures.
+    watches: (absolute: string) =>
+      !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
+      existsSync(absolute) &&
+      readFileSync(absolute, "utf8").includes(LIVE_QUERY_HOOK),
+    remedy:
+      "Read the window through useWindow (apps/mobile/src/host/use-window.ts), which answers a read state",
+  },
+  {
     rule: PLACEHOLDER_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
     // A file that names no placeholder, or holds no words ending in an ellipsis, has nothing to silence; the guards' own tests spell fixtures.
@@ -258,6 +329,17 @@ const GUARDS = [
       namesEllipsisPlaceholder(readFileSync(absolute, "utf8")),
     remedy:
       "Drop the trailing ellipsis, so the placeholder ends on its last word; a value's shape such as `ghp_…` keeps its own",
+  },
+  {
+    rule: OBJECT_KEYS_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    // A file that never calls `Object.keys` has nothing to silence; the lint plugins' own sources, vendored rules among them, are no app code.
+    watches: (absolute: string) =>
+      !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/") &&
+      existsSync(absolute) &&
+      namesObjectKeys(readFileSync(absolute, "utf8")),
+    remedy:
+      "Read the keys through Effect's `Record.keys` (a record) or `Struct.keys` (a struct), which answer them typed",
   },
   {
     rule: PRESS_LISTENER_GUARD_RULE,
@@ -374,6 +456,45 @@ for (const guard of GUARDS) {
   if (problems.length === 0) continue;
   process.stderr.write(
     `error: ${guard.rule} takes no suppression. ${guard.remedy}:\n${problems.map((problem) => `  ${problem}`).join("\n")}\n`,
+  );
+  process.exitCode = 1;
+}
+
+/** Every source oxlint reads, which a new import cycle may run through. */
+const MODULE_SOURCE = /\.(?:[cm]?[jt]sx?)$/u;
+
+function cycleGuardProblems(): readonly string[] {
+  const problems: string[] = [];
+  const weakened = configWeakensGuard(config, CYCLE_GUARD_RULE);
+  if (weakened !== undefined) problems.push(`.oxlintrc.json: ${weakened}`);
+  const plugins: unknown =
+    config !== null && typeof config === "object" ? Reflect.get(config, "plugins") : undefined;
+  if (!Array.isArray(plugins) || !plugins.includes(CYCLE_GUARD_PLUGIN)) {
+    problems.push(`.oxlintrc.json: "plugins" must enable "${CYCLE_GUARD_PLUGIN}"`);
+  }
+  // The guards' own tests spell bare directives as fixtures, and oxlint ignores that tree anyway.
+  const watched = files.filter(
+    (file) =>
+      MODULE_SOURCE.test(file) &&
+      !file.startsWith("tools/oxlint/vespin/") &&
+      existsSync(path.join(REPOSITORY_ROOT, file)),
+  );
+  const listed = new Set(watched);
+  for (const file of Object.keys(CYCLE_BASELINE)) {
+    if (!listed.has(file))
+      problems.push(`cycle-baseline.json: ${file} does not exist; delete its row`);
+  }
+  for (const file of watched) {
+    const text = readFileSync(path.join(REPOSITORY_ROOT, file), "utf8");
+    problems.push(...cycleSuppressionProblems(file, text, CYCLE_BASELINE));
+  }
+  return problems;
+}
+
+const cycleProblems = cycleGuardProblems();
+if (cycleProblems.length > 0) {
+  process.stderr.write(
+    `error: ${CYCLE_GUARD_RULE} takes no suppression but cycle-baseline.json's. Break the cycle by moving what both modules share into a module of its own:\n${cycleProblems.map((problem) => `  ${problem}`).join("\n")}\n`,
   );
   process.exitCode = 1;
 }

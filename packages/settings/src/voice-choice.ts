@@ -83,11 +83,7 @@ export const OFFERED_VOICE_LIST: readonly LiveVoice[] = LIVE_VOICE_LIST.map((voi
   .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.index - b.index)
   .map(({ voice }) => voice);
 
-/**
- * The API names its voices in lowercase; on a control they read as names. The
- * default carries its status into the menu, so returning to it never needs
- * the README or a memory of what shipped.
- */
+/** The API names its voices in lowercase; on a control they read as names, the default marked as such. */
 export function voiceOptionLabel(voice: LiveVoice): string {
   const name = voice.charAt(0).toUpperCase() + voice.slice(1);
 

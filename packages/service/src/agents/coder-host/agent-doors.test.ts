@@ -19,7 +19,6 @@ import {
   saveDescriptionText,
   updateTask,
 } from "@repo/database/models/task-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -36,7 +35,6 @@ import { inboxAttachmentAddress } from "@repo/features/inbox-attachment-link";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { Clock, Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { postInboxMessage, readInboxItem, taskInboxItems } from "../../inbox/inbox-store.js";
@@ -91,25 +89,11 @@ const ON_CLAUDE_CODE = {
   payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
 } as const;
 
-/** Task descriptions turned on or off for everyone in the agent's workspace, which its description tools stand on. */
-const descriptionsIn = (agent: Pick<Agent, "userId" | "organizationId">, on: boolean) =>
-  setWorkspaceExperiment({
-    organizationId: agent.organizationId,
-    experiment: EXPERIMENT.DESCRIPTIONS,
-    on,
-    by: agent.userId,
-  });
-
-/** An agent started as the member, its workspace's Task descriptions on. */
+/** An agent started as the member. */
 const describingAgent = (userId: string, started: NewAgent) =>
-  Effect.gen(function* () {
-    const { agent } = Option.getOrThrow(yield* createAgent(userId, started));
-    yield* descriptionsIn(agent, true);
+  Effect.map(createAgent(userId, started), (created) => Option.getOrThrow(created).agent);
 
-    return agent;
-  });
-
-/** An agent of the member's on the task named, with the brief given, its workspace's Task descriptions on. */
+/** An agent of the member's on the task named, with the brief given. */
 const agentOn = (
   userId: string,
   taskId: string,
@@ -337,7 +321,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
   );
 
   it.effect(
-    "an agent looks at a picture of another task's description of its workspace, and one of a task of another workspace its member is also in is refused, as is any where its workspace has Task descriptions off",
+    "an agent looks at a picture of another task's description of its workspace, and one of a task of another workspace its member is also in is refused",
     () =>
       Effect.gen(function* () {
         const { userId, admitted } = yield* openAgent();
@@ -353,7 +337,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 4, 2]),
         };
 
-        const look = (taskId: string, descriptionsOn = true) =>
+        const look = (taskId: string) =>
           Effect.gen(function* () {
             const kept = yield* keepDescriptionFileBytes(userId, taskId, picture);
             assert.equal(kept.status, DESCRIPTION_ATTACHMENT_KEEP.KEPT);
@@ -361,21 +345,14 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
             if (kept.status !== DESCRIPTION_ATTACHMENT_KEEP.KEPT) return assert.fail("no picture");
             const address = descriptionAttachmentAddress({ taskId, attachmentId: kept.id }, "acme");
 
-            return yield* runAgentLookAtPicture(
-              admitted,
-              unparsedWire({ address }),
-              descriptionsOn,
-              noSandbox,
-            );
+            return yield* runAgentLookAtPicture(admitted, unparsedWire({ address }), noSandbox);
           });
 
         const onSibling = yield* look(sibling.id);
         const outside = yield* look(elsewhere.id);
-        const descriptionsOff = yield* look(sibling.id, false);
 
         assert.equal(onSibling.status, PICTURE_LOOK_STATUS.LOOKED);
         assert.deepEqual(outside, pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE));
-        assert.deepEqual(descriptionsOff, pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE));
       }),
   );
 
@@ -414,7 +391,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
             const answer = yield* runAgentLookAtPicture(
               admitted,
               unparsedWire({ address }),
-              true,
               sandbox,
             );
 
@@ -491,12 +467,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
             const place = { kind: LINK_DESTINATION.INBOX_ITEM, taskId: on.taskId, itemId: item.id };
             const address = inboxAttachmentAddress(place, attachmentId, "acme");
 
-            return yield* runAgentLookAtPicture(
-              admitted,
-              unparsedWire({ address }),
-              true,
-              noSandbox,
-            );
+            return yield* runAgentLookAtPicture(admitted, unparsedWire({ address }), noSandbox);
           });
 
         const inWorkspace = yield* look(agent);
@@ -522,7 +493,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
         const call = (
           name: Parameters<typeof runAgentComment>[1],
           input: Readonly<Record<string, string | boolean>>,
-        ) => runAgentComment(admitted, name, unparsedWire({ taskId: sibling.id, ...input }), true);
+        ) => runAgentComment(admitted, name, unparsedWire({ taskId: sibling.id, ...input }));
 
         const read = yield* call(AGENT_TOOL.READ_COMMENTS, {
           status: DESCRIPTION_COMMENT_STATUS.OPEN,
@@ -576,7 +547,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
         const admitted = admittedOf(agent);
 
         const reply = (input: Readonly<Record<string, string>>) =>
-          runAgentComment(admitted, AGENT_TOOL.REPLY_TO_COMMENT, unparsedWire(input), true);
+          runAgentComment(admitted, AGENT_TOOL.REPLY_TO_COMMENT, unparsedWire(input));
 
         const outside = yield* reply({ taskId: elsewhere.id, thread: outsideThread, words: "x" });
 
@@ -584,7 +555,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           admitted,
           AGENT_TOOL.READ_COMMENTS,
           unparsedWire({ taskId: theirs.id, status: DESCRIPTION_COMMENT_STATUS.OPEN }),
-          true,
         );
 
         assert.deepEqual(outside, {

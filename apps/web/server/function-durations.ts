@@ -22,6 +22,7 @@ import { MEMBER_MCP_FUNCTION, MEMBER_MCP_METADATA_ROUTE } from "@repo/service/me
 import { MEMBER_MCP_PATH } from "@repo/service/member-mcp/resource";
 import { PAGE_LINK_ROUTE } from "@repo/service/pages/page-links";
 import { PREVIEW_LINK } from "@repo/service/previews/preview-links";
+import { MANAGER_FACE_PICTURE_PATH } from "@repo/service/slack/manager-face-picture-app";
 import { VOICE_CALL_LEASE } from "@repo/service/voice/voice-call-bounds";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
 
@@ -62,6 +63,7 @@ const FUNCTION_GROUP = {
   PAGE_SANDBOX: "page-sandbox",
   PREVIEW_PROXY: "preview-proxy",
   PULL_REQUEST_CHAPTERS: "pull-request-chapters",
+  MANAGER_FACE_PICTURE: "manager-face-picture",
 } as const;
 
 type FunctionGroup = (typeof FUNCTION_GROUP)[keyof typeof FUNCTION_GROUP];
@@ -123,6 +125,11 @@ const GROUPS: readonly GroupDefinition[] = [
   { file: FUNCTION_GROUP.PAGE_SANDBOX, routes: [routeKeyOf(PAGE_LINK_ROUTE.PATH)] },
   // Every request to a shared preview's host, in a function holding no other route for the same reason.
   { file: FUNCTION_GROUP.PREVIEW_PROXY, routes: [routeKeyOf(PREVIEW_LINK.PROXY_PATH)] },
+  // A Manager's face drawn for Slack carries resvg's WebAssembly inlined, kept off every other route's cold start.
+  {
+    file: FUNCTION_GROUP.MANAGER_FACE_PICTURE,
+    routes: [routeKeyOf(MANAGER_FACE_PICTURE_PATH)],
+  },
 ];
 
 /** The WebSocket services, each a function of its own: the terminal relay, the sandbox tunnel, the Browser tab's live view, and the live reads' socket. */

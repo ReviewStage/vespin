@@ -1,11 +1,18 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { descriptionSections } from "@repo/features/description-sections";
+import {
+  holderRepository,
+  holderTask,
+  holderWorkspaceId,
+  type InboxAnyHolder,
+} from "@repo/features/inbox-list-model";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import { type MentionPlace, sectionAnchors } from "@repo/features/mention-link";
 import type { CatalogModel } from "@repo/features/models-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
+import type { TaskListCollections } from "@repo/host/task-list-following";
 import {
   queryOptions,
   skipToken,
@@ -64,10 +71,23 @@ import { workspaceAgentSearchQueryOptions } from "./workspace-agent-search.js";
  * carries them and those words name as the service finds them, through
  * `useMentionAgentsReader`, each named by its task.
  *
- * The Inbox's box on a thread of a task hands what the task's page does
- * (`heldTaskMentions`), off that page: the description's sections as last saved
- * (`useSavedDescriptionText`), and the pages, agents, and pull requests the
- * Inbox holds of the task.
+ * Every place reads them through one of three hooks, so none wires its own:
+ * a task's page through `useHeldTaskMentions`; a place no task holds, New
+ * task's composer, an automation's prompt, and a Manager's own page, through
+ * `useTasklessMentions`; and the Inbox's box on a thread through
+ * `useHolderMentions`, which is the other two by what holds the thread. It
+ * hands what the thread's holder's own page does: for a task, what the
+ * task's page does (`heldTaskMentions`), off that page: the description's
+ * sections as last saved (`useSavedDescriptionText`), and the pages,
+ * agents, and pull requests the Inbox holds of the task; for a Manager or
+ * any agent on no task, what its own page does (`tasklessMentions`).
+ * The Inbox feed's cards and thread tabs, many drawn at once, read none of
+ * these: each wraps its box in `HolderPlaceMentions`, the same two built
+ * from one source the feed holds (`SharedMentionsProvider`), its
+ * workspace's agents read once for every card, a task's own agents and
+ * pull requests as the task list carries them, and its description read
+ * only once its `@` list first opens (`askText`), so a card mounting reads
+ * nothing.
  *
  * The page also carries a mention made elsewhere on it into the agent's
  * message box drawn there: the box drawn now takes it in (`useMentionBox`),
@@ -88,6 +108,8 @@ export interface TaskMentionsValue {
   /** The id of the workspace whose installation the repository is read through, where no task names it. */
   readonly workspaceId?: string | undefined;
   readonly text: () => string;
+  /** Asks for the description's words, which `text` answers once they land: a place that reads them only once an `@` list first opens, as a feed card's box does; none where they are at hand. */
+  readonly askText?: (() => void) | undefined;
   /** The pages agents showed on the task, which an `@` offers; none where no task holds the place. */
   readonly pages?: readonly MentionablePage[] | undefined;
   /** The task's coding agents, which an `@` offers first; none off a task. */
@@ -199,6 +221,273 @@ export function tasklessMentions(
   };
 }
 
+/** What names the workspace's agents an `@` offers: the tasks the window lists, which name each agent's task, and the models, which name its tab. */
+export interface MentionNaming {
+  readonly tasks: readonly { readonly id: string; readonly name: string }[];
+  readonly models: readonly CatalogModel[] | undefined;
+}
+
+/**
+ * The mentions of a place no task holds, read the one way for every such
+ * place: its workspace's agents through `useMentionAgentsReader`, and the
+ * rest through `tasklessMentions`, kept while the place says the same.
+ * None where no place is known yet.
+ */
+export function useTasklessMentions(
+  place: TasklessPlace,
+  naming: MentionNaming,
+  onOpenTask: MentionDoors["onOpenTask"],
+  onOpenFile?: MentionDoors["onOpenFile"],
+): TaskMentionsValue;
+export function useTasklessMentions(
+  place: TasklessPlace | undefined,
+  naming: MentionNaming,
+  onOpenTask: MentionDoors["onOpenTask"],
+  onOpenFile?: MentionDoors["onOpenFile"],
+): TaskMentionsValue | undefined;
+export function useTasklessMentions(
+  place: TasklessPlace | undefined,
+  naming: MentionNaming,
+  onOpenTask: MentionDoors["onOpenTask"],
+  onOpenFile?: MentionDoors["onOpenFile"],
+): TaskMentionsValue | undefined {
+  const readAgents = useMentionAgentsReader(place?.workspaceId, naming.tasks, naming.models);
+  const workspace = place?.workspace;
+  const workspaceId = place?.workspaceId;
+  const repository = place?.repository ?? null;
+
+  return useMemo(
+    () =>
+      workspace === undefined || workspaceId === undefined
+        ? undefined
+        : tasklessMentions(
+            { workspace, workspaceId, repository },
+            onOpenTask,
+            readAgents,
+            onOpenFile,
+          ),
+    [workspace, workspaceId, repository, onOpenTask, readAgents, onOpenFile],
+  );
+}
+
+/**
+ * What every place drawn among many shares for its `@`, as the Inbox
+ * feed's cards and its thread tabs do, a task's and an agent on no task's
+ * alike: the reader of one workspace's agents, read once for them all, the
+ * models that name them, the reader, the slug each workspace's links are
+ * written under, and what opening a task or a section does. Note that a
+ * card reads nothing of its own as it mounts, so a feed of many cards costs
+ * one reader, and each list reads only while it stands open.
+ */
+export interface SharedMentions {
+  /** The workspace whose agents `readAgents` reads. */
+  readonly workspaceId: string | undefined;
+  readonly readAgents: MentionAgentsReader | undefined;
+  readonly models: readonly CatalogModel[] | undefined;
+  /** The reader, whose own agents a task's list names as theirs. */
+  readonly me: string | undefined;
+  /** The slug a workspace's links are written under, by its id; its id until the workspaces are read. */
+  readonly slugOf: (workspaceId: string) => string;
+  readonly onOpenTask: MentionDoors["onOpenTask"];
+}
+
+/** A workspace as a link is written under it: its slug, or its id until it is read. */
+interface WorkspaceSlug {
+  readonly id: string;
+  readonly slug?: string | undefined;
+}
+
+const SharedMentionsContext = createContext<SharedMentions | undefined>(undefined);
+
+/** Hands the places under it one shared source of their mentions (`HolderPlaceMentions`, `AgentPlaceMentions`). */
+export function SharedMentionsProvider({
+  workspace,
+  workspaces,
+  naming,
+  me,
+  onOpenTask,
+  children,
+}: {
+  /** The workspace the places list, whose agents are read. */
+  workspace: WorkspaceSlug | undefined;
+  /** The account's other workspaces, whose slugs a place of one of them is written under. */
+  workspaces: readonly WorkspaceSlug[];
+  naming: MentionNaming;
+  me: string | undefined;
+  onOpenTask: MentionDoors["onOpenTask"];
+  children: ReactNode;
+}): React.JSX.Element {
+  const workspaceId = workspace?.id;
+  const listedSlug = workspace?.slug;
+  const { models } = naming;
+  const readAgents = useMentionAgentsReader(workspaceId, naming.tasks, models);
+
+  const value = useMemo<SharedMentions>(
+    () => ({
+      workspaceId,
+      readAgents,
+      models,
+      me,
+      slugOf: (id) =>
+        (id === workspaceId ? listedSlug : undefined) ??
+        workspaces.find((each) => each.id === id)?.slug ??
+        id,
+      onOpenTask,
+    }),
+    [workspaceId, listedSlug, readAgents, models, me, workspaces, onOpenTask],
+  );
+
+  return <SharedMentionsContext value={value}>{children}</SharedMentionsContext>;
+}
+
+/**
+ * Hands the places under it what an agent on no task's own page offers an
+ * `@` (`tasklessMentions`), its repository's files, its skills, the
+ * servers, its workspace's people, and its agents, read through the shared
+ * source above it, so a box of a Manager's thread off the Manager's page
+ * offers what the page's own box does. Its files open on GitHub, since no
+ * File tab stands beside it. Under no shared source it hands what stands
+ * above it, as a Manager's own page does.
+ */
+export function AgentPlaceMentions({
+  agent,
+  children,
+}: {
+  agent: { readonly workspaceId: string; readonly repository: string | null };
+  children: ReactNode;
+}): React.JSX.Element {
+  const shared = useContext(SharedMentionsContext);
+  const { workspaceId, repository } = agent;
+
+  const value = useMemo(
+    () =>
+      shared === undefined
+        ? undefined
+        : tasklessMentions(
+            { workspace: shared.slugOf(workspaceId), workspaceId, repository },
+            shared.onOpenTask,
+            // Note that the shared reader reads one workspace's agents, so an agent of another offers none rather than the wrong ones.
+            shared.workspaceId === workspaceId ? shared.readAgents : undefined,
+          ),
+    [shared, workspaceId, repository],
+  );
+
+  // Note that under no shared source the page's own mentions stand as they are, its box's place on the page among them.
+  if (value === undefined) return <>{children}</>;
+
+  return <TaskMentions value={value}>{children}</TaskMentions>;
+}
+
+/**
+ * A task's agents and their pull requests as the task list carries them,
+ * read at the call, as an `@` list reads them when it opens: so a place
+ * reads nothing of its own for them, and a step of a turn hands it nothing
+ * new.
+ */
+function listedTaskAgents(
+  collections: Pick<TaskListCollections, "agents" | "agentPullRequests">,
+  taskId: string,
+  models: readonly CatalogModel[] | undefined,
+  me: string | undefined,
+): HeldAgents {
+  const own = () => collections.agents.toArray.filter((agent) => agent.taskId === taskId);
+
+  return {
+    models,
+    me,
+    get agents() {
+      return own().filter((agent) => agent.archivedAt === undefined);
+    },
+    get archived() {
+      return own().filter((agent) => agent.archivedAt !== undefined);
+    },
+    get pullRequests() {
+      return new Map(
+        collections.agentPullRequests.toArray
+          .filter((each) => each.taskId === taskId)
+          .map((each) => [each.agentId, each.pullRequest]),
+      );
+    },
+  };
+}
+
+/**
+ * Hands the places under it what a task's own page offers an `@`
+ * (`heldTaskMentions`), off that page and read through the shared source
+ * above it, so a feed card's box on a thread of the task offers what the
+ * Inbox's box on it does, at no read of its own as the card mounts: its
+ * workspace's people, tasks, and agents, its repository's files, its own
+ * agents and their pull requests as the task list carries them, and its
+ * description's sections, read only once its `@` list first opens
+ * (`askText`). No pages, which only a read of the task holds. Its files
+ * open on GitHub, since no File tab stands beside it. Under no shared
+ * source it hands what stands above it, as a Manager's page's Inbox tab
+ * does.
+ */
+function TaskPlaceMentions({
+  task,
+  children,
+}: {
+  task: TaskSummary;
+  children: ReactNode;
+}): React.JSX.Element {
+  const shared = useContext(SharedMentionsContext);
+  const collections = useTaskListCollections();
+  const [asked, setAsked] = useState(false);
+  const text = useSavedDescriptionText(task, asked);
+  const askText = useCallback(() => setAsked(true), []);
+
+  const value = useMemo(
+    () =>
+      shared === undefined
+        ? undefined
+        : heldTaskMentions(
+            task,
+            shared.slugOf(task.workspaceId),
+            text,
+            {
+              pages: undefined,
+              agents: listedTaskAgents(collections, task.id, shared.models, shared.me),
+              // Note that the shared reader reads one workspace's agents, so a task of another offers none rather than the wrong ones.
+              readAgents: shared.workspaceId === task.workspaceId ? shared.readAgents : undefined,
+            },
+            { onOpenTask: shared.onOpenTask, onOpenFile: undefined },
+            asked ? undefined : askText,
+          ),
+    [shared, collections, task, text, asked, askText],
+  );
+
+  if (value === undefined) return <>{children}</>;
+
+  return <TaskMentions value={value}>{children}</TaskMentions>;
+}
+
+/**
+ * Hands the places under it what the page of the thread's holder offers an
+ * `@`, through the shared source above it: a task's (`TaskPlaceMentions`)
+ * or an agent on no task's (`AgentPlaceMentions`), so every card of the
+ * feed offers its holder's mentions the one way.
+ */
+export function HolderPlaceMentions({
+  holder,
+  children,
+}: {
+  holder: InboxAnyHolder;
+  children: ReactNode;
+}): React.JSX.Element {
+  const task = holderTask(holder);
+
+  if (task !== undefined) return <TaskPlaceMentions task={task}>{children}</TaskPlaceMentions>;
+
+  return (
+    <AgentPlaceMentions
+      agent={{ workspaceId: holderWorkspaceId(holder), repository: holderRepository(holder) }}
+    >
+      {children}
+    </AgentPlaceMentions>
+  );
+}
+
 /** The agents of no read. */
 const NO_AGENTS: readonly MentionableAgent[] = [];
 
@@ -218,11 +507,13 @@ interface TaskHolding {
  * thread of the task does: the description and its sections, read off `text`, its
  * saved words; the pages agents showed on it; its standing agents, offered
  * first; the workspace's, through `readAgents`; and the pull requests its
- * agents published. Note that while `text` is unread no chip of the
+ * agents published; `askText` where the words are read only once asked
+ * for. Note that the value is built with getters, so it is never spread,
+ * which would read them. While `text` is unread no chip of the
  * thread is judged against the description's sections, since none would be found
  * and each would be drawn gone.
  */
-export function heldTaskMentions(
+function heldTaskMentions(
   task: Pick<TaskSummary, "id" | "name" | "repository">,
   workspace: string,
   text: string | undefined,
@@ -231,6 +522,7 @@ export function heldTaskMentions(
     MentionDoors,
     "onOpenTask" | "onOpenFile" | "onOpenTurnChanges" | "agentOf" | "pullRequestOf"
   >,
+  askText?: () => void,
 ): TaskMentionsValue {
   const holder = { taskId: task.id };
   const { repository } = task;
@@ -241,6 +533,7 @@ export function heldTaskMentions(
     workspace,
     repository,
     text: () => text ?? "",
+    askText,
     pages,
     // Note that the agents and their pull requests are read as an `@` list reads them, so a step of a turn hands the place no new value.
     get agents() {
@@ -305,13 +598,16 @@ async function newestRevisionText(taskId: string): Promise<string | null> {
  * version history's acts and again once a save moves the task's stamp,
  * the words last read standing meanwhile; none until first read, or where
  * the read failed. A description with no revision yet has no words to offer.
+ * A place that offers them only once asked (`askText`) reads no revision
+ * until `asked`, the host's held words standing all the same.
  */
-export function useSavedDescriptionText(
+function useSavedDescriptionText(
   task: Pick<TaskSummary, "id" | "updatedAt"> | undefined,
+  asked = true,
 ): string | undefined {
   const held = useQuery({ ...heldTaskQuery(task?.id), enabled: false }).data;
   const openText = held !== undefined && "task" in held ? held.task.description.body : undefined;
-  const reading = openText === undefined ? task?.id : undefined;
+  const reading = openText === undefined && asked ? task?.id : undefined;
   const savedAt = task?.updatedAt;
 
   const revision = useQuery({
@@ -324,6 +620,93 @@ export function useSavedDescriptionText(
   if (openText !== undefined) return openText;
 
   return reading === undefined ? undefined : (revision.data ?? undefined);
+}
+
+/** The doors a task's chips open through, as its page or a place off it hands them. */
+type HeldTaskDoors = Pick<
+  MentionDoors,
+  "onOpenTask" | "onOpenFile" | "onOpenTurnChanges" | "agentOf" | "pullRequestOf"
+>;
+
+/**
+ * The mentions of a task, read the one way wherever they are offered: its
+ * page, and the Inbox's box on a thread of it (`useHolderMentions`). The
+ * workspace's agents are read through `useMentionAgentsReader` and the rest
+ * through `heldTaskMentions`, kept while what they are made of stands, so a
+ * page handing steady doors draws nothing under it again. None until the
+ * task and the workspace its mentions are written under are known.
+ */
+export function useHeldTaskMentions(
+  task: Pick<TaskSummary, "id" | "name" | "repository" | "workspaceId"> | undefined,
+  workspace: string | undefined,
+  text: string | undefined,
+  held: Omit<TaskHolding, "readAgents">,
+  naming: MentionNaming,
+  doors: HeldTaskDoors,
+): TaskMentionsValue | undefined {
+  const readAgents = useMentionAgentsReader(task?.workspaceId, naming.tasks, naming.models);
+  const { pages, agents } = held;
+  const { onOpenTask, onOpenFile, onOpenTurnChanges, agentOf, pullRequestOf } = doors;
+
+  return useMemo(
+    () =>
+      task === undefined || workspace === undefined
+        ? undefined
+        : heldTaskMentions(
+            task,
+            workspace,
+            text,
+            { pages, agents, readAgents },
+            { onOpenTask, onOpenFile, onOpenTurnChanges, agentOf, pullRequestOf },
+          ),
+    [
+      task,
+      workspace,
+      text,
+      pages,
+      agents,
+      readAgents,
+      onOpenTask,
+      onOpenFile,
+      onOpenTurnChanges,
+      agentOf,
+      pullRequestOf,
+    ],
+  );
+}
+
+/**
+ * What the Inbox's box on a thread offers an `@`, whatever holds the
+ * thread: a task's thread what the task's page does (`heldTaskMentions`),
+ * its description's sections as last saved; a thread on no task, a
+ * Manager's, what the agent's own page does (`tasklessMentions`), its
+ * repository's files where it works on one, its skills, the servers, and
+ * the workspace's agents. Either is read under `workspace`, the slug the
+ * thread's links are written under; none until a thread is chosen.
+ */
+export function useHolderMentions(
+  holder: InboxAnyHolder | undefined,
+  workspace: string | undefined,
+  held: Omit<TaskHolding, "readAgents">,
+  naming: MentionNaming,
+  doors: Pick<MentionDoors, "onOpenTask" | "onOpenFile">,
+): TaskMentionsValue | undefined {
+  const task = holderTask(holder);
+  const text = useSavedDescriptionText(task);
+  const ofTask = useHeldTaskMentions(task, workspace, text, held, naming, doors);
+  const repository = holder === undefined ? null : holderRepository(holder);
+
+  // Note that a thread on no task names a file only where its agent works on a repository, as its own page does.
+  const ofAgent = useTasklessMentions(
+    holder === undefined || task !== undefined || workspace === undefined
+      ? undefined
+      : { workspace, workspaceId: holderWorkspaceId(holder), repository },
+    naming,
+    doors.onOpenTask,
+    repository === null ? undefined : doors.onOpenFile,
+  );
+
+  return task === undefined ? ofAgent : ofTask;
 }
 
 /**

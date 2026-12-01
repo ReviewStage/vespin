@@ -1,9 +1,10 @@
 /**
- * live-pages.ts -- a delta read's whole answer in pages: which builds read them, the page a reader asks for next, and the parent rows each page carries.
+ * live-pages.ts -- a delta read's whole answer in pages: the page a reader asks for next, which builds took a first page for the whole answer, and the parent rows each page carries.
  *
  * A whole answer to a busy account is megabytes, which a phone decodes in
- * one stretch on its one JS thread. So a build that reads pages
- * (`readsPages`) is answered one page at a time, newest first: each page is
+ * one stretch on its one JS thread. So a reader that follows pages, which
+ * says so by naming the first (`LIVE_FIRST_PAGE`) on a read past its sync
+ * id, is answered a whole answer one page at a time, newest first: each page is
  * a few of the read's parent rows (a task, an inbox item) with every row of
  * its other parts that rides with them (its agents, its thread), read
  * through the read's own statements narrowed to those parents, so a page
@@ -26,16 +27,26 @@
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { presentedClient } from "@repo/features/client-identity";
 import { ORDER } from "@repo/features/live-read";
 import { and, asc, desc, or, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import { Effect, Option, Schema } from "effect";
+import { Context, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_REFUSAL, type HostedRefusal } from "../http/http-effect.js";
 
-/** The first hosted API version whose builds read a whole answer in pages (`client-identity.ts`'s `HOSTED_API_VERSION`). */
-const PAGED_API_VERSION = 10;
+/**
+ * The settled id the service stood at once the builds answered a whole
+ * answer in pages before any followed them (#10886) were answered whole
+ * again (#11234). A sync id below it may have come with a first page taken
+ * for the whole answer, whatever version the build sends now, since one that
+ * took a page and was updated since keeps the rows and the sync id it kept
+ * them at; every answer since names one at or past it, so a reader past one
+ * below it is answered whole once, and past ids after. A reference, so a
+ * test whose database stands far below it reads past its own ids.
+ */
+export const FirstPagesHealedAt = Context.Reference<number>("@repo/service/FirstPagesHealedAt", {
+  defaultValue: () => 44_749_068,
+});
 
 /** Which way the parents stand by one of their columns. */
 type PageOrder = (typeof ORDER)[keyof typeof ORDER];
@@ -83,13 +94,6 @@ type PageParentOrder = readonly (readonly [PgColumn, PageOrder])[];
 interface PageParents {
   readonly keys: readonly string[];
   readonly next: Option.Option<string>;
-}
-
-/** Whether the build asking reads a whole answer in pages. */
-export function readsPages(request: Request): boolean {
-  const client = presentedClient(request.headers);
-
-  return client !== undefined && client.apiVersion >= PAGED_API_VERSION;
 }
 
 /** The page a reader names, read; refused as invalid where it does not read as one. */

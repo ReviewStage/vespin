@@ -29,7 +29,6 @@ import {
 import { INBOX_ASK } from "@repo/features/inbox-wire";
 import { DateTime, Duration, Effect, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
-import { TASKLESS_LIVE } from "../agents/taskless-reads.js";
 import {
   markInboxItemRead,
   postInboxMessage,
@@ -86,6 +85,8 @@ const itemTopics = (world: InboxWorld): readonly SyncTopic[] => [
   [TOPIC.WORKSPACE, world.workspaceId],
   [TOPIC.ACCOUNT, world.owner],
   [TOPIC.ACCOUNT, world.teammate],
+  [TOPIC.ACCOUNT_INBOX, world.owner],
+  [TOPIC.ACCOUNT_INBOX, world.teammate],
 ];
 
 /** A read as one reader follows it: its definition, and the params its procedure binds. */
@@ -118,10 +119,7 @@ const wakes = <A, E, R>(
 /** The four reads of the world's inbox, as the member follows them. */
 const inboxReadsOf = (world: InboxWorld, userId: string) => ({
   account: [accountInboxRead, { userId, repositoryless: "" }] as const,
-  items: [
-    inboxItemsRead,
-    { userId, since: "0", settledSince: "0", taskless: TASKLESS_LIVE.LEFT_OUT },
-  ] as const,
+  items: [inboxItemsRead, { userId, since: "0", settledSince: "0" }] as const,
   task: [taskInboxRead, { userId, id: world.taskId }] as const,
   agent: [agentInboxRead, { userId, id: world.agentId }] as const,
 });
@@ -215,6 +213,7 @@ it.layer(SUITE)("what moves an inbox notifies", (it) => {
           markInboxItemRead(world.teammate, itemId),
           [
             [TOPIC.ACCOUNT, world.teammate],
+            [TOPIC.ACCOUNT_INBOX, world.teammate],
             [TOPIC.TASK, world.taskId],
             [TOPIC.AGENT, world.agentId],
           ],
@@ -236,6 +235,8 @@ it.layer(SUITE)("what moves an inbox notifies", (it) => {
         const ownerTopics: readonly SyncTopic[] = [
           [TOPIC.WORKSPACE, world.workspaceId],
           [TOPIC.ACCOUNT, world.owner],
+          [TOPIC.WORKSPACE_AUTOMATIONS, world.workspaceId],
+          [TOPIC.ACCOUNT_INBOX, world.owner],
         ];
 
         const made = yield* wakes(

@@ -1,5 +1,6 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { automationRunReasonSchema } from "./automation-wire.js";
+import { AUTOMATION_RUN_REASON } from "./automation-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 
 /**
@@ -59,6 +60,19 @@ export const ACCOUNT_INBOX_ARCHIVED = {
 export const ACCOUNT_INBOX_REPOSITORYLESS = {
   QUERY: "repositoryless",
   INCLUDE: "include",
+} as const;
+
+/**
+ * The query a reader names to be carried the task list's rows of each task
+ * the read names that the live list holds not (`ACCOUNT_INBOX_READ`'s
+ * `outsideTasks` and `outsideAgents`), so it draws them without reading
+ * each alone. Note that only an ask past no digest is carried them, since a
+ * held poll's look would read them every few seconds, and that a build from
+ * before it never asks and is carried none.
+ */
+export const ACCOUNT_INBOX_OUTSIDE = {
+  QUERY: "outside",
+  CARRY: "carry",
 } as const;
 
 /** One open item as the account's read carries it: where it waits, who posted it, and what it is called. */
@@ -194,7 +208,10 @@ export const accountFailedRunSchema = EffectSchema.Struct({
   automationId: wireUuidSchema,
   automationName: EffectSchema.String,
   workspaceId: EffectSchema.String,
-  reason: EffectSchema.NullOr(automationRunReasonSchema),
+  /** A reason this build does not know reads as the agents not answering, which says only that the run did not start. */
+  reason: EffectSchema.NullOr(
+    literalsReadingUnknown(Object.values(AUTOMATION_RUN_REASON), AUTOMATION_RUN_REASON.UNAVAILABLE),
+  ),
   /** Epoch milliseconds the run failed. */
   failedAt: countedNumber,
 });

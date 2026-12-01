@@ -24,8 +24,8 @@ import {
 } from "../auth/auth-policy.js";
 import type { WireValue } from "../core.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { githubProcedures } from "./github-procedures.js";
 import { type GitHubUnlink, githubUnlink } from "./github-unlink.js";
 
@@ -234,7 +234,7 @@ const openService = Effect.gen(function* () {
         ),
       );
 
-      const handle = hostedFetch({
+      const handle = hostedFetchAsClient({
         github: githubProcedures({
           resolveUserId: (incoming) =>
             Effect.succeed(

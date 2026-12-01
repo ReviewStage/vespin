@@ -55,13 +55,13 @@ Every token is a `--ui-*` custom property under `src/tokens/`.
   | `--ui-type-toolbar-title-*` | 15 / 20 | 15 / 20 | 15 / 20 |
   | `--ui-page-inset` | 48px (24px under 480px of content) | 24px | 24px |
   | `--ui-control-gap`, `--ui-icon-gap` | 8px | 8px | 8px |
+  | `--ui-icon-gap-compact`, `--ui-icon-gap-regular` (with `--ui-icon-gap` the row step) | 4 / 6px | 4 / 6px | 4 / 6px |
   | `--ui-field-gap`, `--ui-section-gap` | 16px | 16px | 16px |
   | `--ui-page-section-gap` | 32px | 32px | 32px |
   | `--ui-tight-gap`, `--ui-item-gap`, `--ui-block-gap` | 4 / 6 / 12px | 4 / 6 / 12px | 4 / 6 / 12px |
   | `--ui-row-inset`, `--ui-list-inset` | 8 / 12px | 8 / 12px | 8 / 12px |
   | `--ui-menu-row-height` | 32px | 44px | 32px |
   | `--ui-touch-target` | 44px | 44px | 44px |
-  | `--ui-scroll-fade` | 26px | 24px | 24px |
   | `--ui-scroll-band` | 32px | 32px | 32px |
 
   A compact site's roles hold only with a fine pointer: on a coarse one
@@ -262,7 +262,7 @@ sheets and tests read. What stays in their sheets is what a utility would
 get wrong: what a `Stack` asks of the items it holds, which the held
 component's own sheet must still outrank; the narrow-room container
 queries, and the properties those queries undo, since a sheet's rule cannot
-undo a utility; the `:has()` rules; the settings page's scroll fade; and a
+undo a utility; the `:has()` rules; and a
 skeleton's boxes, whose classes name themselves a skeleton's.
 
 ## Icons
@@ -451,6 +451,7 @@ is refused where it reaches Tailwind's own scale (`text-sm`, `font-medium`,
 | `grid-columns` | A block grid that places its items (`place-items-*`, `justify-items-*`, `place-items: center`) and names no columns | Name them, `grid-cols-1` (`minmax(0, 1fr)`), under the grid's own variants (`sm:grid-cols-1` leaves a phone's column `auto`, as `grid-cols-none` and `[auto]` do everywhere), so the column is the box's width: an `auto` column grows to its item's widest line, and a card or a sheet whose width is a share of it (`min(520px, 100%)`) then centers in a column wider than the screen and stands off its edge on a phone, as New task's Relation sheet did. A grid drawn inline (`inline-grid`) is sized by what it holds and passes |
 | `edge-clip` | A box that rounds its corners, draws a border, and clips what it holds (`overflow` hidden or clip), in one rule or one class list under one set of variants | Keep the border, corner, ground, and shadow on the frame, drop its clip, and clip what it holds with `EdgeClip` inside it, its corner inherited: Chromium clips a layer it composites apart, a playing video and the bar over it among them, at the frame's outer corner, so on one box it paints over the inside of the border's curve, as the file viewer's recording did at its card's foot |
 | `fold-motion` | A transition or animation on a fold's body, root, or chevron (`.ui-disclosure-body`, `[data-disclosure]`, `.ui-disclosure-turn`), `disclosure.css` included | Nothing: every fold built on `useDisclosureFold` (a `Disclosure`, a `GroupHeader`, a transcript's `Fold`) opens and closes at once, its chevron standing turned while open, and what stands under it jumps to its new place, as a setting's revealed rows do |
+| `still-mark` | An animation, a transition, or a mask (an animated image's among them) on the working mark or its cells (`.ui-working-mark`, `-dot`, `-track`) through no compound keyed to the window's one lap (`.ui-working-mark[data-lap]`), or a motion or mask utility in a class string naming them | Nothing: every repeated mark stands still on its four lit cells (#11151). A lap played on every mark cost the renderer and the GPU by the mark, as the Inbox feed's did. One mark a window may lap: ask with `WorkingMark`'s `motion={WORKING_MARK_MOTION.LAP}`, and the window's newest asker alone plays it |
 
 No comment silences it, and it refuses one that asks to
 (`style-guard-disable`). A rule that had places left when it landed starts

@@ -22,10 +22,14 @@
  * (`@repo/host/node`) and `expo-sqlite` on the iPhone. A host given none
  * keeps no store and runs in memory. Nothing here imports a Node module,
  * since the iPhone bundle loads it.
+ *
+ * Where the platform keeps collections on disk, two more files stand in the
+ * account's folder beside it: the collections (`collections.sqlite`) and
+ * the words their Inbox messages say (`words.sqlite`, `kept-words.ts`),
+ * each driven through the platform's async API.
  */
 
 import { AUTOMATIONS_READ } from "@repo/features/automation-live";
-import { inboxItemSchema } from "@repo/features/inbox-wire";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import {
   agentSectionEntrySchema,
@@ -35,14 +39,29 @@ import {
 import { repositoryPinSchema } from "@repo/features/task-wire";
 import { WORKSPACE_INVITATIONS_READ, WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
 import { workspaceSchema } from "@repo/features/workspace-wire";
-import { Context, Data, Effect, Path, Schema, type Scope } from "effect";
+import type { KeepCollection, StoredKind } from "@repo/sync";
+import { Context, Data, Effect, Option, Path, Schema, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import { placedInboxItemSchema } from "./inbox-collections.js";
+import {
+  type KeptWords,
+  type KeptWordsDatabase,
+  keptWordsIn,
+  keptWordsInMemory,
+  keptWordsOnceOpen,
+} from "./kept-words.js";
 
 /** The folder every account's own folder stands in, under the state root. */
 const ACCOUNTS_FOLDER = "accounts";
 
 /** The database's file, in the account's folder. */
 const DATABASE_FILE = "local.sqlite";
+
+/** The file the account's collections kept on disk whole stand in, beside the database, so its writes never wait on the database's. */
+const COLLECTIONS_FILE = "collections.sqlite";
+
+/** The file the words each kept Inbox message says stand in, beside the collections, which a search reads (`kept-words.ts`). */
+const WORDS_FILE = "words.sqlite";
 
 /** The account's folder, which only the user may enter. */
 const FOLDER_MODE = 0o700;
@@ -116,7 +135,7 @@ const keptRowsSchema = Schema.Struct({
   members: WORKSPACE_MEMBERS_READ.rows,
   invitations: WORKSPACE_INVITATIONS_READ.rows,
   automations: AUTOMATIONS_READ.rows,
-  inbox: Schema.Array(inboxItemSchema),
+  inbox: Schema.Array(placedInboxItemSchema),
 });
 
 /**
@@ -151,9 +170,68 @@ export interface LocalDatabaseConnection {
   readonly close: () => void;
 }
 
+/** A database of collections kept on disk whole, as the platform opened it: how a stored kind's collection is kept in it, and its close. */
+export interface KeptCollectionsDatabase {
+  readonly keep: (stored: StoredKind) => KeepCollection;
+  readonly close: () => Promise<void>;
+  /** The persistence's cache generations, by which a retired kind's collection is dropped (`retiredCollectionsDropped`); none where it keeps none. */
+  readonly generations?: CacheGenerations | undefined;
+}
+
+/**
+ * What TanStack's SQLite persistence answers of its collections' cache
+ * generations (its `PersistenceAdapter`): a claim on a collection's
+ * current generation, its rotation to a new empty one, which retires the
+ * one claimed, and a claim's release, after which the persistence drops
+ * every retired generation no claim holds, its tables and its registry
+ * rows alike, as it does on any claim.
+ */
+export interface CacheGenerations {
+  readonly claimCacheGeneration?: (collectionId: string) => Promise<{ readonly claimId: string }>;
+  readonly rotateCacheGeneration?: (
+    collectionId: string,
+    claimId: string,
+  ) => Promise<{ readonly claimId: string }>;
+  readonly releaseCacheGenerationClaim?: (claimId: string) => Promise<void>;
+}
+
+/**
+ * The names stored kinds were kept under that no build reads now, whose
+ * collections are dropped as the account's collections open: `inboxItem`,
+ * the Inbox's whole items the iPhone kept until its threads were kept lean
+ * beside their messages (`INBOX_THREAD`, `INBOX_MESSAGE`). Note that a name
+ * is never reused once listed here, since a kind kept under it would be
+ * dropped at each open.
+ */
+const RETIRED_STORED = ["inboxItem"] as const;
+
 /** The platform's SQLite: opens the database at `file`, creating it where it stands not, or throws. */
 export interface LocalDatabaseDriverSeam {
   readonly open: (file: string) => LocalDatabaseConnection;
+  /**
+   * Opens the database of collections kept on disk whole at `file` through
+   * TanStack DB's persistence for the platform, or rejects; none where the
+   * platform keeps every kind in memory, as the Mac does.
+   */
+  readonly collections?: (file: string) => Promise<KeptCollectionsDatabase>;
+  /**
+   * Opens the database at `file` through the platform's async API, whose
+   * statements run off the JavaScript thread, or rejects: where the kept
+   * messages' words stand beside the collections (`kept-words.ts`). None
+   * where the platform keeps no collections; where it keeps them and gives
+   * none, the words are kept in memory.
+   */
+  readonly words?: (file: string) => Promise<KeptWordsDatabase>;
+}
+
+export type { KeptWordsDatabase } from "./kept-words.js";
+
+/** The account's kept collections as they opened: how a stored kind's collection is kept, and the words its kept messages say. */
+export interface KeptCollections {
+  readonly keep: KeptCollectionsDatabase["keep"];
+  readonly words: KeptWords;
+  /** Drops the collections of every retired kind (`RETIRED_STORED`); nothing where the persistence keeps no generations. */
+  readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
 }
 
 /** The SQLite driver the platform's launch provides; a host given none keeps no local database. */
@@ -173,7 +251,7 @@ export class LocalDatabaseFailed extends Data.TaggedError("LocalDatabaseFailed")
 }
 
 /** The SHA-256, in hex, of every kept row shape's JSON Schema and their generation (`KEPT_ROWS_GENERATION`). */
-const keptRowsHash: Effect.Effect<string> = Effect.map(
+export const keptRowsHash: Effect.Effect<string> = Effect.map(
   Effect.promise(() =>
     crypto.subtle.digest(
       "SHA-256",
@@ -287,6 +365,114 @@ export const openLocalDatabase = Effect.fn("host/openLocalDatabase")(function* (
     }),
     (connection) => Effect.sync(() => connection.close()),
   );
+});
+
+/**
+ * Drops the collection of each retired kind (`RETIRED_STORED`) from the
+ * account's collections through the persistence's own cache generations:
+ * claimed, rotated to a new empty generation, which retires the one that
+ * held its rows, and released, at which the persistence drops what it
+ * retired. Note that a generation another launch's claim still holds is
+ * dropped once that claim expires, at a later open, and a name with
+ * nothing kept is claimed and rotated all the same, a few small writes,
+ * since the persistence answers no question of what it keeps.
+ */
+function retiredCollectionsDropped(
+  generations: CacheGenerations | undefined,
+  accountId: string,
+): Effect.Effect<void, LocalDatabaseFailed> {
+  // Note that each is called on the persistence itself, whose methods read their own state.
+  if (
+    generations?.claimCacheGeneration === undefined ||
+    generations.rotateCacheGeneration === undefined ||
+    generations.releaseCacheGenerationClaim === undefined
+  )
+    return Effect.void;
+
+  return Effect.tryPromise({
+    try: async () => {
+      for (const name of RETIRED_STORED) {
+        const claim = await generations.claimCacheGeneration?.(name);
+
+        if (claim === undefined) continue;
+        const rotated = await generations.rotateCacheGeneration?.(name, claim.claimId);
+
+        if (rotated !== undefined) await generations.releaseCacheGenerationClaim?.(rotated.claimId);
+      }
+    },
+    catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
+  });
+}
+
+/**
+ * Opens `accountId`'s database of collections kept on disk whole under
+ * `stateRoot`, and the words its kept messages say beside it, for as long
+ * as the caller's scope stands, closing both as the scope closes, each file
+ * readable by the user alone as the database's is; none where the platform
+ * keeps none. Fails as `LocalDatabaseFailed` where the folder, a file, or
+ * the platform's persistence fails, so the caller keeps every kind, and the
+ * words, in memory instead.
+ */
+export const openKeptCollections = Effect.fn("host/openKeptCollections")(function* (
+  stateRoot: string,
+  accountId: string,
+): Effect.fn.Return<
+  KeptCollections | undefined,
+  LocalDatabaseFailed,
+  LocalDatabaseDriver | FileSystem.FileSystem | Path.Path | Scope.Scope
+> {
+  const { collections, words } = yield* LocalDatabaseDriver;
+
+  if (collections === undefined) return undefined;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const folder = yield* accountFolder(stateRoot, accountId);
+  const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
+
+  /** `name`'s file in the account's folder, made readable by the user alone where it stands not. */
+  const placedFile = (name: string) =>
+    Effect.gen(function* () {
+      const file = path.join(folder, name);
+
+      if (!(yield* fileSystem.exists(file)))
+        yield* fileSystem.writeFile(file, new Uint8Array(), { flag: "wx", mode: FILE_MODE });
+      yield* fileSystem.chmod(file, FILE_MODE);
+
+      return file;
+    }).pipe(Effect.mapError(failed));
+
+  const file = yield* placedFile(COLLECTIONS_FILE);
+
+  const opened = yield* Effect.acquireRelease(
+    Effect.tryPromise({ try: () => collections(file), catch: failed }),
+    (database) => Effect.promise(() => database.close()),
+  );
+
+  const retired = retiredCollectionsDropped(opened.generations, accountId);
+
+  if (words === undefined) return { keep: opened.keep, words: keptWordsInMemory(), retired };
+  // Note that a words file that cannot be placed costs the launch its search over messages alone, never the collections opened beside it.
+  const wordsFile = yield* placedFile(WORDS_FILE).pipe(Effect.option);
+
+  if (Option.isNone(wordsFile)) return { keep: opened.keep, words: keptWordsInMemory(), retired };
+
+  // Note that the words' database opens beside the launch rather than before it, since no first read waits on a search, so the kept Inbox is told as soon as the collections are.
+  const wordsDatabase = words(wordsFile.value);
+  // Note that a database that will not open is closed as nothing, the words kept in memory in its place (`keptWordsOnceOpen`).
+  wordsDatabase.catch(() => undefined);
+
+  yield* Effect.addFinalizer(() =>
+    Effect.promise(() =>
+      wordsDatabase.then(
+        (database) => database.close(),
+        () => undefined,
+      ),
+    ),
+  );
+
+  const keptWords = wordsDatabase.then(keptWordsIn);
+
+  return { keep: opened.keep, words: keptWordsOnceOpen(keptWords), retired };
 });
 
 /** Deletes `accountId`'s folder under `stateRoot`, its database and WAL files among it, as a sign-out does; one that stands not is already forgotten. */

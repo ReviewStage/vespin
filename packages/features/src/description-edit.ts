@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { applyPatch, structuredPatch } from "diff";
 import { Schema as EffectSchema } from "effect";
 import { descriptionCommentAnchorsSchema } from "./description-comment-wire.js";
@@ -73,7 +74,13 @@ export const DESCRIPTION_EDIT_REFUSAL = {
 export const descriptionEditAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ task: taskSchema, txid: EffectSchema.optionalKey(taskTxidSchema) }),
   EffectSchema.Struct({ conflict: descriptionEditConflictSchema }),
-  EffectSchema.Struct({ refused: EffectSchema.Literals(Object.values(DESCRIPTION_EDIT_REFUSAL)) }),
+  /** A refusal this build does not know reads as too long, the one it knows. */
+  EffectSchema.Struct({
+    refused: literalsReadingUnknown(
+      Object.values(DESCRIPTION_EDIT_REFUSAL),
+      DESCRIPTION_EDIT_REFUSAL.TOO_LONG,
+    ),
+  }),
 ]);
 
 export type DescriptionEditAnswer = typeof descriptionEditAnswerSchema.Type;

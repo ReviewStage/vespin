@@ -1,5 +1,5 @@
 /**
- * use-inline-description.ts -- a task's description edited in place on its page, as the desktop's and Notion's are: a press on its words puts the caret there, the words save on a pause, on Done, as the page is left and as the app goes to the background, and a conflict asks the panel's choice.
+ * use-inline-description.ts -- a task's description edited in place on its page, as the desktop's and Notion's are: a press on its words puts the caret there, the words save on a pause, on Done or the keyboard put away, as the page is left and as the app goes to the background, and a conflict asks the panel's choice.
  *
  * The editor is the panel's (`@repo/features/description-edit-model`), the
  * sheet's before it: the service lays a save over anything written
@@ -31,7 +31,6 @@ import {
   pendingSave,
 } from "@repo/features/description-edit-model";
 import { KEEP_MINE, lastEditConflict } from "@repo/features/description-edit-words";
-import { mentionPill } from "@repo/features/pill-words";
 import type { TasksEditAnswer } from "@repo/features/tasks-view";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -56,7 +55,7 @@ import {
   problemOf,
   refusalOf,
 } from "../screens/description-edit-screens.js";
-import { useMentionOffer } from "../use-mention-offer.js";
+import { useDocumentMentions } from "../use-document-mentions.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
 /** How long typing rests before the words save, as the panel's editor waits (`SAVE_PAUSE`). */
@@ -88,6 +87,8 @@ export interface InlineDescription {
   readonly start: (at?: PressedAt) => void;
   /** Saves what is typed and leaves the field once the service holds it. */
   readonly done: () => void;
+  /** Leaves the field as Done does once it gives up the keyboard, as Notes' and Notion's editing ends with the keyboard; not while a conflict asks its choice. */
+  readonly onBlur: () => void;
   readonly field: RefObject<DocumentFieldHandle | null>;
   /** Where the field takes the keyboard as it comes to stand: where the press landed, or the words' start. */
   readonly opensAt: DocumentFieldOpening | undefined;
@@ -199,7 +200,6 @@ export function useInlineDescription(
   const live = useRef(editor);
   const field = useRef<DocumentFieldHandle | null>(null);
   const [opening, setOpening] = useState<DocumentFieldOpening | undefined>(undefined);
-  const [atWord, setAtWord] = useState<CaretAtWord | undefined>(undefined);
   // Whether the page still stands, so a Try again after it went sends nothing it no longer holds.
   const standing = useRef(true);
 
@@ -213,13 +213,10 @@ export function useInlineDescription(
     setEditor(next);
   };
 
-  const mentions = useMentionOffer(
+  const { mentions: offered, onAtWord } = useDocumentMentions(
     { workspaceId, taskId, description: editing ? editor.draft : undefined },
-    {
-      word: editing ? atWord : undefined,
-      pick: (mention) => field.current?.pick(mentionPill(mention.name, mention.target)),
-      rewrite: (words) => field.current?.rewrite(words),
-    },
+    field,
+    editing,
   );
 
   const conflict =
@@ -374,16 +371,6 @@ export function useInlineDescription(
     if (editorCloses(live.current)) setEditing(false);
   };
 
-  const offered: DocumentPageMentions | undefined =
-    mentions === undefined
-      ? undefined
-      : {
-          groups: mentions.groups,
-          empty: mentions.empty,
-          crumb: mentions.crumb,
-          onPick: mentions.pick,
-        };
-
   // Note that the page's bar and dock read what the section publishes, so neither draws the page again.
   useEffect(() => {
     chrome.publish({ editing, mentions: offered });
@@ -408,13 +395,17 @@ export function useInlineDescription(
     editing,
     start,
     done,
+    // Note that a conflict's choice stands over the field, so its giving up the keyboard then leaves the choice to settle what is kept.
+    onBlur: () => {
+      if (editing && live.current.state.kind !== DOCUMENT_EDITOR_STATE.CONFLICT) done();
+    },
     field,
     opensAt: opening,
     draft: editor.draft,
     onChange: (words) => update(editorTyped(live.current, words)),
     editable: editor.sending === undefined || !editor.closing,
     problem: problemOf(editor, conflict?.note),
-    onAtWord: setAtWord,
+    onAtWord,
     mentions: offered,
   };
 }

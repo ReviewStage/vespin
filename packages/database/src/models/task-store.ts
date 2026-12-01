@@ -34,7 +34,7 @@ import {
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
 } from "@repo/features/task-wire";
-import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -266,17 +266,15 @@ const MachineSchema = Schema.Literals(Object.values(AGENT_MACHINE));
 
 /**
  * The column `column` names of the task's newest agent, any member's,
- * archived ones among them, but none on a workspace's machine; null for a
- * task with none. Note that a task holds no place of its own, so this is
- * what a released desktop is told the task runs on (`runsOnOf`), and
- * those desktops alone read it, none of which reads a workspace's machine.
+ * archived ones among them; null for a task with none. Note that a task
+ * holds no place of its own, so this is what a released desktop is told the
+ * task runs on (`runsOnOf`).
  */
 function newestAgentColumn<T>(column: typeof agentTable.machine | typeof agentTable.deviceId) {
   const newest = queryBuilder
     .select({ value: column })
     .from(agentTable)
-    // Note that the field is kept only for released desktops, none of which reads a workspace's machine, so it skips those agents for every build and leaves when the field does.
-    .where(and(eq(agentTable.taskId, task.id), ne(agentTable.machine, AGENT_MACHINE.WORKSPACE)))
+    .where(eq(agentTable.taskId, task.id))
     .orderBy(desc(agentTable.createdAt), desc(agentTable.id))
     .limit(1);
 
@@ -772,10 +770,7 @@ function runsOnOf(
 }
 
 /**
- * The row as one line of the list, its owner and its assignee named by `names`. Note that
- * `openedAt` is still answered, as the start, because a desktop through
- * v0.7.1 refuses a summary without it. It goes once a release whose decoder
- * treats it as optional has shipped and v0.7.1 is no longer supported. A pin,
+ * The row as one line of the list, its owner and its assignee named by `names`. A pin,
  * the reader's own `pinnedAt` and the `pinPosition` they dragged it to, is
  * answered only where it stands; an owner whose account is gone is named by
  * nothing.
@@ -798,7 +793,6 @@ function summaryOf(
     createdAt,
     updatedAt: row.updatedAt.getTime(),
     repository: row.repository,
-    openedAt: createdAt,
     ...(row.userId === null ? undefined : { ownerId: row.userId }),
     ...(row.userId === null || owner === undefined
       ? undefined
@@ -2553,47 +2547,5 @@ export function deleteTaskCommitted<R = never>(
         return Option.some({ txid: removed.value.txid });
       }),
     ),
-  );
-}
-
-/**
- * The repositories the workspace's tasks work in that the account sees, each
- * once whatever its case, the one a task changed most recently first, at
- * most as many as asked: what a read across the workspace's repositories,
- * such as their merge queues, asks GitHub about.
- */
-const findWorkspaceTaskRepositories = SqlSchema.findAll({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    workspaceId: Schema.String,
-    limit: Schema.Number,
-  }),
-  Result: Schema.Struct({ repository: Schema.String }),
-  execute: ({ userId, workspaceId, limit }) =>
-    Database.use((db) =>
-      db
-        .select({ repository: sql<string>`min(${task.repository})` })
-        .from(task)
-        .where(
-          and(
-            eq(task.organizationId, workspaceId),
-            taskReachableBy(userId),
-            isNotNull(task.repository),
-          ),
-        )
-        .groupBy(sql`lower(${task.repository})`)
-        .orderBy(desc(sql`max(${task.updatedAt})`))
-        .limit(limit),
-    ),
-});
-
-/** The repositories the workspace's tasks the account sees work in, most recently changed first, at most `limit`; none for a workspace the account is not in. */
-export function readWorkspaceTaskRepositories(
-  userId: string,
-  workspaceId: string,
-  limit: number,
-): TaskStoreEffect<readonly string[]> {
-  return Effect.map(findWorkspaceTaskRepositories({ userId, workspaceId, limit }), (rows) =>
-    rows.map((row) => row.repository),
   );
 }

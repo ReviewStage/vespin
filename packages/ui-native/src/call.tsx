@@ -1,20 +1,11 @@
 // call.tsx -- a voice call into an agent as the phone draws it: what an agent's composer offers of calls (Talk, which the composer draws in Send's place), the call's presses there while the call is into that agent, and the slim way back to the call's agent from every other screen, over the tab bar.
 
-import {
-  Host,
-  HStack,
-  Image,
-  Spacer,
-  Button as SwiftUIButton,
-  Text,
-  VStack,
-} from "@expo/ui/swift-ui";
+import { Host, HStack, Image, Spacer, Button as SwiftUIButton, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHint,
   accessibilityLabel,
   buttonStyle,
-  font,
   foregroundStyle,
   frame,
   lineLimit,
@@ -25,10 +16,12 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { CALL_CONTROL_LABEL } from "@repo/features/voice-call-words";
 import { StyleSheet } from "react-native";
 import { useScaledSize } from "./accessibility.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { AgentTile } from "./marks.js";
+import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** What a composer offers of calls: Talk at rest, in Send's place while its field is empty, or the call's presses before Send while a call into its agent stands. */
@@ -203,7 +196,7 @@ export function CallCardRow({
       >
         {/* Note that the shape stands on the label's row, the Spacer's blank run included, since a plain button takes a press only where its label is hit. */}
         <HStack
-          spacing={SPACE.TIGHT * 2}
+          spacing={GLYPH_GAP.ROW}
           modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
         >
           <AgentTile

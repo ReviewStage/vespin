@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_PAYER,
   AGENT_RUNTIME,
@@ -9,12 +10,12 @@ import {
   type AgentUsage,
 } from "@repo/features/agent-wire";
 import { type CatalogModel, MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
+import { relayout } from "@repo/ui/testing/resize-observer";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { fakeAppPlatform } from "../testing/app-platform.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
-import { relayout } from "../testing/resize-observer.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { useAgentPermissionMode } from "./agent-approvals.js";
 import { AgentModelChip } from "./agent-model-chip.js";
@@ -566,4 +567,56 @@ test("a /model the box runs opens the model menu with its search focused, choosi
   assert.ok(menu, "the menu is open");
   assert.equal(document.activeElement, menu.querySelector("input"));
   assert.deepEqual(chosen, []);
+});
+
+test("with the harness switch on, a Claude Code agent's menu offers Codex's models under Codex but none of a harness that takes no Ask, and a pick of one changes the agent as any pick does", () => {
+  const view = document.createElement("div");
+  document.body.append(view);
+  const root = createRoot(view);
+  roots.push(root);
+  const chosen: ModelChoice[] = [];
+
+  const cursor: CatalogModel = {
+    id: "cursor/composer-3",
+    name: "Composer 3",
+    provider: MODEL_PROVIDER.CURSOR,
+    efforts: ["high"],
+  };
+
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(AgentModelChip, {
+          model: {
+            choice: { model: "anthropic/claude-opus-5.5", effort: "high" },
+            note: undefined,
+            choose: (next) => chosen.push(next),
+            runtime: AGENT_RUNTIME.CLAUDE_CODE,
+            switchReach: { permissionMode: AGENT_PERMISSION_MODE.ASK, macProviders: undefined },
+          },
+          models: [...RUNTIME_MODELS, cursor],
+          modelsFailed: false,
+          readModels: () => undefined,
+          usage: undefined,
+        }),
+      ),
+    ),
+  );
+  const chip = view.querySelector<HTMLButtonElement>(".agent-model-chip button");
+  assert.ok(chip);
+  act(() => chip.click());
+  const menu = view.querySelector('[role="dialog"]');
+  assert.ok(menu, "the menu is open");
+
+  const headings = [...menu.querySelectorAll('[role="listbox"] [role="group"]')].map((group) =>
+    group.getAttribute("aria-label"),
+  );
+
+  const rows = [...menu.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')];
+  assert.deepEqual(headings, ["Claude", "Codex"]);
+  assert.equal(rows.length, 3, rows.map((row) => row.textContent).join(" | "));
+  const gpt = rows.find((row) => /GPT-6\.1 Sol/u.test(row.textContent ?? ""));
+  assert.ok(gpt, "Codex's model is offered");
+  act(() => gpt.click());
+  assert.deepEqual(chosen, [{ model: "openai/gpt-6.1-sol", effort: "high" }]);
 });

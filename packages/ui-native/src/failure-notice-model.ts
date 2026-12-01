@@ -31,9 +31,10 @@ export interface NoticeAsk {
   readonly undo?: (() => void) | undefined;
 }
 
-/** A notice as it stands, counted so a new one is told from the one it replaces, even in the same words. */
+/** A notice as it stands, counted so a new one is told from the one it replaces, even in the same words, and the ask it stands for, by which its asker withdraws it. */
 export interface ShownNotice extends NoticeAsk {
   readonly serial: number;
+  readonly asked: NoticeAsk;
 }
 
 /** The app's notice: the one standing, how many have been shown, and whether the phone has said it is offline since it was last online. */
@@ -66,7 +67,7 @@ export function noticeAsked(state: NoticeState, asked: NoticeAsk): NoticeState {
     asked.retry === undefined ? asked.words : asked.words.replace(TRY_AGAIN_SENTENCE, "");
 
   return {
-    shown: { ...asked, words, serial },
+    shown: { ...asked, words, serial, asked },
     serial,
     offlineSaid: state.offlineSaid || asked.kind === NOTICE_KIND.OFFLINE,
   };
@@ -83,6 +84,11 @@ export function noticeOnline(state: NoticeState): NoticeState {
 /** The notice once the one numbered `serial` has gone, which lets nothing go where a newer one stands. */
 export function noticeGone(state: NoticeState, serial: number): NoticeState {
   return state.shown?.serial === serial ? { ...state, shown: undefined } : state;
+}
+
+/** The notice once the write that asked for `asked` withdraws it, such as a settle said as it was pressed that the service then refused, which lets nothing go where another stands in its place. */
+export function noticeWithdrawn(state: NoticeState, asked: NoticeAsk): NoticeState {
+  return state.shown?.asked === asked ? { ...state, shown: undefined } : state;
 }
 
 /**

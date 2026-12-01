@@ -14,15 +14,14 @@ import { applySectionWrite } from "@repo/features/task-section-writes";
 import { sectionRows, sectionTaskIds, workspaceSections } from "@repo/features/task-sections-model";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import { type PinMove, TASK_MARK, type TaskMark } from "@repo/features/tasks-model";
+import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, onTestFinished, test, vi } from "vitest";
 import { appCommandOffered, runAppCommand } from "../app-commands.js";
-import { QUERY_ROOT } from "../query-keys.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { handState, writeListedTasks } from "../testing/app-state.js";
@@ -30,6 +29,7 @@ import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/c
 import { drawnSidebar, sidebarProps } from "../testing/desktop-sidebar.js";
 import { type TasksControlOverrides, tasksControl } from "../testing/tasks-control.js";
 import { newestToastAction, newestToastSays } from "../testing/toast.js";
+import { keepViewChoices } from "../testing/view-choices.js";
 import { ToastHost } from "../toast.js";
 
 /**
@@ -55,9 +55,6 @@ const WORKSPACE: Workspace = {
 };
 
 const LAUNCH = "0a1b2c3d-0000-4000-8000-000000000001";
-
-/** Where this Mac keeps the icons it chose last, as the picker keeps them. */
-const RECENT_ICONS = "app.recentSectionIcons";
 
 const roots: Root[] = [];
 
@@ -194,11 +191,11 @@ const GLYPHS: TaskSections = {
 /** Lets what the sidebar and the picker load on demand land: Lucide whole, and the emoji. */
 async function settleLoaded(): Promise<void> {
   await act(async () => {
-    await Promise.all([import("lucide-react"), import("unicode-emoji-json/data-by-group.json")]);
+    await Promise.all([import("lucide-react"), import("@repo/features/emoji-data")]);
   });
   // The picker reads them through the test's Query client, which hands each answer on a tick of its own.
   await vi.waitFor(() =>
-    assert.equal(testQueryClientNow().isFetching({ queryKey: [QUERY_ROOT.SECTION_ICONS] }), 0),
+    assert.equal(testQueryClientNow().isFetching({ queryKey: ["icon-picker-glyphs"] }), 0),
   );
   await settleQueries(settle);
 }
@@ -302,8 +299,8 @@ function sectionHeader(sidebar: HTMLElement, title: string): HTMLElement {
   return found ?? assert.fail(`no ${title} section`);
 }
 
-/** Opens the row named `name`'s menu, then the item listing the sections: a task's Move to, an agent's Move to section. */
-function openMoveToSection(sidebar: HTMLElement, name: string, label = "Move to"): void {
+/** Opens the row named `name`'s menu, then the item listing the sections: Move to, a task's and a Manager's alike. */
+function openMoveToSection(sidebar: HTMLElement, name: string): void {
   const rows = sidebar.querySelectorAll<HTMLElement>(
     '.sidebar-tasks > li > button, nav[aria-label="Managers"] .ui-list > li > button',
   );
@@ -314,7 +311,7 @@ function openMoveToSection(sidebar: HTMLElement, name: string, label = "Move to"
   act(() => {
     row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));
   });
-  act(() => item(label).click());
+  act(() => item("Move to").click());
 }
 
 /** The dialog's button whose words are `label`, or else whose label is, failing where none is drawn; Lucide's Save glyph is no Save button. */
@@ -1008,6 +1005,19 @@ async function press(field: HTMLElement, key: string, shiftKey = false): Promise
   });
 }
 
+/**
+ * The glyph color named `label` once it holds the focus. Note that it is
+ * waited for, because the colors' popover hands its first focus over on
+ * the next animation frame rather than as it opens.
+ */
+async function colorTakesFocus(label: string): Promise<HTMLElement> {
+  await vi.waitFor(() => assert.equal(document.activeElement?.getAttribute("aria-label"), label));
+  const focused = document.activeElement;
+  assert.ok(focused instanceof HTMLElement);
+
+  return focused;
+}
+
 /** Opens the menu of the section titled `title`, then chooses `label` on it. */
 function sectionMenuChoose(sidebar: HTMLElement, title: string, label: string): void {
   const actions =
@@ -1504,9 +1514,10 @@ test("a pin dragged below the next one reorders the pins", async () => {
   assert.ok((asked.moves[0]?.position ?? "") > second.pinPosition, "it sorts after Pin review");
 });
 
-test("a glyph found by searching asks its color over the grid, the text's own named as the dark window draws it, and the color pressed there makes it the new section's and this Mac's most recent", async () => {
+test("a glyph found by searching asks its color in a flyout, the text's own named as the dark window draws it, and the color pressed there makes it the new section's and the account's most recent", async () => {
   document.documentElement.setAttribute("data-ui-theme", "dark");
   onTestFinished(() => document.documentElement.removeAttribute("data-ui-theme"));
+  const chosen = keepViewChoices();
   const writes: TaskSectionWrite[] = [];
   const sidebar = await mountSidebar(writes);
 
@@ -1516,9 +1527,9 @@ test("a glyph found by searching asks its color over the grid, the text's own na
   await act(async () => dialogButton("Telescope").click());
 
   const colors =
-    document.querySelector(".section-icon-colors") ?? assert.fail("the glyph's colors are asked");
+    document.querySelector(".ui-icon-picker-flyout") ?? assert.fail("the glyph's colors are asked");
 
-  assert.equal(document.activeElement, colors.querySelector('[aria-label="White"]'));
+  assert.equal(await colorTakesFocus("White"), colors.querySelector('[aria-label="White"]'));
   await act(async () => dialogButton("Teal").click());
   assert.equal(
     document.querySelector('input[aria-label="Search icons and emoji"]'),
@@ -1535,7 +1546,8 @@ test("a glyph found by searching asks its color over the grid, the text's own na
     glyph: "telescope",
     color: TASK_SECTION_ICON_COLOR.TEAL,
   });
-  assert.deepEqual(JSON.parse(window.localStorage.getItem(RECENT_ICONS) ?? "[]")[0], {
+  const recent = chosen.findLast((write) => write.key === VIEW_CHOICE_KEY.RECENT_SECTION_ICONS);
+  assert.deepEqual(Array.isArray(recent?.value) ? recent.value[0] : undefined, {
     kind: TASK_SECTION_ICON_KIND.GLYPH,
     glyph: "telescope",
     color: TASK_SECTION_ICON_COLOR.TEAL,
@@ -1641,19 +1653,16 @@ test("Shift-Enter in the search presses the first glyph it found, as Enter does,
   typeInto(search, "telescope");
   await settleLoaded();
   await press(search, "Enter", true);
-  const noColor = document.activeElement ?? assert.fail("nothing has the focus");
-  assert.equal(noColor.getAttribute("aria-label"), "Black");
-  assert.ok(noColor instanceof HTMLElement);
+  const noColor = await colorTakesFocus("Black");
   await press(noColor, "ArrowRight");
   const red = document.activeElement;
   assert.equal(red?.getAttribute("aria-label"), "Red");
   assert.ok(red instanceof HTMLElement);
   await press(red, "Escape");
-  assert.equal(document.querySelector(".section-icon-colors"), null);
+  assert.equal(document.querySelector(".ui-icon-picker-flyout"), null);
   assert.ok(dialogField("Search icons and emoji"), "Escape leaves the picker standing");
   await act(async () => dialogButton("Telescope").click());
-  const focused = document.activeElement;
-  assert.ok(focused instanceof HTMLElement);
+  const focused = await colorTakesFocus("Black");
   await act(async () => focused.click());
   typeInto(dialogField("Name"), "Stars");
   await act(async () => dialogButton("Create section").click());
@@ -1717,8 +1726,33 @@ test("with a glyph's colors open, the arrows step the glyphs past them, and anot
   assert.equal(document.activeElement?.getAttribute("aria-label"), "Heart");
 
   await act(async () => dialogButton("Star").click());
+  await colorTakesFocus("Black");
+  assert.equal(document.querySelectorAll(".ui-icon-picker-flyout").length, 1);
+});
+
+test("a glyph's colors take the focus as they open, not a frame later, so a key pressed at once lands on a color", async () => {
+  const sidebar = await mountSidebar([]);
+
+  await dialogPicker(sidebar);
+  // No frame runs, so nothing that waits a frame to move the focus can.
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0);
+  await act(async () => dialogButton("Folder").click());
+
   assert.equal(document.activeElement?.getAttribute("aria-label"), "Black");
-  assert.equal(document.querySelectorAll(".section-icon-colors").length, 1);
+});
+
+test("Escape closes a glyph's colors even once the focus has gone back to the glyph", async () => {
+  const sidebar = await mountSidebar([]);
+
+  await dialogPicker(sidebar);
+  const folder = dialogButton("Folder");
+  await act(async () => folder.click());
+  await colorTakesFocus("Black");
+  await act(async () => folder.focus());
+  await press(folder, "Escape");
+
+  assert.equal(document.querySelector(".ui-icon-picker-flyout"), null);
+  assert.ok(dialogField("Search icons and emoji"), "Escape leaves the picker standing");
 });
 
 test("a glyph pressed again while its colors stand open closes them, its press taking the focus first as a pointer's does", async () => {
@@ -1727,11 +1761,11 @@ test("a glyph pressed again while its colors stand open closes them, its press t
   await dialogPicker(sidebar);
   const folder = dialogButton("Folder");
   await act(async () => folder.click());
-  assert.ok(document.querySelector(".section-icon-colors"), "the colors are asked");
+  assert.ok(document.querySelector(".ui-icon-picker-flyout"), "the colors are asked");
   await act(async () => folder.focus());
   await act(async () => folder.click());
 
-  assert.equal(document.querySelector(".section-icon-colors"), null);
+  assert.equal(document.querySelector(".ui-icon-picker-flyout"), null);
 });
 
 test("an emoji typed into the search is offered first, one the grid leaves out included", async () => {
@@ -1751,17 +1785,21 @@ test("an emoji typed into the search is offered first, one the grid leaves out i
   assert.deepEqual(made.icon, { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: "🫩" });
 });
 
-test("a glyph this Mac chose last is offered first under Recent in the color it was chosen in, which its colors start on", async () => {
-  window.localStorage.setItem(
-    RECENT_ICONS,
-    JSON.stringify([
-      {
-        kind: TASK_SECTION_ICON_KIND.GLYPH,
-        glyph: "telescope",
-        color: TASK_SECTION_ICON_COLOR.RED,
-      },
-    ]),
-  );
+test("a glyph the account chose last is offered first under Recent in the color it was chosen in, which its colors start on", async () => {
+  keepViewChoices([
+    {
+      id: "0a1b2c3d-0000-4000-8000-0000000000e1",
+      key: VIEW_CHOICE_KEY.RECENT_SECTION_ICONS,
+      workspaceId: null,
+      value: [
+        {
+          kind: TASK_SECTION_ICON_KIND.GLYPH,
+          glyph: "telescope",
+          color: TASK_SECTION_ICON_COLOR.RED,
+        },
+      ],
+    },
+  ]);
   const writes: TaskSectionWrite[] = [];
   const sidebar = await mountSidebar(writes);
 
@@ -1887,7 +1925,7 @@ const PINNED_MANAGER: ListedAgent = {
 };
 
 test("a pinned Manager stands among the pinned tasks, and dragged between two of them is given a place between theirs on its agent's pin", async () => {
-  handState({ [EXPERIMENT.MANAGERS]: true });
+  handState({});
   const asked = noneAsked();
 
   const sidebar = await mountDraggable([PINNED, SECOND_PIN], SECTIONS, asked, {
@@ -1934,7 +1972,7 @@ const MANAGER_IN_LAUNCH: TaskSections = {
 
 /** The sidebar listing both tasks and the kept Manager over `sections`, laid out down one column, what a drag asks heard by `asked`. */
 async function mountWithManager(sections: TaskSections, asked: Asked): Promise<HTMLElement> {
-  handState({ [EXPERIMENT.MANAGERS]: true });
+  handState({});
 
   const sidebar = await mountDraggable([INVITES, RETRIES], sections, asked, {
     listedAgents: [KEPT_MANAGER],
@@ -1949,7 +1987,7 @@ async function mountWithManager(sections: TaskSections, asked: Asked): Promise<H
 }
 
 test("a Manager open in a section stands under the folded Tasks head, as an open task does", async () => {
-  handState({ [EXPERIMENT.MANAGERS]: true });
+  handState({});
 
   const sidebar = await mountDraggable([INVITES, RETRIES], MANAGER_IN_LAUNCH, noneAsked(), {
     listedAgents: [KEPT_MANAGER],
@@ -1973,7 +2011,7 @@ test("a Manager open in a section stands under the folded Tasks head, as an open
 });
 
 test("a pinned Manager kept in a section, dragged onto Tasks, is unpinned and leaves the section too", async () => {
-  handState({ [EXPERIMENT.MANAGERS]: true });
+  handState({});
   const asked = noneAsked();
 
   const sidebar = await mountDraggable([INVITES, RETRIES], MANAGER_IN_LAUNCH, asked, {
@@ -2023,7 +2061,7 @@ test("a Manager's Move to section puts it on top of the section chosen, and Remo
   const asked = noneAsked();
   const sidebar = await mountWithManager(SECTIONS, asked);
 
-  openMoveToSection(sidebar, "Launch Manager", "Move to section");
+  openMoveToSection(sidebar, "Launch Manager");
   await act(async () => item("Launch").click());
 
   assert.deepEqual(asked.writes, [
@@ -2032,7 +2070,7 @@ test("a Manager's Move to section puts it on top of the section chosen, and Remo
 
   const out = noneAsked();
   const kept = await mountWithManager(MANAGER_IN_LAUNCH, out);
-  openMoveToSection(kept, "Launch Manager", "Move to section");
+  openMoveToSection(kept, "Launch Manager");
   await act(async () => item("Remove from section").click());
 
   assert.deepEqual(out.writes, [

@@ -6,7 +6,7 @@
  * is the panel's React over them, bound to the panel's own React.
  */
 
-import type { ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
   renamedTask,
@@ -300,6 +300,62 @@ export function useNamedTasksAtRest(
 }
 
 /**
+ * Every agent the task list holds that failed, each as the collection holds
+ * it, which the Inbox feed lists those of the reader's among
+ * (`@repo/features/inbox-feed-model`). The query selects what the feed reads
+ * and its card draws of one, so a delivery moving another agent's turn
+ * leaves the list as it was.
+ */
+export function useFailedAgents(): readonly ListedAgent[] {
+  const collections = useTaskListCollections();
+
+  const { data } = useLiveQuery((q) =>
+    q
+      .from({ agent: collections.agents })
+      .where(({ agent }) => eq(agent.status, AGENT_STATUS.FAILED))
+      .select(({ agent }) => ({
+        id: agent.id,
+        taskId: agent.taskId,
+        title: agent.title,
+        model: agent.model,
+        workspaceId: agent.workspaceId,
+        settledAt: agent.settledAt,
+        archivedAt: agent.archivedAt,
+        readThrough: agent.readThrough,
+        markedUnread: agent.markedUnread,
+      })),
+  );
+
+  return useMemo(
+    () =>
+      data.flatMap((row): ListedAgent[] => {
+        const agent = collections.agents.get(row.id);
+
+        return agent === undefined ? [] : [agent];
+      }),
+    [data, collections.agents],
+  );
+}
+
+/**
+ * Each Manager the task list holds by its id, its workspace beside it, which
+ * the Inbox feed keeps a workspace's threads to. The query selects those
+ * alone, so a delivery moving a turn leaves the map as it was.
+ */
+export function useManagerWorkspaces(): ReadonlyMap<string, string> {
+  const collections = useTaskListCollections();
+
+  const { data } = useLiveQuery((q) =>
+    q
+      .from({ agent: collections.agents })
+      .where(({ agent }) => eq(agent.kind, AGENT_KIND.MANAGER))
+      .select(({ agent }) => ({ id: agent.id, workspaceId: agent.workspaceId })),
+  );
+
+  return useMemo(() => new Map(data.map((row) => [row.id, row.workspaceId])), [data]);
+}
+
+/**
  * The listed workspace's `count` tasks with the latest activity (`taskTime`
  * under Updated: the later of a task's own update and its agents' last
  * settled activity), pinned ones first among equals, each as the collection
@@ -453,11 +509,14 @@ function numberIndexOf(tasks: Collection<TaskSummary, string>): NumberIndex {
   const index: NumberIndex = { byNumber: new Map(), numberOf: new Map() };
 
   for (const [key, task] of tasks.entries()) fileNumber(index, key, task.number);
-  tasks.subscribeChanges((changes) => {
-    for (const change of changes) {
-      fileNumber(index, change.key, change.type === "delete" ? undefined : change.value.number);
-    }
-  });
+  tasks.subscribeChanges(
+    (changes) => {
+      for (const change of changes) {
+        fileNumber(index, change.key, change.type === "delete" ? undefined : change.value.number);
+      }
+    },
+    { includeInitialState: false },
+  );
   numberIndexes.set(tasks, index);
 
   return index;
@@ -535,16 +594,19 @@ export function useSteppedTasks(step: string | undefined): readonly TaskSummary[
       const index = numberIndexOf(tasks);
 
       // Note that a row read last is heard too, since a task numbered so no longer is filed under its new number by now.
-      const subscription = tasks.subscribeChanges((changes) => {
-        const moved = changes.some(
-          ({ key }) =>
-            key === step ||
-            (number !== undefined && index.numberOf.get(key) === number) ||
-            held.current.some((task) => task.id === key),
-        );
+      const subscription = tasks.subscribeChanges(
+        (changes) => {
+          const moved = changes.some(
+            ({ key }) =>
+              key === step ||
+              (number !== undefined && index.numberOf.get(key) === number) ||
+              held.current.some((task) => task.id === key),
+          );
 
-        if (moved) heard();
-      });
+          if (moved) heard();
+        },
+        { includeInitialState: false },
+      );
 
       return () => subscription.unsubscribe();
     },

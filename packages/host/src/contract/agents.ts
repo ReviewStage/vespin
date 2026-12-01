@@ -45,7 +45,6 @@ import {
   agentMessageParamsSchema,
   agentMessagesAnswerViewSchema,
   agentMessagesParamsSchema,
-  agentMoveParamsSchema,
   agentPageAnswerViewSchema,
   agentPageParamsSchema,
   agentPartParamsSchema,
@@ -55,6 +54,8 @@ import {
   agentPullRequestParamsSchema,
   agentQueueAnswerViewSchema,
   agentQueueParamsSchema,
+  agentRemindThreadParamsSchema,
+  agentRemindThreadViewSchema,
   agentRenameParamsSchema,
   agentRewindParamsSchema,
   agentRunActionAnswerViewSchema,
@@ -76,10 +77,13 @@ import {
   chaptersProviderWriteParamsSchema,
   hostDoneAnswerViewSchema,
   hostIdParamsSchema,
+  macAppIconAnswerViewSchema,
   machineAllowedAppsAnswerViewSchema,
   machineAskAnsweredViewSchema,
   machineAskAnswerParamsSchema,
   machineChangeParamsSchema,
+  managerChatEditAnswerViewSchema,
+  managerChatEditParamsSchema,
   managerChatOlderParamsSchema,
   managerChatReactAnswerViewSchema,
   managerChatReactParamsSchema,
@@ -93,12 +97,12 @@ import {
 } from "@repo/features/agent-view";
 import {
   HOST_PAIRING_CALL_FAILURE,
-  hostPairingApproveParamsSchema,
   hostPairingApproveViewSchema,
   hostPairingDenyViewSchema,
   hostPairingParamsSchema,
   hostPairingViewSchema,
 } from "@repo/features/host-pairing-view";
+import { macAppIconRequestSchema } from "@repo/features/host-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import {
@@ -216,6 +220,14 @@ export const AGENT_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: AGENT_UNANSWERED,
   }),
+  HOSTS_APP_ICON: hostAct({
+    input: macAppIconRequestSchema,
+    output: macAppIconAnswerViewSchema,
+    refusal: "Could not read the app's icon on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
   HOSTS_PAIRING_READ: hostAct({
     input: hostPairingParamsSchema,
     output: hostPairingViewSchema,
@@ -225,7 +237,7 @@ export const AGENT_ACTS = declaredActs({
     unanswered: PAIRING_UNANSWERED,
   }),
   HOSTS_PAIRING_APPROVE: hostAct({
-    input: hostPairingApproveParamsSchema,
+    input: hostPairingParamsSchema,
     output: hostPairingApproveViewSchema,
     refusal: "Could not connect the host on this system.",
     panelOnly: true,
@@ -328,6 +340,14 @@ export const AGENT_ACTS = declaredActs({
     input: managerChatReactParamsSchema,
     output: managerChatReactAnswerViewSchema,
     refusal: "Could not react to the message on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_CHAT_EDIT: hostAct({
+    input: managerChatEditParamsSchema,
+    output: managerChatEditAnswerViewSchema,
+    refusal: "Could not edit the message on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,
@@ -468,15 +488,6 @@ export const AGENT_ACTS = declaredActs({
     unanswered: AGENT_UNANSWERED,
     byHand: true,
   }),
-  AGENTS_MOVE: hostAct({
-    input: agentMoveParamsSchema,
-    output: agentAgentAnswerSchema,
-    refusal: "Could not move the agent on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: AGENT_UNANSWERED,
-    byHand: true,
-  }),
   AGENTS_BOOT: hostAct({
     input: agentStopParamsSchema,
     output: agentAgentAnswerSchema,
@@ -596,6 +607,14 @@ export const AGENT_ACTS = declaredActs({
     input: agentMarkReadParamsSchema,
     output: agentAgentAnswerSchema,
     refusal: "Could not mark the agent on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_REMIND_THREAD: hostAct({
+    input: agentRemindThreadParamsSchema,
+    output: EffectSchema.toType(agentRemindThreadViewSchema),
+    refusal: "Could not set the thread's reminder on this system.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
     unanswered: AGENT_UNANSWERED,
@@ -722,6 +741,16 @@ export const AGENT_FOLLOWS = liveFollows({
     retry: {
       name: "AGENTS_MANAGER_CHAT_RETRY",
       refusal: "Could not read the Manager's chat again on this system.",
+    },
+  }),
+  AGENTS_MANAGER_THREADS_FOLLOW: liveFollow({
+    slice: LIVE_READ.MANAGER_THREADS,
+    hold: HOLD.ACCOUNT,
+    refusal: "Could not follow your Manager threads on this system.",
+    panelOnly: true,
+    retry: {
+      name: "AGENTS_MANAGER_THREADS_RETRY",
+      refusal: "Could not read your Manager threads again on this system.",
     },
   }),
   AGENTS_PULL_REQUEST_FOLLOW: liveFollow({

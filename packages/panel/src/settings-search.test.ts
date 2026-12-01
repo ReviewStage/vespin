@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
-import { APP_SETTING_ID, EXPERIMENT } from "@repo/settings";
+import { APP_SETTING_ID } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION, SETTINGS_VIEW } from "@repo/settings/settings-views";
-import { experimentsOn, settingsView } from "@repo/settings/testing";
+import { settingsView } from "@repo/settings/testing";
 import { test } from "vitest";
 import {
   type SettingsSearchEntry,
@@ -201,22 +201,17 @@ function experimentalFound(
 test("an experiment is found by its name, what it brings, and what other apps call the page, while signed in", () => {
   assert.deepEqual(experimentalFound("on a schedule", true), [], "Automations is no experiment");
 
-  for (const query of ["how your team works", "later tasks"]) {
-    assert.deepEqual(experimentalFound(query, true), ["Memory"], query);
+  for (const query of ["files each turn changed", "open them in a tab"]) {
+    assert.deepEqual(experimentalFound(query, true), ["Turn changes"], query);
   }
 
   const experiments = [
-    "Managers",
-    "Move agents",
-    "Goals",
-    "Merge queue",
+    "Switch harness mid-chat",
+    "Inbox feed",
     "Turn changes",
     "Suggestions",
     "Rewind restores files",
     "Computer use",
-    "Task descriptions",
-    "Skills",
-    "Memory",
   ];
 
   for (const query of ["beta", "labs"]) {
@@ -225,7 +220,7 @@ test("an experiment is found by its name, what it brings, and what other apps ca
 
   // The page's own name finds its group of the reader's own experiments too.
   assert.deepEqual(experimentalFound("Experimental", true), ["Just for you", ...experiments]);
-  assert.deepEqual(experimentalFound("Memory", false), []);
+  assert.deepEqual(experimentalFound("Turn changes", false), []);
 });
 
 test("Experimental's two groups are found by whom they reach: everyone in the workspace Settings shows, and just the reader", () => {
@@ -289,9 +284,9 @@ test("Escape and the keys that answer in place are found on the Keyboard shortcu
   assert.ok(shortcutsFound("link").includes("Link selected words"));
 });
 
-/** Every page's rows as a signed-in desktop reader of a workspace they administer sees them, Skills' among them. */
+/** Every page's rows as a signed-in desktop reader of a workspace they administer sees them. */
 const FULL_INPUT: SettingsSearchInput = {
-  settings: settingsView({ experiments: experimentsOn(EXPERIMENT.SKILLS) }),
+  settings: settingsView(),
   accountDrawn: true,
   capabilities: DESKTOP_CAPABILITIES,
   workspace: { ...TEAM, role: WORKSPACE_ROLE.ADMIN },
@@ -305,7 +300,7 @@ function labelsFound(query: string, input: SettingsSearchInput = FULL_INPUT): re
 }
 
 test("skills and rename each find the row the page draws", () => {
-  assert.ok(labelsFound("skills").includes("Add skill"));
+  assert.ok(labelsFound("skills").includes("New skill"));
   assert.deepEqual(labelsFound("rename"), ["Rename workspace"]);
 });
 
@@ -331,9 +326,9 @@ test("cli sign-in and set up the cli each find the CLI section's row", () => {
 
 test("renaming needs a workspace the reader manages that is not their own first", () => {
   assert.equal(
-    labelsFound("add skill", { ...FULL_INPUT, workspace: undefined }).includes("Add skill"),
+    labelsFound("new skill", { ...FULL_INPUT, workspace: undefined }).includes("New skill"),
     false,
-    "the Skills page draws no Add skill while its workspace is unread or failed",
+    "the Skills page draws no New skill while its workspace is unread or failed",
   );
   assert.deepEqual(labelsFound("rename", { ...FULL_INPUT, workspace: TEAM }), []);
   assert.deepEqual(
@@ -423,7 +418,7 @@ test("a page is found by its own name and leads its rows, the best page first, e
       [SETTINGS_VIEW.HOSTS, "Your machines"],
     ],
   );
-  const throughRow = searchSettings(settingsSearchCorpus(FULL_INPUT), "how your team works");
+  const throughRow = searchSettings(settingsSearchCorpus(FULL_INPUT), "files each turn changed");
   assert.ok(
     (throughRow === undefined ? [] : settingsSearchStops(throughRow)).some(
       (stop) => stop.page === SETTINGS_VIEW.EXPERIMENTAL && stop.entry === undefined,

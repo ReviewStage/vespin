@@ -3,6 +3,7 @@
 import { iosAppRouteOfAddress, iosHostConnectCode } from "@repo/features/ios-app-links";
 import { openURL } from "expo-linking";
 import { useRouter } from "expo-router";
+import { useCallback } from "react";
 import { handHostConnect } from "./host-connect-link.js";
 import { useOnTab } from "./tab-route.js";
 
@@ -40,19 +41,23 @@ export function useOpenLink(
   const router = useRouter();
   const onTab = useOnTab();
 
-  return (address) => {
-    const code = iosHostConnectCode(address);
+  // Note that the open is made once while where it routes stands, since a working agent's page hands it to every row it draws through what they read, and an open made anew drew each of them again on each change of the turn.
+  return useCallback(
+    (address: string) => {
+      const code = iosHostConnectCode(address);
 
-    if (code !== undefined) {
-      handHostConnect(code);
+      if (code !== undefined) {
+        handHostConnect(code);
 
-      return;
-    }
+        return;
+      }
 
-    const route = iosAppRouteOfAddress(address, workspaceId);
+      const route = iosAppRouteOfAddress(address, workspaceId);
 
-    if (route === undefined) openInSafari(address);
-    else if (opens === LINK_OPENS.OUT_OF_SHEET) router.dismissTo(onTab(route));
-    else router.push(onTab(route));
-  };
+      if (route === undefined) openInSafari(address);
+      else if (opens === LINK_OPENS.OUT_OF_SHEET) router.dismissTo(onTab(route));
+      else router.push(onTab(route));
+    },
+    [router, onTab, workspaceId, opens],
+  );
 }

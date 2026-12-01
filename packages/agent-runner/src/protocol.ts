@@ -78,6 +78,14 @@ export const RUNNER_ENV = {
    */
   CURSOR_API_KEY: "CURSOR_API_KEY",
   /**
+   * The account's Gemini API key, for a Gemini launch its key pays for: in
+   * the cloud's sandbox a placeholder, swapped for the real key at the
+   * firewall on Google's Gemini API, as Cursor's is. `agy` reads it under
+   * this name, its documented variable, and the runner keeps it out of the
+   * agent's shell (`gemini.ts`).
+   */
+  GEMINI_API_KEY: "GEMINI_API_KEY",
+  /**
    * Where the runner runs, where its starter says (`RUNNER_PLACE`): set by a
    * host's daemon alone, on a Linux box and a Mac alike, This Mac's among
    * them, and unset in the cloud's sandbox.
@@ -203,14 +211,19 @@ export const CLAUDE_CODE_UNASKED_TOOLS = [
  */
 const AllowedCommandsSchema = Schema.Array(Schema.Array(Schema.String));
 
-/** The harness a launch runs, spelled as `conversations.runtime` spells it. */
+/**
+ * The harnesses an agent runs on, the one id set every other one spreads
+ * (`AGENT_RUNTIME`, `CONVERSATION_RUNTIME`): the harness a launch runs,
+ * spelled as `conversations.runtime` spells it.
+ */
 export const RUNNER_HARNESS = {
   CLAUDE_CODE: "claude_code",
   CODEX: "codex",
   CURSOR: "cursor",
+  GEMINI: "gemini",
 } as const;
 
-export type RunnerHarness = (typeof RUNNER_HARNESS)[keyof typeof RUNNER_HARNESS];
+export type Harness = (typeof RUNNER_HARNESS)[keyof typeof RUNNER_HARNESS];
 
 /**
  * How a message reached its runner, as the launch's trace names it: a place
@@ -479,6 +492,8 @@ export const RunnerTranscriptCallSchema = Schema.Union([
     call: Schema.Literal(RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE),
     key: TranscriptKeySchema,
     after: Schema.NullOr(TranscriptCursorSchema),
+    /** Whether a main transcript loads from its latest compaction, as Claude Code resumes it, rather than whole; whole where absent, as from a runner from before it. */
+    fromLatestCompaction: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     call: Schema.Literal(RUNNER_TRANSCRIPTS.CALL.LIST_SESSIONS),
@@ -783,10 +798,63 @@ export const CursorConfigSchema = Schema.Struct({
 
 export type CursorConfig = typeof CursorConfigSchema.Type;
 
+/** The reasoning efforts a Gemini model takes, as `agy` names its models by them (`gemini-4-neon-high`). */
+export const GEMINI_EFFORT = {
+  LOW: EFFORT.LOW,
+  MEDIUM: EFFORT.MEDIUM,
+  HIGH: EFFORT.HIGH,
+  XHIGH: EFFORT.XHIGH,
+} as const;
+
+export type GeminiEffort = (typeof GEMINI_EFFORT)[keyof typeof GEMINI_EFFORT];
+
+const GeminiEffortSchema = Schema.Literals(Object.values(GEMINI_EFFORT));
+
+/**
+ * The first stdin line of a Gemini launch, which runs Google's Antigravity
+ * CLI (`agy acp`, `AGY_PIN`) as an ACP agent over its stdio (`gemini.ts`),
+ * in the cloud's sandbox alone. `session` is `agy`'s own id for the
+ * conversation to load, where this launch continues one; a new one's id
+ * reaches the service in the launch's `GEMINI_EVENT.SESSION`. `model` is
+ * `agy`'s model (`gemini-4-neon`) and `effort` its thinking level, which
+ * `agy` takes as one id (`gemini-4-neon-high`).
+ */
+export const GeminiConfigSchema = Schema.Struct({
+  harness: Schema.Literal(RUNNER_HARNESS.GEMINI),
+  cwd: Schema.String,
+  /** The agent the launch runs, whose id names the refs its checkout's snapshots stand under (`checkout-snapshot.ts`). */
+  agentId: Schema.optionalKey(Schema.String),
+  session: Schema.optionalKey(Schema.String),
+  model: Schema.String,
+  effort: GeminiEffortSchema,
+  /** Our coder instructions, which lead the first message a conversation is sent, and the first after it is compacted (`gemini.ts`). */
+  instructions: Schema.String,
+  firstSequence: SequenceSchema,
+  eventsUrl: Schema.String,
+  /** Where the runner reads the service's lines past its config (`RUNNER_LINES`); none where the service writes them to its stdin. */
+  linesUrl: Schema.optionalKey(Schema.String),
+  mcpUrl: Schema.String,
+  /** Where the runner keeps a picture its harness's tool answered apart from its events (`RUNNER_KEPT_PICTURE_KEY`). */
+  picturesUrl: Schema.optionalKey(Schema.String),
+  /** The integrations the agent is handed, one MCP server each. */
+  integrations: Schema.optionalKey(Schema.Array(IntegrationServerSchema)),
+  /** Whether the launch stays warm while no turn of it runs (`RUNNER_WARM`), as a Codex launch does. */
+  warm: Schema.optionalKey(Schema.Boolean),
+  trace: Schema.optionalKey(RunnerTraceSchema),
+  warmForMs: Schema.optionalKey(Schema.Number),
+  /** How the launch answers its agent's tool calls (`gemini-permissions.ts`); full access where absent. */
+  permissionMode: Schema.optionalKey(PermissionModeSchema),
+  /** The commands the launch runs unasked in a mode that asks (`AllowedCommandsSchema`). */
+  allowedCommands: Schema.optionalKey(AllowedCommandsSchema),
+});
+
+export type GeminiConfig = typeof GeminiConfigSchema.Type;
+
 /** The first stdin line, for any harness. */
 export const RunnerConfigSchema = Schema.Union([
   CodexConfigSchema,
   CursorConfigSchema,
+  GeminiConfigSchema,
   ClaudeCodeConfigSchema,
 ]);
 
@@ -1063,12 +1131,10 @@ export interface RunnerWaiting {
 }
 
 /**
- * The GOAL event: the agent's goal moved where nothing the harness puts out
- * on its own stream says so. Claude Code's `/goal` settling, met or judged
- * impossible, which the CLI writes only to its transcript (a `goal_status`
- * attachment), posted just ahead of the `result` that ends the turn it
- * settled in (`claude-goals.ts`); the checker's verdicts before it are on the
- * stream itself, as the CLI's `Stop hook feedback` lines.
+ * The GOAL event: the agent's goal moved, as the launch reads its harness's
+ * documented signals: for Claude Code, a `/goal` line handed to the CLI and
+ * the warning of an error that cleared it (`claude-goals.ts`); for Codex,
+ * app-server's thread goal (`codex-goals.ts`).
  */
 export interface RunnerGoal extends GoalNotice {
   readonly type: typeof RUNNER_EVENT.GOAL;
@@ -1187,6 +1253,12 @@ export const RUNNER_UNANSWERED = {
 
 /** What a Cursor launch whose run went silent past `RUNNER_UNANSWERED.SILENCE_MS` ends `FAILED` with: words the member reads. */
 export const CURSOR_SILENT_DETAIL = `Cursor stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
+
+/** What a Gemini launch whose turn went silent past `RUNNER_UNANSWERED.SILENCE_MS` ends `FAILED` with: words the member reads. */
+export const GEMINI_SILENT_DETAIL = `Gemini stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
+
+/** What a Gemini launch anywhere but the cloud's sandbox ends `FAILED` with, since no Mac or host is handed one. */
+export const GEMINI_CLOUD_ONLY_DETAIL = "Gemini agents run only in the cloud.";
 
 /** The END event; `detail` is the CLI's failure, with the launch's secrets taken out, where it failed; `files` the files the turn it ended changed, as IDLE carries them, where a turn ended with it. */
 export interface RunnerEndEvent {
@@ -1319,11 +1391,52 @@ export interface CursorModelCall {
 /** One message Cursor's SDK streamed of a run, as it streamed it (`@cursor/sdk`'s `SDKMessage`), or one of the run's model calls, which the runner posts in its place among them. */
 export type CursorMessage = CursorSdkMessage | CursorModelCall;
 
-/** What the runner posts: the SDK's message, Codex's notification, or Cursor's message as it was emitted, or one of the runner's own. */
+/**
+ * The runner's own messages of a Gemini launch, beside `agy`'s
+ * notifications: the conversation opened, under `agy`'s id for it, made
+ * anew or loaded, and the model it runs on; and each prompt's answer, why
+ * its turn stopped and its usage as `agy` counted it (`PromptResponse`).
+ */
+export const GEMINI_EVENT = {
+  SESSION: "gemini_session",
+  PROMPT_ENDED: "gemini_prompt_ended",
+} as const;
+
+/** The SESSION message: `agy`'s id for the conversation, whether it was made anew (a launch whose `session` `agy` no longer held makes one), and the model it now runs on. */
+export interface GeminiSessionOpened {
+  readonly type: typeof GEMINI_EVENT.SESSION;
+  readonly sessionId: string;
+  readonly made: boolean;
+  readonly modelId: string;
+}
+
+/** The PROMPT_ENDED message: a prompt's `stopReason` and `usage` as `agy` answered them, `usage` absent where it gave none. */
+export interface GeminiPromptEnded {
+  readonly type: typeof GEMINI_EVENT.PROMPT_ENDED;
+  readonly sessionId: string;
+  readonly stopReason: string;
+  readonly usage?: WireValue;
+}
+
+/** The one notification an ACP agent writes its client, a session's update, by its method. */
+export const GEMINI_SESSION_UPDATE = "session/update";
+
+/** One `session/update` notification `agy acp` wrote, as it wrote it: the session it is of, and the update (`sessionUpdate` naming its kind). */
+export interface GeminiNotification {
+  readonly jsonrpc?: "2.0";
+  readonly method: typeof GEMINI_SESSION_UPDATE;
+  readonly params: { readonly sessionId: string; readonly update: WireValue };
+}
+
+/** What a Gemini launch posts of its harness: `agy`'s notifications as written, and the runner's own messages beside them. */
+export type GeminiMessage = GeminiNotification | GeminiSessionOpened | GeminiPromptEnded;
+
+/** What the runner posts: the SDK's message, Codex's notification, or Cursor's or Gemini's message as it was emitted, or one of the runner's own. */
 export type RunnerMessage =
   | ClaudeCodeMessage
   | CodexNotification
   | CursorMessage
+  | GeminiMessage
   | RunnerAccepted
   | RunnerWaiting
   | RunnerConnectionLost

@@ -30,6 +30,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { INBOX_FEED, selectAccount, selectInboxFeed } from "@repo/host/app-state-reads";
+import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BAR_TITLE,
@@ -51,14 +52,9 @@ import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo } from "react";
+import { FaceAsking } from "../agents/face-ask.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import {
-  useHostActs,
-  useListedAgents,
-  useListedTasks,
-  useTaskListCollections,
-  useTaskListRows,
-} from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -66,6 +62,7 @@ import { useInboxActs } from "../inbox/use-inbox.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
 import {
   agentLine,
   type ReadListing,
@@ -77,6 +74,7 @@ import { heldPeople } from "../workspace-people.js";
 import { useRemind } from "./inbox-remind.js";
 import { InboxItemRows } from "./inbox-screens.js";
 import {
+  MANAGER_ROW_AMONG,
   ManagerTaskRow,
   StatusQuestionAsk,
   TaskAgentRow,
@@ -180,7 +178,11 @@ export function PersonScreen() {
     );
   }
 
-  return <PersonPage key={workspace.id} read={read} workspace={workspace} userId={id} />;
+  return (
+    <FaceAsking>
+      <PersonPage key={workspace.id} read={read} workspace={workspace} userId={id} />
+    </FaceAsking>
+  );
 }
 
 /**
@@ -230,16 +232,37 @@ function PersonPage({
   const member = members?.find((each) => each.userId === userId);
   const left = former?.find((each) => each.userId === userId);
 
-  // The workspace's tasks and the agents on them, as the panel's page reads its listed workspace's.
-  const listedTasks = useListedTasks();
-  const listedAgents = useListedAgents();
-  const collections = useTaskListCollections();
-  const pullRequests = useTaskListRows(collections.agentPullRequests);
+  // Their tasks, the agents and Managers they started, and the tasks those agents are on, each a window of the workspace's list, as the panel's page reads its listed workspace's.
+  const theirTasks = useTaskWindow({ kind: TASK_WINDOW.PERSON, workspaceId, userId });
 
-  const tasks = useMemo(
-    () => listedTasks.filter((task) => task.workspaceId === workspaceId),
-    [listedTasks, workspaceId],
+  const theirAgents = useAgentWindow({
+    kind: AGENT_WINDOW.STARTED_BY_MEMBER,
+    workspaceId,
+    userId,
+  });
+
+  const agentTaskIds = useMemo(
+    () => [...new Set(theirAgents.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))],
+    [theirAgents],
   );
+
+  const agentTasks = useTaskWindow(
+    agentTaskIds.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: agentTaskIds },
+  );
+
+  const tasks = useMemo(() => {
+    const ids = new Set(theirTasks.map(({ id }) => id));
+
+    return [...theirTasks, ...agentTasks.filter(({ id }) => !ids.has(id))].filter(
+      (task) => task.workspaceId === workspaceId,
+    );
+  }, [theirTasks, agentTasks, workspaceId]);
+
+  const pullRequests = useAgentPullRequestsOf(
+    useMemo(() => theirAgents.map(({ id }) => id), [theirAgents]),
+  );
+
+  const listedAgents = theirAgents;
 
   const page = useMemo(
     () => personPage(userId, tasks, listedAgents, workspaceId),
@@ -261,16 +284,31 @@ function PersonPage({
   // Note that an Inbox turned off names nothing, so the page waits only on one shown.
   const inboxRead = !inboxShown || feed !== INBOX_FEED.READING;
 
+  const openThreads = useMemo(() => (inboxShown ? openItems(groups) : []), [inboxShown, groups]);
+
+  // Note that a thread naming nobody it waits on waits on its agent's starter, so those agents alone are read, by their ids, the archived among them.
+  const startersOf = useAgentWindow(
+    useMemo(() => {
+      const ids = [
+        ...new Set(
+          openThreads.flatMap(({ item }) =>
+            inboxWaitsOn(item) === undefined ? [item.agentId] : [],
+          ),
+        ),
+      ];
+
+      return ids.length === 0 ? undefined : { kind: AGENT_WINDOW.IDS, ids };
+    }, [openThreads]),
+  );
+
   const waiting = useMemo(
     () =>
-      inboxShown
-        ? openItems(groups).filter(
-            ({ item }) =>
-              (inboxWaitsOn(item)?.userId ?? agentStarter(listedAgents, item.agentId)) === userId &&
-              (!you || waitsOnReaderNow(item, readerId, now)),
-          )
-        : [],
-    [inboxShown, groups, listedAgents, userId, you, readerId, now],
+      openThreads.filter(
+        ({ item }) =>
+          (inboxWaitsOn(item)?.userId ?? agentStarter(startersOf, item.agentId)) === userId &&
+          (!you || waitsOnReaderNow(item, readerId, now)),
+      ),
+    [openThreads, startersOf, userId, you, readerId, now],
   );
 
   const waitingByAgent = useMemo(() => {
@@ -285,7 +323,7 @@ function PersonPage({
     agentLine(each.agent, waitingByAgent, pullRequests);
 
   // A task's row acts as on the Tasks tab: Done or Canceled asks first where it stops agents, and a delete always asks.
-  const doors = useTaskRowDoors(workspaceId);
+  const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(read, doors);
   const { data: listStatus } = useQuery({ ...appStateQuery, select: selectListStatus });
   const listRead = listStatus === TASKS_READ.READY;
@@ -372,6 +410,7 @@ function PersonPage({
             <EmptyState
               title={personWords(PERSON_SECTION_WORDS.UNREAD, you)}
               symbol={GLYPH.FAILED}
+              readFailed
             />
           ) : (
             <EmptyState title={readingWords("their profile")} symbol={GLYPH.PERSON} loading />
@@ -433,7 +472,12 @@ function PersonPage({
           {page.managers.length === 0 ? null : (
             <ListSection title={PERSON_PAGE_WORDS.MANAGERS} count={page.managers.length}>
               {page.managers.map((agent) => (
-                <ManagerTaskRow key={agent.id} agent={agent} asking={asking} />
+                <ManagerTaskRow
+                  key={agent.id}
+                  agent={agent}
+                  asking={asking}
+                  among={MANAGER_ROW_AMONG.MANAGERS}
+                />
               ))}
             </ListSection>
           )}

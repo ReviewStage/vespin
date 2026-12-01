@@ -17,6 +17,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { type PlanStanding, TAB_KIND, type TabSubject } from "./tab-look.js";
 import { type FixedSidePanelTab, SIDE_PANEL_TAB, SIDE_PANEL_TABS } from "./task-tab-model.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { isOverviewTab, type MainTab } from "./use-main-tabs.js";
 import {
   DRAWN_KINDS,
@@ -25,6 +26,7 @@ import {
   drawsSubagent,
   SIDE_PANEL_TAB_KIND,
   type SidePanelTab,
+  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 } from "./use-side-panel.js";
 import type { ShellTab } from "./use-terminal-session.js";
 
@@ -450,6 +452,24 @@ const STRIP_TAB_KINDS = {
     takesFind: true,
     stays: NEVER,
     // A thread reads as a column beside its chat, so it never fills the window over the chat it answers.
+    expands: false,
+  },
+  [STRIP_TAB_KIND.INBOX_THREAD]: {
+    title: () => TAB_WORDS.THREAD,
+    untitled: () => TAB_WORDS.THREAD,
+    look: () => ({ kind: TAB_KIND.THREAD }),
+    surface: surfaceOf(PRODUCT_SURFACE.INBOX),
+    link: NO_LINK,
+    drawsAgain: ALWAYS,
+    reopens: true,
+    endsSession: false,
+    closesIdle: true,
+    pin: UNPINNED,
+    // Note that it is window state alone, as a Manager's thread is: no launch reopens it.
+    kept: KEPT_NOWHERE,
+    takesFind: true,
+    stays: NEVER,
+    // A thread reads as a column beside the feed it was opened from, so it never fills the window over it.
     expands: false,
   },
 } as const satisfies { readonly [K in StripTabKind]: StripTabKindDeclaration<K> };

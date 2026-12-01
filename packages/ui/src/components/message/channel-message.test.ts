@@ -23,6 +23,8 @@ test("a thread's summary counts its replies and opens the thread", async () => {
       root.render(createElement(ThreadReplies, { count, faces: [], onOpen: () => (opened += 1) })),
     );
 
+  await draw(0);
+  assert.equal(holder.textContent, "Reply in thread");
   await draw(1);
   assert.equal(holder.textContent, "1 reply");
   await draw(3);

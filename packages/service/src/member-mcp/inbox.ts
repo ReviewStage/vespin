@@ -21,7 +21,7 @@
  * hand-off that fails takes the write back. The member's own read state,
  * a thread marked read or unread, every thread marked read, and a
  * reminder, is theirs alone and tells no agent (`markReadAsMember`,
- * `markInboxRead`, and `remindAsMember`). Each is made under a key of its own, since an outside agent
+ * `markInboxAndThreadsRead`, and `remindAsMember`). Each is made under a key of its own, since an outside agent
  * names none, so a call made again is a second answer, which an ask no
  * longer open refuses, or a second message. A refusal is told in words the
  * outside agent can act on: an answer that does not fit its ask in the
@@ -36,6 +36,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { inboxRowOf, threadNeedsReader } from "@repo/features/inbox-digest";
 import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
@@ -48,7 +49,6 @@ import {
   inboxStartTitle,
   inboxWaitsOn,
   openAskOf,
-  threadNeedsReader,
 } from "@repo/features/inbox-wire";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { Clock, Effect, Option } from "effect";
@@ -66,12 +66,8 @@ import {
   remindAsMember,
   startAsMember,
 } from "../inbox/inbox-procedures.js";
-import {
-  INBOX_ASK_ANSWER,
-  markInboxRead,
-  readInboxItem,
-  workspaceInboxItems,
-} from "../inbox/inbox-store.js";
+import { INBOX_ASK_ANSWER, readInboxItem, workspaceInboxItems } from "../inbox/inbox-store.js";
+import { markInboxAndThreadsRead } from "../inbox/manager-threads.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
 
 /** The inbox tools by name, each the name a model calls it by. */
@@ -133,7 +129,7 @@ function writerOf(message: InboxMessage, userId: string): string {
 function orderOf(item: InboxItem, userId: string): ThreadOrder {
   if (item.status !== INBOX_STATUS.OPEN) return THREAD_ORDER.SETTLED;
 
-  if (threadNeedsReader(item, userId)) return THREAD_ORDER.NEEDS_MEMBER;
+  if (threadNeedsReader(inboxRowOf(item), userId)) return THREAD_ORDER.NEEDS_MEMBER;
 
   return openAskOf(item.thread ?? []) === undefined ? THREAD_ORDER.NOTICE : THREAD_ORDER.ASKING;
 }
@@ -432,7 +428,7 @@ export function markThreadReadAsMember(
 export function markInboxReadAsMember(userId: string, workspaceId: string) {
   return orStoreRefusal(
     Effect.map(
-      markInboxRead(userId, workspaceId),
+      markInboxAndThreadsRead(userId, workspaceId),
       ({ marked }): WireRecord => ({ status: ACTION_RESULT_STATUS.ACCEPTED, marked }),
     ),
   );

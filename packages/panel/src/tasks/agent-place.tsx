@@ -1,16 +1,12 @@
 import {
   AGENT_MACHINE,
   type AgentSummary,
-  agentMachineOf,
   DEVICE_STANDING,
   type DeviceStanding,
 } from "@repo/features/agent-wire";
-import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { machineName } from "@repo/features/machine-name";
 import { sandboxMemoryGb } from "@repo/features/sandbox-size";
 import { RUNS_ON_WORDS } from "@repo/features/task-agents-model";
-import { workspaceMachineStanding } from "@repo/features/workspace-machine-view";
-import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
   ChipName,
   ChipPopover,
@@ -25,7 +21,6 @@ import {
   POPOVER_WIDTH,
   STATUS_TONE,
   StaticChip,
-  SUBMENU_WIDTH,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -42,17 +37,8 @@ import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { presenceStanding, useDevicePresence } from "../device-presence.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
-import { useOpenSettings } from "../open-settings.js";
 import { MachineValue, type ReachableMachines, useReachableMachines } from "./agent-machines.js";
-import type { PlaceMove } from "./move-agent.js";
-import {
-  CLOUD_ROW,
-  DeviceGlyph,
-  DeviceStandingGlyph,
-  rowRequest,
-  runsOnRows,
-  useOwnedMachines,
-} from "./runs-on.js";
+import { DeviceGlyph, DeviceStandingGlyph } from "./runs-on.js";
 import {
   SANDBOX_STATE_WORDS,
   SandboxStateGlyph,
@@ -70,18 +56,13 @@ import {
  *
  * An agent in a sandbox says "Cloud" alone beside the cloud glyph, which
  * wears a dot for where its sandbox stands, and a press opens its popover,
- * "Where this agent works": where it runs, with the places to move it to
- * where a move is offered (`move-agent.tsx`'s `useMovePlace`), and its
- * default machine (`CloudChip`).
+ * "Where this agent works": where it runs, and the machines it may also run
+ * commands on (`CloudChip`).
  *
- * An agent on a machine its workspace owns names that machine, its glyph
- * wearing the dot the workspace's read of its machines gives it, and offers
- * the same move (`WorkspaceMachineChip`).
- *
- * An agent on a device names its device, and where a move is offered or
- * it has a Default machine row, a press opens the same popover, "Where this
- * agent works", over the same two rows (`MacChip`). Where it offers
- * neither, it ends in no chevron and takes no press (`StaticChip`), and a
+ * An agent on a device names its device, and where it may also run
+ * commands on other machines, a press opens the same popover, "Where this
+ * agent works", over the same rows (`MacChip`). Where it offers
+ * none, it ends in no chevron and takes no press (`StaticChip`), and a
  * rest on it, or a tap under a finger, hangs a card saying where the agent
  * runs and whether the device is online. Either way a reader hears "Runs
  * on:" before its words.
@@ -90,9 +71,8 @@ import {
  * judged from how long ago the service says it last beat, the label adds
  * that it is offline ("Charles's MacBook Pro · Offline"), as the Runs on
  * chips do, its glyph in the attention tone, since the agent's messages
- * wait for it to come back. The glyph wears the device's standing dot, as
- * its row in the menu of places does (`runs-on.tsx`'s
- * `DeviceStandingGlyph`), so the chip and the row it checks read alike. The beat comes from the window's shared presence
+ * wait for it to come back. The glyph wears the device's standing dot
+ * (`runs-on.tsx`'s `DeviceStandingGlyph`). The beat comes from the window's shared presence
  * read (`device-presence.ts`), so a device that keeps beating never reads
  * offline for want of a read; where that read fails and the beat held is
  * old, the label says it cannot check rather than that the device is away.
@@ -126,18 +106,13 @@ function macWords(name: string, standing: DeviceStanding | undefined): string {
 /** What the card says under its head of an agent on a device. */
 const DEVICE_NOTE = "This agent runs on this machine. Set when it was started.";
 
-/** What the card says under its head of an agent on a machine its workspace owns. */
-const WORKSPACE_MACHINE_NOTE =
-  "This agent runs in its own VM on this workspace machine. Set when it was started.";
-
-/** What a place chip's popover says: its title, its facts' labels, its rows' labels, and the move's heading. */
+/** What a place chip's popover says: its title, its facts' labels, and its rows' labels. */
 const PLACE_WORDS = {
   TITLE: "Where this agent works",
   STATUS: "Status",
   CPU: "CPU",
   MEMORY: "Memory",
   RUNS_IN: "Agent runs in",
-  MOVE_TO: "Move this agent to",
 } as const;
 
 /** The Agent runs in row's id, which no place's id is. */
@@ -186,54 +161,9 @@ function cloudFacts(
   ];
 }
 
-/**
- * The Agent runs in row, drawn as each place in its submenu is: the
- * place's glyph wearing its dot, and its name at its end; and where a move
- * is offered, the places to move the agent to beside it under "Move this
- * agent to", as the move control lists them (`useMoveMenu`): its own row
- * checked, as the owner draws it (`ownRow`), each device with its
- * standing's dot, one offline listed but not picked. What a move does,
- * where it says anything, is said once under the places, since a row is
- * too narrow to say it.
- */
-function useRunsInRow({
-  here,
-  icon,
-  end,
-  move,
-  ownRow = (place) => place,
-}: {
-  /** The agent's own place's row: the cloud's, or its device's; none for a device the service no longer names. */
-  here: string | undefined;
-  icon: ReactNode;
-  end: ReactNode;
-  move: PlaceMove | undefined;
-  /** The agent's own place as its submenu draws it; as the places list it where none is given. */
-  ownRow?: (place: MenuRow) => MenuRow;
-}): MenuRow {
-  const menu = useMoveMenu(here, move);
-  const row: MenuRow = { id: RUNS_IN_ROW, label: PLACE_WORDS.RUNS_IN, icon, end };
-
-  if (menu === undefined) return row;
-
-  const rows = menu.rows.map((place): MenuRow => {
-    if (place.id === here) return ownRow(place);
-
-    return place.detail === move?.detail ? { ...place, detail: undefined } : place;
-  });
-
-  return {
-    ...row,
-    submenu: {
-      label: PLACE_WORDS.MOVE_TO,
-      heading: PLACE_WORDS.MOVE_TO,
-      rows,
-      value: menu.value,
-      note: move?.detail,
-      width: SUBMENU_WIDTH.WIDE,
-      onPick: (id) => menu.onPick?.(id),
-    },
-  };
+/** The Agent runs in row: where the agent runs, its glyph wearing its dot and its name at its end. */
+function runsInRow(icon: ReactNode, end: ReactNode): MenuRow {
+  return { id: RUNS_IN_ROW, label: PLACE_WORDS.RUNS_IN, icon, end };
 }
 
 /**
@@ -242,43 +172,30 @@ function useRunsInRow({
  * (`sandbox-place.tsx`), beside "Cloud" alone, the state said to a reader
  * and in the popover, never in a hint on the chip. A press opens its
  * popover (`@repo/ui`'s `ChipPopover`), headed "Where this agent works":
- * the sandbox's Status, CPU, and Memory, then Agent runs in, drawn as the
- * cloud is drawn in its submenu, its glyph wearing its dot and its name at
- * the row's end, with a chevron where it opens the places to move it to
- * (`useRunsInRow`), and under it the machines the agent may also run
- * commands on (`placeMenu`).
+ * the sandbox's Status, CPU, and Memory, then Agent runs in, its glyph
+ * wearing its dot and its name at the row's end (`runsInRow`), and under
+ * it the machines the agent may also run commands on (`placeMenu`).
  */
 function CloudChip({
   agentId,
   sandbox,
   vcpus,
-  move,
   narrow,
 }: {
   agentId: string;
   sandbox: AgentSummary["sandbox"];
   /** The vCPUs its sandbox opens with, which the popover names with their memory; none from a service older than it. */
   vcpus: number | undefined;
-  move: PlaceMove | undefined;
   narrow: boolean;
 }): React.JSX.Element {
   const state = useSandboxState(sandbox);
 
-  const runsIn = useRunsInRow({
-    here: CLOUD_ROW,
-    icon: <SandboxStateGlyph state={state} />,
-    end: (
-      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        {RUNS_ON_WORDS.CLOUD}
-      </Text>
-    ),
-    move,
-    ownRow: (place) => ({
-      ...place,
-      icon: <SandboxStateGlyph state={state} />,
-      detail: SANDBOX_STATE_WORDS[state],
-    }),
-  });
+  const runsIn = runsInRow(
+    <SandboxStateGlyph state={state} />,
+    <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+      {RUNS_ON_WORDS.CLOUD}
+    </Text>,
+  );
 
   const reachable = useReachableMachines(agentId);
 
@@ -298,108 +215,31 @@ function CloudChip({
 
 export function AgentPlace({
   agent,
-  move,
   narrow = false,
 }: {
   agent: Pick<AgentSummary, "id" | "mac" | "machine" | "sandbox" | "sandboxVcpus" | "startedBy">;
-  /** The move the chip offers, which drops its menu of places (`move-agent.tsx`'s `useMovePlace`); none where it takes no press. */
-  move?: PlaceMove | undefined;
   /** Whether the box is too narrow for the chip's words, so it draws its glyph alone. */
   narrow?: boolean;
 }): React.JSX.Element | null {
-  switch (agentMachineOf(agent)) {
-    case AGENT_MACHINE.VERCEL:
-      return (
-        <CloudChip
-          agentId={agent.id}
-          sandbox={agent.sandbox}
-          vcpus={agent.sandboxVcpus}
-          move={move}
-          narrow={narrow}
-        />
-      );
-    case AGENT_MACHINE.DEVICE:
-      return agent.mac === undefined ? null : (
-        <MacChip
-          agentId={agent.id}
-          mac={agent.mac}
-          owner={agent.startedBy}
-          move={move}
-          narrow={narrow}
-        />
-      );
-    case AGENT_MACHINE.WORKSPACE:
-      return agent.mac === undefined ? null : (
-        <WorkspaceMachineChip mac={agent.mac} move={move} narrow={narrow} />
-      );
+  if (agent.machine !== AGENT_MACHINE.DEVICE) {
+    return (
+      <CloudChip
+        agentId={agent.id}
+        sandbox={agent.sandbox}
+        vcpus={agent.sandboxVcpus}
+        narrow={narrow}
+      />
+    );
   }
-}
 
-/** The id of the row that opens Settings › Machines, which no place's id is. */
-const SET_UP_ROW = "set-up-a-host";
+  if (agent.mac === undefined) return null;
 
-/** What the row says that sends a member with no device to add one. */
-const SET_UP_WORDS = { LABEL: "Add a machine", DETAIL: "Settings › Machines" } as const;
-
-/**
- * The places a move offers, as a start's Runs on lists them
- * (`runs-on.tsx`'s `runsOnRows`): the agent's own checked, each other
- * saying what a move there does where it says anything
- * (`PlaceMove.detail`): that the agent is stopped first while it writes,
- * and that only pushed work comes along from a device; and, where the
- * member has no device, a row opening Settings › Hosts to add one; and
- * what a pick does: another place moves the agent there, its own does
- * nothing. None where no move is offered, which reads no presence.
- */
-function useMoveMenu(
-  here: string | undefined,
-  move: PlaceMove | undefined,
-): Omit<ChipPopoverMenu, "heading"> | undefined {
-  const unplaced = move === undefined || (here === undefined && move.pushedOnly);
-  const listed = unplaced ? [] : move.devices;
-  const book = useDevicePresence(listed.length > 0);
-  const thisMac = useThisMac();
-  const openSettings = useOpenSettings();
-  // Note that the workspace's machines are the directory's around the task's page, offered after the member's devices.
-  const { workspaceId } = useMemberDirectory();
-  const owned = useOwnedMachines(unplaced ? undefined : workspaceId);
-
-  if (move === undefined) return undefined;
-
-  const places = runsOnRows(listed, book, thisMac, owned).map(
-    (row): MenuRow =>
-      row.id === here || move.detail === undefined ? row : { detail: move.detail, ...row },
-  );
-
-  const setUp: readonly MenuRow[] =
-    move.devices.length > 0
-      ? []
-      : [
-          {
-            id: SET_UP_ROW,
-            label: SET_UP_WORDS.LABEL,
-            icon: <DeviceGlyph device={undefined} />,
-            detail: SET_UP_WORDS.DETAIL,
-          },
-        ];
-
-  return {
-    rows: [...places, ...setUp],
-    value: here,
-    noMatch: RUNS_ON_WORDS.NO_MATCH,
-    onPick: (id) => {
-      if (id === SET_UP_ROW) return openSettings({ page: SETTINGS_VIEW.HOSTS });
-
-      if (id !== here) move.moveTo(rowRequest(id, owned));
-    },
-  };
+  return <MacChip agentId={agent.id} mac={agent.mac} owner={agent.startedBy} narrow={narrow} />;
 }
 
 /**
- * The chip of an agent on a device: where it has rows to offer, the move
- * (`useRunsInRow`) or the machines it may also run commands on
- * (`agent-machines.tsx`), a press
- * opens its popover, headed "Where this agent works" as the Cloud chip's
+ * The chip of an agent on a device: where it may also run commands on
+ * other machines (`agent-machines.tsx`), a press opens its popover, headed "Where this agent works" as the Cloud chip's
  * is, with no facts, since the Agent runs in row's dot says whether the
  * device is online; otherwise the static chip and its card, the glyph, the
  * words a reader hears after "Machine:", and the card's head and note.
@@ -407,18 +247,15 @@ function useMoveMenu(
  * chip, since a control takes none; its words still say it is offline.
  */
 function PlaceChip({
-  here,
   glyph,
   face,
   words,
   sub,
   note,
   quiet = true,
-  move,
   reachable,
   narrow,
 }: {
-  here: string | undefined;
   glyph: ReactNode;
   /** A teammate's face beside the chip's glyph, where the machine is theirs; none on the card, whose head names the machine alone. */
   face?: ReactNode;
@@ -427,17 +264,11 @@ function PlaceChip({
   sub: ReactNode;
   note: string;
   quiet?: boolean;
-  move: PlaceMove | undefined;
   /** The machines the agent may also run commands on, where it may reach any. */
   reachable: ReachableMachines | undefined;
   narrow: boolean;
 }): React.JSX.Element {
-  const runsIn = useRunsInRow({
-    here,
-    icon: glyph,
-    end: <MachineValue name={words} face={face} />,
-    move,
-  });
+  const runsIn = runsInRow(glyph, <MachineValue name={words} face={face} />);
 
   const card = (
     <HoverCard>
@@ -457,7 +288,7 @@ function PlaceChip({
       </>
     );
 
-  if (move !== undefined || reachable !== undefined) {
+  if (reachable !== undefined) {
     return (
       <ChipPopover
         label={RUNS_ON_WORDS.LABEL}
@@ -482,68 +313,17 @@ function PlaceChip({
   );
 }
 
-/**
- * The chip of an agent on a machine its workspace owns: its platform's glyph
- * wearing its standing's dot, read off the workspace's own read of its
- * machines (`workspaceMachineStanding`), and its name, saying why where it
- * takes no agent now, as a device's chip does; its glyph alone, a Linux
- * server's, before that read lands or where it no longer lists the machine.
- * It offers the move a device's chip offers, and no Default machine, since
- * no command of the agent's goes to a member's Mac from a VM.
- */
-function WorkspaceMachineChip({
-  mac,
-  move,
-  narrow,
-}: {
-  mac: NonNullable<AgentSummary["mac"]>;
-  move: PlaceMove | undefined;
-  narrow: boolean;
-}): React.JSX.Element {
-  const owned = useOwnedMachines(useMemberDirectory().workspaceId);
-  const listed = owned.find((machine) => machine.id === mac.deviceId);
-  const standing = listed === undefined ? undefined : workspaceMachineStanding(listed);
-  const device = { platform: listed?.platform ?? DEVICE_PLATFORM.LINUX };
-
-  const glyph =
-    standing === undefined ? (
-      <DeviceGlyph device={device} />
-    ) : (
-      <DeviceStandingGlyph device={device} standing={standing} hinted={false} />
-    );
-
-  return (
-    <PlaceChip
-      here={mac.deviceId}
-      move={move}
-      glyph={glyph}
-      words={macWords(mac.name, standing)}
-      sub={
-        standing === DEVICE_STANDING.ONLINE
-          ? RUNS_ON_WORDS.ONLINE
-          : RUNS_ON_WORDS.WORKSPACE_MACHINES
-      }
-      note={WORKSPACE_MACHINE_NOTE}
-      quiet={standing === undefined || standing === DEVICE_STANDING.ONLINE}
-      reachable={undefined}
-      narrow={narrow}
-    />
-  );
-}
-
 /** The chip of an agent on a device, held against the window's clock, so a Mac that goes quiet reads offline without another read. */
 function MacChip({
   agentId,
   mac,
   owner,
-  move,
   narrow,
 }: {
   agentId: string;
   mac: NonNullable<AgentSummary["mac"]>;
   /** Whose machine it is: the agent's starter, since an agent runs on its starter's own machine. */
   owner: AgentSummary["startedBy"];
-  move: PlaceMove | undefined;
   narrow: boolean;
 }): React.JSX.Element {
   const presence = useDevicePresence(true);
@@ -561,14 +341,13 @@ function MacChip({
     standing === DEVICE_STANDING.CHECKING;
 
   const name = machineName({ deviceId: mac.deviceId, name: mac.name }, [], thisMac);
-  // Note that the platform is read off the move's list, because the agent's own record names none.
-  const listed = move?.devices.find((device) => device.deviceId === mac.deviceId);
 
+  // Note that the glyph names no platform, because the agent's own record names none.
   const glyph =
     standing === undefined ? (
-      <DeviceGlyph device={listed} />
+      <DeviceGlyph device={undefined} />
     ) : (
-      <DeviceStandingGlyph device={listed} standing={standing} hinted={false} />
+      <DeviceStandingGlyph device={undefined} standing={standing} hinted={false} />
     );
 
   // Note that a teammate's machine wears its owner's face beside its glyph, as a machine of theirs does in the machine list; the reader's own needs no saying whose it is.
@@ -576,8 +355,6 @@ function MacChip({
 
   return (
     <PlaceChip
-      here={mac.deviceId}
-      move={move}
       glyph={glyph}
       face={teammate ? <ActorMark actor={ownerActor} size={ACTOR_SIZE.INLINE} /> : undefined}
       words={macWords(name, standing)}

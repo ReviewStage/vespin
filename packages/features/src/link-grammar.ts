@@ -835,7 +835,10 @@ function placePath(place: LinkDestination): readonly string[] {
     case LINK_DESTINATION.INBOX:
       return place.taskId === undefined ? [STEP.INBOX] : [STEP.INBOX, STEP.TASK, place.taskId];
     case LINK_DESTINATION.INBOX_ITEM:
-      if ("taskId" in place) return [STEP.TASK, place.taskId, STEP.INBOX, place.itemId];
+      // Note that a thread on no task, a Manager's, may name its task as none, which links to the workspace's Inbox thread, never to a task called "undefined".
+      if ("taskId" in place && place.taskId !== undefined) {
+        return [STEP.TASK, place.taskId, STEP.INBOX, place.itemId];
+      }
 
       return "agentId" in place
         ? [STEP.AGENT, place.agentId, STEP.INBOX, place.itemId]

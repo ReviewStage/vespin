@@ -1,6 +1,7 @@
 import { Predicate } from "effect";
 import { type ReactNode, type Ref, useCallback, useId, useRef, useState } from "react";
 import { said } from "../../said.js";
+import { type ListNewAbove, NewAboveFrame } from "../new-above/new-above.js";
 import {
   PAGE_FRAME,
   PAGE_WIDTH,
@@ -148,6 +149,7 @@ export function CollectionPage({
   error,
   children,
   scrollRef,
+  newAbove,
   ...heading
 }: PageHeading & {
   /** What narrows the collection (a search field, chips, a `ChoiceBar`), on one wrapping line. */
@@ -171,6 +173,13 @@ export function CollectionPage({
   children?: ReactNode;
   /** The page's one scroller, for a caller that remembers where it stood. */
   scrollRef?: Ref<HTMLDivElement>;
+  /**
+   * The rows it lists, newest first, where rows land at its top while the
+   * reader reads further down, as runs and tasks do: the page keeps the
+   * reader where they read and floats "↑ N new" over its top until they go
+   * up (`useNewAbove`, `NewItemsPill`). None where nothing lands there.
+   */
+  newAbove?: ListNewAbove | undefined;
 }): React.JSX.Element {
   const titleId = `${useId()}title`;
   // The one scroller, held for what the content draws only in view (`PageScrollContext`) and handed on to the caller's own ref.
@@ -188,6 +197,7 @@ export function CollectionPage({
 
   const content = useRef<HTMLDivElement>(null);
   const [pageScroll] = useState((): PageScroll => ({ scroller: scroll, shiftedBy: content }));
+
   const underToolbar = heading.frame === PAGE_FRAME.TOOLBAR;
   const width = heading.width ?? PAGE_WIDTH.MEASURE;
   const sized = WIDTH_CLASS[width];
@@ -233,29 +243,32 @@ export function CollectionPage({
           {filterLine}
         </div>
       )}
-      <div
-        className={`ui-collection-page-scroll flex flex-1 flex-col min-h-0 ${sized.scroll} overflow-y-auto overscroll-contain scrollbar-gutter-stable`}
-        ref={holdScroll}
-      >
+      {/* Note that the scroll stands in a frame of its own, which "↑ N new" floats over the top of, so it moves no row as it comes and goes. */}
+      <NewAboveFrame scroller={scroll} newAbove={newAbove}>
         <div
-          ref={content}
-          className={`ui-collection-page-content ${COLUMN_CLASS} ${sized.measure} flex flex-col ${sized.content} ${toolbarGap}`}
+          className={`ui-collection-page-scroll flex flex-1 flex-col min-h-0 ${sized.scroll} overflow-y-auto overscroll-contain scrollbar-gutter-stable`}
+          ref={holdScroll}
         >
-          {intro}
-          {state === COLLECTION_STATE.LOADING ? (
-            <CollectionPageSkeleton label={loadingLabel} skeleton={skeleton} />
-          ) : null}
-          {state === COLLECTION_STATE.EMPTY ? (
-            <div className={`ui-collection-page-notice ${NOTICE_CLASS}`}>{empty}</div>
-          ) : null}
-          {state === COLLECTION_STATE.ERROR ? (
-            <div className={`ui-collection-page-notice ${NOTICE_CLASS}`}>{error}</div>
-          ) : null}
-          {state === COLLECTION_STATE.READY ? (
-            <PageScrollContext value={pageScroll}>{children}</PageScrollContext>
-          ) : null}
+          <div
+            ref={content}
+            className={`ui-collection-page-content ${COLUMN_CLASS} ${sized.measure} flex flex-col ${sized.content} ${toolbarGap}`}
+          >
+            {intro}
+            {state === COLLECTION_STATE.LOADING ? (
+              <CollectionPageSkeleton label={loadingLabel} skeleton={skeleton} />
+            ) : null}
+            {state === COLLECTION_STATE.EMPTY ? (
+              <div className={`ui-collection-page-notice ${NOTICE_CLASS}`}>{empty}</div>
+            ) : null}
+            {state === COLLECTION_STATE.ERROR ? (
+              <div className={`ui-collection-page-notice ${NOTICE_CLASS}`}>{error}</div>
+            ) : null}
+            {state === COLLECTION_STATE.READY ? (
+              <PageScrollContext value={pageScroll}>{children}</PageScrollContext>
+            ) : null}
+          </div>
         </div>
-      </div>
+      </NewAboveFrame>
     </section>
   );
 }

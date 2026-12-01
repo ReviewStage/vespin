@@ -181,30 +181,36 @@ export function inboxSandboxPicturePaths(text: string): readonly string[] {
 }
 
 /**
- * The words with every picture drawn from a sandbox path the predicate
- * takes cut out whole, its alt, caption, and parentheses with it: a PDF a
- * post names as it draws a picture, which its message keeps as a file
- * rather than drawing. A picture in code, and one not closed as a picture
- * is, are left as written.
+ * The words with every picture whose destination the predicate takes cut
+ * out whole, its alt, caption, and parentheses with it: a picture in code,
+ * and one not closed as a picture is, are left as written.
  */
-export function withoutSandboxPictures(text: string, cut: (path: string) => boolean): string {
+export function withoutPictures(text: string, cut: (destination: string) => boolean): string {
   let kept = "";
   let at = 0;
 
   for (const match of text.matchAll(INBOX_PICTURE_IN_WORDS)) {
     // A picture written inside the caption of one already cut out went with it.
     if (match.index < at) continue;
-    const path = inboxPictureDestination(match[2] ?? "");
+    const destination = inboxPictureDestination(match[2] ?? "");
     const opened = match.index + match[0].length;
     const closed = pictureClosedAt(text, opened);
 
-    if (SCHEMED.test(path) || insideCode(text, match.index) || closed === undefined || !cut(path)) {
-      continue;
-    }
+    if (insideCode(text, match.index) || closed === undefined || !cut(destination)) continue;
 
     kept += text.slice(at, match.index);
     at = closed;
   }
 
   return kept + text.slice(at);
+}
+
+/**
+ * The words with every picture drawn from a sandbox path the predicate
+ * takes cut out whole, as `withoutPictures` cuts one: a PDF a post names as
+ * it draws a picture, which its message keeps as a file rather than
+ * drawing. A destination that names a scheme is no sandbox path, and stays.
+ */
+export function withoutSandboxPictures(text: string, cut: (path: string) => boolean): string {
+  return withoutPictures(text, (destination) => !SCHEMED.test(destination) && cut(destination));
 }

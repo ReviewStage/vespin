@@ -12,7 +12,7 @@ import {
   RUNNING_TURN_STATUSES,
 } from "@repo/database/models/agent-store";
 import { cancelAgentWakeup } from "@repo/database/models/agent-wakeups";
-import { machinesNamed } from "@repo/database/models/device-store";
+import { devicesNamed } from "@repo/database/models/device-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import type { TaskStandingAgent } from "@repo/database/models/task-store";
 import { workspaceSandboxVcpusOf } from "@repo/database/models/workspace-sandbox-size-store";
@@ -46,6 +46,7 @@ import {
   summaryAccounts,
   summaryDevices,
 } from "./status.js";
+import { pendingChoiceOf } from "./switch-pending.js";
 
 /**
  * stop.ts -- the one Stop: the harness's cancel of a coding agent's turn under way, then the row's stamp.
@@ -113,7 +114,8 @@ export const standingsOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return (conversationId) => ({
     turn: turns.get(conversationId),
-    runtime: runtimes.get(conversationId),
+    runtime: runtimes.get(conversationId)?.runtime,
+    pending: pendingChoiceOf(runtimes.get(conversationId)?.pendingSwitch),
     sandboxOpen: sandboxes.has(conversationId),
     boot: bootOf.get(conversationId),
     sandboxVcpus: vcpusOf.get(conversationId),
@@ -142,7 +144,7 @@ export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const standing = yield* standingsOf([agent.conversationId], [agent]);
   const names = yield* hostedStoreOrUnavailable(readAccountNames(summaryAccounts(agent)));
   const continuedBy = yield* continuedByOf(userId, [agent.id]);
-  const macs = yield* hostedStoreOrUnavailable(machinesNamed(summaryDevices([agent])));
+  const macs = yield* hostedStoreOrUnavailable(devicesNamed(summaryDevices([agent])));
 
   return agentSummary(
     agent,

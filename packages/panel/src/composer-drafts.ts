@@ -1,5 +1,6 @@
 import { type AgentAttachment, DIFF_SIDE } from "@repo/features/agent-wire";
 import { DESCRIPTION_COMMENT_SCOPE } from "@repo/features/description-comment-wire";
+import { unescapedMarkers, writtenMarkers } from "@repo/features/file-marker";
 import {
   INBOX_REPLY,
   INBOX_STATUS,
@@ -10,8 +11,9 @@ import {
 } from "@repo/features/inbox-wire";
 import { type DraftSuggestion, draftSuggestionSchema } from "@repo/features/suggestion-model";
 import { createRest, type Rest } from "@repo/ui";
+import { EXCESS_KEYS } from "@repo/wire";
 import { createStore, type ReadonlyStore, Store, useSelector } from "@tanstack/react-store";
-import { Duration, Equal, Option, Schema, SchemaTransformation } from "effect";
+import { Duration, Record as EffectRecord, Equal, Option, Schema } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { readKept, readKeptText, writeKept, writeKeptText } from "./kept-storage.js";
 import type { BoxWords } from "./tasks/box-words.js";
@@ -82,27 +84,11 @@ export const DRAFT_PLACE = {
   NEW_TASK: "newTask",
   NEW_AUTOMATION: "newAutomation",
   DESCRIPTION_COMMENT: "descriptionComment",
+  BROWSER_NOTE: "browserNote",
   LINE_COMMENT: "lineComment",
   REVIEW_REPLY: "reviewReply",
   EDIT: "edit",
 } as const;
-
-/** A description's comment's kind as storage holds it: today's, or `planComment`, which every draft kept before the description was named so holds, read as today's. */
-const descriptionCommentKind = Schema.Literals([
-  DRAFT_PLACE.DESCRIPTION_COMMENT,
-  "planComment",
-]).pipe(
-  Schema.decodeTo(
-    Schema.Literal(DRAFT_PLACE.DESCRIPTION_COMMENT),
-    SchemaTransformation.transform<
-      typeof DRAFT_PLACE.DESCRIPTION_COMMENT,
-      typeof DRAFT_PLACE.DESCRIPTION_COMMENT | "planComment"
-    >({
-      decode: () => DRAFT_PLACE.DESCRIPTION_COMMENT,
-      encode: (kind) => kind,
-    }),
-  ),
-);
 
 const draftPlaceSchema = Schema.Union([
   Schema.Struct({
@@ -148,7 +134,7 @@ const draftPlaceSchema = Schema.Union([
     workspaceId: Schema.NullOr(Schema.String),
   }),
   Schema.Struct({
-    kind: descriptionCommentKind,
+    kind: Schema.Literal(DRAFT_PLACE.DESCRIPTION_COMMENT),
     /** The plan the comment is on, which the sidebar marks. */
     taskId: Schema.String,
     /**
@@ -167,6 +153,13 @@ const draftPlaceSchema = Schema.Union([
     ]),
   }),
   Schema.Struct({
+    kind: Schema.Literal(DRAFT_PLACE.BROWSER_NOTE),
+    /** The coding agent whose browser holds the tab. */
+    agentId: Schema.String,
+    /** The tab the note is written on, one draft for each tab, as a page keeps one for each page. */
+    tabId: Schema.String,
+  }),
+  Schema.Struct({
     kind: Schema.Literal(DRAFT_PLACE.LINE_COMMENT),
     /** The repository, `owner/name`, of the pull request whose Files changed the comment is written in. */
     repository: Schema.String,
@@ -181,7 +174,7 @@ const draftPlaceSchema = Schema.Union([
   }),
   Schema.Struct({
     kind: Schema.Literal(DRAFT_PLACE.REVIEW_REPLY),
-    /** GitHub's own id for the thread, which names it across every pull request; a build from before also kept the agent whose pull request it is on, read past. */
+    /** GitHub's own id for the thread, which names it across every pull request. */
     threadId: Schema.String,
   }),
   Schema.Struct({
@@ -195,93 +188,6 @@ const draftPlaceSchema = Schema.Union([
 
 /** Where one draft goes. */
 export type DraftPlace = typeof draftPlaceSchema.Type;
-
-/**
- * New task's words on one of the workspace's own issues, as a build from
- * before the app kept no issues stored them. No card opens on an issue now, so
- * such an entry is read past rather than taken for the workspace's own
- * draft, which it would displace, and goes once its account writes again.
- */
-const issueDraftPlaceSchema = Schema.Struct({
-  kind: Schema.Literal(DRAFT_PLACE.NEW_TASK),
-  workspaceId: Schema.NullOr(Schema.String),
-  issueId: Schema.String,
-});
-
-/**
- * An inbox card's place as a build from before its picks kept their
- * revision stored it: the revision in the place, and its thread apart from
- * its answer. Note that such an entry is read as today's place with the
- * revision moved onto its draft, so its picks still stand on the ask they
- * were made on, and goes once its account writes again.
- */
-const revisedPlaceSchema = Schema.Struct({
-  kind: Schema.Literal(DRAFT_PLACE.INBOX),
-  taskId: Schema.NullOr(Schema.String),
-  agentId: Schema.String,
-  itemId: Schema.String,
-  revision: Schema.Number,
-  thread: Schema.optionalKey(Schema.Literal(true)),
-});
-
-/**
- * A line comment's place as a build from before Pull request tabs named
- * their pull request by its repository stored it: by the agent whose tab it
- * was written in. Its pull request cannot be told from the agent, so such an
- * entry is read past rather than refusing every draft beside it, and goes
- * once its account writes again.
- */
-const agentLineCommentPlaceSchema = Schema.Struct({
-  kind: Schema.Literal(DRAFT_PLACE.LINE_COMMENT),
-  agentId: Schema.String,
-});
-
-/** The places of boxes since removed, as a build from before stored them: Chat's and its ask's answer, and the Inbox's New thread's. */
-const RETIRED_DRAFT_PLACE = {
-  CHAT: "chat",
-  CHAT_ASK: "chatAsk",
-  NEW_THREAD: "newThread",
-} as const;
-
-/**
- * A removed box's place, as a build from before it was removed stored it. No
- * box opens on one now, so such an entry is read past rather than refusing
- * every draft beside it, and goes once its account writes again.
- */
-const retiredPlaceSchema = Schema.Struct({
-  kind: Schema.Literals(Object.values(RETIRED_DRAFT_PLACE)),
-});
-
-/** A place as storage may hold it: one of today's, New task's on an issue (`issueDraftPlaceSchema`), one with its revision (`revisedPlaceSchema`), a line comment's by its agent (`agentLineCommentPlaceSchema`), or a removed box's (`retiredPlaceSchema`). */
-const storedPlaceSchema = Schema.Union([
-  issueDraftPlaceSchema,
-  revisedPlaceSchema,
-  draftPlaceSchema,
-  agentLineCommentPlaceSchema,
-  retiredPlaceSchema,
-]);
-
-type StoredPlace = typeof storedPlaceSchema.Type;
-
-/** Whether a stored place is a removed box's, which no box opens now. */
-function retired(stored: StoredPlace): stored is typeof retiredPlaceSchema.Type {
-  return Object.values<string>(RETIRED_DRAFT_PLACE).includes(stored.kind);
-}
-
-/** The place a box opens today that a stored place names, with the revision a place from before held for its picks; none for a place no box opens now. */
-function placeOf(
-  stored: StoredPlace,
-): { readonly place: DraftPlace; readonly revision?: number } | undefined {
-  if (retired(stored) || "issueId" in stored) return undefined;
-
-  // A line comment kept by its agent, whose pull request cannot be told now, opens no box.
-  if (stored.kind === DRAFT_PLACE.LINE_COMMENT && !("repository" in stored)) return undefined;
-
-  if (!("revision" in stored)) return { place: stored };
-  const { kind, taskId, agentId, itemId, revision } = stored;
-
-  return { place: { kind, taskId, agentId, itemId }, revision };
-}
 
 /** The element of a page a thread being started there is on, as its draft keeps it. */
 const pageElementSchema = Schema.Struct({
@@ -297,7 +203,7 @@ export type DraftPageElement = typeof pageElementSchema.Type;
 /** One place's draft as storage keeps it: its words, a card's picks where it holds some, and the account that wrote it. */
 const storedDraftSchema = Schema.Struct({
   accountId: Schema.NullOr(Schema.String),
-  place: storedPlaceSchema,
+  place: draftPlaceSchema,
   text: Schema.String,
   choices: Schema.optionalKey(Schema.Array(Schema.String)),
   values: Schema.optionalKey(Schema.Array(inboxFormValueSchema)),
@@ -307,10 +213,17 @@ const storedDraftSchema = Schema.Struct({
   revision: Schema.optionalKey(Schema.Number),
   element: Schema.optionalKey(pageElementSchema),
   suggestion: Schema.optionalKey(draftSuggestionSchema),
+  /** The repository, `owner/name`, a New task's card was set to, as iOS keeps its draft's beside its words (`@repo/features/new-task-draft-model`); none for any other draft, and none an older build kept. */
+  repository: Schema.optionalKey(Schema.String),
 });
 
-/** The drafts as storage keeps them, the latest written last. */
-const storedDrafts = Schema.fromJsonString(Schema.Array(storedDraftSchema));
+/** The drafts as storage keeps them, the latest written last, each entry read on its own (`readStored`). */
+const storedEntries = Schema.fromJsonString(Schema.Array(Schema.Unknown));
+
+/** One entry read as today's shape, a key it does not name refusing it, so an entry an older build kept is read past rather than taken for another place's. */
+const decodeEntry = Schema.decodeUnknownOption(storedDraftSchema, {
+  onExcessProperty: EXCESS_KEYS.REFUSE,
+});
 
 type StoredDraft = typeof storedDraftSchema.Type;
 
@@ -333,6 +246,8 @@ export interface Draft {
   readonly element?: DraftPageElement | undefined;
   /** The suggestion in another agent's reply an agent's box was filled in from, whose send goes through it; none for any other draft. */
   readonly suggestion?: DraftSuggestion | undefined;
+  /** The repository a New task's card was set to, carried as storage holds it so a draft rewritten keeps it; none for any other draft. */
+  readonly repository?: string | undefined;
 }
 
 /** One place's draft. */
@@ -351,6 +266,9 @@ export type DescriptionCommentPlace = Extract<
   DraftPlace,
   { kind: typeof DRAFT_PLACE.DESCRIPTION_COMMENT }
 >;
+
+/** A note on an element picked in a cloud Browser tab: the agent and the tab. */
+export type BrowserNotePlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.BROWSER_NOTE }>;
 
 /** A line comment in Files changed: the pull request, the file, and the side and last line it stands under. */
 export type LineCommentPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.LINE_COMMENT }>;
@@ -403,9 +321,10 @@ function entryText(entry: StoredDraft): string {
 }
 
 /**
- * Every account's kept drafts, none where none were kept or they no longer
- * read. Note that storage holding the text it held last is not decoded
- * again, so a read finding what this window wrote costs one comparison.
+ * Every account's kept drafts, none where none were kept, and none of an
+ * entry that no longer reads, which goes at the next write while every entry
+ * beside it stands. Note that storage holding the text it held last is not
+ * decoded again, so a read finding what this window wrote costs one comparison.
  */
 function readStored(): readonly StoredDraft[] {
   const text = readKeptText(STORAGE_KEY);
@@ -413,7 +332,11 @@ function readStored(): readonly StoredDraft[] {
   if (text === storedLast.text) return storedLast.entries;
 
   const entries =
-    text === null ? [] : Option.getOrElse(Schema.decodeUnknownOption(storedDrafts)(text), () => []);
+    text === null
+      ? []
+      : Option.getOrElse(Schema.decodeUnknownOption(storedEntries)(text), () => []).flatMap(
+          (entry) => Option.toArray(decodeEntry(entry)),
+        );
 
   storedLast = { text, entries };
 
@@ -422,8 +345,8 @@ function readStored(): readonly StoredDraft[] {
 
 /**
  * Keeps every account's drafts, answering whether storage took them; a write
- * that fails leaves those kept before. The text is the one `storedDrafts`
- * encodes, joined from each entry's own (`entryText`), so an entry written
+ * that fails leaves those kept before. The text is the one `storedEntries`
+ * reads, joined from each entry's own (`entryText`), so an entry written
  * before is not encoded again.
  */
 function writeStored(entries: readonly StoredDraft[]): boolean {
@@ -435,39 +358,29 @@ function writeStored(entries: readonly StoredDraft[]): boolean {
   return true;
 }
 
-/** The owner's kept drafts; storage keeps no files, and no draft of files alone, or of a place no box opens now. */
+/** The owner's kept drafts; storage keeps no files, and no draft of files alone. */
 function readDrafts(owner: Owner): readonly KeptDraft[] {
-  const read = readStored()
+  return readStored()
     .filter((kept) => kept.accountId === owner)
-    .flatMap(({ place: storedPlace, text, choices = [], values = [], ...rest }) => {
-      const read = placeOf(storedPlace);
+    .map(({ place, text, choices = [], values = [], ...rest }) => {
+      const { steps, press, dropped, revision, element, suggestion, repository } = rest;
 
-      if (read === undefined) return [];
-      const { steps, press, dropped, element, suggestion } = rest;
-      const revision = rest.revision ?? read.revision;
-
-      return [
-        {
-          place: read.place,
-          text,
-          attachments: [],
-          choices,
-          values,
-          ...(steps === undefined ? undefined : { steps }),
-          ...(press === undefined ? undefined : { press }),
-          ...(dropped === undefined ? undefined : { dropped }),
-          ...(revision === undefined ? undefined : { revision }),
-          ...(element === undefined ? undefined : { element }),
-          ...(suggestion === undefined ? undefined : { suggestion }),
-        },
-      ];
+      return {
+        place,
+        text,
+        attachments: [],
+        choices,
+        values,
+        ...(steps === undefined ? undefined : { steps }),
+        ...(press === undefined ? undefined : { press }),
+        ...(dropped === undefined ? undefined : { dropped }),
+        ...(revision === undefined ? undefined : { revision }),
+        ...(element === undefined ? undefined : { element }),
+        ...(suggestion === undefined ? undefined : { suggestion }),
+        ...(repository === undefined ? undefined : { repository }),
+      };
     })
     .filter(stored);
-
-  // Note that an inbox card's answer and its thread, kept apart before, are one place now, so the one written later stands.
-  return read.filter(
-    (kept, at) => !read.slice(at + 1).some((later) => Equal.equals(later.place, kept.place)),
-  );
 }
 
 /** Whether a kept draft is the one storage holds for an entry: the owner's, at its place, holding the same. */
@@ -483,7 +396,8 @@ function storedAs(owner: Owner, kept: KeptDraft, entry: StoredDraft): boolean {
     Equal.equals(entry.dropped ?? [], kept.dropped ?? []) &&
     entry.revision === kept.revision &&
     Equal.equals(entry.element, kept.element) &&
-    Equal.equals(entry.suggestion, kept.suggestion)
+    Equal.equals(entry.suggestion, kept.suggestion) &&
+    entry.repository === kept.repository
   );
 }
 
@@ -501,6 +415,7 @@ function entryOf(
     revision,
     element,
     suggestion,
+    repository,
   }: KeptDraft,
 ): StoredDraft {
   return {
@@ -515,6 +430,7 @@ function entryOf(
     ...(revision === undefined ? undefined : { revision }),
     ...(element === undefined ? undefined : { element }),
     ...(suggestion === undefined ? undefined : { suggestion }),
+    ...(repository === undefined ? undefined : { repository }),
   };
 }
 
@@ -645,16 +561,33 @@ function storeLater(owner: Owner): void {
  * The owner's drafts as storage holds them, the files beside them as this
  * window holds them, since storage holds none, with a draft of files alone
  * this window's own; each draft unchanged is the very one `held` holds.
+ * Note that a marker another window wrote escaped into words, which it does
+ * of a file it does not hold, is read as the marker of the file of that name
+ * this window holds there where this window's words name that file and
+ * storage's no longer do, because its box would otherwise lay the marker in
+ * as words and let the file go (`use-attached-files.ts`'s `follow`); a marker
+ * typed as words here beside its file's chip stays words.
  */
 function readBeside(owner: Owner, held: readonly KeptDraft[]): readonly KeptDraft[] {
   const read = readDrafts(owner).map((kept) => {
     const was = held.find((each) => Equal.equals(each.place, kept.place));
 
     if (was === undefined) return kept;
+    // The files whose chips this window's words hold and storage's words no longer name, escaped there.
+    const standing = new Set(writtenMarkers(kept.text).map((marker) => marker.name));
+    const chipped = new Set(writtenMarkers(was.text).map((marker) => marker.name));
 
-    return Equal.equals({ ...was, attachments: [] }, kept)
+    const names = new Set(
+      was.attachments
+        .map((file) => file.name)
+        .filter((name) => chipped.has(name) && !standing.has(name)),
+    );
+
+    const theirs = names.size === 0 ? kept : { ...kept, text: unescapedMarkers(kept.text, names) };
+
+    return Equal.equals({ ...was, attachments: [] }, theirs)
       ? was
-      : { ...kept, attachments: was.attachments };
+      : { ...theirs, attachments: was.attachments };
   });
 
   // Note that files storage has no word of stay as a draft of files alone, even where another
@@ -1290,13 +1223,13 @@ const BESIDE_WORDS: Readonly<Record<BesideWords, true>> = {
   revision: true,
   element: true,
   suggestion: true,
+  repository: true,
 };
 
 /** Whether two drafts hold the very same but for their words, each field by identity, as a change through `update` keeps every field it does not set. */
 function sameBesideWords(one: Draft, other: Draft): boolean {
   if (one === other) return true;
-  // SAFETY: `BESIDE_WORDS` is typed as a record of exactly the fields beside the words, so its keys are those fields.
-  const fields = Object.keys(BESIDE_WORDS) as BesideWords[];
+  const fields = EffectRecord.keys(BESIDE_WORDS);
 
   return fields.every((field) => one[field] === other[field]);
 }

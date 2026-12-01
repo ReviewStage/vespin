@@ -1,0 +1,185 @@
+# tasks-headers.yaml -- the Tasks list's group headers as the desktop's sidebar heads them: a repository's + opening New task with the repository chosen, its long press holding Keep at top beside Open on GitHub, a section's long press holding Change icon, which opens the full-screen icon picker, a row's Move to holding New section, which asks for the section's name, and My tasks heading the sections and groups with New section in its + and its long press.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+# Launched on the host's Inbox fixture, as `tasks.yaml` is, so the tree holds
+# the fixture's sections, Experiments wearing a rocket and Ideas an emoji,
+# and its tasks in two repositories, relay and ledger. Nothing is picked
+# from a menu, since the fixture stages no section or repository pin write.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- assertVisible: "Pinned"
+# A repository's header ends in its +, New task in it, as the desktop's
+# sidebar header's does, which opens New task with the repository chosen
+# rather than the newest one the account's tasks were about.
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "New task in ledger"
+- takeScreenshot: tasks-headers-repository-add
+- tapOn: "New task in ledger"
+- assertVisible: "Describe the task"
+- assertVisible: "ada/ledger"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-headers-repository-new-task
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Describe the task"
+    timeout: 5000
+# A long press on the repository's header holds Keep at top beside Open on
+# GitHub, as the desktop's right-click on it does.
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "New task in ledger"
+- longPressOn:
+    text: "ledger"
+    childOf: "ledger, [0-9]+"
+- assertVisible: "Keep at top"
+- assertVisible: "Open on GitHub"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-headers-repository-menu
+# A section's long press holds Change icon after Rename, as the desktop's
+# does. Note that the app is launched again rather than the menu tapped
+# away, because a tall menu stands over any point a tap off it could take,
+# from a cleared state, so the list opens at its top whatever it kept, and
+# Experiments is scrolled down to as a row is, in an iPad's list column too.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Experiments"
+- waitForAnimationToEnd
+- longPressOn: "Experiments"
+- assertVisible: "Rename"
+- assertVisible: "Change icon"
+- assertVisible: "Delete section"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-headers-section-menu
+# Change icon opens the app's one icon picker over the section, full
+# height, as the desktop's icon well does: Remove and Close in its bar,
+# Icons and Emoji, the filter with the swatch beside it, and the suggested
+# glyphs, the rocket ringed. The swatch opens the text's own ink and the
+# eight colors, and a color chosen draws every glyph in it; Close puts the
+# sheet away, so nothing is written.
+- tapOn: "Change icon"
+- extendedWaitUntil:
+    visible: "Suggested"
+    timeout: 10000
+- assertVisible: "Section icon"
+- assertVisible: "Rocket"
+- assertVisible: "Remove"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: tasks-headers-section-icons
+- tapOn: "Color, .*"
+- extendedWaitUntil:
+    visible: "Black|White"
+    timeout: 5000
+- tapOn: "Teal"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: tasks-headers-section-colors
+- tapOn: "Close"
+- extendedWaitUntil:
+    notVisible: "Section icon"
+    timeout: 5000
+# A row's Move to, in More, holds New section after the sections, as the
+# desktop's Move to section does, which asks for the name in the system's
+# alert, saying the task moves into it; Cancel makes nothing.
+- launchApp:
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- runFlow:
+    file: subflows/row-menu.yaml
+    env:
+      ROW: Launch checklist
+      ITEM: More
+- tapOn: "More"
+- tapOn: "Move to"
+- assertVisible: "New section"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-headers-move-to
+# Note that My tasks' header holds a + named New section too, and the
+# menu's is the one just above its Remove from section; Maestro reads the
+# whole tree, the list behind the menu included (`config.yaml`), and takes
+# the first match in the tree's order, the header's, so the lowest above
+# that item is taken (`index: -1`).
+- tapOn:
+    text: "New section"
+    above: "Remove from section"
+    index: -1
+- assertVisible: ".*Launch checklist.* moves into it"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-headers-new-section
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: ".* moves into it"
+    timeout: 5000
+- assertVisible: "Launch checklist"
+# My tasks heads the member's sections and the repository groups whatever
+# the grouping, as the desktop's and the web's phone's Tasks head does,
+# counting their tasks; its + and its long press hold New section, which
+# asks for the name in the system's alert; Cancel makes nothing.
+- launchApp:
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- scrollUntilVisible:
+    element:
+      text: "My tasks"
+      childOf: "My tasks, [0-9]+"
+    direction: DOWN
+- assertVisible: "New section"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-headers-my-tasks
+- longPressOn:
+    text: "My tasks"
+    childOf: "My tasks, [0-9]+"
+- assertVisible: "New section"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-headers-my-tasks-menu
+- launchApp:
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- scrollUntilVisible:
+    element:
+      text: "My tasks"
+      childOf: "My tasks, [0-9]+"
+    direction: DOWN
+- tapOn: "New section"
+- assertVisible: "Create section"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-headers-my-tasks-new-section
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Create section"
+    timeout: 5000

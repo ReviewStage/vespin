@@ -65,9 +65,11 @@ import {
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
+import { cutText } from "../text-cut.js";
 import {
   type FittedSteps,
   fitReplay,
+  REPLAY_FIT,
   replayBudgetBytes,
   replayTokens,
   withinWindow,
@@ -234,17 +236,6 @@ const CARRIED_ON_MAC_WORDS =
 /** A text cut to the bound on one line, ending in an ellipsis where it was cut. */
 function cutLine(text: string, maximumChars: number): string {
   return cutText(text.replace(/\s+/gu, " ").trim(), maximumChars);
-}
-
-/** A text cut to the bound as it stands, never inside a surrogate pair, ending in an ellipsis where it was cut. */
-export function cutText(text: string, maximumChars: number): string {
-  if (text.length <= maximumChars) return text;
-  const end = maximumChars - 1;
-  const code = text.charCodeAt(end - 1);
-  // Note that a high surrogate left alone would be no character a store keeps.
-  const safe = code >= 0xd800 && code <= 0xdbff ? end - 1 : end;
-
-  return `${text.slice(0, safe)}…`;
 }
 
 /** The files a patch names in its own headers, in order. */
@@ -1257,6 +1248,52 @@ export const sourceTranscriptOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
+/** The agent's own steps a session opened afresh on its conversation is handed, as `restartReplayOf` says: those its own replay carried ahead of them and its note among them, how many there were, and the summary its replay carried of those before them. */
+interface OwnSteps {
+  readonly steps: readonly ReplayStep[];
+  readonly totalSteps: number;
+  readonly carried: ReplaySummary | undefined;
+}
+
+/** The agent's own steps, as `restartReplayOf` reads them; none where it has none, or its rows cannot be read. */
+const ownStepsOf = (
+  agent: Agent,
+  sending: string | undefined,
+): Effect.Effect<OwnSteps | undefined, StoreFailure, DatabaseServices> =>
+  Effect.gen(function* () {
+    const read = yield* recordsOf(agent, undefined);
+
+    if (read === undefined) return undefined;
+
+    const records = read.records.filter(
+      (record, index) =>
+        index === 0 ||
+        record.message.role !== MESSAGE_ROLE.USER ||
+        (record.turnId !== undefined && record.clientId !== sending),
+    );
+
+    const senders = yield* lineSendersOf(
+      { userId: agent.userId, conversationId: agent.conversationId },
+      records.filter((record) => record.message.role === MESSAGE_ROLE.USER).map(({ id }) => id),
+    );
+
+    const own = transcriptSteps(records, senders, undefined) ?? [];
+    const opened = records[0]?.message.role === MESSAGE_ROLE.USER ? records[0].placedAt : undefined;
+    // Note that a first message handed again carries its own note and replay, so neither is replayed ahead of it.
+    const resent = sending !== undefined && records[0]?.clientId === sending;
+    const handed = agent.prompt === null || resent ? undefined : briefOf(agent.prompt, opened);
+    const mine = handed?.note === undefined ? own : [handed.note, ...own];
+    const steps = [...(handed?.carried?.steps ?? []), ...mine];
+
+    if (steps.length === 0) return undefined;
+
+    return {
+      steps,
+      totalSteps: (handed?.carried?.totalSteps ?? 0) + mine.length,
+      carried: handed?.carried?.summary,
+    };
+  });
+
 /**
  * What the preamble of a session opened afresh on the agent's own
  * conversation says: it goes on in its own checkout as it left it, on the
@@ -1313,37 +1350,15 @@ export const restartReplayOf = (
   sending?: string,
 ): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> =>
   Effect.gen(function* () {
-    const read = yield* recordsOf(agent, undefined);
+    const own = yield* ownStepsOf(agent, sending);
 
-    if (read === undefined) return undefined;
-
-    const records = read.records.filter(
-      (record, index) =>
-        index === 0 ||
-        record.message.role !== MESSAGE_ROLE.USER ||
-        (record.turnId !== undefined && record.clientId !== sending),
-    );
-
-    const senders = yield* lineSendersOf(
-      { userId: agent.userId, conversationId: agent.conversationId },
-      records.filter((record) => record.message.role === MESSAGE_ROLE.USER).map(({ id }) => id),
-    );
-
-    const own = transcriptSteps(records, senders, undefined) ?? [];
-    const opened = records[0]?.message.role === MESSAGE_ROLE.USER ? records[0].placedAt : undefined;
-    // Note that a first message handed again carries its own note and replay, so neither is replayed ahead of it.
-    const resent = sending !== undefined && records[0]?.clientId === sending;
-    const handed = agent.prompt === null || resent ? undefined : briefOf(agent.prompt, opened);
-    const mine = handed?.note === undefined ? own : [handed.note, ...own];
-    const steps = [...(handed?.carried?.steps ?? []), ...mine];
-
-    if (steps.length === 0) return undefined;
-    const totalSteps = (handed?.carried?.totalSteps ?? 0) + mine.length;
+    if (own === undefined) return undefined;
+    const { steps, totalSteps } = own;
     const { windowTokens, instructionsTokens, besideBytes } = fit;
 
     const fitted = yield* fitReplay(
       steps,
-      handed?.carried?.summary,
+      own.carried,
       replayBudgetBytes(windowTokens, instructionsTokens, besideBytes),
       () => Effect.succeed(Option.none()),
     );
@@ -1366,4 +1381,125 @@ export const restartReplayOf = (
     );
 
     return textOf(held);
+  });
+
+/** What a switch to another provider's harness measured of the agent's history (`switch.ts`): how many of its oldest steps its new window cannot keep, and their summary, where one was written. */
+export interface SwitchHistory {
+  readonly olderSteps: number;
+  readonly summary?: ReplaySummary | undefined;
+}
+
+/**
+ * The agent's own steps fitted to the window of the model it switches to,
+ * as its first session there will be handed them (`switchReplayOf`), with
+ * nothing beside them yet: none older where they all fit, and otherwise how
+ * many of its oldest steps do not, and their summary, the one its own
+ * replay carried folded in, where `summarize` writes one. A summary that
+ * could not be written is none, since those steps go to the agent as a file
+ * either way. Note that it runs before the switch changes anything, so a
+ * summary that fails changes nothing.
+ */
+export const switchHistoryOf = (
+  agent: Agent,
+  windowTokens: number,
+  summarize: (
+    dropped: readonly ReplayStep[],
+    earlier: ReplaySummary | undefined,
+  ) => Effect.Effect<Option.Option<ReplaySummary>>,
+): Effect.Effect<SwitchHistory, StoreFailure, DatabaseServices> =>
+  Effect.gen(function* () {
+    const own = yield* ownStepsOf(agent, undefined);
+
+    if (own === undefined) return { olderSteps: 0, summary: undefined };
+
+    const fitted = yield* fitReplay(
+      own.steps,
+      own.carried,
+      replayBudgetBytes(windowTokens, REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS, 0),
+      summarize,
+    );
+
+    const olderSteps = own.steps.length - fitted.kept.length;
+    // Note that the summary its own replay carried stands for steps before the oldest, not for those left out here.
+    const written = olderSteps > 0 && fitted.summary !== own.carried ? fitted.summary : undefined;
+
+    return { olderSteps, summary: written };
+  });
+
+/** What the first session after a switch is handed: the replay's block, its note first, and the steps it leaves out as the file's text, where it leaves any out. */
+export interface SwitchReplay {
+  readonly text: string;
+  readonly older: { readonly text: string; readonly steps: number } | undefined;
+}
+
+/** What the file of a switch's oldest steps opens with. */
+const OLDER_STEPS_PREAMBLE =
+  "The oldest steps of your conversation, before you were switched to the harness you run on now, " +
+  "which no longer fit your window. Each is as it was said or run then.";
+
+/**
+ * What an agent's first session on the harness it switched to is handed
+ * ahead of its next turn's words, as `restartReplayOf` hands a restart: its
+ * own steps as history, behind the switch's note (`preambleOf`), fitted to
+ * its new window less the instructions and the rest of the line. The
+ * oldest steps the switch measured as not fitting (`SwitchHistory`) stand
+ * as the summary the switch wrote of them, where it wrote one; every step
+ * the replay leaves out, those among them, goes into the file the note
+ * names, with the summary the agent's own replay carried of those before
+ * them, so no step is dropped for good. The note alone where the agent has
+ * no step yet.
+ */
+export const switchReplayOf = (
+  agent: Agent,
+  fit: RestartFit,
+  measured: SwitchHistory,
+  preambleOf: (olderSteps: number | undefined) => string,
+  sending?: string,
+): Effect.Effect<SwitchReplay, StoreFailure, DatabaseServices> =>
+  Effect.gen(function* () {
+    const own = yield* ownStepsOf(agent, sending);
+
+    if (own === undefined) return { text: preambleOf(undefined), older: undefined };
+    const { steps, totalSteps } = own;
+    const { windowTokens, instructionsTokens, besideBytes } = fit;
+    const cut = Math.min(measured.olderSteps, steps.length);
+
+    const fitted = yield* fitReplay(
+      steps.slice(cut),
+      cut === 0 ? own.carried : measured.summary,
+      replayBudgetBytes(windowTokens, instructionsTokens, besideBytes),
+      () => Effect.succeed(Option.none()),
+    );
+
+    const textOf = (held: FittedSteps, olderSteps: number | undefined) =>
+      replayText({
+        agentId: agent.id,
+        preamble: preambleOf(olderSteps),
+        ...(held.summary === undefined ? undefined : { summary: held.summary }),
+        steps: held.kept,
+        totalSteps,
+      });
+
+    // Note that the window is told with the longest note, which names a file of every step.
+    const held = withinWindow(
+      fitted,
+      (each) =>
+        instructionsTokens +
+        replayTokens(new TextEncoder().encode(textOf(each, steps.length)).byteLength + besideBytes),
+      windowTokens,
+    );
+
+    const left = steps.slice(0, steps.length - held.kept.length);
+
+    if (left.length === 0) return { text: textOf(held, undefined), older: undefined };
+
+    const older = replayText({
+      agentId: agent.id,
+      preamble: OLDER_STEPS_PREAMBLE,
+      ...(own.carried === undefined ? undefined : { summary: own.carried }),
+      steps: left,
+      totalSteps,
+    });
+
+    return { text: textOf(held, left.length), older: { text: older, steps: left.length } };
   });

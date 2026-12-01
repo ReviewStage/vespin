@@ -118,6 +118,16 @@ export const ACCOUNT_ASK_ACT_KIND = {
   SOUND_REMOVE: "sound.remove",
   SOUND_CHOOSE: "sound.choose",
   /**
+   * The account's view choices (a sort, a filter, a fold): held for the
+   * window while it holds the stream open and a while after, read again at
+   * once as Try again asks, and one kept or forgotten, drawn over them the
+   * moment it is asked. What it holds reaches the panel on app state
+   * (`LIVE_READ.VIEW_CHOICES`).
+   */
+  VIEW_CHOICES_FOLLOW: "viewChoices.follow",
+  VIEW_CHOICES_RETRY: "viewChoices.retry",
+  VIEW_CHOICE_WRITE: "viewChoices.write",
+  /**
    * A clip dictated into a message box, carried once from the panel that
    * recorded it to the service and answered with its words. Nothing on the
    * way keeps it.
@@ -257,10 +267,12 @@ export const AGENT_ACT_KIND = {
   HOSTS_PAIRING_READ: "hosts.pairingRead",
   /** The apps the account's own machines always allow agents to use, each machine's by its name, which an agent's `@` offers where it is typed off the agent's Mac; asked of the service on every host. */
   HOSTS_ALLOWED_APPS: "hosts.allowedApps",
+  /** One app's icon as one of the account's own Macs drew it, by its bundle id, which a chip naming the app draws where it is drawn off that Mac; asked of the service on every host. */
+  HOSTS_APP_ICON: "hosts.appIcon",
   HOSTS_PAIRING_APPROVE: "hosts.pairingApprove",
   HOSTS_PAIRING_DENY: "hosts.pairingDeny",
   AGENTS_LIST: "agents.list",
-  /** One workspace's agents, newest started first: what an automation's Same agent is chosen from. */
+  /** One workspace's agents, newest started first: what an automation's Same agent is chosen from, and what an `@` list finds for its words, archived ones among them. */
   AGENTS_WORKSPACE_LIST: "agents.workspaceList",
   AGENTS_START: "agents.start",
   /** A Manager made in a workspace: an agent of kind `manager` on no task, which the New Manager dialog makes. */
@@ -288,6 +300,15 @@ export const AGENT_ACT_KIND = {
   AGENTS_MANAGER_CHAT_FOLLOW: "agents.managerChatFollow",
   /** A held Manager's chat, which the panel reads on app state, read again at once, as Try again asks. */
   AGENTS_MANAGER_CHAT_RETRY: "agents.managerChatRetry",
+  /**
+   * The Manager chat threads the account is in, across every Manager it
+   * reaches, their newest page held followed while a window holds the stream
+   * open, under the account signed in: what it holds reaches the panel on
+   * app state (`LIVE_READ.MANAGER_THREADS`), so the stream carries nothing.
+   */
+  AGENTS_MANAGER_THREADS_FOLLOW: "agents.managerThreadsFollow",
+  /** The held Manager chat threads, which the panel reads on app state, read again at once, as Try again asks. */
+  AGENTS_MANAGER_THREADS_RETRY: "agents.managerThreadsRetry",
   /** The page of a held Manager's chat older than the oldest message it holds, as the held chat names it, laid past them on app state: whether it landed, or why it was not read. */
   AGENTS_MANAGER_CHAT_OLDER: "agents.managerChatOlder",
   AGENTS_MESSAGE: "agents.message",
@@ -295,6 +316,8 @@ export const AGENT_ACT_KIND = {
   AGENTS_CHAT_SEND: "agents.chat.send",
   /** A member's 👍 or 👎 given a message of a Manager's chat, or taken off it, which the panel draws at once and the chat's next read carries: whether it changed what stood, or why it was not taken. */
   AGENTS_CHAT_REACT: "agents.chatReact",
+  /** A member's edit of their own message of a Manager's chat, its words changed in place and the Manager told, which the panel draws at once and the chat's next read carries: whether the words changed, or why it was not taken. */
+  AGENTS_CHAT_EDIT: "agents.chatEdit",
   AGENTS_CHOOSE: "agents.choose",
   AGENTS_RENAME: "agents.rename",
   AGENTS_SERVERS: "agents.servers",
@@ -319,8 +342,6 @@ export const AGENT_ACT_KIND = {
   AGENTS_REWIND: "agents.rewind",
   /** One agent's harness started on a fresh session in the same agent, its transcript kept (`/clear`, `coder-host/clear.ts`). */
   AGENTS_CLEAR: "agents.clear",
-  /** One agent moved between the cloud and one of the member's devices in the same agent, its transcript kept (`coder-host/move.ts`). */
-  AGENTS_MOVE: "agents.move",
   /** An agent's failed first launch booted again, from its Retry (`coder-host/boot.ts`). */
   AGENTS_BOOT: "agents.boot",
   /** An agent's chat said shown, at once and then every minute while it stays shown, which holds its sandbox and keeps it warm for the next message, or said hidden as it stops being, which lets go (`use-warm-agent.ts`). */
@@ -345,6 +366,8 @@ export const AGENT_ACT_KIND = {
   AGENTS_PIN: "agents.pin",
   /** A look at a Manager's chat, which moves the reader's own read mark of it. */
   AGENTS_MARK_READ: "agents.markRead",
+  /** The reader's own reminder on one thread of a Manager's chat set for an instant, or cleared. */
+  AGENTS_REMIND_THREAD: "agents.remindThread",
   AGENTS_DELETE: "agents.delete",
   /**
    * Which agent's tab the panel shows, or none: what an agent's end leaves no
@@ -426,13 +449,16 @@ export const AGENT_INBOX_ACT_KIND = {
   AGENTS_INBOX_REMIND: "agents.inboxRemind",
   /** Where one item stands, its agent, task, and workspace, as a link by its id alone is opened; it reads, and changes nothing. */
   AGENTS_INBOX_ITEM_HOME: "agents.inboxItemHome",
+  /** A page of the account's settled items older than its feed holds read into the host, past the cursor named, as All asks at its end; the items reach the panel on app state (`LIVE_READ.INBOX_OLDER`), the answer only the cursor after them. */
+  AGENTS_INBOX_OLDER_PAGE: "agents.inboxOlderPage",
+  /** The items the service's search finds by a place's words read into the host for that place, interrupting the place's search still out, or, with no words, the place's search let go; the items reach the panel on app state (`LIVE_READ.INBOX_FOUND`), the answer only once they are drawn. */
+  AGENTS_INBOX_SEARCH: "agents.inboxSearch",
   /** Every item of the account's Inbox marked read, in one workspace or in all; the dots alone. */
   AGENTS_INBOX_READ_ALL: "agents.inboxReadAll",
   /** One image of an inbox item, fetched by the host under the account, so the window holds no bearer and no address. */
   AGENTS_INBOX_ATTACHMENT: "agents.inboxAttachment",
   AGENTS_PICTURE: "agents.picture",
   /** One picture a tool answered an agent, fetched by the host under the account straight into a file of the device, where the platform downloads to a file, so its bytes never reach the window's JavaScript. */
-  AGENTS_PICTURE_FILE: "agents.pictureFile",
 } as const;
 
 /**
@@ -463,9 +489,10 @@ export const CLI_ACT_KIND = {
 
 /**
  * Settings' Skills: the skills the account sees in a workspace held for the
- * window while it holds the stream open, a pasted GitHub source or skill
- * text previewed and installed for the account or its workspace, and one
- * removed. The hold's stream carries nothing:
+ * window while it holds the stream open, a paste drafted into Create
+ * skill's form, a skill created from it for the account or its workspace
+ * or written over, a pasted GitHub source or skill text previewed and
+ * installed as a released panel asks, and one removed. The hold's stream carries nothing:
  * what it holds reaches the panel on app state (`LIVE_READ.INSTALLED_SKILLS`),
  * and each write is drawn there as it is asked or answered.
  */
@@ -475,6 +502,9 @@ export const INSTALLED_SKILL_ACT_KIND = {
   INSTALLED_SKILLS_RETRY: "installedSkills.retry",
   INSTALLED_SKILLS_READ: "installedSkills.read",
   INSTALLED_SKILLS_PREVIEW: "installedSkills.preview",
+  INSTALLED_SKILLS_DRAFT: "installedSkills.draft",
+  INSTALLED_SKILLS_CREATE: "installedSkills.create",
+  INSTALLED_SKILLS_UPDATE: "installedSkills.update",
   INSTALLED_SKILLS_INSTALL: "installedSkills.install",
   INSTALLED_SKILLS_IMPORT: "installedSkills.import",
   INSTALLED_SKILLS_REMOVE: "installedSkills.remove",
@@ -755,15 +785,6 @@ export const MAC_PHOTO_ACT_KIND = {
 } as const;
 
 /**
- * The skills this Mac's own coding agents keep (`mac-skills.ts`), read from
- * their skills folders by the desktop's main, which Settings › Skills asks
- * as its Bring in from your Mac opens.
- */
-export const MAC_SKILLS_ACT_KIND = {
-  MAC_SKILLS_READ: "macSkills.read",
-} as const;
-
-/**
  * A shell on this Mac (`mac-shells.ts`): the developer's login shell opened
  * in a folder for the asking panel, attached, and closed, answered by the
  * desktop's main, which holds it; and a local agent's run action run in its
@@ -831,7 +852,7 @@ export const PULL_REQUEST_ACT_KIND = {
 } as const;
 
 /**
- * A coding agent's Terminal tab (`messages/terminal.ts`): its shells listed,
+ * A coding agent's Terminal tab (`terminals.ts`): its shells listed,
  * started, named, and ended, its sandbox resumed on the developer's click,
  * and a shell attached, detached as the panel closes the port. What a shell
  * prints travels on the port an attach posts to the asking panel, never on
@@ -970,24 +991,8 @@ export const WORKSPACE_ACT_KIND = {
   WORKSPACE_BILLING_SETUP: "workspace.billingSetup",
   /** Stripe's Customer Portal page where a workspace's card is changed and its invoices read, opened in the browser. */
   WORKSPACE_BILLING_PORTAL: "workspace.billingPortal",
-  /** Every pull request GitHub's merge queues hold across a workspace's repositories, read as the Merge queue page opens and again while it stands; refused while the account's Merge queue experiment is off. */
-  WORKSPACE_MERGE_QUEUE_READ: "workspace.mergeQueueRead",
   /** The machines of a workspace's members, as the @ list offers them and a machine's chip names its owner, read as a place drawing them opens. */
   WORKSPACE_MACHINES_READ: "workspace.machinesRead",
-  /**
-   * The machines a workspace owns, which every member's agents may run on,
-   * held for the window while it holds the stream open; the stream carries
-   * nothing, and what they hold reaches the panel on app state
-   * (`LIVE_READ.WORKSPACE_MACHINES`), where a rename or a removal is drawn
-   * the moment it is asked.
-   */
-  WORKSPACE_OWNED_MACHINES_FOLLOW: "workspace.ownedMachinesFollow",
-  /** A held workspace's own machines read again at once, as Try again asks. */
-  WORKSPACE_OWNED_MACHINES_RETRY: "workspace.ownedMachinesRetry",
-  /** One of a workspace's own machines renamed by an owner or an admin. */
-  WORKSPACE_OWNED_MACHINE_RENAME: "workspace.ownedMachineRename",
-  /** One of a workspace's own machines removed by an owner or an admin, its box refused at once. */
-  WORKSPACE_OWNED_MACHINE_REMOVE: "workspace.ownedMachineRemove",
 } as const;
 
 /**
@@ -1067,7 +1072,6 @@ export const PORT_ACT_KIND = {
   ...MACHINE_COMMAND_ACT_KIND,
   ...MAC_PHOTO_ACT_KIND,
   ...MAC_RESOURCES_ACT_KIND,
-  ...MAC_SKILLS_ACT_KIND,
   ...MAC_SHELL_ACT_KIND,
   ...MAC_TERMINAL_ACT_KIND,
   ...PORT_FORWARD_ACT_KIND,
@@ -1181,10 +1185,14 @@ export const PORT_ACT_USE = {
   MACHINES_REMOVE: ACT_USE.WRITE,
   MACHINE_ASKS_FOLLOW: ACT_USE.READ,
   MACHINE_ASKS_RETRY: ACT_USE.READ,
+  VIEW_CHOICES_FOLLOW: ACT_USE.READ,
+  VIEW_CHOICES_RETRY: ACT_USE.READ,
+  VIEW_CHOICE_WRITE: ACT_USE.WRITE,
   MACHINE_ASK_ANSWER: ACT_USE.WRITE,
   HOSTS_THIS_MAC_SET: ACT_USE.WRITE,
   HOSTS_PAIRING_READ: ACT_USE.FETCH,
   HOSTS_ALLOWED_APPS: ACT_USE.FETCH,
+  HOSTS_APP_ICON: ACT_USE.FETCH,
   HOSTS_PAIRING_APPROVE: ACT_USE.WRITE,
   HOSTS_PAIRING_DENY: ACT_USE.WRITE,
   AGENTS_LIST: ACT_USE.READ,
@@ -1199,9 +1207,12 @@ export const PORT_ACT_USE = {
   AGENTS_MANAGER_CHAT_FOLLOW: ACT_USE.READ,
   AGENTS_MANAGER_CHAT_RETRY: ACT_USE.READ,
   AGENTS_MANAGER_CHAT_OLDER: ACT_USE.WRITE,
+  AGENTS_MANAGER_THREADS_FOLLOW: ACT_USE.READ,
+  AGENTS_MANAGER_THREADS_RETRY: ACT_USE.READ,
   AGENTS_MESSAGE: ACT_USE.WRITE,
   AGENTS_CHAT_SEND: ACT_USE.WRITE,
   AGENTS_CHAT_REACT: ACT_USE.WRITE,
+  AGENTS_CHAT_EDIT: ACT_USE.WRITE,
   AGENTS_CHOOSE: ACT_USE.WRITE,
   AGENTS_RENAME: ACT_USE.WRITE,
   AGENTS_SERVERS: ACT_USE.WRITE,
@@ -1218,7 +1229,6 @@ export const PORT_ACT_USE = {
   AGENTS_STOP: ACT_USE.WRITE,
   AGENTS_REWIND: ACT_USE.WRITE,
   AGENTS_CLEAR: ACT_USE.WRITE,
-  AGENTS_MOVE: ACT_USE.WRITE,
   AGENTS_BOOT: ACT_USE.WRITE,
   AGENTS_WARM: ACT_USE.WRITE,
   AGENTS_UNSEND: ACT_USE.WRITE,
@@ -1234,6 +1244,7 @@ export const PORT_ACT_USE = {
   AGENTS_ARCHIVE: ACT_USE.WRITE,
   AGENTS_PIN: ACT_USE.WRITE,
   AGENTS_MARK_READ: ACT_USE.WRITE,
+  AGENTS_REMIND_THREAD: ACT_USE.WRITE,
   AGENTS_DELETE: ACT_USE.WRITE,
   AGENTS_SHOWN: ACT_USE.WRITE,
   AGENTS_SEEN: ACT_USE.WRITE,
@@ -1258,10 +1269,11 @@ export const PORT_ACT_USE = {
   AGENTS_INBOX_READ_STATE: ACT_USE.WRITE,
   AGENTS_INBOX_REMIND: ACT_USE.WRITE,
   AGENTS_INBOX_ITEM_HOME: ACT_USE.FETCH,
+  AGENTS_INBOX_OLDER_PAGE: ACT_USE.FETCH,
+  AGENTS_INBOX_SEARCH: ACT_USE.FETCH,
   AGENTS_INBOX_READ_ALL: ACT_USE.WRITE,
   AGENTS_INBOX_ATTACHMENT: ACT_USE.FETCH,
   AGENTS_PICTURE: ACT_USE.FETCH,
-  AGENTS_PICTURE_FILE: ACT_USE.FETCH,
 
   AUTOMATIONS_CREATE: ACT_USE.WRITE,
   AUTOMATIONS_CHANGE: ACT_USE.WRITE,
@@ -1284,6 +1296,9 @@ export const PORT_ACT_USE = {
   INSTALLED_SKILLS_RETRY: ACT_USE.READ,
   INSTALLED_SKILLS_READ: ACT_USE.FETCH,
   INSTALLED_SKILLS_PREVIEW: ACT_USE.FETCH,
+  INSTALLED_SKILLS_DRAFT: ACT_USE.FETCH,
+  INSTALLED_SKILLS_CREATE: ACT_USE.WRITE,
+  INSTALLED_SKILLS_UPDATE: ACT_USE.WRITE,
   INSTALLED_SKILLS_INSTALL: ACT_USE.WRITE,
   INSTALLED_SKILLS_IMPORT: ACT_USE.WRITE,
   INSTALLED_SKILLS_REMOVE: ACT_USE.WRITE,
@@ -1309,8 +1324,6 @@ export const PORT_ACT_USE = {
   MAC_PHOTO_TO_JPEG: ACT_USE.FETCH,
 
   MAC_RESOURCES_READ: ACT_USE.FETCH,
-
-  MAC_SKILLS_READ: ACT_USE.FETCH,
 
   MAC_SHELL_MIRROR: ACT_USE.WRITE,
   MAC_SHELL_OPEN: ACT_USE.WRITE,
@@ -1480,12 +1493,7 @@ export const PORT_ACT_USE = {
   WORKSPACE_BILLING_STATUS: ACT_USE.FETCH,
   WORKSPACE_BILLING_SETUP: ACT_USE.WRITE,
   WORKSPACE_BILLING_PORTAL: ACT_USE.WRITE,
-  WORKSPACE_MERGE_QUEUE_READ: ACT_USE.FETCH,
   WORKSPACE_MACHINES_READ: ACT_USE.FETCH,
-  WORKSPACE_OWNED_MACHINES_FOLLOW: ACT_USE.READ,
-  WORKSPACE_OWNED_MACHINES_RETRY: ACT_USE.READ,
-  WORKSPACE_OWNED_MACHINE_RENAME: ACT_USE.WRITE,
-  WORKSPACE_OWNED_MACHINE_REMOVE: ACT_USE.WRITE,
 } as const satisfies Record<keyof typeof PORT_ACT_KIND, ActUse>;
 
 /**
@@ -1499,7 +1507,6 @@ export const PLATFORM_PORT_ACT_KIND = {
   ...MAC_APP_ACT_KIND,
   ...MAC_PHOTO_ACT_KIND,
   ...MAC_RESOURCES_ACT_KIND,
-  ...MAC_SKILLS_ACT_KIND,
   ...MAC_SHELL_ACT_KIND,
   ...MAC_TERMINAL_ACT_KIND,
   ...TERMINAL_ACT_KIND,

@@ -16,7 +16,6 @@ import {
 } from "@repo/features/task-wire";
 import { agoText, dateOfText, momentText, sinceText } from "@repo/features/time-format";
 import { readingWords } from "@repo/features/words";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   Button,
@@ -73,7 +72,7 @@ import { useCreator } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
-import { useWorkspaceExperiment, useWorkspaceExperimentOnSince } from "../workspace-experiments.js";
+import { useDescriptionsDatedFrom } from "../workspace-experiments.js";
 import {
   CommentsToggle,
   DescriptionCommentLayer,
@@ -197,7 +196,7 @@ interface LinkedTask {
 /** The room left above a section scrolled to, so its heading does not stand flush against the document's top edge. */
 const REVEAL_MARGIN = 16;
 
-/** The room left above a section the scroller reveals: its scroll padding where that is wider, which clears its faded top edge (its `ScrollArea`'s fade). */
+/** The room left above a section the scroller reveals: its scroll padding where that is wider. */
 function revealMargin(scroller: HTMLElement): number {
   const padding = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop);
 
@@ -338,26 +337,26 @@ function Ago({ at }: { at: number }): React.JSX.Element {
  * opens the description's version history where the window offers it. Who last
  * edited it is the task's ⋯ menu's to say, in its footer. A description nobody has
  * edited says only who created it. A description last saved before its
- * workspace last turned Task descriptions on says "Not updated since Oct 3"
- * in the edit's place, since the work while it was off may have passed it by.
+ * workspace dates its descriptions from says "Not updated since Oct 3" in
+ * the edit's place, since work went on while no agent kept it current.
  */
 function DescriptionByline({
   task,
   edit,
+  datedFrom,
   place,
   saves,
   onShowHistory,
   onPreloadHistory,
   comments,
-  onSince,
 }: {
   task: Task;
-  /** When the task's workspace last turned Task descriptions on, while it stands on; none while it is off. */
-  onSince: number | undefined;
-  /** The description's last edit, said after who created the task; none while nothing changed, or while Descriptions is off and there is no description to have edited. */
+  /** When the task's workspace dates its descriptions from (`useDescriptionsDatedFrom`). */
+  datedFrom: number;
+  /** The description's last edit, said after who created the task; none while nothing changed. */
   edit: DescriptionLastEdit | undefined;
   place: EditPlace;
-  /** How many of the reader's saves of this description landed, which its Saved tick confirms; none while Descriptions is off, which saves nothing. */
+  /** How many of the reader's saves of this description landed, which its Saved tick confirms. */
   saves: number | undefined;
   onShowHistory: ShowHistory | undefined;
   onPreloadHistory: (() => void) | undefined;
@@ -370,7 +369,6 @@ function DescriptionByline({
   const now = useMinute();
   // Note that a description nobody edited since history began was last saved as the task last changed.
   const saved = edit?.at ?? task.updatedAt;
-  const stale = onSince !== undefined && saved < onSince;
 
   return (
     <DocumentByline
@@ -379,7 +377,7 @@ function DescriptionByline({
       createdAt={task.createdAt}
       now={now}
       edited={
-        stale ? (
+        saved < datedFrom ? (
           <>
             {"Not updated since "}
             <EditTime
@@ -1127,8 +1125,7 @@ function DescriptionBodyColumn({
  * its agents and its pages, which stand at once since none of them waits on
  * the description, over its text's lines held, so the description lands in
  * place under them. Note that the add menu hangs nowhere yet, because the row
- * names none of the task's blocks, and that with its workspace's Descriptions
- * off the head stands alone, as `DescriptionBody`'s does.
+ * names none of the task's blocks.
  */
 export function DescriptionBodySkeleton({
   task,
@@ -1145,7 +1142,6 @@ export function DescriptionBodySkeleton({
   const scroller = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const room = useMemo((): DescriptionRoom => ({ scroller, column: body }), []);
-  const documented = useWorkspaceExperiment(task.workspaceId, EXPERIMENT.DESCRIPTIONS);
 
   return (
     <DocumentScroll ref={scroller}>
@@ -1156,16 +1152,12 @@ export function DescriptionBodySkeleton({
           <TaskStandingChips task={task} onSet={standing.onSet} inSight={standing.inSight} />
         )}
         <Fragment key={HEAD_KEY}>{head?.(room)}</Fragment>
-        {documented ? (
-          <>
-            <DocumentRule />
-            <SkeletonRegion label={DESCRIPTION_LOADING_LABEL}>
-              {TEXT_LINE_WIDTHS.map((width) => (
-                <Skeleton key={width} width={width} />
-              ))}
-            </SkeletonRegion>
-          </>
-        ) : null}
+        <DocumentRule />
+        <SkeletonRegion label={DESCRIPTION_LOADING_LABEL}>
+          {TEXT_LINE_WIDTHS.map((width) => (
+            <Skeleton key={width} width={width} />
+          ))}
+        </SkeletonRegion>
       </DescriptionBodyColumn>
     </DocumentScroll>
   );
@@ -1257,10 +1249,8 @@ export const DescriptionBody = memo(function DescriptionBody({
 }): React.JSX.Element {
   const units = useDrawnUnits(task);
   const { views, sections: textSections } = units;
-  // While its workspace has Descriptions off the task's head stands alone: its path, title, chips, who created it, and what `head` holds, with none of the document under it.
-  const documented = useWorkspaceExperiment(task.workspaceId, EXPERIMENT.DESCRIPTIONS);
-  const onSince = useWorkspaceExperimentOnSince(task.workspaceId, EXPERIMENT.DESCRIPTIONS);
-  const editable = edit !== undefined && documented;
+  const editable = edit !== undefined;
+  const datedFrom = useDescriptionsDatedFrom(task.workspaceId);
   const text = editable ? task.description.body : undefined;
   const editReader = useEditReader(reader);
   // Note that what each section is drawn from is held steady across draws,
@@ -1698,7 +1688,6 @@ export const DescriptionBody = memo(function DescriptionBody({
               name={rename?.asked ?? task.name}
               entry={entry === EDITOR_PLACE.TITLE}
               editing={editing}
-              alone={!documented}
               actions={titleMenu}
               onRename={onRename}
               onDraft={onDraftName}
@@ -1716,20 +1705,20 @@ export const DescriptionBody = memo(function DescriptionBody({
           )}
           <DescriptionByline
             task={task}
-            onSince={documented ? onSince : undefined}
-            edit={documented ? edited : undefined}
+            edit={edited}
+            datedFrom={datedFrom}
             place={place}
-            saves={documented ? editing.saves : undefined}
+            saves={editing.saves}
             onShowHistory={onShowHistory}
             onPreloadHistory={onPreloadHistory}
-            comments={documented && commentsHere}
+            comments={commentsHere}
           />
-          {documented ? <ChangedLine looks={looks} marks={marks} /> : null}
+          <ChangedLine looks={looks} marks={marks} />
           <Fragment key={HEAD_KEY}>{head?.(room)}</Fragment>
           {/* A hairline parts the head from the description's text, as Notion's parts a page's properties from its body. */}
-          {documented ? <DocumentRule /> : null}
-          {documented ? intro : null}
-          {!documented ? null : editing.editor === undefined ? (
+          <DocumentRule />
+          {intro}
+          {editing.editor === undefined ? (
             editable && views.length === 0 ? (
               <EmptyDocumentBlock entry={entry === EDITOR_PLACE.EMPTY} editing={editing}>
                 <EmptyDescriptionWords />
@@ -1751,10 +1740,7 @@ export const DescriptionBody = memo(function DescriptionBody({
               onComment={drawnSections === undefined ? undefined : commentOnWords}
             />
           )}
-          {!documented ||
-          comments === undefined ||
-          !commentsHere ||
-          drawnSections === undefined ? null : (
+          {comments === undefined || !commentsHere || drawnSections === undefined ? null : (
             <DescriptionCommentLayer
               body={body}
               scroller={scroller}
@@ -1779,7 +1765,7 @@ export const DescriptionBody = memo(function DescriptionBody({
     </DocumentScroll>
   );
 
-  return documented ? (
+  return (
     <DescriptionPictures
       taskId={task.id}
       text={task.description.body}
@@ -1788,7 +1774,5 @@ export const DescriptionBody = memo(function DescriptionBody({
     >
       {column}
     </DescriptionPictures>
-  ) : (
-    column
   );
 });

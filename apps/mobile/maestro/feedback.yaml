@@ -14,9 +14,10 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Recorded the invite flow"
     timeout: 30000
-- tapOn:
-    id: "workspace-switcher"
-- tapOn: "Settings(, .*)?"
+- runFlow:
+    file: subflows/switcher.yaml
+- runFlow:
+    file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Send feedback"

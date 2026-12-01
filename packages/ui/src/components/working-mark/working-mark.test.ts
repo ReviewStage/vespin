@@ -1,20 +1,15 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
-import { Clock, Context, Effect } from "effect";
-import { TestClock } from "effect/testing";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
-import { serveEffectsOn } from "../../testing/effect-services.js";
-import { Shimmer } from "../shimmer/shimmer.js";
-import { WorkingMark } from "./working-mark.js";
+import { WORKING_MARK_MOTION, WorkingMark } from "./working-mark.js";
 
 /**
  * working-mark.test.ts -- the loading marks are decorative, hidden from a
- * reader, the working mark's still frame lights several cells and steps on
- * the beat, and the shimmer says its words alone.
+ * reader, the working mark lights several cells, and no more than one mark
+ * a window holds the lap.
  */
 
 declare global {
@@ -27,7 +22,7 @@ function render(element: React.ReactElement): HTMLElement {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   act(() => root.render(element));
-  // Note that the root leaves with its test, so a mark's beat stops with the clock it ran on.
+  // Note that the root leaves with its test.
   onTestFinished(() => act(() => root.unmount()));
 
   return container;
@@ -38,74 +33,44 @@ test("the working mark is hidden from a reader", () => {
   assert.equal(mark?.getAttribute("aria-hidden"), "true");
 });
 
-test("a still working mark lights at least three cells, not one stacked dot", () => {
+test("the working mark lights at least three cells, not one stacked dot", () => {
   const dots = render(createElement(WorkingMark)).querySelectorAll<HTMLElement>(
     ".ui-working-mark-dot",
   );
 
-  // A capture that drops the animation leaves each dot on its resting transform.
   const cells = new Set([...dots].map((dot) => dot.style.transform));
   assert.ok(cells.size >= 3, `the still mark lights ${cells.size} cells`);
 });
 
-it.effect("each pixel steps one cell on along the lap on each beat", () =>
-  Effect.gen(function* () {
-    serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
-    const mark = render(createElement(WorkingMark));
-
-    const cells = () =>
-      [...mark.querySelectorAll<HTMLElement>(".ui-working-mark-dot")].map(
-        (dot) => dot.style.transform,
-      );
-
-    // The lead, its tail, the trail, and its tail, resting on cells 1, 0, 5, and 4 of the lap.
-    assert.deepEqual(cells(), [
-      "translate(166.667%, 0%)",
-      "translate(0%, 0%)",
-      "translate(166.667%, 333.333%)",
-      "translate(333.333%, 333.333%)",
-    ]);
-    yield* TestClock.adjust("200 millis");
-    yield* Effect.promise(() => act(() => Promise.resolve()));
-    assert.deepEqual(cells(), [
-      "translate(333.333%, 0%)",
-      "translate(166.667%, 0%)",
-      "translate(0%, 333.333%)",
-      "translate(166.667%, 333.333%)",
-    ]);
-  }),
-);
-
-it.effect("a mark committed under a capture stage holds its resting frame on the beat", () =>
-  Effect.gen(function* () {
-    serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
-
-    // The stage zeroes the motion tokens as it is committed, after the mark's render has read them.
-    const stage = (element: HTMLElement | null) => {
-      if (element !== null) document.body.style.setProperty("--ui-duration-fast", "0s");
-    };
-
-    const mark = render(createElement("div", { ref: stage }, createElement(WorkingMark)));
-    yield* TestClock.adjust("200 millis");
-    yield* Effect.promise(() => act(() => Promise.resolve()));
-    document.body.style.removeProperty("--ui-duration-fast");
-    assert.deepEqual(
-      [...mark.querySelectorAll<HTMLElement>(".ui-working-mark-dot")].map(
-        (dot) => dot.style.transform,
-      ),
-      [
-        "translate(166.667%, 0%)",
-        "translate(0%, 0%)",
-        "translate(166.667%, 333.333%)",
-        "translate(333.333%, 333.333%)",
-      ],
+test("one mark a window holds the lap: the newest that asks, then the one before it once it goes", () => {
+  const lapping = () =>
+    [...document.querySelectorAll<HTMLElement>(".ui-working-mark[data-lap]")].map((mark) =>
+      mark.closest("[data-place]")?.getAttribute("data-place"),
     );
-  }),
-);
 
-test("the shimmer says its words and passes props on", () => {
-  const line = render(createElement(Shimmer, { children: "Working", "aria-live": "polite" }));
-  const span = line.querySelector(".ui-shimmer");
-  assert.equal(span?.textContent, "Working");
-  assert.equal(span?.getAttribute("aria-live"), "polite");
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  onTestFinished(() => act(() => root.unmount()));
+
+  const draw = (places: readonly string[]) =>
+    act(() =>
+      root.render(
+        places.map((place) =>
+          createElement(
+            "span",
+            { key: place, "data-place": place },
+            createElement(WorkingMark, {
+              motion: place === "row" ? WORKING_MARK_MOTION.STILL : WORKING_MARK_MOTION.LAP,
+            }),
+          ),
+        ),
+      ),
+    );
+
+  draw(["row", "head"]);
+  assert.deepEqual(lapping(), ["head"]);
+  draw(["row", "head", "side"]);
+  assert.deepEqual(lapping(), ["side"]);
+  draw(["row", "head"]);
+  assert.deepEqual(lapping(), ["head"]);
 });

@@ -9,6 +9,7 @@
  * reach; asked with `?poll=true`, the rows inline at the poll address.
  */
 
+import { readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { refuses } from "./contract/base.js";
 import {
@@ -32,7 +33,8 @@ const PAGES = liveRows({
     title: pageLineSchema.fields.title,
     version: pageLineSchema.fields.version,
     at: pageLineSchema.fields.at,
-    shownBy: EffectSchema.NullOr(pageShowerSchema),
+    /** A shower of a kind this build does not know reads as null, a page that names no one. */
+    shownBy: readingUnknownAs(EffectSchema.NullOr(pageShowerSchema), null),
   }),
   key: "id",
   order: [

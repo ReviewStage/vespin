@@ -1,5 +1,6 @@
 import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE, type AgentInboxMessagedView } from "@repo/features/agent-view";
+import { inboxRowOf } from "@repo/features/inbox-digest";
 import {
   holderRepository,
   holderTask,
@@ -12,15 +13,24 @@ import {
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import type { DescriptionMention } from "@repo/features/mention-link";
+import type { NewLineMark } from "@repo/features/new-line-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { CodeRef } from "@repo/features/task-wire";
 import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { backToWords, readFailedWords } from "@repo/features/words";
-import { HOST_CAPABILITY } from "@repo/settings";
+import { EXPERIMENT, HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
-import { ERROR_STATE_PLACEMENT, ErrorState, Toolbar } from "@repo/ui";
+import {
+  ERROR_STATE_PLACEMENT,
+  ErrorState,
+  FILL_ELEMENT,
+  Fill,
+  TOOLBAR_CORNERS,
+  TOOLBAR_INSET,
+  Toolbar,
+} from "@repo/ui";
 import {
   agentTab,
   changesTab,
@@ -28,10 +38,11 @@ import {
   STRIP_TAB_KIND,
   type StripTab,
   sameTab,
+  type ThreadStripTab,
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
-import { memo, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { AutomationDirectory } from "../automation-directory.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
@@ -47,25 +58,33 @@ import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { useNamedTask, useTaskListCollections, useTaskNames } from "../task-list-collections.js";
 import { agentName } from "../tasks/agent-model.js";
+import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import {
   INBOX_COLUMNS,
   INBOX_VIEW,
   INBOX_VIEW_ITEMS,
   useInboxColumns,
 } from "../tasks/inbox-columns.js";
+import {
+  FeedManagerThreadTab,
+  FeedThreadsProvider,
+  InboxFeed,
+  InboxThreadTab,
+  type ViewedThread,
+} from "../tasks/inbox-feed.js";
 import { InboxList, InboxListNote, InboxPaneEmpty } from "../tasks/inbox-list.js";
 import { useInboxPager } from "../tasks/inbox-pager.js";
 import { type InboxNewThread, InboxPane, type InboxPaneDoors } from "../tasks/inbox-pane.js";
+import { useOpenManagerAsk } from "../tasks/manager-chat-ask.js";
+import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
 import {
-  heldTaskMentions,
   type TasklessPlace,
   TaskMentions,
   type TaskMentionsValue,
-  useMentionAgentsReader,
-  useSavedDescriptionText,
+  useHolderMentions,
 } from "../tasks/task-mentions.js";
 import { PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import { useAgentPullRequestAddress } from "../tasks/use-agent-pull-request.js";
@@ -73,6 +92,7 @@ import type { AgentsControl } from "../tasks/use-agents.js";
 import { useInboxListing } from "../tasks/use-inbox-listing.js";
 import { useNodOnOpen, useReadOnOpen } from "../tasks/use-inbox-read-marks.js";
 import { useInboxItemOpenSpan, useInboxOpenSpan } from "../tasks/use-inbox-spans.js";
+import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import {
   OpenAddressesHere,
   type OpenAddressHere,
@@ -83,8 +103,9 @@ import type { FileReads, SidePanelControl, SidePanelTab } from "../tasks/use-sid
 import { type HeldTaskInboxControl, useInboxCardDrafts } from "../tasks/use-task-inbox.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import { useCloudTerminalTab } from "../tasks/use-terminal-session.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { appStateQuery, selectCapability, selectExperiment } from "../use-app-state.js";
 import { AgentPane } from "./main-tabs.js";
+import { PhoneHead } from "./phone-head.js";
 import {
   SIDE_PANEL_HOLDER,
   SidePanel,
@@ -136,10 +157,10 @@ import { taskCardOf } from "./task-card.js";
  * item stands alone, step through the list (`inbox-pager.tsx`). Everything in it that names a
  * person, an answer and an agent's starter, reads them against the listed
  * workspace's members (`member-directory.tsx`). The chosen item's box
- * mentions what its task's repository and workspace hold (`answerPlace`),
- * and what the task's page offers besides: its description and sections as
- * saved, its pages, its agents, and their pull requests
- * (`heldTaskMentions`); and its skills are read through its task and drawn
+ * mentions what its holder's own page offers (`useHolderMentions`): a
+ * task's, what its repository and workspace hold and its description and
+ * sections as saved, its pages, its agents, and their pull requests; a
+ * Manager's, what the Manager's page offers; and its skills are read through its task and drawn
  * as chips that open their `SKILL.md` in the panel beside it, as a file the
  * item names opens.
  *
@@ -188,25 +209,241 @@ function useHeldWhile<Drawn>(holding: boolean, drawn: Drawn): Drawn {
   return shown;
 }
 
-/** The window's Inbox, in the task's place: every task's items, and the chosen one read beside them; a memo boundary, as the module's head says. */
-export const DesktopInbox = memo(function DesktopInbox({
-  tasks,
-  room = SHELL_ROOM.WIDE,
-  phoneStart = null,
-}: {
+/** What the window's Inbox is drawn with. */
+interface DesktopInboxProps {
   tasks: TasksControl;
   /** The room the stage gives; narrow, a phone's, the list is headed as a phone's page is (`phone-head.tsx`). */
   room?: ShellRoom;
   /** What a phone's head leads with, the reader's face (`phone-account.tsx`); none elsewhere. */
   phoneStart?: React.ReactNode;
-}): React.JSX.Element {
+}
+
+/** The window's Inbox, in the task's place: one feed of cards where the reader has the Inbox feed on (`EXPERIMENT.INBOX_FEED`), else every task's items, and the chosen one read beside them; a memo boundary, as the module's head says. */
+export const DesktopInbox = memo(function DesktopInbox(
+  props: DesktopInboxProps,
+): React.JSX.Element {
+  const feed =
+    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.INBOX_FEED) }).data === true;
+
+  return feed ? <FeedInbox {...props} /> : <ListInbox {...props} />;
+});
+
+/**
+ * The window's Inbox as one feed (`inbox-feed.tsx`), read as the list reads
+ * its items (`use-inbox-listing.ts`), under the Inbox's head: the Needs you
+ * · Unread · All switch and Mark all as read at its end, a phone's switch in
+ * a row of its own over the cards.
+ */
+function FeedInbox({
+  tasks,
+  room = SHELL_ROOM.WIDE,
+  phoneStart = null,
+}: DesktopInboxProps): React.JSX.Element {
+  const { groups, whole, marks, reading, failed, onRetry, named, chosen, chosenItem } =
+    useInboxListing(tasks);
+
+  // Note that an item a link asked for stands in the feed though the feed's reads hold it no more, a settled item older than they reach, as the list stands it.
+  const shownGroups = useMemo(
+    () =>
+      chosen === undefined ||
+      groups.some(({ items }) => items.some((item) => item.id === chosen.item.id))
+        ? groups
+        : [...groups, { holder: chosen.holder, items: [chosen.item] }],
+    [groups, chosen],
+  );
+
+  const shownWhole = useMemo(
+    () =>
+      chosenItem === undefined || whole.has(chosenItem.id)
+        ? whole
+        : new Map(whole).set(chosenItem.id, chosenItem),
+    [whole, chosenItem],
+  );
+
+  const phone = room === SHELL_ROOM.NARROW;
+  const { sidePanel } = tasks;
+  const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.onTabKeysTaken);
+  const drawing = useSidePanelDrawing(sidePanel);
+  const views = useTabViews();
+  // The panel holds the keys while the focus went into it last, or while it fills the window over the feed.
+  const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
+  // Note that the number keys pick an open ask's options in the column that holds the keys alone: the feed's card the keyboard stands on, or the thread beside it.
+  const area = useRef<HTMLDivElement | null>(null);
+  const optionKeys = useOptionKeysIn(area);
+
+  const placeArea = useCallback(
+    (element: HTMLDivElement | null) => {
+      area.current = element;
+      onArea(element);
+    },
+    [onArea],
+  );
+
+  const sideOptionKeys = sideFocused ? optionKeys : undefined;
+  const feedKeys = useCallback(() => setFocus(COLUMN.MAIN), [setFocus]);
+  // Whether each Inbox thread opened beside the feed was unread as it opened, which its New stands by, since opening it reads it.
+  const openedUnread = useRef(new Map<string, boolean>());
+  // Each Manager thread opened beside the feed's mark as it opened, by its Manager and then its root, which its New stands by, since opening it reads it.
+  const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
+
+  // A card's View thread opens its thread beside the feed through the window's one door for a press, the panel taking the keys, so ⌘W closes it.
+  const viewThread = ({ tab, unread, mark }: ViewedThread) => {
+    if (tab.kind === STRIP_TAB_KIND.INBOX_THREAD) openedUnread.current.set(tab.inboxThread, unread);
+
+    if (tab.kind === STRIP_TAB_KIND.THREAD && mark !== undefined) {
+      const byRoot = openedMarks.current.get(tab.manager) ?? new Map<string, NewLineMark>();
+      byRoot.set(tab.thread, mark);
+      openedMarks.current.set(tab.manager, byRoot);
+    }
+
+    pressTab(
+      { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus },
+      { kind: TAB_PRESS.PANEL, tab },
+    );
+  };
+
+  /** The mark a Manager thread's card was pressed open on, kept until its tab takes it, which lets it go. */
+  const openingOf = (tab: ThreadStripTab): ThreadOpening | undefined => {
+    const byRoot = openedMarks.current.get(tab.manager);
+    const mark = byRoot?.get(tab.thread);
+
+    return mark === undefined ? undefined : { mark, taken: () => byRoot?.delete(tab.thread) };
+  };
+
+  const openTarget = (target: ToolTarget) => {
+    if (target.kind !== TOOL_TARGET.TASK) return;
+
+    if (target.agent === undefined) tasks.onShowTask(target.task);
+    else tasks.onShowAgent(target.task, target.agent);
+  };
+
+  const head = (actions: React.ReactNode) =>
+    phone ? (
+      <PhoneHead
+        place="inbox"
+        start={phoneStart}
+        title={INBOX_TITLE}
+        titleReplayUnmasked
+        end={actions}
+        corners={TOOLBAR_CORNERS.FIT}
+      />
+    ) : (
+      <Toolbar
+        title={INBOX_TITLE}
+        titleReplayUnmasked
+        actions={actions}
+        end={TOOLBAR_INSET.COLUMN}
+      />
+    );
+
+  return (
+    <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
+      <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
+        {/* Note that a card and its thread beside the feed write through its item's one controller, so an item's replies queue as one. */}
+        <FeedThreadsProvider readerId={tasks.me} agents={named} tasks={tasks}>
+          <div
+            ref={placeArea}
+            className="desktop-task relative flex min-h-0 flex-1"
+            data-panel-open={String(sidePanel.open)}
+            data-page="inbox"
+          >
+            {/* Hidden rather than left out while the panel fills the window, as a plan's column is, so the feed keeps its order and its drafts; ⌘F finds in it while it holds the keys, as in the list. */}
+            <PageFind
+              page={FIND_PAGE.INBOX}
+              active={tasks.shown && !sideFocused}
+              hidden={sidePanel.fullScreen}
+            >
+              <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_TITLE}>
+                <InboxFeed
+                  tasks={tasks}
+                  agents={named}
+                  groups={shownGroups}
+                  whole={shownWhole}
+                  marks={marks}
+                  reading={reading}
+                  failed={failed}
+                  onRetry={onRetry}
+                  shown={tasks.shown}
+                  workspaceId={tasks.workspace?.id}
+                  focus={chosen?.item.id}
+                  head={head}
+                  phone={phone}
+                  onViewThread={viewThread}
+                  keysAside={sideFocused}
+                  onFeedKeys={feedKeys}
+                />
+              </Fill>
+            </PageFind>
+            {/* Note that the panel stands while its toggle asks for its "+" with nothing to show, drawing the menu alone. */}
+            {drawing.panel !== undefined || sidePanel.toggleAsked ? (
+              <SidePanel
+                {...drawing}
+                panel={drawing.panel ?? sidePanel}
+                unread={NO_UNREAD}
+                holder={SIDE_PANEL_HOLDER.INBOX}
+                taskId=""
+                workspaceId={tasks.workspace?.id}
+                repository={null}
+                pages={undefined}
+                agents={named}
+                openAgents={NO_OPEN_AGENTS}
+                shownAgent={undefined}
+                views={views}
+                shown={tasks.shown}
+                focused={sideFocused}
+                onOpenTarget={openTarget}
+                // Note that a phone's panel stands over the feed alone, a Thread tab going back to it.
+                phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
+                taskOfTab={tasks}
+                thread={(tab) => (
+                  <OptionKeysContext.Provider value={sideOptionKeys}>
+                    <FeedManagerThreadTab
+                      key={tab.thread}
+                      tab={tab}
+                      tasks={tasks}
+                      agents={named}
+                      opened={openingOf(tab)}
+                    />
+                  </OptionKeysContext.Provider>
+                )}
+                inboxThread={(tab) => (
+                  <OptionKeysContext.Provider value={sideOptionKeys}>
+                    <InboxThreadTab
+                      key={tab.inboxThread}
+                      itemId={tab.inboxThread}
+                      groups={shownGroups}
+                      whole={shownWhole}
+                      unread={openedUnread.current.get(tab.inboxThread) ?? false}
+                      tasks={tasks}
+                      agents={named}
+                      marks={marks}
+                    />
+                  </OptionKeysContext.Provider>
+                )}
+              />
+            ) : null}
+          </div>
+        </FeedThreadsProvider>
+      </MemberDirectory>
+    </LinkWorkspaceProvider>
+  );
+}
+
+/** The window's Inbox as a list beside the chosen item. */
+function ListInbox({
+  tasks,
+  room = SHELL_ROOM.WIDE,
+  phoneStart = null,
+}: DesktopInboxProps): React.JSX.Element {
   // New task is the way on from an Inbox with nothing in it, wherever an account can start one.
   const newTask = tasks.signedIn ? tasks.newTask.onOpen : undefined;
   const inbox = useInboxDoor(tasks);
+  const links = usePlainLinkNames();
   // A task chosen narrows the Inbox to its own items, which a chip over the list names and clears.
   const narrowedTask = useInboxView(tasks).narrowed;
   const narrowedTaskRow = useNamedTask(narrowedTask, tasks.typedNames);
   const collections = useTaskListCollections();
+  const openManagerAsk = useOpenManagerAsk(tasks);
   const narrowedTaskName = narrowedTaskRow?.name;
 
   const {
@@ -224,16 +461,20 @@ export const DesktopInbox = memo(function DesktopInbox({
     named,
     marks,
     standing,
+    listedStanding,
     markable: unread,
     counts,
     list,
     listedRows,
+    olderPages,
     steps,
     onPointing,
     chosen,
+    chosenItem,
     filteredOut,
     search,
     searched,
+    searchingService,
     missing,
     chosenFailed,
     onRetryChosen,
@@ -247,8 +488,11 @@ export const DesktopInbox = memo(function DesktopInbox({
   // Mark all as read marks the listed workspace's items, or a task's alone, each on its own, since the service marks a workspace's whole.
   const { onMarkAll, onMarkEach } = marks;
 
+  // Note that All's older items are drawn read too, since the service marks every item of the workspace, those past the feed among them.
   const markAll = () =>
-    (narrowedTask === undefined ? onMarkAll : onMarkEach)(standing.flatMap(({ items }) => items));
+    (narrowedTask === undefined ? onMarkAll : onMarkEach)(
+      listedStanding.flatMap(({ items }) => items),
+    );
 
   useAppCommand(APP_COMMAND.MARK_INBOX_READ, tasks.shown && unread ? markAll : undefined);
   // Note that a phone shows one thing at a time across the screen: the list, or the item in its place.
@@ -267,6 +511,9 @@ export const DesktopInbox = memo(function DesktopInbox({
 
   // A row's press opens its item, the keyboard following it, one on no task as one on a task.
   const open = (listed: InboxListed<InboxAnyHolder>) => {
+    // Note that a Manager's ask standing on one of its chat's messages opens on that message's thread, where it is answered.
+    if (openManagerAsk(listed.item)) return;
+
     timeOpen(listed.item.id);
     choose(listed);
     columns.onOpen(listed.item.id);
@@ -292,12 +539,8 @@ export const DesktopInbox = memo(function DesktopInbox({
       ? (tasks.workspace?.slug ?? tasks.workspace?.id)
       : (tasks.workspaces.find((each) => each.id === chosenWorkspaceId)?.slug ?? chosenWorkspaceId);
 
-  // What the chosen item's box offers an `@`, read under that workspace and repository.
-  const readMentionAgents = useMentionAgentsReader(
-    place?.workspaceId,
-    useTaskNames(tasks.typedNames),
-    named.models,
-  );
+  // The tasks the window lists, which name the workspace's agents an `@` in the chosen item's box offers.
+  const taskNames = useTaskNames(tasks.typedNames);
 
   // An item's box starts a new thread with its agent, which opens in its place.
   const { startInboxThread } = agents;
@@ -338,9 +581,9 @@ export const DesktopInbox = memo(function DesktopInbox({
   const openFile = (ref: CodeRef, commit: string | undefined, reads?: FileReads) =>
     onPressTab({ kind: TAB_PRESS.FILE, ref, commit, reads });
 
-  // A file the item's words or box name opens as its code does, in the panel beside the Inbox.
+  // A file the item's words or box name opens as its code does, in the panel beside the Inbox, a thread on no task's read through its agent's repository.
   const openMentionedFile = (path: string, lines: OpenFileLines | undefined) =>
-    openFile(fileRef(path, lines), lines?.commit);
+    openFile(fileRef(path, lines), lines?.commit, agentFileReads(chosen?.holder));
 
   // The task's agents this Inbox read, an archived one's among them, whose Pull request tabs the panel beside the item draws.
   const { heldIds } = agents;
@@ -464,20 +707,14 @@ export const DesktopInbox = memo(function DesktopInbox({
   const openMention = (mention: DescriptionMention) =>
     openPlaceHere(placeOfMention(mention), () => tasks.onShowMention(mention));
 
-  // An item offers what its task's page does: its description and sections as saved, its pages, its agents, and their pull requests.
-  const heldTask = holderTask(chosen?.holder);
-  const descriptionText = useSavedDescriptionText(heldTask);
-
-  const mentions =
-    place === undefined || heldTask === undefined
-      ? undefined
-      : heldTaskMentions(
-          heldTask,
-          place.workspace,
-          descriptionText,
-          { pages: view.pages, agents: named, readAgents: readMentionAgents },
-          { onOpenTask: openMention, onOpenFile: openMentionedFile },
-        );
+  // An item offers what its holder's own page does: a task's, its description and sections as saved, its pages, its agents, and their pull requests; a Manager's, what its page offers.
+  const mentions = useHolderMentions(
+    chosen?.holder,
+    chosenLinkWorkspace,
+    { pages: view.pages, agents: named },
+    { tasks: taskNames, models: named.models },
+    { onOpenTask: openMention, onOpenFile: openMentionedFile },
+  );
 
   const drawing = useSidePanelDrawing(sidePanel);
   const views = useTabViews();
@@ -546,7 +783,7 @@ export const DesktopInbox = memo(function DesktopInbox({
   }, [taskId, taskAgents, heldIds, onTaskAgents]);
 
   // The chosen item's thread, beside the list or in its place.
-  const itemPane = (listed: InboxListed<InboxAnyHolder>) => (
+  const itemPane = (listed: InboxListed<InboxAnyHolder>, item: InboxItem) => (
     <OpenAddressesHere value={openHere}>
       <SkillFiles
         source={agents.readSkills}
@@ -561,7 +798,7 @@ export const DesktopInbox = memo(function DesktopInbox({
           <TaskMentions value={mentions}>
             <DraftedInboxPane
               holder={listed.holder}
-              item={listed.item}
+              item={item}
               control={live}
               scope={liveScope}
               opened={opened}
@@ -570,7 +807,6 @@ export const DesktopInbox = memo(function DesktopInbox({
               hidden={columns.shown === INBOX_COLUMNS.LIST}
               onBack={columns.onBack}
               pager={columns.shown === INBOX_COLUMNS.ITEM ? pager : undefined}
-              mentions={mentions}
               newThread={newThread}
               phone={
                 phone
@@ -583,7 +819,7 @@ export const DesktopInbox = memo(function DesktopInbox({
               }
               doors={{
                 ...paneDoors(tasks, listed.holder, { panelFor: taskId, openPlace: openPlaceHere }),
-                onMark: markItem,
+                onMark: (each, unread) => markItem(inboxRowOf(each), unread),
                 onClose: resolveItems,
                 onRemind: marks.onRemind,
                 // The thread hands its crumbs the keys only while it is the item shown and the panel beside it does not hold them.
@@ -619,7 +855,7 @@ export const DesktopInbox = memo(function DesktopInbox({
             mentions={mentions}
             phone={
               room === SHELL_ROOM.NARROW && chosen !== undefined
-                ? { back: cardTitle(chosen.item.title), onBack: sidePanel.onToggle }
+                ? { back: cardTitle(chosen.item.title, links), onBack: sidePanel.onToggle }
                 : undefined
             }
           />
@@ -683,6 +919,7 @@ export const DesktopInbox = memo(function DesktopInbox({
                     <InboxListNote
                       failed={failed}
                       reading={reading}
+                      readingOlder={olderPages?.reading}
                       empty={listedRows.length === 0}
                       alone={columns.shown === INBOX_COLUMNS.LIST}
                       filteredOut={filteredOut ? choices : undefined}
@@ -690,6 +927,7 @@ export const DesktopInbox = memo(function DesktopInbox({
                       onList={columns.onList}
                       onRetry={onRetry}
                       searched={searched}
+                      searching={searchingService}
                       onNewTask={newTask}
                       none={narrowedTask === undefined ? undefined : NOTHING_HERE}
                     />
@@ -699,8 +937,9 @@ export const DesktopInbox = memo(function DesktopInbox({
                   onClose={resolveItems}
                   onRemind={marks.onRemind}
                   onPointing={onPointing}
+                  onAtEnd={olderPages?.onAtEnd}
                 />
-                {chosen === undefined ? (
+                {chosen === undefined || chosenItem === undefined ? (
                   <section
                     className={INBOX_VIEW_ITEMS}
                     hidden={
@@ -737,7 +976,7 @@ export const DesktopInbox = memo(function DesktopInbox({
                     )}
                   </section>
                 ) : (
-                  itemPane(chosen)
+                  itemPane(chosen, chosenItem)
                 )}
               </div>
             </PageFind>
@@ -747,7 +986,10 @@ export const DesktopInbox = memo(function DesktopInbox({
       </MemberDirectory>
     </LinkWorkspaceProvider>
   );
-});
+}
+
+/** What the Inbox's head names it. */
+const INBOX_TITLE = "Inbox";
 
 /** The key the Inbox offers on the item shown's task, which opens it in its full place. */
 const OPEN_IN_TASK_KEYS: readonly KeyedCommand[] = [APP_COMMAND.OPEN_IN_TASK];
@@ -830,9 +1072,7 @@ function fileRef(path: string, lines: OpenFileLines | undefined): CodeRef {
 /**
  * Where the chosen item's words are read in the window's Inbox, which
  * stands on no plan's page: its plan's workspace, by its slug, and
- * repository. Its box mentions what that repository and workspace hold, as
- * the plan's page does (`heldTaskMentions`), and its skills' files open
- * there. None until both are known.
+ * repository, where its skills' files open. None until both are known.
  */
 function answerPlace(holder: InboxAnyHolder, tasks: TasksControl): TasklessPlace | undefined {
   const workspaceId = holderWorkspaceId(holder);
@@ -843,6 +1083,14 @@ function answerPlace(holder: InboxAnyHolder, tasks: TasksControl): TasklessPlace
   const workspace = tasks.workspaces.find((each) => each.id === workspaceId)?.slug ?? workspaceId;
 
   return { workspace, workspaceId, repository };
+}
+
+/** How a file a thread on no task names is read: through its agent's workspace and repository; none for a task's thread, read through its task, or an agent of no repository. */
+function agentFileReads(holder: InboxAnyHolder | undefined): FileReads | undefined {
+  if (holder === undefined || "task" in holder) return undefined;
+  const { workspaceId, repository } = holder.agent;
+
+  return repository === null ? undefined : { place: { workspaceId, repository }, repository };
 }
 
 /**

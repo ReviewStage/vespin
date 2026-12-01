@@ -1,4 +1,10 @@
-import { CUT_PART_WORDS, cutPartText, WHOLE_PART } from "@repo/features/agent-parts";
+import {
+  CUT_PART_WORDS,
+  cutPartText,
+  thoughtPreview,
+  thoughtWords,
+  WHOLE_PART,
+} from "@repo/features/agent-parts";
 import {
   AGENT_TODO_STATUS,
   type AgentTodoStatus,
@@ -12,7 +18,6 @@ import { GITHUB_DEFAULT_BRANCH, GITHUB_PAGE, gitHubPageLink } from "@repo/featur
 import { machineName } from "@repo/features/machine-name";
 import { encodeMention, MENTION_KIND, mayNameChip } from "@repo/features/mention-link";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
-import { cardTitle } from "@repo/features/plain-words";
 import { readReplyButtonLink } from "@repo/features/reply-button-wire";
 import {
   blockSays,
@@ -78,7 +83,6 @@ import {
   OneLine,
   ProviderMark,
   RollingNumber,
-  Shimmer,
   Stack,
   TEXT_ELEMENT,
   TEXT_LINK_LOOK,
@@ -990,26 +994,35 @@ const GITHUB_REHYPE_PLUGINS: MarkdownSteps = [
   MARKDOWN_HTML_STEP.HARDEN,
 ];
 
-/** The one markdown step GitHub's rendering takes: handed over whole, as HTML. */
+/** The one markdown step GitHub's rendering takes: handed over whole, as HTML; markdown GitHub renders takes the library's own, GitHub's dialect. */
 const GITHUB_REMARK_PLUGINS = [wholeRendering];
 
 /**
- * Words GitHub rendered (`body_html`), drawn as a transcript's words are,
- * at the panel's scale, their code and tables the transcript's, their links
- * the transcript's: GitHub's own HTML read through the library's parse and
- * sanitizer, never set as HTML. Mentions, references, emoji, task lists,
- * and folded details stand as GitHub rendered them, an alert as the
- * window's own, and a task item's box as one the reader ticks where the
- * place hands `taskTick`. A picture is the place's to draw (`picture`), in
- * its line where it shares one with words, and stands as its link where
- * the place draws none.
+ * What a GitHub body is drawn from: GitHub's own rendering of it
+ * (`body_html`), or the markdown its author wrote, where a place holds that
+ * alone, a block of it the description's editor keeps as written say.
+ */
+export type GitHubSource = { readonly html: string } | { readonly markdown: string };
+
+/**
+ * Words GitHub rendered (`body_html`), or the markdown GitHub renders, drawn
+ * as a transcript's words are, at the panel's scale, their code and tables
+ * the transcript's, their links the transcript's: the HTML read through the
+ * library's parse and sanitizer, never set as HTML, so an HTML comment is
+ * dropped and a tag off GitHub's allowlist is stripped, as GitHub does.
+ * Mentions, references, emoji, task lists, and folded details stand as
+ * GitHub rendered them, an alert as the window's own, and a task item's box
+ * as one the reader ticks where the place hands `taskTick`. A picture is the
+ * place's to draw (`picture`), in its line where it shares one with words,
+ * a themed one in the window's theme, and stands as its link where the
+ * place draws none.
  */
 export function GitHubWords({
-  html,
+  source,
   picture,
   taskTick,
 }: {
-  html: string;
+  source: GitHubSource;
   picture: GitHubPictureDrawer;
   /** Draws each task item's box the reader can tick, by its place among the words' boxes; every box is read-only without it. */
   taskTick?: MarkdownTaskTick | undefined;
@@ -1043,9 +1056,9 @@ export function GitHubWords({
 
   return (
     <MessageResponse
-      words={html}
+      words={"html" in source ? source.html : source.markdown}
       components={components}
-      remarkPlugins={GITHUB_REMARK_PLUGINS}
+      remarkPlugins={"html" in source ? GITHUB_REMARK_PLUGINS : undefined}
       rehypePlugins={GITHUB_REHYPE_PLUGINS}
       normalizeHtmlIndentation={false}
       taskTick={taskTick}
@@ -1140,18 +1153,6 @@ export function TranscriptWords({
   );
 }
 
-/** The blank lines a reasoning may open on, up to the first line with words. */
-const LEADING_BLANK_LINES = /^(?:[^\S\n]*\n)+/u;
-
-/**
- * How many characters of a thought its closed line is handed: more than the
- * widest column shows, since the line cuts the rest itself. Note that the
- * words are cut here as well, because a transcript holds hundreds of closed
- * thoughts, and a long first paragraph whole in each line would put back in
- * the page what the fold keeps out of it.
- */
-const REASONING_PREVIEW_LENGTH = 400;
-
 /**
  * A model's reasoning, folded under one line until opened, its words as they
  * are but for the blank lines a model leaves around them. Note that only
@@ -1178,9 +1179,9 @@ export function TranscriptReasoning({
 
   return (
     <Reasoning>
-      <ReasoningTrigger preview={cardTitle(shown).slice(0, REASONING_PREVIEW_LENGTH)} />
+      <ReasoningTrigger preview={thoughtPreview(shown)} />
       {cut === undefined ? (
-        <ReasoningContent text={text.replace(LEADING_BLANK_LINES, "").trimEnd()} />
+        <ReasoningContent text={thoughtWords(text)} />
       ) : (
         <FoldBody className={REASONING_BODY_CLASS}>
           <CutWords cut={cut} waiting={CUT_PART_WORDS.THOUGHT}>
@@ -1217,7 +1218,7 @@ function CutWords({
 
   return (
     <p data-part-reading="">
-      <Shimmer>{waiting}</Shimmer>
+      <span className="text-muted-foreground">{waiting}</span>
     </p>
   );
 }
@@ -2290,7 +2291,7 @@ function TurnFold({
     <FindDetailFolds>
       <Disclosure defaultOpen={open} data-turn-fold="" {...FIND_DETAIL}>
         <DisclosureSummary>
-          {running ? <Shimmer>{summary}</Shimmer> : <span>{summary}</span>}
+          <span className={running ? "text-muted-foreground" : undefined}>{summary}</span>
         </DisclosureSummary>
         <DisclosureBody>{children}</DisclosureBody>
       </Disclosure>

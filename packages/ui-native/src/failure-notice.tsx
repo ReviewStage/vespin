@@ -1,6 +1,6 @@
 // failure-notice.tsx -- the app's one notice: a banner of Liquid Glass that drops in under the top bar, with a refusal's words and a Try again, a write that went with its Undo, or says once that the phone is offline, read aloud by VoiceOver and let go on its own.
 
-import { Host, HStack, Image, Spacer, Button as SwiftUIButton, Text } from "@expo/ui/swift-ui";
+import { Host, HStack, Image, Spacer, Button as SwiftUIButton } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   Animation,
@@ -9,7 +9,6 @@ import {
   animation,
   buttonStyle,
   fixedSize,
-  font,
   foregroundStyle,
   frame,
   layoutPriority,
@@ -47,11 +46,14 @@ import {
   noticeCleared,
   noticeGone,
   noticeOnline,
+  noticeWithdrawn,
   type ShownNotice,
 } from "./failure-notice-model.js";
+import { font } from "./font.js";
 import { BAR_GLASS } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
+import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
@@ -112,8 +114,8 @@ const styles = StyleSheet.create({
 
 /** What a screen asks of the notice. */
 export interface FailureNotices {
-  /** Shows a notice in place of any standing, unless it says the phone is offline and that was said already while it has been. */
-  readonly say: (asked: NoticeAsk) => void;
+  /** Shows a notice in place of any standing, unless it says the phone is offline and that was said already while it has been; answers how to withdraw it, which lets go of it only while it still stands. */
+  readonly say: (asked: NoticeAsk) => () => void;
   /** Says the phone is online again: the offline notice goes, and the next time it is offline is said anew. */
   readonly online: () => void;
   /** Lets every notice go, its Try again or Undo with it, as the account it was said for is signed out or changed. */
@@ -389,7 +391,11 @@ export function FailureNoticeProvider({ children }: { readonly children: ReactNo
 
   const notices = useMemo<FailureNotices>(
     () => ({
-      say: (asked) => setState((was) => noticeAsked(was, asked)),
+      say: (asked) => {
+        setState((was) => noticeAsked(was, asked));
+
+        return () => setState((was) => noticeWithdrawn(was, asked));
+      },
       online: () => setState(noticeOnline),
       clear: () => setState(noticeCleared),
     }),

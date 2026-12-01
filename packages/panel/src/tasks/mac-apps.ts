@@ -19,7 +19,8 @@ import { appStateQuery, selectCapability, selectExperiment } from "../use-app-st
  * uses another Mac, reads neither: it reads the apps the reader's own
  * machines always allow from the service instead, while the reader has
  * Computer use on, and a mention of an app draws the icon a `computer` call
- * kept for it in the conversation there, or a screen's glyph.
+ * kept for it in the conversation there, else the icon one of the reader's
+ * own Macs answered for that one app (`hosts.appIcon`), or a screen's glyph.
  */
 
 /** How long the list stands before an `@` asks for it again: apps open and close, but not between two words. */
@@ -158,6 +159,43 @@ export function useAllowedApps(asked: boolean): AllowedAppsRead {
     failed: reads && machines.isError && !machines.isFetching,
     retry: () => void machines.refetch(),
   };
+}
+
+/** How long an app's icon a Mac answered none for stands before a chip asks again: a Mac may come to answer once it is updated or online. */
+const ASKED_ICON_MISSING_MS = 5 * 60_000;
+
+/**
+ * The address of an app's icon as one of the reader's own Macs answered it
+ * for that one app, asked of the service while `asks` and the reader has
+ * Computer use on, and never on a window that reads this Mac's own icons;
+ * none until a Mac answers, where none of them holds the app, or where none
+ * can answer, which a chip draws as an app's glyph. Note that an icon once
+ * answered stands for the session, and an answer of none is asked again
+ * after a while.
+ */
+export function useAskedAppIcon(app: string, asks: boolean): string | undefined {
+  const computerUse =
+    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.COMPUTER_USE) }).data === true;
+
+  const onMac = useMacAppsReadable();
+  const reads = asks && computerUse && !onMac;
+
+  const icon = useQuery({
+    queryKey: [QUERY_ROOT.MAC_APP_ICON_ASKED, app],
+    queryFn: async () => {
+      const answer = await askAct(ACT_KIND.HOSTS_APP_ICON, { app });
+
+      if ("failure" in answer) throw new Error("The app's icon could not be read.");
+
+      return answer.iconPng ?? null;
+    },
+    enabled: reads,
+    staleTime: (query) =>
+      query.state.data === null ? ASKED_ICON_MISSING_MS : Number.POSITIVE_INFINITY,
+    retry: false,
+  }).data;
+
+  return reads ? macAppIconAddress(icon ?? undefined) : undefined;
 }
 
 /**

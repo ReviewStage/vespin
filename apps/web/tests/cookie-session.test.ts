@@ -17,6 +17,7 @@ import {
   type UserIdResolver,
 } from "@repo/service/http/http-effect";
 import { ANY_METHOD } from "@repo/service/route";
+import { namedAsClient } from "@repo/service/testing/hosted-client";
 import { openWorkspacePlugin } from "@repo/service/testing/workspace-plugin";
 import { HTTP_METHOD, type WireBoundaryInput } from "@repo/wire";
 import { Effect, Layer, Option } from "effect";
@@ -133,10 +134,10 @@ function accountRoute(resolveUserId: UserIdResolver) {
   );
 }
 
-/** What a route answered one request with: its status and its JSON body. */
+/** What a route answered one request with, sent as a current build's (`hosted-client.ts`): its status and its JSON body. */
 const answered = (route: ReturnType<typeof routeFromHttpRouter>, request: Request) =>
   Effect.promise(async () => {
-    const response = await route.fetch(request);
+    const response = await route.fetch(namedAsClient(request));
     // SAFETY: every route here answers JSON; the test compares it as the wire value it is.
     const body = (await response.json()) as WireBoundaryInput;
 
@@ -229,11 +230,12 @@ it.effect("the Mac's commands route refuses a session cookie every account route
     const { plugin, userId, cookie } = yield* openSignedIn;
     // The deployment's auth service keeps its sessions in a database this suite never reaches, so it reads the cookie as Better Auth over the plugin's PGlite does.
     vi.spyOn(auth.api, "getSession").mockImplementation(
-      // SAFETY: the deployment reads the session's user id alone (`browser-session.ts`), which both instances answer from the same row.
+      // SAFETY: the deployment reads the session's user id alone, with the headers it asks for (`browser-session.ts`), which both instances answer from the same row.
       async (context) =>
-        (await plugin.api.getSession({ headers: context?.headers ?? new Headers() })) as Awaited<
-          ReturnType<typeof auth.api.getSession>
-        >,
+        (await plugin.api.getSession({
+          headers: context?.headers ?? new Headers(),
+          returnHeaders: true,
+        })) as never,
     );
 
     const asked = () =>

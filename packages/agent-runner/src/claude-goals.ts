@@ -1,155 +1,110 @@
 /**
- * claude-goals.ts -- Claude Code's `/goal` settling, read off the transcript the SDK mirrors to the service's store, for the launch to post as a GOAL event ahead of the `result` it settled in.
+ * claude-goals.ts -- Claude Code's `/goal` as a launch says it moved, read only from what Claude Code documents (https://code.claude.com/docs/en/goal): the `/goal` lines the launch hands the CLI, and the warning it prints where an error cleared the goal.
  *
- * The CLI says a goal's verdicts as it goes, on its stream, as a `Stop hook
- * feedback` line each time the checker finds the goal not met; but where the
- * goal is met, or judged impossible, it says so only in its transcript, as a
- * `goal_status` attachment. The SDK mirrors the transcript to the store in
- * batches and flushes the batch before it hands on a `result`, so the store's
- * appends see the settling before the launch sees the `result`, and the
- * launch posts what was held then (`runner.ts`). Only the main transcript is
- * read: a subagent's carries no goal of the session's.
+ * The documented `/goal` sets a goal from its words (up to 4,000 characters),
+ * replacing any standing one, and clears it on `clear` or one of its aliases;
+ * alone, it asks where the goal stands, which moves nothing. Note that its
+ * documented grammar knows no pause or resume, so `/goal pause` would set a
+ * goal whose condition is that word, which is why the service hands such a
+ * line to Claude Code as words (`harness-commands.ts`). A goal set is
+ * posted once the turn its line opened ends, as that turn's `result` says the
+ * CLI took it (`goalSetIn`), since a `/goal` the project's settings make
+ * unavailable is answered as a command and sets nothing. The evaluator's
+ * verdicts, and whether a goal was met or judged impossible, are said in no
+ * documented form, so a launch posts neither: in a session such as ours,
+ * which is not interactive, the goal's loop runs within the turn it was set
+ * in, and the panel reads the goal as running only through that turn
+ * (`agent-goal-model.ts`).
  */
 
-import { readFile, stat } from "node:fs/promises";
-import type {
-  HookCallback,
-  HookCallbackMatcher,
-  HookEvent,
-  SessionStore,
-  SessionStoreEntry,
-} from "@anthropic-ai/claude-agent-sdk";
-import { GOAL_EVENT } from "@repo/wire/ui-messages";
-import { MutableRef, Option, Schema } from "effect";
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { GOAL_ASK, GOAL_EVENT, type GoalEvent, goalAskOf } from "@repo/wire/ui-messages";
 import { RUNNER_EVENT, type RunnerGoal } from "./protocol.js";
 
-/** The transcript entry the CLI writes where a goal moved, as its attachment spells it. */
-const GOAL_STATUS = "goal_status";
+/** The longest condition `/goal` takes, as Claude Code documents it. */
+const GOAL_CONDITION_MAX = 4000;
 
-/** The byte a transcript file ends each of its lines with. */
-const NEWLINE = 0x0a;
+/** The words the warning opens with where Claude Code cleared the goal on an error the developer has to fix, as its docs spell them. */
+const UNRECOVERABLE_CLEARED = "Goal cleared after an unrecoverable error";
 
-const GoalStatusEntrySchema = Schema.Struct({
-  type: Schema.Literal("attachment"),
-  attachment: Schema.Struct({
-    type: Schema.Literal(GOAL_STATUS),
-    condition: Schema.String,
-    met: Schema.optionalKey(Schema.Boolean),
-    failed: Schema.optionalKey(Schema.Boolean),
-    /** The entry the CLI writes as a goal is set, which settles nothing. */
-    sentinel: Schema.optionalKey(Schema.Boolean),
-    reason: Schema.optionalKey(Schema.String),
-    iterations: Schema.optionalKey(Schema.Number),
-  }),
-});
-
-const readGoalStatus = Schema.decodeUnknownOption(GoalStatusEntrySchema);
-
-/** A line of the CLI's own transcript file, where it holds a goal's status. */
-const readGoalStatusLine = Schema.decodeUnknownOption(Schema.fromJsonString(GoalStatusEntrySchema));
-
-/** The GOAL event a transcript entry settles, met or judged impossible; none for any other entry, a verdict that it is not met yet among them. */
-function settledGoal(entry: SessionStoreEntry): RunnerGoal | undefined {
-  return goalSettledBy(readGoalStatus(entry));
-}
-
-/** The GOAL event a goal status the transcript holds settles; none where it holds none, or one that settles nothing. */
-function goalSettledBy(
-  read: Option.Option<typeof GoalStatusEntrySchema.Type>,
-): RunnerGoal | undefined {
-  if (Option.isNone(read)) return undefined;
-  const status = read.value.attachment;
-
-  if (status.sentinel === true) return undefined;
-
-  const event =
-    status.met === true
-      ? GOAL_EVENT.MET
-      : status.failed === true
-        ? GOAL_EVENT.IMPOSSIBLE
-        : undefined;
-
-  if (event === undefined) return undefined;
-
+/** A GOAL event, with nothing counted, since Claude Code documents no count a launch can read. */
+function goalMove(event: GoalEvent, condition: string, reason: string | null): RunnerGoal {
   return {
     type: RUNNER_EVENT.GOAL,
     event,
-    condition: status.condition,
-    reason: status.reason ?? null,
-    turns: status.iterations ?? null,
-    // Note that Claude Code's goal is counted in turns, so its tokens go unsaid, as a running goal's do.
+    condition,
+    reason,
+    turns: null,
     tokens: null,
     tokenBudget: null,
   };
 }
 
-/** The store, its appends to the main transcript also holding every goal they settle in `held`, for the launch to post at the next `result`. */
-export function goalWatchedStore<Store extends Pick<SessionStore, "append">>(
-  store: Store,
-  held: MutableRef.MutableRef<readonly RunnerGoal[]>,
-): Store {
-  return {
-    ...store,
-    // Note that the goals are held once the append went through, because the SDK retries a batch the store refused, which would hold them again.
-    append: async (key, entries) => {
-      await store.append(key, entries);
+/**
+ * The move a line handed to the CLI makes of its goal, where it is a `/goal`
+ * line that sets or clears one; none for any other line, `/goal` alone, or a
+ * condition past the documented bound. `standing` is the condition the launch
+ * last set, which a clear names; empty where the launch set none, as on a
+ * resumed session, whose goal Claude Code restores.
+ */
+export function goalLineMove(text: string, standing: string | undefined): RunnerGoal | undefined {
+  const ask = goalAskOf(text);
 
-      if (key.subpath !== undefined) return;
-      const settled = entries.flatMap((entry) => settledGoal(entry) ?? []);
+  if (ask === undefined || ask.kind === GOAL_ASK.NONE) return undefined;
 
-      if (settled.length > 0) MutableRef.update(held, (was) => [...was, ...settled]);
-    },
-  };
+  if (ask.kind === GOAL_ASK.CLEAR) return goalMove(GOAL_EVENT.CLEARED, standing ?? "", null);
+  // Note that the condition is the line's words after `/goal`, a pause's or a resume's among them.
+  const condition = text.trim().replace(/^\/goal\s+/, "");
+
+  return condition.length > GOAL_CONDITION_MAX
+    ? undefined
+    : goalMove(GOAL_EVENT.SET, condition, null);
 }
 
-/** A watch on the CLI's own transcript file, where a launch keeps no store for the SDK to mirror it to (`goalWatchedFile`). */
-export interface GoalWatchedFile {
-  readonly hooks: Partial<Record<HookEvent, HookCallbackMatcher[]>>;
-  /** Holds every goal the lines written since the last read settle, for the launch to post at the `result` it reads them at. */
-  readonly settle: () => Promise<void>;
+/** A `/goal` line handed to the CLI that sets a goal, by the prompt it went as, held until the turn it opened ends (`goalSetIn`). */
+export interface GoalAsked {
+  readonly prompt: string;
+  readonly move: RunnerGoal;
+  /** Whether the documented warning of an error that cleared the goal came while it was held, which, should the `result` answering it follow, cleared it in its own turn. */
+  readonly warned?: true;
 }
+
+/** The name the SDK's `result` gives a turn `/goal` completed without entering the agent loop (`local_command`). */
+const GOAL_COMMAND = "goal";
 
 /**
- * The CLI's own transcript file, watched for the goals it settles where the
- * launch keeps no store (a Mac resuming a session from its disk, or one whose
- * release keeps no transcripts): the session's start names the file, which is
- * read from its end then, so a goal an earlier launch settled is never said
- * again, and each `result` holds the goals the lines written since settle in
- * `held`. Note that a line not yet ended is left for the next read.
+ * Where the `result` of a turn answers the held `/goal` line, the goal it
+ * set, if any (`set`); none where it answers another line. Claude Code documents that a goal
+ * set starts a turn toward it, which enters the agent loop, and the SDK's
+ * `result` names `local_command` only on a turn a command completed without
+ * entering it: so a `/goal` the CLI would not set, as where the project's
+ * settings disable hooks (`disableAllHooks`), answers with `goal` there, and
+ * sets nothing. Note that only a `result` naming the line answers it, as the
+ * SDK documents every result of a turn answering a message naming it, so a
+ * resumed session's stray `result` leaves it held.
  */
-export function goalWatchedFile(
-  held: MutableRef.MutableRef<readonly RunnerGoal[]>,
-): GoalWatchedFile {
-  let path: string | undefined;
-  let read = 0;
+export function goalSetIn(
+  result: Extract<SDKMessage, { type: "result" }>,
+  asked: GoalAsked,
+): { readonly set: RunnerGoal | undefined } | undefined {
+  const prompts =
+    result.user_message_uuids ??
+    (result.user_message_uuid === undefined ? undefined : [result.user_message_uuid]);
 
-  const onSessionStart: HookCallback = async (hook) => {
-    if (hook.hook_event_name === "SessionStart" && path === undefined) {
-      path = hook.transcript_path;
-      read = await stat(path).then(
-        (found) => found.size,
-        () => 0,
-      );
-    }
+  if (prompts === undefined || !prompts.includes(asked.prompt)) return undefined;
+  const refused = result.subtype === "success" && result.local_command === GOAL_COMMAND;
 
-    return { continue: true };
-  };
+  return { set: refused || asked.warned === true ? undefined : asked.move };
+}
 
-  const settle = async () => {
-    if (path === undefined) return;
-    const written = await readFile(path).catch(() => undefined);
+/** The goal a message of the CLI's says it cleared, where it is the documented warning of an error that clears it, said as the SDK's banner for a warning (`SDKInformationalMessage`); none for any other message. */
+export function goalClearedBy(
+  message: SDKMessage,
+  standing: string | undefined,
+): RunnerGoal | undefined {
+  if (message.type !== "system" || message.subtype !== "informational") return undefined;
 
-    if (written === undefined || written.length <= read) return;
-    const fresh = written.subarray(read);
-    const ended = fresh.lastIndexOf(NEWLINE);
-
-    if (ended < 0) return;
-    read += ended + 1;
-    const lines = fresh.subarray(0, ended).toString("utf8").split("\n");
-    const settled = lines.flatMap((line) => goalSettledBy(readGoalStatusLine(line)) ?? []);
-
-    if (settled.length > 0) MutableRef.update(held, (was) => [...was, ...settled]);
-  };
-
-  return { hooks: { SessionStart: [{ hooks: [onSessionStart] }] }, settle };
+  return message.content.startsWith(UNRECOVERABLE_CLEARED)
+    ? goalMove(GOAL_EVENT.CLEARED, standing ?? "", message.content)
+    : undefined;
 }

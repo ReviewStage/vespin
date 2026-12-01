@@ -105,9 +105,22 @@ Version 2.0. Copyright Vercel, Inc.
 
 Variable fonts (@fontsource-variable)
 -------------------------------------
-Bricolage Grotesque, Geist, and JetBrains Mono, packaged by Fontsource
+Bricolage Grotesque, Geist, and Geist Mono, packaged by Fontsource
 (https://fontsource.org) as @fontsource-variable/bricolage-grotesque,
-@fontsource-variable/geist, and @fontsource-variable/jetbrains-mono. Licensed
+@fontsource-variable/geist, and @fontsource-variable/geist-mono. Licensed
 under the SIL Open Font License, Version 1.1
 (https://openfontlicense.org). Each font remains under the copyright of its
 authors; see the license file shipped in each package.
+
+Twemoji (packages/service/src/slack/manager-face-picture-app.ts)
+----------------------------------------------------------------
+A Manager's emoji face, drawn as the picture Slack shows beside its posts, is
+drawn from Twemoji's graphics (https://github.com/jdecked/twemoji), fetched as
+each one is needed. Copyright Twitter, Inc. and other contributors. Graphics
+licensed under CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+
+resvg (@resvg/resvg-wasm)
+-------------------------
+Draws a Manager's face as that picture (https://github.com/thx/resvg-js).
+Licensed under the Mozilla Public License, Version 2.0. Copyright the resvg
+and resvg-js authors.

@@ -271,6 +271,48 @@ export function searchHit(subject: SearchSubject, query: string): SearchHit | un
   return looseHit(texts, letters);
 }
 
+/** A row a search ranks: the heading it stands under, and whether it is listed only once something is searched. */
+export interface RankedRow {
+  readonly section?: string | undefined;
+  readonly searchOnly?: boolean | undefined;
+}
+
+/**
+ * The rows that answer a query, ranked as ⌘K ranks its own (`searchHit`):
+ * a name typed whole or begun first, then words that start a word of it,
+ * then words anywhere, then the row's keywords; equals keep the owner's
+ * order, and a section's rows stay together under its one heading, the
+ * sections in the order of their best row. For no query, every row not
+ * kept for a search, as the owner ordered them. A searchable menu and the
+ * iOS app's model sheet alike list what this answers.
+ */
+export function rankedBySearch<Row extends RankedRow>(
+  rows: readonly Row[],
+  query: string,
+  subjectOf: (row: Row) => SearchSubject,
+): readonly Row[] {
+  if (searchTokens(query).length === 0) return rows.filter((row) => row.searchOnly !== true);
+
+  const ranked = rows
+    .flatMap((row) => {
+      const hit = searchHit(subjectOf(row), query);
+
+      return hit === undefined ? [] : [{ row, score: hit.score }];
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const bySection = new Map<string | undefined, Row[]>();
+
+  for (const { row } of ranked) {
+    const stood = bySection.get(row.section);
+
+    if (stood === undefined) bySection.set(row.section, [row]);
+    else stood.push(row);
+  }
+
+  return [...bySection.values()].flat();
+}
+
 /**
  * The stretches of a hit that fall in `text`, a drawn line other than the
  * label: a line's own where `text` is that line, holds it, or is held in it,

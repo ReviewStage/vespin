@@ -1,6 +1,6 @@
 import type { FileChip } from "@repo/features/attachment-model";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
-import { cssCustomProperties, joinRefs, useNearView } from "@repo/ui";
+import { cssCustomProperties, joinRefs, PictureSetTile, useNearView } from "@repo/ui";
 import { PICTURE_STATE, type PictureState, usePicture } from "@repo/ui/picture-read";
 import { useQueries } from "@tanstack/react-query";
 import {
@@ -49,7 +49,7 @@ import type { InboxImageReads } from "./use-task-inbox.js";
  * decoded pictures and players at once rather than all of them, which a
  * phone's browser cannot. A
  * picture a comment carried that its words do not draw, a member's file,
- * is drawn after them by the same `InboxPicture` and walked with the rest. A
+ * is drawn over them as a thumbnail (`InboxPictureTile`) and walked with the rest. A
  * picture of another item, one copied across, is that item's to read, and
  * stands as its link here; a picture from outside the app is never fetched.
  * Every picture is left out of the session recording (`picture-block.tsx`).
@@ -173,6 +173,55 @@ export function InboxPicture({
       alt={alt}
       caption={caption}
     />
+  );
+}
+
+/**
+ * One of an item's pictures as a tile of a set (`PictureSet`), a file a
+ * message carries over its words: read as it first comes near the screen,
+ * and drawn only while it stands near it, as `InboxPicture` is, so a long
+ * thread holds a few screens' worth of pictures at once; counted among the
+ * item's pictures where its tile stands, under the file's own name, so a
+ * press opens the one viewer over them all at it, full size; a recording is
+ * no tile but plays where it stands (`InboxPicture`); nothing outside
+ * `InboxPictures`.
+ */
+export function InboxPictureTile({
+  attachmentId,
+  name,
+}: {
+  attachmentId: string;
+  /** The file's own name, which the tile is named and the viewer titles and saves it by. */
+  name: string;
+}): React.JSX.Element | null {
+  const door = useContext(InboxPicturesContext);
+  const key = useId();
+  const anchor = useRef<HTMLElement | null>(null);
+  const [place, { near }] = useNearView();
+  const placed = useMemo(() => joinRefs(anchor, place), [place]);
+  const register = door?.register;
+
+  const state = usePicture(
+    { ...pictureQuery(door?.itemId ?? "", attachmentId, door?.read), enabled: near },
+    pictureUnread,
+  );
+
+  useLayoutEffect(
+    () => register?.(key, { attachmentId, alt: name, caption: undefined, name, anchor }),
+    [register, key, attachmentId, name],
+  );
+
+  if (door === undefined) return null;
+
+  // Note that a tile is one size wherever it stands, so away from the screen it lets its bytes' drawing go and keeps its place with no control to focus: a gone picture says so, and any other stands as still read.
+  if (!near) {
+    const away = state.kind === PICTURE_STATE.MISSING ? state : { kind: PICTURE_STATE.READING };
+
+    return <PictureSetTile state={away} words={name} tileRef={placed} />;
+  }
+
+  return (
+    <PictureSetTile state={state} words={name} onOpen={() => door.open(key)} tileRef={placed} />
   );
 }
 

@@ -10,7 +10,6 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { readAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
 import {
   type Agent,
@@ -21,7 +20,6 @@ import {
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
 import { appendSessionEntries } from "@repo/database/models/claude-session-entries";
-import { ownDeviceHost } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import {
   type KeyRing,
@@ -57,7 +55,6 @@ import {
 import type { Sandbox } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
-import { EXPERIMENT } from "@repo/settings";
 import type { WireRecord } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
@@ -96,8 +93,8 @@ import {
 } from "../sessions/agent-sessions.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
-import { type CodexSessionsOptions, codexSessions } from "./codex-sessions.js";
-import { RUNNER_ENDED, runnerEnded } from "./runner-sessions.js";
+import { codexSessions } from "./codex-sessions.js";
+import { RUNNER_ENDED, type RunnerSessionsOptions, runnerEnded } from "./runner-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 /** What every case runs over: the store, and sandboxes kept in memory. */
@@ -182,7 +179,6 @@ const NO_KEYS: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: Redacted.make(KEK),
@@ -275,7 +271,7 @@ const signIn = (userId: string, minutesLeft: number) =>
   });
 
 function sessionsFor(userId: string, sequence: { next: number } = { next: 0 }) {
-  const options: CodexSessionsOptions = {
+  const options: RunnerSessionsOptions = {
     userId,
     eventsUrl: EVENTS_URL,
     linesUrl: LINES_URL,
@@ -454,7 +450,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
             assert.ok(row !== undefined);
 
             const claimed = Option.getOrThrow(
-              yield* claimedDeviceAgentLine(ownDeviceHost(userId, deviceId), row.id).pipe(
+              yield* claimedDeviceAgentLine(userId, deviceId, row.id).pipe(
                 Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
               ),
             );
@@ -934,7 +930,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
   );
 
   it.effect(
-    "a /goal runs Codex's goal only for a starter with the Goals experiment on, and goes as words otherwise",
+    "a /goal goes to Codex alone, marked as a goal line, for the runner to run as its goal",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -950,20 +946,15 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
 
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* sessions.send(opened.sessionId, message(agent, "/goal every test passes"));
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.GOALS]: true } });
-        yield* sessions.send(opened.sessionId, message(agent, "/goal every test passes"));
 
-        const [off, on] = (yield* launchRead(api.commands[0], readCodexConfig)).lines.filter(
+        const [goal] = (yield* launchRead(api.commands[0], readCodexConfig)).lines.filter(
           (line): line is Extract<InputLine, { type: "message" }> =>
             line.type === INPUT_LINE.MESSAGE &&
             line.content.some((block) => block.type === "text" && block.text.startsWith("/goal")),
         );
 
-        // Off, it goes as words behind the turn's own, as any message does.
-        assert.equal(off?.goal, undefined);
-        assert.equal(off?.content.length, 2);
-        assert.deepEqual(on?.goal, true);
-        assert.deepEqual(on?.content, [{ type: "text", text: "/goal every test passes" }]);
+        assert.deepEqual(goal?.goal, true);
+        assert.deepEqual(goal?.content, [{ type: "text", text: "/goal every test passes" }]);
       }),
   );
 

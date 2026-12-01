@@ -9,7 +9,7 @@ import { ComposerFoot } from "./composer-foot.js";
 
 /**
  * composer-foot.test.ts -- a message box's foot takes no send while the box
- * is empty, or refuses it saying why where it can, says its one note,
+ * is empty, or refuses it saying why where it can, says its notes,
  * shows its counter from four fifths of the limit, offers a remedy beside
  * its note and a mend under it, and stands Stop, or Talk while the box is
  * empty, in the send's place.
@@ -130,8 +130,23 @@ test("the note line says a cut paste as it lands", () => {
   const { container, redraw } = draw({ send: { label: "Send", empty: false } });
   expect(container.querySelector('[role="alert"]')).toBeNull();
 
-  redraw({ send: { label: "Send", empty: false }, note: { words, failure: UNREPORTED.INPUT } });
+  redraw({ send: { label: "Send", empty: false }, notes: [{ words, failure: UNREPORTED.INPUT }] });
   expect(container.querySelector('[role="alert"]')?.textContent).toBe(words);
+});
+
+test("notes handed together each stand under the bar, in order, none hiding another", () => {
+  const { container } = draw({
+    send: { label: "Send", empty: false },
+    notes: [
+      { words: "The agent is archived.", failure: FAILURE },
+      undefined,
+      { words: "trace.bin isn't a file the box takes.", failure: UNREPORTED.INPUT },
+    ],
+  });
+
+  expect([...container.querySelectorAll('[role="alert"]')].map((line) => line.textContent)).toEqual(
+    ["The agent is archived.", "trace.bin isn't a file the box takes."],
+  );
 });
 
 test("a refused send's note offers Retry, which tries again", () => {
@@ -139,11 +154,13 @@ test("a refused send's note offers Retry, which tries again", () => {
 
   const { container } = draw({
     send: { label: "Send", empty: false },
-    note: {
-      words: "The message could not be sent.",
-      onRetry: () => tries.push("again"),
-      failure: FAILURE,
-    },
+    notes: [
+      {
+        words: "The message could not be sent.",
+        onRetry: () => tries.push("again"),
+        failure: FAILURE,
+      },
+    ],
   });
 
   act(() => button(container, "Retry").click());
@@ -156,11 +173,13 @@ test("a note's remedy mends what Retry cannot, and a send in words says what it 
 
   const { container } = draw({
     send: { label: "Got it", empty: false, inWords: true, onSend: () => settled.push("nod") },
-    note: {
-      words: "The agent is archived.",
-      failure: FAILURE,
-      remedy: { label: "Unarchive", onClick: () => mended.push("back") },
-    },
+    notes: [
+      {
+        words: "The agent is archived.",
+        failure: FAILURE,
+        remedy: { label: "Unarchive", onClick: () => mended.push("back") },
+      },
+    ],
   });
 
   act(() => button(container, "Unarchive").click());
@@ -173,11 +192,13 @@ test("a note's remedy mends what Retry cannot, and a send in words says what it 
 test("a note's mend stands under its line, as a closed agent's Continue does", () => {
   const { container } = draw({
     send: { label: "Send", empty: true },
-    note: {
-      words: "The agent takes no more messages.",
-      failure: FAILURE,
-      mends: createElement("span", { className: "mend" }, "Continue in new agent"),
-    },
+    notes: [
+      {
+        words: "The agent takes no more messages.",
+        failure: FAILURE,
+        mends: createElement("span", { className: "mend" }, "Continue in new agent"),
+      },
+    ],
   });
 
   const note = container.querySelector(".ui-composer-foot-note");

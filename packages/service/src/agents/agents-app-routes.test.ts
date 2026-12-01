@@ -475,8 +475,9 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         );
         assert.deepEqual(reachRequests(github.sent.slice(asked), installation.id), {
           installationReads: 1,
-          listings: 1,
-          listingMints: 1,
+          repositoryReads: 1,
+          reachMints: 1,
+          listings: 0,
           repositoryMints: 0,
         });
       }),
@@ -1235,8 +1236,9 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         assert.deepEqual(warm, cold);
         assert.deepEqual(reachRequests(github.sent.slice(asked), installation.id), {
           installationReads: 1,
-          listings: 1,
-          listingMints: 1,
+          repositoryReads: 1,
+          reachMints: 1,
+          listings: 0,
           repositoryMints: 1,
         });
 
@@ -1894,9 +1896,9 @@ it.layer(getTestDB())("an agent's pictures", (it) => {
         ).agent;
 
         const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
-        const PAGE = AGENT_BOUNDS.MESSAGES_PAGE;
-        // Two pages and some, so the oldest page is the short one that ends the read.
-        const total = 2 * PAGE + 37;
+        const [NEWEST, PAGE] = [CODER.NEWEST_PAGE, AGENT_BOUNDS.MESSAGES_PAGE];
+        // The newest page, a full page below it, and some, so the oldest page is the short one that ends the read.
+        const total = NEWEST + PAGE + 37;
         const said = Array.from({ length: total }, (_, at) => `Step ${at}.`);
         yield* Database.use((db) =>
           db.insert(messages).values(
@@ -1927,7 +1929,7 @@ it.layer(getTestDB())("an agent's pictures", (it) => {
           yield* ask(request(AGENT_NEWEST, owner, { id: agent.id })),
         );
 
-        assert.deepEqual(wordsOf(newest), said.slice(-PAGE), "the newest page, oldest first");
+        assert.deepEqual(wordsOf(newest), said.slice(-NEWEST), "the newest page, oldest first");
         // The Start's line awaits the first turn.
         assert.equal(newest.status, AGENT_STATUS.RUNNING);
         assert.notEqual(newest.before, undefined, "a full page says more stands below it");
@@ -1943,6 +1945,8 @@ it.layer(getTestDB())("an agent's pictures", (it) => {
             yield* ask(request(AGENT_NEWEST, owner, { id: agent.id, before })),
           );
 
+          // A page below the newest carries a full page's most, but the transcript's start.
+          if (older.before !== undefined) assert.equal(older.messages.length, PAGE);
           read.unshift(...wordsOf(older));
           before = older.before;
           pages += 1;

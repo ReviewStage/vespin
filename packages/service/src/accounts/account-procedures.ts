@@ -43,22 +43,29 @@
 import type { AccountAccessRow, AccountSeamEffect } from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { stampPresence } from "@repo/database/models/presence-store";
+import { CLIENT_PLATFORM, presentedClient } from "@repo/features/client-identity";
 import type { PresenceDoneAnswer } from "@repo/features/presence-wire";
 import type { TimeZoneDoneAnswer } from "@repo/features/time-zone-wire";
-import { Clock } from "effect";
+import { Clock, Effect } from "effect";
 import { isAdminRole } from "../admin/admin-access.js";
 import { standingSupportAccess } from "../auth/auth-policy.js";
-import { hostedStoreOrUnavailable, type UserIdResolver } from "../http/http-effect.js";
+import {
+  HOSTED_REFUSAL,
+  hostedStoreOrUnavailable,
+  type UserIdResolver,
+} from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   type AccountPreferenceSeams,
   readOwnPreferences,
   writeOwnPreferences,
 } from "./account-preferences.js";
+import { AGENT_FEEDBACK, AGENT_FEEDBACK_DOOR, sendAgentFeedback } from "./agent-feedback.js";
 import { allowedCommandsProcedures } from "./allowed-commands-procedures.js";
 import { memoriesProcedures } from "./memories-procedures.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
 import { soundsProcedures } from "./sounds-procedures.js";
+import { viewChoicesProcedures } from "./view-choices-procedures.js";
 
 export interface AccountProcedureSeams extends AccountPreferenceSeams {
   resolveUserId: UserIdResolver;
@@ -116,9 +123,29 @@ export function accountProcedures(seams: AccountProcedureSeams) {
       return yield* writeOwnPreferences(seams, context.userId, input);
     }),
 
+    /** An agent's note to the founders, signed as the caller's (`agent-feedback.ts`): `vespin feedback`'s, so marked as the CLI's where the CLI names itself. */
+    sendFeedback: signedIn.sendFeedback.effect(function* ({ context, input }) {
+      const cli = presentedClient(context.request.headers)?.platform === CLIENT_PLATFORM.CLI;
+      const door = cli ? AGENT_FEEDBACK_DOOR.CLI : AGENT_FEEDBACK_DOOR.API;
+
+      const answer = yield* hostedStoreOrUnavailable(
+        sendAgentFeedback(context.userId, input.feedback, door),
+      );
+
+      switch (answer.kind) {
+        case AGENT_FEEDBACK.NO_ACCOUNT:
+          return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        case AGENT_FEEDBACK.UNDELIVERED:
+          return yield* Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR);
+        case AGENT_FEEDBACK.SENT:
+          return { delivered: true as const };
+      }
+    }),
+
     ...providerKeysProcedures(seams),
     ...memoriesProcedures(seams),
     ...soundsProcedures(seams),
+    ...viewChoicesProcedures(seams),
     ...allowedCommandsProcedures(seams),
   };
 }

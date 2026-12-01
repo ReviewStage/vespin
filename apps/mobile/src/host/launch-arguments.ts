@@ -1,5 +1,5 @@
 /**
- * launch-arguments.ts -- the launch arguments a flow runs the app under: `-fixture <profile>`, which stands the app's host on the desktop's synthetic data, as the desktop's `--fixture` does, `-authServer stub`, which signs in against an account service the app answers itself, `-agent <id>`, which opens on that agent's page, `-pullRequest <number>` beside it, which opens on that pull request of the agent's, `-connect <code>`, which hands the app a machine's pairing as its link would, `-liveActivity true`, which starts a fixture run's Live Activity (`-liveActivity done` starts it as it stands once none works), `-machineAsk true`, which has a fixture run's machine ask for an agent's command, `-setupOwed true`, which stands a fixture run's account as one owed setup, `-inboxOff true`, which stands a fixture run's account with its Inbox turned off, `-updateNeeded true`, which stands a fixture run as the service's refusal of an old build leaves it, `-refuseWrites true`, which has a fixture run refuse the writes a flow presses, `-busyAccount true`, which has the stub answer as a busy account's service does after a gap (`busy-account-server.ts`), `-busyRender <ms>`, which has a fixture run's agent page take that long over each render (`rig-busy-render.ts`), `-pillField true`, which opens on the pill field's scratch page, and `-sentryTest <js|native>`, which sends a test crash report.
+ * launch-arguments.ts -- the launch arguments a flow runs the app under: `-fixture <profile>`, which stands the app's host on the desktop's synthetic data, as the desktop's `--fixture` does, `-authServer stub`, which signs in against an account service the app answers itself, `-agent <id>`, which opens on that agent's page, `-pullRequest <number>` beside it, which opens on that pull request of the agent's, `-connect <code>`, which hands the app a machine's pairing as its link would, `-liveActivity true`, which starts a fixture run's Live Activity (`-liveActivity done` starts it as it stands once none works), `-machineAsk true`, which has a fixture run's machine ask for an agent's command, `-setupOwed true`, which stands a fixture run's account as one owed setup, `-inboxOff true`, which stands a fixture run's account with its Inbox turned off, `-inboxFeed true`, which stands it with the Inbox feed experiment on, `-longLists true`, which lists more automations than a screen holds, `-dueReminder true`, which stands a fixture run's Manager thread with a reminder come due on one of its messages, `-landThreads true`, which has a fixture run land a thread on that feed every few seconds, `-landManagerChat true`, which has it land a message in each Manager's chat every few seconds, `-landRows true`, which has it land a row at the top of its Tasks list and its workspace's runs every few seconds, `-resetCredits true`, which stands a fixture run's account with the ChatGPT plan the usage-limit agent runs on, holding reset credits, `-updateNeeded true`, which stands a fixture run as the service's refusal of an old build leaves it, `-refuseWrites true`, which has a fixture run refuse the writes a flow presses, `-busyAccount true`, which has the stub answer as a busy account's service does after a gap (`busy-account-server.ts`), `-busyRender <ms>`, which has a fixture run's agent page take that long over each render (`rig-busy-render.ts`), `-pillField true`, which opens on the pill field's scratch page, `-streamTurn <ms>`, which has a fixture run's release Manager stream a turn, a change every that many milliseconds, while its page follows it, `-sharePage true`, which opens on the share page's, `-dictationPower canned`, which has a fixture run's dictation meter a canned voice (`rig-dictation-power.ts`), and `-sentryTest <js|native>`, which sends a test crash report.
  *
  * iOS registers a launch argument of the form `-key value` in the app's
  * `NSUserDefaults` argument domain, which React Native's `Settings` reads,
@@ -24,13 +24,27 @@ const LAUNCH_ARGUMENT = {
   MACHINE_ASK: "machineAsk",
   SETUP_OWED: "setupOwed",
   INBOX_OFF: "inboxOff",
+  INBOX_FEED: "inboxFeed",
+  DUE_REMINDER: "dueReminder",
+  LAND_THREADS: "landThreads",
+  LAND_MANAGER_CHAT: "landManagerChat",
+  LONG_LISTS: "longLists",
+  LAND_ROWS: "landRows",
+  RESET_CREDITS: "resetCredits",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
   BUSY_ACCOUNT: "busyAccount",
+  BUSY_ACCOUNT_ORIGIN: "busyAccountOrigin",
   BUSY_RENDER: "busyRender",
   PILL_FIELD: "pillField",
+  STREAM_TURN: "streamTurn",
+  DICTATION_POWER: "dictationPower",
+  SHARE_PAGE: "sharePage",
   SENTRY_TEST: "sentryTest",
+  MEDIA_ORIGIN: "mediaOrigin",
 } as const;
+
+type LaunchArgument = (typeof LAUNCH_ARGUMENT)[keyof typeof LAUNCH_ARGUMENT];
 
 /** The test reports `-sentryTest` may ask for: a handled JavaScript error, or a native crash. */
 export const LAUNCH_SENTRY_TEST = {
@@ -117,6 +131,41 @@ export function launchInboxOff(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_OFF);
 }
 
+/** Whether this launch's fixture run stands its account with the Inbox feed experiment on, as `-inboxFeed true` asks (`maestro/inbox-feed.yaml`). */
+export function launchInboxFeed(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_FEED);
+}
+
+/** Whether this launch's fixture run stands its Manager thread's reminder come due on the account's question in it, as `-dueReminder true` asks (`maestro/message-reminder.yaml`). */
+export function launchDueReminder(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.DUE_REMINDER);
+}
+
+/** Whether this launch's fixture run lands a thread on the account's feed every few seconds while it stands, as `-landThreads true` asks (`maestro/inbox-feed.yaml`). */
+export function launchLandThreads(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.LAND_THREADS);
+}
+
+/** Whether this launch's fixture run lists more automations than a screen holds, so a scroll collapses the list's large title, as `-longLists true` asks (`maestro/large-titles.yaml`). */
+export function launchLongLists(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.LONG_LISTS);
+}
+
+/** Whether this launch's fixture run lands a message in each Manager's chat every few seconds while it stands, as `-landManagerChat true` asks (`maestro/manager-chat-new-below.yaml`). */
+export function launchLandManagerChat(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.LAND_MANAGER_CHAT);
+}
+
+/** Whether this launch's fixture run lands a row at the top of its Tasks list and its workspace's runs every few seconds while it stands, as `-landRows true` asks (`maestro/lists-new-above.yaml`). */
+export function launchLandRows(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.LAND_ROWS);
+}
+
+/** Whether this launch's fixture run stands its account with the ChatGPT plan the usage-limit agent runs on, holding reset credits, as `-resetCredits true` asks (`maestro/agent-usage-limit.yaml`). */
+export function launchResetCredits(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.RESET_CREDITS);
+}
+
 /** Whether this launch's stub sign-in answers as the rig's busy account's service does after a gap, as `-busyAccount true` asks beside `-authServer stub` (`apps/mobile/scripts/busy-account.sh`). */
 export function launchBusyAccount(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.BUSY_ACCOUNT);
@@ -140,9 +189,55 @@ export function launchPillField(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.PILL_FIELD);
 }
 
+/** How often a fixture run's release Manager moves its turn while its page follows it, in milliseconds, as `-streamTurn <ms>` names it (`scripts/working-manager.sh`); none in a live run, and where none is named. */
+export function launchStreamTurn(): number | undefined {
+  if (launchFixtureProfile() === undefined) return undefined;
+  const named: unknown = Settings.get(LAUNCH_ARGUMENT.STREAM_TURN);
+  const ms = Predicate.isNumber(named) ? named : Number(named);
+
+  return Number.isFinite(ms) && ms > 0 ? ms : undefined;
+}
+
+/** The one voice `-dictationPower` may name in place of the microphone's. */
+const CANNED_DICTATION_POWER = "canned";
+
+/** Whether this launch's fixture run meters a canned voice in place of the microphone's while it dictates, as `-dictationPower canned` asks (`maestro/dictate.yaml`); never in a live run. */
+export function launchCannedDictationPower(): boolean {
+  return (
+    launchFixtureProfile() !== undefined &&
+    Settings.get(LAUNCH_ARGUMENT.DICTATION_POWER) === CANNED_DICTATION_POWER
+  );
+}
+
+/** Whether this launch opens on the share page's scratch page, as `-sharePage true` asks (`maestro/share-page.yaml`). */
+export function launchSharePage(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.SHARE_PAGE);
+}
+
 /** Whether this launch's fixture run refuses the writes a flow presses, as `-refuseWrites true` asks, so a flow shoots the failure notice (`maestro/failure-notice.yaml`). */
 export function launchRefusesWrites(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.REFUSE_WRITES);
+}
+
+/** The loopback HTTP origin the launch argument `name` names, as the rig serves on the Mac beside the simulator; none where the launch names none, or a word that is no loopback HTTP origin, so no argument sends the app anywhere else. */
+function launchLoopbackOrigin(name: LaunchArgument): string | undefined {
+  const named: unknown = Settings.get(name);
+
+  if (!Predicate.isString(named) || !URL.canParse(named)) return undefined;
+  const url = new URL(named);
+  const loopback = url.hostname === "127.0.0.1" || url.hostname === "localhost";
+
+  return loopback && url.protocol === "http:" ? url.origin : undefined;
+}
+
+/** Where a fixture run's agent recording is served over HTTP, as `-mediaOrigin <http://127.0.0.1:port>` names it on the rig, so its player takes the remote path a device's does; none where the launch names none, or a word that is no loopback HTTP origin. */
+export function launchMediaOrigin(): string | undefined {
+  return launchLoopbackOrigin(LAUNCH_ARGUMENT.MEDIA_ORIGIN);
+}
+
+/** Where the rig's busy account is answered by a process of its own on the Mac, as `-busyAccountOrigin <http://127.0.0.1:port>` names it (`scripts/busy-account.sh`, `tools/busy-account/serve.ts`); none where the launch names none, or a word that is no loopback HTTP origin, and the app answers it itself. */
+export function launchBusyAccountOrigin(): string | undefined {
+  return launchLoopbackOrigin(LAUNCH_ARGUMENT.BUSY_ACCOUNT_ORIGIN);
 }
 
 /** The test report this launch asks Sentry for, as `-sentryTest <js|native>` names it (`crash-reports.ts`); none for a word that is no test. */

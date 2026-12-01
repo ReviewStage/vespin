@@ -174,6 +174,8 @@ export * from "./components/facts/facts.js";
 
 export * from "./components/failure-note/failure-note.js";
 
+export * from "./components/feed-card/feed-card.js";
+
 export * from "./components/file-picker/file-picker.js";
 
 export * from "./components/file-text/file-text.js";
@@ -194,6 +196,12 @@ export * from "./components/hover-card/hover-card.js";
 
 export * from "./components/icon-picker/icon-picker.js";
 
+export * from "./components/icon-picker/icon-picker-colors.js";
+
+export * from "./components/icon-picker/icon-picker-emoji.js";
+
+export * from "./components/icon-picker/icon-picker-glyphs.js";
+
 export * from "./components/inline-edit/inline-edit.js";
 
 export * from "./components/inline-edit/renamable-name.js";
@@ -206,6 +214,8 @@ export * from "./components/intro-card/intro-card.js";
 
 export * from "./components/keep-focus/keep-focus.js";
 
+export * from "./components/labeled-rule/labeled-rule.js";
+
 export * from "./components/landing/landing-page.js";
 
 export * from "./components/landing/lost-page.js";
@@ -217,6 +227,8 @@ export * from "./components/layout/layout.js";
 export * from "./components/length-counter/length-counter.js";
 
 export * from "./components/line-button/line-button.js";
+
+export * from "./components/line-clamp/line-clamp.js";
 
 export * from "./components/link-field/link-field.js";
 
@@ -254,11 +266,19 @@ export * from "./components/message/message-head.js";
 
 export * from "./components/message/message-line.js";
 
+export * from "./components/message/message-not-sent.js";
+
+export * from "./components/message/reminder-mark.js";
+
+export * from "./components/meta-reason/meta-reason.js";
+
 export * from "./components/more-button/more-button.js";
 
 export * from "./components/name-value-rows/name-value-rows.js";
 
 export * from "./components/nav-item/nav-item.js";
+
+export * from "./components/new-above/new-above.js";
 
 export * from "./components/note-line/note-line.js";
 
@@ -295,6 +315,8 @@ export * from "./components/pane-pin/pane-pin.js";
 export * from "./components/pdf-pages/pdf-pages-skeleton.js";
 
 export * from "./components/photo-pick/photo-pick.js";
+
+export * from "./components/pick-outline/pick-outline.js";
 
 export * from "./components/picture-set/picture-set.js";
 
@@ -390,11 +412,11 @@ export * from "./components/settings-row/settings-row-fold.js";
 
 export * from "./components/settings-section/settings-section.js";
 
-export * from "./components/shimmer/shimmer.js";
-
 export * from "./components/shortcut/shortcut.js";
 
 export * from "./components/show-more-row/show-more-row.js";
+
+export * from "./components/side-split/side-split.js";
 
 export * from "./components/sidebar/sidebar.js";
 
@@ -444,9 +466,13 @@ export * from "./components/text-link/text-link.js";
 
 export * from "./components/thumb-strip/thumb-strip.js";
 
+export * from "./components/tile-column/tile-column.js";
+
 export * from "./components/time/time.js";
 
 export * from "./components/time/time-clock.js";
+
+export * from "./components/title-search/title-search.js";
 
 export * from "./components/toast/toast.js";
 

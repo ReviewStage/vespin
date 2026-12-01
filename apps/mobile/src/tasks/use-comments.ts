@@ -12,15 +12,21 @@
  * (`DESCRIPTION_COMMENT_SCOPE.BLOCK`), as a long press on it offers, since
  * the app's read-only description has no selection of words; its span is
  * read from the shared parse (`@repo/features/description-blocks`).
- * A comment's files are read through the host as the panel reads them
- * (`TASKS_PICTURE_READ`), so no credential leaves it: a picture drawn from
- * its bytes, and any other file, such as a PDF, written under the app's
- * caches for its chip to open.
+ * A comment's files: a picture drawn from the service's address by expo-image, and any other
+ * file, such as a PDF, downloaded once under the app's caches for its chip
+ * to open (`serviceFile`).
  */
 
 import type { AgentAttachment } from "@repo/features/agent-wire";
-import { ATTACHMENT_VIEW, attachmentView, chipSize } from "@repo/features/attachment-model";
+import { ATTACHMENT_VIEW, attachmentView, linesLabel } from "@repo/features/attachment-model";
 import type { DescriptionBlock } from "@repo/features/description-blocks";
+import {
+  COMMENT_ACT,
+  COMMENT_EVENT_WORDS,
+  type CommentEvent,
+  commentThreadLines,
+  threadComments,
+} from "@repo/features/description-comment-model";
 import { COMMENT_NOTE, commentRefusalNote } from "@repo/features/description-comment-notes";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -34,27 +40,36 @@ import {
 } from "@repo/features/description-comment-wire";
 import { markersAsNames } from "@repo/features/file-marker";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { agentName, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
+import { formatBytes } from "@repo/features/number-format";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { COMMENT_SUBJECT, TASK_CALL_FAILURE } from "@repo/features/tasks-view";
+import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
+import type { ActPortClient } from "@repo/host/contract";
 import {
   BUZZ,
   buzz,
+  GLYPH,
+  type LongPressGroup,
+  NOTICE_KIND,
   type PictureById,
   THREAD_MEDIA,
+  type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
+  useFailureNotices,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
+import { File } from "expo-file-system";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { cachedFile } from "../cached-media.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import type { PictureOf } from "../member-pictures.js";
+import { FileGone, type ServiceFile, serviceFile } from "../service-file.js";
 import {
   type AttachedPictures,
   type HeldPicture,
@@ -62,15 +77,13 @@ import {
 } from "../use-attached-pictures.js";
 import { usePictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import type { TaskAgentLine } from "./use-tasks.js";
 
 /** No threads read yet. */
 const NO_THREADS: readonly DescriptionCommentThread[] = [];
 
 /** What an entry says of who wrote it where its writer's account is gone. */
 const SOMEONE = "Someone";
-
-/** The prefix a comment's file is written under in the app's caches. */
-const COMMENT_MEDIA_PREFIX = "comment";
 
 /** One file of a comment as read: what it is drawn from, or `null` where it could not be read, its size in words once read, and whether it is gone for good, which no Try again brings back. */
 interface CommentFileRead {
@@ -101,9 +114,13 @@ function pictured(file: DescriptionCommentFile): boolean {
   );
 }
 
-/** The file a comment's file other than a picture is written to once its bytes land, under its own name in the app's caches, which its chip opens and shares. */
-function sourceOf(file: DescriptionCommentFile, base64: string): Promise<string> {
-  return cachedFile(COMMENT_MEDIA_PREFIX, file.attachmentId, file.name, file.mediaType, base64);
+/** What a comment's file says of its size on its chip: a text file its lines, read from the file it stands in, and any other its bytes. */
+async function fileSize(file: DescriptionCommentFile, read: ServiceFile): Promise<string> {
+  const chip = { name: file.name, mediaType: file.mediaType, url: "" };
+
+  if (attachmentView(chip) !== ATTACHMENT_VIEW.TEXT) return formatBytes(read.bytes);
+
+  return linesLabel(await new File(read.uri).text());
 }
 
 /** Every file a thread's comments carry, in order; none for no thread. */
@@ -237,13 +254,6 @@ export function useTaskCommentsRetry(taskId: string | undefined): (() => void) |
   );
 }
 
-/** A thread's comments, its words and the lines of what happened to it left out. */
-export function threadComments(
-  thread: DescriptionCommentThread,
-): readonly DescriptionCommentEntry[] {
-  return thread.entries.filter((entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT);
-}
-
 /** Whether a thread still stands open, rather than resolved into the description's history. */
 export function threadOpen(thread: DescriptionCommentThread): boolean {
   return thread.status === DESCRIPTION_COMMENT_STATUS.OPEN;
@@ -255,8 +265,18 @@ export interface CommentAgent {
   readonly harness: ModelProvider | undefined;
 }
 
+/** The task's agents by their ids, as a comment's writer names one (`CommentAgent`), archived ones among them, since an agent archived since it wrote is still its writer. */
+export function commentAgents(lines: readonly TaskAgentLine[]): ReadonlyMap<string, CommentAgent> {
+  return new Map(
+    lines.map(
+      ({ agent }) =>
+        [agent.id, { name: agentName(agent), harness: providerOf(agent.model) }] as const,
+    ),
+  );
+}
+
 /** Who wrote an entry, as the panel's thread names them: a member by their name and picture, and a coding agent by the name its task lists it under. */
-function writerOf(
+export function commentWriter(
   entry: DescriptionCommentEntry,
   agents: ReadonlyMap<string, CommentAgent>,
   pictureOf: PictureOf,
@@ -314,22 +334,62 @@ function commentMedia(entry: DescriptionCommentEntry, media: CommentMedia): read
   });
 }
 
-/** A thread's comments as its page draws them, each by its writer, its words typed line by line, and the files it carries after them. */
+/** The glyph leading each line of what happened to a thread, as the thread's bar marks the act: Resolve's check, and Reopen's turn back. */
+const EVENT_GLYPH = {
+  [DESCRIPTION_COMMENT_ENTRY.RESOLVED]: GLYPH.RESOLVED,
+  [DESCRIPTION_COMMENT_ENTRY.REOPENED]: GLYPH.RESTORE,
+} as const;
+
+/** A thread as its page draws it: the lines of what happened before any comment, then its comments as messages, each with the lines after it. */
+export interface ThreadDrawn {
+  readonly opening: readonly ThreadEvent[];
+  readonly messages: readonly ThreadMessage[];
+}
+
+/** A line of what happened to a thread, as its page draws it: who did it, what in the panel's words ("resolved this"), when, and its act's glyph. */
+function threadEvent(
+  entry: CommentEvent,
+  agents: ReadonlyMap<string, CommentAgent>,
+  pictureOf: PictureOf,
+): ThreadEvent {
+  const writer = commentWriter(entry, agents, pictureOf);
+
+  return {
+    key: entry.id,
+    who: { name: writer.name, agent: writer.agent },
+    did: COMMENT_EVENT_WORDS[entry.kind],
+    at: entry.at,
+    glyph: EVENT_GLYPH[entry.kind],
+  };
+}
+
+/** A thread's comments as its page draws them, each by its writer, its words typed line by line, the files it carries after them, whether it was edited, its long press menu, and the resolves and reopens after it, as the panel's thread stands them between its comments. */
 export function threadMessages(
   thread: DescriptionCommentThread,
   agents: ReadonlyMap<string, CommentAgent>,
   pictureOf: PictureOf,
   media: CommentMedia,
-): readonly ThreadMessage[] {
-  return threadComments(thread).map((entry) => ({
-    id: entry.id,
-    writer: writerOf(entry, agents, pictureOf),
-    at: entry.at,
-    // Note that a marker naming one of its files is said as the file's name, since the file stands as its own picture or chip after the words.
-    words: markersAsNames(entry.words ?? ""),
-    typed: entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER,
-    media: commentMedia(entry, media),
-  }));
+  /** What a comment's long press holds after Copy message, such as Copy link, Edit, and Delete. */
+  menuOf: (entry: DescriptionCommentEntry) => readonly LongPressGroup[],
+): ThreadDrawn {
+  const { opening, comments } = commentThreadLines(thread);
+  const event = (entry: CommentEvent) => threadEvent(entry, agents, pictureOf);
+
+  return {
+    opening: opening.map(event),
+    messages: comments.map(({ comment: entry, after }) => ({
+      id: entry.id,
+      writer: commentWriter(entry, agents, pictureOf),
+      at: entry.at,
+      // Note that a marker naming one of its files is said as the file's name, since the file stands as its own picture or chip after the words.
+      words: markersAsNames(entry.words ?? ""),
+      typed: entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER,
+      media: commentMedia(entry, media),
+      edited: entry.editedAt !== undefined,
+      after: after.map(event),
+      menu: menuOf(entry),
+    })),
+  };
 }
 
 /**
@@ -337,8 +397,8 @@ export function threadMessages(
  * its attachment, which it reads where it is drawn and expo-image loads
  * from the service's address (`usePictures`, under the page's
  * `PicturesProvider`), and any other file read once through the host while
- * the page stands, as the panel reads a comment's (`TASKS_PICTURE_READ`),
- * and written under the app's caches, which its chip opens and shares. One the service answers is not
+ * the page stands, downloaded once under the app's caches with the header
+ * its read carries (`serviceFile`), which its chip opens and shares. One the service answers is not
  * there stands unread for good, as a description's picture does
  * (`useDescriptionPictures`), and one that got no answer stands unread with
  * Try again, which asks for it anew. Note that a read that lands once the
@@ -389,25 +449,13 @@ export function useCommentMedia(
       if (asked.current.has(id)) continue;
       asked.current.add(id);
 
-      acts[ACT_KIND.TASKS_PICTURE_READ]({ taskId, attachmentId: id })
-        .then(async (answer) => {
-          // Note that a file the service says is not there stays so, while one that got no answer offers Try again.
-          if (!("base64" in answer) && answer.failure === TASK_CALL_FAILURE.NOT_FOUND) {
-            landed(id, { source: null, size: undefined, gone: true });
-
-            return;
-          }
-
-          if (!("base64" in answer)) throw new Error(`The file was not read: ${answer.failure}.`);
-          const chip = { name: file.name, mediaType: file.mediaType, url: "" };
-          landed(id, {
-            source: await sourceOf(file, answer.base64),
-            size: chipSize(chip, answer.base64),
-          });
+      // Note that a file is downloaded once under the app's caches with the header its read carries, and found there on its next read (`serviceFile`); one the service keeps none of stays so, while one that could not be read offers Try again.
+      serviceFile(acts, { owner: PICTURE_OWNER.TASK, taskId, attachmentId: id }, file.name)
+        .then(async (read) => {
+          landed(id, { source: read.uri, size: await fileSize(file, read) });
         })
         .catch((cause: unknown) => {
-          console.error("A comment's file was not read.", cause);
-          landed(id, { source: null, size: undefined });
+          landed(id, { source: null, size: undefined, gone: cause instanceof FileGone });
         });
     }
     // Note that `round` is read so a Try again, which forgets the file's ask, reads it anew.
@@ -601,6 +649,170 @@ export function useCommentSettle(taskId: string): (thread: DescriptionCommentThr
       },
     );
   };
+}
+
+/** A comment being edited in its thread's field: which, the words it holds now, the field's words, the names of the files it carries, which its markers name as pills, and what a save that did not land said. */
+export interface CommentEditing {
+  readonly entryId: string;
+  readonly was: string;
+  readonly words: string;
+  readonly files: ReadonlySet<string>;
+  readonly note?: string | undefined;
+}
+
+/** A delete asked and not yet answered: a reply alone, or the whole thread from its first comment. */
+export interface CommentDeleting {
+  readonly act: typeof COMMENT_ACT.DELETE | typeof COMMENT_ACT.DELETE_THREAD;
+  readonly entryId: string;
+}
+
+/** What a thread's own comments' acts hold: the edit in its field, the delete being asked, and what starts, saves, and lets each go. */
+export interface CommentActs {
+  readonly editing: CommentEditing | undefined;
+  /** Moves each time an edit starts, so the field takes the keyboard (`Composer`'s `focusAsk`). */
+  readonly editAsk: number;
+  readonly startEdit: (entry: DescriptionCommentEntry) => void;
+  readonly onEditWords: (words: string) => void;
+  readonly cancelEdit: () => void;
+  /** Saves the words Save took out of the field in the comment's place, answering whether it took them (`ComposerSend`). */
+  readonly saveEdit: (typed: string) => boolean;
+  readonly deleting: CommentDeleting | undefined;
+  readonly askDelete: (deleting: CommentDeleting) => void;
+  readonly confirmDelete: () => void;
+  readonly dismissDelete: () => void;
+}
+
+/** What the host answers a thread's act. */
+type CommentActAnswer = Awaited<ReturnType<ActPortClient[typeof ACT_KIND.TASKS_COMMENT_ACT]>>;
+
+/** The words a refused edit or delete of a comment is said in, as the panel's thread says them; none for one that landed. */
+function changeRefusal(answer: CommentActAnswer): string | undefined {
+  if ("thread" in answer || "deleted" in answer) return undefined;
+
+  return "refused" in answer ? commentRefusalNote(answer.refused) : COMMENT_NOTE.NOT_CHANGED;
+}
+
+/**
+ * Edits and deletes a thread's comments, as the panel's comment menu does
+ * (`TASKS_COMMENT_ACT` with `edit`, `delete`, or `delete-thread`). An edit
+ * lays the comment's words in the thread's field, which saves them in its
+ * place, its files kept as they are; the host draws it at once, and one
+ * refused comes back in the field with why. A delete asks first, since
+ * none comes back, then goes; a whole thread's goes with its page
+ * (`onThreadGone`), and one refused is said in the notice, as a resolve is.
+ */
+export function useCommentActs(
+  taskId: string,
+  threadId: string,
+  onThreadGone: () => void,
+): CommentActs {
+  const acts = useHostActs();
+  const write = useWrite();
+  const [editing, setEditingState] = useState<CommentEditing | undefined>(undefined);
+  const [editAsk, setEditAsk] = useState(0);
+  const [deleting, setDeleting] = useState<CommentDeleting | undefined>(undefined);
+  const notices = useFailureNotices();
+  // Note that the edit open now is kept beside the state as each press moves it, since a save's refusal may land before the render that closed it, or after another edit was opened.
+  const editingNow = useRef(editing);
+
+  const setEditing = useCallback((next: CommentEditing | undefined) => {
+    editingNow.current = next;
+    setEditingState(next);
+  }, []);
+
+  return useMemo(() => {
+    const saveEdit = (typed: string): boolean => {
+      const kept = typed.trim();
+
+      if (editing === undefined || kept === "") return false;
+      // Note that words saved as the comment holds them change nothing, so the edit just closes.
+      setEditing(undefined);
+
+      if (kept === editing.was.trim()) return true;
+      const { entryId, was, files } = editing;
+
+      void write(
+        () =>
+          acts[ACT_KIND.TASKS_COMMENT_ACT]({
+            taskId,
+            threadId,
+            action: { action: DESCRIPTION_COMMENT_ACTION.EDIT, entry: entryId, words: kept },
+          }),
+        {
+          refused: changeRefusal,
+          unanswered: COMMENT_NOTE.NOT_CHANGED,
+          // Note that an edit refused comes back in the field with why, so its words are never lost, unless another edit was opened since, whose words stay and the notice says why this one did not go.
+          inPlace: (note, noticed) => {
+            if (editingNow.current === undefined) {
+              setEditing({ entryId, was, words: kept, files, note });
+            } else if (!noticed) {
+              notices.say({ kind: NOTICE_KIND.REFUSED, words: note });
+            }
+          },
+          went: BUZZ.SUCCESS,
+        },
+      );
+
+      return true;
+    };
+
+    const confirmDelete = () => {
+      if (deleting === undefined) return;
+      setDeleting(undefined);
+
+      const action =
+        deleting.act === COMMENT_ACT.DELETE_THREAD
+          ? { action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD }
+          : { action: DESCRIPTION_COMMENT_ACTION.DELETE, entry: deleting.entryId };
+
+      // Note that an edit of what goes goes with it.
+      if (deleting.act === COMMENT_ACT.DELETE_THREAD || editing?.entryId === deleting.entryId) {
+        setEditing(undefined);
+      }
+
+      if (deleting.act === COMMENT_ACT.DELETE_THREAD) onThreadGone();
+
+      void write(() => acts[ACT_KIND.TASKS_COMMENT_ACT]({ taskId, threadId, action }), {
+        refused: changeRefusal,
+        unanswered: COMMENT_NOTE.NOT_CHANGED,
+        went: BUZZ.SUCCESS,
+      });
+    };
+
+    return {
+      editing,
+      editAsk,
+      startEdit: (entry) => {
+        // Note that the field holds the words as written, so a file's marker stays where it stands and its file stays named.
+        const words = entry.words ?? "";
+        const files = new Set((entry.files ?? []).map((file) => file.name));
+        setEditing({ entryId: entry.id, was: words, words, files });
+        setEditAsk((at) => at + 1);
+      },
+      onEditWords: (words) => {
+        const was = editingNow.current;
+
+        if (was !== undefined) setEditing({ ...was, words });
+      },
+      cancelEdit: () => setEditing(undefined),
+      saveEdit,
+      deleting,
+      askDelete: setDeleting,
+      confirmDelete,
+      dismissDelete: () => setDeleting(undefined),
+    };
+  }, [
+    acts,
+    write,
+    notices,
+    taskId,
+    threadId,
+    editing,
+    setEditing,
+    editAsk,
+    deleting,
+    onThreadGone,
+  ]);
 }
 
 /** The open threads standing on each block of a description, by the block's start, the oldest started first. */

@@ -45,11 +45,11 @@ export interface HostRelease {
  * published, and the script served meanwhile says there is none yet.
  */
 export const HOST_RELEASE: HostRelease | undefined = {
-  VERSION: "0.13.0",
+  VERSION: "0.16.0",
   SHA256: {
-    [HOST_TARGET.LINUX_X64]: "88d36fc3309c79a36466b4dc6fde5fbf85cdfd3ce0e0a2429ff7e61eaf1f1c1b",
-    [HOST_TARGET.LINUX_ARM64]: "900a8a2c6a841d705b93093bd8dabb79516184b303f05016183beecdde23e774",
-    [HOST_TARGET.DARWIN_ARM64]: "3b46063c5c0b7c34ee9096dfa38a3f76634020fe1e5e6ca0132db63eb325b498",
+    [HOST_TARGET.LINUX_X64]: "76dded47d92ad2769c065040ed04f801c1e25d941ea0e917c6cb0849306d089b",
+    [HOST_TARGET.LINUX_ARM64]: "aa5f7345d64ac89a5a877bb58d52be82b2aa81a101ce1d240a187026d43faef4",
+    [HOST_TARGET.DARWIN_ARM64]: "6987ee164f07219107fe70206fada91ed5b5e585c63af3419ad751db304bbc88",
   },
 };
 

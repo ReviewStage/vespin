@@ -4,8 +4,8 @@ import { UsersScreen } from "@repo/panel/admin/screens/users";
 import type { AdminViewer } from "@repo/service/admin/admin-access";
 import { type AdminProcedureSeams, adminProcedures } from "@repo/service/admin/admin-procedures";
 import { buildAdminUserList } from "@repo/service/admin/admin-users";
-import { hostedFetch } from "@repo/service/orpc/handler";
 import type { WebServices } from "@repo/service/runtime";
+import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
 import { Context, Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -88,7 +88,7 @@ function seams(viewer: AdminViewer | null, written: string[]): AdminProcedureSea
  * seams given, every one it sent kept in `sent`.
  */
 function serve(handed: AdminProcedureSeams, sent: Sent[]): void {
-  const route = hostedFetch({ admin: adminProcedures(handed) });
+  const route = hostedFetchAsClient({ admin: adminProcedures(handed) });
   // SAFETY: the fake seams read nothing of the web runtime's services, so the route runs on none.
   const services = Context.empty() as Context.Context<WebServices>;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {

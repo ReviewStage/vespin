@@ -5,7 +5,6 @@ import {
   type AgentPullRequest,
   type AgentStatus,
   type AgentSummary,
-  agentMachineOf,
 } from "@repo/features/agent-wire";
 import {
   agentGlyphState,
@@ -20,10 +19,10 @@ import {
 } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
 import type { PageLine, PagePlace } from "@repo/features/page-wire";
+import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
 import type { TaskPullRequestLine } from "@repo/features/task-wire";
 import type { TaskNames } from "@repo/features/tasks-model";
-import { TERMINAL_ASK, TERMINAL_TARGET, terminalTarget } from "@repo/features/terminal-entry";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import {
   agentTranscript,
@@ -62,6 +61,7 @@ import {
   SearchableMenu,
   SidePanelIcon,
   SpinnerRegion,
+  TABS_MARK,
   TabNotice,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -80,6 +80,7 @@ import {
   changesTab,
   cloudBrowserTab,
   fileTab,
+  type InboxThreadStripTab,
   inTaskOrder,
   type LocalStripTab,
   type PageStripTab,
@@ -181,6 +182,7 @@ import {
   SIDE_PANEL_WIDTH,
 } from "../tasks/task-tab-model.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
+import { TERMINAL_ASK, TERMINAL_TARGET, terminalTarget } from "../tasks/terminal-entry.js";
 import { TERMINAL_KIND, type TerminalKind } from "../tasks/terminal-session.js";
 import { TerminalCount, TerminalTab } from "../tasks/terminal-tab.js";
 import {
@@ -192,6 +194,7 @@ import {
   useTaskAgents,
 } from "../tasks/use-agents.js";
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
+import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { OnLeavingHere, PullRequestsOnGitHub } from "../tasks/use-open-link.js";
 import {
   type ChangesKindTab,
@@ -221,6 +224,7 @@ import { type KeptPage, keptPagesAfter } from "./kept-pages.js";
 import { AgentMenuTab } from "./main-tabs.js";
 import { PULL_REQUEST_TAB, pullRequestTabLoaded, TURN_CHANGES_TAB } from "./pages-on-demand.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneFindGroups } from "./phone-head.js";
+import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
   type AddEntry,
   AddTabButton,
@@ -236,13 +240,12 @@ import {
   type TabLook,
   type TabPin,
   type TabViews,
-  type TranscriptCopier,
-  useTranscriptCopier,
   type WorkerStandings,
 } from "./strip-tabs.js";
 import { LOOK_STRIP, useStripLooks } from "./switcher-looks.js";
 import { type CardSubject, tabCard } from "./tab-card.js";
 import { TabStrip } from "./tab-strip.js";
+import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
 
 /** A phone's Activity, as the panel's strip is handed it: where it lists the tabs, how a row's press leaves the list, none where the panel lists none (a task's), and where the tab shown is handed on. */
 interface StripActivity {
@@ -288,8 +291,8 @@ interface StripActivity {
 /**
  * What the panel leaves the document beside it, as desktop.css declares it
  * on the task's area: the panel is dragged no wider than the area less this,
- * and has no greatest width of its own. `.side-panel`'s `max-width` holds the
- * same room while the window narrows.
+ * and has no greatest width of its own. The task's grid holds the same room
+ * while the window narrows, its column no wider than the area less this.
  */
 const DOCUMENT_RESERVE_PROPERTY = "--document-reserve";
 
@@ -404,6 +407,7 @@ function tabTaskOf(
 
     case STRIP_TAB_KIND.TRANSCRIPT:
     case STRIP_TAB_KIND.THREAD:
+    case STRIP_TAB_KIND.INBOX_THREAD:
     case STRIP_TAB_KIND.SUBAGENT:
     case STRIP_TAB_KIND.CHANGES:
     case STRIP_TAB_KIND.TURN_CHANGES:
@@ -1067,15 +1071,21 @@ export function panelOffers(input: {
   const ownerOf = (agentId: string): CloudBrowserOwner => {
     const subject = agentSubject(agents, agentId, cards.held, false);
 
-    return { name: subject.name, icon: <AgentGlyph agent={subject.agent} /> };
+    return {
+      name: subject.name,
+      icon: <AgentGlyph agent={subject.agent} />,
+      subject,
+      models: agents.models,
+      onOpen: () => cards.onOpenAgent(agentId),
+    };
   };
 
-  // Note that an agent on a Mac or a workspace's machine is offered none, because only a cloud sandbox runs a browser.
+  // Note that an agent on a Mac is offered none, because only a cloud sandbox runs a browser.
   const cloudOffers: readonly CloudBrowserOffer[] =
     holder === SIDE_PANEL_HOLDER.INBOX
       ? []
       : (agents.agents ?? [])
-          .filter((agent) => agentMachineOf(agent) === AGENT_MACHINE.VERCEL)
+          .filter((agent) => agent.machine !== AGENT_MACHINE.DEVICE)
           .filter((agent) => mine(agent.id))
           .sort((a, b) => Number(b.id === input.viewedAgent) - Number(a.id === input.viewedAgent))
           .map((agent) => ({ agentId: agent.id, agent, owner: ownerOf(agent.id) }));
@@ -1090,20 +1100,17 @@ export function panelOffers(input: {
       ? undefined
       : {
           terminals: {
-            // Note that a workspace's machine opens no terminal to its agents, as a cloud sandbox and a Mac do.
-            offers: terminalOffers(agents, panel).filter(
-              ({ agent }) => agentMachineOf(agent) !== AGENT_MACHINE.WORKSPACE && mine(agent.id),
-            ),
+            offers: terminalOffers(agents, panel).filter(({ agent }) => mine(agent.id)),
             onNew: onNewTerminal,
           },
         }),
-    // Note that only a cloud agent has a mirror, so an agent on a Mac or a workspace's machine is offered no Local tab.
+    // Note that only a cloud agent has a mirror, so an agent on a Mac is offered no Local tab.
     ...(input.onNewLocal === undefined || holder === SIDE_PANEL_HOLDER.INBOX
       ? undefined
       : {
           locals: {
             offers: terminalOffers(agents, panel).filter(
-              ({ agent }) => agentMachineOf(agent) === AGENT_MACHINE.VERCEL && mine(agent.id),
+              ({ agent }) => agent.machine !== AGENT_MACHINE.DEVICE && mine(agent.id),
             ),
             onNew: input.onNewLocal,
           },
@@ -1436,11 +1443,12 @@ function stripTabs(input: {
       ];
     });
 
-  // A thread of a Manager's chat beside its page wears the thread's glyph and its word, as the window's Inbox names a thread.
+  // A thread of a Manager's chat beside its page, or of a task agent's Inbox beside the Inbox's feed, wears the thread's glyph and its word, as the window's Inbox names a thread.
   const threadTabs = panel.strip
     .filter(
-      (tab): tab is ThreadStripTab =>
-        !Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.THREAD,
+      (tab): tab is ThreadStripTab | InboxThreadStripTab =>
+        !Predicate.isString(tab) &&
+        (tab.kind === STRIP_TAB_KIND.THREAD || tab.kind === STRIP_TAB_KIND.INBOX_THREAD),
     )
     .map((tab) => ({
       tab,
@@ -1708,6 +1716,11 @@ function PanelTabs({
       <TabStrip
         label="Panel"
         sheet={holder === SIDE_PANEL_HOLDER.TASK}
+        // Note that only a task's panel beside its conversation shares the agents' row and its hairline, so full
+        // screen, its row its own, it keeps the pill.
+        mark={
+          holder === SIDE_PANEL_HOLDER.TASK && !panel.fullScreen ? TABS_MARK.UNDERLINE : undefined
+        }
         onMove={(from, to) => {
           const entry = strip[from];
 
@@ -1981,6 +1994,7 @@ function drawnSubagent(
   tab: SubagentStripTab,
   status: AgentStatus,
   held: HeldTranscripts,
+  links: PlainLinkNames | undefined,
 ): DrawnSubagent | undefined {
   const { delegation, subagent } = tab;
 
@@ -1994,7 +2008,7 @@ function drawnSubagent(
   return {
     tab,
     delegation,
-    label: title ?? cardTitle(delegation.task),
+    label: title ?? cardTitle(delegation.task, links),
     untitled: title === undefined,
     state: agentGlyphState(status),
     stateWords: agentStateWords(status),
@@ -2007,11 +2021,12 @@ function drawnSubagents(
   standings: WorkerStandings,
   held: HeldTranscripts,
   drawn: Pick<DrawnTabs, "agents" | "subagents">,
+  links: PlainLinkNames,
 ): readonly DrawnSubagent[] {
   return tabs.flatMap((tab): DrawnSubagent[] => {
     if (!drawsSubagent(tab, drawn)) return [];
     const status = standings.get(tab.subagent) ?? AGENT_STATUS.RUNNING;
-    const subagent = drawnSubagent(tab, status, held);
+    const subagent = drawnSubagent(tab, status, held, links);
 
     return subagent === undefined ? [] : [subagent];
   });
@@ -2138,8 +2153,10 @@ export function taskCards(input: {
   pages: PagePlace | undefined;
   /** The description's task, which an agent's description card names as its sender. */
   task?: BriefTask | undefined;
+  /** What the window holds to say a place of ours a worker's title spells bare by its chip's name (`usePlainLinkNames`); none keeps it as written. */
+  links?: PlainLinkNames | undefined;
 }): TaskCards {
-  const { held, chosen, pages, task } = input;
+  const { held, chosen, pages, task, links } = input;
   const { models } = input.agents;
   // Note that the agents are read as each card or tile is drawn, so the cards stand the same value across a step of a turn.
   const agentsAt = () => agentsNow(input.agents);
@@ -2213,7 +2230,9 @@ export function taskCards(input: {
         task,
         standsOn: pages,
         worker: ({ callId, task: job, status }) =>
-          card(drawnSubagent(subagentTab(callId, { agent: agentId, task: job }), status, held)),
+          card(
+            drawnSubagent(subagentTab(callId, { agent: agentId, task: job }), status, held, links),
+          ),
       };
 
       byAgent.set(agentId, cards);
@@ -2351,6 +2370,7 @@ function TabContent({
   cloudDrafts,
   transcript,
   thread,
+  inboxThread,
   onTabActions,
 }: {
   tab: SidePanelTab;
@@ -2406,6 +2426,8 @@ function TabContent({
   transcript: ((agentId: string) => React.ReactNode) | undefined;
   /** A thread of a Manager's chat and its box, drawn by the panel's holder: the Manager's page. */
   thread: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
+  /** A task agent's Inbox thread and its box, drawn by the panel's holder: the window's Inbox feed. */
+  inboxThread: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
   /** Hears what a tab's body offers its toolbar's ⋯, under the tab it is drawn for (`useHandedTabActions`). */
   onTabActions: (tab: SidePanelTab, actions: TabActionGroups | undefined) => void;
 }): React.JSX.Element | null {
@@ -2419,6 +2441,8 @@ function TabContent({
       return <>{transcript?.(tab.transcript)}</>;
     case STRIP_TAB_KIND.THREAD:
       return <>{thread?.(tab)}</>;
+    case STRIP_TAB_KIND.INBOX_THREAD:
+      return <>{inboxThread?.(tab)}</>;
     case STRIP_TAB_KIND.CLOUD_BROWSER: {
       const drawn = cloudBrowsers.find((each) => each.id === tab.cloudBrowser);
 
@@ -2740,6 +2764,7 @@ export function SidePanel({
   transcript,
   transcriptDoors,
   thread,
+  inboxThread,
   activity: taskActivity,
   phone,
   taskOfTab,
@@ -2777,6 +2802,8 @@ export function SidePanel({
   transcriptDoors?: TranscriptDoors | undefined;
   /** A thread of a Manager's chat and its box, which its thread tab shows beside the Manager's page; none elsewhere. */
   thread?: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
+  /** A task agent's Inbox thread and its box, which its tab shows beside the window's Inbox feed; none elsewhere. */
+  inboxThread?: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
   /**
    * A phone's page header standing for the panel's bar: where it is handed
    * and the panel stands only full screen, the panel's bar is not drawn, and
@@ -2862,10 +2889,15 @@ export function SidePanel({
   // The subagents with a tab open, in the strip's order: a delegated worker's tab stands while its agent's does.
   const { held: drawnTranscripts, standings } = views;
 
-  const subagents = drawnSubagents(panel.subagents, standings, drawnTranscripts, {
-    agents: openAgents,
-    subagents: NO_SUBAGENTS,
-  });
+  const links = usePlainLinkNames();
+
+  const subagents = drawnSubagents(
+    panel.subagents,
+    standings,
+    drawnTranscripts,
+    { agents: openAgents, subagents: NO_SUBAGENTS },
+    links,
+  );
 
   // A worker's tab hangs the cards its agent's rows hang, each read as its tab reads its own, the tab chosen here or the agent's followed in the column.
   const chosenTab = panel.tab;
@@ -2880,8 +2912,9 @@ export function SidePanel({
           (chosenTab !== undefined && sameTab(chosen, chosenTab)) ||
           (shownAgent !== undefined && sameTab(chosen, agentTab(shownAgent))),
         pages: pagePlace,
+        links,
       }),
-    [agents, drawnTranscripts, chosenTab, shownAgent, pagePlace],
+    [agents, drawnTranscripts, chosenTab, shownAgent, pagePlace, links],
   );
 
   // The file tabs of files opened on the task, in the strip's order.
@@ -2933,7 +2966,13 @@ export function SidePanel({
     const ownerOf = (agentId: string): CloudBrowserOwner => {
       const subject = agentSubject(agents, agentId, drawnTranscripts, false);
 
-      return { name: subject.name, icon: <AgentGlyph agent={subject.agent} /> };
+      return {
+        name: subject.name,
+        icon: <AgentGlyph agent={subject.agent} />,
+        subject,
+        models: agents.models,
+        onOpen: () => onOpenTarget({ kind: TOOL_TARGET.AGENT, agent: agentId }),
+      };
     };
 
     const drawn: DrawnCloudBrowser[] = [
@@ -2942,7 +2981,7 @@ export function SidePanel({
     ];
 
     return drawn.length === 0 ? NO_CLOUD_BROWSERS : drawn;
-  }, [cloudListed, cloudDraftsHeld, agents, drawnTranscripts]);
+  }, [cloudListed, cloudDraftsHeld, agents, drawnTranscripts, onOpenTarget]);
 
   // The "+" offers each tab the agents' browsers hold, which stands in the strip only once opened from there.
   // Note that a task's strip under one agent offers that agent's browser tabs alone.
@@ -3280,6 +3319,7 @@ export function SidePanel({
               cloudDrafts={cloudDrafts}
               transcript={transcript}
               thread={thread}
+              inboxThread={inboxThread}
               onTabActions={handTabActions}
             />
           </HandTabActionsContext>
@@ -3289,10 +3329,13 @@ export function SidePanel({
   );
 }
 
-/** The row a panel's tabs stand in, beside its actions: the strip, then the "+". */
+/**
+ * The row a panel's tabs stand in, beside its actions: the strip, then the "+". An underlined strip measures its
+ * pinned tab against it (`@repo/ui`'s `TABS_MARK.UNDERLINE`), so it is a container of its own width.
+ */
 function PanelTabsRow({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <div className="side-panel-tabs flex min-w-0 flex-auto items-center gap-list-gap">
+    <div className="side-panel-tabs @container flex min-w-0 flex-auto items-center gap-list-gap">
       {children}
     </div>
   );
@@ -3446,6 +3489,8 @@ function PanelFrame({
 }): React.JSX.Element {
   const toggleRoom = useSelector(fullScreenRoomStore);
   const beside = besideToggle ? toggleRoom : null;
+  useShellMark(SHELL_MARK.SIDE_PANEL);
+  useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 
   // Escape takes the panel out of filling the window, wherever it fills it: beside its document again, or shut by
   // its way back where the room holds it only full screen (`places/narrow-backs.ts`).

@@ -78,7 +78,6 @@ import {
   ProgressCount,
   RepositoryPicture,
   reachedKey,
-  SCROLL_FADE,
   SCROLL_GUTTER,
   SCROLL_OVERSCROLL,
   SCROLL_SIZE,
@@ -123,7 +122,7 @@ import { SquareKanbanIcon } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
-import { unreadShown } from "../failure-report.js";
+import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { renameWrite } from "../rename-write.js";
@@ -887,7 +886,6 @@ function TaskBoardColumnView({
           <ScrollArea
             ref={scroller}
             size={narrow ? SCROLL_SIZE.FILL : SCROLL_SIZE.CONTENT}
-            fade={SCROLL_FADE.BOTH}
             gutter={SCROLL_GUTTER.STABLE}
             overscroll={SCROLL_OVERSCROLL.CHAIN}
           >
@@ -1098,7 +1096,7 @@ export function TasksBoard({
       }
       error={
         <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.TASKS_READ)}
+          failure={readFailedShown(FAILURE_SURFACE.TASKS_READ, tasks.listFailure)}
           onRetry={tasks.onRetryList}
           placement={ERROR_STATE_PLACEMENT.CENTERED}
         >
@@ -1109,7 +1107,7 @@ export function TasksBoard({
       {/* A refresh that failed after the tasks were read leaves them drawn, with a line over them. */}
       {tasks.listFailed && listed.length > 0 ? (
         <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.TASKS_REFRESH)}
+          failure={readFailedShown(FAILURE_SURFACE.TASKS_REFRESH, tasks.listFailure)}
           onRetry={tasks.onRetryList}
         >
           {REFRESH_FAILED_WORDS}

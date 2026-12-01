@@ -33,10 +33,10 @@ import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { pasteCutWords } from "@repo/features/words";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { experimentsOn } from "@repo/settings/testing";
+import { relayout } from "@repo/ui/testing/resize-observer";
 import { Effect } from "effect";
 import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -132,16 +132,15 @@ import {
 import { focusRestOn, restOn } from "../testing/hint-rest.js";
 import { markdownHtmlParserLanded } from "../testing/markdown.js";
 import { chooseMenuItem, menuItems } from "../testing/phone-head.js";
-import { relayout } from "../testing/resize-observer.js";
 import { layScrollerOut } from "../testing/scroller.js";
 import { tasksControl } from "../testing/tasks-control.js";
 import { viewerPlace } from "../testing/viewer-place.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 // Note that each case starts with the document handing Descriptions on, whatever an earlier case handed.
-beforeEach(() => handState(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeEach(() => handState(NO_EXPERIMENTS));
 
 // Landed before any box renders, as the panel lands it after its first paint.
 beforeAll(() => Effect.runPromise(editorBundleLanded));
@@ -552,6 +551,35 @@ test("a page a Manager's thread names opens in the panel beside the Inbox, read 
   assert.deepEqual([windowPath(), asked.openedAgents], [at, []], "the Inbox still stands");
 });
 
+test("an @ in the box on a Manager's thread offers what its own page's box offers, its repository's files among them, as a task's thread offers its task's", async () => {
+  const manager = { ...AGENT, id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b", taskId: null };
+  world.listedAgents = [AGENT, manager];
+  world.tasklessInboxes.set(manager.id, [
+    {
+      ...saying(EXPIRY, "Which store holds the rollout?"),
+      id: "7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e",
+      agentId: manager.id,
+      title: "Who takes the rollout?",
+    },
+  ]);
+  const { page } = mount({ room: SHELL_ROOM.WIDE });
+  await settle();
+  act(() => rowNamed(page, "Who takes the rollout?").click());
+  await settle();
+  typeInComposer(itemPane(page), "See @roll");
+  await settle();
+
+  // Note that the repository's paths land through a query, so the list is read once it holds them.
+  await vi.waitFor(() =>
+    assert.deepEqual(
+      [...page.querySelectorAll(".mention-menu .ui-combobox-option-label")].map(
+        (name) => name.textContent,
+      ),
+      ["rollout-store.ts"],
+    ),
+  );
+});
+
 test("a picture of an item opens a viewer the arrow keys walk across every picture of the item, its Markdown's pair and a picture it carried alike, in the order they are drawn", async () => {
   const before = "5e8d2c1a-7b3f-4a6e-9c2d-1f4b6a8e3c74";
   const after = "5e8d2c1a-7b3f-4a6e-9c2d-1f4b6a8e3c75";
@@ -743,7 +771,7 @@ test("a recording an agent's words draw plays where it stands, and its Expand op
   }
 });
 
-test("a thread draws a comment's files over its words: an agent's pictures stand once, where its words draw them, one they do not draw over them, and a member's picture and file over their words, the viewer walking each picture once", async () => {
+test("a thread draws a comment's files: an agent's pictures stand once, where its words draw them, one they do not draw over them, the viewer walking each once, and a member's picture as its chip at the start of their words, their file over them", async () => {
   const [before, after, unnamed, mine, spec] = [
     "5e8d2c1a-7b3f-4a6e-9c2d-1f4b6a8e3c80",
     "5e8d2c1a-7b3f-4a6e-9c2d-1f4b6a8e3c81",
@@ -801,17 +829,20 @@ test("a thread draws a comment's files over its words: an agent's pictures stand
   );
 
   const alts = (within: Element) =>
-    [...within.querySelectorAll<HTMLImageElement>(".picture-block img")].map((image) => image.alt);
+    [
+      ...within.querySelectorAll<HTMLImageElement>(
+        '.picture-block img, [aria-label="Pictures attached"] img',
+      ),
+    ].map((image) => image.alt);
 
   assert.deepEqual(alts(agent), ["older.png", "Before", "After"], "each picture stands once");
-  assert.deepEqual(alts(member), ["mine.png"]);
+  assert.deepEqual(alts(member), [], "a member's picture is no thumbnail");
   assert.deepEqual(attachedNames(agent), []);
-  assert.deepEqual(attachedNames(member), ["spec.pdf"]);
+  assert.deepEqual(attachedNames(member), ["spec.pdf", "mine.png"], "but its chip in their words");
 
   // What the message carried stands over its words, as every message's files do.
   for (const [comment, carried] of [
-    [agent, agent.querySelector("[data-inbox-file-pictures]")],
-    [member, member.querySelector("[data-inbox-file-pictures]")],
+    [agent, agent.querySelector('[aria-label="Pictures attached"]')],
     [member, member.querySelector('[aria-label="Attached files"]')],
   ] as const) {
     const words = comment.querySelector("[data-inbox-message-text]");
@@ -839,13 +870,11 @@ test("a thread draws a comment's files over its words: an agent's pictures stand
         ),
     );
 
-  assert.deepEqual(viewer(), ["After", "3 of 4"]);
+  assert.deepEqual(viewer(), ["After", "3 of 3"]);
   key("ArrowRight");
-  assert.deepEqual(viewer(), ["mine.png", "4 of 4"]);
+  assert.deepEqual(viewer(), ["older.png", "1 of 3"]);
   key("ArrowRight");
-  assert.deepEqual(viewer(), ["older.png", "1 of 4"]);
-  key("ArrowRight");
-  assert.deepEqual(viewer(), ["Before", "2 of 4"]);
+  assert.deepEqual(viewer(), ["Before", "2 of 3"]);
 });
 
 function standingCard(): readonly [string | null | undefined, string | null | undefined] {
@@ -1533,7 +1562,6 @@ test("in the window's Inbox a skill an answer's words name is the chip a sent me
     5_000,
   );
 
-  handState(experimentsOn(EXPERIMENT.SKILLS));
   world.inboxes = new Map([
     [BILLING.id, [THRESHOLD, answered]],
     [INVITES.id, [EXPIRY]],
@@ -1835,6 +1863,7 @@ test("a message written on a settled item's thread from its box goes as a messag
   // The thread is taller than its board, and the reader has scrolled up it, so the new comment lands under its foot.
   layScrollerOut(board, 400, 1_400);
   act(() => {
+    board.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
     board.scrollTop = 200;
   });
 

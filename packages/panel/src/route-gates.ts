@@ -13,21 +13,16 @@
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { workspaceExperimentChoices } from "@repo/host/app-state-reads";
-import {
-  EXPERIMENT,
-  type ExperimentChoices,
-  experimentOn,
-  experimentsIn,
-  NO_EXPERIMENTS,
-} from "@repo/settings";
-import { settingsSubNamed, settingsViewNamed } from "@repo/settings/settings-views";
-import { type QueryClient, useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
-import { useKeptChoice } from "./desktop/chosen-workspace.js";
+import { type ExperimentChoices, experimentsIn, NO_EXPERIMENTS } from "@repo/settings";
 import {
   settingsPageExperimentStands,
   settingsPageWaitsOnWorkspaces,
-} from "./settings/settings-rows.js";
+  settingsSubNamed,
+  settingsViewNamed,
+} from "@repo/settings/settings-views";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
   appStateIn,
   appStateQuery,
@@ -191,21 +186,6 @@ export function settingsSubRouteStands(page: string, sub: string): boolean {
   const view = settingsViewNamed(page);
 
   return view !== undefined && settingsSubNamed(view, sub) !== undefined;
-}
-
-/** Whether a task's version history stands: it is the description's, so only while the workspace its address names has Descriptions on, which waits on the reader's workspaces while they are unread. */
-export function versionHistoryRouteStands(access: RouteAccess, workspace: string): boolean {
-  return (
-    access.workspaces.length === 0 ||
-    experimentOn(experimentsAt(workspace, access), EXPERIMENT.DESCRIPTIONS)
-  );
-}
-
-/** Whether the Merge queue page stands: under one of the reader's workspaces, while the account's Merge queue experiment is on, which waits on its settings while they are unread. */
-export function mergeQueueRouteStands(workspace: string, access: RouteAccess): boolean {
-  if (!workspaceRouteStands(workspace, access)) return false;
-
-  return !access.experimentsRead || experimentOn(access.experiments, EXPERIMENT.MERGE_QUEUE);
 }
 
 /** Whether the Inbox stands: under one of the reader's workspaces, while the account keeps one. */

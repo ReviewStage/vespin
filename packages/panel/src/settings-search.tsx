@@ -23,6 +23,7 @@ import {
   SETTINGS_SEARCH_ROW,
 } from "@repo/settings/settings-anchors";
 import {
+  experimentPages,
   SETTINGS_PAGE_LIST,
   SETTINGS_SECTION,
   SETTINGS_VIEW,
@@ -76,7 +77,7 @@ import { coarsePointerNow } from "./coarse-pointer.js";
 import { drawnVisibly, focusSeek } from "./focus-seek.js";
 import { focusSearchField, Highlighted } from "./search-field.js";
 import { settingsPageOf } from "./settings/pages.js";
-import { experimentPages, settingsPageShown } from "./settings/settings-rows.js";
+import { settingsPageShown } from "./settings/settings-rows.js";
 import { settingsSectionEntries } from "./settings/settings-sections.js";
 
 /**

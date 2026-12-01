@@ -81,6 +81,7 @@ const {
 export const MEMBER_MCP_COVERAGE = {
   [MEMBER_MCP_TOOL.LIST_WORKSPACES]: { workspaces: ["list"] },
   [MEMBER_MCP_TOOL.CREATE_WORKSPACE]: { workspaces: ["create"] },
+  [MEMBER_MCP_TOOL.SEND_FEEDBACK]: { account: ["sendFeedback"] },
   [MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS]: { workspaces: ["members"] },
   [MEMBER_MCP_TOOL.SET_WORKSPACE_SLUG]: { workspaces: ["setSlug"] },
   [MEMBER_MCP_TOOL.RENAME_WORKSPACE]: { workspaces: ["rename"] },
@@ -272,6 +273,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     renameSound: SCREEN_ONLY,
     removeSound: SCREEN_ONLY,
     chooseSound: SCREEN_ONLY,
+    writeViewChoice: SCREEN_ONLY,
     allowedCommands: NOT_YET_BUILT,
     // Note that an agent never widens what its member's agents run unasked; only the member does, in the app.
     addAllowedCommand: SECURITY,
@@ -322,16 +324,22 @@ export const MEMBER_MCP_EXCLUSIONS = {
     renameTerminal: SCREEN_ONLY,
     endTerminal: SCREEN_ONLY,
     clear: NOT_YET_BUILT,
-    // Note that an agent moves another between machines with `start_agent`'s continue; an in-place move from a tool waits on a member asking for one.
-    move: NOT_YET_BUILT,
+    move: RETIRED,
+    // Note that `remind_thread` reminds of an Inbox item; a reminder on a Manager's chat thread from a tool waits on the Inbox feed listing those threads.
+    remindThread: NOT_YET_BUILT,
     // A button in an agent's reply is drawn and pressed in its transcript; a member's agent starts or messages one with its own tools.
     readButton: SCREEN_ONLY,
     pressButton: SCREEN_ONLY,
   },
   dictation: { transcribe: SCREEN_ONLY },
   // A call's lines are recorded by the window holding the call, as GPT-Live hears them, and a person's own words to a Manager's chat
-  // are typed in its composer, and their reactions pressed on its messages; a member's agent messages an agent with its own tools.
-  messages: { recordVoiceLine: SCREEN_ONLY, chatSend: SCREEN_ONLY, chatReact: SCREEN_ONLY },
+  // are typed in its composer, their reactions pressed on its messages, and their edits written there; a member's agent messages an agent with its own tools.
+  messages: {
+    recordVoiceLine: SCREEN_ONLY,
+    chatSend: SCREEN_ONLY,
+    chatReact: SCREEN_ONLY,
+    chatEdit: SCREEN_ONLY,
+  },
   events: { record: INTERNAL },
   github: {
     connect: NEEDS_BROWSER,
@@ -343,6 +351,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
   hosts: {
     // The apps a member's machines always allow are offered in an agent's `@` list; a member's agent reads its own machine's with `computer`.
     allowedApps: SCREEN_ONLY,
+    // An app's icon is drawn on a chip that names the app, which an agent never draws.
+    appIcon: SCREEN_ONLY,
     remove: INTERNAL,
     // How far agents may reach into a member's machine is the member's own choice in the app, never an agent's.
     changeMachine: MEMBER_ONLY,
@@ -364,6 +374,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
   live: {
     inbox: SCREEN_ONLY,
     inboxItems: SCREEN_ONLY,
+    inboxOlder: SCREEN_ONLY,
+    inboxSearch: SCREEN_ONLY,
     taskRecord: SCREEN_ONLY,
     taskPages: SCREEN_ONLY,
     agentPages: SCREEN_ONLY,
@@ -371,6 +383,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     taskHistory: SCREEN_ONLY,
     taskComments: SCREEN_ONLY,
     managerChat: SCREEN_ONLY,
+    managerThreads: SCREEN_ONLY,
     agentFollowers: SCREEN_ONLY,
     taskBrowserTabs: SCREEN_ONLY,
     agentBrowserTabs: SCREEN_ONLY,
@@ -392,9 +405,9 @@ export const MEMBER_MCP_EXCLUSIONS = {
     workspaceMembers: SCREEN_ONLY,
     workspaceInvitations: SCREEN_ONLY,
     hosts: SCREEN_ONLY,
-    workspaceMachines: SCREEN_ONLY,
     machines: SCREEN_ONLY,
     machineAsks: SCREEN_ONLY,
+    viewChoices: SCREEN_ONLY,
     workspaceMemories: SCREEN_ONLY,
     installedSkills: SCREEN_ONLY,
     workspaceIntegrations: SCREEN_ONLY,
@@ -466,15 +479,17 @@ export const MEMBER_MCP_EXCLUSIONS = {
   },
   // Billing is an owner's or admin's, read on the Billing page and set up and managed on Stripe's own pages.
   billing: { status: SCREEN_ONLY, setup: NEEDS_BROWSER, portal: NEEDS_BROWSER },
-  // Note that a skill's folder is sent as the desktop's Settings › Skills read it from the Mac; an agent installs one through `install_skill`.
-  installedSkills: { importFolder: SCREEN_ONLY },
+  // Note that a skill's folder is sent as the desktop's Settings › Skills read it from the Mac, and a paste is drafted into Create skill's form; an agent installs one through `install_skill`.
+  installedSkills: {
+    importFolder: SCREEN_ONLY,
+    draft: SCREEN_ONLY,
+    create: NOT_YET_BUILT,
+    update: NOT_YET_BUILT,
+  },
   workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED },
   workspaceInvitations: { offer: NEEDS_BROWSER },
-  workspaceMergeQueue: { read: NOT_YET_BUILT },
   // Note that a size is a cost the workspace pays for every agent, so it is chosen in Settings until a member asks an agent to.
   workspaceSandboxSize: { read: NOT_YET_BUILT, put: NOT_YET_BUILT },
-  // A workspace's machines are connected, named, and removed by its admins in the app, as a member's own are.
-  workspaceMachines: { list: INTERNAL, rename: INTERNAL, remove: INTERNAL },
   workspaceSentry: { install: NEEDS_BROWSER },
   // A call's session is the panel's own, which holds the microphone and the WebRTC peer.
   voice: { open: SCREEN_ONLY },

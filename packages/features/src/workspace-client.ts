@@ -1,6 +1,6 @@
 import { HTTP_METHOD, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Effect, Result } from "effect";
+import { Effect, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
   type AccountCallEffects,
@@ -10,13 +10,13 @@ import {
   jsonOf,
 } from "./account-call.js";
 import type { BillingStatusAnswer } from "./billing-wire.js";
+import { failureFactsSchema } from "./failure-facts.js";
 import type { WorkspaceTokenRepository } from "./github-repositories-wire.js";
 import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
 import { spelledFailure } from "./hosted-failure.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { type ImageBody, imageBodyOf, imageBodyUnread } from "./image-body.js";
 import type { AnyLiveRead, LiveReadAsked } from "./live-read.js";
-import type { MergeQueueAnswer } from "./merge-queue-wire.js";
 import {
   type WorkspaceSentry,
   workspaceSentryDisconnectRequestSchema,
@@ -50,7 +50,6 @@ import {
   workspaceInvitationCancelSchema,
   workspaceInviteRequestSchema,
 } from "./workspace-invitation-wire.js";
-import type { WorkspaceMachineDoneView } from "./workspace-machine-view.js";
 import {
   type RunActionPut,
   type WorkspaceSandboxSetupAnswer,
@@ -83,7 +82,7 @@ import {
 } from "./workspace-wire.js";
 
 /**
- * workspace-client.ts -- the account's workspaces as the host asks the service for them: the list, a workspace created, renamed, given a slug or a photo, or handed over, a GitHub organization connected or disconnected, its members read, removed, given a role, or left, its members' machines read, and the machines it owns renamed or removed.
+ * workspace-client.ts -- the account's workspaces as the host asks the service for them: the list, a workspace created, renamed, given a slug or a photo, or handed over, a GitHub organization connected or disconnected, its members read, removed, given a role, or left, and its members' machines read.
  *
  * Every call is the account call, so the bearer is read fresh per attempt
  * and a 401 is renewed and retried once. A workspace's photo is read apart
@@ -108,6 +107,8 @@ export interface HostedWorkspaceClientOptions {
 }
 
 const UNANSWERED = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
+
+const isFailureFacts = Schema.is(failureFactsSchema);
 
 /** The workspace failure a refusal is read as, where it is one a workspace call names. */
 function workspaceFailureOf(refusal: HostedApiError): WorkspaceCallFailure | undefined {
@@ -134,9 +135,9 @@ function failedCall<Answered extends object>(answered: Answered): answered is Fa
 
 /**
  * A procedure's answer (`hostedCall`) as a result: its output picked, or
- * why it failed, as the result shipped: its failure alone, the facts beneath
- * an unanswered call and a refusal's fields left out. The result's failure
- * is the call's own, so
+ * why it failed: its failure, with the facts of what failed beneath a call
+ * that reached no answer, which a window reports and never draws, and a
+ * refusal's fields left out. The result's failure is the call's own, so
  * a method answering a workspace result holds each to the workspace's words.
  */
 function resultOf<Answered extends object, Picked>(
@@ -148,7 +149,14 @@ function resultOf<Answered extends object, Picked>(
   HttpClient.HttpClient
 > {
   return Effect.map(called, (answered) => {
-    if (failedCall(answered)) return { ok: false, failure: answered.failure } as const;
+    if (failedCall(answered)) {
+      const { failure } = answered;
+      const cause = "cause" in answered ? answered.cause : undefined;
+
+      return isFailureFacts(cause)
+        ? ({ ok: false, failure, cause } as const)
+        : ({ ok: false, failure } as const);
+    }
 
     // SAFETY: an answer that carries a failure is how the call failed, and every other one is the procedure's output.
     return { ok: true, answer: pick(answered as Exclude<Answered, Failed<Answered>>) } as const;
@@ -547,16 +555,6 @@ export class HostedWorkspaceClient {
     );
   }
 
-  /** Every pull request GitHub's merge queues hold across the workspace's repositories, to a member with the Merge queue experiment on. */
-  mergeQueue(
-    workspaceId: string,
-  ): Effect.Effect<WorkspaceCallResult<MergeQueueAnswer>, never, HttpClient.HttpClient> {
-    return resultOf(
-      hostedCall(this.#hosted.workspaceMergeQueue.read, { workspaceId }),
-      (answer) => answer,
-    );
-  }
-
   /** The machines of the workspace's members, or of one member where `userId` names one, as any member of it reads them: each one's id, name, platform, and whose it is. */
   machines(
     workspaceId: string,
@@ -569,23 +567,6 @@ export class HostedWorkspaceClient {
       ),
       (answer) => answer,
     );
-  }
-
-  /** One of the machines the workspace owns renamed by an owner or an admin: done with the transaction it was written in, or why not (`workspace-machine-view.ts`). */
-  renameOwnedMachine(
-    workspaceId: string,
-    id: string,
-    name: string,
-  ): Effect.Effect<WorkspaceMachineDoneView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.workspaceMachines.rename, { workspaceId, id, name });
-  }
-
-  /** One of the machines the workspace owns removed by an owner or an admin, its box refused at once: done with the transaction it was written in, or why not. */
-  removeOwnedMachine(
-    workspaceId: string,
-    id: string,
-  ): Effect.Effect<WorkspaceMachineDoneView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.workspaceMachines.remove, { workspaceId, id });
   }
 
   /** The workspace's cloud sandbox setup, its install script and each repository's setup script, as any member reads it. */

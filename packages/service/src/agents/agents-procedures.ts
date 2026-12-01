@@ -37,7 +37,11 @@
 import { randomUUID } from "node:crypto";
 import type { ContractedRouter } from "@orpc/server";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { markAgentRead } from "@repo/database/models/agent-chat-reads";
+import {
+  markAgentRead,
+  markAgentSeen,
+  markAgentUnread,
+} from "@repo/database/models/agent-chat-reads";
 import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
@@ -50,10 +54,23 @@ import {
   readVisibleAgentWorkspace,
   updateAgentTargetDevice,
 } from "@repo/database/models/agent-store";
-import { machinesNamed } from "@repo/database/models/device-store";
+import { devicesNamed } from "@repo/database/models/device-store";
+import {
+  type ManagerChatMessage,
+  readManagerChatMessage,
+  readManagerChatThread,
+} from "@repo/database/models/manager-chat-messages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
+import {
+  clearThreadReminder,
+  markThreadRead,
+  markThreadSeen,
+  markThreadUnread,
+  remindThread,
+} from "@repo/database/models/thread-reads";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { PERMISSION_MODE_APPLIES } from "@repo/features/agent-approval-wire";
 import { runtimeChoiceRefusal } from "@repo/features/agent-runtime-models";
 import {
@@ -63,10 +80,12 @@ import {
   AGENT_LIST_ARCHIVED,
   AGENT_MACHINE,
   type AgentPullRequest,
+  type AgentReadRequest,
   type AgentSummary,
+  type AgentThreadRemindAnswer,
 } from "@repo/features/agent-wire";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
-import { READ_MARK } from "@repo/features/read-mark";
+import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import type { Sandbox } from "@repo/sandbox";
 import { Clock, Effect, type Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
@@ -93,7 +112,6 @@ import { archivedAgent, changedAgent } from "./agent-change.js";
 import {
   clearedAgentById,
   deletedAgent,
-  movedAgentById,
   resumedAgentSandbox,
   rewoundAgentById,
   warmedAgent,
@@ -128,6 +146,12 @@ import {
   summaryDevices,
 } from "./coder-host/status.js";
 import { continuedByOf, standingsOf, stoppedAgent, summaryOf } from "./coder-host/stop.js";
+import {
+  harnessOfModel,
+  harnessSwitchOn,
+  pendingSwitchLetGo,
+  switchedAgent,
+} from "./coder-host/switch.js";
 import { startedFromBefore } from "./coder-host/takeover.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { turnChangesOf } from "./coder-host/turn-changes.js";
@@ -141,7 +165,6 @@ import {
 } from "./sandbox-use.js";
 import type { SandboxDeleteReach } from "./session-sandboxes.js";
 import type { TypedTurn } from "./sessions/agent-sessions.js";
-import { readsTasklessAgents } from "./taskless-reads.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
   listedShells,
@@ -151,7 +174,6 @@ import {
   startedWaking,
 } from "./terminal/sandbox-reach.js";
 import { listedPage } from "./workspace-agents.js";
-import { readsWorkspaceMachines, servesAgent } from "./workspace-machine-reads.js";
 import { defaultMachineChoices, runOnMacStanding } from "./workspace-tools.js";
 
 export interface AgentsProcedureSeams extends PublishedReach, SandboxDeleteReach {
@@ -194,7 +216,7 @@ const listedSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
     agents.map((agent) => agent.id),
   );
 
-  const macs = yield* hostedStoreOrUnavailable(machinesNamed(summaryDevices(agents)));
+  const macs = yield* hostedStoreOrUnavailable(devicesNamed(summaryDevices(agents)));
   const now = yield* Clock.currentTimeMillis;
 
   return {
@@ -219,6 +241,143 @@ const committedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { txid } = changed.value;
 
   return txid === undefined ? { agent } : { agent, txid };
+});
+
+/**
+ * The asking member's own mark of a Manager's chat moved as `readMark` asks,
+ * and the write's transaction id. A look reads it through now, never back,
+ * opening the chat taking a mark by hand back and leaving it leaving one
+ * standing; Mark unread (`unreadFrom`) moves it back to just before the
+ * message it names, as the member reaches the chat, and marks it unread by
+ * hand, refused as not found where they reach no such message; a mark by
+ * hand naming none moves nothing.
+ */
+const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  request: AgentReadRequest,
+): Effect.fn.Return<string | undefined, HostedRefusal, DatabaseServices> {
+  if (request.readMark !== READ_MARK.UNREAD) {
+    const now = new Date(yield* Clock.currentTimeMillis);
+    const look = request.readMark === READ_MARK.READ ? markAgentRead : markAgentSeen;
+
+    return yield* hostedStoreOrUnavailable(look(userId, agentId, now));
+  }
+
+  if (request.unreadFrom === undefined) return undefined;
+
+  const message = yield* hostedStoreOrUnavailable(
+    readManagerChatMessage(userId, agentId, request.unreadFrom),
+  );
+
+  if (Option.isNone(message)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const through = new Date(unreadThroughOf(message.value.createdAt.getTime()));
+
+  return yield* hostedStoreOrUnavailable(markAgentUnread(userId, agentId, through));
+});
+
+/** A thread of a Manager's chat, by its root message's id, as the reader's marks of it are keyed. */
+const managerThread = (agentId: string, threadId: string) => ({
+  agentId,
+  kind: THREAD_KIND.MANAGER_CHAT,
+  threadId,
+});
+
+/** A thread of the Manager's chat as the member reaches it, its root then its replies, oldest first, or refused as not found where the id names no root. */
+const reachedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  root: string,
+): Effect.fn.Return<readonly ManagerChatMessage[], HostedRefusal, DatabaseServices> {
+  const messages = yield* hostedStoreOrUnavailable(readManagerChatThread(userId, agentId, root));
+
+  if (messages.length === 0) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return messages;
+});
+
+/**
+ * The asking member's own mark of one thread of a Manager's chat moved as
+ * `readMark` asks, and the write's transaction id, by the whole chat's rule
+ * (`movedChatMark`): a look reads it through now, never back, and Mark
+ * unread moves it back to just before the message it names, which must be
+ * the thread's root or one of its replies. The chat's own mark and its
+ * other threads' are left as they stand. A thread the member reaches no
+ * root of is refused as not found.
+ */
+const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  root: string,
+  request: AgentReadRequest,
+): Effect.fn.Return<string | undefined, HostedRefusal, DatabaseServices> {
+  const thread = managerThread(agentId, root);
+
+  if (request.readMark !== READ_MARK.UNREAD) {
+    // Note that a look reads the root alone, since it is sent on every open and leave of the thread.
+    const opened = yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, root));
+
+    if (Option.isNone(opened) || opened.value.threadRoot !== null) {
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    }
+
+    const now = new Date(yield* Clock.currentTimeMillis);
+    const look = request.readMark === READ_MARK.READ ? markThreadRead : markThreadSeen;
+
+    return yield* hostedStoreOrUnavailable(look(userId, thread, now));
+  }
+
+  const { unreadFrom } = request;
+  const messages = yield* reachedThread(userId, agentId, root);
+
+  if (unreadFrom === undefined) return undefined;
+  const message = messages.find((each) => each.id === unreadFrom);
+
+  if (message === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const through = new Date(unreadThroughOf(message.createdAt.getTime()));
+
+  return yield* hostedStoreOrUnavailable(markThreadUnread(userId, thread, through));
+});
+
+/**
+ * The asking member's own reminder on one thread of a Manager's chat set
+ * for `until`, over the thread's newest message as it stands now, so a
+ * message after it ends the reminder, as an Inbox item's change does; or
+ * cleared where `until` is null. It stands on the message `messageId`
+ * names, the thread's root or one of its replies, or on the thread as a
+ * whole where none is named, and the member's one reminder on the thread
+ * moves to wherever it is set last. Whether the thread is read is left
+ * alone. A thread the member reaches no root of, or a message not of it,
+ * is refused as not found.
+ */
+const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  root: string,
+  until: number | null,
+  messageId: string | null,
+): Effect.fn.Return<AgentThreadRemindAnswer, HostedRefusal, DatabaseServices> {
+  const messages = yield* reachedThread(userId, agentId, root);
+  const thread = managerThread(agentId, root);
+
+  if (messageId !== null && !messages.some((each) => each.id === messageId)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  }
+
+  const txid =
+    until === null
+      ? yield* hostedStoreOrUnavailable(clearThreadReminder(userId, thread))
+      : yield* hostedStoreOrUnavailable(
+          remindThread(
+            userId,
+            thread,
+            new Date(until),
+            new Date(Math.max(...messages.map((each) => each.createdAt.getTime()))),
+            messageId,
+          ),
+        );
+
+  return { thread: root, remindAt: until, ...(txid === undefined ? undefined : { txid }) };
 });
 
 /** The session alone of the agent the path names, as `reachedAgentSession` reads it. */
@@ -342,8 +501,6 @@ export function agentsProcedures(
           ...(repository === undefined ? undefined : { repository }),
           ...(words === undefined ? undefined : { words }),
           includeArchived: listsArchived(input.archived),
-          onTaskOnly: !readsTasklessAgents(context.request),
-          offWorkspaceMachinesOnly: !readsWorkspaceMachines(context.request),
           offset,
           // One past the bound tells whether a next page stands.
           limit: AGENT_BOUNDS.MAX_WORKSPACE_AGENTS + 1,
@@ -368,10 +525,7 @@ export function agentsProcedures(
         }),
       );
 
-      return yield* listedSummaries(
-        context.userId,
-        agents.filter((agent) => servesAgent(context.request, agent)),
-      );
+      return yield* listedSummaries(context.userId, agents);
     }),
     /**
      * An agent started on the task, or the one a retry under the same key
@@ -386,10 +540,7 @@ export function agentsProcedures(
         context.userId,
         { taskId },
         input.body,
-        {
-          summaryModel: yield* summaryModelOf,
-          readsWorkspaceMachines: readsWorkspaceMachines(context.request),
-        },
+        yield* summaryModelOf,
       );
 
       return startAnswer(started);
@@ -445,10 +596,7 @@ export function agentsProcedures(
         context.userId,
         placeOfAgent(source),
         input.body,
-        {
-          summaryModel: yield* summaryModelOf,
-          readsWorkspaceMachines: readsWorkspaceMachines(context.request),
-        },
+        yield* summaryModelOf,
       );
 
       return startAnswer(started);
@@ -472,14 +620,6 @@ export function agentsProcedures(
     read: signedIn.read.effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
 
-      // Note that an agent on no task, or on a workspace's machine, is not found by a build that cannot read one.
-      if (
-        (agent.taskId === null && !readsTasklessAgents(context.request)) ||
-        !servesAgent(context.request, agent)
-      ) {
-        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      }
-
       // An open of the agent hands on, past its answer, the queue a hand-off cut off left claimed, once
       // its claim lapsed. Note that it settles no turn: a turn past its deadline is the minute sweep's to
       // reap (`coder-host/reconcile.ts`), never a read's.
@@ -490,7 +630,7 @@ export function agentsProcedures(
       const standing = yield* standingsOf([agent.conversationId], [agent]);
       const names = yield* hostedStoreOrUnavailable(readAccountNames(pageAccounts(agent)));
       const continuedBy = yield* continuedByOf(userId, [agent.id]);
-      const macs = yield* hostedStoreOrUnavailable(machinesNamed(summaryDevices([agent])));
+      const macs = yield* hostedStoreOrUnavailable(devicesNamed(summaryDevices([agent])));
 
       // Note that they are read as the reader, who reached the agent above, since its starter may have left the workspace.
       const repositories = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, agent.id));
@@ -517,7 +657,11 @@ export function agentsProcedures(
      * `pinned` pins it for the asking member alone, or unpins it.
      * `readMark` reads a Manager's chat through now for the asking member
      * alone (`markAgentRead`), which a look at its page sends; a mark by
-     * hand changes nothing.
+     * hand moves their mark back to just before the message it names
+     * (`unreadFrom`), as Mark unread does, and changes nothing naming none;
+     * naming a thread of the chat (`thread`) moves their mark of that thread
+     * alone (`movedThreadMark`), the chat's and its other threads' left as
+     * they stand.
      * `disabledServers` replaces the list of MCP servers switched off for
      * it, which its next turn reads as it starts, set only by its starter,
      * whose own accounts its servers are. A model and effort, and the
@@ -568,10 +712,11 @@ export function agentsProcedures(
       }
 
       if ("readMark" in body) {
-        // Note that a mark by hand moves nothing, since no window offers one on an agent.
-        if (body.readMark === READ_MARK.UNREAD) return { agent: yield* summaryOf(userId, agent) };
-        const now = new Date(yield* Clock.currentTimeMillis);
-        const txid = yield* hostedStoreOrUnavailable(markAgentRead(userId, agent.id, now));
+        const txid =
+          body.thread === undefined
+            ? yield* movedChatMark(userId, agent.id, body)
+            : yield* movedThreadMark(userId, agent.id, body.thread, body);
+
         const marked = yield* summaryOf(userId, agent);
 
         return txid === undefined ? { agent: marked } : { agent: marked, txid };
@@ -630,13 +775,46 @@ export function agentsProcedures(
       );
 
       if (runtimeChoiceRefusal(route?.runtime, body, route?.payer) !== undefined) {
-        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+        // Another provider's model moves the agent to that provider's harness where its workspace has the
+        // switch on (`coder-host/switch.ts`), if that harness takes the choice; refused as always otherwise.
+        const to = harnessOfModel(body.model);
+
+        const switching =
+          route !== undefined &&
+          to !== undefined &&
+          to !== route.runtime &&
+          runtimeChoiceRefusal(to, body) === undefined &&
+          (yield* hostedStoreOrUnavailable(harnessSwitchOn(agent)));
+
+        if (!switching) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+        const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
+        const switched = yield* switchedAgent(userId, agent, choice, yield* summaryModelOf);
+
+        return { agent: yield* summaryOf(userId, switched) };
       }
 
       const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
       const changed = yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { choice }));
 
+      // A model of the harness the agent runs on lets go of a switch that waited on its turn, read off the route already read.
+      if (route?.switchPending === true) yield* hostedStoreOrUnavailable(pendingSwitchLetGo(agent));
+
       return yield* committedAgent(userId, changed);
+    }),
+    /** The asking member's own reminder on one thread of a Manager's chat set or cleared (`remindedThread`), as an Inbox item's is. */
+    remindThread: signedIn.remindThread.use(writeReceiptMiddleware).effect(function* ({
+      input,
+      context,
+    }) {
+      const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
+
+      return yield* remindedThread(
+        userId,
+        agent.id,
+        input.params.thread,
+        input.body.until,
+        input.body.messageId ?? null,
+      );
     }),
     /** The agent deleted for good (`agent-lifecycle.ts`), stopped for good first, by any member who reaches it. */
     delete: signedIn.delete.effect(function* ({ input, context }) {
@@ -677,13 +855,14 @@ export function agentsProcedures(
     clear: signedIn.clear.effect(function* ({ input, context }) {
       return { agent: yield* clearedAgentById(writer, context.userId, input.id) };
     }),
-    /** The agent moved to another place in the same agent (`agent-lifecycle.ts`), answered as it then stands. */
-    move: signedIn.move.effect(function* ({ input, context }) {
-      const id = yield* pathUuid(input.params.id);
-
-      return {
-        agent: yield* inSandbox(movedAgentById(writer, context.userId, id, input.body.runsOn)),
-      };
+    /**
+     * Refused for every agent, since an agent no longer moves in place: Move
+     * agents was removed, and a released build that still offers it says its
+     * own "could not be moved" on this refusal. The procedure stands until the
+     * floor passes every such build.
+     */
+    move: signedIn.move.effect(function* () {
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
     }),
     /** The agent taken back to just before one of the developer's lines (`agent-lifecycle.ts`), answered as it then stands. */
     rewind: signedIn.rewind.effect(function* ({ input, context }) {

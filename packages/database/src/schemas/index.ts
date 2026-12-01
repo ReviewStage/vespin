@@ -6,6 +6,8 @@ export * from "./account-provider-key.js";
 
 export * from "./account-sound.js";
 
+export * from "./account-view-choice.js";
+
 export * from "./agent.js";
 
 export * from "./agent-approval.js";
@@ -92,6 +94,8 @@ export * from "./journal-image-move.js";
 
 export * from "./live-activity.js";
 
+export * from "./mac-app-icon.js";
+
 export * from "./machine-command.js";
 
 export * from "./machine-command-ask.js";
@@ -145,6 +149,8 @@ export * from "./task-pin.js";
 export * from "./task-read.js";
 
 export * from "./task-section.js";
+
+export * from "./thread-read.js";
 
 export * from "./usage.js";
 

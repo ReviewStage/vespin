@@ -1,4 +1,4 @@
-// form-rows.tsx -- the rows a sheet's Form holds: the words to send, the pictures attached to them, a choice among many in the system's menu picker, and a day or a time of day in the system's compact date picker; and the words on a page written whole, such as a description's.
+// form-rows.tsx -- the rows a sheet's Form holds: the words to send, the pictures attached to them, a choice among many in the system's menu picker, and a day or a time of day in the system's compact date picker.
 
 import {
   Button,
@@ -18,7 +18,6 @@ import {
   autocorrectionDisabled,
   buttonStyle,
   datePickerStyle,
-  font,
   frame,
   lineLimit,
   listRowBackground,
@@ -30,8 +29,10 @@ import { longPasteIn } from "@repo/features/long-paste";
 import { useEffect, useRef } from "react";
 import { type AttachedPicture, AttachedPictures } from "./composer-head.js";
 import { forgetField, noteFieldFocus } from "./field-focus.js";
+import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { PickOption as PickedOption } from "./glyph-label.js";
+import { useHeldSelection } from "./held-selection.js";
 import { dropPictures } from "./interactions.js";
 import { MENU_ICON, markLook } from "./row-menu-model.js";
 import type { PickOption } from "./settings-form.js";
@@ -70,7 +71,7 @@ type WordsFieldProps = {
   readonly disabled?: boolean | undefined;
   /** Whether the words are taken as typed, such as a command or a name, with no correction, capital, or smart dash or quote. */
   readonly verbatim?: boolean | undefined;
-  /** Where the words stand: a Form's row, a row of one line, or the sheet's own page. */
+  /** Where the words stand: a Form's row, a row of one line, or a row of one line kept from sight (`WORDS_LOOK`). */
   readonly look?: WordsLook | undefined;
   /** Takes words pasted long enough to come as a file (`@repo/features/long-paste`), answering whether it did, so the field takes them back out of its words; they paste as words where none is given. */
   readonly onLongPaste?: ((words: string) => boolean) | undefined;
@@ -81,8 +82,8 @@ type WordsFieldProps = {
 /**
  * The words a sheet sends, as a row of the system's own multi-line field on
  * the surface: a few lines tall before anything is typed, growing with its
- * words; or, on a page of its own, the field alone on the page's ground,
- * growing with no bound while the page scrolls. The field keeps its
+ * words; or a row of one line, such as a name or a secret kept from sight.
+ * The field keeps its
  * own words, as a composer's does, and hands each change to its holder,
  * taking the holder's back only where they moved apart from what was typed.
  */
@@ -255,13 +256,16 @@ type PickRowProps = {
 export function MenuPickRow({ label, options, picked, onPick }: PickRowProps) {
   const colors = useColors();
 
+  const picker = useHeldSelection<string | null>(picked ?? null, (id) => {
+    if (id === null) return;
+
+    onPick(id);
+  });
+
   return (
     <Picker<string | null>
       label={label}
-      selection={picked ?? null}
-      onSelectionChange={(id) => {
-        if (id !== null) onPick(id);
-      }}
+      {...picker}
       modifiers={[pickerStyle("menu"), tint(colors.TEXT_MUTED), listRowBackground(colors.RAISED)]}
     >
       {options.map((option) => (

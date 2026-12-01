@@ -1,10 +1,16 @@
+import {
+  arrayReadingKnown,
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+} from "@repo/wire";
 import { Duration, Schema as EffectSchema } from "effect";
 import { AGENT_BOUNDS, contextWindowSchema } from "./agent-wire.js";
 import {
   DEVICE_KIND,
   DEVICE_PLATFORM,
+  DEVICE_SETUP,
   DEVICE_SETUP_FAILURE_MAX_CHARS,
-  deviceSetupSchema,
 } from "./device-agent-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 
@@ -41,6 +47,7 @@ export const MODEL_PROVIDER = {
   ANTHROPIC: "anthropic",
   OPENAI: "openai",
   CURSOR: "cursor",
+  GOOGLE: "google",
 } as const;
 
 export type ModelProvider = (typeof MODEL_PROVIDER)[keyof typeof MODEL_PROVIDER];
@@ -66,6 +73,7 @@ export const AGENT_FALLBACK_CHOICE = {
   [MODEL_PROVIDER.ANTHROPIC]: { model: "anthropic/claude-opus-5.5", effort: "high" },
   [MODEL_PROVIDER.OPENAI]: { model: "openai/gpt-6.1-sol", effort: "high" },
   [MODEL_PROVIDER.CURSOR]: { model: "cursor/composer-2.5", effort: NO_EFFORT },
+  [MODEL_PROVIDER.GOOGLE]: { model: "google/gemini-4-neon", effort: "high" },
 } as const satisfies Record<ModelProvider, ModelChoice>;
 
 /** What a first-time account starts an agent on, until it chooses, where a Claude credential pays or none does. */
@@ -140,7 +148,7 @@ const catalogModelSchema = EffectSchema.Struct({
   /** AI Gateway's catalog id, such as `anthropic/claude-opus-5.5`. */
   id: choiceText,
   name: EffectSchema.String,
-  provider: EffectSchema.Literals(Object.values(MODEL_PROVIDER)),
+  provider: itemKind(EffectSchema.Literals(Object.values(MODEL_PROVIDER))),
   /** The efforts the model lists, in the catalog's order; never empty. */
   efforts: EffectSchema.Array(choiceText).check(EffectSchema.isMinLength(1)),
   /** Absent for a model with one window, which every choice of it runs on. */
@@ -184,11 +192,16 @@ export type CatalogModel = typeof catalogModelSchema.Type;
 const macOfferSchema = EffectSchema.Struct({
   deviceId: wireUuidSchema,
   name: EffectSchema.String,
-  providers: EffectSchema.Array(modelProviderSchema),
-  kind: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(DEVICE_KIND))),
-  platform: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(DEVICE_PLATFORM))),
+  /** A provider this build does not know is left out. */
+  providers: arrayReadingKnown(modelProviderSchema),
+  /** A kind or a platform this build does not know reads as absent, as from a service older than it. */
+  kind: optionalReadingUnknown(EffectSchema.Literals(Object.values(DEVICE_KIND))),
+  platform: optionalReadingUnknown(EffectSchema.Literals(Object.values(DEVICE_PLATFORM))),
   seenAt: EffectSchema.optionalKey(countedNumber),
-  setup: EffectSchema.optionalKey(deviceSetupSchema),
+  /** A setup this build does not know reads as preparing, a device that takes no agent yet. */
+  setup: EffectSchema.optionalKey(
+    literalsReadingUnknown(Object.values(DEVICE_SETUP), DEVICE_SETUP.PREPARING),
+  ),
   setupFailure: EffectSchema.optionalKey(
     EffectSchema.String.check(EffectSchema.isMaxLength(DEVICE_SETUP_FAILURE_MAX_CHARS)),
   ),
@@ -200,7 +213,8 @@ export type MacOffer = typeof macOfferSchema.Type;
 
 /** The models the service offers (GET), and the account's devices a task may run its agents on, there now or not, where the account registered any; absent otherwise, and from a service older than it. */
 export const modelsAnswerSchema = EffectSchema.Struct({
-  models: EffectSchema.Array(catalogModelSchema),
+  /** A model of a provider this build does not know is left out. */
+  models: arrayReadingKnown(catalogModelSchema),
   macs: EffectSchema.optionalKey(EffectSchema.Array(macOfferSchema)),
 });
 

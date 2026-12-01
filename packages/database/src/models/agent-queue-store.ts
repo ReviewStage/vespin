@@ -128,7 +128,14 @@ export interface QueuedLine {
   /** The caller's lines of a call it is, by the keys they were recorded under, oldest first, which it starts its turn on in place of writing its words again (`writer.ts`'s `AwaitingLineWrite`). */
   readonly adopts?: readonly string[] | undefined;
   /** The message of a Manager's chat it is, written with its line as the queue hands it on (`writer.ts`'s `AwaitingChatMessage`). */
-  readonly chat?: { readonly id: string; readonly threadRoot: string | null } | undefined;
+  readonly chat?:
+    | {
+        readonly id: string;
+        readonly threadRoot: string | null;
+        readonly text?: string | undefined;
+        readonly inboxMessageId?: string | undefined;
+      }
+    | undefined;
 }
 
 /** One queued message: its id, which its window minted and it goes under, the member who queued it, its words and files, whether a member is editing it, when the hand-off claimed it to send, and, for a line a send diverted while the agent boots, the key it was sent under and what it named beside its words. */
@@ -801,6 +808,39 @@ export function queueWhileBooting(
       }
 
       return Option.some(queued.outcome);
+    }),
+    () => inserted,
+  );
+}
+
+/**
+ * A line sent to the agent queued instead, whatever holds it, as
+ * `queueWhileBooting` queues one while its machine boots: what a send does
+ * while a switch to another provider's harness waits on the agent's turn
+ * (the service's `coder-host/switch.ts`), so the line reaches the harness
+ * the agent switches to once that turn ends. Answers whether it was queued,
+ * repeated, or the queue was full. For a caller that already admitted the
+ * sender.
+ */
+export function queueSentLine(
+  agentId: string,
+  userId: string,
+  message: {
+    readonly id: string;
+    readonly sendKey: string;
+    readonly text: string;
+    readonly attachments?: readonly AgentAttachment[] | undefined;
+    readonly line: QueuedLine;
+  },
+): AgentQueueEffect<QueueOutcome> {
+  let inserted = false;
+
+  return underAgentQueueLock(
+    agentId,
+    Effect.map(queueLineInLock(agentId, userId, message), (queued) => {
+      inserted = queued.inserted;
+
+      return queued.outcome;
     }),
     () => inserted,
   );

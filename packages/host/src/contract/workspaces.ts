@@ -1,7 +1,6 @@
 import { billingStatusAnswerSchema } from "@repo/features/billing-wire";
 import { workspaceTokenRepositorySchema } from "@repo/features/github-repositories-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { mergeQueueAnswerSchema } from "@repo/features/merge-queue-wire";
 import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import { workspaceSlackBotAnswerSchema } from "@repo/features/slack-bot-wire";
 import {
@@ -33,14 +32,6 @@ import {
   workspaceVariablesSaveRequestSchema,
 } from "@repo/features/workspace-environment-wire";
 import { workspaceInvitationSchema } from "@repo/features/workspace-invitation-wire";
-import {
-  WORKSPACE_MACHINE_UNANSWERED,
-  workspaceMachineDoneViewSchema,
-} from "@repo/features/workspace-machine-view";
-import {
-  workspaceMachineRenameRequestSchema,
-  workspaceMachineRequestSchema,
-} from "@repo/features/workspace-machine-wire";
 import {
   workspaceInstallScriptPutRequestSchema,
   workspaceRepositorySetupPutRequestSchema,
@@ -347,35 +338,12 @@ export const WORKSPACE_ACTS = declaredActs({
     door: ACT.REMOTE_WORK,
     byHand: true,
   }),
-  WORKSPACE_MERGE_QUEUE_READ: hostAct({
-    input: tasksWorkspaceParamsSchema,
-    output: mergeQueueAnswerSchema,
-    refusal: "Could not read that workspace's merge queues on this system.",
-    panelOnly: true,
-    door: ACT.READ,
-  }),
   WORKSPACE_MACHINES_READ: hostAct({
     input: workspaceMachinesRequestSchema,
     output: workspaceMachinesAnswerSchema,
     refusal: "Could not read that workspace's machines on this system.",
     panelOnly: true,
     door: ACT.READ,
-  }),
-  WORKSPACE_OWNED_MACHINE_RENAME: hostAct({
-    input: workspaceMachineRenameRequestSchema,
-    output: workspaceMachineDoneViewSchema,
-    refusal: "Could not rename that machine on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-    unanswered: WORKSPACE_MACHINE_UNANSWERED,
-  }),
-  WORKSPACE_OWNED_MACHINE_REMOVE: hostAct({
-    input: workspaceMachineRequestSchema,
-    output: workspaceMachineDoneViewSchema,
-    refusal: "Could not remove that machine on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-    unanswered: WORKSPACE_MACHINE_UNANSWERED,
   }),
 });
 
@@ -423,17 +391,6 @@ export const WORKSPACE_FOLLOWS = liveFollows({
     retry: {
       name: "WORKSPACE_INVITATIONS_RETRY",
       refusal: "Could not read that workspace's invitations again on this system.",
-    },
-  }),
-  WORKSPACE_OWNED_MACHINES_FOLLOW: liveFollow({
-    slice: LIVE_READ.WORKSPACE_MACHINES,
-    hold: HOLD.WINDOW,
-    key: workspacePeopleFollowSchema,
-    refusal: "Could not follow that workspace's machines on this system.",
-    panelOnly: true,
-    retry: {
-      name: "WORKSPACE_OWNED_MACHINES_RETRY",
-      refusal: "Could not read that workspace's machines again on this system.",
     },
   }),
   WORKSPACE_TOKEN_REPOSITORIES_FOLLOW: liveFollow({

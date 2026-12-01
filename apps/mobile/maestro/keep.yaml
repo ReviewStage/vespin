@@ -1,25 +1,30 @@
-# keep.yaml -- what a long press offers on a thread's picture and its message, and the full-screen viewer's share button: the picture's Copy, Save to Photos, and Share…, and the message's Copy message.
+# keep.yaml -- what a long press offers on a thread's picture, its message, and a task's chip in its words, and the full-screen viewer's share button: the picture's Copy, Save to Photos, and Share…, the message's Copy message, the chip's own Open link and Copy link, which open nothing until pressed, and the chip's plain tap, which opens its task.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture, as `inbox.yaml` is, so the thread and
 # its picture's bytes are the fixture's (`@repo/host/fixture-inbox`) and no
-# server is reached. Nothing here presses an act, so no pasteboard, Photos, or
-# share sheet is reached either; the menus are shot and closed.
+# server is reached. Nothing here presses an act but the chip's Copy link,
+# which closes its menu by its own item and writes only the simulator's
+# pasteboard, so no Photos or share sheet is reached; the menus are shot and
+# closed.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
-- extendedWaitUntil:
-    visible: "Recorded the invite flow"
-    timeout: 30000
-- tapOn: "Recorded the invite flow"
+- runFlow:
+    file: subflows/open-invite-recording.yaml
 - assertVisible: ".*walked the invite flow.*"
 - waitForAnimationToEnd
-# The picture's menu, which the system opens over it lifted.
-- longPressOn: "The invite page"
+# The picture's menu, which the system opens over it lifted. Note that the
+# message's second picture is held, which stands whole below the first once
+# the message is scrolled up to, where the first stands under the bar and a
+# hold there lands on the bar instead.
+- longPressOn: "The invite settings"
 - assertVisible: "Save to Photos"
 - assertVisible: "Share…"
 - waitForAnimationToEnd
@@ -38,17 +43,20 @@ appId: dev.vespin.ios
     env:
       POINT: "94%, 60%"
 - assertNotVisible: "Save to Photos"
-- assertVisible: "The invite page"
+- assertVisible: "The invite settings"
 # The message's own menu, opened on its words. Note that the long press lands
 # on a paragraph of plain words, never one holding a mention's chip, whose own
-# hold opens the link's sheet first; and that the words are scrolled to the
-# window's middle first, since the picture's menu closing left them under the
-# bar, where the long press landed on it instead.
+# hold opens the chip's menu instead; and that the page is scrolled down until
+# a line two below those words stands above the reply box (`scroll-to.yaml`'s
+# `ABOVE`), so the words themselves stand clear of it, because they first show
+# under the box, and a scroll to them alone stopped with their middle level
+# with the box's, where the hold landed on the box and raised the keyboard.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "The recording is under this.*"
-      DIRECTION: UP
+      ELEMENT: ".*was asked too.*"
+      ABOVE: composer-field
+- assertVisible: "The recording is under this.*"
 - longPressOn: "The recording is under this.*"
 - assertVisible: "Copy message"
 - waitForAnimationToEnd
@@ -60,29 +68,118 @@ appId: dev.vespin.ios
       POINT: "94%, 60%"
 - assertNotVisible: "Copy message"
 - assertVisible: "The recording is under this.*"
+# The task's chip held, leading the message's first line: its own menu,
+# UIKit's, never the message's beside it, as a link held in a Messages bubble
+# opens its own. Note that the chip stands in its line's words, where it is no
+# element of its own, so it is held a little in from the line's leading edge
+# and in its first fifth, which stands on the line's first row whether its
+# words wrap to two rows or three; and that its menu is put away by its own
+# Copy link, which copies the chip's address alone.
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*walked the invite flow.*"
+      DIRECTION: UP
+- longPressOn:
+    text: ".*walked the invite flow.*"
+    point: "4%, 20%"
+- assertVisible: "Copy link"
+- assertNotVisible: "Copy message"
+- waitForAnimationToEnd
+- takeScreenshot: keep-chip-menu
+- tapOn: "Copy link"
+- waitForAnimationToEnd
+# The hold opened no link as the finger lifted: the thread still stands in
+# front, with no task page over it and no browser.
+- assertNotVisible: "Copy link"
+- assertVisible: ".*walked the invite flow.*"
+- assertNotVisible: "Agents"
 # The picture opens full screen in the app's viewer, whose share sheet copies
-# and saves it as the system's own wording names those acts.
+# and saves it as the system's own wording names those acts. Note that it is
+# scrolled to first, since the chip's hold left the message's first line in
+# the window's middle, the picture under it.
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "The invite page"
 - tapOn: "The invite page"
 - assertVisible:
     id: "picture-viewer-close"
 - waitForAnimationToEnd
 - tapOn:
     id: "picture-viewer-share"
-- assertVisible: "Save Image"
-- assertVisible: "Copy"
-- waitForAnimationToEnd
-- takeScreenshot: keep-viewer-share
-# The share sheet is put away as the system puts a sheet away, by a swipe down
-# on the sheet itself. Note that the swipe starts on the sheet's own header,
-# the file's name, since iOS 26 floats the sheet over the viewer with nothing
-# dimmed above it, and a swipe begun just above it drags the viewer closed
-# instead; the viewer is then asserted still open.
-- swipe:
-    start: "50%, 63%"
-    end: "50%, 98%"
-- waitForAnimationToEnd
-- assertNotVisible: "Save Image"
-- assertVisible:
-    id: "picture-viewer-close"
+# In a compact window the share sheet floats over the viewer, its acts read
+# by their names; it is put away as the system puts a sheet away, by a swipe
+# down on the sheet itself. Note that the swipe starts on the sheet's own
+# header, the file's name, since iOS 26 floats the sheet over the viewer with
+# nothing dimmed above it, and a swipe begun just above it drags the viewer
+# closed instead; the viewer is then asserted still open.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible: "Save Image"
+      - assertVisible: "Copy"
+      - waitForAnimationToEnd
+      - takeScreenshot: keep-viewer-share
+      - swipe:
+          start: "50%, 63%"
+          end: "50%, 98%"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Save Image"
+      - assertVisible:
+          id: "picture-viewer-close"
+# On an iPad the share sheet is a popover from the share button, whose acts
+# stand in the system's own process, out of the app's tree, and which takes
+# the viewer's controls out of the tree while it stands, as a context menu
+# does. So the popover is read by the region UIKit stands behind it,
+# `PopoverDismissRegion` ("dismiss popup"), the one named control it leaves,
+# and put away by a tap on that region, as a tap beside a popover puts it
+# away; the viewer's controls are then asserted back. Note that the region's
+# middle falls above the popover, which stands from the share button at the
+# window's foot, so the tap lands on the region and never on an act.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertVisible:
+          id: "PopoverDismissRegion"
+      - assertNotVisible:
+          id: "picture-viewer-close"
+      - waitForAnimationToEnd
+      - takeScreenshot: keep-viewer-share
+      - tapOn:
+          id: "PopoverDismissRegion"
+      - waitForAnimationToEnd
+      - assertNotVisible:
+          id: "PopoverDismissRegion"
+      - assertVisible:
+          id: "picture-viewer-close"
 - tapOn:
     id: "picture-viewer-close"
+- waitForAnimationToEnd
+# The chip pressed: a plain tap opens its task's page, on the Inbox's own
+# stack in a compact window, from which Back lands on the thread again; a
+# regular window selects the task on Tasks beside its list instead
+# (`related.yaml`).
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*walked the invite flow.*"
+      DIRECTION: UP
+- tapOn:
+    text: ".*walked the invite flow.*"
+    point: "4%, 20%"
+- extendedWaitUntil:
+    visible: "Agents"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: keep-chip-opened
+- runFlow:
+    when:
+      visible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          id: "BackButton"
+      - assertVisible: ".*walked the invite flow.*"

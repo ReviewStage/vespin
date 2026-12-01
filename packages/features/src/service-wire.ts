@@ -175,15 +175,13 @@ export const HOSTED_API_ERROR = {
   TASK_PARENT_HELD: "task-parent-held",
   /** The account named too many pairing codes that no pending pairing has, so its reads, approves, and denies by code are refused until the time the refusal names; nothing was read or written. */
   HOST_PAIRING_HELD: "host-pairing-held",
-  /** A box's approve named an owner other than the one the machine it runs on already stands as a host of: a member's own, or a workspace's, never both; nothing was written, and the pairing still waits for an answer. */
-  MACHINE_OWNED_ELSEWHERE: "machine-owned-elsewhere",
   /** A write sent again under the idempotency key (`IDEMPOTENCY_KEY`) it was taken under before; it was not run again, so what it wrote stands as the service holds it now. */
   ALREADY_WRITTEN: "already-written",
   /** The member has Memory off, so their workspace's memories are neither kept nor searched for them; nothing was read or written. */
   MEMORY_OFF: "memory-off",
   /** A memory's words look like they hold a credential, which is never kept; nothing was written. */
   MEMORY_CREDENTIAL: "memory-credential",
-  /** The workspace holds as many memories as it may (`MEMORY_BOUNDS.MAX_MEMORIES`), so a new one is refused until one is corrected or forgotten; nothing was written. */
+  /** The workspace held as many memories as it may (`MEMORY_BOUNDS.MAX_MEMORIES`) and a new one was refused; nothing was written. Note that the service no longer sends it, since a keep at the bound displaces the least recently used memory, and it stays for the clients released before that. */
   MEMORY_FULL: "memory-full",
   /** An answer named an ask that no longer waits: answered, denied by a message, withdrawn, or expired, as the refusal names it (`approval-settled`). Nothing reached the agent. */
   APPROVAL_SETTLED: "approval-settled",

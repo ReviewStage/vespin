@@ -5,13 +5,15 @@ import {
   Image,
   Menu,
   Picker,
+  ScrollView,
   Button as SwiftUIButton,
-  Text,
   Toggle,
+  useNativeState,
   VStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  accessibilityAddTraits,
   accessibilityElement,
   accessibilityHint,
   accessibilityIdentifier,
@@ -21,9 +23,9 @@ import {
   buttonStyle,
   controlSize,
   disabled as disabledModifier,
-  font,
   foregroundStyle,
   frame,
+  id,
   labelsHidden,
   lineLimit,
   menuIndicator,
@@ -31,6 +33,8 @@ import {
   monospacedDigit,
   padding,
   pickerStyle,
+  scrollPosition,
+  scrollTargetLayout,
   strokeBorder,
   tag,
   tint,
@@ -38,12 +42,14 @@ import {
 import { labelFill } from "@repo/features/label-fill";
 import { TASK_PRIORITY_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
-import { Fragment, type ReactElement, type ReactNode } from "react";
+import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { type Glyph, glyphImage } from "./glyph.js";
+import { font } from "./font.js";
+import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
-import { choiceContent, type MenuChoice } from "./list-row.js";
+import { useHeldSelection } from "./held-selection.js";
+import { choiceContent, LongPressMenu, type MenuChoice } from "./list-row.js";
 import {
   Avatar,
   type Face,
@@ -52,8 +58,10 @@ import {
   ToneGlyph,
   UnassignedMark,
 } from "./marks.js";
+import { ROW_ACTION_TONE } from "./row-menu-model.js";
+import { Text } from "./text.js";
 import { type BrandColors, type StatusTone, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** How a button stands: filled for the one act a screen is for, outlined beside it, words alone, or Liquid Glass over content. */
@@ -92,6 +100,8 @@ type ButtonProps = {
   /** Whether the act deletes or undoes something, which the system draws red. */
   readonly destructive?: boolean | undefined;
   readonly disabled?: boolean | undefined;
+  /** Whether it stands pressed, as a toggle's press does once it holds its answer, which VoiceOver hears as selected. */
+  readonly selected?: boolean | undefined;
   readonly onPress: () => void;
 };
 
@@ -134,6 +144,7 @@ export function Button(props: ButtonProps) {
         ...(accent ? [tint(filled ? colors.ACCENT : colors.TEXT)] : []),
         ...(filled ? [foregroundStyle(colors.ON_ACCENT)] : []),
         disabledModifier(props.disabled === true),
+        ...(props.selected === true ? [accessibilityAddTraits(["isSelected"])] : []),
       ]}
     />
   );
@@ -141,9 +152,10 @@ export function Button(props: ButtonProps) {
 
 /**
  * A small capsule's look: filled with the ink where it stands chosen, and
- * otherwise the surface inside a hairline edge, its words in the row line's style.
+ * otherwise the surface inside a hairline edge, the chip's edge unless
+ * `edge` names another, its words in the row line's style.
  */
-function capsuleModifiers(colors: BrandColors, filled: boolean) {
+function capsuleModifiers(colors: BrandColors, filled: boolean, edge: string = colors.CHIP_EDGE) {
   return [
     padding(CAPSULE_PADDING),
     background(filled ? colors.TEXT : colors.SURFACE, SwiftModifiers.shapes.capsule()),
@@ -151,7 +163,7 @@ function capsuleModifiers(colors: BrandColors, filled: boolean) {
       ? []
       : [
           strokeBorder({
-            content: colors.CHIP_EDGE,
+            content: edge,
             // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
             shape: "capsule",
             style: { lineWidth: HAIRLINE },
@@ -163,10 +175,8 @@ function capsuleModifiers(colors: BrandColors, filled: boolean) {
 /**
  * A capsule's words, in the row line's style, medium, in the ink its fill reads in, its count
  * after them in its own ink. Note that the words are the text itself where
- * no count follows, and the joined text is drawn anew whenever its words or
- * count change, because `@expo/ui`'s native text joins the texts nested in
- * it as it draws and is never told one of them changed, so it would keep
- * saying what they first said, such as Open after a merge.
+ * no count follows; where one does, the package's Text draws the two anew as
+ * either changes (`text.tsx`), so a chip never keeps saying Open after a merge.
  */
 function CapsuleWords({
   label,
@@ -192,28 +202,88 @@ function CapsuleWords({
   if (count === undefined) return <Text modifiers={modifiers}>{label}</Text>;
 
   return (
-    <Fragment key={label}>
-      <Text key={count} modifiers={modifiers}>
-        <Text>{label}</Text>
-        <Text modifiers={[foregroundStyle(countInk)]}>{` ${count}`}</Text>
-      </Text>
-    </Fragment>
+    <Text modifiers={modifiers}>
+      <Text>{label}</Text>
+      <Text modifiers={[foregroundStyle(countInk)]}>{` ${count}`}</Text>
+    </Text>
   );
 }
+
+/** How a `Chip` stands: the system's small bordered capsule, an act's; or a place's name, as a mention's chip stands in a line of words, with no glyph. */
+export const CHIP_LOOK = {
+  BORDERED: "bordered",
+  PLACE: "place",
+} as const;
+
+export type ChipLook = (typeof CHIP_LOOK)[keyof typeof CHIP_LOOK];
 
 type ChipProps = {
   readonly label: string;
   readonly symbol?: Glyph | undefined;
   readonly onPress: () => void;
+  readonly look?: ChipLook | undefined;
+  /** Whether what the place holds has something new to the reader, which sets a place chip's words semibold in the ink; a bordered chip takes none. */
+  readonly unread?: boolean | undefined;
+  /** What a press on it is heard to do, such as opening the place it names. */
+  readonly hint?: string | undefined;
 };
+
+/** How far a place chip's words stand in from its fill's edges, as a mention's chip does, here and on the web. */
+const PLACE_CHIP_INSET = { LEADING: 4, TRAILING: 6, VERTICAL: 2 } as const;
+
+/**
+ * A place's name as its chip, as the app's mention chip stands in a line of
+ * words: on the chip's strong fill, rounded as a tag, its name alone with no
+ * glyph, muted at rest and semibold in the ink while what it holds is new,
+ * a press that opens the place, which VoiceOver hears as a link. It heads a
+ * card of the Inbox feed, naming the task or the Manager's chat it stands in.
+ */
+function PlaceChip({ label, onPress, unread = false, hint }: ChipProps) {
+  const colors = useColors();
+  const large = useAccessibilitySize();
+
+  return (
+    <SwiftUIButton
+      onPress={onPress}
+      modifiers={[
+        buttonStyle("plain"),
+        accessibilityAddTraits(["isLink"]),
+        ...(hint === undefined ? [] : [accessibilityHint(hint)]),
+      ]}
+    >
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: unread ? "semibold" : "medium" }),
+          foregroundStyle(unread ? colors.TEXT : colors.TEXT_MUTED),
+          lineLimit(large ? 3 : 1),
+          padding({
+            leading: PLACE_CHIP_INSET.LEADING,
+            trailing: PLACE_CHIP_INSET.TRAILING,
+            vertical: PLACE_CHIP_INSET.VERTICAL,
+          }),
+          background(
+            colors.FILL_STRONG,
+            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.TAG }),
+          ),
+        ]}
+      >
+        {label}
+      </Text>
+    </SwiftUIButton>
+  );
+}
 
 /**
  * A small act as the system's own small capsule button, as Mail and the App
  * Store stand an act under a card, bordered in the ink. The system draws its
- * press, its dimming, Button Shapes and Increase Contrast.
+ * press, its dimming, Button Shapes and Increase Contrast. A place's name
+ * stands as the mention chip instead (`CHIP_LOOK.PLACE`, `PlaceChip`).
  */
-export function Chip({ label, symbol, onPress }: ChipProps) {
+export function Chip(props: ChipProps) {
   const colors = useColors();
+  const { label, symbol, onPress, look = CHIP_LOOK.BORDERED } = props;
+
+  if (look === CHIP_LOOK.PLACE) return <PlaceChip {...props} />;
 
   return (
     <SwiftUIButton
@@ -242,6 +312,7 @@ export type Scope = {
 export const SCOPE_LOOK = {
   SEGMENTED: "segmented",
   MENU: "menu",
+  CHIPS: "chips",
 } as const;
 
 export type ScopeLook = (typeof SCOPE_LOOK)[keyof typeof SCOPE_LOOK];
@@ -262,6 +333,67 @@ export type ListScopes = {
 };
 
 /**
+ * A list's scopes as a row of the system's glass buttons, scrolling sideways
+ * where they outrun the width, as Photos' search stands its scopes: the
+ * chosen one filled in copper, as a picked option is, the rest clear glass
+ * in the ink. Note that it is for a list whose scopes outrun a segmented
+ * control's width, as a search's five do on an iPhone, where a segment cut
+ * "Automations" short.
+ */
+function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
+  const colors = useColors();
+  const chosen = scopes.find((scope) => scope.selected)?.label ?? null;
+  const shown = useNativeState<string | null>(chosen);
+
+  // Note that the row scrolls the chosen chip into view as it mounts and as the choice changes, because a row drawn anew, as Search's is once its field is emptied and typed in again, starts at its leading chip, and a chosen Automations stood off screen while the results stood filtered by it.
+  useEffect(() => {
+    shown.value = chosen;
+  }, [shown, chosen]);
+
+  return (
+    <ScrollView
+      axes="horizontal"
+      showsIndicators={false}
+      modifiers={[accessibilityLabel(label), scrollPosition(shown, { anchor: "center" })]}
+    >
+      <HStack
+        spacing={SPACE.TIGHT * 2}
+        modifiers={[
+          scrollTargetLayout(),
+          padding({ horizontal: SPACE.EDGE, top: SPACE.TIGHT, bottom: SPACE.TIGHT * 2 }),
+        ]}
+      >
+        {scopes.map((scope) => (
+          <SwiftUIButton
+            key={scope.label}
+            onPress={scope.onPress}
+            modifiers={[
+              id(scope.label),
+              buttonStyle(scope.selected ? "glassProminent" : "glass"),
+              tint(scope.selected ? colors.ACCENT : colors.TEXT),
+              ...(scope.selected ? [accessibilityAddTraits(["isSelected"])] : []),
+            ]}
+          >
+            <Text
+              modifiers={[
+                font({
+                  textStyle: TYPE_ROLE.ROW_LINE,
+                  weight: scope.selected ? "semibold" : "medium",
+                }),
+                foregroundStyle(scope.selected ? colors.ON_ACCENT : colors.TEXT_BODY),
+                lineLimit(1),
+              ]}
+            >
+              {segmentWords(scope)}
+            </Text>
+          </SwiftUIButton>
+        ))}
+      </HStack>
+    </ScrollView>
+  );
+}
+
+/**
  * A list's scopes as the system draws them, in its own glass and its own
  * selection, so they read as iOS's rather than a row of capsules of our
  * own: its segmented control, as Mail and the App Store switch between a
@@ -270,13 +402,16 @@ export type ListScopes = {
  * chosen and opening the others.
  */
 export function ScopeControl({ label, scopes, look = SCOPE_LOOK.SEGMENTED }: ListScopes) {
-  const chosen = scopes.find((scope) => scope.selected);
+  const picker = useHeldSelection(scopes.find((scope) => scope.selected)?.label ?? "", (picked) =>
+    scopes.find((scope) => scope.label === picked)?.onPress(),
+  );
+
+  if (look === SCOPE_LOOK.CHIPS) return <ScopeChips label={label} scopes={scopes} />;
 
   return (
     <Picker<string>
       label={label}
-      selection={chosen?.label ?? ""}
-      onSelectionChange={(label) => scopes.find((scope) => scope.label === label)?.onPress()}
+      {...picker}
       modifiers={[
         pickerStyle(look),
         labelsHidden(),
@@ -357,7 +492,7 @@ export type FieldMenu = {
   readonly actions?: readonly FieldAct[] | undefined;
 };
 
-/** The mark a field's chip leads with: a status ring, a face, a muted glyph, or none. */
+/** The mark a field's chip leads with, the first its props give: a status ring, a priority's bars, a face, no one's mark, a muted glyph, a mark in its tone, or none. */
 function fieldMark(props: FieldChipProps, colors: BrandColors, glyphSize: number): ReactNode {
   if (props.status !== undefined) return <TaskStatusMark status={props.status} />;
 
@@ -405,7 +540,7 @@ export function FieldChip(props: FieldChipProps) {
   const { menu } = props;
 
   const words = (
-    <HStack spacing={SPACE.TIGHT + 2}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {fieldMark(props, colors, glyphSize)}
       <CapsuleWords label={props.label} ink={colors.TEXT_BODY} countInk={colors.TEXT_MUTED} />
     </HStack>
@@ -574,7 +709,7 @@ export function FollowingChip({ label, faces, more, hint, heard, onPress }: Foll
   const colors = useColors();
 
   const words = (
-    <HStack spacing={SPACE.TIGHT + 2}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {faces.length === 0 ? null : (
         <HStack spacing={-FACE_OVERLAP}>
           {faces.map((face, at) => (
@@ -618,5 +753,85 @@ export function FollowingChip({ label, faces, more, hint, heard, onPress }: Foll
     >
       {words}
     </SwiftUIButton>
+  );
+}
+
+/** What VoiceOver hears of a reaction the reader gave. */
+const REACTION_HEARD = { YOURS: "Yours" } as const;
+
+/** A reaction a comment wears, as its pill says it. */
+export type ReactionPill = {
+  readonly key: string;
+  readonly emoji: string;
+  readonly count: number;
+  /** Whether the reader gave it, which lights it in the accent, as GitHub lights the viewer's. */
+  readonly mine: boolean;
+  /** Who gave it, in words ("ada and grace reacted with thumbs up"), heard as the pill and heading its long press menu. */
+  readonly who: string;
+  /** What a press does, giving it or taking the reader's back, and what that is called; none where it is not pressed here, which draws it as words alone. */
+  readonly press?: { readonly label: string; readonly onPress: () => void } | undefined;
+};
+
+/** One reaction's capsule: its emoji and count, lit in the accent where the reader gave it, a press giving it or taking it back where it takes one, and a long press naming who gave it over that same act. */
+function ReactionPillView({ pill }: { readonly pill: ReactionPill }) {
+  const colors = useColors();
+  const ink = pill.mine ? colors.ACCENT_TEXT : colors.TEXT;
+  const look = capsuleModifiers(colors, false, pill.mine ? colors.ACCENT : colors.CHIP_EDGE);
+
+  const heard = [
+    accessibilityLabel(pill.who),
+    ...(pill.mine ? [accessibilityValue(REACTION_HEARD.YOURS)] : []),
+  ];
+
+  const words = (
+    <CapsuleWords
+      label={pill.emoji}
+      count={pill.count}
+      ink={ink}
+      countInk={pill.mine ? ink : colors.TEXT_MUTED}
+    />
+  );
+
+  const { press } = pill;
+
+  if (press === undefined) {
+    return <HStack modifiers={[...look, accessibilityElement("ignore"), ...heard]}>{words}</HStack>;
+  }
+
+  const act = {
+    label: press.label,
+    symbol: GLYPH.REACT,
+    tone: ROW_ACTION_TONE.NEUTRAL,
+    onPress: press.onPress,
+  };
+
+  return (
+    <LongPressMenu title={pill.who} groups={[[act]]}>
+      <SwiftUIButton onPress={press.onPress} modifiers={[buttonStyle("plain"), ...heard]}>
+        <HStack modifiers={look}>{words}</HStack>
+      </SwiftUIButton>
+    </LongPressMenu>
+  );
+}
+
+/**
+ * The reactions a pull request's comment wears, as GitHub and the panel draw
+ * them under its words: a capsule of each emoji and how many gave it, in
+ * GitHub's order, the reader's own lit in the accent. Where it is pressed
+ * here, a tap gives it or takes the reader's back, and a long press names
+ * who gave it, as the panel's tooltip does, over the same act; VoiceOver
+ * hears who gave each as the pill. Note that the pills scroll sideways where
+ * they outrun the column, as all eight of GitHub's do on an iPhone, so no
+ * count is cut short to fit.
+ */
+export function ReactionPills({ pills }: { readonly pills: readonly ReactionPill[] }) {
+  return (
+    <ScrollView axes="horizontal" showsIndicators={false}>
+      <HStack spacing={SPACE.TIGHT}>
+        {pills.map((pill) => (
+          <ReactionPillView key={pill.key} pill={pill} />
+        ))}
+      </HStack>
+    </ScrollView>
   );
 }

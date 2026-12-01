@@ -1,21 +1,31 @@
-// row-preview-model.ts -- what a row's long press preview says, a thread's newest messages, a task's Overview at a glance, or an agent's latest step, and the plain tree of words and marks the app's native module draws it from when the menu opens.
+// row-preview-model.ts -- what a row's long press preview says, a thread's newest messages, a task's Overview at a glance, an agent's latest step, or a Manager's card, and the plain tree of words and marks the app's native module draws it from when the menu opens.
 
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
-import type { AgentStatus, PullRequestState } from "@repo/features/agent-wire";
+import { AGENT_STATUS, type AgentStatus, type PullRequestState } from "@repo/features/agent-wire";
+import { markersAsNames } from "@repo/features/file-marker";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { type InboxThreadMessage, needsYouWords } from "@repo/features/inbox-list-model";
 import type { ManagerFace } from "@repo/features/manager-face";
+import { MANAGER_CARD_WORDS, type ManagerCardCount } from "@repo/features/manager-overview-model";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { plainWords } from "@repo/features/plain-words";
+import { cardTitle, plainWords } from "@repo/features/plain-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_STATUS_TONE, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { sinceText } from "@repo/features/time-format";
-import { CALL_KIND, madeCallLine } from "@repo/features/turn-rows";
+import { agoText, sinceText, workingTime } from "@repo/features/time-format";
+import { CALL_KIND, CALL_WORDS, madeCallLine } from "@repo/features/turn-rows";
 import { identityLetter } from "@repo/features/workspace-tile";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
-import { managerFaceAsset } from "./manager-face-look.js";
+import {
+  MANAGER_FACE_EMOJI_SCALE,
+  MANAGER_FACE_GLYPH_SCALE,
+  managerFaceAsset,
+  managerFaceEdge,
+  managerFaceFill,
+  managerFaceGlyph,
+  managerFaceInk,
+} from "./manager-face-look.js";
 import {
   HARNESS_MARK_ASSET,
   LETTER_SCALE,
@@ -33,7 +43,7 @@ import {
 import { STATUS_MARK_SYMBOL } from "./status-mark-model.js";
 import type { BrandColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { TRANSCRIPT_ITEM, type TranscriptItem } from "./transcript-model.js";
@@ -72,7 +82,8 @@ export function previewMessages(
 ): readonly PreviewMessage[] {
   return messages
     .flatMap((message) => {
-      const words = [message.stamp?.words, plainWords(message.words)]
+      // Note that a preview draws plain words, so a marker its message draws as its picture's chip is said as the picture's name.
+      const words = [message.stamp?.words, plainWords(markersAsNames(message.words))]
         .filter((part) => part !== undefined && part !== "")
         .join(STAMP_PART);
 
@@ -93,15 +104,23 @@ export function previewMessages(
     .slice(-PREVIEW_MESSAGES);
 }
 
-/** An item's step as the preview says it, where it is one of the agent's own: its words, a call's line or the card it stands as, or a fold's summary. */
+/** An item's step as the preview says it, where it is one of the agent's own: its words, a call's line or the card it stands as, a worker's job, or a fold's summary. */
 function stepOf(item: TranscriptItem): string | undefined {
   switch (item.kind) {
     case TRANSCRIPT_ITEM.WORDS:
       return plainWords(item.words);
-    case TRANSCRIPT_ITEM.CALL: {
-      const { verb, subject } = item.line;
+    // Note that a call says its verb, then what its chip names, such as the agent it messaged, then its subject, joined as the panel's copy of a call's line joins them (`transcript-copy.ts`'s `drawnLead`).
+    case TRANSCRIPT_ITEM.CALL:
+      return [item.line.verb, item.chip, item.line.subject]
+        .filter((words) => words !== undefined && words !== "")
+        .join(" ");
 
-      return subject === undefined || subject === "" ? verb : `${verb} ${subject}`;
+    // Note that a worker says the worker's verb, then its task's first line after a colon, as the panel's card says a delegation (`latestActivity`), whatever its row names it by.
+    case TRANSCRIPT_ITEM.WORKER: {
+      const task = cardTitle(item.task);
+      const { verb } = CALL_WORDS[CALL_KIND.WORKER];
+
+      return task === "" ? verb : `${verb}: ${task}`;
     }
 
     case TRANSCRIPT_ITEM.FOLD:
@@ -111,6 +130,15 @@ function stepOf(item: TranscriptItem): string | undefined {
       return `${madeCallLine(CALL_KIND.SHOW_PAGE).verb} ${item.title}`;
     case TRANSCRIPT_ITEM.PULL_REQUEST:
       return `${madeCallLine(CALL_KIND.OPEN_PULL_REQUEST).verb} ${item.title}`;
+    // Note that a to-do list's row says how far the list has got after the call's verb, as its row does.
+    case TRANSCRIPT_ITEM.TODOS:
+      return `${CALL_WORDS[CALL_KIND.TODOS].verb} ${item.summary}`;
+    // Note that a quiet notice, such as the conversation compacted, is no step of the agent's, so the step before it is said, as the panel's card passes it over (`latestActivity`).
+    case TRANSCRIPT_ITEM.NOTICE:
+      return undefined;
+    // Note that what the agent thought is no step either, so the step before it is said, as the panel's card passes reasoning over (`latestActivity`).
+    case TRANSCRIPT_ITEM.THOUGHT:
+      return undefined;
     default:
       return undefined;
   }
@@ -118,10 +146,11 @@ function stepOf(item: TranscriptItem): string | undefined {
 
 /**
  * The agent's latest step, as the panel's card says one: its last words as
- * plain words, or its last call's line, or the card a call stands as alone
- * (a page it showed, a pull request it opened), or the fold its last calls
- * stand in; a line someone sent it, what a call showed, and the line a working
- * transcript ends on are passed over. Nothing where it has done nothing yet.
+ * plain words, or its last call's line, a to-do list's how far it has got,
+ * or the card a call stands as alone (a page it showed, a pull request it
+ * opened), or the fold its last calls stand in; a line someone sent it,
+ * what a call showed, and the line a working transcript ends on are passed
+ * over. Nothing where it has done nothing yet.
  */
 export function latestStep(items: readonly TranscriptItem[]): string | undefined {
   for (let at = items.length - 1; at >= 0; at -= 1) {
@@ -157,6 +186,14 @@ const ROW_PREVIEW = {
   THREAD: "thread",
   TASK: "task",
   AGENT: "agent",
+  MANAGER: "manager",
+} as const;
+
+/** What a Manager's preview says of where it stands and who started it, as the panel's card says them. */
+const MANAGER_WORDS = {
+  ARCHIVED: "Archived",
+  STARTED_BY: (by: string) => `Started by ${by}`,
+  YOU: "you",
 } as const;
 
 /** A task as a preview's path names it: its name, after its status's ring where it has one. */
@@ -214,11 +251,35 @@ type AgentPreviewFacts = {
     | undefined;
 };
 
-/** What a row's long press lifts over its menu, a glance at what the row opens, as the system's own apps lift one: a thread's, a task's, or an agent's. */
+/**
+ * What a Manager's preview draws, the panel's Manager card's facts: its
+ * face and name, where it stands and since when with its model, who started
+ * it, and the counts a Manager is for (`managerCardCounts`).
+ */
+type ManagerPreviewFacts = {
+  readonly name: string;
+  readonly face: ManagerFace;
+  readonly status: AgentStatus;
+  readonly archived: boolean;
+  /** When the run it works on began, which its working time counts from; none where it rests, or where it is not known. */
+  readonly runStartedAt?: number | undefined;
+  /** When it last moved, which its standing at rest counts from. */
+  readonly movedAt: number;
+  /** The model it runs on, as the panel's chip names it. */
+  readonly model?: string | undefined;
+  /** The member who started it, "you" for the reader, and when; none where the card says no starter, as the panel's says none for the reader's own in a workspace of one. */
+  readonly startedBy?:
+    | { readonly name: string; readonly you: boolean; readonly at: number }
+    | undefined;
+  readonly counts: readonly ManagerCardCount[];
+};
+
+/** What a row's long press lifts over its menu, a glance at what the row opens, as the system's own apps lift one: a thread's, a task's, an agent's, or a Manager's. */
 export type RowPreview =
   | ({ readonly kind: typeof ROW_PREVIEW.THREAD } & ThreadPreviewFacts)
   | ({ readonly kind: typeof ROW_PREVIEW.TASK } & TaskPreviewFacts)
-  | ({ readonly kind: typeof ROW_PREVIEW.AGENT } & AgentPreviewFacts);
+  | ({ readonly kind: typeof ROW_PREVIEW.AGENT } & AgentPreviewFacts)
+  | ({ readonly kind: typeof ROW_PREVIEW.MANAGER } & ManagerPreviewFacts);
 
 /** A thread's preview: its task's ring and name, its title, and its newest messages, each under its writer and time, cut to a few lines, as Mail's preview shows the message a long press lifts. */
 export function threadPreview(facts: ThreadPreviewFacts): RowPreview {
@@ -233,6 +294,11 @@ export function taskPreview(facts: TaskPreviewFacts): RowPreview {
 /** An agent's preview: its task's ring and name, its tile and name as its page heads it, where it stands, its latest step where the app holds its transcript, its pull request, and how many of its threads need the reader. */
 export function agentPreview(facts: AgentPreviewFacts): RowPreview {
   return { kind: ROW_PREVIEW.AGENT, ...facts };
+}
+
+/** A Manager's preview, its hover card on the panel at a glance: its face and name, where it stands and since when with its model, who started it, and under a rule how many of its threads wait on the reader, of its agents are at work, and of their pull requests are open. */
+export function managerPreview(facts: ManagerPreviewFacts): RowPreview {
+  return { kind: ROW_PREVIEW.MANAGER, ...facts };
 }
 
 /** What a node of a preview's tree is: a column or a row of nodes, words, a glyph, the working mark, an agent's tile, a person's face, or a hairline. */
@@ -255,7 +321,7 @@ type PreviewGlyph = { readonly asset?: string | undefined; readonly system?: str
 
 /**
  * One node of a preview's tree, each holding what the native module needs to
- * draw it as the React Native marks drew it, its inks resolved and its sizes
+ * draw it, its inks resolved and its sizes
  * scaled: a column, leading, or a row, centered, of nodes `spacing` apart;
  * words at a text style, cut to `lines`; a glyph at a text style or a size;
  * the working mark's grid; an agent's tile; a person's face, their photo or
@@ -317,6 +383,8 @@ type PreviewNode =
       readonly letterInk: string;
       /** The photo's address, asked for at the size it is drawn; their letter alone where none is given, or where it cannot be read. */
       readonly picture?: string | undefined;
+      /** The hairline its letter's ground stands inside, such as an emoji face's in the light; none where none is given. */
+      readonly edge?: string | undefined;
     }
   | { readonly kind: typeof PREVIEW_NODE.RULE; readonly ink: string };
 
@@ -381,7 +449,7 @@ function toneGlyph(
   return { kind: PREVIEW_NODE.GLYPH, ...previewGlyph(glyph), ink: look.tone(tone), style };
 }
 
-/** The working mark, two pixels chasing round a 3×3 grid, its side scaled, as `WorkingMark` draws it. */
+/** The working mark, two pixels standing mid-chase round a 3×3 grid, its side scaled, as `WorkingMark` draws it. */
 function workingMark(look: PreviewLook): PreviewNode {
   return {
     kind: PREVIEW_NODE.WORKING,
@@ -420,13 +488,39 @@ function agentStateMark(status: AgentStatus, look: PreviewLook): PreviewNode | u
 /** A tile with no well, so a Manager's face, which draws its own body, stands on the preview's ground alone. */
 const NO_WELL = "#00000000";
 
-/** An agent's tile, its harness's mark on the brand's well, or the hard hat where the harness is not known, as `AgentTile` draws it; a Manager's face in its place, at rest, as its row wears it (`managerFaceAsset`). */
+/** An agent's tile, its harness's mark on the brand's well, or the hard hat where the harness is not known, as `AgentTile` draws it; a Manager's face in its place, at rest, as its row wears it: its character's picture (`managerFaceAsset`) or its emoji on its disc. */
 function agentTile(
   harness: ModelProvider | undefined,
   size: number,
   look: PreviewLook,
   face?: ManagerFace | undefined,
 ): PreviewNode {
+  const glyph = face === undefined ? undefined : managerFaceGlyph(face);
+
+  // Note that a Lucide face stands bare in its color's ink on the preview's ground, as its row draws it.
+  if (face !== undefined && glyph !== undefined)
+    return {
+      kind: PREVIEW_NODE.TILE,
+      size,
+      corner: 0,
+      well: NO_WELL,
+      ink: managerFaceInk(face, look.dark, look.colors.TEXT),
+      glyph: { ...previewGlyph(glyph), size: size * MANAGER_FACE_GLYPH_SCALE },
+    };
+
+  // Note that an emoji face stands on its disc as a person's letter stands on their hue, so it is drawn as a face's letter.
+  if (face?.emoji !== undefined)
+    return {
+      kind: PREVIEW_NODE.FACE,
+      size,
+      corner: size / 2,
+      hue: managerFaceFill(face, look.dark),
+      letter: face.emoji,
+      letterSize: size * MANAGER_FACE_EMOJI_SCALE,
+      letterInk: look.colors.TEXT,
+      edge: managerFaceEdge(look.dark),
+    };
+
   if (face !== undefined)
     return {
       kind: PREVIEW_NODE.TILE,
@@ -472,7 +566,7 @@ function face(
 
 /** A preview's path over its heading: a mark and small muted words, as a pushed page's bar names its path. */
 function path(mark: PreviewNode | undefined, words: string, look: PreviewLook): PreviewNode {
-  return row(SPACE.TIGHT + 2, [
+  return row(GLYPH_GAP.REGULAR, [
     mark,
     {
       kind: PREVIEW_NODE.TEXT,
@@ -537,7 +631,7 @@ function body(words: string, lines: number | undefined, look: PreviewLook): Prev
 /** One message of a thread's preview: its writer's tile or face and name, its time, and its words under them. */
 function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
   return column(SPACE.TIGHT, [
-    row(SPACE.TIGHT + 2, [
+    row(GLYPH_GAP.REGULAR, [
       message.agent
         ? agentTile(message.harness, MARK_SIZE.WRITER, look)
         : face(message.writer, message.picture, MARK_SIZE.WRITER, look),
@@ -566,7 +660,7 @@ function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
 function agentNode(agent: PreviewAgent, look: PreviewLook): PreviewNode {
   const words = agentStateWords(agent.status);
 
-  return row(SPACE.TIGHT + 2, [
+  return row(GLYPH_GAP.REGULAR, [
     agentTile(agent.harness, MARK_SIZE.WRITER, look),
     body(agent.name, 1, look),
     agentStateMark(agent.status, look),
@@ -639,14 +733,14 @@ function agentNodes(
       agentTile(facts.harness, MARK_SIZE.AVATAR, look, facts.face),
       heading(facts.name, look),
     ]),
-    row(SPACE.TIGHT + 2, [
+    row(GLYPH_GAP.COMPACT, [
       agentStateMark(facts.status, look),
       line(lineOf([agentStateWords(facts.status), facts.model, facts.runsOn]), look),
     ]),
     ...(facts.step === undefined ? [] : [rule(look), body(facts.step, PREVIEW_LINES.STEP, look)]),
     facts.pullRequest === undefined || pull === undefined
       ? undefined
-      : row(SPACE.TIGHT, [
+      : row(GLYPH_GAP.COMPACT, [
           toneGlyph(pull.symbol, pull.tone, TYPE_ROLE.ROW_LINE, look),
           line(`#${facts.pullRequest.number}`, look),
         ]),
@@ -657,18 +751,102 @@ function agentNodes(
 }
 
 /**
- * A preview as the native module draws it when the menu opens, as the React
- * Native previews drew it: on the brand's ground, padded to the screen's
+ * Where a Manager stands as its preview's line says it, as the panel's card's
+ * corner does: archived; at work for how long its run has gone; failed or
+ * stopped, then how long ago it last moved; and else idle, waiting on its
+ * chat, since how long ago.
+ */
+function managerStanding(facts: ManagerPreviewFacts, now: number): string {
+  if (facts.archived) return MANAGER_WORDS.ARCHIVED;
+
+  const state = agentGlyphState(facts.status);
+
+  if (state === GLYPH_STATE.WORKING)
+    return lineOf([
+      agentStateWords(facts.status),
+      facts.runStartedAt === undefined ? undefined : workingTime(now - facts.runStartedAt),
+    ]);
+
+  const ended =
+    state === GLYPH_STATE.FAILED || facts.status === AGENT_STATUS.CANCELED
+      ? agentStateWords(facts.status)
+      : MANAGER_CARD_WORDS.IDLE;
+
+  return lineOf([ended, sinceText(facts.movedAt, now)]);
+}
+
+/** One count of a Manager's preview: its figure, then its label, in copper where it waits on the reader, as a count of what needs you is. */
+function countNode(count: ManagerCardCount, look: PreviewLook): PreviewNode {
+  const ink =
+    count.label === MANAGER_CARD_WORDS.WAITING ? look.colors.ACCENT_TEXT : look.colors.TEXT_BODY;
+
+  return row(SPACE.TIGHT + 2, [
+    {
+      kind: PREVIEW_NODE.TEXT,
+      words: String(count.count),
+      style: TYPE_ROLE.ROW_TITLE,
+      weight: "semibold",
+      ink,
+      digits: true,
+      fixed: true,
+    },
+    { kind: PREVIEW_NODE.TEXT, words: count.label, style: TYPE_ROLE.ROW_TITLE, ink, lines: 1 },
+  ]);
+}
+
+/** A Manager's preview's nodes, an agent's head and state line over who started it and its counts. */
+function managerNodes(
+  facts: ManagerPreviewFacts,
+  look: PreviewLook,
+): readonly (PreviewNode | undefined)[] {
+  const { startedBy } = facts;
+
+  return [
+    row(SPACE.ROW, [
+      agentTile(undefined, MARK_SIZE.AVATAR, look, facts.face),
+      heading(facts.name, look),
+    ]),
+    row(SPACE.TIGHT + 2, [
+      facts.archived ? undefined : agentStateMark(facts.status, look),
+      line(lineOf([managerStanding(facts, look.now), facts.model]), look),
+    ]),
+    startedBy === undefined
+      ? undefined
+      : line(
+          lineOf([
+            MANAGER_WORDS.STARTED_BY(startedBy.you ? MANAGER_WORDS.YOU : startedBy.name),
+            agoText(startedBy.at, look.now),
+          ]),
+          look,
+        ),
+    ...(facts.counts.length === 0
+      ? []
+      : [rule(look), ...facts.counts.map((each) => countNode(each, look))]),
+  ];
+}
+
+/** A preview's nodes, by the kind of row it glances at. */
+function nodesOf(preview: RowPreview, look: PreviewLook): readonly (PreviewNode | undefined)[] {
+  switch (preview.kind) {
+    case ROW_PREVIEW.THREAD:
+      return threadNodes(preview, look);
+    case ROW_PREVIEW.TASK:
+      return taskNodes(preview, look);
+    case ROW_PREVIEW.AGENT:
+      return agentNodes(preview, look);
+    case ROW_PREVIEW.MANAGER:
+      return managerNodes(preview, look);
+  }
+}
+
+/**
+ * A preview as the native module draws it when the menu opens: on the
+ * brand's ground, padded to the screen's
  * edge, at a phone's width, its nodes in a column, each with its inks
  * resolved and its marks' sizes scaled by the reader's text size.
  */
 export function previewTree(preview: RowPreview, look: PreviewLook): PreviewTree {
-  const nodes =
-    preview.kind === ROW_PREVIEW.THREAD
-      ? threadNodes(preview, look)
-      : preview.kind === ROW_PREVIEW.TASK
-        ? taskNodes(preview, look)
-        : agentNodes(preview, look);
+  const nodes = nodesOf(preview, look);
 
   return {
     width: PREVIEW_WIDTH,

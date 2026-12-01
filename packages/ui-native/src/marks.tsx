@@ -1,22 +1,12 @@
-// marks.tsx -- the small marks a row leads or ends with: the unread dot, a task's status, a person's avatar or photo, an agent's tile or a Manager's face, the needs-you, working, and failed marks and a glyph in its tone.
+// marks.tsx -- the small marks a row leads or ends with: the unread dot, a task's status, a person's avatar or photo, an agent's tile or a Manager's face, the needs-you dot or count, the working and failed marks, and a glyph in its tone.
 
+import { Circle, Gauge, HStack, Image, RoundedRectangle, ZStack } from "@expo/ui/swift-ui";
+import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
-  Circle,
-  Gauge,
-  HStack,
-  Image,
-  RNHostView,
-  RoundedRectangle,
-  Text,
-  ZStack,
-} from "@expo/ui/swift-ui";
-import {
-  Animation,
   accessibilityHidden,
   accessibilityLabel,
-  animation,
+  background,
   fixedSize,
-  font,
   foregroundStyle,
   frame,
   gaugeStyle,
@@ -24,13 +14,15 @@ import {
   monospacedDigit,
   offset,
   opacity,
+  padding,
   resizable,
   scaleEffect,
+  strokeBorder,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { NEEDS_YOU } from "@repo/features/inbox-list-model";
+import { NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -42,12 +34,23 @@ import {
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
 import { identityLetter } from "@repo/features/workspace-tile";
-import { memo, useState, useSyncExternalStore } from "react";
+import { memo, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
-import { useReduceMotion, useScaledSize } from "./accessibility.js";
+import { useScaledSize } from "./accessibility.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
+import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
-import { managerFaceAsset } from "./manager-face-look.js";
+import {
+  MANAGER_FACE_EDGE_WIDTH,
+  MANAGER_FACE_EMOJI_SCALE,
+  MANAGER_FACE_GLYPH_SCALE,
+  managerFaceAsset,
+  managerFaceEdge,
+  managerFaceFill,
+  managerFaceGlyph,
+  managerFaceInk,
+} from "./manager-face-look.js";
 import {
   HARNESS_MARK_ASSET,
   LETTER_SCALE,
@@ -69,11 +72,11 @@ import {
   priorityMarkUnder,
   STATUS_MARK_SYMBOL,
 } from "./status-mark-model.js";
+import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { COUNT_INSET, GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
-import { readWorkingBeat, subscribeWorkingBeat } from "./working-beat.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 /** How faint a done row's dot stands, as the panel fades a done row's unread column. */
@@ -108,7 +111,7 @@ export function UnreadDot({
 }
 
 /**
- * A glyph in a tone's ink at a text style's size, the caption's unless
+ * A glyph in a tone's ink at a text style's size, the time's unless
  * another is named, so it grows with Dynamic Type beside the words it leads:
  * one of Lucide's from the asset catalog's symbol sets, or an SF Symbol from
  * the system, which SwiftUI sizes, weighs, and sets on the baseline alike.
@@ -144,11 +147,14 @@ export function ToneGlyph({
  */
 export const TaskStatusMark = memo(function TaskStatusMark({
   status,
+  size: given = MARK_SIZE.GLYPH,
 }: {
   readonly status: TaskStatus;
+  /** Its side, in points before Dynamic Type scales it, a `MARK_SIZE`: a chip's and an Inbox row's glyph where none is given, or a task row's larger mark (`MARK_SIZE.ROW_MARK`). */
+  readonly size?: number | undefined;
 }) {
   const colors = useColors();
-  const size = useScaledSize(MARK_SIZE.GLYPH);
+  const size = useScaledSize(given);
 
   return (
     <Image
@@ -313,7 +319,7 @@ export function AvatarPhoto({
   const round = { width: size, height: size, borderRadius: corner, overflow: "hidden" } as const;
 
   return (
-    <RNHostView>
+    <HostedViews>
       <View
         style={round}
         accessibilityElementsHidden
@@ -321,7 +327,7 @@ export function AvatarPhoto({
       >
         <Photo source={{ uri: address }} onError={onFail} style={round} />
       </View>
-    </RNHostView>
+    </HostedViews>
   );
 }
 
@@ -344,13 +350,17 @@ export function Avatar({
   picture,
   kind = FACE_KIND.PERSON,
   id = name,
+  placeholder = false,
 }: AvatarProps & {
   /** The address of the person's photo, such as their sign-in picture; their letter alone where none is given. */
   readonly picture?: string | undefined;
   readonly kind?: FaceKind | undefined;
   /** What its letter's hue is read off, such as a member's id; its name where none is given. */
   readonly id?: string | undefined;
+  /** Whether it stands in a skeleton's row, on the hairline's gray rather than a hue, since the system's redaction grays words and glyphs but never a fill a color is given. */
+  readonly placeholder?: boolean | undefined;
 }) {
+  const colors = useColors();
   const dark = useColorScheme() === "dark";
   const pinned = pinnedPictureUrl(picture);
   const [failed, setFailed] = useState<string | undefined>(undefined);
@@ -363,7 +373,7 @@ export function Avatar({
         <>
           <RoundedRectangle
             cornerRadius={corner}
-            modifiers={[foregroundStyle(tileHue(id, dark))]}
+            modifiers={[foregroundStyle(placeholder ? colors.CHIP_EDGE : tileHue(id, dark))]}
           />
           <Text
             modifiers={[
@@ -445,7 +455,7 @@ export function AgentTile({
   );
 }
 
-/** Where a Manager's face stands: as a mark of its own, such as a row's lead or a writer's, which wears the working disc, or among words, such as a suggestion's, too small to hold it, where its mood and its bob say it works alone, as the panel's face among words does. */
+/** Where a Manager's face stands: as a mark of its own, such as a row's lead or a writer's, which wears the working disc, or among words, such as a suggestion's, too small to hold it, where its mood says it works alone, as the panel's face among words does. */
 export const MANAGER_FACE_SEAT = {
   MARK: "mark",
   WORDS: "words",
@@ -463,38 +473,22 @@ const FACE_DISC_MARK_SCALE = 2 / 3;
 /** How far past the face's end corner its disc stands, in points, as the panel's stands 2 px out. */
 const FACE_DISC_OUT = 2;
 
-/** How high a working face bobs, of its side, and how long each rise or fall takes, in seconds: the panel's 8% each 0.8 s, half the working mark's lap. */
-const FACE_BOB = 0.08;
-const FACE_BOB_SECONDS = 0.8;
-
-/** How many of the working beat's steps a bob's rise or fall lasts, so a face and the mark beside it keep one time. */
-const FACE_BOB_STEPS = 4;
-
-/** Never bobs, for a face at rest or held still. */
-function holdBob(): () => void {
-  return () => undefined;
-}
-
-/** Whether a working face stands risen: half the working mark's lap up, half down, read off the one beat, so it draws again only as it turns; never where it rests or the reader reduces motion. */
-function useBobRisen(bobs: boolean): boolean {
-  return useSyncExternalStore(
-    bobs ? subscribeWorkingBeat : holdBob,
-    () => bobs && Math.floor(readWorkingBeat() / FACE_BOB_STEPS) % 2 === 0,
-  );
-}
-
 /**
  * A Manager's face, as the panel's `ManagerFace` draws it
- * (`@repo/features/manager-face`'s character and color): one vector picture
- * of the asset catalog (`managerFaceAsset`), drawn and cached by the system,
- * so a long list of them costs no more than its glyphs. At rest it smiles;
- * while the Manager works the same character turns excited, bobs gently
- * on the working beat, SwiftUI easing each rise and fall, and, as a mark
+ * (`@repo/features/manager-face`'s character, emoji, and color). A
+ * character is one vector picture of the asset catalog (`managerFaceAsset`),
+ * drawn and cached by the system, so a long list of them costs no more than
+ * its glyphs; an emoji is SwiftUI's own text, centered on a disc of the
+ * face's fill in the theme's shade (`managerFaceFill`), inside a hairline in
+ * the light (`managerFaceEdge`); a Lucide glyph is drawn bare in its
+ * color's ink, as a section's glyph is and the panel draws one
+ * (`managerFaceGlyph`, `managerFaceInk`). At rest a character smiles;
+ * while the Manager works the same character turns excited and, as a mark
  * of its own, wears the working mark on a disc of the ground at its end
- * corner (`MANAGER_FACE_SEAT`), so working
- * changes how the face looks and never which face it is. Where the reader
- * reduces motion it holds still, the disc saying it works. It is never
- * heard, since it always stands beside the name it leads, as `AgentTile` is.
+ * corner (`MANAGER_FACE_SEAT`), so working changes how the face looks and
+ * never which face it is. Note that it stands still, as the working mark
+ * does: it once bobbed on the mark's 200 ms beat, which kept a timer and a
+ * redraw running for as long as a Manager worked. It is never heard, since it always stands beside the name it leads, as `AgentTile` is.
  */
 export const ManagerFace = memo(function ManagerFace({
   face,
@@ -510,26 +504,54 @@ export const ManagerFace = memo(function ManagerFace({
   readonly seat?: ManagerFaceSeat | undefined;
 }) {
   const colors = useColors();
-  const reduceMotion = useReduceMotion();
-  const risen = useBobRisen(working && !reduceMotion);
+  const dark = useColorScheme() === "dark";
   const disc = Math.max(FACE_DISC_LEAST, size * FACE_DISC_SCALE);
+  const edge = managerFaceEdge(dark);
+  const glyph = managerFaceGlyph(face);
 
   return (
     <ZStack
       alignment="bottomTrailing"
       modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}
     >
-      <Image
-        assetName={managerFaceAsset(face, working)}
-        modifiers={[
-          resizable(),
-          frame({ width: size, height: size }),
-          offset({ y: risen ? -size * FACE_BOB : 0 }),
-          ...(working && !reduceMotion
-            ? [animation(Animation.easeInOut({ duration: FACE_BOB_SECONDS }), risen)]
-            : []),
-        ]}
-      />
+      {glyph !== undefined ? (
+        <Image
+          {...glyphImage(glyph)}
+          color={managerFaceInk(face, dark, colors.TEXT)}
+          modifiers={[
+            font({ size: size * MANAGER_FACE_GLYPH_SCALE }),
+            frame({ width: size, height: size }),
+          ]}
+        />
+      ) : face.emoji === undefined ? (
+        <Image
+          assetName={managerFaceAsset(face, working)}
+          modifiers={[resizable(), frame({ width: size, height: size })]}
+        />
+      ) : (
+        <ZStack
+          modifiers={[
+            frame({ width: size, height: size }),
+            ...(edge === undefined
+              ? []
+              : [
+                  strokeBorder({
+                    content: edge,
+                    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+                    shape: "circle",
+                    style: { lineWidth: MANAGER_FACE_EDGE_WIDTH },
+                  }),
+                ]),
+          ]}
+        >
+          <Circle modifiers={[foregroundStyle(managerFaceFill(face, dark))]} />
+          <Text
+            modifiers={[font({ size: size * MANAGER_FACE_EMOJI_SCALE }), lineLimit(1), fixedSize()]}
+          >
+            {face.emoji}
+          </Text>
+        </ZStack>
+      )}
       {working && seat === MANAGER_FACE_SEAT.MARK ? (
         <ZStack
           modifiers={[
@@ -545,7 +567,7 @@ export const ManagerFace = memo(function ManagerFace({
   );
 });
 
-/** The mark of the harness a model runs in, as the panel leads a model's name with it: Claude's spark in its clay, OpenAI's blossom or Cursor's cube in the text's ink, at `size`, unheard beside the name it leads. */
+/** The mark of the harness a model runs in, as the panel leads a model's name with it: Claude's spark in its clay, Gemini's spark in Google's gradient, OpenAI's blossom or Cursor's cube in the text's ink, at `size`, unheard beside the name it leads. */
 export function HarnessMark({
   provider,
   size = MARK_SIZE.FACE,
@@ -555,7 +577,7 @@ export function HarnessMark({
 }) {
   const colors = useColors();
 
-  // Note that the text's ink reaches the blossom and the cube, templates; Claude's spark keeps its clay.
+  // Note that the text's ink reaches the blossom and the cube, templates; Claude's and Gemini's sparks keep their own colors.
   return (
     <Image
       assetName={HARNESS_MARK_ASSET[provider]}
@@ -592,19 +614,47 @@ export function IntegrationMark({
   );
 }
 
-/** The dot a row ends with where a thread of it waits on the reader, in the attention ink, heard as Needs you. */
-export function NeedsYouDot() {
+/**
+ * What a row ends with where threads of it wait on the reader, in the
+ * attention ink: a dot heard as Needs you, or, where it is handed how many
+ * wait, that count in the attention fill's capsule, as Slack ends a channel's
+ * row with its mentions (round 4, Nov 27, 2026), heard as "2 need you". The
+ * capsule is never narrower than it is tall, so one figure stands in a
+ * circle, and its figures are tabular, so a count that moves keeps its width.
+ */
+export function NeedsYouDot({ count }: { readonly count?: number | undefined } = {}) {
   const colors = useColors();
   const dot = useScaledSize(MARK_SIZE.DOT);
+  const side = useScaledSize(MARK_SIZE.COUNT);
+
+  if (count === undefined) {
+    return (
+      <Circle
+        modifiers={[
+          frame({ width: dot, height: dot }),
+          foregroundStyle(colors.ATTENTION),
+          accessibilityLabel(NEEDS_YOU.LABEL),
+        ]}
+      />
+    );
+  }
 
   return (
-    <Circle
+    <Text
       modifiers={[
-        frame({ width: dot, height: dot }),
-        foregroundStyle(colors.ATTENTION),
-        accessibilityLabel(NEEDS_YOU.LABEL),
+        font({ textStyle: TYPE_ROLE.COUNT, weight: "semibold" }),
+        monospacedDigit(),
+        foregroundStyle(colors.ON_ACCENT),
+        lineLimit(1),
+        fixedSize(),
+        padding({ horizontal: COUNT_INSET }),
+        frame({ minWidth: side, minHeight: side }),
+        background(colors.ATTENTION_FILL, SwiftModifiers.shapes.capsule()),
+        accessibilityLabel(needsYouWords(count)),
       ]}
-    />
+    >
+      {String(count)}
+    </Text>
   );
 }
 
@@ -624,29 +674,15 @@ export function FailedMark() {
   );
 }
 
-/** A beat that never moves, for a mark held still. */
-function holdBeat(): () => void {
-  return () => undefined;
-}
-
-/** The beat a mark steps on: the one shared beat, or its resting frame where the reader reduces motion. */
-function useBeat(still: boolean): number {
-  return useSyncExternalStore(still ? holdBeat : subscribeWorkingBeat, () =>
-    still ? 0 : readWorkingBeat(),
-  );
-}
-
 /**
  * The one mark an agent at work wears, the panel's own (`@repo/ui`'s
- * `WorkingMark`): two pixels chasing each other round the edge of a 3×3 grid
+ * `WorkingMark`): two pixels standing mid-chase round the edge of a 3×3 grid
  * of 3 pt cells 2 pt apart, in the muted ink, each tailed by a fainter one,
- * stepping a cell on the one 200 ms beat every mark on screen shares
- * (`working-beat.ts`), so the eight cells lap in 1.6 s and every mark steps
- * together. Its 16 pt side grows with the reader's text size. Where the
- * reader reduces motion it holds its resting frame, chosen mid-lap so a
- * still mark lights four cells and reads as working. Note that only the
- * mark itself draws again on a step, never the row it stands in, since it
- * reads the beat alone. It is heard as Working.
+ * on the panel's one frame, so the mark always lights four cells and reads
+ * as working. Its 16 pt side grows with the reader's text size. Note that it
+ * stands still, as the panel's does: it once stepped round the lap five
+ * times a second, which ran a timer and drew every mark on screen again for
+ * as long as any agent worked. It is heard as Working.
  */
 export function WorkingMark({
   side: given,
@@ -658,11 +694,10 @@ export function WorkingMark({
   const scaled = useScaledSize(WORKING_SIDE);
   const side = given ?? scaled;
   const scale = side / WORKING_SIDE;
-  const beat = useBeat(useReduceMotion());
   const cell = WORKING_CELL * scale;
 
   const square = (index: number, shade: number, key: string) => {
-    const [column, row] = WORKING_TRACK[index % WORKING_TRACK.length] ?? WORKING_TRACK[0];
+    const [column, row] = WORKING_TRACK[index] ?? WORKING_TRACK[0];
 
     return (
       <RoundedRectangle
@@ -691,11 +726,7 @@ export function WorkingMark({
     >
       {WORKING_TRACK.map((_, index) => square(index, WORKING_OPACITY.TRACK, `track-${index}`))}
       {WORKING_DOTS.map(({ restsOn, tail }) =>
-        square(
-          restsOn + beat,
-          tail ? WORKING_OPACITY.TAIL : WORKING_OPACITY.LEAD,
-          `dot-${restsOn}`,
-        ),
+        square(restsOn, tail ? WORKING_OPACITY.TAIL : WORKING_OPACITY.LEAD, `dot-${restsOn}`),
       )}
     </ZStack>
   );
@@ -729,7 +760,7 @@ export function SubTaskProgress({
   const size = useScaledSize(MARK_SIZE.GLYPH - 2);
 
   return (
-    <HStack spacing={SPACE.TIGHT} modifiers={[accessibilityHidden(true)]}>
+    <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[accessibilityHidden(true)]}>
       <Gauge
         value={total > 0 ? done / total : 0}
         modifiers={[

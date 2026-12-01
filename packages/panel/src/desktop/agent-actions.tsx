@@ -6,13 +6,11 @@ import {
   type AgentAttachment,
   type AgentBrief,
   type AgentSummary,
-  agentMachineOf,
 } from "@repo/features/agent-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { DraftSuggestion } from "@repo/features/suggestion-model";
-import { TERMINAL_ASK } from "@repo/features/terminal-entry";
 import {
   agentTranscript,
   readWholeTranscript,
@@ -23,9 +21,9 @@ import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { POPOVER_WIDTH, STATUS_TONE } from "@repo/ui";
 import { GLYPH, SmileIcon } from "@repo/ui/icons";
-import { ManagerFaceMenuPanel } from "@repo/ui/manager-face-picker";
 import { type InlineRename, useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
@@ -40,8 +38,8 @@ import {
 } from "../shortcut-target.js";
 import { useSteadyDoor } from "../steady-door.js";
 import type { SuggestDoor } from "../tasks/fork-action.js";
-import { useMoveToEntry } from "../tasks/move-agent.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
+import { TERMINAL_ASK } from "../tasks/terminal-entry.js";
 import type { HeldAction } from "../tasks/terminal-held.js";
 import { TERMINAL_KIND, type TerminalKind } from "../tasks/terminal-session.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
@@ -49,14 +47,16 @@ import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { useToast } from "../toast.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
-import type { MenuAction, MenuEntry, MenuSubmenu } from "./action-menu.js";
+import { type MenuAction, type MenuEntry, type MenuSubmenu, rowMenuGroups } from "./action-menu.js";
 import { useAgentArchive, useAgentUnarchive } from "./agent-archive.js";
 import { useAgentDelete } from "./agent-delete.js";
+import { RecentManagerFaceMenuPanel } from "./manager-face-recent.js";
 import {
   type ManagerSettingsSubject,
   useManagerSettingsDialog,
 } from "./manager-settings-dialog.js";
-import { type TranscriptRead, useTranscriptCopier } from "./strip-tabs.js";
+import { MOVE_TO } from "./sidebar-sections.js";
+import { type TranscriptRead, useTranscriptCopier } from "./transcript-copier.js";
 
 /**
  * agent-actions.tsx -- one coding agent's menu, built once (`agentMenuGroups`) and drawn the same wherever the agent is drawn: its tab's right-click and its column's ⋯ on a task, and its rows in the sidebar, a task's summary, a person's page, the sidebar's pins, and the summary's Archived.
@@ -68,9 +68,11 @@ import { type TranscriptRead, useTranscriptCopier } from "./strip-tabs.js";
  * whole from the service; Rename, which opens its name's field where the
  * surface draws its name, while neither it nor what it stands under is
  * archived (its tab keeps Pin tab among its tab's keeping), and for a
- * Manager beside it, on the same terms, Change face ›, the app's icon
- * picker over every face beside the item, a pick saved at once, and
- * Settings…, its card that changes its model and effort too
+ * Manager beside it, on the same terms, Change face, which opens the name's
+ * field with the face beside it as a well, its picker open, where the
+ * surface draws its face there (`FACE_IN.EDITOR`, `AgentFaceEdit`), or the
+ * app's icon picker over every face beside the item where it draws none
+ * (`FACE_IN.PANEL`), a pick saved at once either way, and Settings…, its card that changes its model and effort too
  * (`manager-settings-dialog.tsx`); Show terminal,
  * where the platform runs one, and none for an archived agent, whose sandbox
  * takes no shell, which for a local agent opens the Mac's own Terminal in
@@ -90,8 +92,22 @@ import { type TranscriptRead, useTranscriptCopier } from "./strip-tabs.js";
  * task's draft tab, started through the same control.
  */
 
-/** What a Manager's menu calls the panel its face is picked in. */
+/** What a Manager's menu calls the act its face is picked by. */
 const CHANGE_FACE = "Change face";
+
+/**
+ * Where a surface's Change face picks a Manager's face: in the name's field
+ * it opens, the face beside it drawn as a well with its picker open, where
+ * the surface draws the face beside the name (a sidebar row, the page's
+ * bar); or in a panel beside the menu's item, where it draws no face there
+ * to stand the well in (a phone's head, a pinned tab).
+ */
+export const FACE_IN = {
+  EDITOR: "editor",
+  PANEL: "panel",
+} as const;
+
+export type FaceIn = (typeof FACE_IN)[keyof typeof FACE_IN];
 
 /** What the agent menu's one copy of its words is called, and the two ways it copies them. */
 const COPY_TRANSCRIPT = "Copy transcript";
@@ -112,7 +128,7 @@ export interface AgentMenuDoors {
   onCopy?: ((copy: TranscriptCopy) => void) | undefined;
   /** Opens the agent's name's field where the surface draws its name. */
   onRename?: (() => void) | undefined;
-  /** Change face ›, a Manager's face picked in a panel beside its item, a pick saved at once (`@repo/ui`'s `ManagerFaceMenuPanel`). */
+  /** Change face, a Manager's: the name's field opened with the face's picker beside it (`FACE_IN.EDITOR`, `AgentFaceEdit`), or the picker in a panel beside its item (`FACE_IN.PANEL`, `@repo/ui`'s `ManagerFaceMenuPanel`), a pick saved at once. */
   changeFace?: MenuEntry | undefined;
   /** Opens the agent's Settings card, a Manager's, where its model and effort are changed too (`manager-settings-dialog.tsx`). */
   onSettings?: (() => void) | undefined;
@@ -128,8 +144,6 @@ export interface AgentMenuDoors {
   onOpenInTask?: (() => void) | undefined;
   /** Opens the Slack message the agent was started from, for an agent started from Slack whose link Slack answered. */
   onOpenInSlack?: (() => void) | undefined;
-  /** Move to ›, the places the agent may be continued at (`move-agent.tsx`). */
-  moveTo?: MenuEntry | undefined;
   /** Archives the agent, or Unarchive once it is archived (`agent-archive.tsx`). */
   archive?: MenuAction | undefined;
   /** Deletes the agent for good, asked first (`agent-delete.tsx`). */
@@ -140,10 +154,10 @@ export interface AgentMenuDoors {
  * The agent's menu, built once for every surface that draws it, in the
  * groups every menu of the window keeps: Copy link, Open in new tab in a
  * browser, and the transcript's two
- * copies; Rename, and Change face › and Settings… for a Manager; Show terminal,
+ * copies; Rename, and Change face and Settings… for a Manager; Show terminal,
  * Show browser and Run › where a phone offers them, Open in task, for an agent drawn
  * apart from its task, and Open in Slack, for one started from Slack;
- * Move to ›, and Archive or Unarchive; and last and alone, Permanently delete. The copies, Show
+ * Archive or Unarchive; and last and alone, Permanently delete. The copies, Show
  * terminal, Open in task, and Permanently delete print ⌥⌘C, ⇧⌥⌘C, ⌘J, ⌘O,
  * and ⌘⌫ only where the chord acts on what the menu acts on (`subject`):
  * the chosen tab or a sidebar row. A group with nothing in it is left
@@ -154,7 +168,7 @@ export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
   const { links, onCopy, onRename, changeFace, onSettings, onOpenTerminal, onOpenLocal } = doors;
   const { onOpenInTask } = doors;
   const { onOpenBrowser, onOpenInSlack, run } = doors;
-  const { moveTo, archive, deletion, subject } = doors;
+  const { archive, deletion, subject } = doors;
 
   const copies: MenuEntry[] = [
     ...(links ?? []),
@@ -218,7 +232,7 @@ export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
     copies,
     named,
     opened,
-    [...(moveTo === undefined ? [] : [moveTo]), ...(archive === undefined ? [] : [archive])],
+    archive === undefined ? [] : [archive],
     // Note that the delete names the agent it deletes, which the menu's own subject stands in for where it is drawn as a tab or a row.
     deletion === undefined ? [] : [subject === undefined ? deletion : { ...deletion, subject }],
   ].filter((group) => group.length > 0);
@@ -236,7 +250,6 @@ export type AgentDoors = Pick<
   | "onOpenBrowser"
   | "run"
   | "onOpenInSlack"
-  | "moveTo"
   | "archive"
   | "deletion"
   | "links"
@@ -266,6 +279,54 @@ export function rowDoors(doors: AgentDoors): RowDoors {
   return Object.fromEntries(offered);
 }
 
+/**
+ * An agent's row's menu, in the order every row's menu keeps
+ * (`rowMenuGroups`), so its acts stand where a task row's stand: Copy
+ * link and Open in new tab; Rename, Change face, and Settings…; Archive,
+ * where a task's Status holds Done; Open in Slack, where a task's Task
+ * relation stands; Pin and Move to; and Permanently delete,
+ * last and alone. A Manager's sections stand under Move to, as a task's do.
+ * Each item prints its chord where it acts on `subject`, the row as it is
+ * drawn.
+ */
+export function agentRowMenuGroups(
+  doors: RowDoors,
+  row: {
+    readonly subject: ShortcutSubject;
+    /** Pin or Unpin, none for an archived agent. */
+    readonly pin: readonly MenuEntry[];
+    /** Move to section, a Manager's where the reader keeps sections; none otherwise. */
+    readonly section: MenuEntry | undefined;
+  },
+): MenuEntry[][] {
+  const { subject, pin, section } = row;
+  const { links, onRename, changeFace, onSettings, onOpenInSlack } = doors;
+  const { archive, deletion } = doors;
+
+  // Note that the sections are the one Move to, as a task's are.
+  const sections =
+    section === undefined ? [] : "items" in section ? [{ ...section, label: MOVE_TO }] : [section];
+
+  return rowMenuGroups({
+    links: links ?? [],
+    naming: [
+      ...(onRename === undefined ? [] : [commandAction(PANEL_COMMAND.RENAME, onRename, subject)]),
+      ...(changeFace === undefined ? [] : [changeFace]),
+      ...(onSettings === undefined
+        ? []
+        : [commandAction(PANEL_COMMAND.SETTINGS, onSettings, subject)]),
+    ],
+    standing: archive === undefined ? [] : [archive],
+    relations:
+      onOpenInSlack === undefined
+        ? []
+        : [commandAction(PANEL_COMMAND.OPEN_IN_SLACK, onOpenInSlack, subject)],
+    keeping: [...pin, ...sections],
+    work: [],
+    removal: deletion === undefined ? [] : [{ ...deletion, subject }],
+  });
+}
+
 /** The doors a column opens an agent's terminals through, by the agent; each none where it is not offered. */
 export interface AgentTerminalDoors {
   /** Shows the agent's own Terminal tab in the side panel, adding no shell; none where the platform runs no terminals. */
@@ -287,6 +348,18 @@ export interface ShownShell {
   readonly kind?: TerminalKind | undefined;
 }
 
+/**
+ * A Manager's face being picked in its name's field (`FACE_IN.EDITOR`):
+ * whether the picker stands open, which the surface's face well holds and
+ * hears (`ManagerFaceWell`'s `open` and `onOpenChange`), and the pick, saved
+ * at once, which puts the picker away and leaves the name's field open.
+ */
+export interface AgentFaceEdit {
+  readonly picking: boolean;
+  readonly onPicking: (open: boolean) => void;
+  readonly onPick: (face: ManagerFace) => void;
+}
+
 /** An agent's actions as a surface draws them: its doors, its rename where it is renamed, and the questions its Archive and its delete ask through, drawn beside them. */
 export interface AgentActions {
   readonly doors: AgentDoors;
@@ -294,8 +367,10 @@ export interface AgentActions {
   readonly subject: ShortcutSubject;
   /** Opens the agent in a tab of its own, which a middle-click on its row takes; none where the window opens no tabs. */
   readonly openInTab: (() => void) | undefined;
-  /** The rename its Rename opens; none while what it stands under is archived. */
+  /** The rename its Rename and a Manager's Change face open, whose end puts the face's picker away too; none while what it stands under is archived. */
   readonly rename: InlineRename | undefined;
+  /** A Manager's face picked in its name's field, while Change face opens it there (`FACE_IN.EDITOR`); none otherwise. */
+  readonly face: AgentFaceEdit | undefined;
   readonly dialog: React.JSX.Element;
 }
 
@@ -399,9 +474,13 @@ export function useAgentActions(
     readonly run?: MenuSubmenu | undefined;
     /** Closes what shows the agent, its tab or its page, once its delete landed. */
     readonly onDeleted?: (() => void) | undefined;
+    /** Where a Manager's Change face picks its face (`FaceIn`): in a panel beside the item where none is named. */
+    readonly faceIn?: FaceIn | undefined;
   },
 ): AgentActions {
   const { label, shown, terminals, onOpenBrowser, run, onDeleted } = input;
+  const faceIn = input.faceIn ?? FACE_IN.PANEL;
+  const [picking, setPicking] = useState(false);
   const subject = shortcutSubject(SHORTCUT_SUBJECT.AGENT, agent.id);
   // Note that a surface builds the agent's menu on its draw, so it is drawn again as the keys acting on the agent change.
   useShortcutTargetOn(subject);
@@ -413,7 +492,6 @@ export function useAgentActions(
   const archive = useAgentArchive(agent, agents, shown);
   const unarchive = useAgentUnarchive(agent.id, agents);
   const deletion = useAgentDelete(agent, agents, { shown, onDeleted });
-  const moveTo = useMoveToEntry(agent, agents);
   // Note that an Unarchive stands while what the agent stands under is archived, and it is not
   // renamed then; an archived agent's tab on its task is renamed as a live one's is.
   const manager = agent.kind === AGENT_KIND.MANAGER;
@@ -439,25 +517,18 @@ export function useAgentActions(
 
   const { mutate: openMacTerminal } = useMutation(pressMutation(ACT_KIND.MAC_TERMINAL_LOCAL_AGENT));
   const thisMac = useThisMac();
-  const machine = agentMachineOf(agent);
-  const local = machine !== AGENT_MACHINE.VERCEL;
+  const local = agent.machine === AGENT_MACHINE.DEVICE;
   // Note that a local agent runs in a worktree on its device, which no relayed tab reaches, so its
   // Terminal opens the Mac's own Terminal there, offered only where that device is This Mac.
   const onThisMac = thisMac?.deviceId !== undefined && agent.mac?.deviceId === thisMac.deviceId;
 
-  const terminal = terminalOf();
-
-  /** The agent's Terminal by where it runs: the cloud's relayed tab, This Mac's own Terminal, and none on a workspace's machine, which opens no terminal to its agents. */
-  function terminalOf(): (() => void) | undefined {
-    switch (machine) {
-      case AGENT_MACHINE.VERCEL:
-        return onOpenTerminal === undefined ? undefined : () => onOpenTerminal(agent.id);
-      case AGENT_MACHINE.DEVICE:
-        return macTerminal && onThisMac ? () => openMacTerminal({ agentId: agent.id }) : undefined;
-      case AGENT_MACHINE.WORKSPACE:
-        return undefined;
-    }
-  }
+  const terminal = local
+    ? macTerminal && onThisMac
+      ? () => openMacTerminal({ agentId: agent.id })
+      : undefined
+    : onOpenTerminal === undefined
+      ? undefined
+      : () => onOpenTerminal(agent.id);
 
   // Note that the host draws the face at once and takes it back should the service refuse it, so a refusal is said in a toast, the menu being gone.
   const changeFace = (face: ManagerFace) => {
@@ -477,53 +548,88 @@ export function useAgentActions(
     });
   };
 
+  // Note that a face is picked only while its name's field stands, so ending the field puts the picker away too, and a plain Rename opens it with none.
+  const renamed: InlineRename = {
+    ...rename,
+    begin: () => {
+      setPicking(false);
+      rename.begin();
+    },
+    end: (name) => {
+      setPicking(false);
+      rename.end(name);
+    },
+  };
+
+  const faced = manager && renamable;
+  const editsFace = faced && faceIn === FACE_IN.EDITOR;
+
+  const face: AgentFaceEdit | undefined = editsFace
+    ? {
+        picking: picking && rename.editing,
+        onPicking: setPicking,
+        onPick: (next) => {
+          changeFace(next);
+          setPicking(false);
+        },
+      }
+    : undefined;
+
   const read = agentTranscriptRead(agents.readTranscript, agent.id, label, agent.brief);
   const slackUrl = agent.source?.kind === AGENT_SOURCE.SLACK ? agent.source.url : undefined;
 
   return {
     doors: {
       onCopy: copied(read),
-      onRename: renamable ? rename.begin : undefined,
-      changeFace:
-        manager && agents.onUnarchive === undefined
+      onRename: renamable ? renamed.begin : undefined,
+      changeFace: !faced
+        ? undefined
+        : editsFace
           ? {
+              label: CHANGE_FACE,
+              icon: <SmileIcon />,
+              onSelect: () => {
+                rename.begin();
+                setPicking(true);
+              },
+            }
+          : {
               label: CHANGE_FACE,
               icon: <SmileIcon />,
               width: POPOVER_WIDTH.FIT,
               panel: ({ close }) => (
-                <ManagerFaceMenuPanel
+                <RecentManagerFaceMenuPanel
                   face={agent.face}
-                  onChange={(face) => {
-                    changeFace(face);
+                  onChange={(next) => {
+                    changeFace(next);
                     close();
                   }}
                 />
               ),
-            }
-          : undefined,
+            },
       onSettings: manager && agents.onUnarchive === undefined ? settings.ask : undefined,
       // Note that an archived agent's sandbox takes no shell, so it offers no terminal.
       onOpenTerminal: agent.archivedAt !== undefined ? undefined : terminal,
-      // Note that only a cloud agent has a mirror, so an agent on a Mac or a workspace's machine offers no Local tab.
+      // Note that only a cloud agent has a mirror, so an agent on a Mac offers no Local tab.
       onOpenLocal:
         agent.archivedAt !== undefined || local || onOpenLocal === undefined
           ? undefined
           : () => onOpenLocal(agent.id),
-      // Note that only a cloud sandbox runs a browser, so an agent on a Mac or a workspace's machine offers none.
+      // Note that only a cloud sandbox runs a browser, so an agent on a Mac offers none.
       onOpenBrowser:
         agent.archivedAt !== undefined || local || onOpenBrowser === undefined
           ? undefined
           : () => onOpenBrowser(agent.id),
       run: agent.archivedAt !== undefined ? undefined : run,
       onOpenInSlack: slackUrl === undefined ? undefined : () => appPlatform().openWeb(slackUrl),
-      moveTo,
       archive: agent.archivedAt === undefined ? archive.action : unarchive,
       deletion: deletion.action,
       links,
     },
     subject,
     openInTab,
-    rename: renamable ? rename : undefined,
+    rename: renamable ? renamed : undefined,
+    face,
     dialog: (
       <>
         {archive.dialog}

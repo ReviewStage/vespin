@@ -42,7 +42,7 @@ export const ENTITY_GLYPH: Readonly<Record<EntityKind, Glyph>> = {
   [ENTITY_KIND.REPOSITORY]: GLYPH.REPOSITORY,
   [ENTITY_KIND.WORKSPACE]: GLYPH.WORKSPACE,
   [ENTITY_KIND.DATE]: GLYPH.DATE,
-  // Note that an app on a Mac is never read from the phone, so it wears an app's shape rather than its icon.
+  // Note that an app on a Mac leads with its own icon where a Mac sent one (`chipMarkOf`), and an app's shape where none did.
   [ENTITY_KIND.MAC_APP]: GLYPH.APP,
   [ENTITY_KIND.COMPUTER]: GLYPH.COMPUTER_USE,
   // Note that a machine's link names its id alone, and the phone reads no machine for its platform, so it wears a Mac's shape.

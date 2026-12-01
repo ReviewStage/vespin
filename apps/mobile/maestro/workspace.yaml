@@ -1,4 +1,4 @@
-# workspace.yaml -- the workspace switcher: the chosen workspace named in the Inbox's bar as its one leading button, its list open with every workspace, New workspace, the chosen workspace's Manage under its name, then the account opening Settings, another chosen and the Inbox and Tasks following it, and New workspace's sheet.
+# workspace.yaml -- the workspace switcher: the chosen workspace named in the Inbox's bar as its one leading button, its list open with every workspace, New workspace, Workspace settings and Admin, then the account opening Settings under who is signed in, another chosen and the Inbox and Tasks following it, and New workspace's sheet.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -18,18 +18,26 @@ appId: dev.vespin.ios
 # The switcher leads the bar alone in a compact window and a portrait
 # regular one, with no photo beside it, and heads the sidebar in a landscape
 # iPad's, heard as the workspace and who shares it.
+- runFlow:
+    file: subflows/show-sidebar.yaml
 - assertVisible:
     id: "workspace-switcher"
 - waitForAnimationToEnd
 - takeScreenshot: workspace-inbox
-- tapOn:
-    id: "workspace-switcher"
+- runFlow:
+    file: subflows/switcher.yaml
 # Note that a menu row is heard as its name and who shares it together, so a
 # workspace is found by both.
 - assertVisible: "Relay, 6 members"
 - assertVisible: "Settings"
 - assertVisible: "New workspace"
-- assertVisible: "Manage"
+- assertVisible: "Workspace settings"
+# The fixture's account is an admin, so Admin stands after Workspace
+# settings, as the panel's switcher offers it.
+- assertVisible: "Admin"
+# The account's row stands under who is signed in, their name and address,
+# as the panel's account menu names them.
+- assertVisible: "(?i)ada lovelace · ada@example\\.com.*"
 - waitForAnimationToEnd
 - takeScreenshot: workspace-menu
 # Relay holds no threads, so the Inbox empties once it is chosen, and Tasks
@@ -50,8 +58,8 @@ appId: dev.vespin.ios
       fixture: inbox
 - assertNotVisible: "Recorded the invite flow"
 # New workspace opens its sheet, a team's name and Create.
-- tapOn:
-    id: "workspace-switcher"
+- runFlow:
+    file: subflows/switcher.yaml
 - tapOn: "New workspace"
 - assertVisible:
     id: "new-workspace-name"
@@ -69,11 +77,14 @@ appId: dev.vespin.ios
 # Back to the account's own workspace, whose threads stand again. The Inbox
 # is tapped first, since a wide iPad keeps the Tasks collection picked above
 # and would stand on it after the switch.
-- tapOn:
-    id: "workspace-switcher"
-- tapOn: "Ada Lovelace, Personal workspace"
+- runFlow:
+    file: subflows/switcher.yaml
+# Note that the row is matched with what follows its kind, since it counts
+# the threads waiting there while another workspace is picked ("Personal
+# workspace · 14 waiting").
+- tapOn: "Ada Lovelace, Personal workspace.*"
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Inbox
+      TAB: Activity
 - assertVisible: "Recorded the invite flow"

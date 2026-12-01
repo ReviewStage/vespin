@@ -21,8 +21,8 @@ import type { AdminMetrics } from "@repo/features/admin-answer-wire";
 import { ADMIN_ERROR } from "@repo/features/admin-wire";
 import { type Context, Effect } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 import { USER_ROLE } from "./admin-access.js";
 import { adminProcedures } from "./admin-procedures.js";
@@ -57,7 +57,7 @@ const metrics = (api: AdminSessionApi, headers: Record<string, string>) =>
     const seams = { ...hostedAdminSeams(api), readMetrics: () => Effect.succeed(METRICS) };
 
     const response = yield* Effect.promise(() =>
-      hostedFetch({ admin: adminProcedures(seams) })(
+      hostedFetchAsClient({ admin: adminProcedures(seams) })(
         new Request(new URL(METRICS_PATH, ORIGIN), { headers }),
         // SAFETY: the dashboard's resource yields the database alone, which is all a test provides of the web runtime's services.
         services as Context.Context<WebServices>,

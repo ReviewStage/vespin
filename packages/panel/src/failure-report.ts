@@ -45,6 +45,7 @@
 
 import { ORPCError } from "@orpc/client";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import {
   FAILURE_CONDITION,
   FAILURE_KIND,
@@ -52,6 +53,7 @@ import {
   type FailureAbout,
   type FailureKind,
   type FailureSurface,
+  READ_SURFACES,
   type ShownFailureReport,
   type ShownFailureSent,
   shownFailureDetails,
@@ -207,6 +209,17 @@ function now(): number {
 }
 
 /**
+ * Whether `failure` is a read the window's connection explains while the app
+ * does not reach the service: shown on a read's surface (`READ_SURFACES`),
+ * and named no refusal. Note that a write's failure, a Start or a Revert
+ * among them, is still said in place, since nothing sends it again by
+ * itself once the service answers.
+ */
+function readOfConnection(failure: ShownFailure): boolean {
+  return READ_SURFACES.has(failure.surface) && kindOf(failure) !== FAILURE_KIND.REFUSED;
+}
+
+/**
  * What a component showing `failure` is handed: reported the first time it
  * says it stands, answering the same details every time after while it
  * stands, and reported anew once it stood unshown for `LAPSE_MS`.
@@ -233,6 +246,7 @@ function keptFailure(failure: ShownFailure): ReportedFailure {
       if (standing === 0) hiddenAt = now();
     },
     copy: (text) => appPlatform().copyText(text),
+    saidByConnection: readOfConnection(failure),
   };
 }
 
@@ -253,6 +267,19 @@ export function failureShown(failure: ShownFailure): ReportedFailure {
 /** A read that answered nothing to show on `surface`, about `about`, drawn in place, which names no cause of its own. */
 export function unreadShown(surface: FailureSurface, about?: FailureAbout): ReportedFailure {
   return failureShown({ surface, cause: FAILURE_CONDITION.UNREAD, about });
+}
+
+/**
+ * A read on `surface`, about `about`, that did not land, reported under what
+ * failed beneath it where its reader said, else as unread, so a read that
+ * got no answer is reported as the network's failure rather than the app's.
+ */
+export function readFailedShown(
+  surface: FailureSurface,
+  beneath: FailureFacts | undefined,
+  about?: FailureAbout,
+): ReportedFailure {
+  return failureShown({ surface, cause: beneath ?? FAILURE_CONDITION.UNREAD, about });
 }
 
 /** A picture's read that did not land, as the place drawing it reports it. */

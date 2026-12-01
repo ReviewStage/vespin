@@ -15,14 +15,14 @@ import type { DescriptionEditRequest } from "@repo/features/description-edit";
 import { DESCRIPTION_ACTOR, type Task } from "@repo/features/task-wire";
 import { TASK_CALL_FAILURE, type TasksEditAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { experimentsOn } from "@repo/settings/testing";
 import {
   type DescriptionCommentsControl,
   DescriptionCommentsProvider,
 } from "@repo/ui/description-comments";
 import { DIAGRAM_DRAWING, type DiagramModule } from "@repo/ui/diagram-contract";
+import { relayout } from "@repo/ui/testing/resize-observer";
 import { Effect } from "effect";
 import { act, createElement, Fragment, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -49,7 +49,6 @@ import {
 } from "../testing/copy-feedback.js";
 import { DOCUMENT_NAME, DOCUMENT_TASK } from "../testing/document-task.js";
 import { holdMotion, releaseMotion } from "../testing/motion-held.js";
-import { relayout } from "../testing/resize-observer.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { landedBundles, onSideBundles, standInBundles } from "../testing/side-bundles.js";
 import { newestToastAction, newestToastSays } from "../testing/toast.js";
@@ -250,7 +249,7 @@ function UnsavedWords(): ReactElement {
 /** Main's document handed again with the account signed in now naming its id, as a refresh hands it. */
 function accountGainsId(): void {
   writeAppState(
-    stateWith(experimentsOn(EXPERIMENT.DESCRIPTIONS), {
+    stateWith(NO_EXPERIMENTS, {
       account: {
         status: ACCOUNT_STATUS.SIGNED_IN,
         id: "user-dev",
@@ -265,7 +264,7 @@ function accountGainsId(): void {
 /** Main's document handed again with a teammate signed in, as an account switch hands it. */
 function signInTeammate(): void {
   writeAppState(
-    stateWith(experimentsOn(EXPERIMENT.DESCRIPTIONS), {
+    stateWith(NO_EXPERIMENTS, {
       account: {
         status: ACCOUNT_STATUS.SIGNED_IN,
         id: "user-teammate",
@@ -298,7 +297,7 @@ function mount(
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
   const saved: TasksEditAnswer = { saved: true };
 
   const onEdit = (request: DescriptionEditRequest) => {

@@ -10,7 +10,12 @@
  * and the replay summary's stay private to their modules.
  */
 
-import { RUNNER_HEARTBEAT, RUNNER_RECONNECT } from "@repo/agent-runner/protocol";
+import {
+  type Harness,
+  RUNNER_HARNESS,
+  RUNNER_HEARTBEAT,
+  RUNNER_RECONNECT,
+} from "@repo/agent-runner/protocol";
 import {
   ADMIN_LIMIT_UNIT,
   ADMIN_TOOL_LOADING,
@@ -23,16 +28,12 @@ import {
   type AdminTurnPipeline,
 } from "@repo/features/admin-catalog-wire";
 import { AGENT_BRIEF, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { SANDBOX_IDLE } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import { AGENT_WAKEUP } from "../agents/coder-host/agent-wakeup-bounds.js";
 import { CODER } from "../agents/coder-host/bounds.js";
-import {
-  CODER_HARNESS,
-  type CoderHarness,
-  coderInstructions,
-  managerInstructions,
-} from "../agents/coder-host/instructions.js";
+import { coderInstructions, managerInstructions } from "../agents/coder-host/instructions.js";
 import { REPLAY_FIT } from "../agents/coder-host/replay-summary.js";
 import { TURN_DELIVERY } from "../agents/coder-host/turn-delivery-bounds.js";
 import { WAKEUP_DELAY } from "../agents/coder-host/wakeup-tool.js";
@@ -63,8 +64,7 @@ const PLACEHOLDER_AGENT = {
 } as const;
 
 /**
- * A sandbox agent on a task and a repository in a workspace with Task descriptions on,
- * the settings' default, whose starter keeps an Inbox, and every other gated experiment off. Note that it
+ * A sandbox agent on a task and a repository whose starter keeps an Inbox, and every other gated experiment off. Note that it
  * names no agent's row, because the instructions read the gates it opens alone.
  */
 const PLACEHOLDER_STANDING: AgentStanding = {
@@ -73,13 +73,10 @@ const PLACEHOLDER_STANDING: AgentStanding = {
     TOOL_GATE.TASK,
     TOOL_GATE.REPOSITORY,
     TOOL_GATE.SANDBOX,
-    TOOL_GATE.DESCRIPTIONS,
     TOOL_GATE.INBOX,
     TOOL_GATE.UNMANAGED,
   ]),
   experiments: {
-    descriptionsOn: true,
-    memoryOn: false,
     replyButtonsOn: false,
     computerUseOn: false,
     inboxOn: true,
@@ -97,11 +94,9 @@ const QUEUED_ENVIRONMENTS: ReadonlySet<string> = new Set([
   DEPLOYMENT_ENVIRONMENT.PREVIEW,
 ]);
 
-const HARNESS_LABEL = {
-  [CODER_HARNESS.CLAUDE_CODE]: "Coding agent instructions, Claude Code",
-  [CODER_HARNESS.CODEX]: "Coding agent instructions, Codex",
-  [CODER_HARNESS.CURSOR]: "Coding agent instructions, Cursor",
-} as const satisfies Record<CoderHarness, string>;
+/** A harness's coding agent instructions, as the catalog labels them. */
+const harnessLabel = (harness: Harness): string =>
+  `Coding agent instructions, ${HARNESS_SPEC[harness].name}`;
 
 const ms = (duration: Duration.Duration) => Duration.toMillis(duration);
 
@@ -240,9 +235,9 @@ function prompt(label: string, source: string, text: string): AdminCatalogPrompt
 }
 
 function prompts(): AdminCatalogPrompt[] {
-  const instructions = Object.values(CODER_HARNESS).map((harness) =>
+  const instructions = Object.values(RUNNER_HARNESS).map((harness) =>
     prompt(
-      HARNESS_LABEL[harness],
+      harnessLabel(harness),
       "coderInstructions",
       coderInstructions(
         PLACEHOLDER_REPOSITORY,

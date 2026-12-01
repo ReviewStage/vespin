@@ -8,7 +8,7 @@ import { readHostDevice } from "../host-device-record.js";
 /**
  * host-leave.ts -- a box removing itself from its account on its own device secret, as `vespin-host uninstall` does before it deletes that secret.
  *
- * The service removes the host as Settings › Hosts' Remove does
+ * The service removes the host as Settings › Machines' Remove does
  * (`deviceAgents.leave`), so it leaves the member's list without their
  * pressing anything. A box whose record the service already refused, or
  * whose host the service answers as removed, has left already. A box with

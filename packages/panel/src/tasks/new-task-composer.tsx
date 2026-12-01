@@ -13,7 +13,6 @@ import type { TaskSection } from "@repo/features/task-section-wire";
 import { REMOVE_FROM_SECTION } from "@repo/features/task-sections-model";
 import { TASK_CREATE_RELATION_KIND, type TaskCreateRelationKind } from "@repo/features/task-wire";
 import { TERM } from "@repo/features/words";
-import { EXPERIMENT } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { SHORTCUT_KEY, type ShortcutChord, shortcutMatches } from "@repo/settings/shortcuts";
 import {
@@ -48,7 +47,7 @@ import { sectionGlyph } from "../desktop/section-icon-picker.js";
 import { MemberDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useRelatableTasks } from "../task-list-collections.js";
-import { appStateQuery, selectExperiment, selectNewAgentServersOff } from "../use-app-state.js";
+import { appStateQuery, selectNewAgentServersOff } from "../use-app-state.js";
 import type { CallWhenStarted } from "../voice-call.js";
 import { useNewAgentPermissionMode } from "./agent-approvals.js";
 import { AgentComposer, COMPOSER_DOCK_CLASS, type ComposerWords } from "./agent-composer.js";
@@ -74,18 +73,10 @@ import { heldUpdateOver, putBackRefused } from "./refused-send.js";
 import { CHIP_PLACE, RepositoryChip } from "./repository-chip.js";
 import { useRepositoryDefault } from "./repository-default.js";
 import { keptSkills } from "./repository-skills.js";
-import {
-  deviceOfPlace,
-  NewTaskRunsOnChip,
-  newTaskRunsOn,
-  placeIdOf,
-  useDevicesRead,
-  useNewTaskRunsOn,
-  useOwnedMachines,
-} from "./runs-on.js";
+import { NewTaskRunsOnChip, newTaskRunsOn, useDevicesRead, useNewTaskRunsOn } from "./runs-on.js";
 import { SkillFiles } from "./skill-chip.js";
 import type { SkillWithFile } from "./skill-ref.js";
-import { TaskMentions, tasklessMentions, useMentionAgentsReader } from "./task-mentions.js";
+import { TaskMentions, useTasklessMentions } from "./task-mentions.js";
 import type { AgentComposerControl } from "./use-agent-composer.js";
 import {
   type AgentAsk,
@@ -118,13 +109,17 @@ import type { TasksControl } from "./use-tasks-tab.js";
  * agent runs, its glyph alone where the card is too narrow for its words:
  * Cloud and the member's
  * devices, which the agent it starts runs on (`runs-on.tsx`); an automation's
- * card draws none. Note that the card reads the member's devices as it opens and, where the last
+ * card draws none. Note that the card holds Start while the account's last pick is unread, saying
+ * so with Retry where its read failed, and
+ * reads the member's devices as it opens and, where the last
  * pick is a device, holds Start, saying so, until that read lands, a list read before it opened not
  * counting, and says a read that failed, or one still out past its bound,
  * with Retry, because a start sent before the list is read names no device, and
  * the service starts such an agent in the cloud for good: Cloud is only ever
  * where an agent runs because the chip said Cloud. The repository chip starts on the one the press chose
- * (a repository group's +), else the newest the workspace's tasks were about
+ * (a repository group's +), else the one its draft kept beside its words, as
+ * iOS's does, which the card writes there as the words or the pick change,
+ * else the newest the workspace's tasks were about
  * that its GitHub reaches, else the first its read lists, and stands on none
  * only where it reaches none or No repository was picked. A repository a read
  * does not list is dropped, so a later read listing it does not bring it back.
@@ -275,6 +270,12 @@ const DEVICES_UNREAD: Failure = {
   text: `Couldn't read your devices, so ${PRODUCT_NAME} can't tell where this task should run.`,
 };
 
+/** What the card says where the account's last Runs on pick could not be read, with Retry, rather than starting the task in the cloud. */
+const LAST_PICK_UNREAD: Failure = {
+  reason: FAILURE_REASON.OTHER,
+  text: `Couldn't read where you last ran an agent, so ${PRODUCT_NAME} can't tell where this task should run.`,
+};
+
 /** The servers a card switches off as it opens: none, as an agent started with none named runs with every one on. */
 const NONE_OFF: readonly string[] = [];
 
@@ -324,6 +325,13 @@ function newTaskPlace(workspaceId: string | undefined, purpose: NewTaskPurpose):
     purpose === NEW_TASK_PURPOSE.AUTOMATION ? DRAFT_PLACE.NEW_AUTOMATION : DRAFT_PLACE.NEW_TASK;
 
   return { kind, workspaceId: workspaceId ?? null };
+}
+
+/** `draft` set to keep `repository` beside its words, or none; the very draft where it keeps that already. */
+function withRepository(draft: Draft, repository: string | null | undefined): Draft {
+  const next = repository ?? undefined;
+
+  return draft.repository === next ? draft : { ...draft, repository: next };
 }
 
 /** The section a card files its task in, its icon and name, whose × files it in none. */
@@ -428,6 +436,8 @@ export function NewTaskComposer({
       : presetRelation !== undefined && treeKind(presetRelation.kind)
         ? presetRelation.task.repository
         : preset?.repository,
+    // Note that the draft's repository is its workspace's, so a chooser over another's stands on none of it.
+    repositories.scope === workspaceId ? draft.draft.repository : undefined,
   );
 
   const { chosen, choose: setChosen } = repositoryDefault;
@@ -552,23 +562,22 @@ export function NewTaskComposer({
     if (runsOnStands) readModels.current();
   }, [runsOnStands]);
   const devices = (runsOnStands ? newTask.devices : undefined) ?? NO_DEVICES;
-  const owned = useOwnedMachines(runsOnStands ? workspaceId : undefined);
-  const [place, choosePlace, keptDevice] = useNewTaskRunsOn(devices, owned);
-  const device = deviceOfPlace(place);
+  const runsOnPick = useNewTaskRunsOn(devices);
+  const { device, choose: chooseDevice } = runsOnPick;
 
   // Start is held until a read made since the card opened lands, where the member's last pick is a device (`useDevicesRead`).
   const { modelsRead } = useNewTaskShown();
-
-  const { unread: devicesUnread, failed: devicesFailed } = useDevicesRead(
-    modelsRead,
-    runsOnStands && keptDevice,
-  );
+  const devicesRead = useDevicesRead(modelsRead, runsOnStands && runsOnPick.onDevice);
+  // Note that Start waits on the account's last pick too, since it may name a device.
+  const devicesUnread = devicesRead.unread || (runsOnStands && runsOnPick.unread);
+  const devicesFailed = devicesRead.failed;
+  const pickFailed = runsOnStands && runsOnPick.failed;
 
   // Note that a model nothing of the account's pays for runs all the same on a picked device that runs its harness, on the device's own sign-in.
   const models = useMemo(() => modelsRunOn(newTask.models, device), [newTask.models, device]);
 
   // Note that a card whose chip says Cloud names the cloud, because the service keeps the pick as where the tasks an agent makes for the member run.
-  const runsOn = runsOnStands ? newTaskRunsOn(place) : undefined;
+  const runsOn = runsOnStands ? newTaskRunsOn(device) : undefined;
   const { repository: picked, judged, drop } = repositoryDefault;
 
   // A tree's two tasks work in one repository, the other task's, which the chip is held to.
@@ -585,32 +594,22 @@ export function NewTaskComposer({
 
   const canStart = !devicesUnread && unpaid === undefined && filled;
   // What an `@` and a `/` offer: the chosen repository's, read through the workspace, as on an agent's page no task holds.
-  const readMentionAgents = useMentionAgentsReader(workspaceId, relatable, newTask.models);
   const reader = useMentionedReader();
-  const slug = workspace?.slug;
-  const { onShowMention } = newTask;
 
-  const mentions = useMemo(
-    () =>
-      workspaceId === undefined
-        ? undefined
-        : tasklessMentions(
-            { workspace: slug ?? workspaceId, workspaceId, repository },
-            onShowMention,
-            readMentionAgents,
-          ),
-    [workspaceId, slug, repository, onShowMention, readMentionAgents],
+  const mentions = useTasklessMentions(
+    workspaceId === undefined
+      ? undefined
+      : { workspace: workspace?.slug ?? workspaceId, workspaceId, repository },
+    { tasks: relatable, models: newTask.models },
+    newTask.onShowMention,
   );
 
-  // A `/` offers no skill while the Skills experiment is off.
+  // A `/` offers the skills of the workspace and the repository the task starts in.
   const queryClient = useQueryClient();
-
-  const skillsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.SKILLS) }).data === true;
 
   const skills = useMemo(
     () =>
-      workspaceId === undefined || !skillsOn
+      workspaceId === undefined
         ? undefined
         : keptSkills(() =>
             queryClient.fetchQuery(
@@ -619,7 +618,7 @@ export function NewTaskComposer({
               ),
             ),
           ),
-    [queryClient, workspaceId, repository, skillsOn],
+    [queryClient, workspaceId, repository],
   );
 
   // A skill's chip opens its `SKILL.md` on GitHub, as on an agent's page no task holds, since no File tab stands here.
@@ -680,7 +679,7 @@ export function NewTaskComposer({
     const ask: AgentAsk = {
       repository,
       workspaceId,
-      deviceId: placeIdOf(place),
+      deviceId: device?.deviceId,
       relations: relationsAsked(relations),
       agent: {
         prompt,
@@ -716,7 +715,7 @@ export function NewTaskComposer({
     const ask: AgentAsk = {
       repository,
       workspaceId,
-      deviceId: placeIdOf(place),
+      deviceId: device?.deviceId,
       relations: relationsAsked(relations),
       agent: {
         prompt: "",
@@ -768,9 +767,19 @@ export function NewTaskComposer({
       align={POPOVER_ALIGN.START}
       value={repository}
       chooser={repositories}
-      onChoose={setChosen}
+      onChoose={(next) => {
+        setChosen(next);
+        draft.update((was) => withRepository(was, tree ? undefined : next));
+      }}
       onUnreached={judged && repository !== null ? () => drop(repository) : undefined}
-      onClear={tree ? undefined : () => setChosen(null)}
+      onClear={
+        tree
+          ? undefined
+          : () => {
+              setChosen(null);
+              draft.update((was) => withRepository(was, null));
+            }
+      }
       onListed={repositoryDefault.onListed}
       pending={!tree && chosen !== null && repository === null}
       held={tree ? REPOSITORY_HELD : undefined}
@@ -785,7 +794,12 @@ export function NewTaskComposer({
       // words it holds, as the field's of a refused card's, is no edit.
       heldUpdateOver<Draft>((move) =>
         draft.update((was) => {
-          const moved = move(was);
+          // Note that the words carry the card's pick into the draft, a pick made before them included, and leave the draft's own where none is made, because the chip stands on none until a read lists it.
+          const moved = withRepository(
+            move(was),
+            tree ? undefined : chosen === undefined ? was.repository : chosen,
+          );
+
           edited = moved.text !== was.text;
 
           return moved;
@@ -798,11 +812,11 @@ export function NewTaskComposer({
       starts.clear();
     },
     sending: starting,
-    // Note that a read of the devices that failed is said over any note before it, and read again by its Retry.
-    note: devicesFailed ? DEVICES_UNREAD : note,
+    // Note that a read of the last pick or the devices that failed is said over any note before it, and read again by its Retry.
+    note: pickFailed ? LAST_PICK_UNREAD : devicesFailed ? DEVICES_UNREAD : note,
     closed: undefined,
     send: start,
-    retry: devicesFailed ? () => readModels.current() : start,
+    retry: pickFailed ? runsOnPick.retry : devicesFailed ? () => readModels.current() : start,
     sent: [],
   };
 
@@ -894,11 +908,10 @@ export function NewTaskComposer({
             ? (narrow) => (
                 <NewTaskRunsOnChip
                   devices={devices}
-                  owned={owned}
-                  place={place}
+                  device={device}
                   disabled={starting}
                   narrow={narrow}
-                  onChoose={choosePlace}
+                  onChoose={chooseDevice}
                 />
               )
             : undefined

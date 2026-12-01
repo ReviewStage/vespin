@@ -26,26 +26,18 @@ import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pi
 import { createTask } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
-import { device } from "@repo/database/schemas/device";
-import { messages } from "@repo/database/schemas/storage";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import {
-  connectWorkspaceMachine,
-  DEVICE_LAYOUT,
-  getTestDB,
-  joinWorkspace,
-  openWorkspace,
-} from "@repo/database/testing";
+import { conversations, messages } from "@repo/database/schemas/storage";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import {
   AGENT_MACHINE,
   AGENT_PAYER,
   type AgentPayer,
-  type AgentRunsOnRequest,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY, DEVICE_SETUP } from "@repo/features/device-agent-wire";
-import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, type ModelProvider, NO_EFFORT } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -56,8 +48,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT } from "@repo/settings";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import type { AgentMovedMark } from "@repo/wire/ui-messages";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
@@ -69,7 +60,8 @@ import {
   type HostedRefusal,
   localAgentRefused,
 } from "../../http/http-effect.js";
-import { type ModelChoiceRefused, modelCatalogOf } from "../../providers/model-catalog.js";
+import { CursorModelCatalog, cursorModelsOf } from "../../providers/cursor-models.js";
+import { ModelChoiceRefused, modelCatalogOf } from "../../providers/model-catalog.js";
 import { QUEUE_ACKNOWLEDGED } from "../../queues/queue-consumer.js";
 import {
   connectWorkspaceGitHub,
@@ -95,7 +87,6 @@ import {
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
 import { macOffers, THIS_MAC } from "./agent-runtime-choice.js";
 import { clearedAgent } from "./clear.js";
-import { movedAgent } from "./move.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { rewoundAgent } from "./rewind.js";
 import {
@@ -109,13 +100,12 @@ import {
   TURN_HANDOVER,
   type TurnHandover,
 } from "./runtime-sessions.js";
-import { accountModelChoices, startAgent } from "./start.js";
+import { acceptedAgentChoice, accountModelChoices, startAgent } from "./start.js";
 import { STEER_OUTCOME, steerAgent } from "./steer.js";
 import { stoppedTurn } from "./stop.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { consumeTurnDelivery } from "./turn-delivery.js";
 import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
-import { readNativeTurnHanded } from "./turn-message.js";
 
 type Answers = {
   open: string;
@@ -325,7 +315,6 @@ function environment(): Layer.Layer<HostedEnvironment> {
     posthogApiHost: undefined,
     posthogProjectApiKey: undefined,
     posthogIngestHost: undefined,
-    posthogDistinctIdKey: undefined,
     cronSecret: undefined,
     githubWebhookSecret: undefined,
     providerKeyEncryptionKeys: Redacted.make(RING),
@@ -812,111 +801,33 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
-      "a move puts a Claude Code agent in the cloud on its owner's Mac in the same agent: its runner ended, its row naming the Mac, its transcript marked, and its next turn to be told; the place it runs and a teammate's Mac are refused, with nothing stopped",
+      "a Stop and a retire of a session reach the harness its conversation now runs on, not the one its id was minted by, and an account that reaches no conversation recording it goes by the id",
       () =>
         Effect.gen(function* () {
           const { owner, teammate, taskId } = yield* openTeam;
-          const agent = yield* agentOn(owner, taskId, "claude_code");
-          const studio = randomUUID();
-          const theirs = randomUUID();
-          yield* registerDevice(owner, { id: studio, name: "Studio", ...HOST_LAYOUT });
-          yield* registerDevice(teammate, { id: theirs, name: "Laptop", ...HOST_LAYOUT });
-          const { claudeCode, native } = runtimes();
-          const writer = storeWriter({ tools: CODER_TOOL_SET });
-          const nativeSession = `${NATIVE_SESSION_PREFIX.claude_code}000000000001-${randomUUID()}`;
-          const target = { userId: owner, conversationId: agent.conversationId };
-          yield* claimRuntimeSession(target, nativeSession, new Date(0));
-
-          const moveTo = (runsOn: AgentRunsOnRequest) =>
-            movedAgent(writer, owner, agent, runsOn).pipe(Effect.provide(native), Effect.result);
-
-          const here = yield* moveTo({ machine: AGENT_MACHINE.VERCEL });
-          const borrowed = yield* moveTo({ machine: AGENT_MACHINE.DEVICE, deviceId: theirs });
-          const moved = yield* moveTo({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
-
-          assert.deepEqual(here, Result.fail(HOSTED_REFUSAL.INVALID_REQUEST));
-          assert.equal(
-            Result.isFailure(borrowed) ? borrowed.failure.localAgentRefusal : undefined,
-            LOCAL_AGENT_REFUSAL.NOT_OWNER,
+          const stranger = yield* openGithubUser();
+          const onClaudeCode = yield* agentOn(owner, taskId, "claude_code");
+          const { claudeCode, codex, native } = runtimes();
+          const session = `${NATIVE_SESSION_PREFIX.claude_code}000000000001-${randomUUID()}`;
+          yield* claimRuntimeSession(
+            { userId: owner, conversationId: onClaudeCode.conversationId },
+            session,
+            new Date(0),
           );
-          assert.ok(Result.isSuccess(moved));
-          assert.deepEqual(claudeCode.calls, [`halt:${nativeSession}:${agent.conversationId}`]);
-          const read = yield* readAgent(owner, agent.id);
-          assert.ok(Option.isSome(read));
-          assert.deepEqual(
-            [read.value.machine, read.value.deviceId],
-            [AGENT_MACHINE.DEVICE, studio],
-          );
-
-          const rows = yield* (yield* Database)
-            .select({ parts: messages.parts })
-            .from(messages)
-            .where(eq(messages.conversationId, agent.conversationId));
-
-          // SAFETY: a message's parts are stored as its UI parts, each naming its type and data.
-          const marks = rows.flatMap(
-            (row) => row.parts as { type: string; data: AgentMovedMark }[],
-          );
-
-          assert.deepEqual(
-            marks.map((part) => [part.type, part.data.from, part.data.to]),
-            [["data-agent-moved", {}, { deviceId: studio, name: "Studio" }]],
-          );
-          const told = yield* readNativeTurnHanded(target);
-          assert.deepEqual(told.moved?.to, { onMac: true, name: "Studio" });
-        }),
-    );
-
-    it.effect(
-      "a teammate moves an agent in the cloud onto a machine its workspace owns that runs agents in VMs, and a machine of another workspace is refused as away",
-      () =>
-        Effect.gen(function* () {
-          const { owner, teammate, workspaceId, taskId } = yield* openTeam;
-          const agent = yield* agentOn(owner, taskId, "claude_code");
-          const outsider = yield* openGithubUser();
-          const box = yield* connectWorkspaceMachine(workspaceId, owner);
-
-          const elsewhere = yield* connectWorkspaceMachine(
-            yield* openWorkspace(outsider),
-            outsider,
-          );
-
+          // The conversation moves to Codex while its session keeps the id Claude Code minted.
           yield* (yield* Database)
-            .update(device)
-            .set({ capabilities: [DEVICE_CAPABILITY.VM_AGENTS] })
-            .where(inArray(device.id, [box, elsewhere]));
+            .update(conversations)
+            .set({ runtime: CONVERSATION_RUNTIME.CODEX })
+            .where(eq(conversations.id, onClaudeCode.conversationId));
 
-          const { native } = runtimes();
-          const writer = storeWriter({ tools: CODER_TOOL_SET });
+          const sessions = yield* routedSessions(teammate).pipe(Effect.provide(native));
+          yield* sessions.cancel(session, "turn-1");
+          yield* sessions.reset(session);
+          assert.deepEqual([heard(codex), heard(claudeCode)], [["cancel", "reset"], []]);
 
-          const moveTo = (deviceId: string) =>
-            movedAgent(writer, teammate, agent, {
-              machine: AGENT_MACHINE.WORKSPACE,
-              deviceId,
-            }).pipe(Effect.provide(native), Effect.result);
-
-          const refused = yield* moveTo(elsewhere);
-          const moved = yield* moveTo(box);
-
-          assert.equal(
-            Result.isFailure(refused) ? refused.failure.localAgentRefusal : undefined,
-            LOCAL_AGENT_REFUSAL.MAC_AWAY,
-          );
-          assert.ok(Result.isSuccess(moved));
-          const read = yield* readAgent(owner, agent.id);
-          assert.ok(Option.isSome(read));
-
-          assert.deepEqual(
-            [read.value.machine, read.value.deviceId],
-            [AGENT_MACHINE.WORKSPACE, box],
-          );
-
-          const told = yield* readNativeTurnHanded({
-            userId: owner,
-            conversationId: agent.conversationId,
-          });
-
-          assert.deepEqual(told.moved?.to, { onMac: true, workspace: true, name: "build-box" });
+          const strangers = yield* routedSessions(stranger).pipe(Effect.provide(native));
+          yield* strangers.cancel(session, "turn-1");
+          assert.deepEqual([heard(codex), heard(claudeCode)], [["cancel", "reset"], ["cancel"]]);
         }),
     );
 
@@ -2617,6 +2528,50 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             assert.deepEqual(heard(agentSessions), []);
             assert.ok(heard(codex).length > 0, "Codex runs it");
           }
+        }),
+    );
+
+    it.effect(
+      "an account with Cursor agents on has Cursor's list read for a choice on a Cursor model alone, and is offered it in the choices a refusal lists",
+      () =>
+        Effect.gen(function* () {
+          const { owner } = yield* openStarter(false);
+          yield* writeAccountPreferences(owner, { experiments: { [EXPERIMENT.CURSOR]: true } });
+          let reads = 0;
+
+          const cursor = {
+            forAccount: () => {
+              reads += 1;
+
+              return Effect.succeed(cursorModelsOf([{ id: "default", displayName: "Auto" }]));
+            },
+          };
+
+          const accepted = (model: string) =>
+            Effect.result(acceptedAgentChoice(owner, { model, effort: "high" })).pipe(
+              Effect.provide(PLAN_CATALOG),
+              Effect.provideService(CursorModelCatalog, cursor),
+            );
+
+          assert.ok(Result.isSuccess(yield* accepted("anthropic/claude-opus-5.5")));
+          assert.equal(reads, 0);
+
+          const refused = yield* accepted("openai/no-such-model");
+          assert.ok(Result.isFailure(refused));
+          assert.ok(refused.failure instanceof ModelChoiceRefused);
+          assert.ok(refused.failure.offered.some((model) => model.id === "cursor/auto"));
+
+          reads = 0;
+
+          const onCursor = yield* Effect.result(
+            acceptedAgentChoice(owner, { model: "cursor/auto", effort: NO_EFFORT }).pipe(
+              Effect.provide(PLAN_CATALOG),
+              Effect.provideService(CursorModelCatalog, cursor),
+            ),
+          );
+
+          assert.ok(Result.isSuccess(onCursor));
+          assert.equal(reads, 1);
         }),
     );
   },

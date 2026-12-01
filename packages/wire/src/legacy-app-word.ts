@@ -10,6 +10,7 @@
  */
 
 import { Schema, SchemaTransformation } from "effect";
+import { STRICT_READ_ANNOTATION } from "./lenient-read.js";
 
 /** The app's own word in what an earlier build stored or sent. Note that it is only ever read, never written. */
 export const LEGACY_APP_WORD = "luke";
@@ -29,7 +30,7 @@ export function literalsReadingLegacy<const Values extends ReadonlyArray<string>
   const stored = Schema.declare(
     (input: unknown): input is Values[number] =>
       input === legacy || values.some((value) => value === input),
-  );
+  ).annotate(STRICT_READ_ANNOTATION);
 
   return stored.pipe(
     Schema.decodeTo(

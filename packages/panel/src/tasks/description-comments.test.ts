@@ -19,13 +19,13 @@ import { formatCount } from "@repo/features/number-format";
 import type { Task } from "@repo/features/task-wire";
 import { pasteCutWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { APP_COMMAND, APP_SHORTCUTS, shortcutAria } from "@repo/settings/shortcuts";
-import { experimentsOn } from "@repo/settings/testing";
 import {
   type DescriptionCommentsControl,
   DescriptionCommentsProvider,
 } from "@repo/ui/description-comments";
+import { relayout } from "@repo/ui/testing/resize-observer";
 import { Effect, Match } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -53,7 +53,6 @@ import { withQueryClient } from "../testing/copy-feedback.js";
 import { AGENT } from "../testing/desktop-inbox.js";
 import { DOCUMENT_TASK } from "../testing/document-task.js";
 import { restOn } from "../testing/hint-rest.js";
-import { relayout } from "../testing/resize-observer.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { DescriptionBody } from "./description-body.js";
 import { COMMENTS_FILTER, CommentFocusScope, PageComments } from "./description-comments.js";
@@ -62,7 +61,7 @@ import type { EditAgents } from "./edit-ref.js";
 import { TaskMentions, type TaskMentionsValue } from "./task-mentions.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 /**
  * A description's comments on its own page: each open thread's words marked where
@@ -228,7 +227,7 @@ function drawn(
   });
 
   // Note that every page draws afresh, so the editor bundle installed for one is read afresh and no draft another left is held.
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
 
   const treeOf = (value: DescriptionCommentsControl) =>
     createElement(
@@ -1385,7 +1384,7 @@ test("a thread's resolve reads as its writer's own line, drawn as a comment's he
   });
 
   // The agent works on another task, so only the window's list across the workspace holds it.
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
   writeListedTasks({ taskAgents: [listedAgent(AGENT)] });
 
   const agents: EditAgents = {
@@ -2360,7 +2359,7 @@ test("a thread resolved fades out of a page's column where its row stood, out of
     document.body.append(container);
     const root = createRoot(container);
     roots.push(root);
-    writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+    writeExperiments(NO_EXPERIMENTS);
 
     const draw = (threads: readonly DescriptionCommentThread[]) =>
       act(() =>

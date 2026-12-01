@@ -36,7 +36,7 @@
  * their own, as `sentry-reporting.ts` takes them.
  */
 
-import { Predicate } from "effect";
+import { Record as EffectRecord, Predicate } from "effect";
 import { CALL_FAULT, DEADLINE_ERROR_NAME } from "./account-call.js";
 import { redactCredentials } from "./credential-redaction.js";
 import { PRODUCT_NAME } from "./product-name.js";
@@ -82,8 +82,6 @@ export const FAILURE_SURFACE = {
   AGENT_REWIND: "agent.rewind",
   /** A `/clear` the service did not take: the agent's harness was not started on a fresh session. */
   AGENT_CLEAR: "agent.clear",
-  /** A move the service did not take: the agent still runs where it ran. */
-  AGENT_MOVE: "agent.move",
   AGENT_SEND: "agent.send",
   AGENT_SERVERS: "agent.servers",
   AGENT_START: "agent.start",
@@ -155,7 +153,6 @@ export const FAILURE_SURFACE = {
   MEMORY_FORGET: "memory.forget",
   MEMORY_SAVE: "memory.save",
   MENTIONS_READ: "mentions.read",
-  MERGE_QUEUE_READ: "merge_queue.read",
   MESSAGE_EDIT: "message.edit",
   MESSAGE_REVEAL: "message.reveal",
   MODELS_READ: "models.read",
@@ -202,7 +199,7 @@ export const FAILURE_SURFACE = {
   SKILL_PREVIEW: "skill.preview",
   SKILL_READ: "skill.read",
   SKILL_REMOVE: "skill.remove",
-  /** The account's own sound clip kept or removed, from Settings (`sound-clip-row.tsx`). */
+  /** The account's own sound clip kept or removed, from Settings (`your-sounds.tsx`). */
   SOUND_CLIP_WRITE: "sound_clip.write",
   TASKS_READ: "tasks.read",
   TASKS_REFRESH: "tasks.refresh",
@@ -267,6 +264,85 @@ export const FAILURE_SURFACE = {
 } as const;
 
 export type FailureSurface = (typeof FAILURE_SURFACE)[keyof typeof FAILURE_SURFACE];
+
+/**
+ * The surfaces a read's failure is shown on, as against a write's or an
+ * act's: what the window's Offline mark already explains while the app does
+ * not reach the service, since each read starts again by itself once it
+ * does. A surface left out of it keeps saying its failure offline, which is
+ * the safe way to forget one.
+ */
+export const READ_SURFACES: ReadonlySet<FailureSurface> = new Set([
+  FAILURE_SURFACE.ACCOUNT_TOKEN_READ,
+  FAILURE_SURFACE.ALLOWED_COMMANDS_READ,
+  FAILURE_SURFACE.ADMIN_READ,
+  FAILURE_SURFACE.AGENTS_READ,
+  FAILURE_SURFACE.AGENT_CHANGES_READ,
+  FAILURE_SURFACE.AGENT_TURN_CHANGES_READ,
+  FAILURE_SURFACE.AGENT_CHAPTERS_READ,
+  FAILURE_SURFACE.AGENT_DEFAULTS_READ,
+  FAILURE_SURFACE.AGENT_KEYS_READ,
+  FAILURE_SURFACE.AGENT_TRANSCRIPT_OLDER_READ,
+  FAILURE_SURFACE.AGENT_TRANSCRIPT_READ,
+  FAILURE_SURFACE.AUTOMATIONS_READ,
+  FAILURE_SURFACE.AUTOMATION_AGENTS_READ,
+  FAILURE_SURFACE.AUTOMATION_INTEGRATIONS_READ,
+  FAILURE_SURFACE.AUTOMATION_READ,
+  FAILURE_SURFACE.ATTACHMENT_READ,
+  FAILURE_SURFACE.AUTOMATION_RUNS_READ,
+  FAILURE_SURFACE.AUTOMATION_SENTRY_READ,
+  FAILURE_SURFACE.COMPUTER_USE_READ,
+  FAILURE_SURFACE.DIFF_READ,
+  FAILURE_SURFACE.FILE_READ,
+  FAILURE_SURFACE.FILE_TREE_READ,
+  FAILURE_SURFACE.HOME_INBOX_READ,
+  FAILURE_SURFACE.HOME_TASKS_READ,
+  FAILURE_SURFACE.HOSTS_READ,
+  FAILURE_SURFACE.HOST_PAIRING_READ,
+  FAILURE_SURFACE.MACHINES_READ,
+  FAILURE_SURFACE.INBOX_CODE_READ,
+  FAILURE_SURFACE.INBOX_FILES_READ,
+  FAILURE_SURFACE.INBOX_ITEM_READ,
+  FAILURE_SURFACE.INBOX_READ,
+  FAILURE_SURFACE.INTEGRATIONS_READ,
+  FAILURE_SURFACE.MCP_CLIENTS_READ,
+  FAILURE_SURFACE.MEMBERS_READ,
+  FAILURE_SURFACE.MEMORIES_READ,
+  FAILURE_SURFACE.MENTIONS_READ,
+  FAILURE_SURFACE.MODELS_READ,
+  FAILURE_SURFACE.PAGE_READ,
+  FAILURE_SURFACE.PALETTE_READ,
+  FAILURE_SURFACE.PERSON_AUTOMATIONS_READ,
+  FAILURE_SURFACE.PERSON_INBOX_READ,
+  FAILURE_SURFACE.PERSON_MACHINES_READ,
+  FAILURE_SURFACE.PERSON_READ,
+  FAILURE_SURFACE.PERSON_TASKS_READ,
+  FAILURE_SURFACE.PICTURE_READ,
+  FAILURE_SURFACE.DESCRIPTION_COMMENTS_READ,
+  FAILURE_SURFACE.DESCRIPTION_HISTORY_OLDER_READ,
+  FAILURE_SURFACE.DESCRIPTION_HISTORY_READ,
+  FAILURE_SURFACE.DESCRIPTION_VERSION_READ,
+  FAILURE_SURFACE.PULL_REQUEST_CHECKS_READ,
+  FAILURE_SURFACE.PULL_REQUEST_CONVERSATION_READ,
+  FAILURE_SURFACE.PULL_REQUEST_READ,
+  FAILURE_SURFACE.REPOSITORIES_READ,
+  FAILURE_SURFACE.SKILLS_READ,
+  FAILURE_SURFACE.SKILL_READ,
+  FAILURE_SURFACE.TASKS_READ,
+  FAILURE_SURFACE.TASK_DOCUMENT_READ,
+  FAILURE_SURFACE.TERMINAL_SHELLS_READ,
+  FAILURE_SURFACE.WORKSPACES_READ,
+  FAILURE_SURFACE.WORKSPACE_ENVIRONMENT_READ,
+  FAILURE_SURFACE.WORKSPACE_INVITATIONS_READ,
+  FAILURE_SURFACE.WORKSPACE_MACHINES_READ,
+  FAILURE_SURFACE.WORKSPACE_MEMBERS_READ,
+  FAILURE_SURFACE.WORKSPACE_REPOSITORIES_READ,
+  FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_READ,
+  FAILURE_SURFACE.WORKSPACE_BILLING_READ,
+  FAILURE_SURFACE.WORKSPACE_SANDBOX_SIZE_READ,
+  FAILURE_SURFACE.WORKSPACE_SENTRY_READ,
+  FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ,
+]);
 
 /**
  * What a failure shown with no cause at hand names in its place: the
@@ -569,8 +645,7 @@ function factAttributes(
 ) {
   const attributes: FailureAttributes = {};
 
-  // SAFETY: `names` is keyed by every key of CauseFacts, and by nothing else.
-  for (const key of Object.keys(names) as (keyof CauseFacts)[]) {
+  for (const key of EffectRecord.keys(names)) {
     const value = facts[key];
 
     if (value !== undefined) attributes[names[key]] = value;
@@ -583,8 +658,7 @@ function factAttributes(
 function aboutAttributes(about: FailureAbout) {
   const attributes: FailureAttributes = {};
 
-  // SAFETY: ABOUT_ATTRIBUTE is a literal keyed by every key of FailureAbout, and by nothing else.
-  for (const key of Object.keys(ABOUT_ATTRIBUTE) as (keyof FailureAbout)[]) {
+  for (const key of EffectRecord.keys(ABOUT_ATTRIBUTE)) {
     const value = about[key];
 
     if (value !== undefined) attributes[ABOUT_ATTRIBUTE[key]] = value;

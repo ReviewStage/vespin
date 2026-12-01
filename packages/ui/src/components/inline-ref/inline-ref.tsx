@@ -67,7 +67,8 @@ import { INLINE_REF_FIT, type InlineRefFit, useInlineRefFit } from "./inline-ref
  * baseline is its bottom edge), and a pill stands proud of the name on
  * padding its margins take back. A wash bleeds by a ring of its own color
  * rather than padding, so the words around it keep their spacing, which a
- * box cutting the words right around it leaves room for (`inline-ref.css`)
+ * box cutting the words right around it leaves room for
+ * (`overflow-clip-margin: var(--ui-inline-ref-bleed)`, as `Text`'s cut does)
  * rather than cutting it square, and hands the wash on
  * (`--ui-inline-ref-wash`) for a mark inside that rings itself in the
  * ground.
@@ -84,6 +85,29 @@ export const INLINE_REF_LOOK = {
 } as const;
 
 export type InlineRefLook = (typeof INLINE_REF_LOOK)[keyof typeof INLINE_REF_LOOK];
+
+/**
+ * The ink and weight a pill's name stands in: a mention's own, or a place's,
+ * as a feed card's head names where its entry stands, muted while it holds
+ * nothing new and in the emphasis weight while it does.
+ */
+export const INLINE_REF_TONE = {
+  /** A mention's: the foreground ink in a tag's weight. */
+  MENTION: "mention",
+  /** A place holding nothing new: the muted ink in a tag's weight. */
+  QUIET: "quiet",
+  /** A place holding something new: the foreground ink in the emphasis weight. */
+  STRONG: "strong",
+} as const;
+
+export type InlineRefTone = (typeof INLINE_REF_TONE)[keyof typeof INLINE_REF_TONE];
+
+/** Each tone's ink and weight, asked on the pill's look so they outrank the line's own font the root takes. */
+const PILL_TONE = {
+  [INLINE_REF_TONE.MENTION]: "text-foreground data-[look=pill]:font-tag",
+  [INLINE_REF_TONE.QUIET]: "text-muted-foreground data-[look=pill]:font-tag",
+  [INLINE_REF_TONE.STRONG]: "text-foreground data-[look=pill]:font-emphasis",
+} as const satisfies Record<InlineRefTone, string>;
 
 /** What a token's name is, which says how it is set and where a long one is cut. */
 export const INLINE_REF_NAME = {
@@ -128,6 +152,8 @@ type DataAttributes = { readonly [name: `data-${string}`]: string | undefined };
 /** What a token says and does, beside how it is drawn. */
 interface InlineRefFace {
   look: InlineRefLook;
+  /** The ink and weight a pill's name stands in: a mention's where none is said; other looks take their line's. */
+  tone?: InlineRefTone | undefined;
   /** How it takes its line, where its place says: wrapping in running words, or kept to one line; the surface's (`InlineRefFitScope`) where none is said, and one line where neither says. */
   fit?: InlineRefFit | undefined;
   /** The mark of what kind of thing it names, before the name; hidden from a screen reader, which hears `kind` in its place. */
@@ -180,8 +206,16 @@ const FIT_ROOT = {
 /** The gap each look keeps between its glyph, its name, and its standing: a row's gap where it is one line, and a margin on either side of the name where it wraps, which no gap reaches. */
 const LOOK_GAP = {
   [INLINE_REF_LOOK.LINK]: { row: "gap-icon-gap", glyph: "me-icon-gap", state: "ms-icon-gap" },
-  [INLINE_REF_LOOK.WASH]: { row: "gap-ui-4", glyph: "me-ui-4", state: "ms-ui-4" },
-  [INLINE_REF_LOOK.PILL]: { row: "gap-ui-4", glyph: "me-ui-4", state: "ms-ui-4" },
+  [INLINE_REF_LOOK.WASH]: {
+    row: "gap-icon-gap-compact",
+    glyph: "me-icon-gap-compact",
+    state: "ms-icon-gap-compact",
+  },
+  [INLINE_REF_LOOK.PILL]: {
+    row: "gap-icon-gap-compact",
+    glyph: "me-icon-gap-compact",
+    state: "ms-icon-gap-compact",
+  },
 } as const satisfies Record<InlineRefLook, { row: string; glyph: string; state: string }>;
 
 /** Each look's own box and ink at rest, a pill's type asked on its look so it outranks the line's own font the root takes. Note that a wash's name stands at least a 16px mark's height, so a mark beside it stays centered on it. */
@@ -190,18 +224,20 @@ const LOOK_ROOT = {
   [INLINE_REF_LOOK.WASH]:
     "rounded-ui-6 bg-transparent transition-[background-color,box-shadow,color] duration-(--ui-duration-hover) ease-motion-exit hover:bg-muted hover:text-foreground hover:shadow-inline-ref-wash hover:[--ui-inline-ref-wash:var(--ui-color-fill-hover)]",
   [INLINE_REF_LOOK.PILL]:
-    "-my-[0.075em] rounded-ui-6 py-[0.075em] pr-ui-6 pl-ui-4 text-foreground data-[look=pill]:leading-[1.2] data-[look=pill]:font-tag transition-[background-color] duration-(--ui-duration-hover) ease-motion-exit",
+    "-my-[0.075em] rounded-ui-6 py-[0.075em] pr-ui-6 pl-ui-4 data-[look=pill]:leading-[1.2] transition-[background-color] duration-(--ui-duration-hover) ease-motion-exit",
 } as const satisfies Record<InlineRefLook, string>;
 
-/** How a token's root is drawn: how it takes its line, its look, its ink, a pointer where it presses, and a pill's fill lifting under the pointer or the keyboard, or with the row it stands inert in, unless what it names is gone. */
+/** How a token's root is drawn: how it takes its line, its look and a pill's tone, its ink, a pointer where it presses, and a pill's fill lifting under the pointer or the keyboard, or with the row it stands inert in, unless what it names is gone. */
 function rootClass({
   look,
+  tone,
   fit,
   gone,
   pressable,
   leaving,
 }: {
   look: InlineRefLook;
+  tone: InlineRefTone;
   fit: InlineRefFit;
   gone: boolean;
   pressable: boolean;
@@ -218,6 +254,8 @@ function rootClass({
   if (pressable) parts.push(leaving ? "cursor-link" : "cursor-press");
 
   if (pill) {
+    parts.push(PILL_TONE[tone]);
+
     if (gone) parts.push("bg-transparent inset-ring inset-ring-border-strong");
     else if (pressable)
       parts.push("bg-fill-strong hover:bg-fill-selected focus-visible:bg-fill-selected");
@@ -393,6 +431,7 @@ function useButtonKeys(onBlur: FocusEventHandler<HTMLElement> | undefined): UseB
 /** The token itself, which takes what a hint hands it on its root. */
 function InlineRefRoot({
   look,
+  tone = INLINE_REF_TONE.MENTION,
   fit: ownFit,
   glyph,
   before,
@@ -481,7 +520,7 @@ function InlineRefRoot({
 
   const own = {
     ...rest,
-    className: `${rootClass({ look, fit, gone, pressable, leaving })}${pressable ? " group/inline-ref" : ""}`,
+    className: `${rootClass({ look, tone, fit, gone, pressable, leaving })}${pressable ? " group/inline-ref" : ""}`,
     "data-look": look,
     ...(isolated && { dir: "ltr" }),
   };

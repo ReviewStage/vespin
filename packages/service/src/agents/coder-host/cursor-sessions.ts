@@ -55,14 +55,12 @@ import {
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Effect, type Redacted } from "effect";
 import { ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
-import { SERVER_AGENT_HARNESS } from "../../events/server-events.js";
 import { CursorModelCatalog, cursorModelSelectionOf } from "../../providers/cursor-models.js";
 import {
   LaunchRefused,
@@ -72,12 +70,11 @@ import {
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { KEY_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import { launchPayerOf } from "./agent-runtime-choice.js";
+import type { LaunchAdapter } from "./harness-adapter.js";
 import { cursorCommandRoute } from "./harness-commands.js";
-import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { launchPermissionMode } from "./permission-mode.js";
 import {
   type HarnessLaunch,
-  type RunnerHarness,
   type RunnerServices,
   type RunnerSessionsOptions,
   runnerSessions,
@@ -126,8 +123,8 @@ const selectionOf = Effect.fnUntraced(function* (agent: Agent) {
   return selection;
 });
 
-/** Cursor as the shared launch drives it, for one account. */
-function cursor(options: RunnerSessionsOptions): RunnerHarness<{ readonly _tag: string }> {
+/** Cursor as the shared launch drives it, for one account (`HARNESS_ADAPTERS`). */
+export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId } = options;
 
   /**
@@ -224,9 +221,7 @@ function cursor(options: RunnerSessionsOptions): RunnerHarness<{ readonly _tag: 
     });
 
   return {
-    name: "Cursor",
-    runtime: SERVER_AGENT_HARNESS.CURSOR,
-    sessionPrefix: NATIVE_SESSION_PREFIX[CONVERSATION_RUNTIME.CURSOR],
+    harness: RUNNER_HARNESS.CURSOR,
     sessionsOnDisk: false,
     launch,
     config,
@@ -235,8 +230,8 @@ function cursor(options: RunnerSessionsOptions): RunnerHarness<{ readonly _tag: 
   };
 }
 
-/** The sessions for one account, over the calling fiber's services. */
+/** The sessions for one account, over the calling fiber's services: what `HARNESS_ADAPTERS` builds in production, as tests and `local-agent.ts` reach it. */
 export const cursorSessions = <Turn extends SessionTurn = SessionTurn>(
   options: RunnerSessionsOptions,
 ): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>
-  runnerSessions<{ readonly _tag: string }, Turn>(cursor(options), options);
+  runnerSessions<Turn>(cursorAdapter(options), options);
