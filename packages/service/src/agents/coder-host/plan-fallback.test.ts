@@ -391,6 +391,12 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     if (fallback === FALLBACK.NEXT_KEY) {
       yield* saveKey();
+
+      // Note that a Gemini account keeping a ChatGPT plan between its keys still moves to its next key, since the plan is OpenAI's alone.
+      if (harness === CONVERSATION_RUNTIME.GEMINI) {
+        yield* HARNESS[CONVERSATION_RUNTIME.CODEX].savePlan(userId, false);
+      }
+
       yield* saveKey();
     }
 
@@ -548,7 +554,7 @@ const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].fla
   ],
 );
 
-/** Gemini, paid by its keys alone and in the cloud alone, past the first of two keys out of quota. */
+/** Gemini, paid by its keys alone and in the cloud alone, past the first of two keys out of quota, with a ChatGPT plan saved between them. */
 const GEMINI_CASE: FallbackCase = {
   name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${FALLBACK.NEXT_KEY}`,
   harness: CONVERSATION_RUNTIME.GEMINI,
