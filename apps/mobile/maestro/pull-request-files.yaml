@@ -76,7 +76,7 @@ env:
 # The arrows step to the next file in the list's order, in place.
 - tapOn: "Next file"
 - extendedWaitUntil:
-    visible: ".*Whether an invitation has passed its expiry.*"
+    visible: ".*sends an expired invitation again.*"
     timeout: 10000
 # The generated table of 5,000 lines starts folded, as the desktop folds a
 # large file, and Show diff draws it; its first frame's time is logged for

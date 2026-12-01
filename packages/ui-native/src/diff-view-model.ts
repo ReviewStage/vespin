@@ -24,8 +24,22 @@ const ROW_LETTER = {
 /** The line number a row stands with where it stands on no side of it, which the view draws as an empty gutter. */
 export const NO_LINE = 0;
 
-/** How many columns a tab is drawn as, so a row's width is its length in characters, as the view counts it. */
+/** How many columns apart a tab's stops stand, so a row's width is its length in characters, as the view counts it. */
 const TAB_COLUMNS = 4;
+
+/** A line's words with each tab spelled as the spaces that reach the next `TAB_COLUMNS` stop, as an editor draws it, so the code after it stands in line with the rows around it. */
+function withTabsExpanded(line: string): string {
+  if (!line.includes("\t")) return line;
+
+  let drawn = "";
+
+  for (const character of line) {
+    drawn +=
+      character === "\t" ? " ".repeat(TAB_COLUMNS - (drawn.length % TAB_COLUMNS)) : character;
+  }
+
+  return drawn;
+}
 
 /**
  * A line's words without the carriage return a CRLF file ends it with. Note
@@ -40,7 +54,7 @@ function withoutReturn(line: string): string {
  * A patch's rows as the view takes them, each column one value: the rows'
  * kinds, a letter each (`DRAWN_ROW`); their line numbers on the old side
  * and the new, `NO_LINE` where a row stands on no side of it; and their
- * words, a row to a line, a tab spelled as `TAB_COLUMNS` spaces, so every
+ * words, a row to a line, a tab spelled as the spaces to its next stop, so every
  * character stands one column wide in the monospaced face.
  */
 export interface DiffColumns {
@@ -64,19 +78,18 @@ export function diffColumns(patch: string): DiffColumns | undefined {
   const oldLines: number[] = [];
   const newLines: number[] = [];
   const lines: string[] = [];
-  const tab = " ".repeat(TAB_COLUMNS);
 
   for (const hunk of hunks) {
     kinds.push(DRAWN_ROW.HUNK);
     oldLines.push(NO_LINE);
     newLines.push(NO_LINE);
-    lines.push(withoutReturn(hunk.header));
+    lines.push(withTabsExpanded(withoutReturn(hunk.header)));
 
     for (const row of hunk.rows) {
       kinds.push(ROW_LETTER[row.kind]);
       oldLines.push(row.oldLine ?? NO_LINE);
       newLines.push(row.newLine ?? NO_LINE);
-      lines.push(withoutReturn(row.text).replaceAll("\t", tab));
+      lines.push(withTabsExpanded(withoutReturn(row.text)));
     }
   }
 

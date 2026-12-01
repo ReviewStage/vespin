@@ -66,7 +66,7 @@ export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
   const read = useQuery({
     queryKey: [QUERY_ROOT, accountId, key.repository.toLowerCase(), key.number],
     queryFn: () => acts[ACT_KIND.PULL_REQUESTS_CHANGES](key).then(landedOf),
-    // Note that the files read stand until a pull reads them again, so a file's screen draws from the list's read rather than reading them anew.
+    // Note that the files read are never read again as a screen shows or comes back into focus, so a file's screen draws from the list's read; a pull reads them again, and the cache lets them go once no screen has held them for its own few minutes.
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });

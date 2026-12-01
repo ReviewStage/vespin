@@ -275,7 +275,24 @@ export function PullRequestFileScreen() {
     return (
       <>
         {bar}
-        <DiffView patch={file.patch} wrap={wrap} testID="pull-request-diff" />
+        <DiffView
+          patch={file.patch}
+          wrap={wrap}
+          unreadable={
+            <Screen>
+              <EmptyState
+                title={CHANGES_WORDS.UNREADABLE}
+                symbol={GLYPH.FILE}
+                action={{
+                  label: FILE_WORDS.OPEN_ON_GITHUB,
+                  onPress: openOnGitHub,
+                  look: BUTTON_LOOK.BORDERED,
+                }}
+              />
+            </Screen>
+          }
+          testID="pull-request-diff"
+        />
       </>
     );
   }

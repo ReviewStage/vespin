@@ -185,8 +185,8 @@ struct DiffGeometry {
   init(rows: DiffRows, look: DiffLook, width: CGFloat) {
     let advance = ceil(("0" as NSString).size(withAttributes: [.font: look.font]).width)
     let lineHeight = ceil(look.font.lineHeight) + 2
-    // Two columns of numbers, the old side's and the new's, as the desktop's unified diff numbers a line.
-    let gutterWidth = CGFloat(rows.digits * 2) * advance + DiffGeometry.gutterGap * 3
+    // Two columns of numbers, the old side's and the new's, with the two spaces between them, as the desktop's unified diff numbers a line.
+    let gutterWidth = CGFloat(rows.digits * 2 + 2) * advance + DiffGeometry.gutterGap * 3
     let room = max(width - gutterWidth - DiffGeometry.inset * 2, advance)
     let perLine = max(Int(room / advance), 1)
     var tops = [CGFloat]()
@@ -309,7 +309,9 @@ final class DiffLineCell: UICollectionViewCell {
     gutter.text = numbers
     words.font = look.font
     words.textColor = kind == .hunk ? look.muted : look.text
-    words.lineBreakMode = look.wrap ? .byCharWrapping : .byClipping
+    // Note that a hunk's header stands on one line, wrapped or not, since its row is one line tall.
+    words.numberOfLines = kind == .hunk ? 1 : 0
+    words.lineBreakMode = look.wrap && kind != .hunk ? .byCharWrapping : .byClipping
     words.text = String(rows.lines[row])
     gutterWidth = geometry.gutterWidth
     // Note that a row is heard as its line numbers and its words, as a screen reader reads GitHub's.

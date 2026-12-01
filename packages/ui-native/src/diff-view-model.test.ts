@@ -29,3 +29,10 @@ it("hands a CRLF file's rows without their carriage returns", () => {
 
   expect(diffColumns(patch)?.text).toBe(["@@ -1 +1 @@", "old", "new"].join("\n"));
 });
+
+// Note that the regression this catches is code after a tab drawn out of line with the rows above it, since a tab reaches the next stop rather than a fixed width.
+it("draws a tab to the next four-column stop, in a row and a hunk's header alike", () => {
+  const patch = ["@@ -1 +1 @@ a\tb", "-ab\tc", "+abcd\te"].join("\n");
+
+  expect(diffColumns(patch)?.text).toBe(["@@ -1 +1 @@ a   b", "ab  c", "abcd    e"].join("\n"));
+});

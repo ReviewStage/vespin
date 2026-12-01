@@ -1,6 +1,6 @@
 // diff-view.tsx -- one changed file's diff as the app draws it: the patch read into columns once (`diff-view-model.ts`) and handed to the native view, in the theme's inks and the footnote's size, scaled with Dynamic Type.
 
-import { useMemo } from "react";
+import { type ReactElement, useMemo } from "react";
 import { StyleSheet } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { diffColumns } from "./diff-view-model.js";
@@ -20,15 +20,17 @@ const styles = StyleSheet.create({
  * Words wrap unless `wrap` says not, where the diff scrolls sideways as one
  * block. The patch is read into columns once per patch; the native view
  * draws only the rows on screen. A patch that does not read as a unified
- * diff draws nothing, which its screen says in words (`fileNotice`).
+ * diff stands `unreadable` in its place, its screen's words for it.
  */
 export function DiffView({
   patch,
   wrap = true,
+  unreadable,
   testID,
 }: {
   readonly patch: string;
   readonly wrap?: boolean | undefined;
+  readonly unreadable: ReactElement;
   readonly testID?: string | undefined;
 }) {
   const colors = useColors();
@@ -46,7 +48,7 @@ export function DiffView({
     hunk: colors.WORKING,
   };
 
-  if (rows === undefined) return null;
+  if (rows === undefined) return unreadable;
 
   return <NativeDiffView rows={rows} look={look} style={styles.fill} testID={testID} />;
 }
