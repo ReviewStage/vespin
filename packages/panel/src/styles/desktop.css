@@ -2276,6 +2276,23 @@ body,
   box-shadow: inset 0 1px 0 var(--ui-color-border);
 }
 
+/* A page's title row draws no hairline under it: the frame's edge over the
+   row is the one line at the page's top, so a page reads frame, title,
+   page. Only a row of tabs under the title (a task's agents, a Manager's
+   views) is closed by a hairline, the one its tabs are underlined on. So a
+   page whose sheet starts right under its title row (Tasks, Automations, a
+   task's details) draws its sheet with none. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell:not([data-task-page])
+  > .desktop-main:not([data-inbox-shown="true"])::before,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .desktop-task[data-barless="true"]
+  > .desktop-task-main::before {
+  box-shadow: none;
+}
+
 /* A side panel is parted from the page beside it by a hairline down its
    start, rather than standing a gap off as a sheet of its own. */
 :where(:root):not([data-ui-room="narrow"])
@@ -2511,15 +2528,6 @@ body,
   .ui-toolbar-heading
   > .ui-toolbar-tag {
   align-self: center;
-}
-
-/* The head's title row is closed by a hairline of its own, so the head
-   reads title, line, tabs, line. */
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  :is(.agent-page > .ui-toolbar, .task-topbar > .ui-toolbar) {
-  box-shadow: inset 0 -1px 0 var(--ui-color-border);
 }
 
 /* A Manager's views stand under that hairline as a task's agents do: a
