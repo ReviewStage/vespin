@@ -2292,25 +2292,23 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
  * (`useFeedStandsAlone`, `app/_layout.tsx`). Its cards stand at the reading
  * width under the column's own large title, its lists as the segmented
  * control under it, which the column is wide enough for, its ⋯ (Mark all as
- * read) at the bar's trailing edge, and Show Sidebar then New task's
- * compose leading the bar while the sidebar is folded, as a list column's
- * bar and every page column's lead with them (`useShowSidebarAct`,
- * `useDetailColumnBar`); a card's thread is pushed over the feed in the
- * same column, as an iPhone pushes it, and Back comes back to the feed.
+ * read) at the bar's trailing edge, and its lead the first content
+ * column's, as a list column's bar leads: Show Sidebar while the sidebar is
+ * folded (`useShowSidebarAct`), then New task's compose, always; a card's
+ * thread is pushed over the feed in the same column, as an iPhone pushes
+ * it, and Back comes back to the feed.
  */
 function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
   const open = useFeedPush(screen);
-  const { lead = [], ...bar } = useDetailColumnBar({ title: INBOX_TITLE, menu: screen.menu });
+  const compose = useComposeAction();
   const showSidebar = useShowSidebarAct();
+  const lead = showSidebar === undefined ? [compose] : [showSidebar, compose];
 
   return (
     <>
       {/* Note that the root stands its own header in its large title, since the stack hides a split root's from its first frame (`TabStack`), led by Show Sidebar while the sidebar is folded, since the system's own button would stand in the list column, which stands at no width beside the feed. */}
-      <StackColumnBar
-        bar={{ ...bar, lead: showSidebar === undefined ? lead : [showSidebar, ...lead] }}
-        large
-      />
+      <StackColumnBar bar={{ title: INBOX_TITLE, menu: screen.menu, lead }} large />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
