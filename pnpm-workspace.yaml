@@ -15,7 +15,7 @@ catalog:
   react: 19.2.8
   react-dom: 19.2.8
   ws: 8.21.3
-  ai: 7.0.185
+  ai: 7.0.186
   drizzle-orm: 1.0.0-rc.4
   drizzle-kit: 1.0.0-rc.4
   vitest: 5.1.2
@@ -42,7 +42,7 @@ catalog:
   "@fontsource-variable/bricolage-grotesque": 5.3.0
   "@fontsource-variable/geist": 5.3.0
   "@fontsource-variable/geist-mono": 5.3.0
-  "@sentry/esbuild-plugin": 5.4.0
+  "@sentry/esbuild-plugin": 5.4.1
   "@sentry/node": 11.7.0
   "@sentry/profiling-node": 11.7.0
   "@tailwindcss/node": 4.3.5
@@ -438,6 +438,10 @@ overrides:
   "node-gyp>undici": 6.29.1
   # The same undici advisories on 6.x, through `@sentry/react-native`'s `@sentry/cli`
   "@sentry/cli>undici": 6.29.1
+  # GHSA-ghv9-86vm-4v8m, through `@modelcontextprotocol/sdk`, `execa`, Expo and electron-builder
+  "cross-spawn@>=7.0.0 <7.1.0": 7.1.2
+  # GHSA-3g3m-2fjr-6pw4, through the Sentry bundler plugins and Expo
+  "glob@>=13.0.0 <13.0.7": 13.0.7
 
 # A dependency is keyed by its peers' names alone, not by the peers' own peer
 # graphs, so one `vitest` serves every workspace. Keyed in full, a peer's own
