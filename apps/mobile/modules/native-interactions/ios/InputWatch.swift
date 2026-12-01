@@ -26,6 +26,9 @@ private let menuWithin: TimeInterval = 10
 
 /// A recognizer that watches every touch of its window and recognizes none.
 private final class TouchWatchRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
+  /// The touch being watched, the first finger of a sequence, which a second finger never stands in for.
+  private var watched: UITouch?
+
   /// Where and when the touch being watched landed, in the window's points and the system's uptime.
   private var landing: (point: CGPoint, at: TimeInterval)?
 
@@ -44,17 +47,20 @@ private final class TouchWatchRecognizer: UIGestureRecognizer, UIGestureRecogniz
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-    guard let touch = touches.first, landing == nil else { return }
+    guard let touch = touches.first, watched == nil else { return }
+    watched = touch
     landing = (touch.location(in: view), touch.timestamp)
     InputWatch.landed(at: touch.timestamp)
   }
 
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-    if let touch = touches.first, !strayed { strayed = movedPastSlop(touch) }
+    if let touch = watched, touches.contains(touch), !strayed { strayed = movedPastSlop(touch) }
   }
 
+  // Note that a second finger lifting is let pass, so the watched touch's own lifting is still heard.
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-    if let touch = touches.first, let landing, !strayed, !movedPastSlop(touch), touch.timestamp - landing.at <= tapHold {
+    guard let touch = watched, touches.contains(touch) else { return }
+    if let landing, !strayed, !movedPastSlop(touch), touch.timestamp - landing.at <= tapHold {
       InputWatch.tapped(at: touch.timestamp)
     }
     state = .failed
@@ -73,6 +79,7 @@ private final class TouchWatchRecognizer: UIGestureRecognizer, UIGestureRecogniz
 
   override func reset() {
     super.reset()
+    watched = nil
     landing = nil
     strayed = false
   }
