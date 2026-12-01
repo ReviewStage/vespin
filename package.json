@@ -44,6 +44,7 @@
     "oxlint": "1.95.0",
     "tsx": "catalog:",
     "turbo": "2.11.13",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yaml": "2.9.1"
   }
 }
