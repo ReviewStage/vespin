@@ -6,8 +6,8 @@
  * `chat_send`'s `thread_ts` and a person from the thread's tab. Each
  * message of the chat offers Reply in thread among its actions
  * (`chat-message-actions.tsx`), and one others
- * answered says so under its words with the faces of who answered
- * (`ThreadSummary`), then why the thread needs the reader in the attention
+ * answered says so under its words in Slack's thread bar, with the faces
+ * of who answered and when the last did (`ThreadSummary`), then why the thread needs the reader in the attention
  * ink ("2 replies · Asked you", "Mentioned you", "Reminder"), by the rule
  * the Inbox counts it by, so a thread asking them is not missed, else where
  * its ask stands, muted ("Answered", "Waiting on Grace Hopper"); a root
@@ -23,11 +23,12 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { ThreadReplies, ThreadRule } from "@repo/ui";
+import type { ConversationPlace } from "@repo/ui/conversation";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { createContext, type ReactNode, use } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { usePerson } from "../member-directory.js";
-import { useThreadMark } from "./manager-chat-ask.js";
+import { useThreadAnswers, useThreadMark } from "./manager-chat-ask.js";
 
 /** The words of a thread's presses and its box, as every client says them. */
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
@@ -68,6 +69,13 @@ function replierFaces(
   return faces;
 }
 
+/** The later of two moments, either of which may be missing. */
+function latestOf(a: number | undefined, b: number | undefined): number | undefined {
+  if (a === undefined) return b;
+
+  return b === undefined ? a : Math.max(a, b);
+}
+
 /** The summary of a thread under the message it stands on, which opens it, marked with where its asks stand; none where no one answered it and it asks nothing. */
 export function ThreadSummary({
   agentId,
@@ -88,15 +96,20 @@ export function ThreadSummary({
   onOpen: () => void;
 }): ReactNode {
   const answered = replies ?? [];
-  const mark = useThreadMark(agentId, [root, ...answered.map(({ message }) => message.id)]);
+  const messages = [root, ...answered.map(({ message }) => message.id)];
+  const mark = useThreadMark(agentId, messages);
+  const inbox = useThreadAnswers(messages);
+  // Note that an answer given in the Inbox stands among the thread's replies, so it counts as one and may be the latest, as the thread's tab lays it.
+  const count = answered.length + inbox.count;
+  const lastAt = latestOf(answered.at(-1)?.message.createdAt, inbox.lastAt);
 
-  if (answered.length === 0 && mark === undefined) return null;
+  if (count === 0 && mark === undefined) return null;
 
   // Note that a thread asking something before anyone answered offers Reply in thread in the count's place, beside where its ask stands.
   return (
     <ThreadReplies
-      count={answered.length}
-      label={answered.length === 0 ? THREAD_WORDS.REPLY : undefined}
+      count={count}
+      lastAt={lastAt}
       faces={replierFaces(answered, face)}
       open={open}
       mark={mark}
@@ -134,4 +147,14 @@ export const ThreadDoorsProvider = ThreadDoorsContext.Provider;
 /** Where the chat opens its threads; none where nothing beside it shows one, and its messages offer no thread. */
 export function useThreadDoors(): ThreadDoors | undefined {
   return use(ThreadDoorsContext);
+}
+
+const ChatPlaceContext = createContext<ConversationPlace | undefined>(undefined);
+
+/** Hands a Manager's chat where its page keeps it scrolled across visits (`manager-page-held.ts`). */
+export const ChatPlaceProvider = ChatPlaceContext.Provider;
+
+/** Where the chat's page keeps it scrolled; none where nothing does, and the chat opens at its end each time. */
+export function useChatPlace(): ConversationPlace | undefined {
+  return use(ChatPlaceContext);
 }

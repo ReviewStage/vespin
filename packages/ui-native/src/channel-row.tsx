@@ -1,23 +1,20 @@
-// channel-row.tsx -- a Manager's chat drawn as a team channel, as the panel's `ChannelMessage` draws it: who sent a message by their face and name over its words, a thread's replies summed under the message they answer, the line over a reply also sent to the chat naming its thread, the note under it in its thread saying so, and the rule over a thread's replies.
+// channel-row.tsx -- a Manager's chat drawn as a team channel, as the panel's `ChannelMessage` draws it: who sent a message by their face and name over its words, a thread's replies summed under the message they answer, and the rule over a thread's replies.
 //
 // Note that it is drawn of React Native views, the faces alone SwiftUI's in a host of their own, because the transcript it stands in is React Native's own list (`AgentTranscript`) and no system piece draws a chat's row.
 
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
-import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
-import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import { SymbolView } from "expo-symbols";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import { GLYPH, glyphSymbol } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { Avatar, ManagerFace } from "./marks.js";
 import { MetaReason } from "./meta-reason.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
+import { type MessageReminded, NativeReminderMark } from "./reminder-mark.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender, ChatThreadMark } from "./transcript-model.js";
 
@@ -39,12 +36,6 @@ const HOLD_OPENS_NOTHING = () => undefined;
 /** How many of a thread's repliers' faces its summary shows, the rest counted in its words alone, as the panel's shows three. */
 const REPLIER_FACES = 3;
 
-/** How far the summary's press reaches past its line, above and below, so a short line takes a press across the system's least target. */
-const SUMMARY_REACH = { top: 10, bottom: 10 } as const;
-
-/** What a press on the line over a reply also sent to the chat is heard to do. */
-const REPLIED_TO_HINT = "Opens the thread";
-
 const styles = StyleSheet.create({
   seated: { flexDirection: "row", alignItems: "flex-start" },
   // Note that a reminded message's tint reaches a step past its seat and its words, as the panel's row wash does, so its face and words keep their places.
@@ -54,21 +45,21 @@ const styles = StyleSheet.create({
     paddingVertical: SPACE.TIGHT,
     borderRadius: RADIUS.BLOCK,
   },
-  reminder: { flexDirection: "row", alignItems: "center", gap: 4 },
   seat: { width: CHANNEL_SEAT },
   body: { flex: 1, minWidth: 0, gap: SPACE.TIGHT },
   head: { flexDirection: "row", alignItems: "baseline", gap: SPACE.TIGHT + 2 },
   name: { flexShrink: 1, fontWeight: "600" },
   // Note that a name's press gives way as its words do, so a long name is cut rather than pushing its time out.
   sender: { flexShrink: 1 },
+  // Note that the bar is at least the system's least target tall, so it takes a finger's press without reaching past its own outline.
   summary: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
-    maxWidth: "100%",
+    alignSelf: "stretch",
+    minHeight: PRESS_SIZE,
     gap: 6,
   },
-  repliedTo: { alignSelf: "flex-start", maxWidth: "100%" },
+  summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.TIME },
   faces: { flexDirection: "row", gap: 2 },
   rule: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW },
   ruleLine: { flex: 1, height: StyleSheet.hairlineWidth },
@@ -177,7 +168,7 @@ export function ChannelMessage({
   opens,
   stamp,
   onOpenLink,
-  reminded = false,
+  reminded,
   children,
 }: {
   readonly sender: ChatSender;
@@ -187,8 +178,8 @@ export function ChannelMessage({
   readonly onOpenLink?: ((address: string) => void) | undefined;
   /** When it was sent, as its head says it; none where it is not known. */
   readonly stamp?: string | undefined;
-  /** Whether the reader's reminder on its thread stands on it and came due. */
-  readonly reminded?: boolean | undefined;
+  /** The reader's reminder on its thread, where it stands on it and came due; none otherwise. */
+  readonly reminded?: MessageReminded | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
@@ -228,41 +219,35 @@ export function ChannelMessage({
     </View>
   );
 
-  if (!reminded) return seated;
+  if (reminded === undefined) return seated;
 
   return (
     <View style={[styles.reminded, { backgroundColor: colors.ATTENTION_TINT }]}>
-      <ReminderLine />
+      <ReminderLine reminded={reminded} />
       {seated}
     </View>
   );
 }
 
-/** The quiet line over a message the reader's reminder came due on: the clock and Reminder, in the muted ink, past the seat where the words start. */
-function ReminderLine() {
-  const colors = useColors();
-  const size = useScaledSize(ROLE_SIZE.TIME);
-
+/** The quiet line over a message the reader's reminder came due on: the clock, Reminder, and when it was for, in the muted ink, past the seat where the words start. */
+function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
-    <View style={[styles.reminder, { paddingStart: CHANNEL_SEAT }]}>
-      <SymbolView
-        name={glyphSymbol(GLYPH.TIME)}
-        size={size}
-        tintColor={colors.TEXT_MUTED}
-        accessibilityElementsHidden
-      />
-      <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{REMIND_WORDS.DUE}</Text>
+    <View style={{ paddingStart: CHANNEL_SEAT }}>
+      <NativeReminderMark at={reminded.at} onRemove={reminded.onRemove} />
     </View>
   );
 }
 
 /**
- * A thread's summary under the message it hangs on: up to three of its
- * repliers' faces and how many replies it holds, in the ink a link stands
- * in, which opens the thread (`onOpen`), then why it needs the reader or
- * where its asks stand (`MetaReason`), as the panel's summary says it; Reply
- * in thread beside the reason where no one answered yet, and none where no
- * one answered and it says nothing.
+ * A thread's summary under the message it hangs on, as the panel's thread
+ * bar stands at rest: a quiet row across the column, no outline, that opens
+ * the thread wherever it is pressed (`onOpen`), holding up to three of its
+ * repliers' faces, how many replies it holds in the accent's ink, and why it
+ * needs the reader or where its asks stand (`MetaReason`); Reply in thread
+ * in the count's place where no one answered yet, and none where no one
+ * answered and it says nothing. Note that a touch screen has no hover to
+ * show the panel's outline and last reply on, so the last reply's time is
+ * heard by VoiceOver alone.
  */
 export function ThreadReplies({
   thread,
@@ -278,77 +263,35 @@ export function ThreadReplies({
 
   if (thread.replies === 0 && thread.reason === undefined) return null;
 
+  const heard = [thread.words, thread.reason?.words, thread.last].filter(
+    (words) => words !== undefined,
+  );
+
   return (
     <Press
       accessibilityRole="button"
-      accessibilityLabel={
-        thread.reason === undefined ? thread.words : `${thread.words}, ${thread.reason.words}`
-      }
-      hitSlop={SUMMARY_REACH}
+      accessibilityLabel={heard.join(", ")}
       style={styles.summary}
       onPress={() => onOpen(thread.root)}
     >
-      <View style={styles.faces}>
-        {thread.repliers.slice(0, REPLIER_FACES).map((sender) => (
-          <SenderFace
-            key={sender.manager ? "manager" : (sender.userId ?? sender.name)}
-            sender={sender}
-            faces={faces}
-            size={faceSize}
-          />
-        ))}
-      </View>
-      {/* Note that the count and the reason are one text that shrinks beside the faces, so a long reason wraps inside the row at the largest sizes rather than running off its edge. */}
-      <Text
-        style={{ flexShrink: 1, fontSize: ROLE_SIZE.TIME, fontWeight: "600", color: colors.TEXT }}
-      >
-        {thread.words}
+      {thread.repliers.length === 0 ? null : (
+        <View style={styles.faces}>
+          {thread.repliers.slice(0, REPLIER_FACES).map((sender) => (
+            <SenderFace
+              key={sender.manager ? "manager" : (sender.userId ?? sender.name)}
+              sender={sender}
+              faces={faces}
+              size={faceSize}
+            />
+          ))}
+        </View>
+      )}
+      {/* Note that the count and the reason are one text that shrinks beside the faces, so it wraps inside the row at the largest sizes rather than running off its edge. */}
+      <Text style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}>
+        <Text style={{ fontWeight: "600", color: colors.ACCENT_TEXT }}>{thread.words}</Text>
         {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
       </Text>
     </Press>
-  );
-}
-
-/**
- * The line over a reply also sent to the chat, where it stands at the
- * chat's top: "replied to a thread:" muted, then its root's words
- * (`excerpt`) on the rest of one line, which opens the thread (`onOpen`), as
- * Slack heads a reply sent to the channel too.
- */
-export function RepliedTo({
-  excerpt,
-  onOpen,
-}: {
-  readonly excerpt: string;
-  readonly onOpen: () => void;
-}) {
-  const colors = useColors();
-
-  return (
-    <Press
-      accessibilityRole="button"
-      accessibilityLabel={`${CHAT_THREAD_WORDS.REPLIED_TO} ${excerpt}`}
-      accessibilityHint={REPLIED_TO_HINT}
-      hitSlop={SUMMARY_REACH}
-      style={styles.repliedTo}
-      onPress={onOpen}
-    >
-      <Text numberOfLines={1} style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
-        {`${CHAT_THREAD_WORDS.REPLIED_TO} `}
-        <Text style={{ fontWeight: "600", color: colors.TEXT }}>{excerpt}</Text>
-      </Text>
-    </Press>
-  );
-}
-
-/** The quiet line under a thread's reply that was also sent to the chat, saying so in muted words that take no press, as Slack marks one. */
-export function AlsoSentNote() {
-  const colors = useColors();
-
-  return (
-    <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
-      {CHAT_THREAD_WORDS.ALSO_SENT}
-    </Text>
   );
 }
 

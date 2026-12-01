@@ -8,6 +8,7 @@ import {
   RESOLVE,
   unnamedStep,
 } from "@repo/features/inbox-ask-words";
+import { type InboxRow, inboxThreadOfRow } from "@repo/features/inbox-digest";
 import {
   doDecision,
   EMPTY_INBOX_DRAFT,
@@ -22,14 +23,19 @@ import {
   withStep,
   withValue,
 } from "@repo/features/inbox-draft";
+import { waitingOnWords } from "@repo/features/inbox-feed-model";
 import {
+  ANSWER_TONE,
   decideButtons,
   INBOX_MEDIA,
   INBOX_READ_MARK,
   type InboxKnownAsk,
+  type InboxThreadMessage,
   isUnread,
   knownAsk,
+  sentStamp,
 } from "@repo/features/inbox-list-model";
+import { type InboxAnsweredAsk, inboxAnsweredAsks } from "@repo/features/inbox-settled-asks";
 import {
   filesLost,
   UNDELIVERED_FILES_LOST,
@@ -44,6 +50,7 @@ import {
   INBOX_STATUS,
   type InboxField,
   type InboxItem,
+  type InboxMessage,
   type InboxOption,
   type InboxOptionMedia,
   type InboxOptionPage,
@@ -53,7 +60,8 @@ import {
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
+import { CHAT_ASK, chatAskOf } from "@repo/features/manager-chat-ask";
+import { cardTitle } from "@repo/features/plain-words";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANSWER_FIELD,
@@ -72,22 +80,26 @@ import {
   ChoiceList,
   type ChoiceMedia,
   Composer,
-  ComposerCheck,
   ComposerFoot,
   ComposerInCard,
   GLYPH,
+  HeldAsk,
   MentionSuggestions,
+  type MessageParts,
   type PictureRef,
   ResolvableAsk,
   SkillSuggestions,
   StepList,
   SteppedBack,
+  type ThreadMessage,
   type UndeliveredLine,
 } from "@repo/ui-native";
 import { Predicate } from "effect";
 import { type ReactNode, useMemo, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
 import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
+import { messageFiles } from "../inbox/message-files.js";
+import type { ThreadFiles } from "../inbox/use-inbox.js";
 import { type ThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import {
@@ -437,11 +449,12 @@ function AskControls({
  * the agent's message rather than here, since the thread draws a settled
  * ask's files there.
  */
-export function SettledAskCard({
+function SettledAskCard({
   ask,
   draft,
   title,
   links,
+  doors,
 }: {
   readonly ask: InboxKnownAsk;
   readonly draft: InboxDraft;
@@ -449,13 +462,19 @@ export function SettledAskCard({
   readonly title: string;
   /** What a link or a chip in an option's or a step's words opens with, as the open card's. */
   readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
+  /** What its options' media is drawn from and opened by, where the card stands for an ask still open whose message draws its media no other way, as one held for another member; none where the message draws its media itself. */
+  readonly doors?: OptionMediaDoors | undefined;
 }): ReactNode {
   const linked = { repository: links.repository, onOpenLink: links.openLink };
 
   if (ask.type === INBOX_ASK.DECIDE) {
     return (
       <ChoiceList
-        choices={ask.options.map((option) => ({ label: option.label, detail: option.detail }))}
+        choices={ask.options.map((option) =>
+          doors === undefined
+            ? { label: option.label, detail: option.detail }
+            : cardChoice(option, doors),
+        )}
         recommended={recommendedLabels(ask)}
         picked={draft.choices}
         multiple={ask.multiple === true}
@@ -483,19 +502,190 @@ export function SettledAskCard({
   return <AnswerFields fields={cardFields(ask.fields, draft)} />;
 }
 
+/** What a reply draws of the answer it carries (`answeredParts`), each named, so it stands over what the reply carried before. */
+interface AnsweredParts {
+  readonly answered: ThreadMessage["answered"];
+  readonly stamp: ThreadMessage["stamp"];
+  readonly values: ThreadMessage["values"];
+}
+
+/**
+ * What a reply that answered an ask draws of its answer, as the classic
+ * thread draws it wherever the reply stands, its page or a feed card: the
+ * ask's card at its head, its picks checked (`SettledAskCard`), saying all
+ * its stamp and values would but for a do's press, which its stamp still
+ * says; and its stamp and values alone where it answered no ask with
+ * controls (`answered` none).
+ */
+export function answeredParts(
+  message: Pick<InboxThreadMessage, "stamp" | "values">,
+  answered: InboxAnsweredAsk | undefined,
+  card: {
+    readonly title: string;
+    readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
+  },
+): AnsweredParts {
+  const { stamp } = message;
+
+  return {
+    answered:
+      answered === undefined ? undefined : (
+        <SettledAskCard
+          ask={answered.ask}
+          draft={answered.draft}
+          title={card.title}
+          links={card.links}
+        />
+      ),
+    values: answered === undefined ? message.values : undefined,
+    stamp:
+      stamp === undefined || answered?.stamped === false
+        ? undefined
+        : { words: stamp.words, ahead: stamp.tone === ANSWER_TONE.AHEAD },
+  };
+}
+
+/** What a link or a chip in an Inbox message's words, or its ask's options, opens with. */
+export type RowMessageLinks = Pick<OptionMediaDoors, "repository" | "openLink">;
+
+/** An item's files as a surface away from its thread reads them, where a video the system's player cannot read opens, and what they are read under where the surface's pictures are another owner's (`pictureScope`). */
+export interface RowFiles {
+  readonly files: ThreadFiles;
+  readonly openElsewhere: () => void;
+  readonly scope?: ((drawn: ReactNode) => ReactNode) | undefined;
+}
+
+/**
+ * An Inbox item's messages, `thread` read off its row's tail
+ * (`inboxThreadMessages`), each as the classic thread draws it wherever it
+ * stands away from its own page, a feed's card or a Manager's thread: its
+ * files over its words and the pictures its words name as their chips, read
+ * through `files` (`messageFiles`), and the answer a reply carries, the
+ * ask's card at its head with its picks checked (`answeredParts`). Note that
+ * the latest answer is stamped, and its card read, by the ask its whole
+ * thread holds (`digest.answeredAsk`), since its ask may stand before the
+ * tail the row carries; `read` is the messages `thread` was read from, the
+ * row's tail, or the whole thread where a page read it.
+ */
+export function rowMessageParts(
+  item: InboxRow,
+  thread: readonly InboxThreadMessage[],
+  links: RowMessageLinks,
+  files: RowFiles,
+  read: readonly InboxMessage[] = item.digest.tail,
+): readonly { readonly message: InboxThreadMessage; readonly parts: MessageParts }[] {
+  const { answeredAsk } = item.digest;
+  const tail = read;
+  const latest = tail.at(-1);
+  const askedId = latest?.answers?.ask;
+
+  const latestStamp =
+    latest?.answers === undefined || answeredAsk === undefined
+      ? undefined
+      : sentStamp(latest.answers, answeredAsk);
+
+  const answered = inboxAnsweredAsks(
+    tail,
+    askedId === undefined || answeredAsk === undefined
+      ? undefined
+      : new Map([[askedId, answeredAsk]]),
+  );
+
+  const card = { title: cardTitle(item.title), links };
+
+  return thread.map((message) => {
+    const stamp = message.id === latest?.id ? (latestStamp ?? message.stamp) : message.stamp;
+
+    return {
+      message,
+      parts: {
+        words: message.words,
+        typed: message.typed,
+        ...messageFiles(message, files.files, files.openElsewhere),
+        pictureScope: files.scope,
+        ...answeredParts({ stamp, values: message.values }, answered.get(message.id), card),
+      },
+    };
+  });
+}
+
+/**
+ * The ask a Manager's chat message carries while it waits on another member
+ * than the reader, as the panel's chat stands it under the message
+ * (`ChatMessageAsk`): its controls held still, nothing picked, and whom it
+ * waits on (`HeldAsk`); none where it waits on the reader, whose thread's
+ * box holds it, was answered, or asks nothing this build knows.
+ */
+export function heldChatAsk(
+  row: InboxRow | undefined,
+  readerId: string | undefined,
+  links: RowMessageLinks,
+  media: ((itemId: string) => HeldAskMedia) | undefined,
+): ReactNode {
+  if (row === undefined) return undefined;
+  const ask = chatAskOf(rowItem(row), readerId);
+
+  if (ask?.kind !== CHAT_ASK.OTHER) return undefined;
+  const held = media?.(row.id);
+
+  // Note that the options' media stands on the held card, read under the ask's own item, since the chat's message draws none of it.
+  const doors: OptionMediaDoors | undefined =
+    held === undefined
+      ? undefined
+      : {
+          source: held.files.files.sourceOf,
+          retry: held.files.files.retry,
+          openPage: held.openPage,
+          openLink: links.openLink,
+          openVideoElsewhere: held.files.openElsewhere,
+          repository: links.repository,
+        };
+
+  const card = (
+    <HeldAskCard ask={ask.ask} title={cardTitle(row.title)} links={links} doors={doors} />
+  );
+
+  return (
+    <HeldAsk
+      card={held?.files.scope === undefined ? card : held.files.scope(card)}
+      waiting={waitingOnWords(ask.waitsOn.name)}
+    />
+  );
+}
+
+/** What a held ask's options' media is read from: its item's files, and what opens a page an option names. */
+export interface HeldAskMedia {
+  readonly files: RowFiles;
+  readonly openPage: OptionMediaDoors["openPage"];
+}
+
+/** A row's item, its thread as much as its digest carries, as a read of its ask takes it. */
+export function rowItem(row: InboxRow): InboxItem {
+  return { ...row, thread: inboxThreadOfRow(row.digest, undefined) };
+}
+
 /** A withdrawn or replaced ask on its own message, stepped back with nothing picked, as the panel's `HeldAsk`. */
 export function HeldAskCard({
   ask,
   title,
   links,
+  doors,
 }: {
   readonly ask: InboxKnownAsk;
   readonly title: string;
   readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
+  /** What its options' media is drawn from, as `SettledAskCard` takes it. */
+  readonly doors?: OptionMediaDoors | undefined;
 }) {
   return (
     <SteppedBack>
-      <SettledAskCard ask={ask} draft={EMPTY_INBOX_DRAFT} title={title} links={links} />
+      <SettledAskCard
+        ask={ask}
+        draft={EMPTY_INBOX_DRAFT}
+        title={title}
+        links={links}
+        doors={doors}
+      />
     </SteppedBack>
   );
 }
@@ -551,7 +741,6 @@ export function ThreadComposer({
   place,
   doors,
   replies,
-  alsoSends = false,
 }: {
   readonly item: InboxItem;
   /** What the open ask's option media is opened and drawn by. */
@@ -572,10 +761,8 @@ export function ThreadComposer({
   readonly inCard?: boolean | undefined;
   /** The reader's replies that did not go, standing in its head over the ask, where the page over it draws none of them, as a Manager's chat thread draws no Inbox reply. */
   readonly replies?: ReactNode | undefined;
-  /** Whether its replies may go to the chat's top too, as a Manager's chat thread's may, which Also send to chat under its field ticks; none on any other thread. */
-  readonly alsoSends?: boolean | undefined;
 }) {
-  const { onDraft, note: sendNote, sendTyped, asNew, setAsNew, alsoSend, setAlsoSend } = answer;
+  const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
   // Note that the box reads its draft itself, so a key typed in it draws the box again and never the page around it.
   const { draft, answerReady, nods } = useThreadDraft(answer);
   const [pictureNote, setPictureNote] = useState<string | undefined>(undefined);
@@ -709,15 +896,6 @@ export function ThreadComposer({
     sendAs: nods ? GOT_IT_SEND : undefined,
     // Note that what a send that did not go said stands in the box's head with the pictures, beside the words it put back, as a comment's reply says it.
     head,
-    // Note that a Manager's chat thread offers to send a plain reply to the chat's top too, shut rather than gone while the box starts a new thread, because a foot that comes and goes draws the field anew and drops its keyboard.
-    foot: alsoSends ? (
-      <ComposerCheck
-        label={CHAT_THREAD_WORDS.ALSO_SEND}
-        checked={alsoSend}
-        onChange={setAlsoSend}
-        shut={asNew}
-      />
-    ) : undefined,
     dictation: dictated.dictation,
     onDropPictures: drop,
     onLongPaste: pasteText,

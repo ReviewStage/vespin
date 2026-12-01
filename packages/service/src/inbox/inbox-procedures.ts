@@ -32,7 +32,7 @@ import {
   INBOX_TAKE_BACK,
   type InboxAnswers,
   type InboxItem,
-  type InboxRemindRequest,
+  type InboxItemRemindRequest,
   type InboxReply,
   inboxAnswerHeard,
   inboxAnswerMessage,
@@ -628,7 +628,6 @@ function replyChatOf(
   reply: {
     readonly text: string;
     readonly clientKey: string;
-    readonly broadcast?: boolean | undefined;
   },
 ) {
   const written = item.thread?.findLast((message) => message.clientKey === reply.clientKey);
@@ -638,7 +637,6 @@ function replyChatOf(
     : inboxReplyChat(userId, agent, item.key, {
         text: reply.text,
         inboxMessageId: written.id,
-        broadcast: reply.broadcast === true,
       });
 }
 
@@ -685,11 +683,9 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly attachments: readonly AgentAttachment[];
     readonly answers?: InboxAnswers | undefined;
     readonly revision?: number | undefined;
-    /** Whether a plain reply on a Manager's ask in its chat also stands at the chat's top. */
-    readonly broadcast?: boolean | undefined;
   },
 ) {
-  const { text, clientKey, attachments, answers, revision, broadcast } = asked;
+  const { text, clientKey, attachments, answers, revision } = asked;
 
   if (answers !== undefined) {
     return yield* answeredByReply(writer, userId, itemId, {
@@ -723,7 +719,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
     const agentSessions = yield* routedSessions<TypedTurn>(userId);
     const note = yield* chatThreadNote(agent.value, item.key);
-    const chat = yield* replyChatOf(userId, agent.value, item, { text, clientKey, broadcast });
+    const chat = yield* replyChatOf(userId, agent.value, item, { text, clientKey });
     yield* steerAgent(agentSessions, writer, userId, agent.value, {
       text: `${inboxThreadMessage(item, text)}${note}`,
       attachments,
@@ -864,15 +860,22 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { id: itemId, unread, ...marked };
 });
 
-/** The item's reminder set for the member until the instant named, in epoch milliseconds, on the message of its thread named or on the item as a whole, or ended where no instant is: its id and read state, or not found where they reach no such item or its thread holds no such message. */
+/** The item's reminder set for the member until the instant named, in epoch milliseconds, on the message of its thread named or on the item as a whole, or ended where no instant is, the one that came due at `dueAt` alone where it is named: its id and read state, or not found where they reach no such item or its thread holds no such message. */
 export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   itemId: string,
   until: number | null,
   messageId: string | null = null,
+  dueAt?: number,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    remindInboxItem(userId, itemId, until === null ? null : new Date(until), messageId),
+    remindInboxItem(
+      userId,
+      itemId,
+      until === null ? null : new Date(until),
+      messageId,
+      dueAt === undefined ? undefined : new Date(dueAt),
+    ),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -883,11 +886,17 @@ export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 /** The reminder a request's body names, set on the item its path names. */
 const remindOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  input: { readonly params: { readonly id: string }; readonly body: InboxRemindRequest },
+  input: { readonly params: { readonly id: string }; readonly body: InboxItemRemindRequest },
 ) {
   const itemId = yield* pathUuid(input.params.id);
 
-  return yield* remindAsMember(userId, itemId, input.body.until, input.body.messageId ?? null);
+  return yield* remindAsMember(
+    userId,
+    itemId,
+    input.body.until,
+    input.body.messageId ?? null,
+    input.body.dueAt,
+  );
 });
 
 /**
@@ -948,7 +957,8 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       const itemId = yield* pathUuid(input.params.id);
-      const { text, clientKey, attachments = [], answers, revision, broadcast } = input.body;
+      // Note that a released client may still send broadcast, which is taken and ignored, since Dean took thread broadcast out (STAG-6962).
+      const { text, clientKey, attachments = [], answers, revision } = input.body;
 
       return yield* messageAsMember(writer, context.userId, itemId, {
         text,
@@ -956,7 +966,6 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
         attachments,
         answers,
         revision,
-        broadcast,
       });
     }),
     start: hosted.inbox.use(accountMiddleware(seams.resolveUserId)).start.effect(function* ({

@@ -15,7 +15,6 @@ import {
   BAR_TITLE,
   BUTTON_LOOK,
   Composer,
-  ComposerCheck,
   ComposerInCard,
   EditingLine,
   GLYPH,
@@ -57,11 +56,12 @@ import {
   useWholeParts,
 } from "../agents/use-agent.js";
 import { useAgentComposer } from "../agents/use-agent-composer.js";
+import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve, useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
-import { useChatFaces } from "../agents/use-managers.js";
+import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -167,16 +167,6 @@ function ThreadComposer({
     onDropPictures: composer.dropPictures,
     onLongPaste: composer.pasteText,
     head,
-    // Note that the box offers to send the reply to the chat's top too, as Slack's thread box offers Also send to channel, shut rather than gone while it holds a sent reply's words to save in place, because a foot that comes and goes draws the field anew and drops its keyboard.
-    foot:
-      composer.alsoSend === undefined ? undefined : (
-        <ComposerCheck
-          label={CHAT_THREAD_WORDS.ALSO_SEND}
-          checked={composer.alsoSend.checked}
-          onChange={composer.alsoSend.onChange}
-          shut={composer.cancelMessageEdit !== undefined}
-        />
-      ),
     focusAsk: composer.focusAsk,
     pills: composer.pills,
   };
@@ -311,6 +301,53 @@ export function ManagerThread({
 
   // Note that the rule over the thread's replies says why it needs the reader, as the chat's summary of it does.
   const threadReasons = useChatThreadReasons(id, chatView);
+  const managerName = chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown));
+
+  // The thread's own messages, its root and its replies, on which a Manager's ask may stand.
+  const threadIds = useMemo(
+    () =>
+      new Set(
+        (chatPage?.messages ?? [])
+          .filter((each) => each.id === root || each.threadRoot === root)
+          .map((each) => each.id),
+      ),
+    [chatPage?.messages, root],
+  );
+
+  // When the thread's newest message was written, once its root is read, which the reader's own mark of the thread is moved past as they read it here (`useManagerThreadLooks`), so the Inbox reads it read.
+  const newestAt = useMemo(() => {
+    const held = (chatPage?.messages ?? []).filter(
+      (each) => each.id === root || each.threadRoot === root,
+    );
+
+    if (!held.some((each) => each.id === root && each.threadRoot === null)) return undefined;
+
+    return Math.max(...held.map((each) => each.createdAt));
+  }, [chatPage?.messages, root]);
+
+  // Note that New is taken before the looks below move the reader's mark, as the page comes to the front.
+  const newLine = useThreadNewLine(id, root, chatView, readerId);
+
+  useManagerThreadLooks(
+    newestAt === undefined || shown?.kind !== AGENT_KIND.MANAGER ? undefined : id,
+    root,
+    newestAt,
+  );
+
+  const askLinks = useMemo(
+    () => ({ repository: agent?.repository ?? null, openLink }),
+    [agent?.repository, openLink],
+  );
+
+  // Note that each member's message on an ask's Inbox thread is laid among the thread's own, its answer's card checked at its head, and an ask waiting on another member stands held under its message, as the panel's thread draws them.
+  const askDrawing = useChatAskDrawing({
+    agentId: id,
+    thread: threadIds,
+    readerId,
+    managerName,
+    links: askLinks,
+    workspaceId: shown?.workspaceId,
+  });
 
   const items = useMemo(
     () =>
@@ -328,6 +365,8 @@ export function ManagerThread({
             readerName: chatFaces?.readerName,
             placeAddress,
             threadReasons,
+            asks: askDrawing.asks,
+            newLine,
           }),
     [
       chatPage,
@@ -340,6 +379,8 @@ export function ManagerThread({
       chatFaces,
       placeAddress,
       threadReasons,
+      askDrawing.asks,
+      newLine,
     ],
   );
 
@@ -464,12 +505,7 @@ export function ManagerThread({
         ask === undefined ? (
           <ThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />
         ) : (
-          <InboxItemBox
-            listed={ask.listed}
-            readerId={ask.readerId}
-            agentName={chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown))}
-            alsoSends
-          />
+          <InboxItemBox listed={ask.listed} readerId={ask.readerId} agentName={managerName} />
         )
       }
     >
@@ -505,6 +541,8 @@ export function ManagerThread({
           channel={chatFaces?.faces}
           onReact={reacting.react}
           undelivered={undelivered}
+          inboxReply={askDrawing.inboxReply}
+          chatAsk={askDrawing.chatAsk}
         />
       </PicturesProvider>
       {reminders.sheet}

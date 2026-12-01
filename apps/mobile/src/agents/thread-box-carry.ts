@@ -28,24 +28,16 @@ function keptReplyEnd(agentId: string, root: string): DraftEnd {
 
   const take = (): CarriedDraft | undefined => {
     if (room()) return undefined;
-    const kept = keptDraft(agentId, root);
+    const words = keptDraft(agentId, root)?.words ?? "";
     const pictures = keptThreadPictures(agentId, root);
     keepDraft(agentId, root, undefined);
     keepThreadPictures(agentId, root, []);
 
-    return {
-      words: kept?.words ?? "",
-      files: pictures.map((picture) => picture.file),
-      ...(kept?.alsoSend === true ? { alsoSend: true } : undefined),
-    };
+    return { words, files: pictures.map((picture) => picture.file) };
   };
 
   const lay = (draft: CarriedDraft) => {
-    keepDraft(agentId, root, {
-      words: draft.words,
-      laidFor: undefined,
-      ...(draft.alsoSend === true ? { alsoSend: true } : undefined),
-    });
+    keepDraft(agentId, root, { words: draft.words, laidFor: undefined });
     keepThreadPictures(agentId, root, draft.files.map(heldPictureOf));
   };
 

@@ -66,7 +66,7 @@ import {
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
 import type { AgentInboxSearchAnswer, InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem, InboxRemindRequest } from "@repo/features/inbox-wire";
+import type { InboxItem, InboxItemRemindRequest } from "@repo/features/inbox-wire";
 import {
   acknowledgedNow,
   answeredNow,
@@ -153,6 +153,7 @@ import {
   PULL_REQUEST_FOLLOWS,
 } from "./contract/index.js";
 import { droppedRowsCount } from "./dropped-rows.js";
+import { PlatformLoopStalls } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
@@ -308,7 +309,6 @@ export type AgentClient = Pick<
   | "stop"
   | "rewind"
   | "clear"
-  | "move"
   | "warm"
   | "runAction"
   | "stopRunAction"
@@ -494,9 +494,15 @@ const INBOX_QUEUED_WRITE = {
   READ_ALL: "agents.inboxReadAll",
 } as const;
 
-/** A reminder's body as the service takes it: its message named only where one is and the reminder is set, so a clear, or a reminder on the whole thread, sends what a client before messages could be named sent. */
-function reminderBody(until: number | null, messageId: string | undefined): InboxRemindRequest {
-  return until === null || messageId === undefined ? { until } : { until, messageId };
+/** A reminder's body as the service takes it: its message named only where one is and the reminder is set, and the instant a cleared one came due at only where one is named, so a clear, or a reminder on the whole thread, sends what a client before either sent. */
+function reminderBody(
+  until: number | null,
+  messageId: string | undefined,
+  dueAt: number | undefined,
+): InboxItemRemindRequest {
+  if (until === null) return dueAt === undefined ? { until } : { until, dueAt };
+
+  return messageId === undefined ? { until } : { until, messageId };
 }
 
 /** The transcript a window holds, as the slice keys it. */
@@ -567,6 +573,16 @@ export function composeAgents(
     const asked = askedOf(dependencies, http);
     const { client } = dependencies;
 
+    // Note that a transcript's follow runs on the fiber of the window's hold, which carries none of the platform's seams the composer was built beside, so the loop stalls are taken here and handed on to it.
+    const loopStalls = yield* Effect.serviceOption(PlatformLoopStalls);
+
+    /** `follow` beside the platform's loop stalls, where it hears them. */
+    const besidePlatform = <A, E, R>(follow: Effect.Effect<A, E, R>) =>
+      Option.match(loopStalls, {
+        onNone: () => follow,
+        onSome: (stalls) => Effect.provideService(follow, PlatformLoopStalls, stalls),
+      });
+
     const transcripts = yield* transcriptFollows({
       seal: (key, poll, userId, after, cursor) =>
         asked(
@@ -605,14 +621,17 @@ export function composeAgents(
               ? queues.held(key.agentId, answers)
               : Effect.succeed(heldTranscript(answers)),
             (held) =>
-              followTranscript(
-                transcripts,
-                key,
-                {
-                  newest: () => asked(client.messagesNewest(key.agentId, key.callId, true)),
-                  after: (after) => asked(client.messagesNow(key.agentId, after, key.callId, true)),
-                },
-                held,
+              besidePlatform(
+                followTranscript(
+                  transcripts,
+                  key,
+                  {
+                    newest: () => asked(client.messagesNewest(key.agentId, key.callId, true)),
+                    after: (after) =>
+                      asked(client.messagesNow(key.agentId, after, key.callId, true)),
+                  },
+                  held,
+                ),
               ),
           ),
         ),
@@ -1485,7 +1504,9 @@ function composed(
         managerThreads.remindingThread({ agentId, thread, until, messageId }),
         Effect.map(
           Effect.tap(
-            asked(client.remindThread(agentId, thread, reminderBody(until, messageId), key)),
+            asked(
+              client.remindThread(agentId, thread, reminderBody(until, messageId, undefined), key),
+            ),
             (answered) => ("thread" in answered ? Effect.void : managerThreads.redrawn),
           ),
           (answered) =>
@@ -1706,14 +1727,15 @@ function composed(
     /** An item's reminder set for an instant, or canceled, drawn at once; whether it is read stands as it was. */
     const reminded = inboxWrite<AgentInboxRemindParams, AgentInboxReadStateView>(
       ({ itemId }) => [itemId],
-      ({ itemId, until, messageId }) => ({
+      ({ itemId, until, messageId, dueAt }) => ({
         kind: INBOX_CHANGE.REMINDED,
         itemId,
         until,
         messageId: until === null ? undefined : messageId,
+        dueAt: until === null ? dueAt : undefined,
       }),
-      ({ itemId, until, messageId }, key) =>
-        asked(client.remindInboxItem(itemId, reminderBody(until, messageId), key)),
+      ({ itemId, until, messageId, dueAt }, key) =>
+        asked(client.remindInboxItem(itemId, reminderBody(until, messageId, dueAt), key)),
       {
         name: INBOX_QUEUED_WRITE.REMIND,
         input: agentInboxRemindParamsSchema,
@@ -1878,7 +1900,6 @@ function composed(
     AGENTS_STOP: ({ agentId }) => asked(client.stop(agentId)),
     AGENTS_REWIND: declaredWrite(dependencies.pool, rewound),
     AGENTS_CLEAR: ({ agentId }) => asked(client.clear(agentId)),
-    AGENTS_MOVE: ({ agentId, runsOn }) => asked(client.move(agentId, runsOn)),
     AGENTS_BOOT: ({ agentId }) => asked(client.boot(agentId)),
     AGENTS_WARM: ({ agentId, chat, holder }) =>
       asked(

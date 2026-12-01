@@ -18,8 +18,10 @@ import {
   inboxRowsMerged,
   inboxRowsWhere,
   type PlacedInboxRow,
+  type ThreadMessage,
   threadMessagesWhere,
   threadOfRows,
+  threadsMessagesWhere,
 } from "@repo/host/inbox-rows";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import type { Collection, InitialQueryBuilder } from "@tanstack/react-db";
@@ -139,6 +141,46 @@ export function useThreadMessages(
   const rows = kept.status === WINDOW_READ.ROWS && kept.settled ? kept.rows : undefined;
 
   return useMemo(() => (rows === undefined ? undefined : threadOfRows(rows)), [rows]);
+}
+
+/** No threads' messages read, as `useThreadsMessages` answers before its query loads or where none is named. */
+const NO_THREADS_MESSAGES: ReadonlyMap<string, readonly InboxMessage[]> = new Map();
+
+/**
+ * The messages of each thread `threadIds` names, oldest first, by the
+ * thread, read in one query from the kind they are kept in on disk, as
+ * `useThreadMessages` reads one thread's, such as a Manager's thread
+ * reading its asks' whole Inbox threads; none where nothing keeps them or
+ * before the query has loaded, so its reader stands on the rows' tails.
+ */
+export function useThreadsMessages(
+  threadIds: readonly string[],
+): ReadonlyMap<string, readonly InboxMessage[]> {
+  const source = useInboxRowsSource();
+  const standing = useStanding(source);
+  const messages = standing === undefined ? undefined : source.messages();
+
+  const kept = useWindow((q) =>
+    threadIds.length === 0 || messages === undefined
+      ? undefined
+      : q
+          .from({ message: messages })
+          .where(({ message }) => threadsMessagesWhere(message, threadIds)),
+  );
+
+  const rows = kept.status === WINDOW_READ.ROWS && kept.settled ? kept.rows : undefined;
+
+  return useMemo(() => {
+    if (rows === undefined) return NO_THREADS_MESSAGES;
+    const byThread = new Map<string, ThreadMessage[]>();
+
+    for (const row of rows)
+      byThread.set(row.threadId, [...(byThread.get(row.threadId) ?? []), row]);
+
+    return new Map(
+      [...byThread].map(([threadId, held]) => [threadId, threadOfRows(held)] as const),
+    );
+  }, [rows]);
 }
 
 /** No kept message answers a search: what one reads before its query answers, or where nothing is typed. */

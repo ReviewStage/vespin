@@ -5,7 +5,6 @@ import { Database } from "@repo/database/core/query";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { listMemories, MEMORY_OUTCOME } from "@repo/database/models/memory-store";
 import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import type { StoredAutomationOrigin } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { memory } from "@repo/database/schemas/memory";
@@ -15,7 +14,6 @@ import { getTestDB, joinWorkspace, openRunningTurn, openWorkspace } from "@repo/
 import { AGENT_TOOL, CLAUDE_CODE_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { Effect, Option } from "effect";
 import {
   ACTION_RESULT_STATUS,
@@ -48,19 +46,13 @@ import { runAgentForget, runAgentRemember } from "./memory-tools.js";
 
 const FACT = "The web server's store tests run on PGlite through test:store.";
 
-/** A member in a workspace of their own with Memory on, and an agent there. */
+/** A member in a workspace of their own, and an agent there. */
 const openAgent = (automationOrigin?: StoredAutomationOrigin) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const userId = `user-${randomUUID()}`;
     yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
     const workspaceId = yield* openWorkspace(userId);
-    yield* setWorkspaceExperiment({
-      organizationId: workspaceId,
-      experiment: EXPERIMENT.MEMORY,
-      on: true,
-      by: userId,
-    });
 
     const started = yield* createAgent(userId, {
       taskId: (yield* createTask(userId, { organizationId: workspaceId })).id,
@@ -154,7 +146,7 @@ function agentCall(agent: Agent): AgentCall {
   const { sessions } = recordingSessions();
 
   return {
-    caller: { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: false },
+    caller: { kind: AGENT_CALLER.AGENT, agent },
     agentSessions: sessions,
     agentSessionsAs: () => sessions,
     writer: Effect.die(new Error("a memory call writes no line")),

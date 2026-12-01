@@ -114,8 +114,6 @@ export {
   wordsHandedBack,
 } from "./composer.js";
 
-export { ComposerCheck } from "./composer-check.js";
-
 export {
   type AttachedPicture,
   AttachedPictures,
@@ -191,6 +189,12 @@ export { releaseFields } from "./field-focus.js";
 export { type FiringLook, firingLook } from "./firing-look.js";
 
 export {
+  type FloatingActionAct,
+  FloatingActionDock,
+  useFloatingRoom,
+} from "./floating-action.js";
+
+export {
   AttachRow,
   DATE_PICK_PART,
   DatePickRow,
@@ -252,6 +256,10 @@ export {
   pictureExtension,
 } from "./keep-model.js";
 
+export { keptMembers, useKept } from "./kept.js";
+
+export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
+
 export {
   NO_WRITES,
   newestValue,
@@ -292,6 +300,7 @@ export {
   Markdown,
   type MarkdownFile,
   type MarkdownVideo,
+  type MarkdownWordPicture,
   Picture,
 } from "./markdown.js";
 
@@ -326,8 +335,6 @@ export {
   type SharedThreadMention,
   type WorkspaceMentions,
 } from "./mention-source-model.js";
-
-export { MergeQueueRow } from "./merge-queue-row.js";
 
 export { useMinute, useToday } from "./minute.js";
 
@@ -416,6 +423,8 @@ export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
 
+export type { MessageReminded } from "./reminder-mark.js";
+
 export { ReviewSheet } from "./review-sheet.js";
 
 export {
@@ -482,6 +491,8 @@ export {
   type SearchFieldCommands,
   type SearchFieldStands,
 } from "./search-field-model.js";
+
+export { SectionIconSheet } from "./section-icon-picker.js";
 
 export { sectionGlyphColor, sectionInk } from "./section-ink.js";
 
@@ -601,6 +612,8 @@ export {
 } from "./task-rows.js";
 
 export {
+  HeldAsk,
+  type MessageParts,
   THREAD_MEDIA,
   type ThreadDrawing,
   type ThreadEvent,
@@ -637,6 +650,7 @@ export {
 
 export {
   type ChatCardPicture,
+  type ChatInboxReply,
   type ChatPictureSource,
   chatCardPictures,
   delegatedWorker,
@@ -692,6 +706,7 @@ export {
 } from "./window-size-class.js";
 
 export {
+  adminAction,
   newWorkspaceAction,
   SWITCHER_LOOK,
   type SwitcherAccount,
@@ -700,6 +715,7 @@ export {
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
+  workspaceSettingsAction,
 } from "./workspace-switcher.js";
 
 export { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";

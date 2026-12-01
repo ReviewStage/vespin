@@ -47,9 +47,8 @@ Owners and admins can invite people by email, upload a workspace photo, and
 connect a GitHub App installation. Within a workspace we store each task's
 name, its description (a Markdown document written by members and agents) with its
 full revision history, comments on the description, inbox items and their answers,
-pages that agents make, pictures and short videos added to any of these, and,
-if the Memory experiment is on, short facts agents save about how your team
-works. Every member of the workspace can see all of this. Agents record their
+pages that agents make, pictures and short videos added to any of these, and
+short facts agents save about how your team works. Every member of the workspace can see all of this. Agents record their
 browser's videos as WebM, which iPhones cannot play, so for each video an agent records
 in a cloud sandbox, we also keep an MP4 copy, made in that agent's sandbox.
 The copy is shown to the same people as its video, is deleted with it, and is
@@ -151,7 +150,11 @@ handed to an agent. Your workspace's agents can also read, post, and react as th
 any Slack channel it has been added to, private channels included, and DM you
 there, sharing the pictures, recordings, and sound clips they made, unless you
 turned Slack notifications off; your reply to such a message reaches the agent
-that sent it. So messages in those channels may reach the agent that reads them, its
+that sent it. A Manager's message there shows the Manager's name and a picture
+of its face, which we serve to anyone with its address so Slack can show it:
+the address names only the face (its character, color, and emoji or icon),
+never the Manager, you, or your workspace, and an emoji face is drawn from
+Twemoji's art, which we fetch from jsDelivr by that emoji alone. So messages in those channels may reach the agent that reads them, its
 transcript, and its traces. A private channel's messages an agent reads land
 in its transcript, which anyone who can open the task can read, whether or
 not they are in that channel. If you allow an app such as Claude Code or Cursor to connect to our MCP

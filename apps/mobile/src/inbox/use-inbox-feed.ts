@@ -1,15 +1,17 @@
-// use-inbox-feed.ts -- the Inbox as one feed on the phone: every thread the reader is in, in the chosen workspace, one entry each, in the order the shared model holds while the screen stands, and Unreads.
+// use-inbox-feed.ts -- the Inbox as one feed on the phone: every thread the reader is in, in the chosen workspace, one entry each, in the order the shared model holds while the screen stands, narrowed to Needs you or Unread.
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   type FeedEntry,
+  type FeedList,
+  type FeedListShown,
   type FeedOrdered,
-  type FeedUnreadsShown,
+  feedListed,
+  feedNeedsYouCount,
   feedOrder,
   feedUnreadCount,
-  feedUnreads,
   inboxFeedEntries,
 } from "@repo/features/inbox-feed-model";
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
@@ -29,7 +31,8 @@ import { useMemo, useState } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
-import { useChosenInbox } from "./use-inbox.js";
+import { useInboxShown } from "./inbox-shown.js";
+import { useChosenInbox, useInboxBadge } from "./use-inbox.js";
 import { useManagerThreads } from "./use-manager-threads.js";
 
 /** One entry of the phone's feed: an Inbox row under what holds it, a Manager's chat thread with its asks, or an agent the reader started that failed. */
@@ -51,15 +54,23 @@ export function useInboxFeedOn(): boolean {
 /** No entry, the same array every render while nothing is read. */
 const NO_THREADS: readonly never[] = [];
 
-/** No key held, as Unreads holds none while it is off. */
+/** No key held, as a list holds none as it is chosen. */
 const NO_KEYS: readonly string[] = [];
 
 /** The feed as the screen draws it. */
 export interface InboxFeedShown {
-  /** The entries in the order the screen holds, Unreads' alone while it stands. */
+  /** The entries in the order the screen holds, those the list chosen shows. */
   readonly entries: readonly PhoneFeedEntry[];
-  /** How many entries are unread, which Unreads counts. */
+  /** How many entries are unread, which Unread counts. */
   readonly unreads: number;
+  /** How many entries need the reader, which Needs you counts, as the tab's badge does. */
+  readonly needing: number;
+  /** How many entries the feed holds under every list, which says the feed drew though the list chosen shows none. */
+  readonly held: number;
+  /** Where the Manager threads read stands, which an empty Needs you waits on before saying the reader is caught up, since a mention in a thread needs them. */
+  readonly threads: ThreadsRead;
+  /** Reads the Manager threads again after their read failed, as an empty Needs you's Try again asks it. */
+  readonly retryThreads: () => void;
   /** Every entry unread, which Mark all as read marks. */
   readonly unread: readonly PhoneFeedEntry[];
   /** Where the account's Inbox read stands, so an empty feed says it still reads, or could not. */
@@ -71,52 +82,43 @@ export interface InboxFeedShown {
   readonly workspaceId: string | undefined;
 }
 
-/** What the feed holds between deliveries: the entries it placed, whether Unreads stood, the order it holds, and what Unreads lists. */
-interface HeldFeed {
+/** Where the account's Manager threads read stands. */
+export const THREADS_READ = {
+  READING: "reading",
+  READ: "read",
+  FAILED: "failed",
+} as const;
+
+type ThreadsRead = (typeof THREADS_READ)[keyof typeof THREADS_READ];
+
+/** The feed's entries before any list narrows them, and what they were read from. */
+interface FeedEntriesRead {
   readonly entries: readonly PhoneFeedEntry[];
-  readonly unreadsOnly: boolean;
-  readonly ordered: FeedOrdered<PhoneFeedEntry>;
-  readonly unreads: FeedUnreadsShown<PhoneFeedEntry>;
-}
-
-/** The entries placed in the order `was` held (`feedOrder`), and what Unreads lists of them, keeping what it listed only while it stood before and stands still, so turning it on again lists only what is unread then (`feedUnreads`). */
-function heldFeed(
-  was: HeldFeed | undefined,
-  entries: readonly PhoneFeedEntry[],
-  unreadsOnly: boolean,
-): HeldFeed {
-  const ordered = feedOrder(was?.ordered.order, entries);
-  const kept = unreadsOnly && was?.unreadsOnly === true ? was.unreads.held : NO_KEYS;
-
-  return { entries, unreadsOnly, ordered, unreads: feedUnreads(ordered.entries, kept) };
+  readonly groupsRead: boolean;
+  readonly threads: ThreadsRead;
+  readonly retryThreads: () => void;
+  readonly readerId: string | undefined;
+  readonly workspaceId: string | undefined;
 }
 
 /**
- * The reader's feed in the chosen workspace, as the panel's draws it
+ * The reader's feed entries in the chosen workspace, as the panel's are read
  * (`@repo/features/inbox-feed-model`): their Inbox items, every one kept,
  * the Manager chat threads they are in for the workspace's Managers, their
- * asks folded in, and the agents they started that failed, each weighed at
- * the minute; ordered newest activity first as the screen opens and held so
- * from then on (`feedOrder`), and narrowed to Unreads while `unreadsOnly`
- * stands, an entry read under it keeping its place until it is turned off
- * (`feedUnreads`).
+ * asks folded in, and, where `failures` asks, the agents they started that
+ * failed, each weighed at the minute; none while `on` is off, which reads no
+ * threads.
  */
-export function useInboxFeed(unreadsOnly: boolean): InboxFeedShown {
+function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
   const { groups, read, chosen } = useChosenInbox(INBOX_WHOLE);
   const workspaceId = chosen?.id;
-  const { page } = useManagerThreads();
+  const { page, failed, retry: retryThreads } = useManagerThreads(on);
   const managers = useWorkspaceManagers(workspaceId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
-
-  const { data: feed = INBOX_FEED.READING } = useQuery({
-    ...appStateQuery,
-    select: selectInboxFeed,
-  });
-
   const now = useMinute();
 
   const agents = useAgentWindow(
-    readerId === undefined
+    !on || !failures || readerId === undefined
       ? undefined
       : { kind: AGENT_WINDOW.STARTED_BY_MEMBER, workspaceId, userId: readerId },
   );
@@ -129,35 +131,114 @@ export function useInboxFeed(unreadsOnly: boolean): InboxFeedShown {
   }, [page, managers]);
 
   const entries = useMemo(
-    () => inboxFeedEntries({ groups, threads, agents, readerId, now }),
-    [groups, threads, agents, readerId, now],
+    () =>
+      on
+        ? inboxFeedEntries({
+            groups,
+            threads,
+            agents: failures ? agents : NO_THREADS,
+            readerId,
+            now,
+          })
+        : NO_THREADS,
+    [on, failures, groups, threads, agents, readerId, now],
   );
+
+  const threadsRead = failed
+    ? THREADS_READ.FAILED
+    : page === undefined
+      ? THREADS_READ.READING
+      : THREADS_READ.READ;
+
+  return { entries, groupsRead: read, threads: threadsRead, retryThreads, readerId, workspaceId };
+}
+
+/**
+ * How many threads the Inbox's tab carries: where the feed is on, how many
+ * of its cards need the reader (`feedNeedsYouCount`), read from the same
+ * items and Manager threads the feed draws, so Needs you lists what the
+ * badge counted, as the panel's sidebar counts it (`useInboxViewCount`);
+ * else the list's count (`useInboxBadge`). None while the member turned the
+ * Inbox off.
+ */
+export function useInboxTabBadge(): number {
+  const feedOn = useInboxFeedOn();
+  const { entries } = useFeedEntries(feedOn, false);
+  const listed = useInboxBadge();
+  const shown = useInboxShown();
+
+  if (!feedOn) return listed;
+
+  return shown ? feedNeedsYouCount(entries) : 0;
+}
+
+/** What the feed holds between deliveries: the entries it placed, the list chosen, the order it holds, and what the list shows. */
+interface HeldFeed {
+  readonly entries: readonly PhoneFeedEntry[];
+  readonly list: FeedList;
+  readonly ordered: FeedOrdered<PhoneFeedEntry>;
+  readonly listed: FeedListShown<PhoneFeedEntry>;
+}
+
+/** The entries placed in the order `was` held (`feedOrder`), and what the list shows of them, keeping what it showed only while the same list stood before, so choosing a list again shows only what it takes then (`feedListed`). */
+function heldFeed(
+  was: HeldFeed | undefined,
+  entries: readonly PhoneFeedEntry[],
+  list: FeedList,
+): HeldFeed {
+  const ordered = feedOrder(was?.ordered.order, entries);
+  const kept = was?.list === list ? was.listed.held : NO_KEYS;
+
+  return { entries, list, ordered, listed: feedListed(ordered.entries, list, kept) };
+}
+
+/**
+ * The reader's feed in the chosen workspace, as the panel's draws it
+ * (`useFeedEntries`), ordered newest activity first as the screen opens
+ * and held so from then on (`feedOrder`), and narrowed to what needs the
+ * reader or what is unread as `list` says, an entry read or answered under
+ * it keeping its place until another list is chosen (`feedListed`).
+ */
+export function useInboxFeed(list: FeedList): InboxFeedShown {
+  const {
+    entries,
+    groupsRead: read,
+    threads,
+    retryThreads,
+    readerId,
+    workspaceId,
+  } = useFeedEntries(true, true);
+
+  const { data: feed = INBOX_FEED.READING } = useQuery({
+    ...appStateQuery,
+    select: selectInboxFeed,
+  });
 
   const [held, setHeld] = useState<HeldFeed | undefined>(undefined);
   let standing = held;
 
-  // Note that a delivery or a turn of Unreads places the entries anew from what was held, in the render itself, as React adjusts state that follows its props, so the held order never lags a frame behind what is drawn.
-  if (
-    standing === undefined ||
-    standing.entries !== entries ||
-    standing.unreadsOnly !== unreadsOnly
-  ) {
-    standing = heldFeed(standing, entries, unreadsOnly);
+  // Note that a delivery or another list places the entries anew from what was held, in the render itself, as React adjusts state that follows its props, so the held order never lags a frame behind what is drawn.
+  if (standing === undefined || standing.entries !== entries || standing.list !== list) {
+    standing = heldFeed(standing, entries, list);
     setHeld(standing);
   }
 
-  const { ordered, unreads } = standing;
+  const { ordered, listed } = standing;
 
   return useMemo(
     () => ({
-      entries: unreadsOnly ? unreads.entries : ordered.entries,
+      entries: listed.entries,
       unreads: feedUnreadCount(ordered.entries),
+      needing: feedNeedsYouCount(ordered.entries),
+      held: ordered.entries.length,
+      threads,
+      retryThreads,
       unread: ordered.entries.filter((entry) => entry.unread),
       feed,
       read,
       readerId,
       workspaceId,
     }),
-    [ordered, unreads, unreadsOnly, feed, read, readerId, workspaceId],
+    [ordered, listed, threads, retryThreads, feed, read, readerId, workspaceId],
   );
 }

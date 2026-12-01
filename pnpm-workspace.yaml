@@ -15,7 +15,7 @@ catalog:
   react: 19.2.8
   react-dom: 19.2.8
   ws: 8.21.3
-  ai: 7.0.184
+  ai: 7.0.185
   drizzle-orm: 1.0.0-rc.4
   drizzle-kit: 1.0.0-rc.4
   vitest: 5.1.2
@@ -75,7 +75,7 @@ catalog:
   expo-image: 58.0.18
   expo-symbols: 58.0.4
   expo-video: 58.0.13
-  jsdom: ^30.0.1
+  jsdom: ^30.1.3
   lucide-react: 1.53.0
   mermaid: 11.17.2
   pg: 8.23.1
@@ -219,9 +219,17 @@ patchedDependencies:
 # 80 ms of every launch with V8's JIT off, on the path to the first frame.
 # The patch unpacks each zone as it is first read, the data an object of
 # enumerable getters, so a lookup by name and `Object.keys` read it as
-# before. It patches the three builds that carry `unpack` (`index.js`,
-# `polyfill.js`, `polyfill-force.js`). Delete it when a release unpacks
-# zones lazily.
+# before. Its first formatter then looked up every skeleton's interval
+# format (what `formatRange` draws with) and built every range pattern from
+# it, though its own `lazyRanges` meant to defer them: the lookup was an
+# argument evaluated up front, and the matcher's spread and the formatter's
+# slots read the ranges at once. That was most of the polyfill's share of
+# an iOS launch, since `@repo/features/time-format.ts` makes its formatters
+# at module load, and the patch builds each format's ranges, and a
+# formatter's, as `formatRange` first reads them, its output the same. It
+# patches the three builds that carry this code (`index.js`, `polyfill.js`,
+# `polyfill-force.js`). Delete each part when a release does the same; an
+# upgrade regenerates the patch with `pnpm patch` against the new version.
   "@formatjs/intl-datetimeformat@8.0.3": patches/@formatjs__intl-datetimeformat@8.0.3.patch
 #
 # `expo-notifications` 58.1.8's `getPermissionsAsync` runs on Expo's one shared
@@ -269,9 +277,17 @@ patchedDependencies:
 # dismisses the search controller without the search bar's cancel, so the
 # field went back behind its button while the list kept the words typed; the
 # patch hears the controller's dismissal (`didDismissSearchController:`) and
-# clears the words, saying so as a cancel does. Delete the first when a
-# react-native-screens release carries #4851, the second when one reads a bar
-# item's symbol from the catalog, and the third when one says a dismissal.
+# clears the words, saying so as a cancel does. And a Split's secondary column
+# stands its own navigation bar over the page's native-stack header, two bars
+# stacked over an iPad's page column; the patch hides that bar while the
+# supplementary column stands beside or over it in a three-column split, where
+# the system never places its display mode button in the secondary, and stands
+# it again whenever the secondary stands alone or the split collapses. Delete
+# the first when a react-native-screens release carries #4851, the second when
+# one reads a bar item's symbol from the catalog, the third when one says a
+# dismissal, and the fourth once expo-router adopts react-native-screens'
+# Stack v5, whose `Stack.Host` owns its Split column's navigation controller
+# (react-native-screens#5215).
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 #
 # `@expo/ui` 58.0.27's `Image` colors a symbol only through a `foregroundStyle`

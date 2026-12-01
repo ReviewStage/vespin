@@ -27,12 +27,12 @@ import {
   inboxCloseRequestSchema,
   inboxCursorSchema,
   inboxItemHomeSchema,
+  inboxItemRemindRequestSchema,
   inboxMessagedSchema,
   inboxMessageRequestSchema,
   inboxReadAllRequestSchema,
   inboxReadAllSchema,
   inboxReadStateSchema,
-  inboxRemindRequestSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
   inboxTakenBackSchema,
@@ -221,7 +221,7 @@ export const inboxContract = {
         inputStructure: "detailed",
       }),
     )
-    .input(exactBodyInput(pathIdSchema, inboxRemindRequestSchema))
+    .input(exactBodyInput(pathIdSchema, inboxItemRemindRequestSchema))
     .output(EffectSchema.flip(inboxReadStateSchema)),
   /** `remindItem` under the path a desktop built before the rename still calls; goes once the releases after it are out. */
   snoozeItem: readStateProcedure
@@ -233,7 +233,7 @@ export const inboxContract = {
         inputStructure: "detailed",
       }),
     )
-    .input(exactBodyInput(pathIdSchema, inboxRemindRequestSchema))
+    .input(exactBodyInput(pathIdSchema, inboxItemRemindRequestSchema))
     .output(EffectSchema.flip(inboxReadStateSchema)),
   markAllRead: readAllProcedure
     .meta(bodyCap(READ_ALL_BODY_BYTES))

@@ -507,9 +507,10 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(tooLongMiddleware)
       .chatSend.effect(function* ({ input, context }) {
         const { agent } = yield* reachedAgent(context.userId, input.params.id);
-        const { retry, threadRoot, broadcast, ...words } = input.body;
+        // Note that a released client may still send broadcast, which is taken and ignored, since Dean took thread broadcast out (STAG-6962).
+        const { retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
         const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
-        const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot, broadcast);
+        const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot);
 
         // Note that only a Manager keeps a chat, so any other agent names none.
         if (chat === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);

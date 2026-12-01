@@ -141,6 +141,52 @@ describe("inboxThreadMessages", () => {
     expect(message?.words).toBe("The plan is in plan.pdf.");
   });
 
+  it("keeps a member's marker naming one of their pictures in the words, drawn there as its chip rather than after them, and says any other marker as its file's name", () => {
+    const item: InboxItem = {
+      id: ITEM,
+      agentId: "agent-1",
+      key: "plan",
+      revision: 1,
+      version: INBOX_WIRE_VERSION,
+      title: "The plan",
+      needsReply: false,
+      status: INBOX_STATUS.OPEN,
+      thread: [
+        {
+          id: "message-1",
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          text: "Like [Picture 1], see [File: plan.pdf].",
+          files: [
+            { attachmentId: STILL, name: "Picture 1", mediaType: "image/png", width: 4, height: 3 },
+            { attachmentId: SHOT, name: "Picture 2", mediaType: "image/png" },
+            { attachmentId: PLAN_PDF, name: "plan.pdf", mediaType: "application/pdf" },
+          ],
+          createdAt: 1_000,
+        },
+      ],
+      postedAt: 1_000,
+      updatedAt: 1_000,
+    };
+
+    const [message] = inboxThreadMessages(item, "Agent", undefined);
+
+    expect(message?.words).toBe("Like [Picture 1], see plan.pdf.");
+    expect([...(message?.named.entries() ?? [])]).toEqual([
+      [
+        "Picture 1",
+        {
+          kind: INBOX_MEDIA.PICTURE,
+          attachmentId: STILL,
+          name: "Picture 1",
+          mediaType: "image/png",
+          width: 4,
+          height: 3,
+        },
+      ],
+    ]);
+    expect(message?.media.map(({ attachmentId }) => attachmentId)).toEqual([SHOT, PLAN_PDF]);
+  });
+
   it("keeps the values an answer filled, in the order it sent them, a yes or no as its word, so a settled thread still says what was answered", () => {
     const item: InboxItem = {
       id: ITEM,

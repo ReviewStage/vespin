@@ -135,7 +135,6 @@ import {
   type AgentPinRequest,
   type AgentQueueChange,
   type AgentRenameRequest,
-  type AgentRunsOnRequest,
   type AgentServersRequest,
   type AgentStartRequest,
   agentChatSendRequestSchema,
@@ -185,6 +184,7 @@ import {
   INBOX_FILE_TYPE,
   type InboxAcknowledgeRequest,
   type InboxCloseRequest,
+  type InboxItemRemindRequest,
   type InboxMessageRequest,
   type InboxReadAllRequest,
   type InboxRemindRequest,
@@ -1550,21 +1550,6 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.agents.stopRunAction, { id: agentId, action: actionId });
   }
 
-  /** Moves one agent to another place in the same agent, answering it as it then stands. */
-  move(
-    agentId: string,
-    runsOn: AgentRunsOnRequest,
-  ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    return Effect.map(
-      hostedCall(
-        this.#hosted.agents.move,
-        { params: { id: agentId }, body: { runsOn } },
-        { as: AGENT_NOT_FOUND_RENAMES },
-      ),
-      unansweredBare,
-    );
-  }
-
   /** Starts one agent's harness on a fresh session in the same agent, answering it as it then stands. */
   clear(agentId: string): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
     return Effect.map(
@@ -1913,10 +1898,10 @@ export class HostedAgentClient {
     );
   }
 
-  /** One item's reminder set for the account as `reminder` says, for `until`, in epoch milliseconds, on the message of its thread `messageId` or on the item as a whole, or canceled where `until` is null, whether it is read standing as it was, under the idempotency key given where one is: its id and its read state; not found where the item is not one the account reaches, or its thread holds no such message. */
+  /** One item's reminder set for the account as `reminder` says, for `until`, in epoch milliseconds, on the message of its thread `messageId` or on the item as a whole, or canceled where `until` is null (the one that came due at `dueAt` alone, where it is named), whether it is read standing as it was, under the idempotency key given where one is: its id and its read state; not found where the item is not one the account reaches, or its thread holds no such message. */
   remindInboxItem(
     itemId: string,
-    reminder: InboxRemindRequest,
+    reminder: InboxItemRemindRequest,
     key?: string,
   ): Effect.Effect<AgentInboxReadStateView, never, HttpClient.HttpClient> {
     return Effect.map(

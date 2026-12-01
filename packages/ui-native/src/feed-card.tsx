@@ -34,7 +34,8 @@ import {
   useState,
 } from "react";
 import { useWindowDimensions } from "react-native";
-import { CHIP_LOOK, Chip } from "./button.js";
+import { CHIP_LOOK, Chip, type ListScopes, ScopeControl } from "./button.js";
+import { useFloatingRoom } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
@@ -42,6 +43,7 @@ import { PictureSetProvider } from "./held-menu.js";
 import { FailedMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
 import { NewAbovePill, NewAboveTop, useNewAbove } from "./new-above.js";
+import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
 import { InsidePageScroll, SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import {
@@ -102,11 +104,14 @@ export function FeedList<Entry>({
   onRefresh,
   empty,
   narrowing,
+  scopes,
 }: {
   /** The entries in the order they stand: the same array until they change. */
   readonly entries: readonly Entry[];
-  /** Whether the entries are narrowed, as Unreads narrows them; a turn of it brings in no entry counted as new. */
+  /** Whether the entries are narrowed, as Needs you or Unread narrows them; a turn of it brings in no entry counted as new. */
   readonly narrowing?: boolean | undefined;
+  /** The feed's lists as the system's segmented control, standing first under the title so they scroll away with the cards, and over the empty state where no card is; none where the feed offers none. */
+  readonly scopes?: ListScopes | undefined;
   /** Each entry's key, unique in the feed. */
   readonly keyOf: (entry: Entry) => string;
   /** Draws one entry's card, keyed by the entry; the same function until what it draws from changes, since a new one draws every card again. */
@@ -119,6 +124,7 @@ export function FeedList<Entry>({
   const draw = useCallback(({ item }: { readonly item: Entry }) => card(item), [card]);
   const keys = useMemo(() => entries.map(keyOf), [entries, keyOf]);
   const { scroll, ...newAbove } = useNewAbove(keys, narrowing === true);
+  const floatingRoom = useFloatingRoom();
 
   return (
     <PictureSetProvider>
@@ -137,11 +143,13 @@ export function FeedList<Entry>({
               scrollTargetLayout(),
               frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
               frame({ maxWidth: Number.POSITIVE_INFINITY }),
-              padding({ bottom: SPACE.PAGE }),
+              // Note that a round floating over the feed leaves its room under the last card, so the card's Send scrolls clear of it.
+              padding({ bottom: SPACE.PAGE + floatingRoom }),
             ]}
           >
             {/* Note that the top's target stands first, so the scroll's position says when the reader stands at the very top. */}
             <NewAboveTop />
+            {scopes === undefined ? null : <ScopeControl {...scopes} />}
             {empty !== undefined && empty !== null ? (
               <InsidePageScroll>{empty}</InsidePageScroll>
             ) : (
@@ -164,19 +172,24 @@ export function FeedList<Entry>({
   );
 }
 
-/** A card's head: its place's name as its chip, with no glyph, a press that opens it, muted at rest and semibold in the ink while something of it is new (`CHIP_LOOK.PLACE`), then why it needs the reader in copper (`need`), as the panel's card says it, and no acts, as the panel's card stands its head. */
+/** A card's head: its place's name as its chip, with no glyph, a press that opens it, muted at rest and semibold in the ink while something of it is new (`CHIP_LOOK.PLACE`), then why it needs the reader in copper (`need`), a reminder come due said with when it was for (`reminder`), as the panel's card says it, and no acts, as the panel's card stands its head. */
 function FeedHead({
   place,
   onOpenPlace,
   unread,
   need,
+  reminder,
 }: {
   readonly place: string;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
   /** Why the thread needs the reader ("Asked you", "Mentioned you", "Reminder"); none where it needs nothing. */
   readonly need?: string | undefined;
+  /** The reader's reminder come due, where it is why the thread needs them, said in `need`'s place with when it was for. */
+  readonly reminder?: MessageReminded | undefined;
 }) {
+  const colors = useColors();
+
   return (
     <HStack spacing={SPACE.ROW} modifiers={[padding({ horizontal: SPACE.EDGE })]}>
       <Chip
@@ -186,7 +199,23 @@ function FeedHead({
         hint={PLACE_HINT}
         onPress={onOpenPlace}
       />
-      {need === undefined ? null : <MetaReasonText reason={{ words: need, needsReader: true }} />}
+      {reminder === undefined ? null : (
+        <HStack spacing={GLYPH_GAP.COMPACT}>
+          <Text
+            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
+          >
+            ·
+          </Text>
+          <ReminderMark
+            at={reminder.at}
+            tone={REMINDER_MARK_TONE.ATTENTION}
+            onRemove={reminder.onRemove}
+          />
+        </HStack>
+      )}
+      {need === undefined || reminder !== undefined ? null : (
+        <MetaReasonText reason={{ words: need, needsReader: true }} />
+      )}
       <Spacer />
     </HStack>
   );
@@ -257,6 +286,7 @@ export function FeedCard({
   onOpenPlace,
   unread,
   need,
+  reminder,
   thread,
   onOpenThread,
   foot,
@@ -267,8 +297,10 @@ export function FeedCard({
   readonly place: string;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
-  /** Why the thread needs the reader, which its head says after its place in copper; none where it needs nothing. */
+  /** Why the thread needs the reader, which its head says after its place in copper, the card standing on the attention wash; none where it needs nothing. */
   readonly need?: string | undefined;
+  /** The reader's reminder come due, where it is why the thread needs them, which its head says with when it was for in `need`'s place. */
+  readonly reminder?: MessageReminded | undefined;
   readonly thread: FeedCardThread;
   /** Opens the whole thread, as its fold of earlier replies does. */
   readonly onOpenThread: () => void;
@@ -282,11 +314,19 @@ export function FeedCard({
   const colors = useColors();
   const { root, earlier, replies, newAt } = thread;
   const viewed = useInViewModifiers(onInView);
+  // Note that a card that needs the reader stands on a faint wash of the attention ink, beside the words its head says, as the panel's feed card does.
+  const washed = need === undefined ? viewed : [...viewed, background(colors.ATTENTION_WASH)];
 
   return (
-    <VStack alignment="leading" spacing={SPACE.ROW} modifiers={viewed}>
+    <VStack alignment="leading" spacing={SPACE.ROW} modifiers={washed}>
       <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
-      <FeedHead place={place} onOpenPlace={onOpenPlace} unread={unread} need={need} />
+      <FeedHead
+        place={place}
+        onOpenPlace={onOpenPlace}
+        unread={unread}
+        need={need}
+        reminder={reminder}
+      />
       {root === undefined ? null : <MessageView message={root} head {...drawing} />}
       {earlier === 0 ? null : (
         <WordsLine>

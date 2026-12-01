@@ -4,7 +4,13 @@ import type { InboxRow } from "@repo/features/inbox-digest";
 import { threadMessageReminder } from "@repo/features/inbox-feed-model";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
-import { type LongPressGroup, type MessageItem, TRANSCRIPT_ITEM, useMinute } from "@repo/ui-native";
+import {
+  type LongPressGroup,
+  type MessageItem,
+  type MessageReminded,
+  TRANSCRIPT_ITEM,
+  useMinute,
+} from "@repo/ui-native";
 import { type ReactNode, useMemo } from "react";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
@@ -13,7 +19,7 @@ import { useRemind } from "../screens/inbox-remind.js";
 /** What a chat's messages offer and wear of the reader's reminders, and the picker sheet a time of their own is picked in, which the screen draws beside its rows. */
 export interface ChatReminders {
   readonly groups: (item: MessageItem) => readonly LongPressGroup[];
-  readonly reminded: (item: MessageItem) => boolean;
+  readonly reminded: (item: MessageItem) => MessageReminded | undefined;
   readonly sheet: ReactNode;
 }
 
@@ -26,9 +32,9 @@ interface ChatRow {
 /** No message of the chat held yet. */
 const NO_ROWS: readonly ChatRow[] = [];
 
-/** The root of the thread a chat message stands in: the page's own where it is a thread's page, else the thread a reply also sent to the chat answers, else the message's own, a message being its own thread's root. */
+/** The root of the thread a chat message stands in: the page's own where it is a thread's page, else the thread its line offers, else the message's own, a message being its own thread's root. */
 function rootOf(item: Extract<MessageItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>, root?: string) {
-  return root ?? item.repliedTo?.root ?? item.thread?.root ?? item.place.row;
+  return root ?? item.thread?.root ?? item.place.row;
 }
 
 /**
@@ -63,7 +69,7 @@ function asksByRoot(
  * thread's one reminder on it (`AGENTS_REMIND_THREAD`), clearing the
  * reminders of the thread's asks as the feed's card does (`threadMenu`), and
  * the message it stands on offers Change reminder and Remove reminder, and
- * wears the reminder's mark once it came due, read each minute, however the
+ * wears the reminder's mark once it came due, its × removing it, read each minute, however the
  * thread is read. Only a thread the reader's threads read carries offers one,
  * so a message no one replied to, one of a thread past the read's first page,
  * a line still on its way, and the greeting offer none.
@@ -77,7 +83,7 @@ export function useChatReminders(input: {
   readonly root?: string | undefined;
 }): ChatReminders {
   const { agentId, chatMessages, rows = NO_ROWS, root } = input;
-  const { messageMenu, sheet } = useRemind();
+  const { messageMenu, removeDue, sheet } = useRemind();
   const { page } = useManagerThreads(chatMessages !== undefined);
   const reach = useMemo((): InboxReach => ({ kind: INBOX_REACH.AGENT, agentId }), [agentId]);
   const { groups } = useInboxGroupsRead(undefined, reach);
@@ -113,6 +119,7 @@ export function useChatReminders(input: {
         asks: asks.get(rootId) ?? [],
         holds: standing?.messageId === item.place.row,
         due: standing?.due === true,
+        dueAt: standing?.at,
       };
     };
 
@@ -135,10 +142,15 @@ export function useChatReminders(input: {
       reminded: (item: MessageItem) => {
         const on = standingOn(item);
 
-        return on !== undefined && on.holds && on.due;
+        if (on === undefined || !on.holds || !on.due) return undefined;
+
+        // Note that the mark's × removes the thread's own reminder alone, an ask's still ahead standing.
+        const thread = { agentId, rootId: on.rootId, remindAt: on.remindAt, asks: on.asks };
+
+        return { at: on.dueAt, onRemove: removeDue({ itemIds: [], thread }).onPress };
       },
     } satisfies Omit<ChatReminders, "sheet">;
-  }, [page, groups, rows, agentId, chatMessages, root, messageMenu, now]);
+  }, [page, groups, rows, agentId, chatMessages, root, messageMenu, removeDue, now]);
 
   return { ...reads, sheet };
 }

@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readPageById } from "@repo/database/models/task-pages";
-import { turnAsker } from "@repo/database/models/turn-asker";
+import { askAddressee } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import {
@@ -69,7 +69,7 @@ import {
   type InboxThreadPage,
   inboxThreadPage,
   type PostPicture,
-  postInboxThread,
+  postInboxThreadWithReplaced,
   readInboxItem,
   readInboxItemHome,
 } from "../../inbox/inbox-store.js";
@@ -383,7 +383,7 @@ export type InboxWriteResult =
       readonly status: typeof ACTION_RESULT_STATUS.ACCEPTED;
       readonly thread: AgentInboxLine;
       readonly open: readonly AgentThreadRow[];
-      /** Why a withdrawal changed nothing: how the thread's ask was settled before it. */
+      /** Why a withdrawal changed nothing: how the thread's ask was settled before it; or the earlier asks of its chat thread a post replaced. */
       readonly note?: string;
     }
   | InboxRefused;
@@ -459,6 +459,13 @@ const ALREADY_SETTLED = {
     `Nothing withdrawn: ${by} already closed the thread without answering it.`,
   WITHDRAWN: (reason: string) => `Nothing withdrawn: the ask was already withdrawn: ${reason}`,
 } as const;
+
+/** What a post that asked on a message of the chat says it replaced: the open asks the thread held on its other messages, by those messages' ids. */
+function replacedNote(keys: readonly string[]): string {
+  const messages = keys.length === 1 ? "message" : "messages";
+
+  return `Replaced your open ask on ${messages} ${keys.join(", ")}: a thread holds one open ask.`;
+}
 
 /** How many of a settled thread's latest messages its read carries: enough to see what came of it. */
 const SETTLED_MESSAGES_TOLD = 3;
@@ -1109,8 +1116,9 @@ function addresseeOf(to: string): string | undefined {
  * member the thread under its key was addressed to, kept as it stands, a
  * post under no key yet, a Manager's chat ask, opening a thread. A
  * first post under a key that names none waits, from a Manager, on whoever
- * asked for its turn (`turnAsker`), its owner where no member did, since a
- * Manager is shared and its ask is theirs; a coder's is refused, since its
+ * asked for its turn (`askAddressee`), its owner where no member did or
+ * another Manager's line opened it, since a Manager is shared and its ask
+ * is theirs; a coder's is refused, since its
  * first post names whom it waits on. Note that whether that person is of
  * the workspace and may see the thread is the store's to say, under the
  * lock it writes the post under (`postInboxThread`).
@@ -1149,7 +1157,7 @@ function placeOf(
         return Effect.succeed(Result.fail(INBOX_REFUSAL.NO_ADDRESSEE_NAMED));
       const target = { userId: agent.userId, conversationId: agent.conversationId };
 
-      return Effect.map(turnAsker(target), (addresseeId) => Result.succeed({ addresseeId }));
+      return Effect.map(askAddressee(target), (addresseeId) => Result.succeed({ addresseeId }));
     },
   );
 }
@@ -1231,16 +1239,31 @@ function postReady(
 ): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const thread = threadPost({ ...ready.post, key }, ready.place, ready.options);
-    const posted = yield* postInboxThread(agent, thread, ready.files, ready.options.files);
+
+    const posted = yield* postInboxThreadWithReplaced(
+      agent,
+      thread,
+      ready.files,
+      ready.options.files,
+    );
 
     if (Result.isFailure(posted)) return inboxRejected(storeRefusal(posted.failure));
+    const { item, replaced } = posted.success;
     const { taskId } = agent;
     yield* afterResponse(
       "a thread's push",
-      pushThreadPost({ item: posted.success, asked: ready.post.ask !== undefined, taskId }),
+      pushThreadPost({ item, asked: ready.post.ask !== undefined, taskId }),
     );
 
-    return yield* written(agent, posted.success);
+    yield* Effect.forEach(
+      replaced,
+      (settled) => afterResponse("a replaced thread's push", pushThreadSettled(settled.id)),
+      { discard: true },
+    );
+
+    const keys = replaced.map((settled) => settled.key);
+
+    return yield* written(agent, item, keys.length === 0 ? undefined : replacedNote(keys));
   });
 }
 

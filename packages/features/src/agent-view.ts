@@ -18,7 +18,6 @@ import {
   agentFaceRequestSchema,
   agentMessageRequestSchema,
   agentMessagesAnswerSchema,
-  agentMoveRequestSchema,
   agentPinRequestSchema,
   agentQueueChangeSchema,
   agentRenameRequestSchema,
@@ -857,8 +856,6 @@ export interface ManagerChatSending {
   readonly sentAt: number;
   /** The root of the thread it replies in, where it does, which a page draws it on its way in; none for a message of the chat itself. */
   readonly threadRoot?: string;
-  /** Whether a reply in a thread was sent to the chat's top too (`broadcast`), which Retry sends again; none for one that was not. */
-  readonly broadcast?: true;
   /** The account that sent it, whose windows alone draw it; none for one sent while nobody was signed in. */
   readonly sentBy?: string;
   /** Why the service did not take it, where it did not; none while it is on its way. */
@@ -1194,12 +1191,6 @@ export const agentStopParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
 });
 
-/** One agent moved to another place in the same agent, as the window asks it: the agent, and the cloud or one of the member's devices (`coder-host/move.ts`). */
-export const agentMoveParamsSchema = EffectSchema.Struct({
-  ...agentStopParamsSchema.fields,
-  ...agentMoveRequestSchema.fields,
-});
-
 /** An agent's chat said shown or hidden by the window or device showing it (`agentChatHoldSchema`), or a bare warm as a build older than the hold asks. */
 export const agentWarmParamsSchema = EffectSchema.Struct({
   ...agentStopParamsSchema.fields,
@@ -1513,6 +1504,8 @@ export const agentInboxRemindParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   until: EffectSchema.NullOr(countedNumber),
   messageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  /** On a cancel, the instant the reminder seen came due at, which cancels that one alone, so a reminder set again since stands. */
+  dueAt: EffectSchema.optionalKey(countedNumber),
 });
 
 export type AgentInboxRemindParams = typeof agentInboxRemindParamsSchema.Type;

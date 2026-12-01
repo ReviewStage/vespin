@@ -22,7 +22,7 @@
 
 import { TASK_PRIORITY, TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
-import { and, asc, eq, exists, isNull, not, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, isNull, not, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -190,9 +190,11 @@ const endOfCaller = SqlSchema.findOneOption({
 });
 
 /**
- * The caller's own blank agent, handed neither the description, a prompt,
- * nor another agent's work, with its conversation locked, the lock every
- * write of its lines and turns takes; none for any other agent.
+ * The caller's own blank agent on a task, handed neither the description, a
+ * prompt, nor another agent's work, with its conversation locked, the lock
+ * every write of its lines and turns takes; none for any other agent. Note
+ * that an agent on no task, a Manager, which starts blank, is never one Talk
+ * in a new agent's box started, so a call into it never lets it go.
  */
 const lockBlank = SqlSchema.findOneOption({
   Request: Schema.Struct({ callerId: Schema.String, agentId: Schema.String }),
@@ -207,6 +209,7 @@ const lockBlank = SqlSchema.findOneOption({
           and(
             eq(agentTable.id, agentId),
             eq(agentTable.userId, callerId),
+            isNotNull(agentTable.taskId),
             isNull(agentTable.prompt),
             isNull(agentTable.descriptionSnapshot),
             isNull(agentTable.startedFrom),

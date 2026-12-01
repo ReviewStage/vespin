@@ -38,7 +38,6 @@ import {
 } from "../shortcut-target.js";
 import { useSteadyDoor } from "../steady-door.js";
 import type { SuggestDoor } from "../tasks/fork-action.js";
-import { useMoveToEntry } from "../tasks/move-agent.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
 import { TERMINAL_ASK } from "../tasks/terminal-entry.js";
 import type { HeldAction } from "../tasks/terminal-held.js";
@@ -48,7 +47,7 @@ import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { useToast } from "../toast.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
-import type { MenuAction, MenuEntry, MenuSubmenu } from "./action-menu.js";
+import { type MenuAction, type MenuEntry, type MenuSubmenu, rowMenuGroups } from "./action-menu.js";
 import { useAgentArchive, useAgentUnarchive } from "./agent-archive.js";
 import { useAgentDelete } from "./agent-delete.js";
 import { RecentManagerFaceMenuPanel } from "./manager-face-recent.js";
@@ -56,6 +55,7 @@ import {
   type ManagerSettingsSubject,
   useManagerSettingsDialog,
 } from "./manager-settings-dialog.js";
+import { MOVE_TO } from "./sidebar-sections.js";
 import { type TranscriptRead, useTranscriptCopier } from "./transcript-copier.js";
 
 /**
@@ -144,8 +144,6 @@ export interface AgentMenuDoors {
   onOpenInTask?: (() => void) | undefined;
   /** Opens the Slack message the agent was started from, for an agent started from Slack whose link Slack answered. */
   onOpenInSlack?: (() => void) | undefined;
-  /** Move to ›, the places the agent may be continued at (`move-agent.tsx`). */
-  moveTo?: MenuEntry | undefined;
   /** Archives the agent, or Unarchive once it is archived (`agent-archive.tsx`). */
   archive?: MenuAction | undefined;
   /** Deletes the agent for good, asked first (`agent-delete.tsx`). */
@@ -159,7 +157,7 @@ export interface AgentMenuDoors {
  * copies; Rename, and Change face and Settings… for a Manager; Show terminal,
  * Show browser and Run › where a phone offers them, Open in task, for an agent drawn
  * apart from its task, and Open in Slack, for one started from Slack;
- * Move to ›, and Archive or Unarchive; and last and alone, Permanently delete. The copies, Show
+ * Archive or Unarchive; and last and alone, Permanently delete. The copies, Show
  * terminal, Open in task, and Permanently delete print ⌥⌘C, ⇧⌥⌘C, ⌘J, ⌘O,
  * and ⌘⌫ only where the chord acts on what the menu acts on (`subject`):
  * the chosen tab or a sidebar row. A group with nothing in it is left
@@ -170,7 +168,7 @@ export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
   const { links, onCopy, onRename, changeFace, onSettings, onOpenTerminal, onOpenLocal } = doors;
   const { onOpenInTask } = doors;
   const { onOpenBrowser, onOpenInSlack, run } = doors;
-  const { moveTo, archive, deletion, subject } = doors;
+  const { archive, deletion, subject } = doors;
 
   const copies: MenuEntry[] = [
     ...(links ?? []),
@@ -234,7 +232,7 @@ export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
     copies,
     named,
     opened,
-    [...(moveTo === undefined ? [] : [moveTo]), ...(archive === undefined ? [] : [archive])],
+    archive === undefined ? [] : [archive],
     // Note that the delete names the agent it deletes, which the menu's own subject stands in for where it is drawn as a tab or a row.
     deletion === undefined ? [] : [subject === undefined ? deletion : { ...deletion, subject }],
   ].filter((group) => group.length > 0);
@@ -252,7 +250,6 @@ export type AgentDoors = Pick<
   | "onOpenBrowser"
   | "run"
   | "onOpenInSlack"
-  | "moveTo"
   | "archive"
   | "deletion"
   | "links"
@@ -280,6 +277,54 @@ export function rowDoors(doors: AgentDoors): RowDoors {
   const offered = Object.entries(doors).filter(([door]) => !Object.hasOwn(NOT_ON_A_ROW, door));
 
   return Object.fromEntries(offered);
+}
+
+/**
+ * An agent's row's menu, in the order every row's menu keeps
+ * (`rowMenuGroups`), so its acts stand where a task row's stand: Copy
+ * link and Open in new tab; Rename, Change face, and Settings…; Archive,
+ * where a task's Status holds Done; Open in Slack, where a task's Task
+ * relation stands; Pin and Move to; and Permanently delete,
+ * last and alone. A Manager's sections stand under Move to, as a task's do.
+ * Each item prints its chord where it acts on `subject`, the row as it is
+ * drawn.
+ */
+export function agentRowMenuGroups(
+  doors: RowDoors,
+  row: {
+    readonly subject: ShortcutSubject;
+    /** Pin or Unpin, none for an archived agent. */
+    readonly pin: readonly MenuEntry[];
+    /** Move to section, a Manager's where the reader keeps sections; none otherwise. */
+    readonly section: MenuEntry | undefined;
+  },
+): MenuEntry[][] {
+  const { subject, pin, section } = row;
+  const { links, onRename, changeFace, onSettings, onOpenInSlack } = doors;
+  const { archive, deletion } = doors;
+
+  // Note that the sections are the one Move to, as a task's are.
+  const sections =
+    section === undefined ? [] : "items" in section ? [{ ...section, label: MOVE_TO }] : [section];
+
+  return rowMenuGroups({
+    links: links ?? [],
+    naming: [
+      ...(onRename === undefined ? [] : [commandAction(PANEL_COMMAND.RENAME, onRename, subject)]),
+      ...(changeFace === undefined ? [] : [changeFace]),
+      ...(onSettings === undefined
+        ? []
+        : [commandAction(PANEL_COMMAND.SETTINGS, onSettings, subject)]),
+    ],
+    standing: archive === undefined ? [] : [archive],
+    relations:
+      onOpenInSlack === undefined
+        ? []
+        : [commandAction(PANEL_COMMAND.OPEN_IN_SLACK, onOpenInSlack, subject)],
+    keeping: [...pin, ...sections],
+    work: [],
+    removal: deletion === undefined ? [] : [{ ...deletion, subject }],
+  });
 }
 
 /** The doors a column opens an agent's terminals through, by the agent; each none where it is not offered. */
@@ -447,7 +492,6 @@ export function useAgentActions(
   const archive = useAgentArchive(agent, agents, shown);
   const unarchive = useAgentUnarchive(agent.id, agents);
   const deletion = useAgentDelete(agent, agents, { shown, onDeleted });
-  const moveTo = useMoveToEntry(agent, agents);
   // Note that an Unarchive stands while what the agent stands under is archived, and it is not
   // renamed then; an archived agent's tab on its task is renamed as a live one's is.
   const manager = agent.kind === AGENT_KIND.MANAGER;
@@ -578,7 +622,6 @@ export function useAgentActions(
           : () => onOpenBrowser(agent.id),
       run: agent.archivedAt !== undefined ? undefined : run,
       onOpenInSlack: slackUrl === undefined ? undefined : () => appPlatform().openWeb(slackUrl),
-      moveTo,
       archive: agent.archivedAt === undefined ? archive.action : unarchive,
       deletion: deletion.action,
       links,

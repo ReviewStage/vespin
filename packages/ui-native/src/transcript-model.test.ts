@@ -8,6 +8,7 @@ import {
   PART_CUT_FIELD,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { managerChatView } from "@repo/features/manager-chat-view";
@@ -978,6 +979,105 @@ describe("transcriptItems", () => {
     expect(turn(false)).toEqual([TRANSCRIPT_ITEM.WORDS]);
     expect(turn(true)).toEqual(["Written reply", TRANSCRIPT_ITEM.FOOT]);
   });
+  it("marks where a teammate's call began and ended around its lines, ends the voice's line on when it was said, and marks the reader's own call from the moment it opens", () => {
+    const minute = 60_000;
+
+    const spoken = (author: string, fromMs: number, toMs: number) => ({
+      author,
+      channel: MESSAGE_CHANNEL.VOICE,
+      voice_session_id: "call-1",
+      from_ms: fromMs,
+      to_ms: toMs,
+    });
+
+    const items = transcriptItems(
+      [
+        {
+          id: "said",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Is the build green?" }],
+          metadata: spoken(MESSAGE_AUTHOR.DEVELOPER, 0, 2_000),
+          sentBy: { kind: AGENT_SENDER.MEMBER, userId: "grace", name: "Grace" },
+          sentAt: minute,
+        },
+        {
+          id: "voice",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [{ type: "text", text: "It is, all checks passed." }],
+          metadata: spoken(MESSAGE_AUTHOR.VOICE_MODEL, 3_000, 65_000),
+          sentAt: minute + 3_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: "reader",
+        toggles: NO_TOGGLES,
+        now: 10 * minute,
+        pullRequests: [],
+        calls: [{ callId: "call-2", callerId: "reader", startedAt: 9 * minute }],
+      },
+    );
+
+    const drawn = items.map((item) => {
+      switch (item.kind) {
+        case TRANSCRIPT_ITEM.CALL_MARK:
+          return [item.end, item.caller?.name, item.words, item.at === undefined && item.detail];
+        case TRANSCRIPT_ITEM.SAID:
+          return [item.kind, item.sender, item.stamp !== undefined];
+        case TRANSCRIPT_ITEM.FOOT:
+          return [item.kind, item.spoken, item.copy, item.words !== ""];
+        default:
+          return [item.kind];
+      }
+    });
+
+    expect(drawn).toEqual([
+      // Grace's call starts before her first line, which stands under no time of its own, since the mark says when it began.
+      ["start", "Grace", "started a call", false],
+      [TRANSCRIPT_ITEM.SAID, "Grace", false],
+      [TRANSCRIPT_ITEM.WORDS],
+      [TRANSCRIPT_ITEM.FOOT, true, "It is, all checks passed.", true],
+      // It ran to the end of the voice's last line on the call's clock: 65 seconds.
+      ["end", "Grace", "ended a call", "1m 5s"],
+      // The reader's own call stands with no line yet, so its start is drawn after every row, unnamed.
+      ["start", undefined, "Call started", false],
+    ]);
+  });
+  it("keeps a standing call's start in its place as its first line lands, and marks nothing on a transcript with no row yet", () => {
+    const reading = {
+      writing: false,
+      readerId: "reader",
+      toggles: NO_TOGGLES,
+      now: 120_000,
+      pullRequests: [],
+      calls: [{ callId: "call-1", callerId: "reader", startedAt: 60_000 }],
+    };
+
+    const asked = {
+      id: "asked",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Look at the login flow." }],
+      sentAt: 0,
+    };
+
+    const said = {
+      id: "said",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "And the signup one." }],
+      metadata: { channel: MESSAGE_CHANNEL.VOICE, voice_session_id: "call-1" },
+      sentAt: 61_000,
+    };
+
+    const markOf = (items: readonly TranscriptItem[]) =>
+      items.find((item) => item.kind === TRANSCRIPT_ITEM.CALL_MARK)?.place;
+
+    // A blank agent's transcript holds no row while its call listens, so its empty state stands alone.
+    expect(transcriptItems([], reading)).toEqual([]);
+
+    const standing = markOf(transcriptItems([asked], reading));
+    expect(standing).toBeDefined();
+    expect(markOf(transcriptItems([asked, said], reading))).toEqual(standing);
+  });
   it.each([
     {
       name: "each stretch of its words and none of its calls",
@@ -1674,7 +1774,7 @@ describe("managerChatItems", () => {
     ]);
   });
 
-  it("stands a thread's replies on its own page, the channel summing them under the message they answer: the root alone, a rule counting them, the replies, and the reader's reply on its way; a reply also sent to the chat standing at the channel's top under its root's words, and saying so in its thread", () => {
+  it("stands a thread's replies on its own page, the channel summing them under the message they answer: the root alone, a rule counting them, the replies, and the reader's reply on its way; a reply an older build also sent to the chat standing in its thread alone", () => {
     const rows = [
       row("r2", 4, {
         authorKind: MANAGER_CHAT_AUTHOR.AGENT,
@@ -1728,12 +1828,11 @@ describe("managerChatItems", () => {
     // Note that a message of what the Manager showed alone still stands as a line, which sums its thread's replies.
     expect(
       channel.map((item) => (item.kind === TRANSCRIPT_ITEM.SAID ? item.words : item.kind)),
-    ).toEqual(["", TRANSCRIPT_ITEM.MEDIA, "Shipped.", "Done."]);
+    ).toEqual(["", TRANSCRIPT_ITEM.MEDIA, "Shipped."]);
     expect(channel[0]).toMatchObject({ thread: { root: "p1", replies: 1, words: "1 reply" } });
     expect(channel[2]).toMatchObject({
       thread: { root: "q1", replies: 2, words: "2 replies" },
     });
-    expect(channel[3]).toMatchObject({ repliedTo: { root: "q1", excerpt: "Shipped." } });
     expect(
       channel[2]?.kind === TRANSCRIPT_ITEM.SAID
         ? channel[2].thread?.repliers.map((sender) => sender.name)
@@ -1741,13 +1840,6 @@ describe("managerChatItems", () => {
     ).toEqual(["Grace", "Pat"]);
 
     const thread = managerThreadItems(view, "q1", [], reading);
-
-    // Note that the reply also sent to the chat says so under its words in its thread.
-    expect(
-      thread?.flatMap((item) =>
-        item.kind === TRANSCRIPT_ITEM.SAID && item.alsoSent === true ? [item.words] : [],
-      ),
-    ).toEqual(["Done."]);
 
     expect(
       thread?.map((item) =>
@@ -1769,9 +1861,68 @@ describe("managerChatItems", () => {
       ["Thanks!", "Ada", undefined, undefined],
     ]);
     expect(managerThreadItems(view, "gone", [], reading)).toBeUndefined();
+
+    // Note that New stands over the reply the page holds it over, which heads a run of its own.
+    expect(
+      managerThreadItems(view, "q1", [], { ...reading, newLine: "r2" })?.map((item) =>
+        item.kind === TRANSCRIPT_ITEM.SAID
+          ? item.words
+          : [item.kind, item.kind === TRANSCRIPT_ITEM.RULE && item.words],
+      ),
+    ).toEqual([
+      "Shipped.",
+      [TRANSCRIPT_ITEM.RULE, "2 replies"],
+      "Which branch?",
+      [TRANSCRIPT_ITEM.RULE, "New"],
+      "Done.",
+      "Thanks!",
+    ]);
   });
 
-  it("says each thread's reason after its summary and over its replies, and beside Reply in thread on a root asking before anyone answered", () => {
+  it("lays a member's answer on an ask's Inbox thread among a thread's own replies by when it was written, as their own line counted among the replies, the Manager's reply after it opening a run of its own", () => {
+    const rows = [
+      row("r1", 3, {
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        text: "On it.",
+        threadRoot: "0a1b2c3d",
+      }),
+      row("0a1b2c3d", 1, { authorKind: MANAGER_CHAT_AUTHOR.AGENT, text: "Ship it?" }),
+    ];
+
+    const view = managerChatView(rows, [], { running: undefined, sending: [] });
+
+    const answer = {
+      id: "answer",
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      member: { userId: "u2", name: "Grace" },
+      text: "Ship it.",
+      createdAt: 2 * minute,
+    };
+
+    const thread = managerThreadItems(view, "0a1b2c3d", [], {
+      writing: false,
+      readerId: "u1",
+      toggles: NO_TOGGLES,
+      now: 4 * minute,
+      pullRequests: [],
+      asks: [{ item: { id: "item", key: "0a1b2c3d" }, thread: [answer] }],
+    });
+
+    expect(
+      thread?.map((item) =>
+        item.kind === TRANSCRIPT_ITEM.SAID
+          ? [item.words, item.channel?.name, item.inbox, item.joinsAbove]
+          : [item.kind, item.kind === TRANSCRIPT_ITEM.RULE && item.words],
+      ),
+    ).toEqual([
+      ["Ship it?", "Pat", undefined, false],
+      [TRANSCRIPT_ITEM.RULE, "2 replies"],
+      ["Ship it.", "Grace", { itemId: "item", messageId: "answer" }, false],
+      ["On it.", "Pat", undefined, false],
+    ]);
+  });
+
+  it("says each thread's reason after its summary and over its replies, beside Reply in thread on a root asking before anyone answered, and when its last reply came", () => {
     const rows = [
       row("r1", 2, {
         authorKind: MANAGER_CHAT_AUTHOR.PERSON,
@@ -1801,12 +1952,14 @@ describe("managerChatItems", () => {
     };
 
     const summaries = managerChatItems(view, [], reading).flatMap((item) =>
-      item.kind === TRANSCRIPT_ITEM.SAID ? [[item.thread?.words, item.thread?.reason]] : [],
+      item.kind === TRANSCRIPT_ITEM.SAID
+        ? [[item.thread?.words, item.thread?.reason, item.thread?.last]]
+        : [],
     );
 
     expect(summaries).toEqual([
-      ["Reply in thread", asked],
-      ["1 reply", answered],
+      ["Reply in thread", asked, undefined],
+      ["1 reply", answered, expect.stringMatching(/^Last reply today at \d{1,2}:\d{2} [AP]M$/)],
     ]);
 
     const rule = managerThreadItems(view, "q1", [], reading)?.find(
@@ -1816,7 +1969,7 @@ describe("managerChatItems", () => {
     expect(rule).toMatchObject({ words: "1 reply", reason: answered });
   });
 
-  it("folds a finished turn's work over the Manager's message that opens it, under the Manager's head, saying how long it worked, and opens it on the work", () => {
+  it("offers a finished turn's work in the long press of the Manager's message that opens it, with no line over it, and stands the work under it once shown", () => {
     const said = row("m1", 1, {
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,
       text: "Nothing open.",
@@ -1854,24 +2007,18 @@ describe("managerChatItems", () => {
       );
 
     const closed = read(NO_TOGGLES);
-    const fold = closed[0];
+    const message = closed[0];
 
-    expect(closed.map((item) => [item.kind, item.depth])).toEqual([
-      [TRANSCRIPT_ITEM.FOLD, 0],
-      [TRANSCRIPT_ITEM.SAID, 0],
-    ]);
-    expect(fold).toMatchObject({ summary: "Worked for 1m 18s", open: false });
-    // Note that the fold stands under the Manager's head, as the panel's stands under the name, and the message under it goes on the run with no head of its own.
-    expect(fold).toMatchObject({ channel: { name: "Pat", manager: true } });
-    expect(closed[1]).toMatchObject({ joinsAbove: true, stamp: undefined });
+    expect(closed.map((item) => [item.kind, item.depth])).toEqual([[TRANSCRIPT_ITEM.SAID, 0]]);
+    expect(message).toMatchObject({ workShown: false, channel: { name: "Pat", manager: true } });
 
-    const opened = read(fold === undefined ? NO_TOGGLES : toggledAt(NO_TOGGLES, fold));
+    const opened = read(message === undefined ? NO_TOGGLES : toggledAt(NO_TOGGLES, message));
 
     expect(opened.map((item) => [item.kind, item.depth])).toEqual([
-      [TRANSCRIPT_ITEM.FOLD, 0],
-      [TRANSCRIPT_ITEM.CALL, 1],
       [TRANSCRIPT_ITEM.SAID, 0],
+      [TRANSCRIPT_ITEM.CALL, 1],
     ]);
+    expect(opened[0]).toMatchObject({ workShown: true });
   });
 
   it("ends the chat on the working line while the Manager works, a fold over the turn under way's work that opens it below the line", () => {
@@ -1969,9 +2116,9 @@ describe("managerChatItems", () => {
         { writing: true, readerId: "u1", toggles, now: 2 * minute, pullRequests: [] },
       );
 
-    // Both works opened, the finished one's fold and the turn under way's, below its working line.
+    // Both works opened, the finished one's under its message, as its Show work opens it, and the turn under way's, below its working line.
     const folded = read({ ...NO_TOGGLES, liveWork: true });
-    const unfolded = pressed({ ...NO_TOGGLES, liveWork: true }, folded, TRANSCRIPT_ITEM.FOLD);
+    const unfolded = pressed({ ...NO_TOGGLES, liveWork: true }, folded, TRANSCRIPT_ITEM.SAID);
     const both = read(unfolded);
 
     expect(both.filter((item) => item.kind === TRANSCRIPT_ITEM.THOUGHT)).toMatchObject([
@@ -1990,7 +2137,7 @@ describe("managerChatItems", () => {
 
 describe("chatCardPictures", () => {
   it("draws a chat message's still pictures as its chat does: a kept one by its id at its size, named by its caption, and a carried image by its bytes; never a recording or another file", () => {
-    const pictures = chatCardPictures([
+    const { pictures } = chatCardPictures("", [
       {
         id: "shot",
         mediaType: "image/png",
@@ -2009,5 +2156,19 @@ describe("chatCardPictures", () => {
       { source: { pictureId: "kept-unnamed" }, alt: "Picture", size: undefined },
       { source: { url: "data:image/png;base64,AA==" }, alt: "sketch.png", size: undefined },
     ]);
+  });
+
+  it("draws a picture a member's words name by its picture marker where the marker stands, and only the rest over the words, one a file's marker names among them", () => {
+    const { pictures, wordPictures } = chatCardPictures(
+      "Like [Picture 1]? See [File: sketch.png].",
+      [
+        { name: "Picture 1", mediaType: "image/png", url: "data:image/png;base64,AA==" },
+        { name: "Picture 2", mediaType: "image/png", url: "data:image/png;base64,AB==" },
+        { name: "sketch.png", mediaType: "image/png", url: "data:image/png;base64,AC==" },
+      ],
+    );
+
+    expect(pictures.map(({ name }) => name)).toEqual(["Picture 2", "sketch.png"]);
+    expect(wordPictures?.get("Picture 1")?.source).toEqual({ url: "data:image/png;base64,AA==" });
   });
 });

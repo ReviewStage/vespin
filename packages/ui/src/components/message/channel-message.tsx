@@ -16,22 +16,23 @@
  * height; and while its menu stands open (`held`), the row stays lit and
  * its actions stay up, as a channel's do, wherever the pointer goes.
  *
+ * A message the reader's reminder stands on, come due (`reminded`), wears
+ * the attention tint and says Reminder over its name in the muted ink, as
+ * a channel's due reminder marks the message it was set on.
+ *
  * A message whose words were edited since it was sent says so right after
  * its last word (`edited`), in the muted ink, as a channel's do. One that
  * did not go wears its words and files faded (`faded`), while what stands
  * under them, the line saying it was not sent (`MessageNotSent`), keeps
  * its full ink.
  *
- * A reply in a thread posted to the channel too (`repliedTo`) says so over
- * its words, as Slack's does: "replied to a thread:" and the words of the
- * message it answers on one line, in the muted caption, which open that
- * thread. Only the first half is the app's own words; the quote is a
- * person's, so the recording masks it.
- *
  * A message others answered in its thread says so under its words
- * (`ThreadReplies`): the faces of who answered and how many replies, in the
- * accent's ink, which opens the thread. Where the thread needs the reader
- * or holds an ask, the summary says why after it (`mark`, a `MetaReason`):
+ * (`ThreadReplies`) as Slack's thread bar does: a row across the column,
+ * the whole of it one press that opens the thread, quiet at rest (the faces
+ * of who answered and how many replies in the accent's ink, as a line), and
+ * under the pointer or the keyboard a rounded, bordered bar that also says
+ * when the last reply came, with a › at its end. Where the thread needs the reader or holds
+ * an ask, the bar says why after the count (`mark`, a `MetaReason`):
  * in the attention ink while it needs them ("2 replies · Asked you"), so a
  * thread asking them is told from one that does not, and muted once
  * answered or while it waits on someone else. The thread stands in a tab of the
@@ -40,10 +41,8 @@
  * the reader's mark of the channel stands under a rule in the accent's ink
  * that says New (`NewMessagesRule`), as a channel's New line does.
  *
- * The summary and the rule may say words of their own in the count's place
- * (`label`), as a feed's card folds its earlier replies ("12 earlier
- * replies", "Show fewer replies"). Set at a message's text column (`ps-channel-text`), a summary
- * with no faces starts its words exactly where the message's do.
+ * The rule may say words of their own in the count's place (`label`), as
+ * a feed's card folds its earlier replies ("Show fewer replies").
  *
  * It is drawn in the Tailwind theme's utilities.
  */
@@ -56,29 +55,31 @@ import {
   repliesWords,
 } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
-import { ReplayMask, ReplayUnmask } from "../../session-replay-marks.js";
+import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
+import { ReplayUnmask } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { MetaReason, type MetaReasonValue } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
-import { TextButton } from "../text-button/text-button.js";
+import { TIME_LOOK, Time } from "../time/time.js";
 import { MessageActions, MessageFrame } from "./message.js";
+import { ReminderMark } from "./reminder-mark.js";
+
+/**
+ * What of a thread bar stands only while it is pointed at, focused by the
+ * keyboard: when the last reply came and the ›, as Slack's bar shows them. Note that they fade rather than leave, so the bar
+ * keeps its height and a screen reader still hears the last reply's time.
+ */
+const SHOWN_ON_HOVER =
+  "opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/thread-bar:opacity-100 group-focus-visible/thread-bar:opacity-100";
 
 /** How many of a thread's repliers' faces its summary shows, the rest counted in its words alone. */
 const REPLIER_FACES = 3;
 
-/** The thread a reply posted to the channel too answers: the words of the message it answers, on one line, and the press that opens the thread. */
-export interface ChannelRepliedTo {
-  readonly excerpt: string;
-  readonly onOpen: () => void;
-}
-
 /**
  * One message of a channel: `avatar` and `name` over its words with `at`
  * beside the name, or its words alone where it `continues` its sender's
- * run; the thread it answers over its words where it is a reply posted to
- * the channel too (`repliedTo`); `actions` over its top end corner while it
- * is pointed at, and what stands under its words (`under`), such as a
- * thread's summary.
+ * run; `actions` over its top end corner while it is pointed at, and what
+ * stands under its words (`under`), such as a thread's summary.
  */
 export function ChannelMessage({
   avatar,
@@ -93,7 +94,9 @@ export function ChannelMessage({
   messageId,
   edited = false,
   faded = false,
-  repliedTo,
+  reminded = false,
+  remindedAt,
+  onRemoveReminder,
   children,
 }: {
   avatar: ReactNode;
@@ -116,15 +119,20 @@ export function ChannelMessage({
   edited?: boolean | undefined;
   /** Whether it did not go, which fades its words and files but not what stands under them. */
   faded?: boolean | undefined;
-  /** The thread it answers, where it is a reply posted to the channel too, said over its words; none for any other message. */
-  repliedTo?: ChannelRepliedTo | undefined;
+  /** Whether the reader's reminder on its thread stands on it and came due, which tints it and says Reminder over it. */
+  reminded?: boolean | undefined;
+  /** When the reminder that came due on it was for, which its mark says after Reminder; none says Reminder alone. */
+  remindedAt?: number | undefined;
+  /** Removes that reminder, which a × after its mark presses; none draws no ×. */
+  onRemoveReminder?: (() => void) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <MessageFrame
       revealActionsOnTap
-      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open"
+      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint"
       data-continues={continues ? "" : undefined}
+      data-reminded={reminded ? "" : undefined}
       data-held={held ? "" : undefined}
       data-open={open ? "" : undefined}
       data-message-id={messageId}
@@ -136,20 +144,17 @@ export function ChannelMessage({
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
         {...withContextMenu<HTMLDivElement>(contextMenu, {})}
       >
+        {reminded ? (
+          <span className="ui-channel-message-reminder flex">
+            <ReminderMark at={remindedAt} onRemove={onRemoveReminder} />
+          </span>
+        ) : null}
         {continues ? null : (
           <div className="ui-channel-message-head flex min-w-0 items-baseline gap-ui-6">
             <OneLine className="font-ui-semibold text-body text-foreground">{name}</OneLine>
             {at === undefined ? null : (
               <span className="flex-none text-caption text-muted-foreground">{at}</span>
             )}
-          </div>
-        )}
-        {repliedTo === undefined ? null : (
-          <div className="ui-channel-message-replied-to flex min-w-0 text-caption text-muted-foreground">
-            <TextButton onClick={repliedTo.onOpen}>
-              <ReplayUnmask>{CHAT_THREAD_WORDS.REPLIED_TO}</ReplayUnmask>{" "}
-              <ReplayMask>{repliedTo.excerpt}</ReplayMask>
-            </TextButton>
           </div>
         )}
         {/* Note that an edited message's mark runs on after its last paragraph, as Slack's does: the words' own block and that paragraph stand inline, so the mark follows the last word. */}
@@ -179,37 +184,44 @@ export function ChannelMessage({
   );
 }
 
-/** A thread's summary under the message it answers: up to three of its repliers' faces (`faces`) and how many replies it holds, or its own words (`label`), which opens the thread (`onOpen`). */
+/**
+ * A thread's summary under the message it answers, drawn as Slack's thread
+ * bar: one row across the message's column that opens the thread (`onOpen`)
+ * wherever it is pressed, quiet at rest and outlined while pointed at or
+ * focused. It holds up to three of the
+ * repliers' faces (`faces`), how many replies there are in the accent's ink,
+ * or Reply in thread before anyone answered, where the thread's ask stands
+ * (`mark`), when it was last answered (`lastAt`), and a › at its end.
+ */
 export function ThreadReplies({
   count,
   faces,
   open = false,
-  label,
   mark,
+  lastAt,
   onOpen,
 }: {
   count: number;
-  /** Where the thread's ask stands, as a badge after the summary: its words, in the needs-you tone while it waits on the reader and the neutral one otherwise; none where it asks nothing. */
+  /** Where the thread's ask stands, said after the count: in the needs-you tone while it waits on the reader and the neutral one otherwise; none where it asks nothing. */
   mark?: MetaReasonValue | undefined;
-  /** Words of its own in the count's place, such as "12 earlier replies"; the count's where none is given. */
-  label?: string | undefined;
+  /** When the thread was last answered; none before anyone answered. */
+  lastAt?: number | undefined;
   /** One face to each replier, the first to answer first. */
   faces: readonly ReactNode[];
-  /** Whether the thread stands open in its pane. */
+  /** Whether the thread stands open in its pane, which its press says to a screen reader and draws no differently: the message it stands under wears the open tint. */
   open?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
-  const summary = (
+  return (
     <ButtonPrimitive
       type="button"
-      className="ui-thread-replies -ms-ui-4 flex [border:0] bg-transparent font-ui w-max max-w-full items-center gap-icon-gap-compact rounded-ui-6 px-ui-4 py-ui-2 text-caption font-ui-semibold text-accent-ink cursor-press hover:bg-fill-strong data-[open]:bg-fill-strong"
-      data-open={open ? "" : undefined}
+      className="ui-thread-replies group/thread-bar flex w-full min-w-0 items-center gap-ui-8 rounded-ui-8 border border-transparent bg-transparent px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground cursor-press hover:border-border hover:bg-ground focus-visible:border-border focus-visible:bg-ground"
       aria-expanded={open}
       onClick={onOpen}
     >
-      {/* Note that no faces draw no span, because an empty one and the gap after it would set the words off the text column. */}
+      {/* Note that no faces draw no span, because an empty one and the gap after it would set the words off the bar's edge. */}
       {faces.length === 0 ? null : (
-        <span className="flex items-center gap-ui-2" aria-hidden>
+        <span className="flex flex-none items-center gap-ui-2" aria-hidden>
           {faces.slice(0, REPLIER_FACES).map((face, index) => (
             <span key={index} className="inline-flex">
               {face}
@@ -217,17 +229,29 @@ export function ThreadReplies({
           ))}
         </span>
       )}
-      {label ?? repliesWords(count)}
+      {/* Note that what stands between the faces and the › gives way on a narrow column, the last reply's time taking only the room left over, so it is gone before the reason clips, and the › always stays inside the bar. */}
+      <span className="flex min-w-0 flex-1 items-center gap-ui-8">
+        <span className="flex min-w-0 shrink items-center gap-icon-gap-compact">
+          <span className="ui-thread-replies-count flex-none font-ui-semibold text-accent-ink">
+            {count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count)}
+          </span>
+          {mark === undefined ? null : (
+            <span className="min-w-0 overflow-hidden whitespace-nowrap">
+              <MetaReason reason={mark} />
+            </span>
+          )}
+        </span>
+        {lastAt === undefined ? null : (
+          <OneLine className={`ui-thread-replies-last min-w-0 grow basis-0 ${SHOWN_ON_HOVER}`}>
+            {CHAT_THREAD_WORDS.LAST_REPLY}{" "}
+            <Time at={lastAt} look={TIME_LOOK.REPLIED} hint={false} />
+          </OneLine>
+        )}
+      </span>
+      <span className={`flex flex-none items-center ${SHOWN_ON_HOVER}`} aria-hidden>
+        <ChevronRightIcon />
+      </span>
     </ButtonPrimitive>
-  );
-
-  if (mark === undefined) return summary;
-
-  return (
-    <span className="ui-thread-replies-marked flex min-w-0 items-center gap-icon-gap-compact">
-      {summary}
-      <MetaReason reason={mark} />
-    </span>
   );
 }
 

@@ -113,12 +113,6 @@ const SEND_TO_USER_INPUT = Schema.Struct({
       "The parent message's id, to make this message a reply in its thread.",
     ),
   ),
-  reply_broadcast: Schema.optionalKey(
-    describeWire(
-      Schema.Boolean,
-      "Also post this thread reply to the chat's root; only for an outcome everyone in the chat must see.",
-    ),
-  ),
   ask: inboxThreadPostInputSchema.fields.ask,
   to: inboxThreadPostInputSchema.fields.to,
   title: inboxThreadPostInputSchema.fields.title,
@@ -143,7 +137,9 @@ const SEND_TO_USER_WORDS =
   "Everyone who can open you sees " +
   "the same chat, so write to all of them, and each of them sees your row marked unread until they " +
   "open it. Call it to answer someone, to report what is done, or " +
-  "to say what you are waiting on; a turn that sends nothing shows nothing. Write as a coworker " +
+  "to say what you are waiting on; a turn that sends nothing shows nothing. An acknowledgment " +
+  `with nothing new to add is a 👍 reaction with ${AGENT_TOOL.REACT_CHAT}, never a message. ` +
+  "Write as a coworker " +
   "would on Slack: several short messages rather than one long one, one point to each, concise " +
   "and straight to the point, with no greeting, filler, or recap, and no headers or long lists " +
   "unless what you say needs them. " +
@@ -382,7 +378,8 @@ export function runSendToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { text, thread_ts: threadTs, reply_broadcast: broadcast, ask, to, title } = read.success;
+  // Note that a session from before STAG-6962 may still send reply_broadcast, which the schema no longer names and the decode drops.
+  const { text, thread_ts: threadTs, ask, to, title } = read.success;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
@@ -390,9 +387,7 @@ export function runSendToUser(
 
   const said = {
     clientKey: call.clientKey,
-    ...(threadTs === undefined
-      ? undefined
-      : { inReplyTo: threadTs, broadcast: broadcast === true }),
+    ...(threadTs === undefined ? undefined : { inReplyTo: threadTs }),
   };
 
   const poster = posterOf(manager);
@@ -470,6 +465,7 @@ export function runSendToUser(
         ? {
             ...answer,
             ask: { id: posted.thread.id, key: posted.thread.key, status: posted.thread.status },
+            ...(posted.note === undefined ? undefined : { note: posted.note }),
           }
         : { ...answer, ask_refused: posted.reason };
 

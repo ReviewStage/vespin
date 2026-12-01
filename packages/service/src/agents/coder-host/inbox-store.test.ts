@@ -16,6 +16,7 @@ import { organization, user } from "@repo/database/schemas/auth";
 import { automationRun } from "@repo/database/schemas/automation";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
+import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -59,6 +60,7 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { eq } from "drizzle-orm";
@@ -70,6 +72,7 @@ import {
   accountWaitingItems,
   accountWaitingStamps,
   acknowledgeInboxItem,
+  agentInboxItemOfKey,
   agentInboxItems,
   answerInboxAsk,
   closeInboxItem,
@@ -361,6 +364,35 @@ const accountItemIdsOf = (
         .map((item) => item.id)
         .toSorted(),
     };
+  });
+
+/** A root of the agent's chat and a reply in its thread, as a Manager's chat keeps them, under the ids given. */
+const openChatThread = (agentId: string, rootId: string, replyId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const message = (id: string, threadRoot: string | null) => ({
+      agentId,
+      id,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorName: "Manager",
+      text: "Which name should the invite email use?",
+      threadRoot,
+      clientKey: randomUUID(),
+      createdAt: new Date("2026-11-29T20:00:00Z"),
+    });
+
+    yield* db.insert(managerChatMessage).values(message(rootId, null));
+    yield* db.insert(managerChatMessage).values(message(replyId, rootId));
+  });
+
+/** The agent's item under the key, with the status of each ask its thread holds. */
+const askStatusesOf = (agent: InboxAgent, key: string) =>
+  Effect.map(agentInboxItemOfKey(agent, key), (found) => {
+    const item = Option.getOrThrow(found);
+    const asks = (item.thread ?? []).flatMap((message) => message.ask?.status ?? []);
+
+    return { status: item.status, asks };
   });
 
 /** The Blob store every attachment the suite keeps stands in. */
@@ -1748,6 +1780,32 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("an inbox item's read state", (i
   );
 
   it.effect(
+    "a cancel naming when the reminder it saw came due leaves one set again since, and cancels the one it saw",
+    () =>
+      Effect.gen(function* () {
+        const { agent } = yield* openAgentIn;
+        const id = yield* postedId(agent, SETTINGS.key);
+        const taskId = agent.taskId ?? "";
+
+        const reminder = Effect.map(
+          taskInboxItems(agent.userId, taskId),
+          (items) => items.find((item) => item.id === id)?.remindAt,
+        );
+
+        const seen = new Date("2001-01-01T09:00:00Z");
+        const setAgain = new Date("2999-01-01T09:00:00Z");
+
+        yield* remindInboxItem(agent.userId, id, setAgain);
+        yield* remindInboxItem(agent.userId, id, null, null, seen);
+        assert.equal(yield* reminder, setAgain.getTime(), "a reminder set again since stands");
+
+        yield* remindInboxItem(agent.userId, id, seen);
+        yield* remindInboxItem(agent.userId, id, null, null, seen);
+        assert.equal(yield* reminder, undefined, "the reminder it saw is canceled");
+      }),
+  );
+
+  it.effect(
     "a reminder set on a message of the item's thread names it to its member alone, whom a teammate's own reminder leaves as it stands, a message of another item is refused, and setting it on the item as a whole names none",
     () =>
       Effect.gen(function* () {
@@ -2368,6 +2426,38 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
         assert.equal(readdressed.id, asked.id);
         assert.equal(readdressed.waitsOn?.userId, teammate);
         assert.deepEqual(refused, Result.fail(INBOX_POST_REFUSAL.NO_ADDRESSEE));
+      }),
+  );
+
+  it.effect(
+    "an ask on one message of a chat thread replaces the ask open on another message of it, and leaves another account's chat under the same ids open",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const outsider = yield* openAgent;
+        const [root, reply] = ["1a2b3c4d", "5e6f7a8b"];
+        yield* openChatThread(agent.agentId, root, reply);
+        yield* openChatThread(outsider.agentId, root, reply);
+        yield* post(outsider, { ...SETTINGS, key: root });
+        yield* post(agent, { ...SETTINGS, key: root });
+
+        const posted = yield* postInboxThread(agent, { ...SETTINGS, key: reply });
+
+        assert.ok(Result.isSuccess(posted));
+        assert.deepEqual(yield* askStatusesOf(agent, root), {
+          status: INBOX_STATUS.CLOSED,
+          asks: [INBOX_ASK_STATUS.REPLACED],
+        });
+
+        assert.deepEqual(yield* askStatusesOf(agent, reply), {
+          status: INBOX_STATUS.OPEN,
+          asks: [INBOX_ASK_STATUS.OPEN],
+        });
+
+        assert.deepEqual(yield* askStatusesOf(outsider, root), {
+          status: INBOX_STATUS.OPEN,
+          asks: [INBOX_ASK_STATUS.OPEN],
+        });
       }),
   );
 });

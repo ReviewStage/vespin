@@ -31,7 +31,11 @@
  * given under its words (`manager-chat-reactions.tsx`). The first message
  * after the reader's mark, where the chat stood unread as the page opened
  * or where the reader marked one of its messages unread, stands under New
- * (`manager-chat-looks.ts`).
+ * (`manager-chat-looks.ts`). A thread opened in its own tab moves the
+ * reader's mark of that thread as they look at it (`useManagerThreadLooks`),
+ * and stands New over the first reply someone else wrote past the mark it
+ * found as it was first shown, held there while it stays shown
+ * (`useThreadNewLine`).
  * The reader's own message offers Edit, which writes its words again where
  * it stands, as a channel's edit does, marking it edited and telling the
  * Manager, and never takes the Manager back (`manager-chat-edit.tsx`). No
@@ -42,7 +46,6 @@
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { endLineParts } from "@repo/features/agent-end-line";
 import { computerAppsOf } from "@repo/features/agent-parts";
-import type { ShownPicture } from "@repo/features/agent-pictures-model";
 import type {
   AgentChatSendParams,
   ManagerChatSending,
@@ -50,9 +53,15 @@ import type {
 } from "@repo/features/agent-view";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
-import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { type MessageReminder, threadMessageReminder } from "@repo/features/inbox-feed-model";
+import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import {
+  CHAT_THREAD_LINE,
+  type ChatThreadAsk,
+  chatThreadLines,
+} from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
   CHAT_LANDING,
@@ -66,12 +75,17 @@ import {
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { managerGreeting } from "@repo/features/manager-greeting";
 import type { MessageFileChip } from "@repo/features/message-files";
+import {
+  type NewLineMark,
+  type NewLineMessage,
+  newLineAt,
+  newLineHolds,
+  paneNewLineOf,
+} from "@repo/features/new-line-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ChannelMessage,
-  type ChannelRepliedTo,
-  Checkbox,
   EmptyState,
   GlyphSlot,
   NewMessagesRule,
@@ -79,21 +93,21 @@ import {
   ThreadRule,
   TIME_LOOK,
   Time,
+  useMinute,
 } from "@repo/ui";
 import {
   Conversation,
   ConversationContent,
+  type ConversationPlace,
   ConversationRows,
   ConversationScrollButton,
 } from "@repo/ui/conversation";
 import { ICON_SIZE } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useUntilFound } from "@repo/ui/use-until-found";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Option, Schema } from "effect";
 import {
   type ReactNode,
   type RefObject,
@@ -108,7 +122,7 @@ import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
-import { managerChatQuery, managerChatRetryMutation } from "../live-reads.js";
+import { managerChatQuery, managerChatRetryMutation, managerThreadsQuery } from "../live-reads.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepPictureRead } from "../picture-query.js";
 import { useSteadyDoor } from "../steady-door.js";
@@ -135,31 +149,35 @@ import {
   WORKING_PHASE,
   workingLineWords,
 } from "./agent-model.js";
-import {
-  AgentPicturesProvider,
-  KeptFileChips,
-  KeptShownSet,
-  useAgentPictureDoor,
-} from "./agent-pictures.js";
+import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import type { DelegationDoors } from "./agent-tab.js";
 import { LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
 import { useChatMessageActions } from "./chat-message-actions.js";
+import { ChatMessageBody } from "./chat-message-body.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
-import { ChatMessageAsk, ChatThreadBox, useMessageResolve } from "./manager-chat-ask.js";
+import { AskAnswerMessage } from "./feed-message.js";
+import { type MessageReminding, messageReminding, NOT_REMINDING } from "./inbox-remind.js";
+import {
+  ChatMessageAsk,
+  ChatThreadBox,
+  type ManagerAsks,
+  useChatAsks,
+  useMessageResolve,
+} from "./manager-chat-ask.js";
 import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
-import { useManagerChatLooks } from "./manager-chat-looks.js";
+import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import {
   THREAD_WORDS,
   ThreadAskRule,
   ThreadSummary,
+  useChatPlace,
   useThreadDoors,
 } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
-import { useMoveToCloud } from "./move-agent.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -198,7 +216,12 @@ interface ChatDoors {
   readonly edit: ChatEdit;
   /** Moves the reader's mark of the chat back to just before one of its messages, which its menu's Mark as unread presses; none in a thread's tab. */
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
+  /** The reader's reminders on the chat's threads, which each message offers to set on itself and marks where one came due on it. */
+  readonly reminders: ChatReminders;
 }
+
+/** A message's own reminder offer and mark, by the thread it stands in (`messageReminding`). */
+type ChatReminders = (message: ManagerChatLiveMessage) => MessageReminding;
 
 /** The chat's threads as its rows read them: each root's replies by the root's id, the thread its page's side panel shows, and the press that opens one there. */
 interface ChatThreadDoors {
@@ -214,6 +237,45 @@ interface RowThread {
   readonly onOpen: (() => void) | undefined;
   /** Whether this message's thread stands open beside the chat. */
   readonly open: boolean;
+}
+
+/**
+ * The reader's reminders on the Manager's chat threads, as its rows offer
+ * and mark them: each message offers to set its thread's one reminder on
+ * itself (`AGENTS_REMIND_THREAD`), a reply its thread's; the message it
+ * stands on offers Change and Remove, and wears its mark once it came due.
+ * Only a thread the reader's threads read carries offers one, so a message
+ * no one replied to, or one of a thread past the read's first page, offers
+ * none, since no read would show the reminder set there.
+ */
+function useChatReminders(agentId: string, readerId: string | undefined): ChatReminders {
+  const threads = useQuery(managerThreadsQuery(readerId)).data?.threads;
+  const now = useMinute();
+  const { mutate: remindThread } = useMutation(actMutation(ACT_KIND.AGENTS_REMIND_THREAD));
+
+  return useMemo(() => {
+    const standing = new Map<string, MessageReminder | undefined>(
+      (threads ?? [])
+        .filter((thread) => thread.agentId === agentId)
+        .map((thread) => [thread.rootId, threadMessageReminder(thread, now)]),
+    );
+
+    // Note that a message offers a reminder only on a thread the reader's threads read carries, since one set on any other, such as a lone message's, no read would show, change, or mark.
+    return (message) => {
+      const root = message.threadRoot ?? message.id;
+
+      if (!standing.has(root)) return NOT_REMINDING;
+
+      return messageReminding(message.id, standing.get(root), (until, messageId) =>
+        remindThread({
+          agentId,
+          thread: root,
+          until,
+          ...(until === null ? undefined : { messageId }),
+        }),
+      );
+    };
+  }, [threads, agentId, now, remindThread]);
 }
 
 function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread {
@@ -237,15 +299,6 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
       />
     ),
   };
-}
-
-/** The thread a reply drawn at the chat's top answers, as its row says it over its words, which opens it; none for any other message, or where nothing beside the chat opens a thread. */
-function repliedToOf(line: ManagerChatLine, thread: RowThread): ChannelRepliedTo | undefined {
-  const { repliedTo } = line;
-
-  if (repliedTo === undefined || thread.onOpen === undefined) return undefined;
-
-  return { excerpt: repliedTo.excerpt, onOpen: thread.onOpen };
 }
 
 /** The place a message of the chat is linked by: under its Manager, by the chat's own id for it, as a transcript's message is (`message-links.tsx`), whether it stands in the chat or in a thread. */
@@ -274,67 +327,6 @@ function useWorkToggle(): ChatWorkToggle {
   const [shown, setShown] = useState(false);
 
   return { shown, onToggle: () => setShown((was) => !was), onShow: () => setShown(true) };
-}
-
-/** A kept picture as the transcript names one, where a file of a message is one kept with its size; none for any other file. */
-const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);
-
-/** The pictures of a message kept with their size, drawn as a shown set, each under its caption. */
-function shownOf(message: ManagerChatLiveMessage): readonly ShownPicture[] {
-  return message.attachments.flatMap((file): ShownPicture[] => {
-    if (!("id" in file)) return [];
-    const { id, mediaType, width, height, byteCount } = file;
-    const picture = keptPictureOf({ id, mediaType, width, height, byteCount });
-
-    if (Option.isNone(picture)) return [];
-    const caption = file.caption ?? "";
-
-    return [{ picture: picture.value, name: file.name ?? caption, caption }];
-  });
-}
-
-/**
- * A message's files as chips, but for the pictures `shown` draws as a set:
- * a kept picture read through the agent's pictures by its id, named by its
- * file's name, else its caption, else its type; any other file by its
- * bytes and its name.
- */
-function fileChipsOf(
-  message: ManagerChatLiveMessage,
-  shown: readonly ShownPicture[],
-): readonly MessageFileChip[] {
-  const drawn = new Set(
-    shown.flatMap((each) => (each.picture === undefined ? [] : [each.picture.id])),
-  );
-
-  return message.attachments.flatMap((file): MessageFileChip[] => {
-    if (!("id" in file)) return [{ name: file.name, mediaType: file.mediaType, url: file.url }];
-
-    if (drawn.has(file.id)) return [];
-    const name = file.name ?? file.caption ?? file.mediaType;
-
-    return [{ name, mediaType: file.mediaType, url: "", pictureId: file.id }];
-  });
-}
-
-/**
- * A chat message's files away from its chat, as the Inbox feed's card draws
- * them under the message (`inbox-feed.tsx`): a Manager's pictures kept with
- * their size as the set it showed, and every other file as a chip, read
- * through the pictures the card stands in (`AgentPicturesProvider`).
- */
-export function ChatMessageFiles({ message }: { message: ManagerChatLiveMessage }): ReactNode {
-  const shown = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? shownOf(message) : NONE_SHOWN;
-  const files = fileChipsOf(message, shown);
-
-  if (shown.length === 0 && files.length === 0) return null;
-
-  return (
-    <div data-shown-set="">
-      <KeptShownSet shown={shown} />
-      {files.length === 0 ? null : <KeptFileChips files={files} />}
-    </div>
-  );
 }
 
 /** The Manager's greeting, drawn as its first message though no one sent it and nothing stores it (`@repo/features/manager-greeting`). */
@@ -379,6 +371,7 @@ function ManagerMessage({
   const { markUnread } = doors;
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
   const resolve = useMessageResolve(message.id);
+  const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
 
   const actions = useChatMessageActions({
     message,
@@ -388,6 +381,7 @@ function ManagerMessage({
     onMarkUnread,
     work: workToggle,
     resolve,
+    remind,
   });
 
   // Note that while a find stands open the closed work is drawn hidden until found, so ⌘F reaches it and a match there opens it, as a closed fold's body is.
@@ -397,52 +391,49 @@ function ManagerMessage({
   // Note that a find opens the work rather than toggling it, because a match in a cut code card inside tells both that card and this rest, and two toggles would cancel.
   const workRest = useUntilFound<HTMLDivElement>(workDrawn && !toggle.shown, toggle.onShow);
 
-  // Note that the Manager's pictures kept with their size stand as the set it showed, as the transcript draws a shown set.
-  const shown = shownOf(message);
-  const files = fileChipsOf(message, shown);
-
   return (
-    <>
-      <ChannelMessage
-        messageId={message.id}
-        avatar={<ChatFace face={doors.manager.face} />}
-        name={doors.manager.name}
-        at={sentTime(message.createdAt)}
-        continues={!place.opens}
-        open={thread.open}
-        contextMenu={actions.contextMenu}
-        held={actions.held}
-        actions={actions.bar}
-        repliedTo={repliedToOf(line, thread)}
-        under={
-          <>
-            {shown.length === 0 && files.length === 0 ? null : (
-              <div data-shown-set="">
-                <KeptShownSet shown={shown} />
-                {files.length === 0 ? null : <KeptFileChips files={files} />}
+    <ChatMessageBody message={message}>
+      {(body) => (
+        <>
+          <ChannelMessage
+            messageId={message.id}
+            avatar={<ChatFace face={doors.manager.face} />}
+            name={doors.manager.name}
+            at={sentTime(message.createdAt)}
+            continues={!place.opens}
+            open={thread.open}
+            reminded={reminded}
+            remindedAt={remindedAt}
+            onRemoveReminder={onRemoveReminder}
+            contextMenu={actions.contextMenu}
+            held={actions.held}
+            actions={actions.bar}
+            under={
+              <>
+                <ChatMessageAsk messageId={message.id} />
+                <ChatReactions message={message} react={doors.react} />
+                {/* Note that the turn's work opens under its first message, in the order it was done, as the working line opens the turn's under way. */}
+                {workDrawn ? (
+                  <div ref={workRest} data-turn-work="">
+                    {work}
+                  </div>
+                ) : null}
+                {thread.summary}
+              </>
+            }
+          >
+            {body.files}
+            {/* Note that a message's words may be quoted into a thread's box by Reply over them, as an agent's are into its own. */}
+            {body.words === null ? null : (
+              <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+                {body.words}
               </div>
             )}
-            <ChatMessageAsk messageId={message.id} />
-            <ChatReactions message={message} react={doors.react} />
-            {/* Note that the turn's work opens under its first message, in the order it was done, as the working line opens the turn's under way. */}
-            {workDrawn ? (
-              <div ref={workRest} data-turn-work="">
-                {work}
-              </div>
-            ) : null}
-            {thread.summary}
-          </>
-        }
-      >
-        {/* Note that a message's words may be quoted into a thread's box by Reply over them, as an agent's are into its own. */}
-        {message.text === "" ? null : (
-          <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
-            <TranscriptWords text={message.text} />
-          </div>
-        )}
-      </ChannelMessage>
-      {actions.menu}
-    </>
+          </ChannelMessage>
+          {actions.menu}
+        </>
+      )}
+    </ChatMessageBody>
   );
 }
 
@@ -466,7 +457,6 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
       : { userId: message.authorUserId, name: message.authorName },
   );
 
-  const files = fileChipsOf(message, NONE_SHOWN);
   const { edit } = doors;
   const avatar = <ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />;
   const name = <ActorRef actor={sender} nameOnly byName />;
@@ -474,7 +464,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
   // Note that the message open for writing again stands in its own row under its sender, its files over the box as over its words, since an edit writes its words alone.
   if (own && edit.editing === message.id) {
     return (
-      <SentMessage files={files} words={message.text}>
+      <ChatMessageBody message={message}>
         {(body) => (
           <ChannelMessage
             messageId={message.id}
@@ -493,13 +483,13 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
             />
           </ChannelMessage>
         )}
-      </SentMessage>
+      </ChatMessageBody>
     );
   }
 
   // Note that the row is drawn inside its sent message, so its Copy reads the files its words name and carries them, as the words draw them.
   return (
-    <SentMessage files={files} words={message.text}>
+    <ChatMessageBody message={message}>
       {(body) => (
         <PersonMessageRow
           line={line}
@@ -510,7 +500,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
           body={body}
         />
       )}
-    </SentMessage>
+    </ChatMessageBody>
   );
 }
 
@@ -533,6 +523,7 @@ function PersonMessageRow({
   const { message, place } = line;
   const thread = threadOf(message, doors);
   const { markUnread, edit } = doors;
+  const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
 
   const actions = useChatMessageActions({
     message,
@@ -541,6 +532,7 @@ function PersonMessageRow({
     link: chatMessagePlace(doors, message.id),
     onEdit: own ? () => edit.onOpen(message.id) : undefined,
     onMarkUnread: markUnread === undefined ? undefined : () => markUnread(message),
+    remind,
   });
 
   return (
@@ -552,11 +544,13 @@ function PersonMessageRow({
         at={sentTime(message.createdAt)}
         continues={!place.opens}
         open={thread.open}
+        reminded={reminded}
+        remindedAt={remindedAt}
+        onRemoveReminder={onRemoveReminder}
         contextMenu={actions.contextMenu}
         held={actions.held}
         edited={message.editedAt !== null}
         actions={actions.bar}
-        repliedTo={repliedToOf(line, thread)}
         under={
           <>
             <ChatReactions message={message} react={doors.react} />
@@ -668,6 +662,8 @@ function sendingLinesOf(
 const CHAT_ROW = {
   GREETING: "greeting",
   MESSAGE: "message",
+  /** A member's answer on the Inbox thread of an ask the thread's messages carry, laid among them where it was written (`chatThreadLines`). */
+  ANSWER: "answer",
   RULE: "rule",
   SENDING: "sending",
 } as const;
@@ -676,6 +672,12 @@ const CHAT_ROW = {
 type ChatRow =
   | { readonly kind: typeof CHAT_ROW.GREETING; readonly key: string; readonly words: string }
   | { readonly kind: typeof CHAT_ROW.MESSAGE; readonly key: string; readonly line: ManagerChatLine }
+  | {
+      readonly kind: typeof CHAT_ROW.ANSWER;
+      readonly key: string;
+      readonly item: InboxItem;
+      readonly message: InboxMessage;
+    }
   | { readonly kind: typeof CHAT_ROW.RULE; readonly key: string; readonly count: number }
   | {
       readonly kind: typeof CHAT_ROW.SENDING;
@@ -737,17 +739,76 @@ function rowKeysById(rows: readonly ChatRow[], but?: string): ReadonlyMap<string
   );
 }
 
-/** A thread's log as rows: the message it stands on, the rule counting its replies, its replies oldest first, and the reader's on their way after them. */
+/** The thread's asks as `chatThreadLines` reads them: each item one of its messages carries, with its Inbox thread. */
+function threadAsksOf(
+  lines: readonly ManagerChatLine[],
+  asks: ManagerAsks | undefined,
+): readonly ChatThreadAsk<InboxItem>[] {
+  return lines.flatMap((line) => {
+    const item = asks?.byMessage.get(line.message.id);
+
+    return item === undefined ? [] : [{ item, thread: item.thread ?? NO_INBOX_MESSAGES }];
+  });
+}
+
+/**
+ * A thread's log as rows: the message it stands on, the rule counting its
+ * replies, its replies oldest first with each answer given in the Inbox to
+ * one of its asks laid in where it was written, as the member's own
+ * message (`chatThreadLines`), as a feed's card lays it, and the reader's
+ * on their way after them. A plain reply on an ask's item stands as the
+ * chat row the service writes beside it, never as its Inbox copy. Note
+ * that the root stands first whatever was written before it.
+ */
 function threadRowsOf(
   root: ManagerChatLine,
   replies: readonly ManagerChatLine[],
+  asks: ManagerAsks | undefined,
   sent: readonly ChatRow[],
 ): readonly ChatRow[] {
+  const lines = [root, ...replies];
+  const byId = new Map(lines.map((line) => [line.message.id, line] as const));
+
+  const threadLines = chatThreadLines(
+    lines.map((line) => line.message),
+    threadAsksOf(lines, asks),
+  ).filter((line) => line.kind === CHAT_THREAD_LINE.CHAT || line.message.answers !== undefined);
+
+  const laid = threadLines.flatMap((line, at): ChatRow[] => {
+    if (line.kind === CHAT_THREAD_LINE.INBOX) {
+      return [
+        { kind: CHAT_ROW.ANSWER, key: line.message.id, item: line.item, message: line.message },
+      ];
+    }
+
+    const chatLine = byId.get(line.message.id);
+
+    if (chatLine === undefined || chatLine === root) return [];
+
+    // Note that a message laid after an answer opens a run of its own, under its sender's name, since the chat ran its sender's run past the answer unseen.
+    const afterAnswer = threadLines[at - 1]?.kind === CHAT_THREAD_LINE.INBOX;
+
+    return [
+      messageRowOf(
+        afterAnswer ? { ...chatLine, place: { ...chatLine.place, opens: true } } : chatLine,
+      ),
+    ];
+  });
+
+  // Note that the reader's first line on its way after an answer opens a run of its own too, since its sender's run was grouped past the answer unseen.
+  const opensAfterAnswer = laid.at(-1)?.kind === CHAT_ROW.ANSWER;
+  const [first, ...rest] = sent;
+
+  const going =
+    opensAfterAnswer && first?.kind === CHAT_ROW.SENDING
+      ? [{ ...first, place: { ...first.place, opens: true } }, ...rest]
+      : sent;
+
   return [
     messageRowOf(root),
-    { kind: CHAT_ROW.RULE, key: RULE_KEY, count: replies.length },
-    ...replies.map(messageRowOf),
-    ...sent,
+    { kind: CHAT_ROW.RULE, key: RULE_KEY, count: laid.length },
+    ...laid,
+    ...going,
   ];
 }
 
@@ -783,6 +844,8 @@ function findRowOf(row: ChatRow): FindRow {
 
   if (row.kind === CHAT_ROW.RULE) return { key: row.key, words: "" };
 
+  if (row.kind === CHAT_ROW.ANSWER) return { key: row.key, words: row.message.text };
+
   return {
     key: row.key,
     words: row.kind === CHAT_ROW.MESSAGE ? row.line.message.text : row.line.text,
@@ -796,7 +859,10 @@ function ownLastOf(rows: readonly ChatRow[], readerId: string | undefined): stri
       row.kind === CHAT_ROW.SENDING ||
       (row.kind === CHAT_ROW.MESSAGE &&
         readerId !== undefined &&
-        row.line.message.authorUserId === readerId),
+        row.line.message.authorUserId === readerId) ||
+      (row.kind === CHAT_ROW.ANSWER &&
+        readerId !== undefined &&
+        row.message.member?.userId === readerId),
   )?.key;
 }
 
@@ -820,7 +886,6 @@ function newKeyOf(
 const NO_FIND_ROWS: readonly FindRow[] = [];
 
 /** No pictures drawn as a set, as a person's message draws its files as chips. */
-const NONE_SHOWN: readonly ShownPicture[] = [];
 
 /** No message on its way. */
 const NONE_SENDING: readonly ManagerChatSending[] = [];
@@ -828,11 +893,17 @@ const NONE_SENDING: readonly ManagerChatSending[] = [];
 /** No row, while a thread's message is not read yet. */
 const NO_ROWS: readonly ChatRow[] = [];
 
+/** A thread's words not drawn yet, which no Reply stands over. */
+const NO_SCOPE: RefObject<HTMLElement | null> = { current: null };
+
 /** Nothing to do. */
 const NOTHING = (): void => {};
 
 /** No reply in a thread. */
 const NO_LINES: readonly ManagerChatLine[] = [];
+
+/** No message of an ask's Inbox thread, for an item read without its thread. */
+const NO_INBOX_MESSAGES: readonly InboxMessage[] = [];
 
 /** What a Manager's chat tab is handed beside the agent, as an agent's tab is. */
 interface ManagerChatTabDoors {
@@ -887,12 +958,6 @@ function useManagerChatBox({
 
   // Note that the chat is sent no file's id, so the window keeps which bytes each message's files are under itself, for its Retry.
   const sentFiles = useRef<SentFiles>(new Map());
-  // Note that a thread's box asks whether a reply stands at the chat's top too, cleared as each goes, as Slack's Also send to channel; a Retry sends it as it first went.
-  const [alsoSend, setAlsoSend] = useState(false);
-  const alsoSending = useRef(alsoSend);
-  alsoSending.current = alsoSend;
-  const going = useRef(chat?.sending);
-  going.current = chat?.sending;
   const queryClient = useQueryClient();
 
   /** Keeps a message's files by the ids this window holds their bytes under, as the host keeps a message to the agent's. */
@@ -919,34 +984,14 @@ function useManagerChatBox({
   const send: MessageSender = useApprovingSend((agentId, message) => {
     keepFiles(message.clientKey, message);
 
-    // Note that a send under a key the host already holds is a Retry, which goes to the chat too only as the reply first went, kept across a reload; any other reads the box and clears it.
-    const kept = going.current?.find((each) => each.clientKey === message.clientKey);
-
-    const broadcast =
-      thread !== undefined && (kept === undefined ? alsoSending.current : kept.broadcast === true);
-
-    if (kept === undefined) setAlsoSend(false);
-
-    // Note that a reply the host never heard comes back into the box, so its Also send to chat comes back with it.
-    const heardOf = <Answer,>(sent: Promise<Answer>): Promise<Answer> =>
-      kept === undefined && broadcast
-        ? sent.catch((cause: unknown) => {
-            setAlsoSend(true);
-            throw cause;
-          })
-        : sent;
-
-    return heardOf(
-      sendChat({
-        agentId,
-        text: message.text,
-        clientKey: message.clientKey,
-        ...(message.attachments === undefined ? undefined : { attachments: message.attachments }),
-        ...(message.retry === undefined ? undefined : { retry: message.retry }),
-        ...(thread === undefined ? undefined : { threadRoot: thread }),
-        ...(broadcast ? { broadcast: true } : undefined),
-      } satisfies AgentChatSendParams),
-    ).then((answer): AgentActAnswer => {
+    return sendChat({
+      agentId,
+      text: message.text,
+      clientKey: message.clientKey,
+      ...(message.attachments === undefined ? undefined : { attachments: message.attachments }),
+      ...(message.retry === undefined ? undefined : { retry: message.retry }),
+      ...(thread === undefined ? undefined : { threadRoot: thread }),
+    } satisfies AgentChatSendParams).then((answer): AgentActAnswer => {
       if ("failure" in answer) return answer;
       // Note that the box reads the answer as a message's: its agent, its transaction, and whether the service queued it, the id the chat holds it under being the host's to draw it by.
       const { agent: sent, txid, queued } = answer;
@@ -983,7 +1028,6 @@ function useManagerChatBox({
 
   const box = useAgentBox({ agentId: agent.id, agent, agents: control });
   const pictures = useAgentPictureDoor(agent.id);
-  const moveToCloud = useMoveToCloud(agent, control);
   const callRoute = useCallRoute(agent.id);
   const computerApps = useMemo(() => computerAppsOf(transcript.messages), [transcript.messages]);
 
@@ -992,8 +1036,6 @@ function useManagerChatBox({
     control,
     composer,
     starter,
-    hostLost: transcript.hostLost,
-    moveToCloud,
     onOpenTarget,
     shown,
   });
@@ -1036,11 +1078,20 @@ function useManagerChatBox({
   );
 
   const edit = useChatEdit(editBox);
+  const reminders = useChatReminders(agent.id, control.me);
 
   // Note that these doors open no thread; the chat's own rows add theirs.
   const doors: ChatDoors = useMemo(
-    () => ({ agentId: agent.id, manager, readerId: control.me, delegation, react, edit }),
-    [agent.id, manager, control.me, delegation, react, edit],
+    () => ({
+      agentId: agent.id,
+      manager,
+      readerId: control.me,
+      delegation,
+      react,
+      edit,
+      reminders,
+    }),
+    [agent.id, manager, control.me, delegation, react, edit, reminders],
   );
 
   /** The rows of one turn's work, by the transcript line that opened it, which Show work opens under the Manager's first message of the turn. */
@@ -1085,7 +1136,6 @@ function useManagerChatBox({
         keywords={control.keywords}
         skills={control.readSkills}
         closedRemedy={ends.closedRemedy}
-        onMoveToCloud={moveToCloud}
         queue={wiring.queue}
         place={{ owner: undefined, route: callRoute, pictures, computerApps }}
         wording={wiring.wording}
@@ -1101,15 +1151,7 @@ function useManagerChatBox({
     </>
   );
 
-  /** What stands after a thread's box's +: Also send to chat, which posts the reply at the chat's top too. */
-  const alsoSendTools = (): ReactNode => (
-    <Checkbox checked={alsoSend} onChange={setAlsoSend}>
-      <ReplayUnmask>{THREAD_WORDS.ALSO_SEND}</ReplayUnmask>
-    </Checkbox>
-  );
-
   return {
-    alsoSendTools,
     transcript,
     read,
     chat,
@@ -1178,6 +1220,8 @@ export function ManagerChatTab({
 
   // Note that a message's thread opens in its page's side panel, where one stands beside the chat; elsewhere its messages offer none.
   const opener = useThreadDoors();
+  // Where the chat's page keeps it scrolled across visits, where one does.
+  const place = useChatPlace();
 
   const doors = useMemo(
     () =>
@@ -1357,6 +1401,9 @@ export function ManagerChatTab({
 
     if (row.kind === CHAT_ROW.RULE) return <ThreadRule count={row.count} />;
 
+    // Note that the chat's own log lays no answer, which a thread's alone lays (`threadRowsOf`).
+    if (row.kind === CHAT_ROW.ANSWER) return null;
+
     // Note that the message under New opens a run of its own, under its sender's name, as a channel heads the first message past its New line.
     return row.key === newKey ? (
       <>
@@ -1383,7 +1430,7 @@ export function ManagerChatTab({
     if (chat === undefined) return <ManagerChatSkeleton />;
 
     return (
-      <Conversation list={list} onNearTop={onNearTop}>
+      <Conversation list={list} onNearTop={onNearTop} place={place}>
         {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
         <ConversationContent>
           <ConversationRows
@@ -1433,6 +1480,105 @@ export function ManagerChatTab({
   );
 }
 
+/** A thread the reader's threads read does not hold, which stands nothing new. */
+const NOT_IN_THREADS = { mark: { unread: false, readThrough: null }, replies: [] } as const;
+
+/** A thread's message as New weighs it (`@repo/features/new-line-model`). */
+function threadLineMessage(
+  message: ManagerChatLiveMessage,
+  readerId: string | undefined,
+): NewLineMessage {
+  const { id, createdAt, authorUserId } = message;
+
+  return { id, at: createdAt, own: readerId !== undefined && authorUserId === readerId };
+}
+
+/** The reader's mark of a thread as a card's press opened its tab, which that press reads, and the door that lets its holder go of it once the tab took it, so the tab drawn again later weighs the mark it then finds. */
+export interface ThreadOpening {
+  readonly mark: NewLineMark;
+  readonly taken: () => void;
+}
+
+/** What a thread's tab weighs its New by: the thread, the reader, whether the tab stands shown, the thread's root and replies as the chat holds them, oldest first, and the mark it was opened on, where the press that opened it read it. */
+interface ThreadNewLooking {
+  readonly agentId: string;
+  readonly root: string;
+  readonly readerId: string | undefined;
+  readonly shown: boolean;
+  readonly rootLine: ManagerChatLine | undefined;
+  readonly replies: readonly ManagerChatLine[];
+  readonly opened: ThreadOpening | undefined;
+}
+
+/**
+ * The id of the reply a thread's tab stands New over: the first reply
+ * someone else wrote past the reader's own mark of the thread (`thread_read`,
+ * as the threads read carries it, or as it stood as a card's press opened
+ * the tab, `opened`, since that press reads it, for that stay alone), or the first of theirs
+ * where the thread holds no mark of its own, as it stood the first time the
+ * tab was shown with the thread drawn and its mark read; never its root
+ * (`paneNewLineOf`). It weighs every reply the chat or the threads read
+ * holds, so one the threads read delivers first still takes New, which
+ * stands over it once the chat draws it. It holds there while the tab stays
+ * shown, so the tab's own looks moving the mark (`useManagerThreadLooks`)
+ * leave it, and a reply landing meanwhile stands under it, as Slack's New
+ * line stands; the tab shown again weighs it afresh. None where nothing
+ * stood new, or the threads read does not hold the thread.
+ */
+function useThreadNewLine({
+  agentId,
+  root,
+  readerId,
+  shown,
+  rootLine,
+  replies,
+  opened,
+}: ThreadNewLooking): string | undefined {
+  const { data: held } = useQuery({
+    ...managerThreadsQuery(readerId),
+    select: (page) => {
+      const thread = page.threads.find((each) => each.agentId === agentId && each.rootId === root);
+
+      return thread === undefined
+        ? NOT_IN_THREADS
+        : {
+            mark: { unread: thread.unread, readThrough: thread.readThrough },
+            replies: [...thread.askedEarlier, ...thread.replies],
+          };
+    },
+  });
+
+  // Note that each stay on the tab holds its own line, so one shown again weighs New afresh, by the threads read's mark alone, since the press's mark stood for the stay it opened, which keeps it as the tab mounts.
+  const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds(), opened: opened?.mark }));
+
+  if (stay.shown !== shown) setStay({ shown, holds: newLineHolds(), opened: undefined });
+
+  // Note that the press's mark is let go once the tab keeps it, so the tab drawn again, as its strip's press brings it back, weighs the mark the threads read then holds.
+  const takenOpening = opened?.taken;
+  useEffect(() => {
+    takenOpening?.();
+  }, [takenOpening]);
+
+  const lines = replies.map((reply) => threadLineMessage(reply.message, readerId));
+  const mark = stay.opened ?? held?.mark;
+
+  // Note that the replies the threads read holds are weighed beside the chat's, since it may deliver one the chat has yet to.
+  const delivered = (held?.replies ?? NOT_IN_THREADS.replies).map((reply) =>
+    threadLineMessage(reply, readerId),
+  );
+
+  // Note that the line is taken as the thread is first drawn with its mark read, before the tab's first look moves that mark.
+  const line = stay.holds.line(
+    root,
+    shown && rootLine !== undefined && mark !== undefined,
+    mark === undefined ? null : paneNewLineOf([lines, delivered], mark),
+  );
+
+  const at = newLineAt(lines, line);
+
+  return at === undefined ? undefined : replies[at]?.message.id;
+}
+
 /** What a thread's box draws of what the Manager has cost and what its model holds: nothing, since a reply is no turn of its own. */
 const THREAD_USAGE = {
   usage: undefined,
@@ -1469,9 +1615,21 @@ export function ManagerThreadTab({
   root,
   onOpenTarget,
   cards,
+  onGone,
+  place,
+  opened,
+  takesFocus = true,
 }: Omit<ManagerChatTabDoors, "threads"> & {
   /** The message the thread stands on, by its id. */
   root: string;
+  /** The reader's mark of the thread as a card's press opened the tab, which that press reads, and New stands by for the stay it opened; none where nothing read it on opening, and the threads read's mark stands. */
+  opened?: ThreadOpening | undefined;
+  /** Hears that the root is gone from the chat, read to its start, where the thread's holder lets it go rather than saying so; none where the tab says it. */
+  onGone?: (() => void) | undefined;
+  /** Where the thread's holder keeps it scrolled across its openings; none where it opens at its end each time. */
+  place?: ConversationPlace | undefined;
+  /** Whether its box takes the caret as it opens, as a thread the reader opens does; not one standing again as its page opens, whose chat's box takes it. */
+  takesFocus?: boolean | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
   const { read, chat, composer, box, pictures, marks, view, drawLine, doors } = chatBox;
@@ -1483,6 +1641,10 @@ export function ManagerThreadTab({
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
+  // The place at the log's end where the box holding an ask waiting on the reader stands whole, its options over its field, so it scrolls with the thread and nothing of it stays docked.
+  const [askAt, setAskAt] = useState<HTMLElement | null>(null);
+  // The Manager's asks, whose answers given in the Inbox stand among the thread's lines.
+  const asks = useChatAsks();
 
   // The message the thread stands on, among the chat's messages read: a reply's root never stands among its replies.
   const rootLine = view.top.find(
@@ -1496,6 +1658,12 @@ export function ManagerThreadTab({
     if (lacksRoot && before !== undefined) readOlder({ agentId: agent.id, before });
   }, [lacksRoot, before, readOlder, agent.id]);
 
+  // Note that a root read for to the chat's start and not found is gone, which a holder that lets the thread go hears once.
+  const gone = !read.isError && chat !== undefined && !lacksRoot && rootLine === undefined;
+  useEffect(() => {
+    if (gone) onGone?.();
+  }, [gone]);
+
   /** Asks the page the root may stand in again, where the last ask did not answer. */
   const onOlder = before === undefined ? undefined : () => readOlder({ agentId: agent.id, before });
 
@@ -1507,25 +1675,49 @@ export function ManagerThreadTab({
             // Note that the root stands alone in the tab, under its sender's name.
             { ...rootLine, place: CHAT_RUN_ALONE },
             view.threads.get(root) ?? NO_LINES,
+            asks,
             sendingRowsOf(composer.sent, view.sending.channel),
           ),
-    [rootLine, view.threads, root, composer.sent, view.sending],
+    [rootLine, view.threads, root, asks, composer.sent, view.sending],
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
   // The thread's messages by id, its root first, any of which may carry the ask its box holds.
   const replies = view.threads.get(root);
+  // Note that the reader's own mark of the thread moves as they look at it here, so the Inbox reads it read once they read it.
+  useManagerThreadLooks({
+    agentId: agent.id,
+    root,
+    readerId: control.me,
+    shown: shown && rootLine !== undefined,
+    newestAt: replies?.at(-1)?.message.createdAt ?? rootLine?.message.createdAt,
+  });
 
   const threadIds = useMemo(
     () => [root, ...(replies ?? NO_LINES).map((line) => line.message.id)],
     [root, replies],
   );
 
+  const newId = useThreadNewLine({
+    agentId: agent.id,
+    root,
+    readerId: control.me,
+    shown,
+    rootLine,
+    replies: replies ?? NO_LINES,
+    opened,
+  });
+
+  const newKey =
+    newId === undefined
+      ? undefined
+      : rows.find((row) => row.kind === CHAT_ROW.MESSAGE && row.line.message.id === newId)?.key;
+
   const ownLast = ownLastOf(rows, control.me);
   const finding = useFindOpen();
   const findRows = useMemo(() => (finding ? rows.map(findRowOf) : NO_FIND_ROWS), [finding, rows]);
   useVirtualFind({ root: list, rows: findRows, handle: rowsHandle, findable: keys.length > 0 });
-  const rowClassOf = useChatRowClass(rows);
+  const rowClassOf = useChatRowClass(rows, newKey);
 
   // Note that a link to a reply is the chat's to find, which opens its thread here to land on it, so the thread never says one gone.
   const replyKeys = useMemo(() => rowKeysById(rows, root), [rows, root]);
@@ -1559,12 +1751,34 @@ export function ManagerThreadTab({
 
     if (row.kind === CHAT_ROW.GREETING) return null;
 
-    return drawLine(row.line, doors);
+    if (row.kind === CHAT_ROW.ANSWER) {
+      return asks === undefined ? null : (
+        <AskAnswerMessage
+          item={row.item}
+          message={row.message}
+          images={asks.inbox.images}
+          clamp={false}
+          onView={undefined}
+        />
+      );
+    }
+
+    // Note that the reply under New opens a run of its own, under its sender's name, as the chat's own New does.
+    return row.key === newKey ? (
+      <>
+        <NewMessagesRule />
+        {drawLine({ ...row.line, place: { ...row.line.place, opens: true } }, doors)}
+      </>
+    ) : (
+      drawLine(row.line, doors)
+    );
   };
 
   // Note that the thread is read off the chat's own read, so it fails and stands as the chat does.
   // Note that the thread's words stand once its chat and root are read, and Reply mounts over them only then.
   const logDrawn = !read.isError && chat !== undefined && !lacksRoot && rootLine !== undefined;
+  // Note that the ask's box stays drawn as the log lands, so the words it quotes from are a scope of their own once the log stands, which its Reply binds to anew.
+  const askScope = logDrawn ? list : NO_SCOPE;
 
   const log = read.isError ? (
     <TranscriptReadFailed
@@ -1586,7 +1800,7 @@ export function ManagerThreadTab({
       {THREAD_GONE_WORDS}
     </EmptyState>
   ) : (
-    <Conversation list={list}>
+    <Conversation list={list} place={place}>
       <ConversationContent>
         <ConversationRows
           keys={keys}
@@ -1602,6 +1816,7 @@ export function ManagerThreadTab({
             return row === undefined ? null : drawRow(row);
           }}
         </ConversationRows>
+        <div ref={setAskAt} className="manager-thread-ask" />
       </ConversationContent>
       <ConversationScrollButton />
     </Conversation>
@@ -1613,15 +1828,16 @@ export function ManagerThreadTab({
         <UndeliveredLines value={marks}>
           {log}
           <AgentTabFoot>
-            {/* Note that the root's ask, while it waits on the reader, stands in the thread's box, as an Inbox thread's box holds it. */}
+            {/* Note that while an ask waits on the reader, its box, the Inbox's, stands after the thread's last message rather than here, once the log is drawn. */}
             <ChatThreadBox
               messages={threadIds}
               shown={shown}
               agent={agent}
-              replyScope={list}
+              replyScope={askScope}
               inThread={composer.sendWords}
+              askAt={logDrawn ? askAt : undefined}
               chatBox={chatBox.dock({
-                box: threadReplyBox(box, chatBox.alsoSendTools),
+                box: threadReplyBox(box),
                 approvalsWaiting: chatBox.approvals.waiting,
                 transcript: THREAD_USAGE,
                 queue: undefined,
@@ -1629,6 +1845,7 @@ export function ManagerThreadTab({
                 talks: false,
                 inThread: true,
                 replyScope: logDrawn ? list : undefined,
+                takesFocus,
               })}
             />
           </AgentTabFoot>
@@ -1655,6 +1872,7 @@ export function ManagerThreadBox({
   root,
   messages,
   replyScope,
+  landed,
 }: {
   agent: AgentSummary;
   control: AgentsControl;
@@ -1665,6 +1883,8 @@ export function ManagerThreadBox({
   messages: readonly string[];
   /** The card whose words the box stands Reply over, quoting them in. */
   replyScope: RefObject<HTMLElement | null>;
+  /** The keys of the messages the card draws, whose lines on their way it draws as their rows alone. */
+  landed: ReadonlySet<string>;
 }): ReactNode {
   const chatBox = useManagerChatBox({
     agent,
@@ -1679,33 +1899,41 @@ export function ManagerThreadBox({
     <AgentPicturesProvider value={chatBox.pictures}>
       <UndeliveredLines value={chatBox.marks}>
         {/* Note that the reader's replies on their way and refused stand over the box, a refused one with Retry and Delete, as the thread's tab stands them after its replies. */}
-        {chatBox.composer.sent.map((line) => (
-          <SendingLine
-            key={line.clientKey}
-            line={line}
-            place={CHAT_RUN_ALONE}
-            readerId={control.me}
+        {/* Note that a reply the card already draws as its row stands there alone, though the chat read has not let its line go yet. */}
+        {chatBox.composer.sent.flatMap((line) =>
+          landed.has(line.clientKey)
+            ? []
+            : [
+                <SendingLine
+                  key={line.clientKey}
+                  line={line}
+                  place={CHAT_RUN_ALONE}
+                  readerId={control.me}
+                />,
+              ],
+        )}
+        {/* Note that the composer alone is marked as its card's box part, so the feed holds the reader's place on it while a reply on its way above it lands as its message (`useNewAbove`). */}
+        <div data-place-part="box">
+          <ChatThreadBox
+            messages={messages}
+            shown={false}
+            agent={agent}
+            replyScope={replyScope}
+            inThread={chatBox.composer.sendWords}
+            chatBox={chatBox.dock({
+              box: threadReplyBox(chatBox.box),
+              approvalsWaiting: chatBox.approvals.waiting,
+              transcript: THREAD_USAGE,
+              queue: undefined,
+              wording: THREAD_BOX_WORDS,
+              talks: false,
+              inThread: true,
+              replyScope,
+              // Note that a card's box never takes the caret as it mounts near the screen, since the feed's keys step its cards.
+              takesFocus: false,
+            })}
           />
-        ))}
-        <ChatThreadBox
-          messages={messages}
-          shown={false}
-          agent={agent}
-          replyScope={replyScope}
-          inThread={chatBox.composer.sendWords}
-          chatBox={chatBox.dock({
-            box: threadReplyBox(chatBox.box, chatBox.alsoSendTools),
-            approvalsWaiting: chatBox.approvals.waiting,
-            transcript: THREAD_USAGE,
-            queue: undefined,
-            wording: THREAD_BOX_WORDS,
-            talks: false,
-            inThread: true,
-            replyScope,
-            // Note that a card's box never takes the caret as it mounts near the screen, since the feed's keys step its cards.
-            takesFocus: false,
-          })}
-        />
+        </div>
       </UndeliveredLines>
     </AgentPicturesProvider>
   );

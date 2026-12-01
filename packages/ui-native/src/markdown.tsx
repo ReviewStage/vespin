@@ -50,6 +50,7 @@ import {
   PictureSetProvider,
   useKeeping,
   useKeptActs,
+  useLeadActs,
   usePicturesView,
   usePictureView,
 } from "./held-menu.js";
@@ -1462,6 +1463,7 @@ export function Picture({
     uri == null ? undefined : { kind: KEPT_KIND.PICTURE, source: uri, name: heard };
 
   const acts = useKeptActs(kept);
+  const lead = useLeadActs();
   const drawn = useRef<ComponentRef<typeof View>>(null);
   const show = usePictureView(uri, heard, drawn);
 
@@ -1483,16 +1485,18 @@ export function Picture({
     );
   }
 
-  // Note that a picture that could not be read says so in its well, as the panel's stand-in does, rather than spin as one still on its way.
+  // Note that a picture that could not be read says so in its well, as the panel's stand-in does, rather than spin as one still on its way, and still holds what its message hands it, such as Reply in thread or Show work, since it may be the one thing of its message drawn.
   if (source === null) {
     return (
       <MediaBox frame={frame}>
-        <MediaFailed
-          line={MEDIA_READ_WORDS.PICTURE_FAILED}
-          heard={unreadWords(alt)}
-          onRetry={onRetry}
-          style={well}
-        />
+        <HeldMenu acts={lead}>
+          <MediaFailed
+            line={MEDIA_READ_WORDS.PICTURE_FAILED}
+            heard={unreadWords(alt)}
+            onRetry={onRetry}
+            style={well}
+          />
+        </HeldMenu>
       </MediaBox>
     );
   }

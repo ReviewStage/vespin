@@ -108,8 +108,7 @@ function isPersonsOwn(line: Pick<SteerLine, "sender" | "metadata" | "adopts">): 
 
 /**
  * The chat message a line to the agent is, as the writer writes it beside
- * the line: a fresh id, in the thread the send names, standing at the
- * chat's top too where a reply is sent there (`broadcast`); none for an agent
+ * the line: a fresh id, in the thread the send names; none for an agent
  * that is no Manager, which keeps no chat, or a line that is no person's
  * own words.
  */
@@ -118,7 +117,6 @@ export const chatOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
   line: Pick<SteerLine, "sender" | "metadata" | "adopts">,
   threadRoot?: string,
-  broadcast?: boolean,
 ) {
   if (agent.kind !== AGENT_KIND.MANAGER || !isPersonsOwn(line)) return undefined;
   const root = yield* threadRootOf(userId, agent.id, threadRoot);
@@ -126,7 +124,6 @@ export const chatOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   const chat: SteerChat = {
     id: mintedChatId(),
     threadRoot: root,
-    broadcast: root !== null && broadcast === true,
   };
 
   return chat;
@@ -137,8 +134,7 @@ export const chatOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
  * ask is too, where the ask stands on a message of its chat (`chat_send`'s
  * `ask`, whose item's key is that message's id): a fresh id in that
  * message's thread, holding the member's words and the Inbox message they
- * were written as, which a reader drawing that thread beside the chat skips,
- * standing at the chat's top too where the member sent it there.
+ * were written as, which a reader drawing that thread beside the chat skips.
  * It is written beside the reply's one line, so the chat's thread holds the
  * reply on every client and the Manager hears it once. None for an agent
  * that is no Manager, an item under a key of its own, which names no
@@ -149,7 +145,7 @@ export function inboxReplyChat(
   userId: string,
   agent: Agent,
   key: string,
-  reply: { readonly text: string; readonly inboxMessageId: string; readonly broadcast?: boolean },
+  reply: { readonly text: string; readonly inboxMessageId: string },
 ): Effect.Effect<SteerChat | undefined, never, DatabaseServices> {
   if (agent.kind !== AGENT_KIND.MANAGER) return Effect.succeed(undefined);
 
@@ -162,7 +158,6 @@ export function inboxReplyChat(
           threadRoot: asked.threadRoot ?? asked.id,
           text: reply.text,
           inboxMessageId: reply.inboxMessageId,
-          broadcast: reply.broadcast === true,
         }),
       }),
     ),

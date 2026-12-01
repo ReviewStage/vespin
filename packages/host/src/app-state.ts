@@ -163,7 +163,7 @@ export const RUN_PROFILE = {
   SETTINGS_WORKSPACE: "settings-workspace",
   /** The same account, Settings on Agents: its Claude plan connected and its ChatGPT sign-in expired. */
   SETTINGS_AGENTS: "settings-agents",
-  /** The same account, Settings on Hosts: a server online, one to upgrade, and one offline. */
+  /** The same account, Settings on Machines: a server online, one to upgrade, and one offline. */
   SETTINGS_HOSTS: "settings-hosts",
   /** The same account in the desktop app, Settings on This Mac: Computer use on with Accessibility still to allow, and many apps always allowed. */
   SETTINGS_THIS_MAC: "settings-this-mac",
@@ -381,9 +381,10 @@ export interface AppTranscript {
  * when the follow that read it began, when it asked the service, when the
  * service answered, and when the page was laid for the windows; and the
  * longest the host's process stood still from the follow's start to the lay,
- * where its platform hears that (`PlatformLoopStalls`). Note that a stall
- * there holds the answer and the lay alike, however soon the service
- * answered.
+ * where its platform hears that (`PlatformLoopStalls`); and on a page read
+ * after the follow's newest page, that page's own read, so a wait is told
+ * apart from the newest page's. Note that a stall there holds the
+ * answer and the lay alike, however soon the service answered.
  */
 export interface AppTranscriptRead {
   readonly followedAt: number;
@@ -391,6 +392,16 @@ export interface AppTranscriptRead {
   readonly answeredAt: number;
   readonly laidAt: number;
   readonly stalledMs?: number;
+  /** The follow's newest page's own read, on a page the follow read after it. */
+  readonly newest?: AppTranscriptNewestRead;
+}
+
+/** A follow's newest page's read, as a page read after it carries it: when it was asked, answered, and laid, and when the first read past it was asked, however many it took. */
+export interface AppTranscriptNewestRead {
+  readonly askedAt: number;
+  readonly answeredAt: number;
+  readonly laidAt: number;
+  readonly pastAskedAt?: number;
 }
 
 /**
@@ -559,7 +570,7 @@ export interface AppDevicePresence {
 /** The account's devices' beats the windows hold, by the account, as the host's read of them stands. */
 export type AppDevicePresences = Readonly<Record<string, AppHostRead<AppDevicePresence>>>;
 
-/** The account's hosts as Settings › Hosts draws them, by name, with each removal still out drawn gone, and the install script's address its commands name. */
+/** The account's hosts as Settings › Machines draws them, by name, with each removal still out drawn gone, and the install script's address its commands name. */
 export interface AppHostsHeld {
   hosts: readonly HostLine[];
   installScriptUrl: string;
@@ -1034,9 +1045,9 @@ export interface AppState {
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: AppRepositoryPullRequestHeld<RepositoryReviewOptionsAnswerView>;
   /** Each of those pull requests' chapters the windows chose, held while a Pull request tab holds them and a while after: what its Chapters tab draws. */
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>;
-  /** The account's own devices' beats, held while a window draws a device's standing and a while after: what Settings › Hosts, an agent's place, and Runs on judge a device by. */
+  /** The account's own devices' beats, held while a window draws a device's standing and a while after: what Settings › Machines, an agent's place, and Runs on judge a device by. */
   [LIVE_READ.DEVICE_PRESENCE]: AppDevicePresences;
-  /** The account's hosts, held while Settings › Hosts draws them and a while after: what that page lists. */
+  /** The account's hosts, held while Settings › Machines draws them and a while after: what that page lists. */
   [LIVE_READ.HOSTS]: AppHosts;
   /** The account's machines with their own settings for agents' commands and apps, held while Settings › Machines draws them and a while after: what its settings for every machine read. */
   [LIVE_READ.MACHINES]: AppMachines;
@@ -1046,7 +1057,7 @@ export interface AppState {
   [LIVE_READ.VIEW_CHOICES]: AppViewChoices;
   /** Each workspace's pending invitations an owner's or an admin's windows draw, held while a window draws them and a while after: what Settings › Workspace lists under Invitations. */
   [LIVE_READ.WORKSPACE_INVITATIONS]: AppWorkspaceInvitations;
-  /** Which machine This Mac is and the device its host's record names, held for the signed-in session and told as it moves: what Settings › Hosts and Runs on name This Mac by. */
+  /** Which machine This Mac is and the device its host's record names, held for the signed-in session and told as it moves: what Settings › Machines and Runs on name This Mac by. */
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHosts;
   /** Each agent's or worker's transcript the windows' tabs show, held while a tab shows it and a while after, followed only while one does: what an agent's tab and a worker's draw. Never written to disk. */
   [LIVE_READ.TRANSCRIPT]: AppTranscripts;

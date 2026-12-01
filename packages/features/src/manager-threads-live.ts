@@ -15,12 +15,14 @@
  *
  * Each thread carries its Manager's title and face, its reply count, when
  * it was last active, whether it is unread for the reader and whether an
- * unread message of it mentions them (`mentionsUnread`), and the reader's
+ * unread reply of it mentions them (`mentionsUnread`), and the reader's
  * mark on it (`thread_read`) as stored: how far they read it, whether they
  * marked it unread, and their reminder, which the reader weighs against
- * its own clock, as an Inbox item's. A thread they never marked reads
- * through their mark of the whole chat (`agent_read`), else the agent's
- * start. Its root, its latest replies, and every older reply an Inbox ask
+ * its own clock, as an Inbox item's. A thread is read by that mark alone,
+ * never through the reader's mark of the whole chat (`agent_read`), so one
+ * they never marked reads every reply of it unread; its root, a message of
+ * the chat, never reads it unread. Its root, its latest
+ * replies, and every older reply an Inbox ask
  * of its Manager is keyed by come as a second part, the chat read's message
  * rows with their Manager beside them, so the reader zips reactions the way
  * the chat does (`managerChatMessageOf`).
@@ -49,8 +51,8 @@ export const MANAGER_THREAD_REPLIES_SHOWN = 3;
  * `seq`, which keys it, the `seq` of its newest reply, which orders the
  * page, how many replies it holds, when it was last active and whether that
  * is unread for the reader, and the reader's own mark on it, each instant in
- * epoch milliseconds. `readThrough` is the thread's own mark, else the
- * reader's mark of the whole chat, and null where they made neither.
+ * epoch milliseconds. `readThrough` is the thread's own mark, and null
+ * where they made none, whatever their mark of the whole chat.
  */
 const THREADS = liveRows({
   row: EffectSchema.Struct({
@@ -63,7 +65,7 @@ const THREADS = liveRows({
     managerFace: EffectSchema.NullOr(managerFaceSchema),
     lastActivityAt: countedNumber,
     unread: EffectSchema.Boolean,
-    /** Whether a message of it someone else wrote past the reader's mark mentions them by their person link, any reply's, not only those the row carries; absent from a service before it. */
+    /** Whether a reply of it someone else wrote past the reader's mark mentions them by their person link, any reply's, not only those the row carries, and never its root; absent from a service before it. */
     mentionsUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
     readThrough: EffectSchema.NullOr(countedNumber),
     markedUnread: EffectSchema.Boolean,
@@ -178,4 +180,64 @@ export function managerThreadsPageOf(
   return ordered.length > MANAGER_THREADS_PAGE && oldest !== undefined
     ? { threads, before: oldest.latestSeq }
     : { threads };
+}
+
+/**
+ * `thread` with the reader's own replies in it that their Manager's chat
+ * read already holds and the threads read does not yet: each written past
+ * the newest message the thread holds, laid after its replies, the replies
+ * kept to the latest `MANAGER_THREAD_REPLIES_SHOWN` and counted, the one
+ * that leaves them standing among `askedEarlier`, so a box keyed by it
+ * still finds it. Note that the chat's follow lets a reply on its way go in
+ * the draw its row lands in the chat (`manager-chat-follow.ts`), while the
+ * threads read is a poll of its own that lands later, so a card drawn off
+ * the threads read alone would draw the reply on its way, then nothing,
+ * then the reply; laid in here, its row stands from that same draw, under
+ * its own id, and is the threads read's own once that lands. Only the
+ * reader's are laid in, since what someone else wrote weighs on the
+ * thread's unread and New, which the threads read alone says. `thread`
+ * itself where there is nothing to lay in.
+ */
+export function withChatReplies(
+  thread: ManagerThreadView,
+  chat: readonly ManagerChatLiveMessage[] | undefined,
+  readerId: string | undefined,
+): ManagerThreadView {
+  if (chat === undefined || readerId === undefined) return thread;
+  const held = [thread.root, ...thread.askedEarlier, ...thread.replies];
+  const newest = Math.max(...held.map((message) => message.seq));
+
+  const laid = chat
+    .filter(
+      (message) =>
+        message.threadRoot === thread.rootId &&
+        message.authorUserId === readerId &&
+        message.seq > newest,
+    )
+    .toSorted((a, b) => a.seq - b.seq)
+    .map((message): ManagerThreadMessage => ({ ...message, agentId: thread.agentId }));
+
+  if (laid.length === 0) return thread;
+  const replies = [...thread.replies, ...laid];
+  const latest = Math.max(0, replies.length - MANAGER_THREAD_REPLIES_SHOWN);
+
+  return {
+    ...thread,
+    replyCount: thread.replyCount + laid.length,
+    replies: replies.slice(latest),
+    askedEarlier: [...thread.askedEarlier, ...replies.slice(0, latest)],
+  };
+}
+
+/**
+ * The keys every message `thread` holds went under, its root's, its
+ * replies', and its earlier asked ones', by which a reader lets a reply of
+ * its own on its way go once the threads read holds its row. Note that the
+ * host lets one go only once the chat read holds it, which may land after the
+ * threads read, so a card drawing both would draw that reply twice meanwhile.
+ */
+export function threadClientKeys(thread: ManagerThreadView): ReadonlySet<string> {
+  return new Set(
+    [thread.root, ...thread.askedEarlier, ...thread.replies].map((message) => message.clientKey),
+  );
 }

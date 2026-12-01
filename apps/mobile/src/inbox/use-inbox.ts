@@ -102,7 +102,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { dismissThreadNotifications } from "../notification-task.js";
 import { serviceFile } from "../service-file.js";
 import { useTaskRow } from "../tasks/task-windows.js";
-import { usePictures } from "../use-pictures.js";
+import { useOwnersPictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
   useInboxGroupsRead,
@@ -1228,163 +1228,205 @@ function withRead(
   };
 }
 
+/** One thread whose files a surface draws: its item, and the files its messages name. */
+export interface ThreadMediaAsk {
+  readonly itemId: string;
+  readonly media: readonly InboxMessageMedia[];
+}
+
+/** Each item's files as read, by the item. */
+type ThreadsMediaRead = ReadonlyMap<string, ThreadMediaRead>;
+
+/** The files read with one more of `itemId`'s landed (`withRead`). */
+function withItemRead(
+  held: ThreadsMediaRead,
+  itemId: string,
+  landed: (was: ThreadMediaRead) => ThreadMediaRead,
+): ThreadsMediaRead {
+  return new Map(held).set(itemId, landed(held.get(itemId) ?? NOTHING_READ));
+}
+
 /**
- * What each of a thread's files is drawn from, by its attachment: a picture
- * or a recording the service keeps by its id, which it reads where it is
- * drawn and expo-image or expo-video loads from the service's address
- * (`usePictures`); a sound clip, as its M4A copy where the service keeps
- * one, and any other file, such as a PDF, downloaded once under the app's
- * caches with the header its read carries (`serviceFile`), which the
+ * What each file of a surface's threads is drawn from, by its item and its
+ * attachment: a picture or a recording the service keeps by its id, which
+ * it reads where it is drawn under that item's `PicturesProvider` and
+ * expo-image or expo-video loads from the service's address
+ * (`useOwnersPictures`); a sound clip, as its M4A copy where the service
+ * keeps one, and any other file, such as a PDF, downloaded once under the
+ * app's caches with the header its read carries (`serviceFile`), which the
  * system's audio strip, Quick Look, and the share sheet read; and a reply's
  * file still on its way, from the reply's own bytes. Each comes with its
  * size in words, which a file's chip says. One still on its way is absent,
  * and one that could not be read is `null` until `retry` reads it again.
- * Note that each file is asked for once while the thread stands, whatever
- * `media` list names it, because the thread's item is made anew on every
- * change to it, its read mark as it opens among them; one whose read failed
- * is asked for again only by its Try again.
+ * Note that each file is asked for once while the surface stands, whatever
+ * `threads` name it, because a thread's item is made anew on every change
+ * to it, its read mark as it opens among them; one whose read failed is
+ * asked for again only by its Try again. A thread's page reads its one
+ * thread (`useThreadMedia`); a Manager's feed card, its asks' several.
  */
-export function useThreadMedia(
-  itemId: string | undefined,
-  media: readonly InboxMessageMedia[],
+export function useThreadsMedia(
+  threads: readonly ThreadMediaAsk[],
   pending?: (itemId: string, attachmentId: string) => InboxHeldFile | undefined,
-): ThreadFiles {
+): (itemId: string) => ThreadFiles {
   const acts = useHostActs();
-  const [read, setRead] = useState<ThreadMediaRead>(NOTHING_READ);
+  const [read, setRead] = useState<ThreadsMediaRead>(new Map());
   // How many times a file was read again, which asks the effect to read what was let go.
   const [retries, setRetries] = useState(0);
-
-  // The thread the files were asked for, and the attachments asked for on it.
-  const asked = useRef<{ readonly itemId: string | undefined; readonly ids: Set<string> }>({
-    itemId: undefined,
-    ids: new Set(),
-  });
+  // The attachments asked for, by item.
+  const asked = useRef(new Map<string, Set<string>>());
 
   useEffect(() => {
-    if (itemId === undefined) return;
+    for (const { itemId, media } of threads) {
+      const ids = asked.current.get(itemId) ?? new Set<string>();
+      asked.current.set(itemId, ids);
 
-    if (asked.current.itemId !== itemId) {
-      asked.current = { itemId, ids: new Set() };
-      setRead(NOTHING_READ);
-    }
+      for (const each of media) {
+        if (ids.has(each.attachmentId)) continue;
+        ids.add(each.attachmentId);
 
-    const { ids } = asked.current;
+        // Note that a read that fails is marked failed, so its file says so with Try again rather than spinning on, and stays asked until Try again lets it go.
+        const failed = (cause: unknown) => {
+          refused("Reading a thread's file")(cause);
+          setRead((held) =>
+            withItemRead(held, itemId, (was) => ({
+              ...was,
+              sources: new Map(was.sources).set(each.attachmentId, null),
+            })),
+          );
+        };
 
-    for (const each of media) {
-      if (ids.has(each.attachmentId)) continue;
-      ids.add(each.attachmentId);
+        // Note that a file of a reply still on its way is drawn from the reply's own bytes, since the service names its files only once a read carries the reply.
+        const held = pending?.(itemId, each.attachmentId);
 
-      // Note that a read that fails is marked failed, so its file says so with Try again rather than spinning on, and stays asked until Try again lets it go.
-      const failed = (cause: unknown) => {
-        refused("Reading a thread's file")(cause);
+        // Note that a picture or a recording the service keeps is drawn from its address where it stands, never read here.
+        if (held === undefined && addressed(each)) continue;
 
-        if (asked.current.itemId !== itemId) return;
-        setRead((held) => ({
-          ...held,
-          sources: new Map(held.sources).set(each.attachmentId, null),
-        }));
-      };
+        if (held !== undefined) {
+          void sourceOf(each, held)
+            .then((source) =>
+              setRead((was) =>
+                withItemRead(was, itemId, (item) =>
+                  withRead(item, each, source, sizeLabel(held.base64), held.pictureSize),
+                ),
+              ),
+            )
+            .catch(failed);
+          continue;
+        }
 
-      // Note that a file of a reply still on its way is drawn from the reply's own bytes, since the service names its files only once a read carries the reply.
-      const held = pending?.(itemId, each.attachmentId);
-
-      // Note that a picture or a recording the service keeps is drawn from its address where it stands, never read here.
-      if (held === undefined && addressed(each)) continue;
-
-      if (held !== undefined) {
-        void sourceOf(each, held)
-          .then((source) => {
-            if (asked.current.itemId !== itemId) return;
-            setRead((was) => withRead(was, each, source, sizeLabel(held.base64), held.pictureSize));
-          })
+        // Note that a clip or a file is downloaded once under the app's caches with the header its read carries, its M4A copy where the service keeps one, and found there on its next read (`serviceFile`).
+        serviceFile(
+          acts,
+          { owner: PICTURE_OWNER.INBOX, itemId, attachmentId: each.attachmentId },
+          each.name,
+        )
+          .then((file) =>
+            setRead((was) =>
+              withItemRead(was, itemId, (item) =>
+                withRead(item, each, file.uri, formatBytes(file.bytes), undefined),
+              ),
+            ),
+          )
           .catch(failed);
-        continue;
       }
-
-      // Note that a clip or a file is downloaded once under the app's caches with the header its read carries, its M4A copy where the service keeps one, and found there on its next read (`serviceFile`).
-      serviceFile(
-        acts,
-        { owner: PICTURE_OWNER.INBOX, itemId, attachmentId: each.attachmentId },
-        each.name,
-      )
-        .then((file) => {
-          // A read that lands once another thread stands is that thread's no longer.
-          if (asked.current.itemId !== itemId) return;
-          setRead((held) => withRead(held, each, file.uri, formatBytes(file.bytes), undefined));
-        })
-        .catch(failed);
     }
-  }, [acts, itemId, media, retries, pending]);
+  }, [acts, threads, retries, pending]);
 
-  const retry = useCallback((attachmentId: string) => {
-    asked.current.ids.delete(attachmentId);
-    setRead((held) => {
-      const sources = new Map(held.sources);
-      sources.delete(attachmentId);
+  const retry = useCallback((itemId: string, attachmentId: string) => {
+    asked.current.get(itemId)?.delete(attachmentId);
+    setRead((held) =>
+      withItemRead(held, itemId, (was) => {
+        const sources = new Map(was.sources);
+        sources.delete(attachmentId);
 
-      return { ...held, sources };
-    });
+        return { ...was, sources };
+      }),
+    );
     setRetries((count) => count + 1);
   }, []);
 
   // Note that a picture of a reply still held is drawn from its bytes, at the size read from its header as it was sent, in the render that first draws it, rather than after the read above lands, so its bubble never stands as a spinner or at another shape first.
   const drawn = useMemo(
     () =>
-      media.reduce((was, each) => {
-        const bytes =
-          itemId === undefined ||
-          each.kind !== INBOX_MEDIA.PICTURE ||
-          read.sources.has(each.attachmentId)
-            ? undefined
-            : pending?.(itemId, each.attachmentId);
+      new Map(
+        threads.map(({ itemId, media }) => [
+          itemId,
+          media.reduce((was, each) => {
+            const bytes =
+              each.kind !== INBOX_MEDIA.PICTURE || was.sources.has(each.attachmentId)
+                ? undefined
+                : pending?.(itemId, each.attachmentId);
 
-        return bytes === undefined
-          ? was
-          : withRead(
-              was,
-              each,
-              `data:${bytes.contentType};base64,${bytes.base64}`,
-              sizeLabel(bytes.base64),
-              bytes.pictureSize,
-            );
-      }, read),
-    [itemId, media, pending, read],
+            return bytes === undefined
+              ? was
+              : withRead(
+                  was,
+                  each,
+                  `data:${bytes.contentType};base64,${bytes.base64}`,
+                  sizeLabel(bytes.base64),
+                  bytes.pictureSize,
+                );
+          }, read.get(itemId) ?? NOTHING_READ),
+        ]),
+      ),
+    [threads, pending, read],
   );
 
   // Note that the pictures and recordings the service keeps are read ahead by their ids, which nothing here listens to, so one landing draws that file alone.
-  const addressedIds = useMemo(
+  const owned = useMemo(
     () =>
-      itemId === undefined
-        ? []
-        : media.flatMap((each) =>
-            addressed(each) && pending?.(itemId, each.attachmentId) === undefined
-              ? [each.attachmentId]
-              : [],
-          ),
-    [itemId, media, pending],
+      threads.map(({ itemId, media }) => ({
+        ownerId: itemId,
+        ids: media.flatMap((each) =>
+          addressed(each) && pending?.(itemId, each.attachmentId) === undefined
+            ? [each.attachmentId]
+            : [],
+        ),
+      })),
+    [threads, pending],
   );
 
-  const pictures = usePictures(PICTURE_OWNER.INBOX, itemId ?? "", addressedIds);
-  const refs = useMemo(() => new Set(addressedIds), [addressedIds]);
+  const picturesOf = useOwnersPictures(PICTURE_OWNER.INBOX, owned);
 
-  const sourceAt = useCallback(
-    (attachmentId: string): PictureRef | null | undefined => {
-      if (drawn.sources.has(attachmentId)) return drawn.sources.get(attachmentId);
+  const refs = useMemo(
+    () => new Map(owned.map(({ ownerId, ids }) => [ownerId, new Set(ids)])),
+    [owned],
+  );
 
-      return refs.has(attachmentId) ? pictures.refOf(attachmentId) : undefined;
+  return useCallback(
+    (itemId: string): ThreadFiles => {
+      const files = drawn.get(itemId) ?? NOTHING_READ;
+      const kept = refs.get(itemId);
+      const pictures = picturesOf(itemId);
+
+      return {
+        ...files,
+        sourceOf: (attachmentId) => {
+          if (files.sources.has(attachmentId)) return files.sources.get(attachmentId);
+
+          return kept?.has(attachmentId) === true ? pictures.refOf(attachmentId) : undefined;
+        },
+        retry: (attachmentId) => {
+          // Note that a failed read of a reply's own bytes is let go too, so a picture that was pending and now stands by its id draws from its address again.
+          retry(itemId, attachmentId);
+
+          if (kept?.has(attachmentId) === true) pictures.retry(attachmentId);
+        },
+      };
     },
-    [drawn, pictures, refs],
+    [drawn, refs, picturesOf, retry],
   );
+}
 
-  const retryAny = useCallback(
-    (attachmentId: string) => {
-      // Note that a failed read of a reply's own bytes is let go too, so a picture that was pending and now stands by its id draws from its address again.
-      retry(attachmentId);
+/** What each of one thread's files is drawn from, by its attachment, as `useThreadsMedia` reads a surface's threads; nothing while no thread is named. */
+export function useThreadMedia(
+  itemId: string | undefined,
+  media: readonly InboxMessageMedia[],
+  pending?: (itemId: string, attachmentId: string) => InboxHeldFile | undefined,
+): ThreadFiles {
+  const threads = useMemo(() => (itemId === undefined ? [] : [{ itemId, media }]), [itemId, media]);
 
-      if (refs.has(attachmentId)) pictures.retry(attachmentId);
-    },
-    [pictures, refs, retry],
-  );
+  const filesOf = useThreadsMedia(threads, pending);
 
-  return { ...drawn, sourceOf: sourceAt, retry: retryAny };
+  return useMemo(() => filesOf(itemId ?? ""), [filesOf, itemId]);
 }

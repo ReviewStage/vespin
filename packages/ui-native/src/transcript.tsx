@@ -17,18 +17,28 @@ import {
   CHAT_THREAD_WORDS,
   chatReactionEmoji,
   chatReactionWords,
+  chatWorkWords,
   MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
-import { landedBelow } from "@repo/features/new-below-model";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { workingTime } from "@repo/features/time-format";
 import type { SentWords } from "@repo/features/tool-call-model";
 import { BRIEF_LABEL } from "@repo/features/transcript-copy";
 import { CALL_KIND, CALL_WORDS, type CallKind } from "@repo/features/turn-rows";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
-import { Predicate } from "effect";
+import { Predicate, Struct } from "effect";
 import { SymbolView } from "expo-symbols";
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type AccessibilityActionEvent,
   AccessibilityInfo,
@@ -45,13 +55,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
+import { CallMarkRule } from "./call-mark.js";
 import {
-  AlsoSentNote,
   CHANNEL_SEAT,
   type ChannelFaces,
   ChannelMessage,
   NewRule,
-  RepliedTo,
   SenderPress,
   ThreadReplies,
   ThreadRule,
@@ -59,7 +68,7 @@ import {
 import { BUBBLE_PADDING, BUBBLE_SHARE, CHAT_SIDE, ChatBubble, chatRunOf } from "./chat-bubble.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
-import { useOfferLatest } from "./dock-latest.js";
+import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
 import { EmptyState, type EmptyStateProps } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
@@ -81,6 +90,7 @@ import {
 } from "./held-menu.js";
 import { emojiIndex, IconPickerEmojiSheet } from "./icon-picker-emoji.js";
 import { InlineHost } from "./inline-host.js";
+import { useKept } from "./kept.js";
 import { ROW_ACTION_TONE } from "./list-row.js";
 import { Markdown, type MarkdownWordPicture, Picture, QUOTE_INSET, Quote } from "./markdown.js";
 import { IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
@@ -92,8 +102,10 @@ import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./pict
 import { Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
+import type { MessageReminded } from "./reminder-mark.js";
 import { CHOICE_MARK, type LongPressGroup } from "./row-menu-model.js";
 import type { SuggestionLook } from "./suggestion-look.js";
+import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE, RADIUS, READING_WIDTH, SPACE } from "./tokens/space.js";
@@ -104,6 +116,7 @@ import {
   CARD_LEAD,
   type CallStanding,
   type CardLead,
+  type ChatInboxReply,
   type ChatSender,
   type EndPress,
   type OriginPart,
@@ -153,9 +166,6 @@ const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
 
 /** Which list stands: the one of rows, or the one holding the empty state alone, each mounted afresh, so a list whose rows land after it first stood, as a transcript's do once read, mounts with them and opens at its newest from its first frame (`initialScrollIndex`, which FlashList reads only as it mounts). */
 const LIST_HOLDS = { ROWS: "rows", EMPTY: "empty" } as const;
-
-/** How far the list stands from its newest row before Jump to latest is offered, in points. */
-const LATEST_REACH = 240;
 
 /** How near its newest row the list stands to keep it in view as rows land, in points. */
 const ANCHOR_REACH = 48;
@@ -325,31 +335,6 @@ function itemKey(item: TranscriptItem): string {
   return JSON.stringify(item.place satisfies TranscriptPlace);
 }
 
-/**
- * How many rows landed below the reader while `away` from the newest row:
- * those after the last row the list held as they went away that it did not
- * hold then, rows opened up or read in among those held counting none
- * (`@repo/features/new-below-model`), none while they stand at the newest
- * row.
- */
-function useLandedBelow(items: readonly TranscriptItem[], away: boolean): number {
-  const [seen, setSeen] = useState<readonly string[] | undefined>(undefined);
-  const latest = useRef(items);
-
-  useEffect(() => {
-    latest.current = items;
-  }, [items]);
-
-  useEffect(() => {
-    setSeen(away ? latest.current.map(itemKey) : undefined);
-  }, [away]);
-
-  return useMemo(
-    () => (seen === undefined ? 0 : landedBelow(seen, items.map(itemKey))),
-    [seen, items],
-  );
-}
-
 /** The message id of the reader's own newest line, a line on its way among them; none where they sent none. */
 function newestOwnLine(items: readonly TranscriptItem[]): string | undefined {
   return items.findLast((item) => item.kind === TRANSCRIPT_ITEM.SAID && !item.received)?.place
@@ -384,9 +369,6 @@ function useOwnSend(items: readonly TranscriptItem[], onSent: () => void): void 
 }
 
 type InsetResult = { readonly paddingLeft: number };
-
-/** A fold standing inside a channel row's words, which sets it in already. */
-const FOLD_IN_CHANNEL: InsetResult = { paddingLeft: 0 };
 
 /** The step a row stands in by, for the folds that hold it. */
 function inset(depth: number): InsetResult {
@@ -528,6 +510,46 @@ function ChatReactionChips({
 }
 
 /**
+ * A member's message laid into a Manager's thread from one of its asks'
+ * Inbox threads, under its writer's head, as the classic thread draws it:
+ * the answer it carries, the ask's card with its picks checked, then its
+ * files and its words, held for Copy message.
+ */
+function InboxReplyBody({
+  reply,
+  at,
+  width,
+  drawing,
+}: {
+  readonly reply: MessageParts;
+  readonly at: number | undefined;
+  readonly width: number;
+  readonly drawing: RowDrawing;
+}) {
+  return (
+    <>
+      {reply.stamp === undefined &&
+      reply.answered === undefined &&
+      reply.values === undefined ? null : (
+        <InlineHost matchContents={{ vertical: true }}>
+          <MessageAnswer message={reply} />
+        </InlineHost>
+      )}
+      <MessageMenu words={reply.words} at={at} link={undefined} more={[]} groups={[]} width={width}>
+        <MessageBody
+          message={reply}
+          drawing={{
+            repository: drawing.repository,
+            onOpenLink: drawing.onOpenLink,
+          }}
+          width={width}
+        />
+      </MessageMenu>
+    </>
+  );
+}
+
+/**
  * A message of a Manager's chat as a channel's row (`ChannelMessage`): its
  * sender's face, name, and time where it opens their run, then what it
  * carried, its pictures and files, then its words, held for its menu,
@@ -551,12 +573,14 @@ function ChannelSaid({
   const width = rowWidth(drawing.column) - CHANNEL_SEAT;
   const open = drawing.onOpenChatThread;
   const thread = open === undefined ? undefined : item.thread;
-  const repliedTo = open === undefined ? undefined : item.repliedTo;
   const wordless = item.words.trim() === "";
+  // Note that a member's message laid in from an ask's Inbox thread draws as the classic thread draws it, and a chat message carrying an ask that waits on another member stands it under its words.
+  const inboxReply = item.inbox === undefined ? undefined : drawing.inboxReply?.(item.inbox);
+  const chatAsk = item.inbox === undefined ? drawing.chatAsk?.(item.place.row) : undefined;
   // Note that a message's menu, and each thing it carried, ends with its reactions and then its reminder, as the panel's does.
   const reacting = [...reactionGroups(item, drawing), ...(drawing.messageGroups?.(item) ?? [])];
 
-  const threadAct: readonly HeldAct[] =
+  const replyAct: readonly HeldAct[] =
     thread === undefined || open === undefined
       ? []
       : [
@@ -567,6 +591,8 @@ function ChannelSaid({
           },
         ];
 
+  const threadAct = [...replyAct, ...turnWorkActs(item, drawing)];
+
   const message = (
     <ChannelMessage
       sender={sender}
@@ -576,9 +602,6 @@ function ChannelSaid({
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
     >
-      {repliedTo === undefined || open === undefined ? null : (
-        <RepliedTo excerpt={repliedTo.excerpt} onOpen={() => open(repliedTo.root)} />
-      )}
       {/* Note that a message's pictures name who sent it and when in their viewer's bar, and each of them and its files leads its long press with Reply in thread, as Messages leads a photo's with Reply, and ends it with Add reaction and Remind me about this, so a message of files alone opens its thread, takes a reaction, and holds a reminder too. */}
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
@@ -606,8 +629,11 @@ function ChannelSaid({
           />
         ))}
       </HeldLeadProvider>
+      {inboxReply === undefined ? null : (
+        <InboxReplyBody reply={inboxReply} at={item.at} width={width} drawing={drawing} />
+      )}
       {/* Note that a message of files alone, or of what the Manager showed alone, draws no words under them. */}
-      {wordless ? null : (
+      {wordless || inboxReply !== undefined ? null : (
         <MessageMenu
           words={item.words}
           at={item.at}
@@ -634,10 +660,11 @@ function ChannelSaid({
           </View>
         </MessageMenu>
       )}
-      {item.alsoSent === true ? <AlsoSentNote /> : null}
+      {chatAsk === undefined || chatAsk === null ? null : (
+        <InlineHost matchContents={{ vertical: true }}>{chatAsk}</InlineHost>
+      )}
       <ChatReactionChips item={item} drawing={drawing} />
-      {/* Note that a reply also sent to the chat names its thread over its words rather than summing its replies under them, as Slack draws one. */}
-      {thread === undefined || open === undefined || repliedTo !== undefined ? null : (
+      {thread === undefined || open === undefined ? null : (
         <ThreadReplies thread={thread} faces={faces} onOpen={open} />
       )}
       <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
@@ -1645,7 +1672,6 @@ function UndeliveredUnder({ line }: { readonly line: UndeliveredLine | undefined
 /** What drawing the list's rows needs beyond the rows. */
 interface RowDrawing {
   readonly repository: string | null | undefined;
-  readonly now: number;
   /** How wide the column the rows stand in is, inside the window's safe area and the reading width, known before any row is laid out. */
   readonly column: number;
   /** Opens a link or a chip a message names, by the address it was written as, where the app draws it or in Safari. */
@@ -1675,8 +1701,8 @@ interface RowDrawing {
   readonly messageMore?: ((item: MessageItem) => readonly HeldAct[]) | undefined;
   /** The groups a sent line's long press holds after its acts, such as Remind me about this on a Manager's chat message; none where it holds none. */
   readonly messageGroups?: ((item: MessageItem) => readonly LongPressGroup[]) | undefined;
-  /** Whether the reader's reminder on a Manager's chat thread came due on this message, which stands it on the attention tint with Reminder over it; none where no message is reminded. */
-  readonly messageReminded?: ((item: MessageItem) => boolean) | undefined;
+  /** The reader's reminder on a Manager's chat thread where it came due on this message, which stands it on the attention tint with Reminder and when it was for over it; none where it did not, or no message is reminded. */
+  readonly messageReminded?: ((item: MessageItem) => MessageReminded | undefined) | undefined;
   /** Opens an Inbox thread by its id, as a press on a call's thread chip asks; none where the app opens no thread from here. */
   readonly onOpenThread?: ((threadId: string) => void) | undefined;
   /** Goes on from the turn by the end line's press (`withEndLine`); none where the list offers no press there. */
@@ -1705,6 +1731,10 @@ interface RowDrawing {
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   /** Opens the picker over every emoji for a Manager chat message, by its id, from its More emoji…; the transcript's own. */
   readonly onPickReaction?: ((messageId: string) => void) | undefined;
+  /** On a Manager's thread's own page, what a member's message laid in from one of its asks' Inbox threads is drawn from, as the classic thread draws it: its answer, the ask's card with its picks checked at its head (`MessageAnswer`), then its files and words, read under the ask's own item's pictures (`MessageBody`); none where the page lays none in. */
+  readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
+  /** The ask a Manager chat message carries while it waits on another member, drawn under its words in SwiftUI (`HeldAsk`), by the message's id; none for a message carrying none. */
+  readonly chatAsk?: ((messageId: string) => ReactNode) | undefined;
 }
 
 /** A message whose acts the transcript draws: a sent line, held for its menu, and a finished turn's foot. */
@@ -1807,6 +1837,30 @@ function ShownMediaView({
     case SHOWN_MEDIA.PICTURE:
       return <Picture source={source} alt={shown.label} onRetry={onRetry} />;
   }
+}
+
+/**
+ * Show work, or Hide work while it stands open under the message, where the
+ * Manager's message, or the pictures it showed, opens a finished turn's work
+ * (`workShown`), as the panel's message menu offers it rather than a fold
+ * over the message; none where it opens none.
+ */
+function turnWorkActs(
+  item: Extract<
+    TranscriptItem,
+    { kind: typeof TRANSCRIPT_ITEM.SAID | typeof TRANSCRIPT_ITEM.MEDIA }
+  >,
+  drawing: RowDrawing,
+): readonly HeldAct[] {
+  if (item.workShown === undefined) return [];
+
+  return [
+    {
+      label: chatWorkWords(item.workShown),
+      symbol: GLYPH.SHOW_WORK,
+      onPress: () => drawing.onToggle(item),
+    },
+  ];
 }
 
 /**
@@ -2010,8 +2064,13 @@ function saidAt(
   return undefined;
 }
 
-/** One of the transcript's rows, as its kind draws it. */
-function TranscriptRow({
+/**
+ * One of the transcript's rows, as its kind draws it. Note that it is drawn
+ * again only as its item or the list's drawing moves, because a working
+ * agent's transcript moves several times a second, and every row on screen
+ * drawn again for each move held the JS thread behind the reader's keys.
+ */
+const TranscriptRow = memo(function TranscriptRow({
   item,
   drawing,
 }: {
@@ -2148,10 +2207,11 @@ function TranscriptRow({
             {item.words}
           </Text>
           <View style={styles.turnActs}>
+            {/* Note that a line the voice said offers its words alone, as the panel's voice line does, since it is no turn to link, fork, or rewind to. */}
             <TurnActs
               words={item.copy}
-              link={drawing.messageLink?.(item.place.message)}
-              more={drawing.messageMore?.(item)}
+              link={item.spoken === true ? undefined : drawing.messageLink?.(item.place.message)}
+              more={item.spoken === true ? undefined : drawing.messageMore?.(item)}
             />
           </View>
         </View>
@@ -2228,18 +2288,7 @@ function TranscriptRow({
     case TRANSCRIPT_ITEM.TODOS:
       return <TodosRow item={item} onToggle={drawing.onToggle} />;
     case TRANSCRIPT_ITEM.FOLD:
-      // Note that a Manager's turn's work folded over the message that opens its run stands under the Manager's head, its words then going on the run under it, as the panel stands the fold under the name.
-      if (item.channel !== undefined && drawing.channel !== undefined && item.depth === 0) {
-        return (
-          <View style={[styles.row, { paddingTop: SPACE.ROW, paddingBottom: 0 }]}>
-            <ChannelMessage sender={item.channel} faces={drawing.channel} opens stamp={item.stamp}>
-              <FoldRow item={item} onToggle={drawing.onToggle} inset={FOLD_IN_CHANNEL} />
-            </ChannelMessage>
-          </View>
-        );
-      }
-
-      // Note that a Manager's turn's work folded over a message further on its run stands past the seat, in line with its words, as its pictures stand.
+      // Note that a fold in a Manager's chat stands past the seat, in line with its words, as its pictures stand.
       return (
         <FoldRow
           item={item}
@@ -2258,6 +2307,9 @@ function TranscriptRow({
           ? rowInset(item, drawing)
           : { paddingLeft: SPACE.EDGE + CHANNEL_SEAT };
 
+      // Note that each picture's long press leads with Show work where its message opens a turn's work, since a message of pictures alone joined to the run above draws no row of its own to hold.
+      const workActs = turnWorkActs(item, drawing);
+
       // Note that several pictures with no captions stand as one set side by side, as Messages groups photos; a recording, a sound clip, or a picture with its own caption, stands alone so its caption stays under it.
       if (
         item.media.length > 1 &&
@@ -2265,32 +2317,36 @@ function TranscriptRow({
       ) {
         return (
           <View style={[styles.row, mediaInset, styles.media]}>
-            <PictureSet
-              pictures={item.media.map((shown, index) => ({
-                key: shown.id ?? String(index),
-                source: shownSource(drawing, shown),
-                alt: shown.label,
-                onRetry: shownRetry(drawing, shown),
-              }))}
-            />
+            <HeldLeadProvider acts={workActs}>
+              <PictureSet
+                pictures={item.media.map((shown, index) => ({
+                  key: shown.id ?? String(index),
+                  source: shownSource(drawing, shown),
+                  alt: shown.label,
+                  onRetry: shownRetry(drawing, shown),
+                }))}
+              />
+            </HeldLeadProvider>
           </View>
         );
       }
 
       return (
         <View style={[styles.row, mediaInset, styles.media]}>
-          {item.media.map((shown, index) => (
-            // Note that a piece's place among its call's is its identity where it was not kept: a call never reorders.
-            <View key={shown.id ?? index} style={styles.shown}>
-              <ShownMediaView
-                shown={shown}
-                source={shownSource(drawing, shown)}
-                onOpenElsewhere={drawing.onOpenElsewhere}
-                onRetry={shownRetry(drawing, shown)}
-              />
-              <MediaCaption caption={shown.caption} />
-            </View>
-          ))}
+          <HeldLeadProvider acts={workActs}>
+            {item.media.map((shown, index) => (
+              // Note that a piece's place among its call's is its identity where it was not kept: a call never reorders.
+              <View key={shown.id ?? index} style={styles.shown}>
+                <ShownMediaView
+                  shown={shown}
+                  source={shownSource(drawing, shown)}
+                  onOpenElsewhere={drawing.onOpenElsewhere}
+                  onRetry={shownRetry(drawing, shown)}
+                />
+                <MediaCaption caption={shown.caption} />
+              </View>
+            ))}
+          </HeldLeadProvider>
         </View>
       );
     }
@@ -2398,6 +2454,12 @@ function TranscriptRow({
           </InlineHost>
         </View>
       );
+    case TRANSCRIPT_ITEM.CALL_MARK:
+      return (
+        <View style={[styles.row, { paddingVertical: SPACE.ROW }]}>
+          <CallMarkRule mark={item} onOpenLink={drawing.onOpenLink} />
+        </View>
+      );
     case TRANSCRIPT_ITEM.NOTICE:
       // Note that a notice stands among the rows in place, between the stretches of work it parts, as the panel keeps it.
       return (
@@ -2417,7 +2479,7 @@ function TranscriptRow({
       throw new Error(`A transcript item of no kind the list draws: ${JSON.stringify(unknown)}`);
     }
   }
-}
+});
 
 /** The pages older than the oldest row held, as the list reads them: whether one is being read, whether the last read failed, and the read. */
 export type OlderPages = {
@@ -2463,15 +2525,13 @@ function OlderRow({ older }: { readonly older: OlderPages }) {
   );
 }
 
-type AgentTranscriptProps = Omit<RowDrawing, "now" | "column" | "onPickReaction"> & {
+type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction"> & {
   /** The rows, oldest first (`transcriptItems`). */
   readonly items: readonly TranscriptItem[];
   /** What stands over the oldest row, such as the agent's head. */
   readonly head: ReactNode;
   /** The empty state that stands in the rows' place while there are none, such as a read under way. */
   readonly empty?: EmptyStateProps | undefined;
-  /** What the times count from; now where none is given. */
-  readonly now?: number | undefined;
   /** The pages older than the oldest row, read as the reader scrolls up to it; none where nothing older stands. */
   readonly older?: OlderPages | undefined;
   /** A row to scroll into view, such as the call a held approval waits on or the message a link names, each ask a serial of its own so the same row is shown again. */
@@ -2479,6 +2539,97 @@ type AgentTranscriptProps = Omit<RowDrawing, "now" | "column" | "onPickReaction"
   /** Told the rows on screen each time they change, so a page reads only what it shows, such as a pull request card's state or a picture's bytes. */
   readonly onRowsShown?: ((items: readonly TranscriptItem[]) => void) | undefined;
 };
+
+/** What a list's caller hands its rows: the drawing less what the list measures and places itself. */
+type HandedDrawing = Omit<RowDrawing, "column" | "placeCall" | "onPickReaction">;
+
+/** A drawing's presses, by their names (`onOpenLink`, `onToggle`), which a row calls only as it is pressed. */
+const PRESS_NAME = /^on[A-Z]/;
+
+/** One of a drawing's fields, by its name. */
+type DrawingField = keyof HandedDrawing;
+
+/** A press as a row calls it, with what the row hands it. */
+type RowPress = (...pressed: readonly unknown[]) => void;
+
+/** Whether a drawing's field is one of its presses. */
+function isPress(field: DrawingField): boolean {
+  return PRESS_NAME.test(field);
+}
+
+/** The fields a drawing holds, by their names. */
+function fieldsOf(drawing: HandedDrawing): readonly DrawingField[] {
+  return Struct.keys(drawing);
+}
+
+/**
+ * The drawing last kept, where `next` draws the same rows: every read the
+ * same object, and the same presses offered, whatever each press is.
+ */
+function keptDrawing(held: HandedDrawing, next: HandedDrawing): HandedDrawing {
+  const fields = new Set([...fieldsOf(held), ...fieldsOf(next)]);
+
+  const same = [...fields].every((field) =>
+    isPress(field)
+      ? (held[field] === undefined) === (next[field] === undefined)
+      : held[field] === next[field],
+  );
+
+  return same ? held : next;
+}
+
+/**
+ * The drawing the list hands its rows, the same object for as long as what
+ * a row draws from stands: the caller's reads (a picture's source, a held
+ * call, a message's acts), each by its identity, the column's width, and
+ * which of the presses are offered, with the list's own: where a call's row
+ * stands, and the reaction a row opens the picker for. Each press itself is read as it is
+ * pressed, from the drawing the caller handed last, so a caller's press made
+ * anew on each render never draws a row again; every field named `on…` is a
+ * press, so one added later is held the same way. Note that a row the reader
+ * opens lets the end go (`letGo`), so the call or fold they opened stays
+ * where they pressed it rather than scrolling away under the body it opens.
+ */
+function useRowDrawing(
+  drawing: HandedDrawing,
+  column: number,
+  placeCall: NonNullable<RowDrawing["placeCall"]>,
+  onPickReaction: NonNullable<RowDrawing["onPickReaction"]>,
+  letGo: () => void,
+): RowDrawing {
+  const handed = useRef(drawing);
+  useLayoutEffect(() => {
+    handed.current = drawing;
+  });
+
+  const kept = useKept(drawing, keptDrawing);
+
+  return useMemo(() => {
+    const fields = fieldsOf(kept).map((field) => {
+      const value = kept[field];
+
+      if (!isPress(field) || value === undefined) return [field, value] as const;
+
+      const press: RowPress = (...pressed) => {
+        if (field === "onToggle") letGo();
+        // SAFETY: a field named as a press holds a press, or nothing where it is not offered.
+        const current = handed.current[field] as RowPress | undefined;
+
+        current?.(...pressed);
+      };
+
+      return [field, press] as const;
+    });
+
+    // SAFETY: every field is the kept drawing's own, each press standing in for the one of its name.
+    return {
+      ...(Object.fromEntries(fields) as HandedDrawing),
+      column,
+      placeCall,
+      onPickReaction,
+    };
+  }, [kept, column, placeCall, onPickReaction, letGo]);
+}
 
 /** A row the transcript is asked to bring into view, the ask told apart by its serial: a call's, which then takes VoiceOver's focus, or a message's, by its row's id, which is lit once as it lands (`LandedWash`). */
 export type TranscriptReveal =
@@ -2581,7 +2732,6 @@ export function AgentTranscript({
   items,
   head,
   empty,
-  now,
   older,
   reveal,
   onRowsShown,
@@ -2653,18 +2803,12 @@ export function AgentTranscript({
   );
 
   // Note that a row the reader opens lets the end go, so the call or fold they opened stays where they pressed it rather than scrolling away under the body it opens.
-  const rowDrawing: RowDrawing = {
-    ...drawing,
-    now: now ?? Date.now(),
-    column,
-    placeCall,
-    onToggle: (item) => {
-      anchored.current = false;
-      setFollowsEnd(false);
-      drawing.onToggle(item);
-    },
-    onPickReaction: setPicking,
-  };
+  const letGo = useCallback(() => {
+    anchored.current = false;
+    setFollowsEnd(false);
+  }, []);
+
+  const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, letGo);
 
   // Note that the list waits for its own width, so no row is ever laid out unbounded, and its first render, which starts from its newest row, has the rows to start from.
   // Note that it waits too for the room the dock's bar takes to be the bar's own rather than a guess, since its end stands that far over the screen's foot, and a room corrected after the list stood moved every row up under the reader as the page slid in.
@@ -2680,6 +2824,7 @@ export function AgentTranscript({
   }
 
   const revealOpening = opensAtReveal ?? -1;
+
   const keyboard = useDockKeyboard();
   const dock = useDockRoom();
   // Note that the room under the newest row clears the bar docked over the list's foot as tall as it stands, so a composer grown by its head never covers the end of the transcript, and no more, since no tab bar stands under a conversation (`(tabs)/_layout.tsx`). While the keyboard stands, the list's own keyboard inset holds the room under the bar, since the keyboard covers the safe area and the bar stands right on it.
@@ -2701,7 +2846,8 @@ export function AgentTranscript({
   }, [reduceMotion]);
 
   // Note that the rows landed below a reader scrolled back are counted from the rows the list held as they scrolled back, which it lets go at the newest row.
-  const landedBelowReader = useLandedBelow(items, away);
+  const keys = useMemo(() => items.map(itemKey), [items]);
+  const landedBelowReader = useLandedBelow(keys, away);
 
   // Note that the list offers Jump to latest to the dock it stands in while the reader stands scrolled back, so it stands at the end of the row of capsules over the composer rather than floating over the rows, and takes it back at the newest row or as it goes.
   const offerLatest = useOfferLatest();
@@ -2754,6 +2900,21 @@ export function AgentTranscript({
 
   // The message a link brought into view, whose row is lit once.
   const [landed, setLanded] = useState<LandedRow | undefined>(undefined);
+
+  const renderItem = useCallback(
+    ({ item }: { readonly item: TranscriptItem }) => (
+      <PictureSetProvider key={itemKey(item)}>
+        {landed !== undefined && itemKey(item) === landed.key ? (
+          <LandedWash key={landed.serial}>
+            <TranscriptRow item={item} drawing={rowDrawing} />
+          </LandedWash>
+        ) : (
+          <TranscriptRow item={item} drawing={rowDrawing} />
+        )}
+      </PictureSetProvider>
+    ),
+    [rowDrawing, landed],
+  );
 
   // The rows as they stand now, which a reveal reads without being asked anew as each lands.
   const itemsNow = useRef(items);
@@ -2827,18 +2988,8 @@ export function AgentTranscript({
           keyExtractor={itemKey}
           // Note that each row is keyed by its item, so a cell FlashList recycles for another item mounts that item's row afresh rather than keeping the last one's state, such as a fold left open or a picture's measured size.
           // Note that each row's pictures are one set its viewer swipes through, a message's or a showing's own, since rows scrolled away are drawn no longer.
-          renderItem={({ item }) => (
-            <PictureSetProvider key={itemKey(item)}>
-              {landed !== undefined && itemKey(item) === landed.key ? (
-                <LandedWash key={landed.serial}>
-                  <TranscriptRow item={item} drawing={rowDrawing} />
-                </LandedWash>
-              ) : (
-                <TranscriptRow item={item} drawing={rowDrawing} />
-              )}
-            </PictureSetProvider>
-          )}
-          // Note that a row lit as it lands is drawn again as `landed` moves. Note too that FlashList draws its rows again as their item, `renderItem` or this moves, and `renderItem` is made anew on each draw of the list, so every row on screen draws again whenever the list does, whatever of its drawing moved.
+          renderItem={renderItem}
+          // Note that a row lit as it lands is drawn again, since FlashList draws a row again only as its data or this moves.
           extraData={landed}
           ListHeaderComponent={
             <>

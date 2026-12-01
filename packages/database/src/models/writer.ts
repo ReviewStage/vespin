@@ -50,8 +50,6 @@ import {
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import {
-  AGENT_MOVED_PART,
-  type AgentMovedMark,
   COMPACTED_PART,
   CONNECTION_LOST_PART,
   type ConnectionLostNotice,
@@ -492,8 +490,6 @@ export interface AwaitingChatMessage {
   readonly authorName: string;
   readonly id: string;
   readonly inReplyTo: string | null;
-  /** Whether a reply stands at the chat's top too, as Slack's "Also send to channel". */
-  readonly broadcast?: boolean;
   /** The message's words where they are not the line's; the line's otherwise. */
   readonly text?: string | undefined;
   /** The Inbox message whose words it carries; none for a line of the chat's own. */
@@ -752,16 +748,6 @@ export interface StoreWriter {
    */
   markSessionCleared(
     target: ConversationTarget,
-  ): Write<Result.Result<void, typeof NO_CONVERSATION>>;
-  /**
-   * Writes the mark where a coding agent moved to another place in the same
-   * agent (`coder-host/move.ts`): one finished row of no turn's, after every
-   * row written before it, so the transcript draws it between what the agent
-   * did at the place it left and what it does at the new one.
-   */
-  markAgentMoved(
-    target: ConversationTarget,
-    places: Omit<AgentMovedMark, "at">,
   ): Write<Result.Result<void, typeof NO_CONVERSATION>>;
 }
 
@@ -2178,26 +2164,6 @@ const sessionCleared = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 });
 
-/** The mark of an agent moved, as `markAgentMoved` says. */
-const agentMoved = /* @__PURE__ */ Effect.fnUntraced(function* (
-  context: WriterContext,
-  places: Omit<AgentMovedMark, "at">,
-): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
-  const id = randomUUID();
-  const mark: AgentMovedMark = { at: context.now.getTime(), ...places };
-  yield* insertMessage(context, {
-    clientId: id,
-    turnId: undefined,
-    message: {
-      id,
-      role: MESSAGE_ROLE.ASSISTANT,
-      metadata: MODEL_AUTHORED,
-      parts: [{ type: AGENT_MOVED_PART, data: mark }],
-    },
-    finishedAt: context.now,
-  });
-});
-
 function consume(context: WriterContext, event: RunEvent): Write<StoreWriteResult> {
   switch (event.kind) {
     case RUN_EVENT.TURN_STARTED:
@@ -2555,7 +2521,7 @@ const claimLine = /* @__PURE__ */ Effect.fnUntraced(function* (
  * so the line goes with it. Note that the chat's write locks the Manager's
  * row while the conversation's lock is held, the one order every
  * transaction takes the two in: the conversation first, then the agent's
- * row, which Clear and a move keep too (`coder-host/clear.ts`, `move.ts`).
+ * row, which Clear keeps too (`coder-host/clear.ts`).
  */
 const chatMessageOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
@@ -2582,7 +2548,7 @@ const chatMessageOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
     text: chat.text ?? line.text,
     attachments,
     inReplyTo: chat.inReplyTo,
-    broadcast: chat.inReplyTo !== null && chat.broadcast === true,
+    broadcast: false,
     turnId: awaited?.turnId ?? null,
     lineId,
     inboxMessageId: chat.inboxMessageId ?? null,
@@ -3781,10 +3747,6 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       ),
     markSessionCleared: (target) =>
       underConversation(target, (context) => Effect.map(sessionCleared(context), Result.succeed)),
-    markAgentMoved: (target, places) =>
-      underConversation(target, (context) =>
-        Effect.map(agentMoved(context, places), Result.succeed),
-      ),
   };
 
   return Effect.flatMap(toolsRefusingUnknownOutcome(tools), (refusing) =>

@@ -267,7 +267,7 @@
   .desktop-shell
   > .desktop-main
   .desktop-task
-  > :is(.page-find, .inbox-feed-page)::before,
+  > .page-find::before,
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -349,7 +349,7 @@
   .desktop-shell
   > .desktop-main
   .desktop-task
-  > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page) {
+  > :is(.desktop-task-main, .agent-page, .page-find) {
   position: relative;
   isolation: isolate;
 }
@@ -380,7 +380,7 @@
   .desktop-shell
   > .desktop-main
   .desktop-task
-  > :is(.page-find, .inbox-feed-page)::before,
+  > .page-find::before,
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -393,27 +393,20 @@
   pointer-events: none;
 }
 
-/* Home has no row of its own: its strip holds only the title bar's buttons,
-   which stand over the work beside the folded sidebar alone. Beside the open
-   sidebar, whose own strip holds them, and on a phone, it keeps no empty
-   strip, and its sheet starts a gap in from the window's top as Settings'
-   page does. */
+/* Home has no row of its own, so on a phone it keeps no empty strip; a wide
+   room's frame keeps the work none at all (desktop.css). */
 .desktop-shell:not([data-room="wide"][data-sidebar-collapsed="true"])
   > .desktop-main
   > .desktop-drag-strip:has(+ .page-find > .home) {
   display: none;
 }
 
+/* In the frame (desktop.css) Home stands in the panel from its top, with no
+   row heading it, so no hairline parts its page from one. */
 :where(:root):not([data-ui-room="narrow"])
-  .desktop-shell[data-sidebar-collapsed="false"]
-  > .desktop-main:has(> .page-find > .home) {
-  margin-top: var(--sheet-gap);
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .desktop-shell[data-sidebar-collapsed="false"]
+  .places-shell[data-sidebar-collapsed]
   > .desktop-main:has(> .page-find > .home)::before {
-  top: 0;
+  box-shadow: none;
 }
 
 :where(:root):not([data-ui-room="narrow"])
@@ -530,7 +523,7 @@
     .desktop-shell
       > .desktop-main
       .desktop-task
-      > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page, .side-panel),
+      > :is(.desktop-task-main, .agent-page, .page-find, .side-panel),
     .desktop-shell
       > :is(.desktop-settings, .desktop-version-history)
       > :is(.settings-page, .version-page)
@@ -551,7 +544,7 @@
         .desktop-shell
           > .desktop-main
           .desktop-task
-          > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page, .side-panel),
+          > :is(.desktop-task-main, .agent-page, .page-find, .side-panel),
         .desktop-shell
           > :is(.desktop-settings, .desktop-version-history)
           > :is(.settings-page, .version-page)

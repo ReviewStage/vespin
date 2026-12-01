@@ -26,8 +26,7 @@ import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire"
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
-import { ACTION_RESULT_STATUS, HOSTED_API_ERROR, type UnparsedWireValue } from "../../core.js";
-import type { HostedRefusal } from "../../http/http-effect.js";
+import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../../core.js";
 import { ModelChoiceRefused } from "../../providers/model-catalog.js";
 import {
   AGENT_TOOL_REFUSAL,
@@ -58,9 +57,7 @@ const CREATE_MANAGER_REFUSAL = {
     "Not made: pass a name, and optionally a face, repositories as owner/name, a model with its " +
     "effort, and a message; nothing else is read.",
   NOT_MANAGER: "Not made: only a Manager makes another Manager.",
-  NO_REPOSITORY: "Not made: you work in no repository to hand it, so name its repositories.",
   NO_DEFAULT: `Not made: the default model of the member who asked is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
-  OFF: "Not made: Managers are off in your workspace.",
 } as const;
 
 const CREATE_MANAGER_INPUT = Schema.Struct({
@@ -115,13 +112,6 @@ export const CREATE_MANAGER_TOOL = {
   inputSchema: CREATE_MANAGER_INPUT,
 } as const;
 
-/** A refusal of the Manager's make in the model's words: a workspace with Managers off, or any Start's refusal. */
-function madeRefusalWords(refusal: HostedRefusal): string {
-  return refusal.error === HOSTED_API_ERROR.NOT_PERMITTED
-    ? CREATE_MANAGER_REFUSAL.OFF
-    : startRefusalWords(refusal);
-}
-
 /**
  * The choice the Manager runs on, read as the asking member's: the one
  * named, or their own default, either checked against the models they are
@@ -175,11 +165,10 @@ export function runCreateManager(
       // The Manager is the asking member's, as one they made at New Manager would be.
       const asker = yield* askingMember(call.caller);
 
-      const [first, ...rest] =
+      // Note that a Manager left to work in the caller's repositories works in none where the caller works in none.
+      const repositories =
         made.repositories ??
         (yield* readAgentRepositories(calling.userId, calling.id)).map((each) => each.repository);
-
-      if (first === undefined) return agentToolRejected(CREATE_MANAGER_REFUSAL.NO_REPOSITORY);
 
       const named =
         made.model === undefined || made.effort === undefined
@@ -195,14 +184,14 @@ export function runCreateManager(
         idempotencyKey: call.clientKey,
         workspaceId: workspace.value,
         name: made.name,
-        repositories: [first, ...rest],
+        repositories,
         runsOn: { machine: AGENT_MACHINE.VERCEL },
         model: choice.success.model,
         effort: choice.success.effort,
         ...(made.face === undefined ? undefined : { face: made.face }),
       }).pipe(Effect.result);
 
-      if (Result.isFailure(started)) return agentToolRejected(madeRefusalWords(started.failure));
+      if (Result.isFailure(started)) return agentToolRejected(startRefusalWords(started.failure));
       const { id } = started.success.agent;
       const step = yield* workspaceStepOf(asker, workspace.value);
 

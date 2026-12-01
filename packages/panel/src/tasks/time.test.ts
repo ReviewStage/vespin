@@ -2,8 +2,7 @@
 
 import assert from "node:assert/strict";
 import { DESCRIPTION_ACTOR, type Task } from "@repo/features/task-wire";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { Time } from "@repo/ui";
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -23,8 +22,8 @@ import { DescriptionBody } from "./description-body.js";
  * the window's tooltip.
  */
 
-/** The minute every time here counts from: Oct 14, 2026, 6:00 PM, on the Mac's own clock. */
-const NOW = new Date(2026, 9, 14, 18, 0).getTime();
+/** The minute every time here counts from: Mar 1, 2027, 6:00 PM, on the Mac's own clock, far enough past Task descriptions' graduation that a month-old edit is no stale one. */
+const NOW = new Date(2027, 2, 1, 18, 0).getTime();
 
 const SECOND = 1_000;
 const DANA = { userId: "user-dana", name: "Dana Reyes" };
@@ -43,7 +42,7 @@ function mount(element: ReactElement): HTMLElement {
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(withExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS), element)));
+  act(() => root.render(withExperiments(NO_EXPERIMENTS, element)));
 
   return container;
 }
@@ -75,13 +74,13 @@ test("a description's Edited line says its age as its sidebar row does, a month 
   assert.deepEqual(saidOf(NOW - 10 * SECOND), { row: "now", edited: "Edited now" });
   assert.deepEqual(saidOf(NOW - 3 * DAY), { row: "3d", edited: "Edited 3d ago" });
   assert.deepEqual(saidOf(NOW - 45 * DAY), {
-    row: "Aug 30",
-    edited: "Edited Aug 30",
+    row: "Jan 15",
+    edited: "Edited Jan 15",
   });
 });
 
 test("a time hangs its full moment in the window's tooltip, not the system's", () => {
-  const at = new Date(2026, 9, 14, 15, 42).getTime();
+  const at = new Date(2027, 2, 1, 15, 42).getTime();
   const container = mount(createElement(Time, { at, now: NOW }));
   const time = container.querySelector("time");
   assert.ok(time, "the age is a time");
@@ -91,5 +90,5 @@ test("a time hangs its full moment in the window's tooltip, not the system's", (
 
   restOn(time);
 
-  assert.equal(document.querySelector('[role="tooltip"]')?.textContent, "Oct 14, 2026, 3:42 PM");
+  assert.equal(document.querySelector('[role="tooltip"]')?.textContent, "Mar 1, 2027, 3:42 PM");
 });

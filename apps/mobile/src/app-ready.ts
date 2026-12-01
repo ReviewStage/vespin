@@ -17,7 +17,7 @@ import { atForeground } from "@repo/runtime/effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
@@ -236,6 +236,12 @@ export function noteSignedIn(): void {
 export function useAppReadyCount(shown: boolean): void {
   const count = useHostCount();
 
+  // Note that the splash's going is read as the launch's screens phase, which it notes as it goes (`splash.ts`).
+  const splashGone = useSyncExternalStore(
+    hearLaunchPhases,
+    () => launchPhaseMs(LAUNCH_PHASE.SCREENS) !== undefined,
+  );
+
   // Note that the Inbox's rows are read as the phone's kept ones while the host marks them so, until the service's first answer takes their place.
   const { data: keptRows = false } = useQuery({
     ...appStateQuery,
@@ -276,6 +282,9 @@ export function useAppReadyCount(shown: boolean): void {
 
     // Note that the state is read again here, since the app can go inactive after the render this effect belongs to, before its change lands.
     if (!active || AppState.currentState !== "active") return;
+
+    // Note that a launch counts once its splash has gone, still timed to the commit that first showed the Inbox, since the splash goes a frame or more after the Inbox's first rows (`splash.ts`), and a count before it would carry no screens rung.
+    if (after === PRODUCT_READY_AFTER.LAUNCH && !splashGone) return;
     // Note that a launch timed from the front waits until the front is noted, which the launch's own watch does before this one hears the change.
     const from = after === PRODUCT_READY_AFTER.FRONT ? launchFrontAt() : 0;
 
@@ -366,7 +375,7 @@ export function useAppReadyCount(shown: boolean): void {
       first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
       ready_after: after,
     });
-  }, [count, shown, active, keptRows]);
+  }, [count, shown, active, keptRows, splashGone]);
 }
 
 /**

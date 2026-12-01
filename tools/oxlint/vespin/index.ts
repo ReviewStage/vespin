@@ -31,6 +31,7 @@ import { noReducedMotionQueryRule } from "./rules/no-reduced-motion-query.ts";
 import { noShadcnFocusRingRule } from "./rules/no-shadcn-focus-ring.ts";
 import { noShortcutFlagRule } from "./rules/no-shortcut-flag.ts";
 import { noSourceReadInTestRule } from "./rules/no-source-read-in-test.ts";
+import { oneMessageBodyRule } from "./rules/one-message-body.ts";
 import { oneMessageBoxRule } from "./rules/one-message-box.ts";
 import { retiredRule } from "./rules/retired.ts";
 import { rowBehaviorInRowRule } from "./rules/row-behavior-in-row.ts";
@@ -40,6 +41,7 @@ import { settingsRowEndRule } from "./rules/settings-row-end.ts";
 import { settingsSectionDeclaredRule } from "./rules/settings-section-declared.ts";
 import { skeletonThroughComponentsRule } from "./rules/skeleton-through-components.ts";
 import { storeFailureLoggedRule } from "./rules/store-failure-logged.ts";
+import { subscriptionSaysStartRule } from "./rules/subscription-says-start.ts";
 import { writeThroughMutationRule } from "./rules/write-through-mutation.ts";
 
 /**
@@ -85,6 +87,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "no-shadcn-focus-ring": noShadcnFocusRingRule,
     "no-shortcut-flag": noShortcutFlagRule,
     "no-source-read-in-test": noSourceReadInTestRule,
+    "one-message-body": oneMessageBodyRule,
     "one-message-box": oneMessageBoxRule,
     retired: retiredRule,
     "row-behavior-in-row": rowBehaviorInRowRule,
@@ -94,6 +97,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "settings-section-declared": settingsSectionDeclaredRule,
     "skeleton-through-components": skeletonThroughComponentsRule,
     "store-failure-logged": storeFailureLoggedRule,
+    "subscription-says-start": subscriptionSaysStartRule,
     "write-through-mutation": writeThroughMutationRule,
   },
 });

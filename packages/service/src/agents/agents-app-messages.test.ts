@@ -63,6 +63,7 @@ import {
   agentMessagesAnswerSchema,
   agentNewestAnswerSchema,
   agentPageAnswerSchema,
+  agentThreadRemindAnswerSchema,
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
@@ -122,6 +123,7 @@ import {
   agentStartedOn,
   chatMessagePath,
   chatReactionPath,
+  chatThreadRemindPath,
   countedWith,
   fakeAgentSessions,
   messageAs,
@@ -2097,7 +2099,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "Mark unread from a person's message the Manager has not answered, the sender's own last line and a teammate's alike, marks each asker's chat unread by hand just before it, until their own next open; one naming a thread moves that thread's mark alone, the chat's and the other threads' left read; one naming no message of the chat, or of the thread, is not found",
+    "Mark unread from a person's message the Manager has not answered, the sender's own last line and a teammate's alike, marks each asker's chat unread by hand just before it, until their own next open; one naming a thread moves that thread's mark alone, the chat's and the other threads' left as they stand; one naming no message of the chat, or of the thread, is not found",
     () =>
       Effect.gen(function* () {
         const { owner, other, agent, ask, task } = yield* messagedAgent(fakeAgentSessions(), {
@@ -2216,7 +2218,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             chatRead,
             [
               [replied.createdAt.getTime() - 1, true],
-              [chatRead?.[0], false],
+              [undefined, false],
             ],
           ],
         );
@@ -2224,6 +2226,77 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(
           yield* threadUnread(reply, keys),
           refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
+      }),
+  );
+
+  it.effect(
+    "a member's reminder on a thread of a Manager's chat stands on their own mark of it, on a message of that thread alone; an account outside the workspace sets none",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
+          running: false,
+        });
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        const sendIn = (text: string, threadRoot?: string) =>
+          Effect.map(
+            ask(
+              request(AGENT_CHAT_MESSAGES, owner, {
+                method: "POST",
+                id: agent.id,
+                body: {
+                  text,
+                  clientKey: randomUUID(),
+                  ...(threadRoot === undefined ? undefined : { threadRoot }),
+                },
+              }),
+            ),
+            (answered) =>
+              readAnswer(agentChatSendAnswerSchema, HOSTED_HTTP_STATUS.ACCEPTED, answered)
+                .messageId,
+          );
+
+        const release = yield* sendIn("Cut the release?");
+        const keys = yield* sendIn("Rotate the keys?");
+        const reply = yield* sendIn("Not yet.", release);
+        const until = (yield* Clock.currentTimeMillis) + 60 * 60_000;
+
+        const remind = (userId: string, thread: string, messageId: string) =>
+          ask(
+            request(chatThreadRemindPath(thread), userId, {
+              method: "PUT",
+              id: agent.id,
+              body: { until, messageId },
+            }),
+          );
+
+        const reminders = (userId: string) =>
+          Effect.map(
+            readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
+              { agentId: agent.id, threadId: release },
+            ]),
+            (marks) => marks.map((mark) => [mark.remindAt?.getTime(), mark.remindMessageId]),
+          );
+
+        const threadNotFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+
+        assert.deepEqual(yield* remind(other, release, reply), threadNotFound);
+        assert.deepEqual(yield* remind(owner, keys, reply), threadNotFound);
+
+        const reminded = readAnswer(
+          agentThreadRemindAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* remind(owner, release, reply),
+        );
+
+        assert.deepEqual(
+          [reminded.remindAt, yield* reminders(owner), yield* reminders(other)],
+          [until, [[until, reply]], [[undefined, null]]],
         );
       }),
   );
@@ -2509,7 +2582,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a file sent with a reply in one of a Manager's chat's threads lands on the reply's own row, in that thread, and a reply also sent to the chat is kept as broadcast",
+    "a file sent with a reply in one of a Manager's chat's threads lands on the reply's own row, in that thread, and a released client's broadcast is taken and ignored",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -2565,7 +2638,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           },
           {
             threadRoot: root.messageId,
-            broadcast: true,
+            broadcast: false,
             attachments: [
               {
                 name: "invites.txt",

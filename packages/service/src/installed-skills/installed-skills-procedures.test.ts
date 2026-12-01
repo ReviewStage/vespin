@@ -9,10 +9,13 @@ import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/d
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, installedSkillPath } from "@repo/features";
 import {
   installedSkillContentSchema,
+  installedSkillDraftSchema,
   installedSkillInstallAnswerSchema,
   installedSkillListAnswerSchema,
   installedSkillPreviewSchema,
   installedSkillRemovedAnswerSchema,
+  installedSkillWrittenAnswerSchema,
+  SKILL_DRAFT_KIND,
   SKILL_PASTE_KIND,
 } from "@repo/features/installed-skill-route-wire";
 import {
@@ -326,7 +329,7 @@ const storedText = (userId: string, id: string, path: string) =>
 
 it.layer(getTestDB())("the installed skills routes", (it) => {
   it.effect(
-    "a public source lists its outermost skill folders at the commit its ref stands at, and an install reads that commit again",
+    "a public source lists its outermost skill folders at the commit its ref stands at, and an install reads that commit again, keeping each skill's SKILL.md alone",
     () =>
       Effect.gen(function* () {
         const kit = fakeRepository("acme", "kit");
@@ -407,11 +410,8 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
           ref: "HEAD",
           sha,
         });
-        assert.equal(yield* storedText(owner, made.id, "scripts/check.sh"), "echo check");
-        assert.equal(
-          yield* storedText(owner, made.id, "examples/SKILL.md"),
-          skillFile("example", "Part of review."),
-        );
+        assert.equal(yield* storedText(owner, made.id, "SKILL.md"), review);
+        assert.equal(yield* storedText(owner, made.id, "scripts/check.sh"), undefined);
       }),
   );
 
@@ -740,7 +740,6 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
                 path: "SKILL.md",
                 bytes: Buffer.byteLength(skillFile("review", "Review a pull request.")),
               },
-              { path: "scripts/check.sh", bytes: Buffer.byteLength("echo check") },
             ],
           },
         );
@@ -760,7 +759,7 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
   );
 
   it.effect(
-    "a skill's folder from a Mac installs every file with where it was read, and a name already held, a folder past the bound, or one carrying a credential is refused",
+    "a skill's folder from a Mac installs its SKILL.md alone with where it was read, and a name already held, a folder past the bound, or one carrying a credential is refused",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -801,7 +800,7 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
           },
         );
         assert.equal(yield* storedText(owner, first.id, "SKILL.md"), notes);
-        assert.equal(yield* storedText(owner, first.id, "scripts/tags.sh"), "git tag --list");
+        assert.equal(yield* storedText(owner, first.id, "scripts/tags.sh"), undefined);
 
         // The same folder again finds its name taken, and is refused rather than renamed.
         assert.deepEqual((yield* importFolder(folder)).body, {
@@ -834,6 +833,170 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
             JSON.stringify(climbing),
           );
         }
+      }),
+  );
+
+  it.effect(
+    "a paste drafts the form: a source of several skills to choose from, the one chosen with its other files counted as left out, and a skill's text as it says itself",
+    () =>
+      Effect.gen(function* () {
+        const kit = fakeRepository("acme", "drafts");
+
+        const review =
+          "---\nname: review\ndescription: Review a pull request.\ndisable-model-invocation: true\nallowed-tools: Bash(git diff:*)\n---\n\nRead the diff.\n";
+
+        commitTo(kit, "main", {
+          "skills/review/SKILL.md": review,
+          "skills/review/scripts/check.sh": "echo check",
+          "skills/release/SKILL.md": skillFile("release", "Write release notes."),
+        });
+
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        const ask = yield* routes(githubReaching([], undefined, {}, repositoryScript(kit)));
+
+        const draft = (text: string, skill?: string) =>
+          Effect.map(
+            ask(`${SKILLS}/draft`, owner, {
+              method: "POST",
+              body: {
+                workspaceId: workspace,
+                text,
+                ...(skill === undefined ? undefined : { skill }),
+              },
+            }),
+            (answer) => readAnswer(installedSkillDraftSchema, HOSTED_HTTP_STATUS.OK, answer),
+          );
+
+        assert.deepEqual(yield* draft("acme/drafts"), {
+          kind: SKILL_DRAFT_KIND.CHOOSE,
+          owner: "acme",
+          repo: "drafts",
+          skills: [
+            { name: "release", description: "Write release notes.", path: "skills/release" },
+            { name: "review", description: "Review a pull request.", path: "skills/review" },
+          ],
+        });
+
+        const chosen = {
+          kind: SKILL_DRAFT_KIND.DRAFT,
+          form: {
+            name: "review",
+            description: "Review a pull request.",
+            modelInvocable: false,
+            instructions: "Read the diff.",
+            frontmatter: "allowed-tools: Bash(git diff:*)",
+          },
+          leftOut: 1,
+        };
+
+        assert.deepEqual(yield* draft("acme/drafts", "review"), chosen);
+        assert.deepEqual(yield* draft("npx skills add acme/drafts --skill review"), chosen);
+        assert.deepEqual(yield* draft(skillFile("tidy", "Tidy.")), {
+          kind: SKILL_DRAFT_KIND.DRAFT,
+          form: {
+            name: "tidy",
+            description: "Tidy.",
+            modelInvocable: true,
+            instructions: "# tidy\n\nDo the thing.",
+          },
+          leftOut: 0,
+        });
+        assert.deepEqual(yield* draft("not a source"), { kind: SKILL_DRAFT_KIND.UNSUPPORTED });
+      }),
+  );
+
+  it.effect(
+    "a form creates a skill as its SKILL.md alone, which those who manage it change, never onto a name its scope holds",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const teammate = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate, WORKSPACE_ROLE.MEMBER);
+        const ask = yield* routes(githubReaching([]));
+
+        const form = {
+          name: "deploy",
+          description: "",
+          modelInvocable: false,
+          instructions: "Deploy the app.\n\nThen check it.",
+          frontmatter: "allowed-tools: Bash\nlicense: |\n  A\n\n  B",
+        };
+
+        const create = (scope: string, made: typeof form) =>
+          Effect.map(
+            ask(`${SKILLS}/create`, owner, install({ workspaceId: workspace, scope, form: made })),
+            (answer) => readAnswer(installedSkillWrittenAnswerSchema, 201, answer).skill,
+          );
+
+        const update = (userId: string, id: string, made: typeof form) =>
+          ask(installedSkillPath(id), userId, { method: "PUT", body: { form: made } });
+
+        const deploy = yield* create(INSTALLED_SKILL_SCOPE.PERSONAL, form);
+
+        const team = yield* create(INSTALLED_SKILL_SCOPE.WORKSPACE, {
+          ...form,
+          name: "team-notes",
+        });
+
+        yield* create(INSTALLED_SKILL_SCOPE.PERSONAL, { ...form, name: "taken" });
+
+        assert.equal(
+          deploy.description,
+          "Deploy the app.",
+          "an empty description is its first line",
+        );
+        assert.equal(
+          yield* storedText(owner, deploy.id, "SKILL.md"),
+          '---\nname: deploy\ndescription: "Deploy the app."\ndisable-model-invocation: true\nallowed-tools: Bash\nlicense: |\n  A\n\n  B\n---\n\nDeploy the app.\n\nThen check it.\n',
+        );
+
+        assert.deepEqual((yield* update(teammate, team.id, form)).body, {
+          error: HOSTED_API_ERROR.NOT_PERMITTED,
+        });
+        assert.deepEqual(
+          (yield* update(owner, deploy.id, {
+            ...form,
+            name: "ship\ndisable-model-invocation: true",
+          })).body,
+          {
+            error: HOSTED_API_ERROR.SKILL_FILES_REFUSED,
+            skillRefusal: INSTALLED_SKILL_REFUSAL.SKILL_FILE_INVALID,
+          },
+          "a name off the rule writes no key of its own",
+        );
+        assert.deepEqual((yield* update(owner, deploy.id, { ...form, name: "taken" })).body, {
+          error: HOSTED_API_ERROR.SKILL_NAME_TAKEN,
+          skillName: "taken",
+        });
+
+        const changed = readAnswer(
+          installedSkillWrittenAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* update(owner, deploy.id, {
+            name: "ship",
+            description: "Ship it.",
+            modelInvocable: true,
+            instructions: "Ship.",
+            frontmatter: "",
+          }),
+        ).skill;
+
+        assert.deepEqual(
+          { id: changed.id, name: changed.name, description: changed.description },
+          { id: deploy.id, name: "ship", description: "Ship it." },
+        );
+        assert.equal(
+          yield* storedText(owner, deploy.id, "SKILL.md"),
+          '---\nname: ship\ndescription: "Ship it."\n---\n\nShip.\n',
+        );
+        assert.deepEqual(skillChangesCounted(owner).slice(-4), [
+          SERVER_SKILL_ACTION.INSTALL,
+          SERVER_SKILL_ACTION.INSTALL,
+          SERVER_SKILL_ACTION.INSTALL,
+          SERVER_SKILL_ACTION.UPDATE,
+        ]);
       }),
   );
 });

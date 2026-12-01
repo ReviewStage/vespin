@@ -303,6 +303,11 @@ export function useCopyWords(): ((words: string) => void) | undefined {
 }
 
 /** The acts a kept thing's menu offers, in their order, led by any its holder hands it (`HeldLeadProvider`); none where nothing is kept yet. */
+/** The acts a thing's holder hands it to lead its long press with (`HeldLeadProvider`), such as its message's Reply in thread, standing alone where the thing itself offers nothing to keep, as a picture that could not be read. */
+export function useLeadActs(): readonly HeldAct[] {
+  return useContext(LeadDoor);
+}
+
 export function useKeptActs(kept: Kept | undefined): readonly HeldAct[] {
   const keeping = useContext(KeepingDoor);
   const lead = useContext(LeadDoor);

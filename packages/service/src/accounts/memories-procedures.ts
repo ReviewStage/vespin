@@ -15,8 +15,7 @@
  *
  * A member's own client keeps a memory in their words and searches them
  * (`saveMemory`, `searchMemories`), the member MCP server's `save_memory`
- * and `search_memory`, and as those tools are, only while the workspace
- * named has Memory on (`experimentOnIn`), refused as off otherwise. A keep
+ * and `search_memory`, as those tools do. A keep
  * that looks like it holds a credential is refused, as is one past the
  * workspace's bound, and a correction of a memory gone is answered not found.
  *
@@ -33,9 +32,7 @@ import {
   type MemoryKeepScope,
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
-import { EXPERIMENT } from "@repo/settings";
 import { Effect } from "effect";
-import { experimentOnIn } from "../agents/workspace-experiment-on.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -82,8 +79,6 @@ function saveAnswer(answer: WorkspaceMemorySaveAnswer) {
       return Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     case WORKSPACE_MEMORY_SAVE.CREDENTIAL:
       return Effect.fail(HOSTED_REFUSAL.MEMORY_CREDENTIAL);
-    case WORKSPACE_MEMORY_SAVE.FULL:
-      return Effect.fail(HOSTED_REFUSAL.MEMORY_FULL);
     case WORKSPACE_MEMORY_SAVE.SAVED:
       return Effect.succeed({ outcome: answer.outcome, memory: answer.memory });
   }
@@ -93,12 +88,6 @@ function saveAnswer(answer: WorkspaceMemorySaveAnswer) {
 function scopeOf(managerId: string | undefined): MemoryKeepScope {
   return managerId === undefined ? WORKSPACE_MEMORIES : { kind: MEMORY_SCOPE.MANAGER, managerId };
 }
-
-/** Refused as off unless the workspace has Memory on, as the member MCP server's memory tools are. */
-const memoryOn = (workspaceId: string) =>
-  Effect.flatMap(experimentOnIn(workspaceId, EXPERIMENT.MEMORY), (on) =>
-    on ? Effect.void : Effect.fail(HOSTED_REFUSAL.MEMORY_OFF),
-  );
 
 /** The memories' procedures, each to a signed-in caller. */
 export function memoriesProcedures(seams: MemoriesProcedureSeams) {
@@ -133,7 +122,6 @@ export function memoriesProcedures(seams: MemoriesProcedureSeams) {
 
     saveMemory: signedIn.saveMemory.effect(function* ({ context, input }) {
       const { workspaceId, text, replaces, managerId } = input;
-      yield* memoryOn(workspaceId);
 
       return yield* saveAnswer(
         yield* hostedStoreOrUnavailable(
@@ -150,8 +138,6 @@ export function memoriesProcedures(seams: MemoriesProcedureSeams) {
     }),
 
     searchMemories: signedIn.searchMemories.effect(function* ({ context, input }) {
-      yield* memoryOn(input.workspaceId);
-
       const answer = yield* hostedStoreOrUnavailable(
         searchWorkspaceMemories(context.userId, input.workspaceId, input.query),
       );

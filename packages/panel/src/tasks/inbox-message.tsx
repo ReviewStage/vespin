@@ -1,6 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
+import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   inboxCommentFiles,
@@ -11,7 +12,7 @@ import { INBOX_MESSAGE_AUTHOR, type InboxMessage, optionFileIds } from "@repo/fe
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { type CommentAuthor, ErrorState } from "@repo/ui";
+import { type CommentAuthor, ErrorState, PictureSet } from "@repo/ui";
 import {
   ACTOR_KIND,
   type Actor,
@@ -33,7 +34,7 @@ import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
 import type { InboxCodeDoors } from "./inbox-code-card.js";
 import { inboxFileChips } from "./inbox-model.js";
-import { InboxPicture, InboxPictures } from "./inbox-pictures.js";
+import { InboxPicture, InboxPictures, InboxPictureTile } from "./inbox-pictures.js";
 import { LoneLinkCards } from "./lone-link-card.js";
 import { SentWords } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
@@ -51,6 +52,9 @@ import type { InboxImageReads } from "./use-task-inbox.js";
 
 /** No files, one array so a comment that has none hands down the same one. */
 const NO_FILES: NonNullable<InboxMessage["files"]> = [];
+
+/** What a message's pictures over its words are heard as, together. */
+const MESSAGE_PICTURES_LABEL = "Pictures attached";
 
 /** The item's agent as a thread names it, the catalog its card names the model from, and the press that opens its tab. */
 export interface ItemAgent {
@@ -117,8 +121,11 @@ export function ItemWords({
 /**
  * The files a message on the thread carried, drawn over its words. A picture its words
  * name already stands there, as an agent's do, so it is not drawn again;
- * every other picture is drawn as one in the words is, side by side where
- * several, the item's viewer walking it with the rest (`inbox-pictures.tsx`),
+ * a recording or a sound clip plays where it stands, its own block at the
+ * transcript's player size (`InboxPicture`), and every other picture is
+ * drawn as a thumbnail of one height (`PictureSet`'s `thumbnails`,
+ * `InboxPictureTile`), a press or a player's Expand opening it full size,
+ * the item's viewer walking it with the rest (`inbox-pictures.tsx`),
  * and any other file as the agent's tab draws a sent message's, its chip
  * (`attached-file-chips.tsx`). Each asks for its bytes as it is first
  * drawn, through the same read a picture in its words takes, and a chip
@@ -143,7 +150,10 @@ function CommentFiles({
     [files, words, itemId],
   );
 
-  // Note that a picture says itself where its read did not answer (`InboxPicture`), so only the other files' are said here.
+  const played = pictures.filter((file) => isPlayedType(file.mediaType));
+  const stills = pictures.filter((file) => !isPlayedType(file.mediaType));
+
+  // Note that a picture's tile says itself where its read did not answer (`InboxPictureTile`), so only the other files' are said here.
   const failed = others.flatMap((file) => {
     const read = reads.get(file.attachmentId);
 
@@ -152,21 +162,25 @@ function CommentFiles({
 
   return (
     <>
-      {pictures.length === 0 ? null : (
-        <div
-          className="transcript-pictures grid grid-cols-picture-row items-start gap-block-gap"
-          data-inbox-file-pictures=""
-        >
-          {pictures.map((file) => (
-            <InboxPicture
+      {played.map((file) => (
+        <InboxPicture
+          key={file.attachmentId}
+          attachmentId={file.attachmentId}
+          alt={file.name}
+          caption={undefined}
+          name={file.name}
+        />
+      ))}
+      {stills.length === 0 ? null : (
+        <PictureSet label={MESSAGE_PICTURES_LABEL} count={stills.length} thumbnails>
+          {stills.map((file) => (
+            <InboxPictureTile
               key={file.attachmentId}
               attachmentId={file.attachmentId}
-              alt={file.name}
-              caption={undefined}
               name={file.name}
             />
           ))}
-        </div>
+        </PictureSet>
       )}
       {others.length === 0 ? null : (
         <AttachedFileChips files={inboxFileChips(others, readUrls(reads))} />
@@ -247,29 +261,7 @@ export function MessageWords({
   images: InboxImageReads;
 }): React.JSX.Element {
   const fromAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
-
-  // Note that the files its ask's options carry stand on their cards, so the message draws them nowhere else.
-  const files = useMemo(() => {
-    const carried = optionFileIds(message.ask);
-    const all = message.files ?? NO_FILES;
-
-    return carried.size === 0 ? all : all.filter((file) => !carried.has(file.attachmentId));
-  }, [message.files, message.ask]);
-
-  // Note that each file is read once, as it is first drawn, and kept as the window's pictures are.
-  const queries = useQueries({
-    queries: files.map((file) => pictureQuery(itemId, file.attachmentId, images.read)),
-  });
-
-  const reads = new Map(
-    files.flatMap((file, at) => {
-      const read = queries[at];
-
-      return read === undefined ? [] : [[file.attachmentId, read] as const];
-    }),
-  );
-
-  const chips = inboxFileChips(files, readUrls(reads));
+  const { files, reads, chips } = useMessageFiles(itemId, message, images);
   // Note that an agent's words write no markers, so they name none of its files.
   const shown = useWordFiles(chips, fromAgent ? "" : message.text);
   const { named, viewer } = shown;
@@ -297,6 +289,51 @@ export function MessageWords({
       {viewer}
     </WordFilesContext>
   );
+}
+
+/** A message's files as its thread reads them (`useMessageFiles`). */
+interface MessageFiles {
+  readonly files: NonNullable<InboxMessage["files"]>;
+  readonly reads: ReadonlyMap<string, InboxFileRead>;
+  readonly chips: readonly FileChip[];
+}
+
+/**
+ * A message's files as its thread reads them: those it carried, but the
+ * ones its ask's options carry, each's read, and each as its chip, which
+ * its words and a copy of it name. Note that each file is read once, as it
+ * is first drawn, and kept as the window's pictures are, so a second reader
+ * of the same message reads nothing again.
+ */
+export function useMessageFiles(
+  itemId: string,
+  message: InboxMessage,
+  images: InboxImageReads,
+): MessageFiles {
+  // Note that the files its ask's options carry stand on their cards, so the message draws them nowhere else.
+  const files = useMemo(() => {
+    const carried = optionFileIds(message.ask);
+    const all = message.files ?? NO_FILES;
+
+    return carried.size === 0 ? all : all.filter((file) => !carried.has(file.attachmentId));
+  }, [message.files, message.ask]);
+
+  // Note that each file is read once, as it is first drawn, and kept as the window's pictures are.
+  const queries = useQueries({
+    queries: files.map((file) => pictureQuery(itemId, file.attachmentId, images.read)),
+  });
+
+  const reads = new Map(
+    files.flatMap((file, at) => {
+      const read = queries[at];
+
+      return read === undefined ? [] : [[file.attachmentId, read] as const];
+    }),
+  );
+
+  const chips = inboxFileChips(files, readUrls(reads));
+
+  return { files, reads, chips };
 }
 
 /** What the reader's own head names them by, where nothing else names them. */

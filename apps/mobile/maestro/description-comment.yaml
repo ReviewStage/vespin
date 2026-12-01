@@ -15,11 +15,10 @@ appId: dev.vespin.ios
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- scrollUntilVisible:
-    element: "Teammate invitations"
-    direction: DOWN
-- waitForAnimationToEnd
-- tapOn: "Teammate invitations"
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
 # Note that the task's page is swiped at its right side rather than scrolled
 # from the screen's center, since a landscape iPad's center falls in the list

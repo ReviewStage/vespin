@@ -7,13 +7,13 @@
    loop's still frame, the first dot lit and the second half lit. While
    --ui-loop-motion runs, they hide and the bubble draws them instead
    through the loop's frames (`--ui-typing-dots-frames`, an animated image
-   the compositor steps five times a second, as the working mark's lap), a
-   mask over the bubble's ink laid where the dots stand, with room above
-   for a dot's rise. Note that the loop is an image rather than keyframes,
-   because Chromium ticks a running keyframe animation on every vsync and an
-   image only on its frames (`scripts/loop-frames.ts`). Reduced motion, a
-   capture run, and a hidden page pause the loop, and a browser that cannot
-   query a custom property keeps the still frame. */
+   the compositor steps five times a second), a mask over the bubble's ink
+   laid where the dots stand, with room above for a dot's rise. Note that
+   the loop is an image rather than keyframes, because Chromium ticks a
+   running keyframe animation on every vsync and an image only on its frames
+   (`scripts/loop-frames.ts`). Reduced motion, a capture run, and a hidden
+   page pause the loop, and a browser that cannot query a custom property
+   keeps the still frame. */
 
 @layer components {
   .ui-manager-face[data-size="row"] {

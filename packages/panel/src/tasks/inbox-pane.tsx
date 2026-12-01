@@ -1,11 +1,6 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { askHeadWords, NEWER_APP_ASK } from "@repo/features/inbox-ask-words";
-import {
-  answerOf,
-  askNumberedPick,
-  EMPTY_INBOX_DRAFT,
-  type InboxDraft,
-} from "@repo/features/inbox-draft";
+import { answerOf, EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
   holderTask,
   holderWorkspaceId,
@@ -128,17 +123,14 @@ import {
   ANSWERED,
   AnsweredCard,
   AskControls,
-  bareKey,
   DraftQuestion,
   HeldControls,
   INBOX_ASK_BOX,
   INBOX_ASK_KIND,
   INBOX_ASK_STANDING,
-  OPTION_NUMBER,
-  optionRows,
   QuestionResolve,
   sendFromPane,
-  takesTyping,
+  useOptionNumbers,
   WaitingMarker,
   WithdrawnWhy,
 } from "./inbox-ask-controls.js";
@@ -274,79 +266,6 @@ export function LinkBlock({ url, label }: { url: string; label: string }): React
       </Tooltip>
     </div>
   );
-}
-
-/** How a number key picks an open item's option: the draft after the option numbered is picked, or none where it has none. */
-type NumberedPick = (draft: InboxDraft, number: number) => InboxDraft | undefined;
-
-/** How the number keys pick an open item's options, its thread's open `decide`'s, or none where it has none they pick. */
-function numberedPickOf(thread: readonly InboxMessage[]): NumberedPick | undefined {
-  const ask = openAskOf(thread)?.ask;
-
-  if (ask === undefined || !knownAsk(ask) || ask.type !== INBOX_ASK.DECIDE) return undefined;
-
-  return (draft, number) => askNumberedPick(ask, draft, number);
-}
-
-/**
- * The number keys pick an open item's options, its thread's open `decide`'s, 1 the first, as a press on
- * the option would, and take the keyboard to it, wherever in the Inbox the
- * developer stands but a field or an editor, whose keys are its own, and
- * never under a dialog. Note that the keys are heard on the document,
- * because a reader stepping the list with J and K holds the keyboard on its
- * row rather than in the pane.
- */
-function useOptionNumbers(
-  pane: React.RefObject<HTMLElement | null>,
-  item: InboxItem,
-  draft: InboxDraft,
-  control: TaskInboxControl,
-  pick: NumberedPick | undefined,
-): void {
-  const latest = useRef({ item, draft, control, pick });
-  latest.current = { item, draft, control, pick };
-  const numbered = pick !== undefined;
-  useEffect(() => {
-    if (!numbered) return;
-
-    const onKey = (event: KeyboardEvent) => {
-      const { item, draft, control, pick } = latest.current;
-      const shown = pane.current;
-
-      if (!OPTION_NUMBER.test(event.key) || !bareKey(event) || event.shiftKey) return;
-
-      if (event.defaultPrevented || event.isComposing || takesTyping(event.target)) return;
-
-      if (
-        shown === null ||
-        shown.hidden ||
-        document.querySelector('[aria-modal="true"]') !== null
-      ) {
-        return;
-      }
-
-      const inbox = shown.parentElement;
-      const from = event.target;
-
-      if (from !== document.body && !(from instanceof Node && inbox?.contains(from) === true))
-        return;
-      const number = Number(event.key);
-      // Note that a number picks only an option drawn, never one stepped aside while the box starts a new thread.
-      const row = optionRows(shown)[number - 1];
-
-      if (row === undefined) return;
-      const picked = pick?.(draft, number);
-
-      if (picked === undefined) return;
-      event.preventDefault();
-      control.onPicks(item, picked);
-      row.focus();
-    };
-
-    document.addEventListener("keydown", onKey);
-
-    return () => document.removeEventListener("keydown", onKey);
-  }, [numbered, pane]);
 }
 
 /** Where the pane stands the item's pager and ⋯: in a bar over the thread, or at its title's end where a tab row over the pane is its bar. */
@@ -1620,7 +1539,26 @@ export function InboxPane({
         row.message.member?.userId === readerId),
   )?.key;
 
-  useOptionNumbers(pane, item, draft, control, open ? numberedPickOf(thread) : undefined);
+  // Note that the keys are heard wherever in the Inbox the developer stands, its list's rows included, while the item stands drawn.
+  const hearsNumbers = (event: KeyboardEvent) => {
+    const shown = pane.current;
+    const from = event.target;
+
+    if (shown === null || shown.hidden) return false;
+
+    return (
+      from === document.body ||
+      (from instanceof Node && shown.parentElement?.contains(from) === true)
+    );
+  };
+
+  useOptionNumbers({
+    box: pane,
+    ask: open ? openAskOf(thread)?.ask : undefined,
+    draft,
+    onPicks: (picked) => control.onPicks(item, picked),
+    hears: hearsNumbers,
+  });
 
   const formText: FormTextDoors = {
     self: item.agentId,
@@ -1650,6 +1588,7 @@ export function InboxPane({
           ask={openAsk}
           title={askTitle}
           doors={{ draft, disabled: !open, text: formText, onDraft }}
+          numbered
         />
       </DraftQuestion>
     );

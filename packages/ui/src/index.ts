@@ -266,6 +266,8 @@ export * from "./components/message/message-line.js";
 
 export * from "./components/message/message-not-sent.js";
 
+export * from "./components/message/reminder-mark.js";
+
 export * from "./components/meta-reason/meta-reason.js";
 
 export * from "./components/more-button/more-button.js";
@@ -462,9 +464,13 @@ export * from "./components/text-link/text-link.js";
 
 export * from "./components/thumb-strip/thumb-strip.js";
 
+export * from "./components/tile-column/tile-column.js";
+
 export * from "./components/time/time.js";
 
 export * from "./components/time/time-clock.js";
+
+export * from "./components/title-search/title-search.js";
 
 export * from "./components/toast/toast.js";
 

@@ -1465,7 +1465,7 @@ export const inboxMessageRequestSchema = EffectSchema.Struct({
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
   /** The revision of the notice the reply was written on, which it settles where the notice still stands there; absent where it settles none, as from a client before it. */
   revision: EffectSchema.optionalKey(countedNumber),
-  /** Whether a plain reply on a Manager's ask in its chat also stands at the chat's top, as Slack's "Also send to channel"; ignored on any other reply. */
+  /** Taken and ignored: a released client's "Also send to chat", which Dean took out (STAG-6962); kept named since a request frame refuses a key it did not name. */
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(
   EffectSchema.makeFilter(
@@ -1594,6 +1594,22 @@ export const inboxRemindRequestSchema = EffectSchema.Struct({
 });
 
 export type InboxRemindRequest = typeof inboxRemindRequestSchema.Type;
+
+/** Setting an Inbox item's reminder (`inboxRemindRequestSchema`), or canceling it, the one that came due at an instant alone where one is named. */
+export const inboxItemRemindRequestSchema = EffectSchema.Struct({
+  ...inboxRemindRequestSchema.fields,
+  /**
+   * On a cancel, the instant the reminder the caller saw came due at, which
+   * cancels that reminder alone, so one set again since stands, as a feed
+   * letting a reminder go once it is seen names it; absent to cancel
+   * whichever stands, as Remove does, and a client from before it did.
+   */
+  dueAt: EffectSchema.optionalKey(
+    countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT)),
+  ),
+});
+
+export type InboxItemRemindRequest = typeof inboxItemRemindRequestSchema.Type;
 
 /**
  * Marking every item of the reader's Inbox read: every item it lists, in

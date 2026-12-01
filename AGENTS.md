@@ -283,6 +283,8 @@ one:
    (`packages/service/src/orpc/handler.ts`), which refuses older builds as
    needing an update they can now take.
 
+A value the service adds to a closed set (a status, a kind, a reaction) is not a shape change and never takes these steps or the floor, unless that set is still in `strict-read-sets.json`'s baseline: move its reader to a tolerant one first. Every closed set a client decodes from the service reads through `@repo/wire`'s tolerant readers (`lenient-read.ts`). What a client sends stays strict, and so does a field a client writes back whole. Where an older build would draw the fallback wrongly, the service gates the new value on the client's `HOSTED_API_VERSION`. `[check: scripts/repository-checks.sh]` `strict-read-sets.ts` fails on a strict closed set beyond its baseline, which only shrinks.
+
 `[check: scripts/repository-checks.sh]` The floor may not pass the version
 the newest `v*`, `host-v*`, `cli-v*`, or `ios-v*` tag sends. `[review]` Before
 step 3, see each tag's release published and a TestFlight build from after

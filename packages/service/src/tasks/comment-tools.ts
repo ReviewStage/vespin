@@ -22,7 +22,6 @@ import {
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import { TASK_REF_INPUT, TASK_REF_WORDS } from "../agents/task-ref.js";
-import { EXPERIMENT_OFF_REFUSAL, type ExperimentsOn } from "../agents/workspace-experiment-on.js";
 import {
   ACTION_RESULT_STATUS,
   EXCESS_KEYS,
@@ -50,11 +49,10 @@ import { actOnDescriptionCommentThread } from "./description-comment-writes.js";
  * answers what it did as the model reads it, never a failure.
  */
 
-/** Where a call reads and writes: the description the door bound, who writes, the member whose turn it is and the agent, and whether the description's own threads are reached, which they are not while Task descriptions is off (`EXPERIMENT.DESCRIPTIONS`), its pages' alone. */
+/** Where a call reads and writes: the description the door bound, and who writes, the member whose turn it is and the agent. */
 export interface CommentToolBinding {
   readonly taskId: string;
   readonly writer: DescriptionCommentWriterRef;
-  readonly descriptionsOn: boolean;
 }
 
 /** Why a call took nothing, in the words its result says. */
@@ -118,71 +116,6 @@ const UPDATE_INPUT = Schema.Struct({
   ),
 });
 
-/** The task a call names where the workspace has Task descriptions off, whose pages' comments it acts on. */
-const PAGES_TASK_ID = describeWire(
-  TASK_REF_INPUT,
-  `The task whose pages' comments to act on, your own or another of your workspace, by ${TASK_REF_WORDS}.`,
-);
-
-/** `read_comments`'s input where the workspace has Task descriptions off: a page's threads alone, so the page is named. */
-const PAGES_READ_INPUT = Schema.Struct({
-  taskId: PAGES_TASK_ID,
-  page: describeWire(
-    wireUuidSchema,
-    `One of the task's pages, by the id ${AGENT_TOOL.SHOW_PAGE} answered or a mention of it names, whose threads to read.`,
-  ),
-  status: READ_INPUT.fields.status,
-});
-
-const PAGES_REPLY_INPUT = Schema.Struct({ ...REPLY_INPUT.fields, taskId: PAGES_TASK_ID });
-
-const PAGES_UPDATE_INPUT = Schema.Struct({ ...UPDATE_INPUT.fields, taskId: PAGES_TASK_ID });
-
-/**
- * The comment tools as a workspace with Task descriptions off is offered
- * them: on a task's pages alone, with nothing said of a description, whose
- * threads the door refuses while it is off.
- */
-const PAGES_COMMENT_TOOLS = {
-  [AGENT_TOOL.READ_COMMENTS]: {
-    name: AGENT_TOOL.READ_COMMENTS,
-    description:
-      "Read the comment threads on one of the pages of the task taskId names, your own task or any other of your workspace, by the page's id: each thread's id, the version it was left on and the element it is on, by its words and its path, or none for the whole page, " +
-      "and every comment with who wrote it, when, and the names of the files it carries. The open threads or " +
-      "the resolved ones, as status names. Reading asks nothing of you: reply only to a thread someone sent you.",
-    inputSchema: PAGES_READ_INPUT,
-  },
-  [AGENT_TOOL.REPLY_TO_COMMENT]: {
-    name: AGENT_TOOL.REPLY_TO_COMMENT,
-    description:
-      "Reply in one comment thread on a page of the task taskId names, by the thread's id, as yourself; every member of the workspace sees it beside " +
-      "the element it is on. Reply where someone sent you the thread, answering what it asks; your replies send the thread to no one.",
-    inputSchema: PAGES_REPLY_INPUT,
-  },
-  [AGENT_TOOL.UPDATE_COMMENT]: {
-    name: AGENT_TOOL.UPDATE_COMMENT,
-    description:
-      "Resolve or reopen one comment thread on a page of the task taskId names, by the thread's id: a resolved thread leaves the open ones " +
-      "and stays in its history.",
-    inputSchema: PAGES_UPDATE_INPUT,
-  },
-} as const;
-
-/** A comment tool in the words of the workspace's experiments: the description's threads and its pages' where it has Task descriptions on, its pages' alone where off. */
-export function commentToolOf(
-  name: CommentToolName,
-  on: Pick<ExperimentsOn, "descriptionsOn">,
-): ToolWords {
-  return on.descriptionsOn ? DESCRIPTION_COMMENT_TOOLS[name] : PAGES_COMMENT_TOOLS[name];
-}
-
-/** A comment tool's name, words, and input schema. */
-interface ToolWords {
-  readonly name: CommentToolName;
-  readonly description: string;
-  readonly inputSchema: Schema.Top;
-}
-
 /** `read_comments`: the description's threads as they stand. */
 export const READ_COMMENTS_TOOL = {
   name: AGENT_TOOL.READ_COMMENTS,
@@ -213,13 +146,6 @@ export const UPDATE_COMMENT_TOOL = {
 
 /** The tools, in the order an agent is offered them. */
 const COMMENT_TOOLS = [READ_COMMENTS_TOOL, REPLY_TO_COMMENT_TOOL, UPDATE_COMMENT_TOOL] as const;
-
-/** The tools by name as a workspace with Task descriptions on is offered them. */
-const DESCRIPTION_COMMENT_TOOLS = {
-  [AGENT_TOOL.READ_COMMENTS]: READ_COMMENTS_TOOL,
-  [AGENT_TOOL.REPLY_TO_COMMENT]: REPLY_TO_COMMENT_TOOL,
-  [AGENT_TOOL.UPDATE_COMMENT]: UPDATE_COMMENT_TOOL,
-} as const;
 
 type CommentTool = (typeof COMMENT_TOOLS)[number];
 
@@ -317,30 +243,19 @@ function written(outcome: DescriptionCommentOutcome): WireRecord {
   return commentAnswerRead(outcome.answer);
 }
 
-/** Whether a thread is the description's, standing on no page, and so out of reach while Task descriptions is off; a thread not found is left to the call to refuse as none. */
-export function descriptionThreadOff(
-  thread: DescriptionCommentThread | undefined,
-  descriptionsOn: boolean,
-): boolean {
-  return !descriptionsOn && thread !== undefined && thread.page === undefined;
-}
-
 /** One call of a comment tool on the description the door bound, answered as the result the model reads. */
 export function runCommentTool(
   name: CommentToolName,
   binding: CommentToolBinding,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
-  const { taskId, writer, descriptionsOn } = binding;
+  const { taskId, writer } = binding;
 
   const act = (thread: string, action: Parameters<typeof actOnDescriptionCommentThread>[3]) =>
     Effect.map(actOnDescriptionCommentThread(writer, taskId, thread, action), written);
 
   const threadOf = (thread: string) =>
     Effect.map(readDescriptionCommentThread(writer.userId, taskId, thread), Option.getOrUndefined);
-
-  const descriptionOff = (thread: DescriptionCommentThread | undefined) =>
-    descriptionThreadOff(thread, descriptionsOn);
 
   const run = Effect.gen(function* () {
     switch (name) {
@@ -351,10 +266,6 @@ export function runCommentTool(
 
         if (Result.isFailure(read)) return commentToolRejected(COMMENT_TOOL_REFUSAL.UNREADABLE);
         const { page, status } = read.success;
-
-        if (page === undefined && !descriptionsOn) {
-          return commentToolRejected(EXPERIMENT_OFF_REFUSAL);
-        }
 
         const threads = yield* readDescriptionCommentThreads(writer.userId, taskId, page);
 
@@ -372,8 +283,6 @@ export function runCommentTool(
         if (Result.isFailure(read)) return commentToolRejected(COMMENT_TOOL_REFUSAL.UNREADABLE);
         const thread = yield* threadOf(read.success.thread);
 
-        if (descriptionOff(thread)) return commentToolRejected(EXPERIMENT_OFF_REFUSAL);
-
         if (thread?.status === DESCRIPTION_COMMENT_STATUS.RESOLVED)
           return commentToolRejected(COMMENT_TOOL_REFUSAL.RESOLVED);
 
@@ -388,10 +297,6 @@ export function runCommentTool(
         const read = readEither(UPDATE_INPUT)(input);
 
         if (Result.isFailure(read)) return commentToolRejected(COMMENT_TOOL_REFUSAL.UNREADABLE);
-
-        if (descriptionOff(yield* threadOf(read.success.thread))) {
-          return commentToolRejected(EXPERIMENT_OFF_REFUSAL);
-        }
 
         const action = read.success.resolved
           ? DESCRIPTION_COMMENT_ACTION.RESOLVE
