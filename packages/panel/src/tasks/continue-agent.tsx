@@ -7,7 +7,6 @@ import {
   remedyLabel,
 } from "@repo/features/failure-remedy";
 import type { ModelChoice } from "@repo/features/models-wire";
-import { EXPERIMENT } from "@repo/settings";
 import {
   ANNOUNCE,
   BANNER_LOOK,
@@ -34,9 +33,7 @@ import { ActorMark } from "../actor-ref.js";
 import { DRAFT_PLACE, type Draft, EMPTY_DRAFT, useDraftWriter } from "../composer-drafts.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { useAgentArchive } from "../desktop/agent-archive.js";
-import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { COMPOSER_ROOM_CLASS } from "./agent-composer.js";
 import { CONTINUED_IN, modelLabel, modelsRunOn } from "./agent-model.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
@@ -256,13 +253,11 @@ export function RefusalContinue({
   const remedy = useRepositoryRemedy();
 
   // Note that a continue runs where its source runs, so on the reader's own device a model of a harness it runs needs nothing of the reader's to pay for it.
-  const workspaceId = useTaskListRow(useTaskListCollections().agents, agent.id)?.workspaceId;
-  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
-
+  // Note that a continue never offers Gemini's models, since its offer picks a model on its own and Gemini launches no agent yet; its launch's PR offers them where the workspace has Gemini on.
   const models = modelsRunOn(
     control.models,
     control.macs?.find((device) => device.deviceId === agent.mac?.deviceId),
-    geminiOn,
+    false,
   );
 
   if (control.continueAgent === undefined || models === undefined) return null;

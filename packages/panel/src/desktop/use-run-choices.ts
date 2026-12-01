@@ -2,7 +2,6 @@ import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
@@ -10,7 +9,6 @@ import { pressMutation } from "../act-mutations.js";
 import { modelsRetryMutation } from "../live-reads.js";
 import { useWorkspaceAgents, type WorkspaceAgents } from "../tasks/use-workspace-agents.js";
 import { workspaceAgentSearchQueryOptions } from "../tasks/workspace-agent-search.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 
 /**
  * use-run-choices.ts -- what an automation's "Runs land in" row chooses from: the models a new agent may run on, the account's default it runs on until one is chosen, and the workspace's agents on the repository a run may go to.
@@ -67,8 +65,6 @@ export function useRunChoices(input: {
 }): RunChoices {
   const { mutate: refreshTasks } = useMutation(pressMutation(ACT_KIND.TASKS_REFRESH));
   const { workspaceId, repository, wantsAgents } = input;
-  // Note that a run lands in the automation's workspace, so Gemini's models are offered only where it has Gemini on.
-  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
   const offered = useOfferedModels();
   const drawnDefault = useAgentDefault();
   const agents = useWorkspaceAgents(wantsAgents ? workspaceId : undefined, repository);
@@ -107,7 +103,8 @@ export function useRunChoices(input: {
   }, [refreshTasks, listFailed, searching, searchAgain]);
 
   const read = offered.data?.models;
-  const models = useMemo(() => inWorkspace(read, geminiOn), [read, geminiOn]);
+  // Note that an automation's run is never offered Gemini's models, since its Save checks the choice against what a Start runs, which Gemini is not yet.
+  const models = useMemo(() => inWorkspace(read, false), [read]);
 
   return {
     models,

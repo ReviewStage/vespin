@@ -157,7 +157,6 @@ import { useAgentWindow } from "../tasks/task-windows.js";
 import {
   effortOptions,
   modelOptions,
-  useGeminiOn,
   useModelCatalog,
   useRepositoryPick,
 } from "../tasks/use-start.js";
@@ -398,21 +397,18 @@ function ScheduleRows({
 
 /** The model, effort and speed a new agent runs on, from the catalog, the account's default until one is picked: Fast, Speed for a model with an Ultrafast version, or Fast grayed out for one with none, as the panel's automation editor offers them (`speedRead`). */
 function ModelRows({
-  workspaceId,
   choice,
   onChoice,
 }: {
-  /** The automation's workspace, where its runs land, which Gemini's models are offered by. */
-  readonly workspaceId: string;
   readonly choice: ModelChoice | null;
   readonly onChoice: (choice: ModelChoice) => void;
 }) {
-  const geminiOn = useGeminiOn(workspaceId);
   const listed = useModelCatalog()?.models;
 
   const catalog = useMemo(
-    () => (listed === undefined ? undefined : modelsInWorkspace(listed, geminiOn)),
-    [listed, geminiOn],
+    // Note that an automation's run is never offered Gemini's models, since its Save checks the choice against what a Start runs, which Gemini is not yet.
+    () => (listed === undefined ? undefined : modelsInWorkspace(listed, false)),
+    [listed],
   );
 
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
@@ -1284,11 +1280,7 @@ function EditorForm({
               />
             ) : (
               <>
-                <ModelRows
-                  workspaceId={workspace.id}
-                  choice={draft.choice}
-                  onChoice={(choice) => edit({ choice })}
-                />
+                <ModelRows choice={draft.choice} onChoice={(choice) => edit({ choice })} />
                 <ToggleRow
                   label={AUTOMATION_EDITOR_WORDS.MARK_DONE}
                   on={draft.archiveSuccessful}

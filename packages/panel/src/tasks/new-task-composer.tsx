@@ -7,7 +7,8 @@ import {
 import { FAILURE_REASON, type Failure, rejectedFailure } from "@repo/features/failure-remedy";
 import { wordsWithoutMarkers } from "@repo/features/file-marker";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
-import type { MacOffer, ModelChoice } from "@repo/features/models-wire";
+import { providerOf } from "@repo/features/model-label";
+import { type MacOffer, MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { TaskSection } from "@repo/features/task-section-wire";
 import { REMOVE_FROM_SECTION } from "@repo/features/task-sections-model";
@@ -360,12 +361,20 @@ function SectionChip({
  * which runs this one agent and leaves the default as it stands. Note that a
  * start names only the pick, because a start naming no model runs on the
  * default stored as it is pressed, which a default drawn here may trail.
+ * A pick of Gemini's stands only while the workspace has Gemini on, so a
+ * composer moved to a workspace with it off stands on the default again.
  */
 function useDefaultChoice(
   kept: ModelChoice | undefined,
+  geminiOn: boolean,
 ): readonly [ModelChoice | undefined, ModelChoice | undefined, (next: ModelChoice) => void] {
-  const [picked, setPicked] = useState<ModelChoice | undefined>(kept);
+  const [held, setPicked] = useState<ModelChoice | undefined>(kept);
   const { choice } = useAgentDefault();
+
+  const picked =
+    held !== undefined && !geminiOn && providerOf(held.model) === MODEL_PROVIDER.GOOGLE
+      ? undefined
+      : held;
 
   return [picked ?? choice, picked, setPicked];
 }
@@ -444,7 +453,8 @@ export function NewTaskComposer({
 
   const { chosen, choose: setChosen } = repositoryDefault;
 
-  const [choice, pickedModel, choose] = useDefaultChoice(refused?.card.choice);
+  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
+  const [choice, pickedModel, choose] = useDefaultChoice(refused?.card.choice, geminiOn);
 
   // The section the press that opened the card chose, or the refused card's, which the chip's × lets go.
   const [sectionId, setSectionId] = useState<string | undefined>(
@@ -576,8 +586,6 @@ export function NewTaskComposer({
   const pickFailed = runsOnStands && runsOnPick.failed;
 
   // Note that a model nothing of the account's pays for runs all the same on a picked device that runs its harness, on the device's own sign-in.
-  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
-
   const models = useMemo(
     () => modelsRunOn(newTask.models, device, geminiOn),
     [newTask.models, device, geminiOn],

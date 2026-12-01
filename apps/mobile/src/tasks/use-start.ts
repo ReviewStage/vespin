@@ -34,13 +34,20 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { choiceAtModel, effortLabel, effortsOf } from "@repo/features/model-effort";
+import { providerOf } from "@repo/features/model-label";
 import {
   modelSearchRows,
   pickedModelId,
   readModelChoice,
   speedRead,
 } from "@repo/features/model-search";
-import type { CatalogModel, MacOffer, ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
+import {
+  type CatalogModel,
+  type MacOffer,
+  MODEL_PROVIDER,
+  type ModelChoice,
+  type ModelsAnswer,
+} from "@repo/features/models-wire";
 import { RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import { TASK_CREATE_RELATION_KIND, type TaskCreateRelation } from "@repo/features/task-wire";
 import {
@@ -230,8 +237,15 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
   const reached = useServiceReached();
   const read = held?.rows;
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
-  const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
+  const [kept, setPicked] = useState<ModelChoice | undefined>(seed);
   const geminiOn = useGeminiOn(workspaceId);
+
+  // Note that a pick of Gemini's stands only while the workspace has Gemini on, so a sheet moved to a workspace with it off stands on the default again.
+  const picked =
+    kept !== undefined && !geminiOn && providerOf(kept.model) === MODEL_PROVIDER.GOOGLE
+      ? undefined
+      : kept;
+
   const listed = read?.models ?? NO_MODELS;
   const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
   const shown = picked ?? fallback;
