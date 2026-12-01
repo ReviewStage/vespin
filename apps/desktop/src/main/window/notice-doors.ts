@@ -94,11 +94,14 @@ export function electronNoticeDoors(dependencies: {
           system.app.setBadgeCount(badge.count);
 
           return;
+        // Note that Electron's count is cleared first, so a count left from before never outlasts the dot or the clear where no Dock label is written.
         case FEED_BADGE.DOT:
+          system.app.setBadgeCount(0);
           system.app.dock?.setBadge(DOCK_DOT);
 
           return;
         default:
+          system.app.setBadgeCount(0);
           system.app.dock?.setBadge("");
       }
     },
