@@ -569,8 +569,6 @@ export const geminiPlanWaitParamsSchema = EffectSchema.Struct({
   since: geminiPlanLoginPollAnswerSchema.fields.outcome,
 });
 
-export type GeminiPlanWaitParams = typeof geminiPlanWaitParamsSchema.Type;
-
 /** How a Google AI plan's login stands, as the window hears a wait, a code, or a cancel end; or why there is no answer. */
 export const geminiPlanPollAnswerViewSchema = answerView(accountContract.pollGeminiPlanLogin);
 
