@@ -1,7 +1,7 @@
 // use-chat-ask-drawing.tsx -- what a Manager's chat and its threads' pages draw of the asks its messages carry, as the classic Inbox draws them: an ask waiting on another member held under its message with whom it waits on, and on a thread's page each member's message on an ask's Inbox thread laid among the thread's own, its answer's card checked at its head.
 
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
-import { inboxThreadOfRow } from "@repo/features/inbox-digest";
+import { inboxDigestThread, inboxThreadOfRow } from "@repo/features/inbox-digest";
 import { inboxThreadMessages } from "@repo/features/inbox-list-model";
 import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -24,8 +24,8 @@ import { useManagerAskRows } from "./use-chat-thread-ask.js";
 
 /** What a Manager's page hands its transcript of the asks its messages carry. */
 export interface ChatAskDrawing {
-  /** The Inbox threads of the asks the thread's messages carry, which its items lay among its own (`managerThreadItems`); none in the chat, which draws no answer. */
-  readonly asks: readonly ChatThreadAsk<Parameters<typeof rowMessageParts>[0]>[] | undefined;
+  /** The Inbox threads of the asks the thread's messages carry, which its items lay among its own (`managerThreadItems`); in the chat, which draws no answer, every message's ask with as much of its thread as its row carries, whose answers each thread's summary counts and faces (`managerChatItems`). */
+  readonly asks: readonly ChatThreadAsk<Parameters<typeof rowMessageParts>[0]>[];
   /** What a member's message laid in from one of those threads is drawn from, by its item and its id. */
   readonly inboxReply: (reply: ChatInboxReply) => MessageParts | undefined;
   /** The ask a chat message carries while it waits on another member, held under its words, by the message's id. */
@@ -148,12 +148,13 @@ export function useChatAskDrawing({
     [asked, links, rowFiles],
   );
 
+  // Note that the chat's thread summaries count and face the answers its asks were given from as much of each Inbox thread as its row carries, as the chat reads no thread whole.
   const asks = useMemo(
     () =>
       thread === undefined
-        ? undefined
+        ? [...rows.values()].map((item) => ({ item, thread: inboxDigestThread(item.digest) }))
         : asked.laid.map(({ item, messages }) => ({ item, thread: messages })),
-    [asked, thread],
+    [asked, thread, rows],
   );
 
   const inboxReply = useCallback(

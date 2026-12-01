@@ -118,7 +118,10 @@ import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-gram
 import {
   CHAT_THREAD_LINE,
   type ChatThreadAsk,
+  type ChatThreadReplier,
+  chatAskMessage,
   chatThreadLines,
+  chatThreadReplies,
 } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -811,7 +814,7 @@ interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "work
   readonly newLine?: string | undefined;
   /** Each thread's mark by its root's id, why it needs the reader or where its asks stand (`managerThreadReason`), which its summary and the rule over its replies say after their count; none for a thread that says nothing. */
   readonly threadReasons?: ReadonlyMap<string, ThreadReason> | undefined;
-  /** On a thread's own page, the Inbox threads of the asks its messages carry, as much of each as the read holds, whose members' messages it lays among its own (`chatThreadLines`), as a feed's card does; none in the chat, which draws no answer. */
+  /** The Inbox threads of the asks the chat's messages carry, as much of each as the read holds: on a thread's own page, whose members' messages it lays among its own (`chatThreadLines`), as a feed's card does; in the chat, whose answers each thread's summary counts and faces among its replies (`chatThreadReplies`), as the panel's does. */
   readonly asks?: readonly ChatThreadAsk<Pick<InboxItem, "id" | "key">>[] | undefined;
 }
 
@@ -819,6 +822,12 @@ interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "work
 interface TodosReading {
   readonly lists: ReadonlyMap<string, AgentTodos["todos"]>;
   readonly live: string | undefined;
+}
+
+/** What a chat's rows read their threads' summaries from: each thread's mark by its root's id, and the asks the chat's messages carry with their Inbox threads (`ChatReading`). */
+interface ChatThreadsReading {
+  readonly reasons: ReadonlyMap<string, ThreadReason>;
+  readonly asks: readonly ChatThreadAsk<Pick<InboxItem, "key">>[];
 }
 
 /** What the items are read with: the page's reading, the apps the transcript's computer calls used, each named once, which a call's row wears the icon of (`computerAppsOf`), the conditions its goals stand under, which a verdict must name to be drawn as a goal's (`goalConditions`), and where its to-do lists stand. */
@@ -2710,58 +2719,66 @@ function chatSenderOf(
   };
 }
 
-/** One sender to each replier of a thread, in the order they first answered, as the panel's summary stands their faces. */
-function repliersOf(replies: readonly ManagerChatLine[]): readonly ChatSender[] {
-  const seen = new Set<string>();
-  const repliers: ChatSender[] = [];
+/** A thread's replier as its bar stands their face: the Manager, or a person, linked to their page where their account stands. */
+function replierSender(replier: ChatThreadReplier, reading: TranscriptReading): ChatSender {
+  if (replier.kind === MANAGER_CHAT_AUTHOR.AGENT)
+    return { name: replier.name, manager: true, userId: undefined, address: undefined };
+  const userId = replier.userId ?? undefined;
 
-  for (const { message } of replies) {
-    const sender = chatSenderOf(message);
-    const who = sender.manager ? MANAGER_CHAT_AUTHOR.AGENT : (sender.userId ?? sender.name);
-
-    if (seen.has(who)) continue;
-    seen.add(who);
-    repliers.push(sender);
-  }
-
-  return repliers;
+  return {
+    name: replier.name,
+    manager: false,
+    userId,
+    address:
+      userId === undefined
+        ? undefined
+        : reading.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId }),
+  };
 }
 
 /** When a thread's last reply came, as its bar says it after the count; none before anyone answered. */
-function lastReplyWords(replies: readonly ManagerChatLine[], now: number): string | undefined {
-  const last = replies.at(-1);
-
-  return last === undefined
+function lastReplyWords(lastAt: number | undefined, now: number): string | undefined {
+  return lastAt === undefined
     ? undefined
-    : `${CHAT_THREAD_WORDS.LAST_REPLY} ${repliedText(last.message.createdAt, now)}`;
+    : `${CHAT_THREAD_WORDS.LAST_REPLY} ${repliedText(lastAt, now)}`;
 }
 
-/** The thread a message of the channel stands in, as its row offers it: its own, or its root's for a reply also posted to the chat, with the replies the view holds of it. */
+/** The thread a message of the channel stands in, as its row offers it: its own, or its root's for a reply also posted to the chat, with the replies the view holds of it and the answers its asks were given in the Inbox (`chatThreadReplies`), as the panel's summary counts and faces them. */
 function threadMarkOf(
   line: ManagerChatLine,
   view: ManagerChatView,
-  reasons: ReadonlyMap<string, ThreadReason>,
-  now: number,
+  threads: ChatThreadsReading,
+  reading: TranscriptReading,
 ): ChatThreadMark {
   const root = line.message.threadRoot ?? line.message.id;
-  const replies = view.threads.get(root) ?? [];
-  const reason = reasons.get(root);
+  const messages = (view.threads.get(root) ?? []).map(({ message }) => message);
+  const ids = new Set([root, ...messages.map(({ id }) => id)]);
+
+  // The asks the thread's root and replies carry, whose answers stand among its replies.
+  const asks = threads.asks.filter(({ item }) => {
+    const asked = chatAskMessage(item);
+
+    return asked !== undefined && ids.has(asked);
+  });
+
+  const replies = chatThreadReplies(messages, asks);
+  const reason = threads.reasons.get(root);
 
   // Note that a root asking before anyone answered says so beside Reply in thread, as the panel's does, so its ask is never missed.
   const words =
-    replies.length > 0
-      ? repliesWords(replies.length)
+    replies.count > 0
+      ? repliesWords(replies.count)
       : reason === undefined
         ? ""
         : CHAT_THREAD_WORDS.REPLY;
 
   return {
     root,
-    replies: replies.length,
-    repliers: repliersOf(replies),
+    replies: replies.count,
+    repliers: replies.repliers.map((replier) => replierSender(replier, reading)),
     words,
     reason,
-    last: lastReplyWords(replies, now),
+    last: lastReplyWords(replies.lastAt, reading.now),
   };
 }
 
@@ -2777,7 +2794,7 @@ function chatLineItems(
   line: ManagerChatLine,
   view: ManagerChatView,
   reading: ItemsReading,
-  threads: ReadonlyMap<string, ThreadReason> | undefined,
+  threads: ChatThreadsReading | undefined,
 ): readonly TranscriptItem[] {
   const { message } = line;
   const base = { place: linePlace(message.id, message.id), depth: 0 };
@@ -2791,7 +2808,7 @@ function chatLineItems(
     joinsAbove: false,
     joinsBelow: false,
     channel: chatSenderOf(message, reading),
-    thread: threads === undefined ? undefined : threadMarkOf(line, view, threads, reading.now),
+    thread: threads === undefined ? undefined : threadMarkOf(line, view, threads, reading),
     edited: message.editedAt !== null,
     reactions: message.reactions ?? [],
   } as const;
@@ -2935,7 +2952,10 @@ export function managerChatItems(
 
   const items = view.top.flatMap((line) => [
     ...(line === fresh ? [newRuleItem(line.message.id)] : []),
-    ...chatLineItems(line, view, read, reading.threadReasons ?? NO_REASONS),
+    ...chatLineItems(line, view, read, {
+      reasons: reading.threadReasons ?? NO_REASONS,
+      asks: reading.asks ?? [],
+    }),
   ]);
 
   const newest = view.top.at(-1)?.message;

@@ -1033,7 +1033,7 @@ const AgentConversation = memo(function AgentConversation({
     [agent?.repository, openLink],
   );
 
-  // Note that the chat stands an ask waiting on another member held under its message, and draws no answer, which its thread's page lays in.
+  // Note that the chat stands an ask waiting on another member held under its message, and draws no answer, which its thread's page lays in, though each thread's summary counts and faces it.
   const askDrawing = useChatAskDrawing({
     agentId: chat ? id : undefined,
     thread: undefined,
@@ -1091,6 +1091,7 @@ const AgentConversation = memo(function AgentConversation({
             newAfter: chatMark.newAfter,
             newOverOwn: chatMark.newOverOwn,
             threadReasons,
+            asks: askDrawing.asks,
             // Note that the greeting stands over the chat's first message, so it waits until no older page is left to read, as the panel draws it above its first message.
             greeting:
               shown !== undefined && chatPage.before === undefined
@@ -1114,6 +1115,7 @@ const AgentConversation = memo(function AgentConversation({
       chatMark.newAfter,
       chatMark.newOverOwn,
       threadReasons,
+      askDrawing.asks,
     ],
   );
 
