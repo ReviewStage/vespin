@@ -1,10 +1,14 @@
 # to-row.yaml -- scrolls the list down to the row `ROW` names and lets it settle, clear of the tab bar; a row above is scrolled back to first.
 #
-# Note that an iPad's list is a column down the window's leading third,
-# beside the page it opens, and Maestro's scroll swipes at the window's
-# middle, on that page, which never moves the list, so there the column
-# itself is drawn up in slow steps until the row shows. The way is chosen by
-# the device, `FLOATING_TABS` naming an iPad, as `tab.yaml`'s is.
+# Note that an iPad's list is a column beside the page it opens, and
+# Maestro's scroll swipes at the window's middle, on that page, which never
+# moves the list, so there the column itself is drawn up in slow steps until
+# the row shows. The swipe stands a third of the way across, inside the list
+# column whether the sidebar stands before it, as in landscape (its column
+# from 27% to 54% of an 11-inch iPad), or has stepped aside, as upright (from
+# the edge to 38%); at 15% a landscape swipe drew the sidebar up instead
+# (vjc5r4). The way is chosen by the device, `FLOATING_TABS` naming an iPad,
+# as `tab.yaml`'s is.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -26,8 +30,8 @@ env:
             notVisible: "${ROW}"
           commands:
             - swipe:
-                start: "15%, 75%"
-                end: "15%, 45%"
+                start: "33%, 75%"
+                end: "33%, 45%"
                 duration: 1200
             # Note that the list settles after each swipe before the row is looked for, because a row seen as the list still glided stopped the loop and was carried back out before the assert (vjsplit4's answer lane).
             - waitForAnimationToEnd
