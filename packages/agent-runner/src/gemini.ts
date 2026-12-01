@@ -831,7 +831,9 @@ const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
 
   // A launch whose session `agy` no longer held takes the message, opening its turn, and ends on it as the session lost.
   if (launch.lost) {
-    yield* accepted(launch, outgoing.lines, undefined);
+    // Note that the turn it opens still records the checkout before it, as a prompt's does, for a rewind to restore.
+    const opening = line.uuid === undefined ? undefined : yield* launch.snapshot(line.uuid);
+    yield* accepted(launch, outgoing.lines, opening);
 
     return ended(RUNNER_END.FAILED, GEMINI_SESSION_LOST_DETAIL);
   }

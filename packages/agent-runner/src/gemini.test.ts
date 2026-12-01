@@ -315,7 +315,11 @@ it.effect(
       const [process] = agy.spawned;
       assert.deepEqual(receivedParams(process, "session/prompt"), []);
       assert.deepEqual(messagesOf(service.applied), [
-        { type: RUNNER_EVENT.ACCEPTED, uuid: LINE.FIRST },
+        {
+          type: RUNNER_EVENT.ACCEPTED,
+          uuid: LINE.FIRST,
+          snapshot: fakeSnapshotOf(CONFIG.cwd, LINE.FIRST),
+        },
         {
           type: RUNNER_EVENT.END,
           reason: RUNNER_END.FAILED,

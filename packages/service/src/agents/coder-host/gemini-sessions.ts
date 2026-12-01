@@ -31,7 +31,7 @@
  *   resumes one wherever a sandbox is found, after a stop too, and none
  *   found opens a fresh one handed the agent's steps so far
  *   (`restartReplayOf`). A session the runner finds gone, as on a sandbox
- *   made anew on an empty drive, it says lost at its first message
+ *   made anew on an empty drive, the runner reports lost at its first message
  *   (`GEMINI_SESSION_LOST_DETAIL`), and the turn goes on in a fresh session
  *   handed those steps (`gemini-moments.ts`). `agy`
  *   cannot cut its session before a line, so a rewind opens a fresh one
