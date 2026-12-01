@@ -93,7 +93,13 @@ import {
   type SuggestionLook,
   suggestionHeard,
 } from "./suggestion-look.js";
-import { type BrandColors, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
+import {
+  type BrandColors,
+  clearOf,
+  type StatusTone,
+  toneColor,
+  useColors,
+} from "./tokens/colors.js";
 import { RADIUS, SPACE } from "./tokens/space.js";
 import { MONOSPACE_FONT, PROSE_LEADING, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
 import { Video } from "./video.js";
@@ -1140,11 +1146,6 @@ function ListItem({
       />
     </View>
   );
-}
-
-/** A color with none of it showing, the clear end of a fade into it. */
-function clearOf(color: string): string {
-  return /^#[\da-f]{6}$/iu.test(color) ? `${color}00` : "transparent";
 }
 
 /** A fade over a sideways scroller's edge into its card's fill, toward the edge it stands at. */

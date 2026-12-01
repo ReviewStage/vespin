@@ -6,11 +6,8 @@ import {
   Divider,
   HStack,
   Image,
-  Mask,
   Menu,
   ProgressView,
-  Rectangle,
-  ScrollView,
   Spacer,
   Toggle,
   VStack,
@@ -29,7 +26,6 @@ import {
   onGeometryChange,
   padding,
   tint,
-  useScrollGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
 import { longPasteIn } from "@repo/features/long-paste";
 import { TALK_LABEL } from "@repo/features/voice-call-words";
@@ -48,6 +44,7 @@ import {
   useTextScale,
 } from "./accessibility.js";
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
+import { CapsuleScroll } from "./capsule-scroll.js";
 import type { CaretAtWord } from "./caret-at-word.js";
 import { type ComposerSend, pressSend } from "./composer-press.js";
 import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
@@ -969,88 +966,8 @@ function useComposerParts(props: ComposerProps): ComposerParts {
 /** How far apart the capsules stand in the row under the field. */
 const TOOL_SPACING = SPACE.TIGHT * 2;
 
-/** How far the capsules fade out at an edge of the row they run on past, about one capsule's lead glyph and its gap. */
-const CAPSULE_FADE = SPACE.EDGE * 2;
-
-/** The mask's ink: shown where opaque, hidden where clear; only its alpha is read. */
-const MASK_INK = { SHOWN: "black", HIDDEN: "clear" } as const;
-
-/** How far short of an end the scroll may sit and still be at it, since its offsets are fractional. */
-const SCROLL_END_SLACK = 1;
-
-/** Which ends of the capsule row have more of it beyond them. */
-type CapsuleOverflow = { readonly before: boolean; readonly after: boolean };
-
-/** One end's fade, from hidden at the row's edge to shown inward: `toward` names the edge it fades out at. */
-function CapsuleFade({ toward }: { readonly toward: "leading" | "trailing" }) {
-  const ends = [MASK_INK.SHOWN, MASK_INK.HIDDEN];
-
-  return (
-    <Rectangle
-      modifiers={[
-        frame({ width: CAPSULE_FADE }),
-        foregroundStyle({
-          type: "linearGradient",
-          colors: toward === "trailing" ? ends : [...ends].reverse(),
-          startPoint: { x: 0, y: 0.5 },
-          endPoint: { x: 1, y: 0.5 },
-        }),
-      ]}
-    />
-  );
-}
-
-/**
- * The capsules saying where a message runs, scrolling sideways where they
- * outrun the row, and fading out softly at an end while more of them lies
- * past it, as the system's own scrolling rows of chips do, rather than
- * cutting a word off hard at the edge. Note that the fade is a mask of the
- * scroll view's own, which leaves the capsules' presses alone, and that it
- * is redrawn only as an end's state turns, never on each frame of a scroll.
- */
-function CapsuleScroll({
-  children,
-  onWhole,
-}: {
-  readonly children: ReactNode;
-  readonly onWhole: (width: number) => void;
-}) {
-  const [overflow, setOverflow] = useState<CapsuleOverflow>({ before: false, after: false });
-
-  const geometry = useScrollGeometryChange((at) => {
-    const before = at.contentOffsetX > SCROLL_END_SLACK;
-    const after = at.contentOffsetX + at.containerWidth < at.contentWidth - SCROLL_END_SLACK;
-    setOverflow((was) => (was.before === before && was.after === after ? was : { before, after }));
-  });
-
-  return (
-    <Mask>
-      <ScrollView
-        axes="horizontal"
-        showsIndicators={false}
-        modifiers={geometry === null ? [] : [geometry]}
-      >
-        {/* Note that the capsules inside a sideways scroll stand at their whole width, so it is measured here before the padding the fade keeps clear. */}
-        <HStack
-          spacing={TOOL_SPACING}
-          modifiers={[
-            onGeometryChange(({ width }) => onWhole(width)),
-            padding({ trailing: SPACE.ROW }),
-          ]}
-        >
-          {children}
-        </HStack>
-      </ScrollView>
-      <Mask.Content>
-        <HStack spacing={0}>
-          {overflow.before ? <CapsuleFade toward="leading" /> : null}
-          <Rectangle modifiers={[foregroundStyle(MASK_INK.SHOWN)]} />
-          {overflow.after ? <CapsuleFade toward="trailing" /> : null}
-        </HStack>
-      </Mask.Content>
-    </Mask>
-  );
-}
+/** How far the capsules stand in from the scroll's trailing edge, clear of its fade. */
+const TOOLS_INSET = { trailing: SPACE.ROW } as const;
 
 /** The widths the row under the field is laid out by, in points: its own, the + at its start, what stands at its end, the capsules' whole, and, each at its whole width, what is picked (the model chip) and the presses after it. */
 type RowWidths = {
@@ -1132,7 +1049,9 @@ function ComposerRow({
         <AddPress menu={addMenu} onAdd={onAdd} testId={testIds?.add} />
       </HStack>
       {/* Note that the capsules' scroll stands even with no capsules in it, since it is what takes the row's middle and stands Dictate and Send at the row's end, as on a comment's reply. */}
-      <CapsuleScroll onWhole={measured("capsules")}>{tools}</CapsuleScroll>
+      <CapsuleScroll spacing={TOOL_SPACING} inset={TOOLS_INSET} onWhole={measured("capsules")}>
+        {tools}
+      </CapsuleScroll>
     </HStack>
   );
 

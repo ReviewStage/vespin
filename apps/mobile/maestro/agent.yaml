@@ -438,37 +438,36 @@ env:
 - inputText: "Invite by email"
 - tapOn: "Rename"
 - assertVisible: "Invite by email"
-# Pinned, Unpin stands in its place. Note that an iPad's sidebar and list
-# lead their Pinned groups with a glyph heard as "Pin" too, so there the bar's
-# Pin is found by the Archive beside it, which only the bar holds; a compact
-# window's ⋯ holds one "Pin" alone.
-- runFlow:
-    file: subflows/bar-act.yaml
-    env:
-      ACT: Pin
+# Pinned, Unpin stands in its place. Note that Pin and Archive stand in the
+# page's ⋯ in every window, and that an iPad's sidebar and list lead their
+# Pinned groups with a glyph heard as "Pin" too, so there the ⋯'s Pin is found
+# above its Archive, which only the ⋯ holds; a compact window's ⋯ holds one
+# "Pin" alone.
+- tapOn: "More"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn:
           text: "Pin"
-          rightOf: "Archive"
+          above: "Archive"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - tapOn: "Pin"
 - runFlow:
-    file: subflows/bar-act.yaml
-    env:
-      ACT: Unpin
+    when:
+      notVisible: "Unpin"
+    commands:
+      - tapOn: "More"
 - assertVisible: "Unpin"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-pinned
-# Note that a compact window's ⋯ still stands open from Unpin, where a
-# regular window's stands closed; a tap off it near the screen's foot, which
-# no menu reaches, puts it away, so the bar's own More can be reached again.
+# Note that the ⋯ still stands open on Unpin; a tap off it near the screen's
+# foot, which no menu reaches, puts it away, so the bar's own More can be
+# reached again.
 - runFlow:
     when:
       visible: "Permanently delete"
@@ -480,10 +479,7 @@ env:
 # Archive asks first, in the panel's words, since the agent still works and
 # archiving it stops it; putting the question away (its Cancel, on the
 # iPhone's action sheet and the iPad's alert alike) leaves it.
-- runFlow:
-    file: subflows/bar-act.yaml
-    env:
-      ACT: Archive
+- tapOn: "More"
 - tapOn: "Archive"
 - assertVisible: "Archive agent?"
 - waitForAnimationToEnd:
@@ -498,10 +494,7 @@ env:
 # Confirmed, the archive is taken, as the fixture takes it, with no refusal
 # said over the composer; launched straight onto the page, there is nothing
 # to go back to, so the page stays.
-- runFlow:
-    file: subflows/bar-act.yaml
-    env:
-      ACT: Archive
+- tapOn: "More"
 - tapOn: "Archive"
 - tapOn: "Stop agent"
 - assertNotVisible: "Archive agent?"

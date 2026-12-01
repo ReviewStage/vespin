@@ -1,6 +1,6 @@
 // dock-chips.tsx -- what stands over an agent's composer as one row of glass capsules, each a count and a noun, a press opening what it holds, with the one it opened standing under the row, and Jump to latest at its end while the reader stands scrolled back.
 
-import { Button, HStack, Image, ScrollView, Spacer, VStack, ZStack } from "@expo/ui/swift-ui";
+import { Button, HStack, Image, Spacer, VStack, ZStack } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   accessibilityHint,
@@ -18,6 +18,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
 import { useScaledSize } from "./accessibility.js";
+import { CapsuleScroll } from "./capsule-scroll.js";
 import { useDockLatest } from "./dock-latest.js";
 import { font } from "./font.js";
 import { BAR_MARGIN, DockedRow } from "./glass-bar.js";
@@ -211,28 +212,24 @@ export function DockChips({
   const landed = latest !== undefined && latest.count > 0 ? latest : undefined;
   const atEnd = landed === undefined ? latest : undefined;
 
-  // Note that the row scrolls across the bar's whole column and insets its capsules inside the scroll as far as the bar stands in, so the first capsule's edge stands over the composer's, the last one's end stands over the composer's end once scrolled to it, and the scroll's clip at the column's edge never cuts a capsule's rounded border, as it did standing flush with the scroll's own edge.
+  // Note that the row scrolls across the bar's whole column and insets its capsules inside the scroll as far as the bar stands in, so the first capsule's edge stands over the composer's, the last one's end stands over the composer's end once scrolled to it, and the scroll's clip at the column's edge never cuts a capsule's rounded border, as it did standing flush with the scroll's own edge; where they run past the column they fade out at its edge rather than stand cut there, as "2 queued" stood cut in an iPad's narrow page column.
   // Note that Jump to latest stands outside the scroll at the row's end, where the composer's end is, so the capsules scroll under nothing and it never scrolls away; the scroll then insets its last capsule from it by the row's gap.
   const capsules =
     chips.length === 0 ? (
       <Spacer />
     ) : (
-      <ScrollView axes="horizontal" showsIndicators={false}>
-        <HStack
-          spacing={ROW_GAP}
-          modifiers={[
-            padding({
-              vertical: SHADOW_ROOM,
-              leading: BAR_MARGIN,
-              trailing: atEnd === undefined ? BAR_MARGIN : ROW_GAP,
-            }),
-          ]}
-        >
-          {chips.map((chip) => (
-            <Capsule key={chip.id} chip={chip} />
-          ))}
-        </HStack>
-      </ScrollView>
+      <CapsuleScroll
+        spacing={ROW_GAP}
+        inset={{
+          vertical: SHADOW_ROOM,
+          leading: BAR_MARGIN,
+          trailing: atEnd === undefined ? BAR_MARGIN : ROW_GAP,
+        }}
+      >
+        {chips.map((chip) => (
+          <Capsule key={chip.id} chip={chip} />
+        ))}
+      </CapsuleScroll>
     );
 
   return (

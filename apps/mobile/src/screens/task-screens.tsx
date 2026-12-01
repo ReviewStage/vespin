@@ -216,6 +216,7 @@ import {
   WINDOW_SIZE_CLASS,
   WORDS_KIND,
   WordsRow,
+  WordsRowSkeleton,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
@@ -3627,11 +3628,11 @@ function usePushedDescriptionDrawn(held: boolean, stood: boolean): DescriptionDr
   return heldAtOpen || stood ? DESCRIPTION_DRAWN.WHOLE : DESCRIPTION_DRAWN.READING;
 }
 
-/** The Description section while its words are read, or wait for its page's push to end. */
+/** The Description section while its words are read, or wait for its page's push to end: its words' own row standing their placeholder lines, so the page drawn around it never holds a lone spinner. */
 function DescriptionReading() {
   return (
     <ListSection title={WORDS.DESCRIPTION}>
-      <EmptyState title={WORDS.DESCRIPTION_READING} symbol={GLYPH.FILE_TEXT} loading />
+      <WordsRowSkeleton heard={WORDS.DESCRIPTION_READING} />
     </ListSection>
   );
 }
