@@ -17,7 +17,7 @@ import {
 } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import type { ModelApiProvider } from "@repo/features/provider-key-wire";
+import { MODEL_API_PROVIDERS, type ModelApiProvider } from "@repo/features/provider-key-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { generateText, type LanguageModel } from "ai";
 import { Duration, Effect, Option, Redacted } from "effect";
@@ -490,9 +490,10 @@ export const productionSummaryModel = (
     if (named === undefined) return undefined;
     const environment = yield* HostedEnvironment;
 
-    // Note that a Cursor agent's summary is written on another provider's key, since Cursor's key buys no model call outside its agents.
+    // Note that a Cursor or Gemini agent's summary is written on Anthropic's key, since the summary is written by Anthropic's or OpenAI's models alone.
     const preferred =
-      named.provider === MODEL_PROVIDER.CURSOR ? MODEL_PROVIDER.ANTHROPIC : named.provider;
+      MODEL_API_PROVIDERS.find((provider) => provider === named.provider) ??
+      MODEL_PROVIDER.ANTHROPIC;
 
     const own = yield* ownKeyOf(userId, preferred, environment).pipe(
       Effect.catch((failure) =>

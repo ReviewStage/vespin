@@ -73,8 +73,8 @@ export interface HarnessSpec {
 /**
  * Every mode, the most asking first and Full access last, as the menus offer
  * them. Claude Code and Codex each ask in their own terms, so they take them
- * all; Cursor takes Auto, as its own Auto-review, but never Ask, since its
- * SDK has no one to ask.
+ * all, as Gemini's Antigravity does over ACP; Cursor takes Auto, as its own
+ * Auto-review, but never Ask, since its SDK has no one to ask.
  */
 const EVERY_MODE = [
   AGENT_PERMISSION_MODE.ASK,
@@ -127,6 +127,22 @@ export const HARNESS_SPEC = {
     notices: {
       connection: CONNECTION_LOST_PROVIDER.CURSOR,
       limit: USAGE_LIMIT_AGENT.CURSOR,
+    },
+  },
+  // Note that Gemini stands behind `EXPERIMENT.GEMINI` while it is built: its plan comes with its plans' sign-in, and its Mac with the Mac's runner.
+  [RUNNER_HARNESS.GEMINI]: {
+    name: "Gemini",
+    shortName: "Gemini",
+    provider: MODEL_PROVIDER.GOOGLE,
+    modes: EVERY_MODE,
+    goal: GOAL_REACH.NONE,
+    runs: { fast: false, ultrafast: false, contextWindow: false },
+    plan: undefined,
+    keyName: "Gemini API key",
+    onMac: false,
+    notices: {
+      connection: CONNECTION_LOST_PROVIDER.GOOGLE,
+      limit: USAGE_LIMIT_AGENT.GEMINI,
     },
   },
 } as const satisfies Record<Harness, HarnessSpec>;

@@ -245,6 +245,7 @@ export const NATIVE_AGENT_RUNTIMES = [
   AGENT_RUNTIME.CLAUDE_CODE,
   AGENT_RUNTIME.CODEX,
   AGENT_RUNTIME.CURSOR,
+  AGENT_RUNTIME.GEMINI,
 ] as const;
 
 export type NativeAgentRuntime = (typeof NATIVE_AGENT_RUNTIMES)[number];

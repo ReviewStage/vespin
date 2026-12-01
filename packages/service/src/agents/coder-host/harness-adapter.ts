@@ -13,8 +13,8 @@
 import { type Harness, RUNNER_HARNESS, type RunnerConfig } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import type { WireValue } from "@repo/wire";
-import type { Effect } from "effect";
-import type { LaunchRefused, MachineLayout } from "../machine/agent-machine.js";
+import { Effect } from "effect";
+import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
 import { claudeCodeMoments } from "../native-events/claude-code-moments.js";
 import { codexMoments } from "../native-events/codex-moments.js";
 import { cursorMoments } from "../native-events/cursor-moments.js";
@@ -22,7 +22,7 @@ import type { NativeHeld, NativeMoment } from "../native-events/native-moments.j
 import { claudeCodeAdapter } from "./claude-code-sessions.js";
 import { codexAdapter } from "./codex-sessions.js";
 import { cursorAdapter } from "./cursor-sessions.js";
-import type { CommandRoute } from "./harness-commands.js";
+import { COMMAND_ROUTE, type CommandRoute } from "./harness-commands.js";
 import type {
   HarnessAhead,
   HarnessLaunch,
@@ -106,6 +106,27 @@ function adapterOf(
   );
 }
 
+/** Why every launch of Gemini's stand-in is refused: no runner of its is built yet. */
+const GEMINI_UNBUILT = "gemini unbuilt";
+
+/**
+ * Gemini's adapter while its launch is built, behind `EXPERIMENT.GEMINI`:
+ * every launch, config, and message is refused, so no Gemini agent runs, and
+ * its runner's events, which none posts, read as nothing.
+ */
+const geminiUnbuilt: HarnessAdapterOf = adapterOf(
+  RUNNER_HARNESS.GEMINI,
+  () => [],
+  () => ({
+    harness: RUNNER_HARNESS.GEMINI,
+    sessionsOnDisk: false,
+    launch: () => Effect.fail(new LaunchRefused({ reason: GEMINI_UNBUILT })),
+    config: () => Effect.fail(new LaunchRefused({ reason: GEMINI_UNBUILT })),
+    ahead: () => Effect.fail(new LaunchRefused({ reason: GEMINI_UNBUILT })),
+    commandRoute: () => COMMAND_ROUTE.WORDS,
+  }),
+);
+
 /** Every native harness's adapter: the one place the service switches on `Harness`. */
 export const HARNESS_ADAPTERS = {
   [RUNNER_HARNESS.CLAUDE_CODE]: adapterOf(
@@ -119,4 +140,5 @@ export const HARNESS_ADAPTERS = {
   [RUNNER_HARNESS.CURSOR]: adapterOf(RUNNER_HARNESS.CURSOR, cursorMoments, (options) =>
     cursorAdapter(options),
   ),
+  [RUNNER_HARNESS.GEMINI]: geminiUnbuilt,
 } as const satisfies Record<Harness, HarnessAdapterOf>;

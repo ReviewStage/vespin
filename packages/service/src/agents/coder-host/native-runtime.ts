@@ -22,6 +22,7 @@ export const NATIVE_SESSION_PREFIX = {
   [CONVERSATION_RUNTIME.CLAUDE_CODE]: "claude-code-",
   [CONVERSATION_RUNTIME.CODEX]: "codex-",
   [CONVERSATION_RUNTIME.CURSOR]: "cursor-",
+  [CONVERSATION_RUNTIME.GEMINI]: "gemini-",
 } as const satisfies Record<NativeRuntime, string>;
 
 /**

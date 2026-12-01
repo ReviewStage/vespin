@@ -262,19 +262,23 @@ export interface SettingsLink {
   readonly listed?: true;
 }
 
-/** Each provider's harness row on Agents, where its plan and key are kept. */
+/** Each provider's harness row on Agents, where its plan and key are kept; none for a harness whose row Agents does not draw yet (Gemini's, while it is built). */
 const HARNESS_SECTION = {
   [MODEL_PROVIDER.ANTHROPIC]: SETTINGS_SECTION.CLAUDE,
   [MODEL_PROVIDER.OPENAI]: SETTINGS_SECTION.CODEX,
   [MODEL_PROVIDER.CURSOR]: SETTINGS_SECTION.CURSOR,
-} as const satisfies Record<ModelProvider, SettingsSection>;
+  [MODEL_PROVIDER.GOOGLE]: undefined,
+} as const satisfies Record<ModelProvider, SettingsSection | undefined>;
 
 /**
  * Where a press that connects an agent's credential lands: the provider's
- * harness row on Agents, or the top of Agents where no provider is known.
+ * harness row on Agents, or the top of Agents where no provider is known or
+ * its harness has no row.
  */
 export function agentKeyLink(provider: ModelProvider | undefined): SettingsLink {
-  if (provider === undefined) return { page: SETTINGS_VIEW.AGENTS };
+  const section = provider === undefined ? undefined : HARNESS_SECTION[provider];
 
-  return { page: SETTINGS_VIEW.AGENTS, section: HARNESS_SECTION[provider] };
+  if (section === undefined) return { page: SETTINGS_VIEW.AGENTS };
+
+  return { page: SETTINGS_VIEW.AGENTS, section };
 }

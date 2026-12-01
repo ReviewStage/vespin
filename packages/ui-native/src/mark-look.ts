@@ -28,6 +28,8 @@ export const HARNESS_MARK_ASSET = {
   [MODEL_PROVIDER.ANTHROPIC]: "ClaudeMark",
   [MODEL_PROVIDER.OPENAI]: "OpenAIMark",
   [MODEL_PROVIDER.CURSOR]: "CursorMark",
+  // Note that Gemini draws Claude's spark, as the panel's `HarnessMark` does, until its own mark is added; no Gemini agent or model reaches a phone before then.
+  [MODEL_PROVIDER.GOOGLE]: "ClaudeMark",
 } as const satisfies Record<ModelProvider, string>;
 
 /** How round a repository's picture stands, of its size: a tile's, as the panel draws a repository's owner, not a person's circle. */

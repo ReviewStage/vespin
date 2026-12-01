@@ -841,7 +841,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.deepEqual(
           ofAnswer(
             yield* ask(
-              request(owner, { method: "PUT", body: { provider: "google", key: KEY.OPENAI } }),
+              request(owner, { method: "PUT", body: { provider: "mistral", key: KEY.OPENAI } }),
             ),
           ),
           invalid,
@@ -850,7 +850,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           ofAnswer(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, "sk-short"))),
           invalid,
         );
-        assert.deepEqual(ofAnswer(yield* ask(remove(owner, "google"))), invalid);
+        assert.deepEqual(ofAnswer(yield* ask(remove(owner, "mistral"))), invalid);
         assert.deepEqual(
           ofAnswer(yield* ask(request(undefined))),
           refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),

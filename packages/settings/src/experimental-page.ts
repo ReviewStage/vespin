@@ -41,6 +41,12 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops agents in ${workspace} from moving to another provider's model; an agent already moved stays on the one it moved to.`,
   },
+  [EXPERIMENT.GEMINI]: {
+    on: (workspace: string) =>
+      `Lets members in ${workspace} start agents on Gemini's models, each on their own Gemini API key.`,
+    off: (workspace: string) =>
+      `Stops members in ${workspace} from starting agents on Gemini's models.`,
+  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }

@@ -49,6 +49,7 @@
  * built: a save of one is refused as an invalid request unless the account
  * has it on, as a provider the service does not offer it; that is the
  * refusal every procedure declares, so no client's contract widens for it.
+ * Gemini's keys are refused alike for every account while Gemini is built.
  */
 
 import { accountExperimentOn } from "@repo/database/models/account-store";
@@ -309,6 +310,11 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         provider === PROVIDER_KEY_PROVIDER.CURSOR &&
         !(yield* hostedStoreOrUnavailable(accountExperimentOn(userId, EXPERIMENT.CURSOR)))
       ) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      // Note that a Gemini key is kept for no account yet, since Gemini is built behind `EXPERIMENT.GEMINI` and no build reads one.
+      if (provider === PROVIDER_KEY_PROVIDER.GOOGLE) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
