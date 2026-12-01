@@ -1797,7 +1797,10 @@ export function TaskRow(props: TaskRowProps) {
 
   const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
 
-  const badged = props.agent !== undefined && props.agent.badged !== false;
+  const system = useContext(RowSystemLookContext);
+
+  // Note that a row in the system's sidebar list wears no kind's badge, as the desktop's sidebar draws none, since there it came and went with the sidebar's width, as a long name sent it aside.
+  const badged = props.agent !== undefined && props.agent.badged !== false && !system;
 
   // Note that a narrow column, such as an iPad's 320 pt list, cut a long name to its first word while its marks kept their room, so the agents' mark and then the sub-tasks' progress step aside first.
   const spared = useSparedMarks(id, [
