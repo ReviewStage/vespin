@@ -1,0 +1,4 @@
+main-ipad-light-search: fails 2 shots 10   Tap on "Search", Right of "Tasks"... FAILED
+main-ipad-light-navigation: fails 2 shots 10   Assert that "Ada Lovelace" is not visible... FAILED
+main-ipad-light-accessibility-ax3: fails 1 shots 2 Assert that "Mark done" is visible... FAILED
+main-ipad-light-accessibility: fails 1 shots 11 Tap on "Settings(, .*)?"... FAILED
