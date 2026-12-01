@@ -1129,11 +1129,12 @@ export function ListSection({
   children,
 }: ListSectionProps) {
   const [own, setOwn] = useState(false);
-  const folded = held ?? own;
   const look = useContext(ListLookContext);
   const sidebar = look === LIST_LOOK.SIDEBAR;
   // Note that in the system's sidebar list every headed section with no footer folds, one holding nothing yet included, as the sidebar's own sections stand their chevron whatever they hold, so its + stands in the column of the +s beside a chevron rather than past it; one with a footer, such as Managers' "No Managers yet.", stands still, since SwiftUI's folding section holds no footer.
   const folds = foldable || (sidebar && title !== undefined && footer === undefined);
+  // Note that a section folding only because the sidebar stands its chevron keeps its own fold, still told to its caller, since a caller holds none for a section it hands as not foldable (My tasks with nothing under it hands `false`), which left the chevron turning while the section stood open.
+  const folded = foldable ? (held ?? own) : own;
   const stacked = useAccessibilitySize();
   const parted = useContext(SectionPartedContext);
   const reduceMotion = useReduceMotion();
