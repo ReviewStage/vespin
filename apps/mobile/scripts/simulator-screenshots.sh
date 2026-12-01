@@ -90,16 +90,22 @@ simulator_udid() {
         }
     fi
     if [[ -n "$version" ]]; then
+        # Note that a version may have several runtimes, each running only
+        # some device types: GitHub's image holds a 27.2 for the iPhone Duo
+        # alone beside the 27.2 for every other device, so the runtime taken
+        # is the one that runs the named device's type.
         runtime=$(xcrun simctl list runtimes available --json |
             node -e '
-              const version = process.argv[1];
+              const [version, name] = process.argv.slice(1);
               const { runtimes } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-              const found = runtimes.find((runtime) => runtime.platform === "iOS" && runtime.version === version)
-                ?? runtimes.find((runtime) => runtime.platform === "iOS" && runtime.version.startsWith(`${version}.`));
+              const found = runtimes.find((runtime) =>
+                runtime.platform === "iOS"
+                && (runtime.version === version || runtime.version.startsWith(`${version}.`))
+                && (runtime.supportedDeviceTypes ?? []).some((type) => type.name === name));
               process.stdout.write(found ? found.identifier : "");
-            ' "$version")
+            ' "$version" "$name")
         [[ -n "$runtime" ]] || {
-            echo "error: no iOS $version runtime is installed; \`xcrun simctl list runtimes\` lists those that are" >&2
+            echo "error: no installed iOS $version runtime runs the \"$name\"; \`xcrun simctl list runtimes\` lists those that are" >&2
             return 1
         }
     fi
