@@ -77,9 +77,11 @@ export interface RecordedDayStore {
   readonly keepRecordedDay: (recorded: RecordedDay) => Effect.Effect<void>;
 }
 
-/** A queued event, and the day it marks when it is a once-a-day one. */
+/** A queued event, the account it was counted under, and the day it marks when it is a once-a-day one. */
 interface QueuedEvent {
   readonly event: ProductEvent;
+  /** The holder the sender last knew when the event was queued; none while nobody was known to be signed in. */
+  readonly account?: string | undefined;
   readonly recorded?: RecordedDay;
   /** Whether it already rode a batch that never reached the service, so it is not put back again. */
   readonly retried?: boolean;
@@ -167,6 +169,12 @@ export class ProductEventSender {
   readonly #keptDays: RecordedDayStore;
   readonly #queue: QueuedEvent[] = [];
   /**
+   * The holder the sender last read, as it was built and at each flush, which
+   * an event is queued under, since queuing is synchronous and reading the
+   * holder is not; none while nobody is signed in.
+   */
+  #knownHolder: string | undefined;
+  /**
    * This run's own guard, by name, then discriminator, then account: nested
    * rather than an interpolated key, so the three stay apart. It is set when
    * an event is queued, while the kept day is written only once it is sent,
@@ -253,6 +261,7 @@ export class ProductEventSender {
   ): Effect.Effect<ProductEventSender, never, Scope.Scope> {
     return Effect.gen(function* () {
       const sender = new ProductEventSender(options);
+      sender.#knownHolder = yield* sender.#readHolder();
 
       // The day is marked on the tick rather than at launch alone, because an
       // app left running crosses midnight without relaunching — which is the
@@ -372,7 +381,8 @@ export class ProductEventSender {
     const event = productEventFromWire({ name, at: this.#now(), properties });
 
     if (!event) return;
-    this.#queue.push(recorded ? { event, recorded } : { event });
+    const account = recorded?.account ?? this.#knownHolder;
+    this.#queue.push({ event, account, ...(recorded ? { recorded } : undefined) });
     this.#trimQueue();
   }
 
@@ -400,28 +410,34 @@ export class ProductEventSender {
       if (this.#queue.length === 0) return;
       yield* this.#confirmAccount();
       const holder = yield* this.#readHolder();
+      this.#knownHolder = holder;
       // Gone whatever becomes of the request, save for the one end that never
       // authenticated at all.
-      const queued = this.#ownDays(this.#queue.splice(0, PRODUCT_EVENT_BATCH_LIMIT), holder);
+      const queued = this.#ownCounts(this.#queue.splice(0, PRODUCT_EVENT_BATCH_LIMIT), holder);
 
       if (queued.length > 0) yield* this.#send(queued);
     });
   }
 
   /**
-   * The batch without the day marks of an account no longer signed in. The
-   * service counts a batch for whoever its bearer names, so a mark queued
-   * before a sign-out and another sign-in would count the first account's day
-   * for the second; it goes instead, and this run's guard forgets it, so the
-   * first account is counted if it signs in again today. Signed out, the
-   * batch is kept whole for the sign-in it waits on.
+   * The batch without the counts of an account no longer signed in. The
+   * service counts a batch for whoever its bearer names, so a count queued
+   * before a sign-out and another sign-in, such as one left past the
+   * sign-out's own batch, would be the second account's; it goes instead,
+   * and where it marks a day this run's guard forgets it, so the first
+   * account is counted if it signs in again today. A count queued while
+   * nobody was signed in is kept for the sign-in it waits on, and signed
+   * out, the batch is kept whole.
    */
-  #ownDays(queued: QueuedEvent[], holder: string | undefined): QueuedEvent[] {
+  #ownCounts(queued: QueuedEvent[], holder: string | undefined): QueuedEvent[] {
     if (holder === undefined) return queued;
 
-    return queued.filter(({ recorded }) => {
-      if (!recorded || recorded.account === holder) return true;
-      this.#recordedDaysOf(recorded.name, recorded.discriminator).delete(recorded.account);
+    return queued.filter(({ account, recorded }) => {
+      if (account === undefined || account === holder) return true;
+
+      if (recorded) {
+        this.#recordedDaysOf(recorded.name, recorded.discriminator).delete(recorded.account);
+      }
 
       return false;
     });
