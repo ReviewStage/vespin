@@ -18,6 +18,16 @@ env:
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+# New task floats as a round over a compact window's tab bar, the iPhone's
+# and the folded Duo's, on the tab's own list, in place of the compose its
+# bar ended with (round 4); an iPad's bar keeps the compose, so there it is
+# found by its name alone, below.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible:
+          id: "new-task-floating"
 - takeScreenshot: inbox
 # New task opens as a sheet over the tabs, from the Inbox's New task (its
 # round over an iPhone's tab bar, an iPad bar's compose) in either window,
@@ -68,6 +78,13 @@ env:
     env:
       TAB: Tasks
 - assertVisible: "Tasks"
+# The Tasks list stands New task's round over the tab bar too.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible:
+          id: "new-task-floating"
 - takeScreenshot: tasks
 - runFlow:
     file: subflows/open-foot-row.yaml

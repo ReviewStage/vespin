@@ -66,6 +66,7 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "Experiments"
+- takeScreenshot: tasks-headers-section
 - waitForAnimationToEnd
 - longPressOn: "Experiments"
 - assertVisible: "Rename"
