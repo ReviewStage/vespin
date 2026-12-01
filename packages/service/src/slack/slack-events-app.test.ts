@@ -453,7 +453,7 @@ function channelMessage(
   return slackEvent(payload);
 }
 
-/** An app's post at the top level of the channel C0001, as a survey's integration posts one, from the app given; our own app's is `AOURS`. */
+/** An app's post at the top level of the channel C0001, as a survey app posts one, from the app given; our own app's is `AOURS`. */
 function appPost(eventId: string, appId: string, user?: string): Request {
   return slackEvent({
     type: "event_callback",
@@ -466,7 +466,7 @@ function appPost(eventId: string, appId: string, user?: string): Request {
       channel_type: "channel",
       bot_id: "B0001",
       app_id: appId,
-      username: "PostHog",
+      username: "Surveys",
       ...(user === undefined ? undefined : { user }),
       text: "New survey response — Feedback\nThe chat is too narrow on mobile.",
       ts: "1700000005.000500",
@@ -1280,9 +1280,9 @@ it.layer(SUITE)("our Slack route", (it) => {
         const general = yield* slackAutomation(owner, organizationId, ["general"]);
         const eventId = `Ev${randomUUID()}`;
 
-        yield* answer(bot, appPost(eventId, "APOSTHOG"));
+        yield* answer(bot, appPost(eventId, "ASURVEYS"));
         // Slack's second delivery of the same event, as a retry without its header would come.
-        yield* answer(bot, appPost(eventId, "APOSTHOG"));
+        yield* answer(bot, appPost(eventId, "ASURVEYS"));
         yield* answer(bot, appPost(`Ev${randomUUID()}`, "AOURS", "UBOT"));
         yield* answer(
           bot,
