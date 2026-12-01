@@ -52,13 +52,16 @@ env:
 # one and commented on the task's page, and a teammate wrote in Slack, each
 # headed by what they did and its chip, never the header that names the
 # item to the agent.
+# Note that the flow scrolls to the earliest of them, the answer, since each
+# line stands under its writer's run with room between writers, so a
+# comment in view can leave the answer above it under the bar.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "Commented on"
+      ELEMENT: "Answered"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
-- assertVisible: "Answered"
+- assertVisible: "Commented on"
 - assertNotVisible: "Thread answer on.*"
 - assertVisible: "Invite funnel"
 - waitForAnimationToEnd:
