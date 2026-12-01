@@ -121,7 +121,7 @@ import {
   ErrorState,
   FailureNote,
   Fill,
-  FiringMarkGlyph,
+  FiringGlyph,
   FoldingButton,
   GAP,
   IconButton,
@@ -2288,7 +2288,7 @@ function EditorForm({
   // Each choice leads with the mark an automation it fires wears in the list.
   const typeChoices = AUTOMATION_TRIGGERS.map((trigger) => ({
     ...trigger,
-    icon: <FiringMarkGlyph mark={triggerChoiceMark(trigger.value)} />,
+    icon: <FiringGlyph mark={triggerChoiceMark(trigger.value)} />,
   }));
 
   const triggers =

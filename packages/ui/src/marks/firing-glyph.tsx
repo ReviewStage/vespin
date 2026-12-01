@@ -17,8 +17,12 @@ void React;
  * with it.
  */
 
-/** A firing's mark as its glyph, drawn from the panel's icons, as an automation's row and the editor's Type menu wear it. */
-export function FiringMarkGlyph({ mark }: { mark: FiringMark }): React.JSX.Element {
+/** What fires an automation or fired a run, or a mark named outright, as the editor's Type menu names one, as its glyph: the mark `firingMark` names, drawn from the panel's icons. */
+export function FiringGlyph(
+  props: { readonly of: AutomationFiring | AutomationTrigger } | { readonly mark: FiringMark },
+): React.JSX.Element {
+  const mark = "mark" in props ? props.mark : firingMark(props.of);
+
   switch (mark.kind) {
     case FIRING_MARK.PROVIDER:
       return <ProviderMark provider={mark.provider} />;
@@ -29,13 +33,4 @@ export function FiringMarkGlyph({ mark }: { mark: FiringMark }): React.JSX.Eleme
     case FIRING_MARK.SCHEDULE:
       return <ClockIcon />;
   }
-}
-
-/** What fires an automation or fired a run, as its glyph: the mark `firingMark` names, drawn from the panel's icons. */
-export function FiringGlyph({
-  of,
-}: {
-  of: AutomationFiring | AutomationTrigger;
-}): React.JSX.Element {
-  return <FiringMarkGlyph mark={firingMark(of)} />;
 }
