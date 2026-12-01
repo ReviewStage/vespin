@@ -428,8 +428,13 @@ export function installPanelSpanRecorder(installed: PanelSpanRecorder): () => vo
   recorder = installed;
   const stopPresses = timeRowPresses();
 
+  // Note that the channel the task after a frame is posted through goes with the recorder, and the frames it was to stamp with it.
   return () => {
     stopPresses();
+    afterFrameChannel?.port1.close();
+    afterFrameChannel = undefined;
+    afterFrame.length = 0;
+    keyFrames.clear();
 
     if (recorder === installed) recorder = undefined;
   };

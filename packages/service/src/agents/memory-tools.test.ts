@@ -24,7 +24,8 @@ import { type MemoryCall, runRecall, runRemember } from "./memory-tools.js";
  * recall, words that look like a credential are never kept, an input that
  * does not read keeps and recalls nothing, a coding agent's search logs
  * each memory it answers as recalled where a member's logs none, a recall
- * that cannot be logged still answers, a Manager keeps and recalls
+ * that cannot be logged still answers, a keep at the bound names the
+ * memory it displaced where the keeper may read it, a Manager keeps and recalls
  * memories of its own that no other caller reads, and a store that cannot
  * be reached answers the model rather than failing the turn.
  *
@@ -132,31 +133,51 @@ it.layer(getTestDB())("the coding agent's memory tools", (it) => {
     }),
   );
 
+  it.effect("a correction of a memory that is gone is refused", () =>
+    Effect.gen(function* () {
+      const call = yield* openCall;
+
+      const late = yield* runRemember(call, { text: DEPLOYS, replaces: randomUUID() });
+
+      assert.equal(late.status, ACTION_RESULT_STATUS.REJECTED);
+      assert.deepEqual(yield* listMemories(call.workspaceId), []);
+    }),
+  );
+
   it.effect(
-    "a correction of a memory that is gone, or a new memory past the bound, is refused",
+    "a new memory at the bound is kept and names the memory it displaced, never a Manager's own",
     () =>
       Effect.gen(function* () {
         const call = yield* openCall;
-        const gone = randomUUID();
-
-        const late = yield* runRemember(call, { text: DEPLOYS, replaces: gone });
-        // Note that the workspace is filled in one insert, because a remember per memory reads every memory kept so far.
+        const manager = yield* openManager(call);
+        // Note that the workspace is filled in one insert, because a remember per memory reads every memory kept so far; the Manager's own is the least recently used.
         const db = yield* Database;
-        const now = new Date(0);
-        yield* db.insert(memory).values(
-          Array.from({ length: MEMORY_BOUNDS.MAX_MEMORIES }, (_, index) => ({
-            organizationId: call.workspaceId,
-            userId: call.userId,
-            text: `Convention number ${index}.`,
-            createdAt: now,
-            updatedAt: now,
-          })),
-        );
-        const past = yield* runRemember(call, { text: DEPLOYS });
 
-        assert.equal(late.status, ACTION_RESULT_STATUS.REJECTED);
-        assert.equal(past.status, ACTION_RESULT_STATUS.REJECTED);
-        assert.notEqual(late.reason, past.reason);
+        const filled = yield* db
+          .insert(memory)
+          .values(
+            Array.from({ length: MEMORY_BOUNDS.MAX_MEMORIES }, (_, index) => ({
+              organizationId: call.workspaceId,
+              userId: call.userId,
+              managerId: index === 0 ? manager : null,
+              text: `Convention number ${index}.`,
+              createdAt: new Date(index * 1_000),
+              updatedAt: new Date(index * 1_000),
+            })),
+          )
+          .returning({ id: memory.id, text: memory.text });
+
+        const next = filled[1];
+        assert.ok(next !== undefined);
+        yield* TestClock.adjust(Duration.days(1));
+
+        const managers = yield* runRemember(call, { text: DEPLOYS });
+        const shown = yield* runRemember(call, { text: TESTS_RUN });
+
+        assert.equal(managers.status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.equal(managers.displaced, undefined);
+        assert.equal(shown.status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.deepEqual(shown.displaced, [{ id: next.id, text: next.text }]);
         assert.equal((yield* listMemories(call.workspaceId)).length, MEMORY_BOUNDS.MAX_MEMORIES);
       }),
   );

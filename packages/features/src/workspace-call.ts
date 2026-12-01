@@ -3,7 +3,6 @@ import { githubContract } from "./contract/github.js";
 import { workspaceEnvironmentContract } from "./contract/workspace-environment.js";
 import { workspaceGithubContract } from "./contract/workspace-github.js";
 import { workspaceInvitationsContract } from "./contract/workspace-invitations.js";
-import { workspaceMergeQueueContract } from "./contract/workspace-merge-queue.js";
 import { workspaceSandboxSetupContract } from "./contract/workspace-sandbox-setup.js";
 import { workspaceSandboxSizeContract } from "./contract/workspace-sandbox-size.js";
 import { workspaceSentryContract } from "./contract/workspace-sentry.js";
@@ -45,7 +44,6 @@ const WORKSPACE_CALLS = {
   workspaceSandboxSetup: workspaceSandboxSetupContract,
   workspaceSandboxSize: workspaceSandboxSizeContract,
   billing: billingContract,
-  workspaceMergeQueue: workspaceMergeQueueContract,
   workspaceGithub: workspaceGithubContract,
   workspaceSentry: workspaceSentryContract,
   workspaceSlackBot: workspaceSlackBotContract,

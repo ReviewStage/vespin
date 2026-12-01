@@ -3,8 +3,8 @@
  *
  * What a coding agent is handed on a turn where its description changed since its
  * last turn (`../coder-host/turn-context.ts`): the developer's own time, the
- * task's name and brief, and, where its workspace has Task descriptions on, its saved
- * document, the agents' recent notes on it, and the open comment threads. It is data,
+ * task's name and brief, its saved document, the agents' recent notes on it, and
+ * the open comment threads. It is data,
  * read again as each turn opens and remembered by none, so a turn reads
  * what was saved since the last one rather than a stale copy.
  */
@@ -80,19 +80,20 @@ const TIME_LOCALE = "en-US";
 const NO_PLACE: MentionPlace = { workspace: "", repository: null };
 
 /**
- * The one line said of a description last edited before Task descriptions
- * was last turned on for its workspace: work may have gone on without it
- * since, so the agent checks it against the code. It names no experiment,
- * and nothing is said of a description edited since.
+ * The one line said of a description last edited before the instant its
+ * workspace's descriptions are dated from (`descriptionsDatedFrom`), while no
+ * agent kept it current: work may have gone on without it since, so the
+ * agent checks it against the code. Nothing is said of a description edited
+ * since.
  */
 function staleText(
   stored: StoredTask,
-  descriptionsOnSince: number | undefined,
+  datedFrom: number | undefined,
   timeZone: string | undefined,
 ): readonly string[] {
   const edited = stored.task.lastEdit?.at;
 
-  if (descriptionsOnSince === undefined || edited === undefined || edited >= descriptionsOnSince) {
+  if (datedFrom === undefined || edited === undefined || edited >= datedFrom) {
     return [];
   }
 
@@ -180,18 +181,15 @@ function developerTimeText({ now, timeZone }: TurnClock): string {
  * raise what an agent asked or decided), and the description's open comment threads
  * (so the agent can raise what a member asked), each read again
  * every turn so what the agent saved is what the next turn reads. A task that no
- * longer stands gets the heading and the developer's time alone, and one
- * whose agent's workspace has Task descriptions off (`../workspace-experiment-on.ts`) its name and brief
- * without the description, its notes, or threads. A description last edited
- * before Task descriptions was last turned on, at `descriptionsOnSince`, is
- * said to be so in one line (`staleText`).
+ * longer stands gets the heading and the developer's time alone. A
+ * description last edited before `datedFrom` is said to be so in one line
+ * (`staleText`).
  */
 export function standingContext(
   stored: StoredTask | undefined,
   clock: TurnClock,
   comments: readonly DescriptionCommentThread[] = [],
-  descriptionsOn = true,
-  descriptionsOnSince: number | undefined = undefined,
+  datedFrom: number | undefined = undefined,
 ): string {
   const heading = [
     `${TASK_MARKER} ${new Date(clock.now).toISOString()}`,
@@ -201,15 +199,13 @@ export function standingContext(
   if (!stored) return heading;
   const { task } = stored;
 
-  const description = descriptionsOn
-    ? [
-        DOCUMENT_MARKER,
-        JSON.stringify(task.description),
-        ...staleText(stored, descriptionsOnSince, clock.timeZone),
-        ...agentEditsText(stored.agentEdits),
-        ...openThreadsText(comments),
-      ]
-    : [];
+  const description = [
+    DOCUMENT_MARKER,
+    JSON.stringify(task.description),
+    ...staleText(stored, datedFrom, clock.timeZone),
+    ...agentEditsText(stored.agentEdits),
+    ...openThreadsText(comments),
+  ];
 
   return [heading, `Name: ${task.name}`, ...briefText(stored), ...description].join("\n");
 }

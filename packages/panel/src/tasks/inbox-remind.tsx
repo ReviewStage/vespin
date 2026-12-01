@@ -152,27 +152,44 @@ export function remindEntries(
   return [remind];
 }
 
-/** A message's own reminder offer: whether its thread's one reminder stands on it, and the act that sets it there for an instant, moving it from any other message, or removes it where `until` is null. */
+/** A message's own reminder offer: whether its thread's one reminder stands on it, and the act that sets it there for an instant, moving it from any other message, or removes it where `until` is null; and, where the card it stands in needs the reader for a reminder come due, the act that removes every such reminder of the card (`onRemoveDue`). */
 export interface MessageRemind {
   readonly holds: boolean;
   readonly onRemind: (until: number | null) => void;
+  /** Removes the reminders of the message's card that came due, wherever they stand; none where none came due. */
+  readonly onRemoveDue?: (() => void) | undefined;
+}
+
+/** Remove reminder, removing the reminders of a card that came due (`onRemoveDue`); nothing where none came due. */
+export function removeDueEntries(onRemoveDue: (() => void) | undefined): MenuAction[] {
+  return onRemoveDue === undefined
+    ? []
+    : [{ label: REMIND_WORDS.REMOVE, icon: <InboxIcon />, onSelect: onRemoveDue }];
+}
+
+/** Remove reminder on a message the thread's reminder does not stand on, where its card's reminder came due, so a card whose whole reminder came due is cleared from any of its messages. */
+function removeDueActions({ holds, onRemoveDue }: MessageRemind): MenuAction[] {
+  return holds ? [] : removeDueEntries(onRemoveDue);
 }
 
 /**
  * A message's menu's reminder entries (`MessageRemind`): Remind me about
  * this, a submenu of the times, on a message the thread's reminder does not
- * stand on, which sets it there; on the one it stands on, Change reminder,
- * the same times, and Remove reminder beside it, as a channel's message
- * offers its own reminder.
+ * stand on, which sets it there, and Remove reminder beside it where its
+ * card's reminder came due; on the one it stands on, Change reminder, the
+ * same times, and Remove reminder beside it, as a channel's message offers
+ * its own reminder.
  */
-export function messageRemindEntries({ holds, onRemind }: MessageRemind): MenuEntry[] {
+export function messageRemindEntries(remind: MessageRemind): MenuEntry[] {
+  const { holds, onRemind } = remind;
+
   const times: MenuEntry = {
     label: holds ? REMIND_WORDS.CHANGE : REMIND_WORDS.ABOUT_THIS,
     icon: <GLYPH.TIME />,
     items: timeActions((at) => onRemind(at)),
   };
 
-  if (!holds) return [times];
+  if (!holds) return [times, ...removeDueActions(remind)];
 
   return [
     times,
@@ -184,12 +201,15 @@ export function messageRemindEntries({ holds, onRemind }: MessageRemind): MenuEn
  * The menu a message's bar's reminder press opens (`MessageRemind`): the
  * times, which set the thread's reminder on the message, and on the message
  * it stands on Remove reminder at their foot, as the right-click's Change
- * reminder offers them (`messageRemindEntries`).
+ * reminder offers them (`messageRemindEntries`), and on any other of a card
+ * whose reminder came due too.
  */
-export function messageRemindGroups({ holds, onRemind }: MessageRemind): MenuEntry[][] {
+export function messageRemindGroups(remind: MessageRemind): MenuEntry[][] {
+  const { holds, onRemind } = remind;
   const times = timeActions((at) => onRemind(at));
+  const removeDue = removeDueActions(remind);
 
-  if (!holds) return [times];
+  if (!holds) return removeDue.length === 0 ? [times] : [times, removeDue];
 
   return [
     times,
@@ -197,26 +217,33 @@ export function messageRemindGroups({ holds, onRemind }: MessageRemind): MenuEnt
   ];
 }
 
-/** A message's reminder offer (`MessageRemind`), none where it offers none, and whether its thread's reminder came due on it, which marks it. */
+/** A message's reminder offer (`MessageRemind`), none where it offers none, whether its thread's reminder came due on it, which marks it, and when that reminder was for, which the mark says where known. */
 export interface MessageReminding {
   readonly remind: MessageRemind | undefined;
   readonly reminded: boolean;
+  readonly remindedAt?: number | undefined;
+  /** Removes the reminder that came due on it, which its mark's × presses; none where none came due there. */
+  readonly onRemoveReminder?: (() => void) | undefined;
 }
 
 /** A message that offers no reminder of its own, such as one of a thread the reader's threads read does not carry. */
 export const NOT_REMINDING: MessageReminding = { remind: undefined, reminded: false };
 
-/** A message's reminder offer and mark, from where its thread's reminder stands (`standing`): Remind me about this, or Change and Remove on the message it stands on, sent through `onRemind`; and whether it came due there. */
+/** A message's reminder offer and mark, from where its thread's reminder stands (`standing`): Remind me about this, or Change and Remove on the message it stands on, sent through `onRemind`, and Remove reminder through `onRemoveDue` where its card's reminder came due; and whether it came due there. */
 export function messageReminding(
   messageId: string,
   standing: MessageReminder | undefined,
   onRemind: (until: number | null, messageId: string) => void,
+  onRemoveDue?: (() => void) | undefined,
 ): MessageReminding {
   const holds = standing?.messageId === messageId;
+  const reminded = holds && standing?.due === true;
 
   return {
-    remind: { holds, onRemind: (until) => onRemind(until, messageId) },
-    reminded: holds && standing?.due === true,
+    remind: { holds, onRemind: (until) => onRemind(until, messageId), onRemoveDue },
+    reminded,
+    remindedAt: reminded ? standing?.at : undefined,
+    onRemoveReminder: reminded ? () => onRemind(null, messageId) : undefined,
   };
 }
 

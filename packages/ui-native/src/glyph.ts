@@ -6,6 +6,7 @@ import {
 } from "@repo/features/agent-approval-wire";
 import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
 import { ALERT_KIND, type AlertKind } from "@repo/features/markdown-alert";
+import { glyphKey } from "@repo/features/section-icon-model";
 import {
   TASK_SECTION_GLYPH,
   TASK_SECTION_ICON_KIND,
@@ -229,6 +230,16 @@ export const GLYPH = {
   UNLINK: lucide(LUCIDE_SYMBOL.UNLINK),
   /** A webhook, what fires an automation called at its address, the panel's Lucide Webhook, among every glyph the catalog holds. */
   WEBHOOK: catalogLucide("Webhook"),
+  // An emoji picker's bar of categories, the panel's own glyphs for them (`@repo/ui`'s `GLYPH.EMOJI_*`): the owner's own group leading it, as a reaction's quick ones, then each category (`EMOJI_CATEGORY`), among every glyph the catalog holds.
+  EMOJI_LEAD: catalogLucide("ClockFading"),
+  EMOJI_SMILEYS_PEOPLE: catalogLucide("FaceSlightlySmiling"),
+  EMOJI_NATURE: catalogLucide("Leaf"),
+  EMOJI_FOOD: catalogLucide("Coffee"),
+  EMOJI_TRAVEL: catalogLucide("CarFront"),
+  EMOJI_ACTIVITIES: catalogLucide("Volleyball"),
+  EMOJI_OBJECTS: catalogLucide("Lamp"),
+  EMOJI_SYMBOLS: lucide(LUCIDE_SYMBOL.HEART),
+  EMOJI_FLAGS: lucide(LUCIDE_SYMBOL.FLAG),
   /** Open, which brings a row's lifted preview up to its whole page in the app; the arrow out is kept for what leaves it. */
   OPEN: lucide(LUCIDE_SYMBOL.MAXIMIZE_2),
   OPEN_EXTERNALLY: system("safari"),
@@ -271,8 +282,6 @@ export const GLYPH = {
   MANAGER: catalogLucide("BriefcaseBusiness"),
   /** A section's Change icon and Add icon, the panel's Lucide SmilePlus, which the catalog's Lucide names FaceSlightlySmilingPlus, among every glyph it holds. */
   CHANGE_ICON: catalogLucide("FaceSlightlySmilingPlus"),
-  /** A section's icon's Color, the colors its glyph may wear, Lucide's Palette, among every glyph the catalog holds. */
-  ICON_COLOR: catalogLucide("Palette"),
   /** A repository's Keep at top, the panel's arrow to the top rather than a pin so it never reads as Pinned, among every glyph the catalog holds. */
   KEEP_AT_TOP: catalogLucide("ArrowUpToLine"),
   /** A repository's Stop keeping at top, the panel's arrow down from the top, among every glyph the catalog holds. */
@@ -475,11 +484,6 @@ export function runsOnGlyph(place: {
 /** Every Lucide glyph the app's catalog holds a symbol set of, by its asset name. */
 const EVERY_LUCIDE: ReadonlySet<string> = new Set(EVERY_LUCIDE_SYMBOL);
 
-/** A glyph's name on the wire as its asset's name, Lucide's own component name: "arrow-down01" as "ArrowDown01", as the panel's picker spells it back (`glyphKey`). */
-function lucideAssetName(glyph: string): string {
-  return glyph.replace(/(?:^|-)([a-z0-9])/g, (_, letter: string) => letter.toUpperCase());
-}
-
 /**
  * The glyph a section leads with, as the panel's sidebar draws its icon: the
  * Lucide glyph its member chose from the picker, any of them; the folder, the
@@ -494,10 +498,15 @@ export function sectionGlyph(icon: TaskSectionIcon | undefined): Glyph {
 
   if (isSectionGlyph(icon.glyph)) return SECTION_GLYPH[icon.glyph];
 
-  const name = lucideAssetName(icon.glyph);
+  return lucideGlyph(icon.glyph) ?? GLYPH.FOLDER;
+}
+
+/** A Lucide glyph by its name on the wire, as the asset catalog holds it ("book-open" as "BookOpen"); none where the catalog holds no symbol of that name, such as one a newer Lucide added. */
+export function lucideGlyph(glyph: string): Glyph | undefined {
+  const name = glyphKey(glyph);
 
   // SAFETY: a name the catalog holds a symbol set of is a glyph's name, minted here as `lucide` mints the table's.
-  return EVERY_LUCIDE.has(name) ? (name as Glyph) : GLYPH.FOLDER;
+  return EVERY_LUCIDE.has(name) ? (name as Glyph) : undefined;
 }
 
 /** The emoji a section leads with, drawn as words in its glyph's place, as the panel's sidebar draws it; none for a glyph or no icon. */

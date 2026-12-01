@@ -49,6 +49,8 @@ type UseRemindResult = {
   readonly threadMenu: (thread: ChatThreadReminder) => RemindMenu;
   /** Remind me about this on one message of a thread, as a feed message's long press offers it: Change reminder, with Remove reminder, where the thread's reminder stands on that message. */
   readonly messageMenu: (message: MessageReminder) => RemindMenu;
+  /** Remove reminder, as a due feed card's message's long press offers it beside Remind me about this and a reminder's mark's × presses it: the reminders of the Inbox items it names, and a Manager's chat thread's own, its asks' left as they stand. */
+  readonly removeDue: (on: ReminderTarget) => RowAction;
   /** The picker sheet "Pick a date and time…" opens, which a screen draws beside its rows. */
   readonly sheet: ReactNode;
 };
@@ -61,10 +63,23 @@ export type ChatThreadReminder = {
   readonly asks: readonly InboxFields[];
 };
 
-/** One message of a thread as Remind me about this sets it: an Inbox item's, or one of a Manager's chat thread's, and whether the thread's reminder stands on it now. */
+/** The reminders Remove reminder removes: those of the Inbox items it names (`itemIds`), such as a card's that came due, and a Manager's chat thread's own (`thread`), where it names one. */
+type ReminderTarget = {
+  readonly itemIds: readonly string[];
+  readonly thread?: ChatThreadReminder | undefined;
+};
+
+/** Where a message's menu stands: whether the thread's reminder stands on it now, and whether its menu offers Remove reminder elsewhere (`removedElsewhere`), as a due feed card's message offers it beside Change reminder, so the times leave theirs out. */
+type MessageStanding = {
+  readonly messageId: string;
+  readonly holds: boolean;
+  readonly removedElsewhere?: boolean | undefined;
+};
+
+/** One message of a thread as Remind me about this sets it: an Inbox item's, or one of a Manager's chat thread's. */
 type MessageReminder =
-  | { readonly item: InboxFields; readonly messageId: string; readonly holds: boolean }
-  | { readonly thread: ChatThreadReminder; readonly messageId: string; readonly holds: boolean };
+  | (MessageStanding & { readonly item: InboxFields })
+  | (MessageStanding & { readonly thread: ChatThreadReminder });
 
 /** What the picker sends its time by once picked, and when it opened. */
 type Held = {
@@ -225,17 +240,43 @@ export function useRemind(): UseRemindResult {
   // Note that a message's menu offers Remove reminder only on the message the reminder stands on, since the thread keeps one reminder and the others would move it there.
   const messageMenu = useCallback(
     (message: MessageReminder): RemindMenu => {
+      // Note that a time moves the thread's asks' reminders with it, as the card's one reminder, while Remove reminder removes the thread's own alone, as its mark's × and the panel's do, so an ask's reminder still ahead stands.
       const sendAt =
         "item" in message
           ? (until: number | null) => remind(message.item.id, until, message.messageId)
-          : threadSender(message.thread, message.messageId);
+          : (until: number | null) =>
+              until === null
+                ? threadSender({ ...message.thread, asks: [] }, message.messageId)(null)
+                : threadSender(message.thread, message.messageId)(until);
 
       return {
-        ...menuOf(sendAt, { has: message.holds, words: REMIND_WORDS.REMOVE }),
+        ...menuOf(sendAt, {
+          has: message.holds && message.removedElsewhere !== true,
+          words: REMIND_WORDS.REMOVE,
+        }),
         label: message.holds ? REMIND_WORDS.CHANGE : REMIND_WORDS.ABOUT_THIS,
       };
     },
     [menuOf, remind, threadSender],
+  );
+
+  const removeDue = useCallback(
+    (on: ReminderTarget): RowAction => ({
+      label: REMIND_WORDS.REMOVE,
+      heard: REMIND_WORDS.REMOVE,
+      symbol: GLYPH.INBOX,
+      tone: ROW_ACTION_TONE.NEUTRAL,
+      onPress: () => {
+        // Note that the thread's own reminder goes alone, its asks handed none, so an ask's reminder still ahead stands, as the panel's Remove reminder leaves it.
+        if (on.thread !== undefined) threadSender({ ...on.thread, asks: [] })(null);
+
+        const [only] = on.itemIds;
+
+        if (on.itemIds.length === 1 && only !== undefined) remind(only, null);
+        else if (on.itemIds.length > 1) remindMany(on.itemIds, null);
+      },
+    }),
+    [remind, remindMany, threadSender],
   );
 
   const openedAt = held?.at ?? Date.now();
@@ -252,5 +293,5 @@ export function useRemind(): UseRemindResult {
     />
   );
 
-  return { menu, itemMenu, threadMenu, messageMenu, sheet };
+  return { menu, itemMenu, threadMenu, messageMenu, removeDue, sheet };
 }

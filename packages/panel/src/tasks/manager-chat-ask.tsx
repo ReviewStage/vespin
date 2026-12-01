@@ -50,6 +50,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery } from "../live-reads.js";
@@ -60,8 +61,10 @@ import {
   AskControls,
   DraftQuestion,
   HeldControls,
+  OptionKeysContext,
   QuestionResolve,
   sendFromPane,
+  useOptionNumbers,
   WaitingMarker,
 } from "./inbox-ask-controls.js";
 import { type InboxResolver, resolveAction } from "./inbox-close.js";
@@ -308,6 +311,16 @@ export function ItemReplyBox({
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
   // Note that the controls write the picks alone, never the words, which the box reads and writes where it stands.
   const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);
+  // The number keys pick the ask's options only where the place the box stands in gives them, a feed card the keyboard stands on or a thread's tab that has it.
+  const keys = useContext(OptionKeysContext);
+
+  useOptionNumbers({
+    box: pane,
+    ask: keys === undefined ? undefined : ask,
+    draft: inbox.draftOf(item),
+    onPicks: onDraft,
+    hears: () => keys?.() === true,
+  });
 
   const question =
     ask === undefined || wordsAlone ? undefined : (
@@ -330,6 +343,7 @@ export function ItemReplyBox({
             },
             onDraft,
           }}
+          numbered={keys !== undefined}
         />
       </DraftQuestion>
     );
@@ -480,6 +494,7 @@ export function ChatThreadBox({
   replyScope,
   chatBox,
   inThread,
+  askAt,
 }: {
   /** The thread's messages by id, its root first. */
   messages: readonly string[];
@@ -491,6 +506,8 @@ export function ChatThreadBox({
   chatBox: ReactNode;
   /** How `chatBox` sends words as the reader's message in the thread, which the ask's box sends words that answer nothing by. */
   inThread: ThreadSender;
+  /** Where in the thread's log the ask's box stands whole, its controls over its field, so it scrolls with the thread's words after the last of them, as the thread's side pane draws it: null for the moment before that place is drawn, where it stands nowhere; none where it stands here, in the thread's foot. */
+  askAt?: HTMLElement | null | undefined;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
@@ -530,14 +547,86 @@ export function ChatThreadBox({
   if (asks === undefined || asking === undefined) return chatBox;
 
   return (
-    <AskBox
-      key={asking.item.id}
-      asks={asks}
-      item={asking.item}
-      ask={asking.ask}
-      agent={agent}
-      replyScope={replyScope}
-      inThread={inThread}
-    />
+    <MovingBox at={askAt}>
+      <AskBox
+        key={asking.item.id}
+        asks={asks}
+        item={asking.item}
+        ask={asking.ask}
+        agent={agent}
+        replyScope={replyScope}
+        inThread={inThread}
+      />
+    </MovingBox>
+  );
+}
+
+/**
+ * Draws `children` at `at`, in place where `at` is none, and nowhere while
+ * it is null. Note that they are drawn once, through a portal into one box
+ * of their own that a move carries from place to place, so nothing in them
+ * is drawn anew as they move: a dictation running in the field goes on.
+ * The control that held the keyboard as the move began takes it back where
+ * it lands, where nothing took it meanwhile, since leaving the document
+ * blurs it.
+ */
+function MovingBox({
+  at,
+  children,
+}: {
+  at: HTMLElement | null | undefined;
+  children: ReactNode;
+}): ReactNode {
+  const [box] = useState(() => {
+    const made = document.createElement("div");
+    made.className = "min-w-0";
+
+    return made;
+  });
+
+  // Where the box stands while `at` is none.
+  const foot = useRef<HTMLDivElement>(null);
+  // Where the box stood as last drawn, and the control that held the keyboard as it moved from there.
+  const drawnAt = useRef(at);
+  const carried = useRef<HTMLElement | undefined>(undefined);
+
+  // Note that the move is read as it is drawn, before it blurs the control it carries, so a control the reader left, by Escape or otherwise, is never focused again.
+  if (drawnAt.current !== at) {
+    drawnAt.current = at;
+    const held = document.activeElement;
+
+    // Note that a move through the moment the log's place is not yet drawn keeps the control it carries until one lands.
+    if (carried.current === undefined && held instanceof HTMLElement && box.contains(held)) {
+      carried.current = held;
+    }
+  }
+
+  useLayoutEffect(() => {
+    const place = at ?? foot.current;
+
+    if (place === null) return;
+
+    if (box.parentElement !== place) place.append(box);
+
+    const was = carried.current;
+
+    if (was === undefined) return;
+    carried.current = undefined;
+    const holder = document.activeElement;
+
+    // Note that the keyboard is taken back only where nothing holds it now, so a move never takes it from elsewhere.
+    if (holder !== null && holder !== document.body && holder.isConnected) return;
+
+    if (was.isConnected) was.focus();
+  }, [at, box]);
+
+  // Note that the box leaves with the ask, wherever it stands.
+  useLayoutEffect(() => () => box.remove(), [box]);
+
+  return (
+    <>
+      {at === undefined ? <div ref={foot} className="min-w-0" /> : null}
+      {createPortal(children, box)}
+    </>
   );
 }

@@ -122,7 +122,7 @@ async function everyKindRefused(client: ActPortClient) {
       }),
     ),
     [SETTINGS_ACT_KIND.EXPERIMENT_SET]: await refusal(
-      client[SETTINGS_ACT_KIND.EXPERIMENT_SET]({ experiment: "memory", on: true }),
+      client[SETTINGS_ACT_KIND.EXPERIMENT_SET]({ experiment: "skills", on: true }),
     ),
   };
 }
@@ -131,11 +131,11 @@ it("a write reaches its handler as its field's guard reads it, under the asking 
   const { client, writes } = windowPort();
 
   await client[SETTINGS_ACT_KIND.SETTING_UPDATE]({ field: "theme", value: THEME.DARK });
-  await client[SETTINGS_ACT_KIND.EXPERIMENT_SET]({ experiment: "memory", on: true });
+  await client[SETTINGS_ACT_KIND.EXPERIMENT_SET]({ experiment: "skills", on: true });
 
   assert.deepEqual(writes, [
     ["theme", THEME.DARK, "panel"],
-    ["memory", true, "panel"],
+    ["skills", true, "panel"],
   ]);
 });
 

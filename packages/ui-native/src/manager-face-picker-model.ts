@@ -1,27 +1,33 @@
-// manager-face-picker-model.ts -- what the face picker offers on iOS: its tabs, Recent, the characters, every emoji by category, what a search finds, and each face's menu of colors.
+// manager-face-picker-model.ts -- what the face picker offers on iOS: its tabs, the colors its swatch offers, Recent, the characters, every Lucide glyph, every emoji by category, what a filter finds, and the face a tap on each picks.
 
 import type { EmojiGroup } from "@repo/features/emoji-model";
 import { findEmoji } from "@repo/features/emoji-model";
 import { emojiSchema } from "@repo/features/emoji-wire";
 import {
+  glyphManagerFace,
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_CHARACTER_NAME,
   MANAGER_FACE_COLOR,
-  MANAGER_FACE_COLOR_NAME,
   MANAGER_FACE_PICK_COLORS,
   type ManagerFace,
   type ManagerFaceCharacter,
   type ManagerFaceColor,
-  managerFaceName,
-  sameManagerFace,
 } from "@repo/features/manager-face";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
+import {
+  findGlyphs,
+  type GlyphChoice,
+  glyphKey,
+  isSuggestedGlyph,
+} from "@repo/features/section-icon-model";
+import { sectionGlyphWords } from "@repo/features/task-sections-model";
+import { VIEW_CHOICE_LIST_BOUNDS } from "@repo/features/view-choice-wire";
 import { Schema } from "effect";
-import { CHOICE_MARK, type ChoiceMark } from "./row-menu-model.js";
 
-/** The picker's two tabs, as the panel's face picker names them. */
+/** The picker's tabs, in the panel's face picker's order and names. */
 export const FACE_TAB = {
   CHARACTERS: "characters",
+  ICONS: "icons",
   EMOJI: "emoji",
 } as const;
 
@@ -30,41 +36,31 @@ export type FaceTab = (typeof FACE_TAB)[keyof typeof FACE_TAB];
 /** The picker's words, the panel's own. */
 export const FACE_PICKER_WORDS = {
   CHARACTERS: "Characters",
+  ICONS: "Icons",
   EMOJI: "Emoji",
   RECENT: "Recent",
+  SUGGESTED: "Suggested",
+  ALL_ICONS: "All icons",
 } as const;
 
-/** How many faces Recent offers, as the section icon picker's Recent does. */
-export const RECENT_FACES_MOST = 12;
+/** How many faces Recent offers: as many as the account keeps, which every device's picker offers alike. */
+const RECENT_FACES_MOST = VIEW_CHOICE_LIST_BOUNDS.RECENT;
 
-/** The colors a face's menu offers, gray first, then a section icon's colors in their order. */
-const MENU_COLORS: readonly ManagerFaceColor[] = [
+/** The colors the swatch offers a face in, gray first, as the panel asks a face's colors, then a section icon's colors in their order. */
+export const FACE_COLORS: readonly ManagerFaceColor[] = [
   MANAGER_FACE_COLOR.GRAY,
   ...MANAGER_FACE_PICK_COLORS.filter((color) => color !== MANAGER_FACE_COLOR.GRAY),
 ];
 
-/** The color a face is drawn in while it is neither the one chosen nor a recent one, as the panel draws the grid in its quiet ink. */
-const QUIET_COLOR = MANAGER_FACE_COLOR.GRAY;
-
 /** Whether a text is one emoji, as a face may wear it. */
 const isEmoji = Schema.is(emojiSchema);
 
-/** One color of a face's menu: its name, the face in it, and whether it is the face standing. */
-type FaceColorChoice = {
-  readonly label: string;
-  readonly mark: ChoiceMark;
-  readonly on: boolean;
-  /** What VoiceOver calls it, the face's whole name ("Red cat"). */
-  readonly heard: string;
-  readonly face: ManagerFace;
-};
-
 /**
- * One face of the grid: what tells it apart, its character or its emoji,
- * which a press hands back; its name; the face as drawn, in its color;
- * whether an emoji stands on its color's disc, as the face standing and a
- * recent one do, rather than alone; whether it is the face standing,
- * whatever its color; and its menu of colors.
+ * One face of the grid: what tells it apart in its group, its character,
+ * its glyph, or its emoji, which a press hands back; its name; the face a tap picks, which is the
+ * face drawn; whether an emoji stands on its color's disc, as the face
+ * standing and a recent one do, rather than alone; and whether it is the
+ * face standing, whatever its color.
  */
 export type FaceCell = {
   readonly key: string;
@@ -72,7 +68,6 @@ export type FaceCell = {
   readonly face: ManagerFace;
   readonly disc: boolean;
   readonly picked: boolean;
-  readonly colors: readonly FaceColorChoice[];
 };
 
 /** A named group of the grid's faces. */
@@ -82,12 +77,16 @@ export type FaceGroup = {
   readonly cells: readonly FaceCell[];
 };
 
-/** What the picker draws from: the tab chosen, the search's words, the faces picked last, the face standing, and every emoji once loaded. */
+/** What the picker draws from: the tab chosen, the filter's words, the color the swatch holds, the faces picked last, the face standing, every Lucide glyph, and every emoji once loaded. */
 export type FacePickerState = {
   readonly tab: FaceTab;
   readonly query: string;
+  /** The color a tap picks a character or an emoji in. */
+  readonly color: ManagerFaceColor;
   readonly recent: readonly ManagerFace[];
   readonly standing: ManagerFace | undefined;
+  /** Every Lucide glyph the asset catalog holds, the suggested first (`@repo/features/section-icon-model`'s `glyphChoices`). */
+  readonly glyphs: readonly GlyphChoice[];
   /** Every emoji by category (`@repo/features/emoji-model`'s `emojiGroups`); none while it loads. */
   readonly emoji: readonly EmojiGroup[] | undefined;
 };
@@ -97,9 +96,16 @@ function sameLook(one: ManagerFace | undefined, other: ManagerFace): boolean {
   if (one === undefined) return false;
 
   if (wearsMark(one) || wearsMark(other))
-    return one.emoji === other.emoji && one.glyph === other.glyph;
+    return one.emoji === other.emoji && sameGlyph(one.glyph, other.glyph);
 
   return one.character === other.character;
+}
+
+/** Whether two glyph names draw one Lucide glyph, `flask` and `flask-conical` alike, as the section picker matches them (`glyphKey`); two faces wearing none are alike too. */
+function sameGlyph(one: string | undefined, other: string | undefined): boolean {
+  if (one === undefined || other === undefined) return one === other;
+
+  return glyphKey(one) === glyphKey(other);
 }
 
 /** Whether a face wears an emoji or a glyph in its character's place. */
@@ -107,9 +113,20 @@ function wearsMark(face: ManagerFace): boolean {
   return face.emoji !== undefined || face.glyph !== undefined;
 }
 
-/** What tells a choice of the grid apart, whatever its color: its emoji, or its character's word, which never spells an emoji. */
+/** What tells a choice of its group apart, whatever its color: its emoji, its glyph as Lucide draws it (`glyphKey`), or its character's word. Note that a glyph's name may spell a character's word ("cat"), so Recent, which holds both, tells its faces apart by their place instead. */
 function lookKey(face: ManagerFace): string {
-  return face.emoji ?? face.character;
+  if (face.emoji !== undefined) return face.emoji;
+
+  return face.glyph === undefined ? face.character : glyphKey(face.glyph);
+}
+
+/** What a face is called in the grid: its emoji, its glyph's words, or its character's name. */
+function lookLabel(face: ManagerFace): string {
+  if (face.emoji !== undefined) return face.emoji;
+
+  return face.glyph === undefined
+    ? MANAGER_FACE_CHARACTER_NAME[face.character]
+    : sectionGlyphWords(face.glyph);
 }
 
 /** A face as an emoji, worn over the standing face's character, which a build before the emoji draws, or the first character where none stands. */
@@ -121,49 +138,32 @@ function emojiFace(emoji: string, color: ManagerFaceColor, standing: ManagerFace
   };
 }
 
-/** The menu of colors a face is picked in: each color by its name, led by the face in it, the face standing checked. */
-function faceColorChoices(
-  face: ManagerFace,
-  standing: ManagerFace | undefined,
-): readonly FaceColorChoice[] {
-  return MENU_COLORS.map((color) => {
-    const each = { ...face, color };
-
-    return {
-      label: MANAGER_FACE_COLOR_NAME[color],
-      mark: { kind: CHOICE_MARK.MANAGER, face: each },
-      on: sameManagerFace(standing, each),
-      heard: managerFaceName(each),
-      face: each,
-    };
-  });
-}
-
-/** A face as the grid draws it: in its color, an emoji on its disc where `disc`, named by its character or its emoji, its menu checking the face standing. */
+/** A face as the grid draws it and a tap picks it: in its color, an emoji on its disc where `disc`, named by its character or its emoji. */
 function cell(face: ManagerFace, standing: ManagerFace | undefined, disc: boolean): FaceCell {
   return {
     key: lookKey(face),
-    label: face.emoji ?? MANAGER_FACE_CHARACTER_NAME[face.character],
+    label: lookLabel(face),
     face,
     disc: disc && face.emoji !== undefined,
     picked: sameLook(standing, face),
-    colors: faceColorChoices(face, standing),
   };
 }
 
-/** A character as the grid draws it: in the standing face's color where it is the face standing, and quiet otherwise. */
-function characterCell(character: ManagerFaceCharacter, standing: ManagerFace | undefined) {
-  const face = { character, color: QUIET_COLOR };
-
-  return cell(sameLook(standing, face) && standing ? standing : face, standing, false);
+/** A character in the swatch's color, as a tap picks it. */
+function characterCell(character: ManagerFaceCharacter, state: FacePickerState): FaceCell {
+  return cell({ character, color: state.color }, state.standing, false);
 }
 
-/** An emoji as the grid draws it: on its disc in the standing face's color where it is the face standing, and alone otherwise, which the grid draws with no disc. */
-function emojiCell(emoji: string, standing: ManagerFace | undefined): FaceCell {
-  const face = emojiFace(emoji, QUIET_COLOR, standing);
-  const picked = sameLook(standing, face) && standing !== undefined;
+/** An emoji in the swatch's color, as a tap picks it: on its disc where it is the face standing, and alone otherwise, which the grid draws with no disc. */
+function emojiCell(emoji: string, state: FacePickerState): FaceCell {
+  const face = emojiFace(emoji, state.color, state.standing);
 
-  return cell(picked ? standing : face, standing, picked);
+  return cell(face, state.standing, sameLook(state.standing, face));
+}
+
+/** A Lucide glyph in the swatch's color, as a tap picks it, over the standing face's character, which a build before glyph faces draws. */
+function glyphCell(glyph: string, state: FacePickerState): FaceCell {
+  return cell(glyphManagerFace(state.standing, glyph, state.color), state.standing, false);
 }
 
 /** The characters whose name holds every word of `tokens`. */
@@ -173,7 +173,7 @@ function charactersFound(tokens: readonly string[]): readonly ManagerFaceCharact
   );
 }
 
-/** What a search finds: the characters whose name holds its words, then the emoji, one typed into it first, then those whose name holds its words, each under its kind. */
+/** What a search finds: the characters whose name holds its words, then the glyphs, then the emoji, one typed into it first, then those whose name holds its words, each under its kind. */
 function foundGroups(state: FacePickerState): readonly FaceGroup[] {
   const tokens = searchTokens(state.query);
   const typed = state.query.trim();
@@ -183,11 +183,13 @@ function foundGroups(state: FacePickerState): readonly FaceGroup[] {
     .map((one) => one.emoji)
     .filter((one) => one !== typed);
 
-  const characters = charactersFound(tokens).map((one) => characterCell(one, state.standing));
-  const emoji = [...typedOne, ...named].map((one) => emojiCell(one, state.standing));
+  const characters = charactersFound(tokens).map((one) => characterCell(one, state));
+  const icons = findGlyphs(state.glyphs, state.query).map((one) => glyphCell(one.glyph, state));
+  const emoji = [...typedOne, ...named].map((one) => emojiCell(one, state));
 
   return [
     { key: FACE_TAB.CHARACTERS, name: FACE_PICKER_WORDS.CHARACTERS, cells: characters },
+    { key: FACE_TAB.ICONS, name: FACE_PICKER_WORDS.ICONS, cells: icons },
     { key: FACE_TAB.EMOJI, name: FACE_PICKER_WORDS.EMOJI, cells: emoji },
   ].filter((group) => group.cells.length > 0);
 }
@@ -198,30 +200,49 @@ export function recentFaces(recent: readonly ManagerFace[], chosen: ManagerFace)
 }
 
 /**
- * The grid's groups, as the panel's face picker lists them. A search finds
- * characters and emoji alike, each under its kind. With nothing searched,
- * Characters offers Recent, each face in the color it was chosen in, then
- * the six characters, the one standing in its color and the rest quiet;
- * Emoji offers every emoji by category, none while they load.
+ * The grid's groups, as the panel's face picker lists them. A filter finds
+ * characters, glyphs, and emoji alike, each under its kind. With nothing
+ * filtered, Characters offers Recent, each face in the color it was chosen
+ * in, then the six characters; Icons the section picker's glyphs, Suggested
+ * then every other by name; Emoji every emoji by category, none while they
+ * load. A character or an emoji stands in the swatch's color, the
+ * color a tap picks it in, so what the grid draws is what a tap picks.
  */
 export function faceGroups(state: FacePickerState): readonly FaceGroup[] {
   if (searchTokens(state.query).length > 0) return foundGroups(state);
+
+  if (state.tab === FACE_TAB.ICONS) {
+    const suggested = state.glyphs.filter((one) => isSuggestedGlyph(one.glyph));
+    const rest = state.glyphs.filter((one) => !isSuggestedGlyph(one.glyph));
+
+    return [
+      {
+        key: FACE_PICKER_WORDS.SUGGESTED,
+        name: FACE_PICKER_WORDS.SUGGESTED,
+        cells: suggested.map((one) => glyphCell(one.glyph, state)),
+      },
+      {
+        key: FACE_PICKER_WORDS.ALL_ICONS,
+        name: FACE_PICKER_WORDS.ALL_ICONS,
+        cells: rest.map((one) => glyphCell(one.glyph, state)),
+      },
+    ].filter((group) => group.cells.length > 0);
+  }
 
   if (state.tab === FACE_TAB.EMOJI)
     return (state.emoji ?? []).map((group) => ({
       key: group.name,
       name: group.name,
-      cells: group.emojis.map((one) => emojiCell(one.emoji, state.standing)),
+      cells: group.emojis.map((one) => emojiCell(one.emoji, state)),
     }));
 
-  // Note that a glyph face, which another client picks, is left out of Recent, since this grid draws no glyph and its name could tell it apart no better than a character's word.
-  const recent = state.recent
-    .filter((face) => face.glyph === undefined)
-    .map((face) => cell(face, state.standing, true));
+  // Note that Recent's faces are told apart by their place, since a glyph's name may spell a character's word.
+  const recent = state.recent.map((face, at) => ({
+    ...cell(face, state.standing, true),
+    key: String(at),
+  }));
 
-  const characters = Object.values(MANAGER_FACE_CHARACTER).map((one) =>
-    characterCell(one, state.standing),
-  );
+  const characters = Object.values(MANAGER_FACE_CHARACTER).map((one) => characterCell(one, state));
 
   return [
     { key: FACE_PICKER_WORDS.RECENT, name: FACE_PICKER_WORDS.RECENT, cells: recent },
@@ -229,7 +250,17 @@ export function faceGroups(state: FacePickerState): readonly FaceGroup[] {
   ].filter((group) => group.cells.length > 0);
 }
 
-/** The tab a picker opens on: Emoji while the face standing wears one, Characters otherwise. */
+/** The tab a picker opens on: Emoji or Icons while the face standing wears one, Characters otherwise. */
 export function openingTab(standing: ManagerFace | undefined): FaceTab {
-  return standing?.emoji === undefined ? FACE_TAB.CHARACTERS : FACE_TAB.EMOJI;
+  if (standing?.emoji !== undefined) return FACE_TAB.EMOJI;
+
+  return standing?.glyph === undefined ? FACE_TAB.CHARACTERS : FACE_TAB.ICONS;
+}
+
+/** The color the swatch opens on: the face standing's, orange for a face still in the `peach` no longer offered, or gray, the first it offers, before a pick at New Manager. */
+export function openingColor(standing: ManagerFace | undefined): ManagerFaceColor {
+  // Note that `peach`, no longer offered, opens on orange, whose fills it is drawn in, so the swatch always holds a color it offers.
+  if (standing?.color === MANAGER_FACE_COLOR.PEACH) return MANAGER_FACE_COLOR.ORANGE;
+
+  return standing?.color ?? MANAGER_FACE_COLOR.GRAY;
 }

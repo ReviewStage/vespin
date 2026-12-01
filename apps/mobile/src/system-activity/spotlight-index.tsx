@@ -162,7 +162,7 @@ function SpotlightBuilder({ workspace }: { readonly workspace: Workspace }) {
 
     // Note that the live window draws the builder again as it moves, which arms a build as any other move does.
     if (stored) return undefined;
-    const moved = collections.tasks.subscribeChanges(arm);
+    const moved = collections.tasks.subscribeChanges(arm, { includeInitialState: false });
 
     return () => moved.unsubscribe();
   }, [read, workspace, inbox.groups, readerId, collections.tasks, stored, live]);

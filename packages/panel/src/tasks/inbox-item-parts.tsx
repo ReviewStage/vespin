@@ -27,7 +27,6 @@ import {
   needsYou as needsYouOf,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import { INBOX_STATUS, type InboxPerson, inboxWaitsOn } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
@@ -44,11 +43,11 @@ import {
   HoverCardRule,
   INLINE_REF_LOOK,
   InlineRef,
+  ReminderDue,
   TaskStatusMark,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
   Time,
   VisuallyHidden,
 } from "@repo/ui";
@@ -71,14 +70,6 @@ import { PlanGlyph } from "./tab-look.js";
 import { TASK_CARD_STANDING, TaskKey } from "./task-standing.js";
 import { useOpenPlace } from "./use-open-link.js";
 import { useTaskAgent } from "./use-task-work.js";
-
-/**
- * When a reminder brings a row back, after the clock glyph the reminder's
- * acts wear, in the accent's ink, so a row put away reads apart from one
- * that changed.
- */
-const INBOX_ROW_DUE =
-  "inbox-row-due inline-flex items-center gap-tight-gap text-accent-ink [&>svg]:size-caption-glyph";
 
 /** What a teammate's open item says to a reader beside their face, which is drawn for the eye alone: it waits on them, not the reader. */
 function waitingOn(starter: Actor): string {
@@ -484,11 +475,7 @@ export function InboxItemMarks({
       {item.remindAt === undefined ? (
         <Time at={item.updatedAt} now={now} hint={false} />
       ) : (
-        <span className={INBOX_ROW_DUE}>
-          <GLYPH.TIME />
-          <VisuallyHidden>{REMIND_WORDS.DUE}</VisuallyHidden>
-          <Time at={item.remindAt} look={TIME_LOOK.DUE} now={now} hint={false} />
-        </span>
+        <ReminderDue at={item.remindAt} now={now} />
       )}
       {after}
     </InboxRowMeta>

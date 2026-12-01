@@ -29,29 +29,11 @@ export const EXPERIMENTAL_WORDS = {
 
 /** What turning each workspace experiment on or off changes for everyone in `workspace`, as its question says it. */
 const FLIP_WORDS = {
-  [EXPERIMENT.MANAGERS]: {
-    on: (workspace: string) =>
-      `Lets everyone in ${workspace} start Managers, long-lived agents that delegate work across the workspace to agents they start and follow.`,
-    off: (workspace: string) =>
-      `Hides Managers for everyone in ${workspace} and stops anyone from starting a new one.`,
-  },
   [EXPERIMENT.REPLY_BUTTONS]: {
     on: (workspace: string) =>
       `Lets agents in ${workspace} put suggestions in their replies, each of a new agent or a message to a running one, which someone opens filled in, edits, and sends.`,
     off: (workspace: string) =>
       `Stops agents in ${workspace} from making suggestions, draws the ones already in replies as plain links, and stops any from being sent.`,
-  },
-  [EXPERIMENT.DESCRIPTIONS]: {
-    on: (workspace: string) =>
-      `Shows each task's description, its comments and version history to everyone in ${workspace}, and has agents keep descriptions current as they work.`,
-    off: (workspace: string) =>
-      `Hides task descriptions, their comments and version history for everyone in ${workspace}, and stops agents from reading or writing them.`,
-  },
-  [EXPERIMENT.MEMORY]: {
-    on: (workspace: string) =>
-      `Lets agents in ${workspace} keep settled facts about how your team works and recall them in later work, reviewed in Settings › Memory.`,
-    off: (workspace: string) =>
-      `Stops agents in ${workspace} from keeping or recalling memories, and hides Settings › Memory for everyone.`,
   },
 } as const satisfies Record<
   WorkspaceExperiment,
