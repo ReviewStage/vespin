@@ -20,7 +20,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { ChannelMessage, LineClamp, TIME_LOOK, Time } from "@repo/ui";
+import { ChannelMessage, TIME_LOOK, Time } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
@@ -219,7 +219,6 @@ export function AskAnswerMessage({
   item,
   message,
   images,
-  clamp,
   onView,
   onRemoveDue,
 }: {
@@ -228,8 +227,6 @@ export function AskAnswerMessage({
   images: InboxImageReads;
   /** Removes the reminders of the card it stands in that came due, which its right-click's Remove reminder presses; none where none came due. */
   onRemoveDue?: (() => void) | undefined;
-  /** Whether its words stop at six lines with Show more, as a feed card's messages do. */
-  clamp: boolean;
   /** Opens the thread it stands in, which Reply in thread presses; none where it stands in that thread already. */
   onView: (() => void) | undefined;
 }): React.JSX.Element {
@@ -255,15 +252,10 @@ export function AskAnswerMessage({
         actions={actions}
       >
         <AnswerHead item={item} message={message} />
-        <Clamped clamp={clamp}>{words}</Clamped>
+        {words}
       </FeedMessage>
     </InboxPictures>
   );
-}
-
-/** A message's words, stopped at six lines with Show more where `clamp` asks, as Slack's Threads stops a long message. */
-function Clamped({ clamp, children }: { clamp: boolean; children: ReactNode }): ReactNode {
-  return clamp ? <LineClamp>{children}</LineClamp> : children;
 }
 
 /** The item's agent as its messages name it: listed, its card hung from its name, which opens it; else by the holder's name alone. */
@@ -281,7 +273,6 @@ export function HeldItemMessage({
   item,
   message,
   agent,
-  clamp,
   images,
   under,
   onView,
@@ -294,7 +285,6 @@ export function HeldItemMessage({
   item: InboxItem;
   message: InboxMessage;
   agent: ItemWriter;
-  clamp: boolean;
   images: InboxImageReads;
   under?: ReactNode;
   onView: (() => void) | undefined;
@@ -338,9 +328,7 @@ export function HeldItemMessage({
       under={under}
     >
       <AnswerHead item={item} message={message} />
-      <Clamped clamp={clamp}>
-        <MessageWords itemId={item.id} message={message} images={images} />
-      </Clamped>
+      <MessageWords itemId={item.id} message={message} images={images} />
     </FeedMessage>
   );
 }
@@ -349,8 +337,8 @@ export function HeldItemMessage({
  * One message of a Manager's chat thread in a feed card: its writer, and
  * its files and words as the chat draws them (`ChatMessageBody`), so a
  * picture a member's words name stands where its marker does; its words
- * stopped at six lines with Show more, and quoted into the card's box by
- * Reply over them, as the thread's tab offers.
+ * whole, and quoted into the card's box by Reply over them, as the
+ * thread's tab offers.
  */
 export function ChatThreadMessage({
   message,
@@ -388,11 +376,9 @@ export function ChatThreadMessage({
         >
           {body.files}
           {body.words === null ? null : (
-            <LineClamp>
-              <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
-                {body.words}
-              </div>
-            </LineClamp>
+            <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+              {body.words}
+            </div>
           )}
         </FeedMessage>
       )}

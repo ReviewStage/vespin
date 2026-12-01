@@ -85,7 +85,6 @@ import { LANDING_EXAMPLE } from "./examples/landing";
 import { LAYOUT_EXAMPLE } from "./examples/layout";
 import { LENGTH_COUNTERS_EXAMPLE } from "./examples/length-counters";
 import { LINE_BUTTONS_EXAMPLE } from "./examples/line-buttons";
-import { LINE_CLAMP_EXAMPLE } from "./examples/line-clamp";
 import { LINK_FIELD_EXAMPLE } from "./examples/link-field";
 import { LIST_ROW_EXAMPLE } from "./examples/list-row";
 import { LOADING_INDICATORS_EXAMPLE } from "./examples/loading-indicators";
@@ -364,7 +363,6 @@ export const EXAMPLES: readonly Example[] = [
   MESSAGES_EXAMPLE,
   FEED_CARDS_EXAMPLE,
   NEW_ABOVE_EXAMPLE,
-  LINE_CLAMP_EXAMPLE,
   VOICE_CALLS_EXAMPLE,
   WINDOW_FRAME_EXAMPLE,
   PANE_PINS_EXAMPLE,
