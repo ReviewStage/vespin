@@ -12,7 +12,7 @@ faq:
   - q: What do 10 agents in parallel cost?
     a: Mostly the model. Ten agents use up a Claude or ChatGPT plan's limits ten times as fast as one, so you'll likely need a higher plan or an API key. Some cloud plans also cap how many tasks run at once. [Jules](https://jules.google), for one, lists its caps for each plan.
   - q: Is there a free, open-source option?
-    a: Yes. Claude Squad, Vibe Kanban, Sculptor, Nimbalyst, Paradev, and Emdash's classic app are open source and run on your machine. Vespin is open source too, runs agents in the cloud or on your machines, and charges only for cloud sandbox time past $10 a month per workspace. You still pay for the model.
+    a: Yes. Claude Squad, Vibe Kanban, Sculptor, Nimbalyst, Paradev, and Emdash's classic app are open source and run on your machine. Vespin is open source too, runs agents in the cloud or on your machines, and charges only for cloud usage past the $10 a month each workspace gets. You still pay for the model.
 ---
 
 There are three kinds of tool for running coding agents in parallel: local worktree apps, the agent vendors' own products, and agent-neutral workspaces. Local apps run agents on your machine, so they stop when it sleeps. The vendors' own products run their agent on your machine and in their cloud, where it keeps going with your laptop closed, but each runs only its vendor's agent. Agent-neutral workspaces run Claude Code, Codex, and others in the cloud, side by side.
@@ -70,7 +70,7 @@ Anthropic, OpenAI, Cursor, Cognition, GitHub, and Google each ship their own age
 | Devin | Desktop app, CLI; a VM per cloud session | Devin; Claude Code, Codex via ACP locally | Teams plan | Free; Pro $20/mo | Proprietary |
 | Jules | Google's cloud VMs | Jules (Gemini) | Not stated | Base plan: 15 tasks/day; Pro and Ultra plans raise it | Hosted service |
 | Warp | Warp's cloud | Warp's agent; Claude Code, Codex in beta | Yes | Free tier; from $20/mo | Hosted service |
-| Vespin | Cloud, your Mac, or Linux | Claude Code, Codex | Yes | Free app; cloud sandbox time past $10/mo per workspace | Apache-2.0 |
+| Vespin | Cloud, your Mac, or Linux | Claude Code, Codex | Yes | Free app; $10/mo of cloud usage included per workspace | Apache-2.0 |
 
 Prices are for the tool alone, and the model is billed on top unless the vendor's plan includes it.
 
@@ -82,6 +82,6 @@ If you use one agent and already pay for its plan, use that vendor's own product
 
 Vespin runs Claude Code and Codex in cloud sandboxes, on your Mac, or on a Linux machine you add. The center of it is an inbox: an agent posts there only when it needs a decision, an answer, a to-do done by hand, or a review, so you aren't checking terminals to find out. Agents can split a task into sub-tasks and start other agents on them, and a Manager, a long-lived agent you hand work to, starts and follows agents for you. Your team shares a workspace and a memory of its settled facts, our Slack bot starts agents from a mention, and automations start them on a schedule or a GitHub or Sentry event.
 
-The app is free and open source under Apache-2.0. Agents run on your own Claude or ChatGPT plan or API key, so we never bill you for model usage. Agents on your own machines cost nothing from us, and each workspace gets $10 of cloud sandbox time a month before it's billed. There's a Mac app for Apple silicon and a [web app](https://vespin.dev/app) you can open on your phone.
+The app is free and open source under Apache-2.0. Agents run on your own Claude or ChatGPT plan or API key, so we never bill you for model usage. Agents on your own machines cost nothing from us, and each workspace gets $10 of cloud usage a month, and more needs billing set up. There's a Mac app for Apple silicon and a [web app](https://vespin.dev/app) you can open on your phone.
 
 We run only Claude Code and Codex, and only with GitHub. If you want Gemini, Amp, or Aider, use one of the local apps instead: Claude Squad runs Gemini and Aider, and Vibe Kanban runs Amp. If your code is on GitLab, Codex, Devin, and Cursor's cloud agents work with it. And if you only ever run one agent, its vendor's own product is simpler than adding us.
