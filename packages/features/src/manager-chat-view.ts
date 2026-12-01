@@ -43,7 +43,7 @@ import {
 } from "./manager-chat-live.js";
 import { WORKING_LINE } from "./time-format.js";
 import { isAgentTurn } from "./voice-call-lines.js";
-import { countWords } from "./words.js";
+import { andList, countWords } from "./words.js";
 
 /** The longest pause, in milliseconds, between two messages of one sender that still stand in one run. */
 const CHAT_RUN_GAP_MS = 10 * 60 * 1000;
@@ -280,22 +280,51 @@ export function chatReactionEmoji({
   return emoji ?? slackName(kind);
 }
 
+/** The reader, as a reaction's givers name them. */
+const YOU = "You";
+
 /**
- * Who gave a reaction, as its chip says it to a reader: the reader as
- * "You" where they gave it, the rest counted, since the chat's read counts
- * who gave it without naming them, and an offered kind by its name, any
- * other as Slack writes it. "You reacted with thumbs up", "You and 1 other
- * reacted with thumbs up", "2 reacted with :tada:".
+ * Who gave a reaction, in words: the reader first as "You" where they gave
+ * it, then each giver the read names, the rest counted. A service before
+ * names counts every giver but the reader. "You, Ada Lovelace, and Release
+ * manager", "Ada Lovelace and 2 others", "You and 1 other", "2".
  */
-export function chatReactionWords({ kind, count, reacted }: ManagerChatReactionCount): string {
-  const name = isOfferedReaction(kind) ? MANAGER_CHAT_REACTION_FACES[kind].name : slackName(kind);
+function chatReactionGivers({ count, reacted, by }: ManagerChatReactionCount): string {
+  const named = [...(reacted ? [YOU] : []), ...(by ?? [])];
 
-  if (!reacted) return `${count} reacted with ${name}`;
-  const others = count - 1;
+  const rest = count - named.length;
 
-  return others > 0
-    ? `You and ${countWords(others, OTHER_NOUN)} reacted with ${name}`
-    : `You reacted with ${name}`;
+  if (named.length === 0) return String(count);
+
+  if (rest <= 0) return andList(named);
+
+  return andList([...named, countWords(rest, OTHER_NOUN)]);
+}
+
+/** A kind's name in words: an offered one's own, any other as Slack writes it. */
+function chatReactionName(kind: string): string {
+  return isOfferedReaction(kind) ? MANAGER_CHAT_REACTION_FACES[kind].name : slackName(kind);
+}
+
+/**
+ * Who gave a reaction, as its chip says it to a reader: who gave it, as
+ * `chatReactionGivers` names them, and an offered kind by its name, any
+ * other as Slack writes it. "You and Ada Lovelace reacted with thumbs up",
+ * "2 reacted with :tada:".
+ */
+export function chatReactionWords(reaction: ManagerChatReactionCount): string {
+  return `${chatReactionGivers(reaction)} reacted with ${chatReactionName(reaction.kind)}`;
+}
+
+/** What a reaction's card says under its emoji: who gave it, and what they did, its kind as Slack writes it. */
+export interface ChatReactionCard {
+  readonly who: string;
+  readonly what: string;
+}
+
+/** A reaction's card, as Slack's hangs over a reaction: "You and Ada Lovelace", "reacted with :thumbsup:". */
+export function chatReactionCard(reaction: ManagerChatReactionCount): ChatReactionCard {
+  return { who: chatReactionGivers(reaction), what: `reacted with ${slackName(reaction.kind)}` };
 }
 
 /** What the press that opens a message's work under it, or folds it away, says, by whether it stands open. */

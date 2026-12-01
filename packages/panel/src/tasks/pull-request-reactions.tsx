@@ -27,6 +27,7 @@ import type { GitHubPerson, ReactionGroup } from "@repo/features/agent-wire";
 import {
   ADD_REACTION_WORDS,
   REACTION_FACES,
+  reactedWho,
   reactedWords,
 } from "@repo/features/pull-request-model";
 import {
@@ -162,6 +163,7 @@ function ReactionPill({
       emoji={face.emoji}
       count={reaction.count}
       label={reactedWords(names, reaction.count, face.name)}
+      card={{ who: reactedWho(names, reaction.count), what: `reacted with ${face.name}` }}
       reacted={mine}
       onPress={press?.onPress}
       busy={press?.busy}

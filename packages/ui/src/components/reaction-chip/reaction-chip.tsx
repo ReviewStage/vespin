@@ -2,6 +2,7 @@ import { formatCount } from "@repo/features/number-format";
 import type { ReactNode } from "react";
 import { Badge } from "../badge/badge.js";
 import { CHIP_LOOK, CHIP_SIZE, Chip } from "../chip/chip.js";
+import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { GAP, Inline, LAYOUT_ELEMENT } from "../layout/layout.js";
 import { Tooltip } from "../tooltip/hint.js";
 
@@ -12,7 +13,10 @@ import { Tooltip } from "../tooltip/hint.js";
  * face at rest, in a soft accent tint, outline, and words where the reader gave it (`aria-pressed`), as a
  * pull request's and a Manager chat's reactions both stand. Its emoji and
  * count are drawn alone, and what it says to a reader and in its tooltip
- * is its caller's words (`label`), who gave it. One that may not be pressed
+ * is its caller's words (`label`), who gave it. Where its caller says who
+ * gave it apart from what they did (`card`), resting on it hangs a card in
+ * the pill's place: who gave it, the reader as "You", as its name, and what
+ * they did under it ("reacted with :tada:"). One that may not be pressed
  * is a `Badge` in the same box, lit where it is the reader's. A busy one,
  * whose change is out, pulses until it is answered (`Chip`'s `busy`).
  *
@@ -24,6 +28,14 @@ import { Tooltip } from "../tooltip/hint.js";
 /** What a reaction row is named, to a reader. */
 const REACTIONS_WORDS = "Reactions";
 
+/** What a reaction's card says under its emoji: who gave it, the reader as "You", and what they did. */
+export interface ReactionCardWords {
+  /** Who gave it: "You, Ada Lovelace, and 2 others". */
+  readonly who: string;
+  /** What they did: "reacted with :tada:". */
+  readonly what: string;
+}
+
 export interface ReactionChipProps {
   /** The reaction's emoji, drawn alone. */
   emoji: string;
@@ -33,6 +45,8 @@ export interface ReactionChipProps {
   label: string;
   /** Whether the reader gave it, which lights it. */
   reacted: boolean;
+  /** Who gave it apart from what they did, which a card says in the tooltip's place; the tooltip alone where absent. */
+  card?: ReactionCardWords | undefined;
   /** Gives the reader's own or takes it back; none where it may not be pressed. */
   onPress?: (() => void) | undefined;
   /** Whether its change is out, which it pulses for. */
@@ -41,12 +55,22 @@ export interface ReactionChipProps {
   disabled?: boolean | undefined;
 }
 
+/** A reaction's card: who gave it as its name, and what they did under it. */
+function ReactionCard({ words }: { words: ReactionCardWords }): React.JSX.Element {
+  return (
+    <HoverCard data-reaction-card="">
+      <HoverCardHead name={words.who} sub={words.what} />
+    </HoverCard>
+  );
+}
+
 /** One reaction, an item of its `ReactionRow`: a press where it may be changed, a badge where it may not. */
 export function ReactionChip({
   emoji,
   count,
   label,
   reacted,
+  card,
   onPress,
   busy = false,
   disabled = false,
@@ -62,7 +86,7 @@ export function ReactionChip({
 
   return (
     <li>
-      <Tooltip label={label}>
+      <Tooltip label={label} card={card === undefined ? undefined : <ReactionCard words={card} />}>
         {onPress === undefined ? (
           <span className="flex" role="img" aria-label={label}>
             <Badge lit={reacted}>{face}</Badge>
