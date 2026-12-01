@@ -15,7 +15,7 @@ faq:
     a: "Devin connects to [GitHub](https://docs.devin.ai/integrations/gh), [GitLab](https://docs.devin.ai/integrations/gitlab), [Bitbucket](https://docs.devin.ai/integrations/bitbucket), and on Enterprise, [Azure DevOps](https://docs.devin.ai/enterprise/integrations/azure-devops). Vespin works only with GitHub."
 ---
 
-Devin is Cognition's autonomous coding agent, sold on Cognition's own usage plans, and it runs in Cognition's cloud, in the Devin Desktop app, and in the Devin CLI. Vespin doesn't have an agent of its own. It runs Anthropic's Claude Code and OpenAI's Codex on your own Claude or ChatGPT plan or API key, in a cloud sandbox for each agent or on your own machines. The main question is whose agent you want, and which bill it runs on.
+Devin is Cognition's autonomous coding agent, sold on Cognition's own usage plans, and it runs in Cognition's cloud, in the Devin Desktop app, and in the Devin CLI. Vespin doesn't make a coding agent of its own: every agent in it, Managers included, runs Anthropic's Claude Code or OpenAI's Codex on your own Claude or ChatGPT plan or API key, in a cloud sandbox for each agent or on your own machines. The main question is whose agent you want, and which bill it runs on.
 
 We build Vespin, so read this with that in mind. We checked every Devin fact below on Cognition's own pages on November 30, 2026, and we link each one.
 
@@ -34,7 +34,7 @@ We build Vespin, so read this with that in mind. We checked every Devin fact bel
 
 ## Whose agent, whose bill
 
-Devin is a product with its own models and router. Its paid plans include a daily and weekly [usage quota](https://docs.devin.ai/admin/billing/self-serve) shared across Devin's cloud, desktop, and CLI, with extra usage billed at API pricing. Teams pay a flat $80 a month in prepaid credits shared by the team, and each Teams member can run up to 2 cloud sessions at a time in a free mode on Cognition's SWE-2 model. On Pro, Max, and Teams you can [link a personal ChatGPT Go, Plus, or Pro plan](https://docs.devin.ai/admin/billing/chatgpt) so GPT model usage is billed to it, while other models and the cloud machine time still use Devin's quota.
+Devin is a product with its own models and router. Its paid plans include a daily and weekly [usage quota](https://docs.devin.ai/admin/billing/self-serve) shared across Devin's cloud, desktop, and CLI, with extra usage billed at API pricing. Teams pay a flat $80 a month in prepaid credits shared by the team, and each Teams member can run up to 2 cloud sessions at a time in a [free mode](https://docs.devin.ai/admin/billing/self-serve) on Cognition's SWE-2 model. On Pro, Max, and Teams you can [link a personal ChatGPT Go, Plus, or Pro plan](https://docs.devin.ai/admin/billing/chatgpt) so GPT model usage is billed to it, while other models and the cloud machine time still use Devin's quota.
 
 Vespin bills no model usage. Claude Code and Codex run on the plan or key you already have, and their usage counts toward that plan as it would on your laptop. You can add several plans and keys, and a turn starts on the first with room. The app is free, and so are agents on your own machines. Each workspace gets $10 of cloud usage a month, and more needs billing set up.
 
@@ -46,9 +46,9 @@ Vespin's cloud agents each get a Linux sandbox with a checkout of your repositor
 
 ## Working as a team
 
-Devin's Teams plan adds shared sessions, SSO, and per-member usage tiers, and Enterprise adds VPC deployment and more admin controls ([pricing](https://devin.ai/pricing)). Devin also offers a code review product, Devin Review.
+Devin's Teams plan adds shared sessions, SSO, and per-member usage tiers, and Enterprise adds VPC deployment and more admin controls ([pricing](https://devin.ai/pricing)). Devin also offers a code review product, [Devin Review](https://docs.devin.ai/work-with-devin/devin-review).
 
-In Vespin, the workspace is shared: teammates see each other's tasks and agents, can message an agent, and can fork one to carry on with their own plan. When an agent needs a decision, an answer, a to-do done by hand, or a review it posts a thread to your inbox. A Manager, a long-lived agent you hand work to, starts and follows agents for you, and Memory keeps the team's settled facts for every later agent. A Slack bot starts agents from a mention, and automations start them on a schedule or a GitHub or Sentry event.
+In Vespin, the workspace is shared: teammates see each other's tasks and agents, can message an agent, and can fork one to carry on with their own plan. When an agent needs a decision, an answer, a to-do done by hand, or a review, it posts a thread to your inbox. A Manager, a long-lived agent you hand work to, starts and follows agents for you, and Memory keeps the team's settled facts for every later agent. A Slack bot starts agents from a mention, and automations start them on a schedule or a GitHub or Sentry event.
 
 ## When Devin is the better choice
 
