@@ -1,8 +1,9 @@
 name: iOS simulators
 
 # The iOS app built and driven on the simulators, which only a Mac can do,
-# on every pull request that touches the app, its design system, or this
-# workflow, and by hand on any branch (`gh workflow run ios-simulators.yml
+# on every pull request that touches the app, its design system, the brand
+# assets and the pnpm patches its native build takes, or this workflow, and
+# by hand on any branch (`gh workflow run ios-simulators.yml
 # --ref <branch>`). A pull request runs only the flows its change affects,
 # as `apps/mobile/scripts/affected-flows.sh` chooses them from what it
 # changed (`apps/mobile/maestro/affected-flows.json`), and none where it
@@ -36,6 +37,8 @@ on:
     paths:
       - apps/mobile/**
       - packages/ui-native/**
+      - packages/brand/**
+      - patches/**
       - .github/workflows/ios-simulators.yml
   workflow_dispatch:
     inputs:
