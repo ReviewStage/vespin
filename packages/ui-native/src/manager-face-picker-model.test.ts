@@ -2,12 +2,14 @@
 
 import { emojiGroups } from "@repo/features/emoji-model";
 import type { ManagerFace } from "@repo/features/manager-face";
+import { glyphChoices } from "@repo/features/section-icon-model";
 import { VIEW_CHOICE_LIST_BOUNDS } from "@repo/features/view-choice-wire";
 import { describe, expect, it } from "vitest";
 import {
   FACE_TAB,
   type FacePickerState,
   faceGroups,
+  openingTab,
   recentFaces,
 } from "./manager-face-picker-model.js";
 
@@ -35,6 +37,7 @@ const STATE: FacePickerState = {
   color: "gray",
   recent: [],
   standing: STANDING,
+  glyphs: glyphChoices(["Cat", "Rocket", "BookOpen", "Star"]),
   emoji: EMOJI,
 };
 
@@ -64,13 +67,14 @@ describe("faceGroups", () => {
     ]);
   });
 
-  // Note that the regression this catches is a search that finds no emoji by its name, drops a typed emoji, or stops finding a character.
+  // Note that the regression this catches is a search that finds no emoji by its name, drops a typed emoji, or stops finding a character or a glyph.
   it.each([
     { query: "fox", found: [["Emoji", ["🦊"]]] },
     {
       query: "cat",
       found: [
         ["Characters", ["Cat"]],
+        ["Icons", ["Cat"]],
         ["Emoji", ["🐱"]],
       ],
     },
@@ -78,6 +82,32 @@ describe("faceGroups", () => {
     { query: "zebra", found: [] },
   ])("finds $query", ({ query, found }) => {
     expect(listed({ ...STATE, query })).toEqual(found);
+  });
+
+  // Note that the regression this catches is an Icons tab that loses Suggested's lead, or a glyph tap that drops the standing character a build before glyph faces draws, or the swatch's color.
+  it("offers Suggested then every other glyph on the Icons tab, a tap picking the glyph over the standing character in the swatch's color", () => {
+    const groups = faceGroups({ ...STATE, tab: FACE_TAB.ICONS, color: "teal" });
+
+    expect(groups.map((group) => [group.name, group.cells.map((cell) => cell.label)])).toEqual([
+      ["Suggested", ["Star", "Rocket"]],
+      ["All icons", ["Book open", "Cat"]],
+    ]);
+    expect(groups[1]?.cells[1]?.face).toEqual({ character: "planet", color: "teal", glyph: "cat" });
+  });
+
+  // Note that the regression this catches is Recent keying a glyph face by its name, which collides with the character of the same word, so a tap on one picks the other.
+  it("tells Recent's faces apart by their place, so a cat glyph and the cat character both stand", () => {
+    const recent: ManagerFace[] = [
+      { character: "ghost", color: "red", glyph: "cat" },
+      { character: "cat", color: "blue" },
+    ];
+
+    const [recentGroup] = faceGroups({ ...STATE, recent });
+
+    expect(recentGroup?.cells.map((cell) => [cell.key, cell.label])).toEqual([
+      ["0", "Cat"],
+      ["1", "Cat"],
+    ]);
   });
 
   it("offers every emoji by category on the Emoji tab, the one standing on its disc", () => {
@@ -90,6 +120,13 @@ describe("faceGroups", () => {
     ]);
     expect(groups[1]?.cells[0]).toMatchObject({ disc: true, picked: true });
     expect(groups[0]?.cells[0]).toMatchObject({ disc: false, picked: false });
+  });
+});
+
+describe("openingTab", () => {
+  // Note that the regression this catches is a glyph face opening the sheet on Characters, where nothing it wears stands.
+  it("opens a glyph face on Icons", () => {
+    expect(openingTab({ character: "cat", color: "red", glyph: "book-open" })).toBe(FACE_TAB.ICONS);
   });
 });
 
