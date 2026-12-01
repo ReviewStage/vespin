@@ -141,7 +141,6 @@ export const hostRefusedRest = Effect.fnUntraced(function* (options: HostRefused
   report(
     `${PRODUCT_NAME} host: ${PRODUCT_NAME} refused this box's secret, so it was removed. Connect it again to follow its agents.`,
   );
-  // Note that the rest ends once the record no longer stands refused on the secret it was handed.
   yield* hostDeviceWhen(
     stateRoot,
     (kept) =>
