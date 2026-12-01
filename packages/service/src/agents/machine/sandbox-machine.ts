@@ -292,7 +292,7 @@ const LINK_AGY_SESSIONS = [
   `install -d -o ${AGENT_USER} -g ${AGENT_USER} -m 0700 $(dirname ${HOME_AGY_FOLDER}) ${HOME_AGY_FOLDER} ${DRIVE_AGY_SESSIONS} ${AGY_FOLDER.SESSIONS.map((folder) => `${DRIVE_AGY_SESSIONS}/${folder}`).join(" ")}`,
   ...AGY_FOLDER.SESSIONS.map(
     (folder) =>
-      `if [ ! -L ${HOME_AGY_FOLDER}/${folder} ]; then if [ -d ${HOME_AGY_FOLDER}/${folder} ]; then cp -a ${HOME_AGY_FOLDER}/${folder}/. ${DRIVE_AGY_SESSIONS}/${folder}/ && rm -rf ${HOME_AGY_FOLDER}/${folder}; fi; ln -s ${DRIVE_AGY_SESSIONS}/${folder} ${HOME_AGY_FOLDER}/${folder}; chown -h ${AGENT_USER}:${AGENT_USER} ${HOME_AGY_FOLDER}/${folder}; fi`,
+      `if [ ! -L ${HOME_AGY_FOLDER}/${folder} ]; then if [ -d ${HOME_AGY_FOLDER}/${folder} ]; then cp -a ${HOME_AGY_FOLDER}/${folder}/. ${DRIVE_AGY_SESSIONS}/${folder}/; rm -rf ${HOME_AGY_FOLDER}/${folder}; fi; ln -s ${DRIVE_AGY_SESSIONS}/${folder} ${HOME_AGY_FOLDER}/${folder}; chown -h ${AGENT_USER}:${AGENT_USER} ${HOME_AGY_FOLDER}/${folder}; fi`,
   ),
 ];
 
