@@ -501,21 +501,24 @@ export function taskListCollections(
     // The agents that stand in the live queries, every agent but those held apart, by plan, with what each plan's derive together; a plan holding none is held apart from the queries.
     const tallies = planTallies((agentId) => pastGrace.get(agentId));
 
-    const continuedMoves = continuations.subscribeChanges((changes) => {
-      const moved = new Set<string>();
+    const continuedMoves = continuations.subscribeChanges(
+      (changes) => {
+        const moved = new Set<string>();
 
-      for (const change of changes) {
-        const { agentId } = change.value;
+        for (const change of changes) {
+          const { agentId } = change.value;
 
-        if (agentId === undefined) continue;
-        moved.add(agentId);
+          if (agentId === undefined) continue;
+          moved.add(agentId);
 
-        if (change.type === "delete") continuedBy.delete(agentId);
-        else continuedBy.set(agentId, change.value.continuedBy);
-      }
+          if (change.type === "delete") continuedBy.delete(agentId);
+          else continuedBy.set(agentId, change.value.continuedBy);
+        }
 
-      archived.continued(moved);
-    });
+        archived.continued(moved);
+      },
+      { includeInitialState: false },
+    );
 
     yield* Effect.addFinalizer(() => Effect.sync(() => continuedMoves.unsubscribe()));
 
@@ -654,15 +657,18 @@ export function taskListCollections(
     );
 
     // Note that a grace marked or let go moves its plan's tally, under the plan it stood under and the one it stands under now.
-    const gracedMoves = pastGrace.subscribeChanges((changes) => {
-      tallies.graced(
-        changes.flatMap((change) =>
-          change.previousValue === undefined
-            ? [change.value]
-            : [change.value, change.previousValue],
-        ),
-      );
-    });
+    const gracedMoves = pastGrace.subscribeChanges(
+      (changes) => {
+        tallies.graced(
+          changes.flatMap((change) =>
+            change.previousValue === undefined
+              ? [change.value]
+              : [change.value, change.previousValue],
+          ),
+        );
+      },
+      { includeInitialState: false },
+    );
 
     yield* Effect.addFinalizer(() => Effect.sync(() => gracedMoves.unsubscribe()));
 

@@ -122,8 +122,7 @@ appId: dev.vespin.ios
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn:
-    id: "switcher-settings"
+- tapOn: "Settings(, .*)?"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Memory"

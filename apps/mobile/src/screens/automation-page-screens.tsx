@@ -73,7 +73,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { editAutomationRoute } from "../automations/automation-editor-route.js";
 import { automationRoute, automationRunsRoute } from "../automations/automation-routes.js";
 import {
@@ -568,9 +568,21 @@ export function WorkspaceRunsList({
   const onOwnTab = useOnOwnTab();
   const now = useMinute();
   const [shown, setShown] = useState<RunsShown>(RUNS_SHOWN.ALL);
-  const tokens = searchTokens(search);
-  const runs = read.rows?.filter((run) => matchesTokens([run.automation.name], tokens));
-  const kept = runs === undefined ? [] : shownRuns(runs, shown);
+  const rows = read.rows;
+
+  const runs = useMemo(() => {
+    const tokens = searchTokens(search);
+
+    return rows?.filter((run) => matchesTokens([run.automation.name], tokens));
+  }, [rows, search]);
+
+  const kept = useMemo(() => (runs === undefined ? [] : shownRuns(runs, shown)), [runs, shown]);
+
+  // Note that a run that starts stands at the top, so the list holds a reader scrolled down it where they read and says how many started, a change of which runs it shows or of the search counting none.
+  const newAbove = useMemo(
+    () => ({ keys: kept.map(runKey), narrowing: [shown, search] }),
+    [kept, shown, search],
+  );
 
   const narrowing = {
     label: AUTOMATIONS_TABS_HEARD.RUNS_SHOWN,
@@ -606,6 +618,7 @@ export function WorkspaceRunsList({
       narrowing={narrowing}
       searched={search}
       empty={empty}
+      newAbove={newAbove}
     >
       <RowForEach data={kept} keyOf={runKey}>
         {(run) => (

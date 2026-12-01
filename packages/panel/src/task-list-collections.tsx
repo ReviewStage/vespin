@@ -509,11 +509,14 @@ function numberIndexOf(tasks: Collection<TaskSummary, string>): NumberIndex {
   const index: NumberIndex = { byNumber: new Map(), numberOf: new Map() };
 
   for (const [key, task] of tasks.entries()) fileNumber(index, key, task.number);
-  tasks.subscribeChanges((changes) => {
-    for (const change of changes) {
-      fileNumber(index, change.key, change.type === "delete" ? undefined : change.value.number);
-    }
-  });
+  tasks.subscribeChanges(
+    (changes) => {
+      for (const change of changes) {
+        fileNumber(index, change.key, change.type === "delete" ? undefined : change.value.number);
+      }
+    },
+    { includeInitialState: false },
+  );
   numberIndexes.set(tasks, index);
 
   return index;
@@ -591,16 +594,19 @@ export function useSteppedTasks(step: string | undefined): readonly TaskSummary[
       const index = numberIndexOf(tasks);
 
       // Note that a row read last is heard too, since a task numbered so no longer is filed under its new number by now.
-      const subscription = tasks.subscribeChanges((changes) => {
-        const moved = changes.some(
-          ({ key }) =>
-            key === step ||
-            (number !== undefined && index.numberOf.get(key) === number) ||
-            held.current.some((task) => task.id === key),
-        );
+      const subscription = tasks.subscribeChanges(
+        (changes) => {
+          const moved = changes.some(
+            ({ key }) =>
+              key === step ||
+              (number !== undefined && index.numberOf.get(key) === number) ||
+              held.current.some((task) => task.id === key),
+          );
 
-        if (moved) heard();
-      });
+          if (moved) heard();
+        },
+        { includeInitialState: false },
+      );
 
       return () => subscription.unsubscribe();
     },

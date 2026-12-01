@@ -949,11 +949,10 @@ function rowFace(face: TaskRowFace | undefined, pictureOf: (userId: string) => s
   return { assignee };
 }
 
-/** A task's path, as the bar names it: its repository's name and its key. */
+/** A task's path, as the bar names it: its repository's `owner/name`, as the panel's crumb names it, and its key. */
 function taskPath(task: TaskSummary, workspace: Workspace | undefined): readonly string[] {
-  const repository = task.repository?.split("/").at(-1);
-
-  return [repository, keyOf(task, workspace)].filter(
+  // Note that a task with no repository holds null, which never stands in the path.
+  return [task.repository ?? undefined, keyOf(task, workspace)].filter(
     (step): step is string => step !== undefined && step !== "",
   );
 }
@@ -1579,14 +1578,45 @@ function notRead(
   return <EmptyState title={READING_TASKS} symbol={GLYPH.TASK} loading />;
 }
 
-/** Whether the tree lists no task at all. */
-function treeEmpty(tree: TaskTree): boolean {
+/** The tree's groups, in the order the list draws them. */
+function treeGroups(tree: TaskTree) {
   return [
     ...(tree.pinned === undefined ? [] : [tree.pinned]),
     ...(tree.following === undefined ? [] : [tree.following]),
     ...tree.sections,
     ...tree.tasks,
-  ].every((group) => group.rows.length === 0);
+  ];
+}
+
+/**
+ * The tasks the tree draws, by id, in the order it draws them: the rows of
+ * each group not folded shut, My tasks' sections and groups none while My
+ * tasks stands folded, and a sub-task only under a parent opened, as
+ * `TreeSections` and `FoldedRows` draw them, so a task a fold hides counts
+ * no new row.
+ */
+function shownTaskIds(tree: TaskTree, hold: TreeHold): readonly string[] {
+  const underMyTasks = new Set([...tree.sections, ...tree.tasks]);
+
+  return treeGroups(tree)
+    .filter((group) => !(group.title !== undefined && hold.folded(group)))
+    .filter((group) => !(underMyTasks.has(group) && hold.tasksFolded))
+    .flatMap((group) => {
+      // Note that a row stands where each row above it at a shallower depth, its parents, stands open.
+      const open: boolean[] = [];
+
+      return group.rows.flatMap((row) => {
+        const shown = row.depth === 0 || open[row.depth - 1] === true;
+        open[row.depth] = shown && hold.opened.has(row.task.id);
+
+        return shown ? [row.task.id] : [];
+      });
+    });
+}
+
+/** Whether the tree lists no task at all. */
+function treeEmpty(tree: TaskTree): boolean {
+  return treeGroups(tree).every((group) => group.rows.length === 0);
 }
 
 type TasksTreeProps = {
@@ -1625,6 +1655,16 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   const found = listing.found;
 
+  // Note that a task landing at the top of the list holds a reader scrolled down it where they read and says how many landed, a change of workspace counting none.
+  const newAbove = useMemo(
+    () => ({
+      keys: treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
+      shown: shownTaskIds(tree, hold),
+      narrowing: [listing.workspace?.id],
+    }),
+    [tree, hold, listing.workspace?.id],
+  );
+
   if (search.trim() !== "") {
     if (found.length === 0) {
       // Note that the list found nothing says so only once the service's search of the words typed has answered too, since a task past the list comes only with it.
@@ -1658,7 +1698,13 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   // Note that an empty workspace still draws Managers, whose + is the phone's one New Manager, with No tasks said under it only once the tasks are read.
   return (
-    <RowList look={look} selected={selected} onSelect={open} onRefresh={onRefresh}>
+    <RowList
+      look={look}
+      selected={selected}
+      onSelect={open}
+      onRefresh={onRefresh}
+      newAbove={newAbove}
+    >
       <TreeSections listing={listing} hold={hold} managers={managers} />
       {treeEmpty(tree) && read === TASKS_READ.READY ? (
         <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
@@ -2158,8 +2204,14 @@ function assigneeChoices(
   ];
 }
 
-/** The task's head: its name, its chips, each opening its menu, who follows it, and who created it and when. */
-function OverviewHead({ overview }: { readonly overview: TaskOverview }) {
+/** The task's head: its name, its chips, each opening its menu, who follows it, and who created it and when; telling `onUnderBar` once it has scrolled under the bar. */
+function OverviewHead({
+  overview,
+  onUnderBar,
+}: {
+  readonly overview: TaskOverview;
+  readonly onUnderBar?: ((under: boolean) => void) | undefined;
+}) {
   const now = useMinute();
   const { task } = overview;
   useStandingDrawnCount(task);
@@ -2175,6 +2227,7 @@ function OverviewHead({ overview }: { readonly overview: TaskOverview }) {
   return (
     <TaskHead
       name={task.name}
+      onUnderBar={onUnderBar}
       status={task.status}
       priority={task.priority}
       assignee={
@@ -3755,9 +3808,12 @@ function OverviewPage({
   asking,
   drawn,
   chrome,
+  onHeadUnderBar,
 }: {
   /** What the page holds of its description edited in place, its section editing it where a tap on its words starts; none edits it in the sheet. */
   readonly chrome?: InlineChrome | undefined;
+  /** Told whether the task's head has scrolled under the bar, so a pushed page's bar names the task then; none where the bar keeps its path. */
+  readonly onHeadUnderBar?: ((under: boolean) => void) | undefined;
   readonly overview: TaskOverview;
   readonly onRefresh: () => Promise<void>;
   /** Archive and Permanently delete on its agents' rows, each asked first by the row pressed (`useAgentRowAsk`). */
@@ -3804,7 +3860,7 @@ function OverviewPage({
   return (
     <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={onRefresh}>
       <ListSection>
-        <OverviewHead overview={overview} />
+        <OverviewHead overview={overview} onUnderBar={onHeadUnderBar} />
       </ListSection>
       <OverviewRelations overview={overview} />
       <OverviewAgents overview={overview} asking={asking} />
@@ -4303,6 +4359,8 @@ export function TaskScreen() {
 
   // What the page holds of its description edited in place, its section editing it, so its Done stands in the bar and what an `@` offers docks over the keyboard.
   const chrome = useInlineChrome();
+  // Note that the bar names the task's path while its heading stands in sight, and the task itself once the heading scrolls under the bar, as the web's bar takes the task's name.
+  const [headUnder, setHeadUnder] = useState(false);
 
   const menu =
     overview === undefined
@@ -4337,8 +4395,12 @@ export function TaskScreen() {
           title:
             overview === undefined
               ? ""
-              : taskPath(overview.task, overview.workspace).join(PATH_PART),
-          headerTitleStyle: { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
+              : headUnder
+                ? overview.task.name
+                : taskPath(overview.task, overview.workspace).join(PATH_PART),
+          headerTitleStyle: headUnder
+            ? { ...BAR_TITLE.SCREEN, color: colors.TEXT }
+            : { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
         }}
       />
       {/* Note that while the description is edited in place, Done stands in the bar in ⋯'s place, as Notes and Notion stand it. */}
@@ -4368,6 +4430,7 @@ export function TaskScreen() {
               asking={asking}
               drawn={drawn}
               chrome={chrome}
+              onHeadUnderBar={setHeadUnder}
             />
           ) : read && !found.seeking ? (
             <EmptyState title={TASK_NOT_FOUND} symbol={GLYPH.NOT_FOUND} />
