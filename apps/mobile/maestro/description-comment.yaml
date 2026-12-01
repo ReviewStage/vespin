@@ -228,7 +228,12 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: description-words-marked
-- tapOn: "Context"
+# Note that the press lands on the word, near the heading's start, since the
+# heading's words stand as one element as wide as the page, whose center is
+# past the word, where a press opens the field.
+- tapOn:
+    text: "Context"
+    point: "8%,50%"
 - assertVisible: "Is this the right heading?"
 - waitForAnimationToEnd
 - takeScreenshot: description-words-mark-opened
