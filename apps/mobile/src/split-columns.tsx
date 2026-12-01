@@ -21,8 +21,9 @@ import {
   useEffect,
   useState,
 } from "react";
-import { Dimensions } from "react-native";
+import { Dimensions, useWindowDimensions } from "react-native";
 import type {
+  SplitBehavior,
   SplitColumnMetrics,
   SplitDisplayMode,
   SplitHostCommands,
@@ -45,15 +46,46 @@ const DISPLAY_MODE = {
   ONE_OVER: "oneOverSecondary",
   /** The sidebar and the list beside the page. */
   TWO_BESIDE: "twoBesideSecondary",
+  /** The sidebar and the list over the page. */
+  TWO_OVER: "twoOverSecondary",
+  /** The sidebar and the list pushing the page aside. */
+  TWO_DISPLACE: "twoDisplaceSecondary",
   /** The page alone. */
   PAGE_ALONE: "secondaryOnly",
+  /** The system's own choice for the window. */
+  AUTOMATIC: "automatic",
 } as const satisfies Record<string, SplitDisplayMode>;
 
 /** The system split view's columns the app brings forward, as react-native-screens names them. */
 const SPLIT_COLUMN = {
   SIDEBAR: "primary",
+  LIST: "supplementary",
   PAGE: "secondary",
 } as const satisfies Record<string, SplitNavigableColumn>;
+
+/**
+ * How the system's split view stands its sidebar and list beside the page,
+ * by the window's shape: over the page in an upright window, which stands
+ * the page alone at its full width, as Mail and Notes stand a message or a
+ * note held upright; the system's own choice in a wide one, the columns
+ * beside each other.
+ */
+const SPLIT_BEHAVIOR = {
+  UPRIGHT: "overlay",
+  WIDE: "automatic",
+} as const satisfies Record<string, SplitBehavior>;
+
+/** Where a pick in an upright iPad's sidebar steps it aside to: the place's list, over the page, or the page itself. */
+export const SIDEBAR_STEP = {
+  /** A place with a list, which stands over the page, as Mail's mailboxes give way to a mailbox's messages. */
+  LIST: "list",
+  /** A task, an agent, or a place whose page stands beside a list in a wide window, whose page stands alone upright. */
+  PAGE: "page",
+  /** A place whose list stands aside at no width, as the Inbox feed's, whose page stands alone upright and beside the sidebar in a wide window. */
+  LIST_ASIDE: "list-aside",
+} as const;
+
+export type SidebarStep = (typeof SIDEBAR_STEP)[keyof typeof SIDEBAR_STEP];
 
 /** The system's split view at the root, once it stands, for the page to be brought forward. */
 let splitHost: SplitHostCommands | null = null;
@@ -84,6 +116,13 @@ export function keepSplitHost(commands: SplitHostCommands | null): void {
   splitHost = commands;
 }
 
+/** Whether the window stands upright, taller than wide, where the system's split view stands the page alone and the sidebar and the list over it. */
+function isUpright(): boolean {
+  const { width, height } = Dimensions.get("window");
+
+  return width < height;
+}
+
 /**
  * Brings the picked row's page forward on an iPad held upright, where the
  * system's split view stands the sidebar and the list over the page rather
@@ -98,35 +137,56 @@ export function showPickedPage(): void {
   splitHost?.show(SPLIT_COLUMN.PAGE);
 }
 
-/** The display mode an upright iPad's sidebar steps aside to once a pick is made in it: the list beside the page, as Mail's mailboxes step aside once a mailbox is picked. */
+/**
+/** The display mode a wide iPad's folded sidebar steps aside to once a pick is made in it: the list beside the page, as Mail's mailboxes step aside once a mailbox is picked. */
 const SIDEBAR_ASIDE_MODE = DISPLAY_MODE.ONE_BESIDE;
 
 /** Asks the root split view to stand in a display mode, once it stands (`useSplitSidebar`). */
 let preferMode: ((mode: typeof SIDEBAR_ASIDE_MODE) => void) | null = null;
 
 /**
- * Steps the sidebar aside on an iPad held upright, or a wide one whose
- * sidebar folds for a list widened at an accessibility size, where the
- * system's split view stands it over the list, once a place or a task is
- * picked in it.
- * Note that it asks for the display mode through the split view's own
- * `preferredDisplayMode`, since `show()` does nothing for a column already
- * visible under the overlay, which left the sidebar over the list after a
- * place was picked again (vjipadmain's failure-notice lane); a window
- * standing the sidebar beside the list leaves it standing there, read for
- * the place picked (`listStands`), so the Inbox feed, standing no list,
- * keeps a wide window's sidebar beside it.
+ * Steps the sidebar aside once a place or a task is picked in it, where the
+ * system's split view stands it over the page or the list. On an iPad held
+ * upright, to the place's list over the page, as Mail's mailboxes give way
+ * to a mailbox's messages, or to the page alone for a task, an agent, or a
+ * place whose list stands aside; the list is shown by the split view's own
+ * `show`, which hides the sidebar standing over it (react-native-screens'
+ * patch, since UIKit's own does nothing for a column already visible under
+ * another). On a wide one whose sidebar folds for a list widened at an
+ * accessibility size, to the list beside the page, asked through the split
+ * view's own `preferredDisplayMode`; a wide window standing the sidebar
+ * beside the list leaves it standing there, read for the place picked, so
+ * the Inbox feed, standing no list, keeps a wide window's sidebar beside it.
  */
-export function stepSidebarAside(listStands: boolean): void {
-  if (!APP_SIDEBAR || sidebarBeside(listStands)) return;
+export function stepSidebarAside(step: SidebarStep): void {
+  if (!APP_SIDEBAR) return;
 
-  preferMode?.(SIDEBAR_ASIDE_MODE);
+  if (!isUpright()) {
+    if (!sidebarBeside(step !== SIDEBAR_STEP.LIST_ASIDE)) preferMode?.(SIDEBAR_ASIDE_MODE);
+
+    return;
+  }
+
+  splitHost?.show(step === SIDEBAR_STEP.LIST ? SPLIT_COLUMN.LIST : SPLIT_COLUMN.PAGE);
 }
 
 /** The system split view's display modes that stand its list with the sidebar folded, beside the page or over it, where the system would stand its own sidebar button in the list's bar. */
 const LIST_ALONE_MODES: ReadonlySet<string> = new Set<SplitDisplayMode>([
   DISPLAY_MODE.ONE_BESIDE,
   DISPLAY_MODE.ONE_OVER,
+]);
+
+/** The system split view's display modes that stand its list beside the page, holding New task's compose in its bar beside the page's (`ListComposeContext`), rather than over it or folded away. */
+const LIST_BESIDE_MODES: ReadonlySet<string> = new Set<SplitDisplayMode>([
+  DISPLAY_MODE.ONE_BESIDE,
+  DISPLAY_MODE.TWO_BESIDE,
+  DISPLAY_MODE.TWO_DISPLACE,
+]);
+
+/** The system split view's display modes that stand its sidebar beside the page, or pushing it aside, holding the system's own sidebar button in its bar. */
+const SIDEBAR_BESIDE_MODES: ReadonlySet<string> = new Set<SplitDisplayMode>([
+  DISPLAY_MODE.TWO_BESIDE,
+  DISPLAY_MODE.TWO_DISPLACE,
 ]);
 
 /**
@@ -142,7 +202,39 @@ const SHOW_SIDEBAR: BarAction = {
   onPress: () => splitHost?.show(SPLIT_COLUMN.SIDEBAR),
 };
 
-/** Whether the root split view stands its list beside or over the page, which holds New task's compose (`ListComposeContext`); false wherever none stands, and while it is collapsed to one column or stands the page alone. */
+/**
+ * The system's sidebar button as it stands in the page column's bar while
+ * the page stands alone, in its words and symbol, showing the list over the
+ * page as the system's own does there; the list's own bar then leads with
+ * Show Sidebar, as the system's does, for the sidebar over both. Note that
+ * it stands in the page's own bar because the UIKit bar that would hold the
+ * system's is hidden (react-native-screens' patch).
+ */
+const SHOW_LIST: BarAction = {
+  label: "Show Sidebar",
+  symbol: GLYPH.SHOW_SIDEBAR,
+  onPress: () => splitHost?.show(SPLIT_COLUMN.LIST),
+};
+
+/**
+ * The system's sidebar button as the page column's bar would hold it, for
+ * every page of the column to lead with: none while the list stands beside
+ * the page, whose bar holds it; Show Sidebar, showing the list over the
+ * page, while the page stands alone or under the overlay, as an upright
+ * window stands it; and where the list column stands aside at no width, as
+ * the Inbox feed's does, Show Sidebar for the sidebar itself, unless the
+ * sidebar stands beside the page.
+ */
+function pageButton(mode: string, listAside: boolean): BarAction | undefined {
+  if (listAside) return SIDEBAR_BESIDE_MODES.has(mode) ? undefined : SHOW_SIDEBAR;
+
+  return LIST_BESIDE_MODES.has(mode) ? undefined : SHOW_LIST;
+}
+
+/** The system's sidebar button as a page column's pages lead with it (`pageButton`); none wherever no system split view stands, or it is collapsed. */
+const PageButtonContext = createContext<BarAction | undefined>(undefined);
+
+/** Whether the root split view stands its list beside the page, holding New task's compose (`ListComposeContext`); false wherever none stands, while it is collapsed to one column, and while the list stands over the page, aside, or folded away. */
 const ListStandsContext = createContext(false);
 
 /**
@@ -231,26 +323,38 @@ export function useColumnWidths(feedAlone: boolean) {
   return columnMetrics(sidebar, list, floored);
 }
 
-/** The display mode a split view opens in, which no event reports: the sidebar beside the list where the window stands it there (`sidebarBeside`), and folded otherwise. */
+/** The display mode a split view opens in, which no event reports: the page alone in an upright window, under the overlay split behavior; the sidebar beside the list where a wide window stands it there (`sidebarBeside`), and folded otherwise. */
 function openingMode(): string {
+  if (isUpright()) return DISPLAY_MODE.PAGE_ALONE;
+
   return sidebarBeside() ? DISPLAY_MODE.TWO_BESIDE : DISPLAY_MODE.ONE_BESIDE;
 }
 
 /**
- * Whether the root split view stands its list with the sidebar folded, read
- * from the system's own display mode as it changes (the toggle, the swipe, a
- * turn of the iPad) and from its collapse to one column, where no list
- * stands beside the page, as the split view's props to hand it and the
- * Show Sidebar its list's bar leads with.
+ * The root split view's display, by the window's shape and its list column's:
+ * an upright window stands the page alone at its full width, the list and
+ * the sidebar over it (`SPLIT_BEHAVIOR`), as Mail and Notes stand theirs,
+ * and a wide one the system's own choice; and what each column's bar leads
+ * with where the system's own sidebar button can't stand, read from the
+ * system's display mode as it changes (the toggle, the swipe, a turn of the
+ * iPad) and from its collapse to one column, where the system's own bar
+ * holds it. Note that an upright window asks only for the page alone, which
+ * changes only as it turns, because the split view applies an asked mode
+ * whenever it changes, and asking again for the page alone after the list
+ * was shown over it put the list away under the reader; a wide one asks for
+ * the list beside the page only as a pick steps its folded sidebar aside
+ * (`stepSidebarAside`), until the split view stands in it.
  */
-export function useSplitSidebar() {
+export function useSplitSidebar(listAside: boolean) {
+  const { width, height } = useWindowDimensions();
+  const upright = width < height;
   const [mode, setMode] = useState(openingMode);
   const [collapsed, setCollapsed] = useState(false);
-  // The display mode a pick in the sidebar asked for, held only until the split view stands in it, so the toggle, the swipe, and a turn of the iPad keep the system's own choice after it.
-  const [preferred, setPreferred] = useState<typeof SIDEBAR_ASIDE_MODE | undefined>(undefined);
+  // The display mode a pick in a wide window's folded sidebar asked for, held only until the split view stands in it, so the toggle, the swipe, and a turn of the iPad keep the system's own choice after it.
+  const [aside, setAside] = useState<typeof SIDEBAR_ASIDE_MODE | undefined>(undefined);
 
   useEffect(() => {
-    preferMode = setPreferred;
+    preferMode = setAside;
 
     return () => {
       preferMode = null;
@@ -260,14 +364,18 @@ export function useSplitSidebar() {
   return {
     /** Show Sidebar while the list stands with the sidebar folded, for its bar to lead with; none otherwise. */
     showSidebar: !collapsed && LIST_ALONE_MODES.has(mode) ? SHOW_SIDEBAR : undefined,
-    /** Whether the list stands beside or over the page, rather than the page alone or the split view collapsed to one column. */
-    listStands: !collapsed && mode !== DISPLAY_MODE.PAGE_ALONE,
-    /** The display mode a pick asked for, or the system's own choice. */
-    preferred: preferred ?? ("automatic" as const),
+    /** The system's sidebar button as the page column's bar would hold it, for its pages to lead with; none while collapsed. */
+    pageButton: collapsed ? undefined : pageButton(mode, listAside),
+    /** Whether the list stands beside the page with New task in its bar, rather than over it, aside, folded away, or the split view collapsed to one column. */
+    listStands: !collapsed && !listAside && LIST_BESIDE_MODES.has(mode),
+    /** How the split view stands its sidebar and list beside the page, by the window's shape. */
+    behavior: upright ? SPLIT_BEHAVIOR.UPRIGHT : SPLIT_BEHAVIOR.WIDE,
+    /** The display mode the window's shape asks for: the page alone upright; wide, the one a pick in a folded sidebar asked for, or the system's own choice. */
+    preferred: upright ? DISPLAY_MODE.PAGE_ALONE : (aside ?? DISPLAY_MODE.AUTOMATIC),
     props: {
       onDisplayModeWillChange: (event: { nativeEvent: { nextDisplayMode: string } }) => {
         setMode(event.nativeEvent.nextDisplayMode);
-        setPreferred(undefined);
+        setAside(undefined);
       },
       onCollapse: () => setCollapsed(true),
       onExpand: () => setCollapsed(false),
@@ -279,7 +387,10 @@ export function useSplitSidebar() {
  * What the root split view tells the columns under it, from its display
  * mode as `useSplitSidebar` reads it: what the list column's bar leads with,
  * Show Sidebar while the list stands with the sidebar folded
- * (`ShowSidebarContext`), then New task's `compose` (`ListComposeContext`).
+ * (`ShowSidebarContext`), then New task's `compose` (`ListComposeContext`);
+ * and what the page column's pages lead with, the system's sidebar button
+ * where its bar would hold it (`useShowSidebarAct`), and New task's compose
+ * where no list stands beside them (`useListStands`).
  */
 export function SplitSidebarProvider({
   sidebar,
@@ -292,21 +403,23 @@ export function SplitSidebarProvider({
 }) {
   return (
     <ListStandsContext value={sidebar.listStands}>
-      <ShowSidebarContext value={sidebar.showSidebar}>
-        <ListComposeContext value={compose}>{children}</ListComposeContext>
-      </ShowSidebarContext>
+      <PageButtonContext value={sidebar.pageButton}>
+        <ShowSidebarContext value={sidebar.showSidebar}>
+          <ListComposeContext value={compose}>{children}</ListComposeContext>
+        </ShowSidebarContext>
+      </PageButtonContext>
     </ListStandsContext>
   );
 }
 
-/** Whether the root split view stands its list beside or over the page, whose bar then holds New task's compose; false wherever no system split view stands. */
+/** Whether the root split view stands its list beside the page, whose bar then holds New task's compose; false wherever no system split view stands. */
 export function useListStands(): boolean {
   return useContext(ListStandsContext);
 }
 
-/** Show Sidebar while the root split view stands its list with the sidebar folded, for a bar to lead with where the system's own button can't stand, as `ListColumn`'s does; none while the sidebar stands, while the split view is collapsed, and wherever none stands. */
+/** The system's sidebar button as the page column's bar would hold it, for a page to lead with where the system's own can't stand: Show Sidebar, showing the list over a page standing alone, or the sidebar beside a list standing aside; none while the list stands beside the page, while the split view is collapsed, and wherever none stands. */
 export function useShowSidebarAct(): BarAction | undefined {
-  return useContext(ShowSidebarContext);
+  return useContext(PageButtonContext);
 }
 
 /** A list that keeps no say over whether it stands, such as one only an iPad draws, which always stands. */

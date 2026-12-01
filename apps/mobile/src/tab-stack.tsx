@@ -14,10 +14,10 @@ import {
 import { Stack } from "expo-router";
 import type { ReactElement } from "react";
 import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
-import { useFeedPagesLead } from "./place-standing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
+import { useShowSidebarAct } from "./split-columns.js";
 
 /**
  * How many screens pushed over a screen in its own tab's stack let it rest
@@ -163,7 +163,7 @@ export function TabStack() {
   const agentBarReads = useAgentRouteBarReads();
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const choosing = useInboxChoosingOn();
-  const feedLead = useFeedPagesLead();
+  const pagesLead = useShowSidebarAct();
 
   return (
     <Stack
@@ -186,11 +186,11 @@ export function TabStack() {
           hidesTabs(route.name, choosing) && {
             unstable_nativeProps: { hidesBottomBarWhenPushed: true },
           }),
-        // Note that a page pushed over the iPad's Activity feed leads with Show Sidebar beside its back button while the sidebar is folded, as UIKit stands its own button beside a pushed page's Back, since the list column holding it elsewhere stands at no width; a page's own leading items replace it.
-        ...(feedLead !== undefined &&
+        // Note that a page pushed in an iPad's page column leads with the system's sidebar button beside its back button where the column's bar would hold it, as UIKit stands its own beside a pushed page's Back, since the UIKit bar holding it is hidden; a page's own leading items replace it.
+        ...(pagesLead !== undefined &&
           !TAB_ROOTS.has(route.name) && {
             headerBackVisible: true,
-            unstable_headerLeftItems: () => [leadingItem(feedLead, colors.TEXT)],
+            unstable_headerLeftItems: () => [leadingItem(pagesLead, colors.TEXT)],
           }),
       })}
     >

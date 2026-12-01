@@ -125,10 +125,10 @@ function AppFrame() {
  * columns changes.
  */
 function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
-  const sidebar = useSplitSidebar();
+  const feedAlone = useFeedStandsAlone();
+  const sidebar = useSplitSidebar(feedAlone);
   const compose = useComposeAction();
   const inspector = useInspectorProps();
-  const feedAlone = useFeedStandsAlone();
   const widths = useColumnWidths(feedAlone);
 
   // Note that the split view's collapse and expand are heard by both the sidebar's standing and the inspector's thread, so each event calls both.
@@ -156,6 +156,7 @@ function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
         presentsWithGesture
         topColumnForCollapsing="secondary"
         columnMetrics={widths}
+        preferredSplitBehavior={sidebar.behavior}
         preferredDisplayMode={signedIn ? sidebar.preferred : "secondaryOnly"}
       >
         <SplitView.Column>
