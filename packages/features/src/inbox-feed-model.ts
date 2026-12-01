@@ -581,7 +581,9 @@ function itemEntry<Holder, Item extends InboxRow>(
     ...reminderFields(reminder),
     ...needFields({
       ask: askWaitsOnReader(item, readerId, now),
-      mention: readerId !== undefined && itemMentions(item, readerId),
+      // Note that a reminder still ahead puts off a mention as it puts off an ask, though the item still reads unread.
+      mention:
+        readerId !== undefined && reminder.remindAt === undefined && itemMentions(item, readerId),
       due: reminder.due,
     }),
     holder,

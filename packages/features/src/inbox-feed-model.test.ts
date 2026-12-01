@@ -329,6 +329,24 @@ describe("feedNeedsYouCount", () => {
     expect(entry?.need).toBeUndefined();
   });
 
+  it("counts no mention the reader put off with a reminder still ahead, though it reads unread", () => {
+    const mention = item("mention", {
+      unread: true,
+      remindAt: NOW + 9_000,
+      digest: inboxDigestOf([memberSaid("mention", `${ADA_LINK} can you look?`)]),
+    });
+
+    const entries = inboxFeedEntries({
+      groups: [{ holder: HOLDER, items: [mention] }],
+      threads: [],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    expect(feedNeedsYouCount(entries)).toBe(0);
+  });
+
   it("counts no mention a plain reply came after, which the reader may have read", () => {
     const replied = item("replied", {
       unread: true,
