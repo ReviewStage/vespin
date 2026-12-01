@@ -29,9 +29,7 @@
  * Cursor's does, though for longer (`GEMINI_UNANSWERED`). Each prompt's
  * answer, its `stopReason` and `usage` as `agy` counted them, is posted as
  * `GEMINI_EVENT.PROMPT_ENDED`, marked `compact` where it answered a
- * compaction. A sandbox's first launch fetches `agy`, which must finish
- * within `AGY_INSTALL_BOUND`, so a download that stalls fails the launch
- * with why rather than holding it until the service gives up on it.
+ * compaction.
  *
  * Conversations. A config naming `agy`'s `session` loads it
  * (`session/load`), and `agy` replays its history as it loads, which the
@@ -182,15 +180,6 @@ const CANCELED_OUTCOME = { outcome: { outcome: "cancelled" } } as const;
 
 /** `agy`'s own command that compacts the conversation, sent as a prompt's words. */
 const COMPACT_COMMAND = "/compact";
-
-/**
- * How long a sandbox's fetch of `agy` (about 100 MB from Google's bucket)
- * and its check may take before the launch fails with why: well past a
- * fetch at any sane speed, and inside the ten minutes a turn's line may
- * wait to be taken up (`TURN_DEADLINE.PICKUP_MS`), with room left for the
- * sandbox's own start.
- */
-const AGY_INSTALL_BOUND = Duration.minutes(4);
 
 /** `agy acp`'s argv: ACP on stdio, telemetry off. */
 const AGY_ARGS = ["acp", "--disable-telemetry"] as const;
