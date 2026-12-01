@@ -15,7 +15,9 @@ import { type RepositoryGuard, readText } from "./guard.ts";
  * adds there is added here by hand. A `runs-on` of `${{ matrix.<key> }}` is
  * held to every value the job's matrix gives that key, its `include` entries
  * among them; any other expression, list, or group fails, since no label can
- * be read from it.
+ * be read from it. A job calling a reusable workflow (`uses:`) runs where that
+ * workflow says, billed here all the same, so an input it hands a runner
+ * through (one named for `runs-on` or a runner) is held to the same labels.
  */
 
 const WORKFLOWS = ".github/workflows";
@@ -43,6 +45,8 @@ const STANDARD_RUNNERS: ReadonlySet<string> = new Set([
   "xcode-27",
 ]);
 
+const RUNNER_INPUT = /runs?[-_]?on|runner/iu;
+
 const MATRIX_KEY = /^\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}$/u;
 
 /** `value` as an object's entries, or none when it is not one. */
@@ -68,8 +72,14 @@ export function runnerProblems(workflow: string): readonly string[] {
   const jobs = entriesOf(entriesOf(parse(workflow)).jobs);
   return Object.entries(jobs).flatMap(([name, value]) => {
     const job = entriesOf(value);
-    // Note that a job calling a reusable workflow (`uses:`) has no runner of its own.
-    if (job["runs-on"] === undefined) return [];
+    if (job["runs-on"] === undefined) {
+      return Object.entries(entriesOf(job.with))
+        .filter(
+          ([input, label]) =>
+            RUNNER_INPUT.test(input) && !(typeof label === "string" && STANDARD_RUNNERS.has(label)),
+        )
+        .map(([input, label]) => `${name}: with.${input} ${JSON.stringify(label)}`);
+    }
     const runsOn = job["runs-on"];
     const key = typeof runsOn === "string" ? MATRIX_KEY.exec(runsOn)?.[1] : undefined;
     const labels = key === undefined ? [runsOn] : matrixValues(job, key);
