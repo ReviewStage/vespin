@@ -21,3 +21,13 @@ h1x-on-2 (1x, flag on, c1cbaa44fc): tasksrec: touch -> first task row drawn 0 ms
   h1x-on-2: tap at +77 s, inside the 240 s window
   h1x-on-2 frames: a-touch+1f 22.617 b-touch+0.5s 23.100 c-touch+1.5s 24.100 d-settled 24.117  -> 4 jpgs
 midpush: headline 1x off/on x2
+h3x-off-1 (3x, flag off, c1cbaa44fc): tasksrec: touch -> first task row drawn 0 ms (frame 1371); touch -> settled Tasks list 1416 ms (frame 1456); touch frame 1371 of 1922 at 60 fps, -1692 ms after the tap stamp; Maestro tap->paint 1135 ms
+  h3x-off-1: tap at +77 s, inside the 240 s window
+  h3x-off-1 frames: a-touch+1f 22.867 b-touch+0.5s 23.350 c-touch+1.5s 24.350 d-settled 24.367  -> 4 jpgs
+h3x-on-1 (3x, flag on, c1cbaa44fc): tasksrec: touch -> first task row drawn 1083 ms (frame 1496); touch -> settled Tasks list 2233 ms (frame 1565); touch frame 1431 of 1950 at 60 fps, -2932 ms after the tap stamp; Maestro tap->paint 1116 ms
+  h3x-on-1: tap at +79 s, inside the 240 s window
+  h3x-on-1 frames: a-touch+1f 23.867 b-touch+0.5s 24.350 c-touch+1.5s 25.350 d-settled 26.083  -> 4 jpgs
+h3x-off-2 (3x, flag off, c1cbaa44fc): tasksrec: touch -> first task row drawn 0 ms (frame 1006); touch -> settled Tasks list 1350 ms (frame 1087); touch frame 1006 of 1548 at 60 fps, -1735 ms after the tap stamp; Maestro tap->paint 1045 ms
+  h3x-off-2: tap at +71 s, inside the 240 s window
+  h3x-off-2 frames: a-touch+1f 16.783 b-touch+0.5s 17.266 c-touch+1.5s 18.266 d-settled 18.283  -> 4 jpgs
+midpush: headline 3x off/on x2

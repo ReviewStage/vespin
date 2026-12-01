@@ -1,0 +1,4 @@
+a-touch+1f 16.783
+b-touch+0.5s 17.266
+c-touch+1.5s 18.266
+d-settled 18.283
