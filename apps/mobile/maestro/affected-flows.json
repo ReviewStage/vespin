@@ -242,7 +242,7 @@
         "apps/mobile/src/new-task-draft.ts",
         "packages/ui-native/src/start-page.tsx"
       ],
-      "flows": ["new-task"]
+      "flows": ["new-task", "new-task-landscape"]
     },
     {
       "paths": [
@@ -274,7 +274,7 @@
         "packages/ui-native/src/dock-",
         "packages/ui-native/src/queued-lines.tsx"
       ],
-      "flows": ["compose", "draft-rotate", "tabs-turn-keeps"]
+      "flows": ["compose", "draft-rotate", "tabs-turn-keeps", "new-task-landscape"]
     },
     {
       "paths": [
