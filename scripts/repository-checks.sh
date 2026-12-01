@@ -615,39 +615,49 @@ node --input-type=module -e '
 
 # GitHub Actions stays free: the repository is public, so GitHub's standard
 # hosted runners cost nothing, while a larger runner (`-large`, `-xlarge`, a
-# custom label or group) is billed even here. So every job's `runs-on` names
-# one standard label: an `ubuntu-*` (or `-arm`), `windows-*`, `macos-*` (or
-# `-intel`), or `xcode-*` image. A `runs-on` of `${{ matrix.<key> }}` is held
-# to every value that key takes in its file, `include` entries among them; any
-# other expression, list, or group fails, since no label can be read from it.
+# `-16core`, a custom label or group) is billed even here. So every job's
+# `runs-on` names one label from GitHub's list of standard runners for public
+# repositories (docs.github.com, "GitHub-hosted runners"), copied below; a
+# label GitHub adds there is added here too. A `runs-on` of
+# `${{ matrix.<key> }}` is held to every value that key takes anywhere in its
+# file, in block or `{ … }` flow form, `include` entries among them; any other
+# expression, list, or group fails, since no label can be read from it.
 node --input-type=module -e '
   import { readdirSync, readFileSync } from "node:fs";
-  const standard = /^(ubuntu-(latest|\d+\.\d+)(-arm)?|windows-(latest|\d+)|windows-11-arm|macos-(latest|\d+)(-intel)?|xcode-\d+)$/;
+  const standard = new Set([
+    "ubuntu-slim", "ubuntu-latest", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04",
+    "ubuntu-26.04-arm", "ubuntu-24.04-arm", "ubuntu-22.04-arm",
+    "windows-latest", "windows-2025", "windows-2025-vs2026", "windows-2022",
+    "windows-11-arm", "windows-11-vs2026-arm",
+    "macos-latest", "macos-26", "macos-15", "macos-26-intel", "macos-15-intel", "xcode-27",
+  ]);
   const directory = `${process.argv[1]}/.github/workflows`;
   const unquote = (value) => value.replace(/\s+#.*$/, "").trim().replace(/^(["\x27])(.*)\1$/, "$2");
   const offenders = [];
   for (const file of readdirSync(directory).filter((name) => /\.ya?ml$/.test(name))) {
     const lines = readFileSync(`${directory}/${file}`, "utf8").split("\n");
+    // Note that a key is read wherever it stands on a line, so a flow mapping
+    // (`- { target: x, runner: y }`) is read as a block one is.
     const valuesOf = (key) =>
-      lines.flatMap((line, index) => {
-        const match = line.match(new RegExp(`^\\s*(?:-\\s+)?${key}:\\s*(.*)$`));
-        if (match === null) return [];
-        const value = unquote(match[1]);
-        const list = value.match(/^\[(.*)\]$/);
-        const values = list === null ? [value] : list[1].split(",").map(unquote);
-        return values.map((label) => ({ label, line: index + 1 }));
-      });
+      lines.flatMap((line, index) =>
+        [...line.replace(/(^|\s)#.*$/, "").matchAll(new RegExp(`(?:^|[\\s{,-])${key}:\\s*(\\$\\{\\{[^}]*\\}\\}|\\[[^\\]]*\\]|[^,}]*)`, "g"))].flatMap((match) => {
+          const value = unquote(match[1]);
+          const list = value.match(/^\[(.*)\]$/);
+          const values = list === null ? [value] : list[1].split(",").map(unquote);
+          return values.map((label) => ({ label, line: index + 1 }));
+        }),
+      );
     for (const { label, line } of valuesOf("runs-on")) {
       const matrix = label.match(/^\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}$/);
       const labels = matrix === null ? [{ label, line }] : valuesOf(matrix[1]);
       if (labels.length === 0) offenders.push(`${file}:${line}: matrix.${matrix[1]} takes no value in the file`);
       for (const one of labels) {
-        if (!standard.test(one.label)) offenders.push(`${file}:${one.line}: ${one.label === "" ? "(not one label)" : one.label}`);
+        if (!standard.has(one.label)) offenders.push(`${file}:${one.line}: ${one.label === "" ? "(not one label)" : one.label}`);
       }
     }
   }
   if (offenders.length > 0) {
-    console.error(`error: run every job on a standard GitHub-hosted runner (ubuntu-*, windows-*, macos-*, xcode-*), never a larger or custom one, which public repositories are billed for:\n${offenders.join("\n")}`);
+    console.error(`error: run every job on a label from GitHub\x27s standard runners for public repositories, never a larger or custom one, which is billed even here:\n${offenders.join("\n")}`);
     process.exit(1);
   }
 ' "$APP_REPO_ROOT"
