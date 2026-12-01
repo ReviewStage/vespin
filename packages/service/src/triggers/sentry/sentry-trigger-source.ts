@@ -12,6 +12,7 @@ import { EXCESS_KEYS, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import {
+  boundedSummary,
   hmacVerifier,
   type NormalizedEvent,
   TRIGGER_VERIFICATION,
@@ -62,17 +63,11 @@ const SENTRY_ACTION = {
   DELETED: "deleted",
 } as const;
 
-/** The most a summary spells, in UTF-8 bytes. */
-const SUMMARY_MAX_BYTES = 4096;
-
 /** The longest one value a summary line spells, so one long title leaves room for the rest. */
 const SUMMARY_VALUE_CHARS = 512;
 
 /** The most in-app stack frames a summary names, innermost first. */
 const SUMMARY_FRAMES = 5;
-
-/** What a summary cut to its bound ends with. */
-const SUMMARY_CUT = "\n…";
 
 const verifySignature = hmacVerifier({ header: SENTRY_HEADER.SIGNATURE, encoding: "hex" });
 
@@ -238,26 +233,6 @@ function field(label: string, value: string | number | null | undefined): readon
   const text = present(value);
 
   return text === undefined ? [] : [`${label}: ${text.slice(0, SUMMARY_VALUE_CHARS)}`];
-}
-
-/** The lines joined, cut on a character to fit the summary's bound in UTF-8 bytes. */
-function boundedSummary(lines: readonly string[]): string {
-  const joined = lines.join("\n");
-  const encoder = new TextEncoder();
-
-  if (encoder.encode(joined).byteLength <= SUMMARY_MAX_BYTES) return joined;
-  const budget = SUMMARY_MAX_BYTES - encoder.encode(SUMMARY_CUT).byteLength;
-  let spent = 0;
-  let end = 0;
-
-  for (const character of joined) {
-    spent += encoder.encode(character).byteLength;
-
-    if (spent > budget) break;
-    end += character.length;
-  }
-
-  return `${joined.slice(0, end)}${SUMMARY_CUT}`;
 }
 
 /** An issue alert as the catalog's `alert-triggered`. */

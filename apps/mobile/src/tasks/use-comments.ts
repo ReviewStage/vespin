@@ -47,6 +47,7 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { ActPortClient } from "@repo/host/contract";
 import {
   BUZZ,
@@ -145,34 +146,53 @@ type StartDraft = {
   readonly note?: string | undefined;
 };
 
+/** The scopes a description's new thread starts at from the app: a block, or words selected in it. */
+type StartScope = typeof DESCRIPTION_COMMENT_SCOPE.BLOCK | typeof DESCRIPTION_COMMENT_SCOPE.WORDS;
+
+/** A new thread's drafts at one scope of a task, by the span's start and end. */
+type ScopeDrafts = Map<number, Map<number, StartDraft>>;
+
 /**
- * Each new thread's draft, by the task, then the block's start and end, so
- * it outlives the screen that drew it, as a refused start's field opens
- * again on a screen of its own in its thread's place.
+ * Each new thread's draft, by the task, then its scope, then the span's
+ * start and end, so it outlives the screen that drew it, as a refused
+ * start's field opens again on a screen of its own in its thread's place.
+ * Note that the scope keeps words selected across a whole block apart from
+ * that block's own comment, whose start goes under a key of its own.
  */
-const startDrafts = new Map<string, Map<number, Map<number, StartDraft>>>();
+const startDrafts = new Map<string, Map<StartScope, ScopeDrafts>>();
+
+/** The scope a start on this span goes at, a block's where none is named. */
+function scopeOf(block: StartSpan): StartScope {
+  return block.scope ?? DESCRIPTION_COMMENT_SCOPE.BLOCK;
+}
+
+/** How many times the drafts were let go at a sign-out, so a refusal that lands after one keeps nothing of the account gone. */
+let startDraftsForgotten = 0;
+
+/** Lets go of every new thread's draft, as the account they were typed under signs out, so the next account on the phone never opens on its words. */
+export function forgetStartDrafts(): void {
+  startDrafts.clear();
+  startDraftsForgotten += 1;
+}
 
 /** The draft kept at one block's offsets of a task, whatever block it was typed on; none kept, or no block yet read. */
-function heldDraftAt(taskId: string, block: DescriptionBlock | undefined): StartDraft | undefined {
+function heldDraftAt(taskId: string, block: StartSpan | undefined): StartDraft | undefined {
   if (block === undefined) return undefined;
 
-  return startDrafts.get(taskId)?.get(block.from)?.get(block.to);
+  return startDrafts.get(taskId)?.get(scopeOf(block))?.get(block.from)?.get(block.to);
 }
 
 /** The draft kept toward a new thread on one block of a task, typed on these same words; none kept, or no block yet read. */
-function startDraftOf(taskId: string, block: DescriptionBlock | undefined): StartDraft | undefined {
+function startDraftOf(taskId: string, block: StartSpan | undefined): StartDraft | undefined {
   const draft = heldDraftAt(taskId, block);
 
   return draft?.quote === block?.quote ? draft : undefined;
 }
 
 /** Keeps a new thread's draft on one block of a task, or lets it go at none. */
-function keepStartDraft(
-  taskId: string,
-  block: DescriptionBlock,
-  draft: StartDraft | undefined,
-): void {
-  const spans = startDrafts.get(taskId) ?? new Map<number, Map<number, StartDraft>>();
+function keepStartDraft(taskId: string, block: StartSpan, draft: StartDraft | undefined): void {
+  const scopes = startDrafts.get(taskId) ?? new Map<StartScope, ScopeDrafts>();
+  const spans = scopes.get(scopeOf(block)) ?? new Map<number, Map<number, StartDraft>>();
   const ends = spans.get(block.from) ?? new Map<number, StartDraft>();
 
   if (draft === undefined) ends.delete(block.to);
@@ -181,38 +201,60 @@ function keepStartDraft(
   if (ends.size === 0) spans.delete(block.from);
   else spans.set(block.from, ends);
 
-  if (spans.size === 0) startDrafts.delete(taskId);
-  else startDrafts.set(taskId, spans);
+  if (spans.size === 0) scopes.delete(scopeOf(block));
+  else scopes.set(scopeOf(block), spans);
+
+  if (scopes.size === 0) startDrafts.delete(taskId);
+  else startDrafts.set(taskId, scopes);
+}
+
+/** The comments a task's subject holds as the host tells them: its description's own, or one of its pages' where `pageId` names one; none until a read of them first answers. */
+function heldComments(
+  state: AppStateSnapshot,
+  taskId: string | undefined,
+  pageId: string | undefined,
+) {
+  if (taskId === undefined) return undefined;
+  const held = state[LIVE_READ.DESCRIPTION_COMMENTS];
+
+  return pageId === undefined
+    ? held[COMMENT_SUBJECT.DESCRIPTION][taskId]
+    : held[COMMENT_SUBJECT.PAGE][pageId];
 }
 
 /**
- * A task's description threads, followed while `taskId` is named, the
- * oldest started first, resolved ones among them; none before the read
- * answers.
+ * A task's description threads, or one of its pages' where `pageId` names
+ * one, followed while `taskId` is named, the oldest started first,
+ * resolved ones among them; none before the read answers.
  */
-export function useTaskComments(taskId: string | undefined): readonly DescriptionCommentThread[] {
+export function useTaskComments(
+  taskId: string | undefined,
+  pageId?: string | undefined,
+): readonly DescriptionCommentThread[] {
   const acts = useHostActs();
-  useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_COMMENTS_FOLLOW]({ taskId: id }));
+  useLiveFollow(taskId === undefined ? undefined : (pageId ?? taskId), () =>
+    acts[ACT_KIND.TASKS_COMMENTS_FOLLOW]({
+      taskId: taskId ?? "",
+      ...(pageId === undefined ? undefined : { pageId }),
+    }),
+  );
 
   const { data: threads = NO_THREADS } = useQuery({
     ...appStateQuery,
-    select: (state) =>
-      taskId === undefined
-        ? undefined
-        : state[LIVE_READ.DESCRIPTION_COMMENTS][COMMENT_SUBJECT.DESCRIPTION][taskId]?.rows,
+    select: (state) => heldComments(state, taskId, pageId)?.rows,
   });
 
   return threads;
 }
 
-/** Whether a task's description threads have been read once, so a thread it does not hold is one that is not there rather than one still on its way. */
-export function useTaskCommentsHeld(taskId: string | undefined): boolean {
+/** Whether a task's description threads, or a page's where `pageId` names one, have been read once, so a thread it does not hold is one that is not there rather than one still on its way. */
+export function useTaskCommentsHeld(
+  taskId: string | undefined,
+  pageId?: string | undefined,
+): boolean {
   const { data: held = false } = useQuery({
     ...appStateQuery,
-    select: (state) =>
-      taskId !== undefined &&
-      state[LIVE_READ.DESCRIPTION_COMMENTS][COMMENT_SUBJECT.DESCRIPTION][taskId]?.rows !==
-        undefined,
+    select: (state) => heldComments(state, taskId, pageId)?.rows !== undefined,
   });
 
   return held;
@@ -224,20 +266,21 @@ function commentsRetryLost(cause: unknown): void {
 }
 
 /**
- * Reads a task's description threads again, as the panel's Try again does
- * (`TASKS_COMMENTS_RETRY`), where their read failed and none are held; none
- * otherwise, or while `taskId` names no task.
+ * Reads a task's description threads again, or a page's where `pageId`
+ * names one, as the panel's Try again does (`TASKS_COMMENTS_RETRY`), where
+ * their read failed and none are held; none otherwise, or while `taskId`
+ * names no task.
  */
-export function useTaskCommentsRetry(taskId: string | undefined): (() => void) | undefined {
+export function useTaskCommentsRetry(
+  taskId: string | undefined,
+  pageId?: string | undefined,
+): (() => void) | undefined {
   const acts = useHostActs();
 
   const { data: failed = false } = useQuery({
     ...appStateQuery,
     select: (state) => {
-      const held =
-        taskId === undefined
-          ? undefined
-          : state[LIVE_READ.DESCRIPTION_COMMENTS][COMMENT_SUBJECT.DESCRIPTION][taskId];
+      const held = heldComments(state, taskId, pageId);
 
       return held?.failed === true && held.rows === undefined;
     },
@@ -248,9 +291,12 @@ export function useTaskCommentsRetry(taskId: string | undefined): (() => void) |
       !failed || taskId === undefined
         ? undefined
         : () => {
-            acts[ACT_KIND.TASKS_COMMENTS_RETRY]({ taskId }).catch(commentsRetryLost);
+            acts[ACT_KIND.TASKS_COMMENTS_RETRY]({
+              taskId,
+              ...(pageId === undefined ? undefined : { pageId }),
+            }).catch(commentsRetryLost);
           },
-    [failed, taskId, acts],
+    [failed, taskId, pageId, acts],
   );
 }
 
@@ -494,7 +540,7 @@ export interface CommentReply {
 }
 
 /** A reply sent and not yet answered as posted: its words, the pictures it carried, and the key it went under. */
-interface SentReply {
+export interface SentReply {
   readonly words: string;
   readonly files: readonly AgentAttachment[];
   readonly key: string;
@@ -506,7 +552,11 @@ interface SentReply {
  * (`sameFiles`), since the service answers a key it took as posted whatever
  * the send carries, so a picture changed since would be dropped unseen.
  */
-function sameSend(sent: SentReply | undefined, words: string, files: readonly AgentAttachment[]) {
+export function sameSend(
+  sent: SentReply | undefined,
+  words: string,
+  files: readonly AgentAttachment[],
+) {
   return (
     sent !== undefined &&
     sent.words === words &&
@@ -835,6 +885,15 @@ export function threadsOnBlocks(
   return on;
 }
 
+/**
+ * Where a new thread stands on a description: a block's span and the words
+ * it quotes, or the words a reader selected (`WORDS`), measured in the text
+ * the start sends beside it.
+ */
+export type StartSpan = Pick<DescriptionBlock, "from" | "to" | "quote"> & {
+  readonly scope?: typeof DESCRIPTION_COMMENT_SCOPE.WORDS;
+};
+
 /** A new thread's field on a block: its words, whether they may go, what a send that was refused said, and the send, which answers the thread's id at once, before the service has. */
 export interface CommentStart {
   readonly words: string;
@@ -861,9 +920,9 @@ interface RefusedStart extends SentStart {
 }
 
 /**
- * A new thread on one block of a task's description, as the panel's block
- * comment starts one (`TASKS_COMMENT_START`): its first comment's words, the
- * block's quote and span, and the description's text the span is measured
+ * A new thread on one block of a task's description, or on words selected
+ * in it, as the panel's block and words comments start one
+ * (`TASKS_COMMENT_START`): its first comment's words, the quote and span, and the description's text the span is measured
  * in, which the service carries over to the text as it stands. It goes
  * under an id minted here, so the host draws the thread at once and the
  * send answers that id before the service does, and under a key kept for as
@@ -876,7 +935,7 @@ interface RefusedStart extends SentStart {
 export function useCommentStart(
   taskId: string,
   text: string,
-  block: DescriptionBlock | undefined,
+  block: StartSpan | undefined,
 ): CommentStart {
   const acts = useHostActs();
   const write = useWrite();
@@ -980,6 +1039,7 @@ export function useCommentStart(
       }
 
       inFlight.current = true;
+      const forgotten = startDraftsForgotten;
       const files = pictures.files ?? [];
       const carried = heldPictures.current;
       const repeated = sameSend(sent, kept, files) ? sent : undefined;
@@ -1004,7 +1064,7 @@ export function useCommentStart(
             start: {
               id: start.threadId,
               clientKey: start.key,
-              scope: DESCRIPTION_COMMENT_SCOPE.BLOCK,
+              scope: scopeOf(block),
               quote,
               anchor: { from: block.from, to: block.to },
               text,
@@ -1021,6 +1081,8 @@ export function useCommentStart(
                 : COMMENT_NOTE.NOT_POSTED,
           unanswered: COMMENT_NOTE.NOT_POSTED,
           inPlace: (why, noticed) => {
+            // Note that a refusal landing after a sign-out keeps nothing, and is said to no one, since its account is gone.
+            if (forgotten !== startDraftsForgotten) return;
             const now = heldDraftAt(taskId, block);
 
             // Note that words typed toward this block since the send, in a field opened on it again, are kept over the refused ones, and so is a draft another block's words now stand under at these offsets; an earlier refusal's draft on this block gives way to this one.

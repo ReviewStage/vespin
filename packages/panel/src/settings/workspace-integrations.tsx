@@ -373,6 +373,7 @@ function useIntegrationsRead(workspace: Workspace) {
   return {
     data: read.data,
     failed: read.isError,
+    error: read.error,
     retry: () => retry.mutate({ workspaceId: workspace.id }),
   };
 }
@@ -814,7 +815,12 @@ function IntegrationsRead({
 
   if (read.data === undefined) {
     return read.failed ? (
-      <ReadFailed line={failedLine} surface={failedSurface} onRetry={read.retry} />
+      <ReadFailed
+        line={failedLine}
+        surface={failedSurface}
+        error={read.error}
+        onRetry={read.retry}
+      />
     ) : null;
   }
 

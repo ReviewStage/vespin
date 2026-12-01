@@ -784,7 +784,7 @@ export function agentsProcedures(
           to !== undefined &&
           to !== route.runtime &&
           runtimeChoiceRefusal(to, body) === undefined &&
-          (yield* hostedStoreOrUnavailable(harnessSwitchOn(agent)));
+          (yield* hostedStoreOrUnavailable(harnessSwitchOn(agent, to)));
 
         if (!switching) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
         const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));

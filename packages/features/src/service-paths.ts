@@ -56,6 +56,14 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_CHATGPT_DEVICE_POLL: "/api/account/chatgpt/device/poll",
   /** A device-code connection dropped (POST), by its login. */
   ACCOUNT_CHATGPT_DEVICE_CANCEL: "/api/account/chatgpt/device/cancel",
+  /** A Google AI plan's login through `agy`'s own login begun in a sandbox of the account's (POST): the login to wait on. */
+  ACCOUNT_GEMINI_PLAN_LOGIN: "/api/account/gemini/plan-login",
+  /** One check of a Google AI plan's login (POST), by its login: the address to sign in at, once `agy` printed it. */
+  ACCOUNT_GEMINI_PLAN_LOGIN_POLL: "/api/account/gemini/plan-login/poll",
+  /** The code Google showed handed to `agy` (POST), by its login. */
+  ACCOUNT_GEMINI_PLAN_LOGIN_CODE: "/api/account/gemini/plan-login/code",
+  /** A Google AI plan's login dropped with its sandbox (POST), by its login. */
+  ACCOUNT_GEMINI_PLAN_LOGIN_CANCEL: "/api/account/gemini/plan-login/cancel",
   /**
    * The memories our agents kept in a workspace the account is a member
    * of, named in the query: read them (GET), or forget one by its id

@@ -24,15 +24,21 @@
  * `RUNNER_CONTROL.ANSWER_MS` where it never does. A prompt `agy` fails, or
  * cancels with no Stop, ends the launch as `failed` with its words, as does
  * `agy` exiting. A prompt that hears nothing for
- * `RUNNER_UNANSWERED.SILENCE_MS` while none of its tool calls runs or waits
+ * `GEMINI_UNANSWERED.SILENCE_MS` while none of its tool calls runs or waits
  * on the member ends the launch as `failed` too (`watchSilence`), as
- * Cursor's does. Each prompt's answer, its `stopReason` and `usage` as `agy`
- * counted them, is posted as `GEMINI_EVENT.PROMPT_ENDED`.
+ * Cursor's does, though for longer (`GEMINI_UNANSWERED`). Each prompt's
+ * answer, its `stopReason` and `usage` as `agy` counted them, is posted as
+ * `GEMINI_EVENT.PROMPT_ENDED`, marked `compact` where it answered a
+ * compaction.
  *
  * Conversations. A config naming `agy`'s `session` loads it
  * (`session/load`), and `agy` replays its history as it loads, which the
- * launch reads but never posts again; a session `agy` no longer holds, as
- * on a sandbox made anew, is made anew, and SESSION says so. `agy` opens a
+ * launch reads but never posts again. A session `agy` no longer holds, as
+ * on a sandbox made anew on an empty drive, is said lost: the launch takes
+ * its first message, opening the turn, and ends `FAILED` with
+ * `GEMINI_SESSION_LOST_DETAIL`, which the service goes on with in a fresh
+ * session handed the agent's steps so far. Its sessions stand on the agent's drive, linked from its home
+ * (`AGY_FOLDER`), so a stop alone loses none. `agy` opens a
  * session on a model of its own choosing, and a load resets it, so the
  * launch sets the agent's model and thinking level (`session/set_model`,
  * `gemini-4-neon-high`) after each open, and again before a prompt where a
@@ -102,6 +108,7 @@ import {
 } from "./gemini-permissions.js";
 import { type LaunchContext, type LaunchOutcome, runsOnHost, toolEnvOf } from "./launch.js";
 import { mcpServersOf } from "./mcp-servers.js";
+import { AGY_FOLDER } from "./pins.js";
 import {
   APPROVAL_BY,
   APPROVAL_DECISION,
@@ -112,8 +119,10 @@ import {
   GEMINI_CLOUD_ONLY_DETAIL,
   GEMINI_EFFORT,
   GEMINI_EVENT,
+  GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
   GEMINI_SILENT_DETAIL,
+  GEMINI_UNANSWERED,
   type GeminiConfig,
   type GeminiEffort,
   type GeminiNotification,
@@ -125,7 +134,6 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
-  RUNNER_UNANSWERED,
   RUNNER_WARM,
   type RunnerApprovalRequested,
   type RunnerEnd,
@@ -200,7 +208,7 @@ const REQUEST_TIMEOUT = {
 const INSTALL_TIMEOUT = Duration.minutes(5);
 
 /** Where `agy` keeps its settings, under the home it runs in. */
-const SETTINGS = { FOLDER: ".gemini/antigravity-cli", FILE: "settings.json" } as const;
+const SETTINGS = { FOLDER: AGY_FOLDER.IN_HOME, FILE: "settings.json" } as const;
 
 /**
  * How `agy` signs in to Gemini: on the account's API key, the provider its
@@ -308,7 +316,7 @@ const SIGNAL = {
   PROMPT_ENDED: "prompt_ended",
   /** A Stop's cancel left the prompt going past `RUNNER_CONTROL.ANSWER_MS`. */
   CANCEL_UNANSWERED: "cancel_unanswered",
-  /** A prompt heard nothing for `RUNNER_UNANSWERED.SILENCE_MS` with none of its tool calls under way. */
+  /** A prompt heard nothing for `GEMINI_UNANSWERED.SILENCE_MS` with none of its tool calls under way. */
   PROMPT_SILENT: "prompt_silent",
   EXITED: "exited",
   CUT_OFF: "cut_off",
@@ -377,13 +385,17 @@ interface GeminiLaunch {
   readonly agent: AcpAgent;
   readonly approvals: Approvals;
   readonly sessionId: string;
+  /** Whether `agy` no longer held the session the config named, which the launch's first message ends it on (`GEMINI_SESSION_LOST_DETAIL`). */
+  readonly lost: boolean;
   /** Whether `agy` takes pictures in a prompt. */
   readonly images: boolean;
   state: LaunchState;
   /** Messages for the next prompt. */
   waiting: Outgoing[];
-  /** A compaction the service asked for while a prompt went, run once none does. */
+  /** A compaction the service asked for while a prompt went, run once none does; several asked meanwhile are one, each line said taken. */
   compactNext: Outgoing | undefined;
+  /** Whether the service closed stdin: no message can come, so a turn over ends the launch rather than keeping it warm. */
+  inputClosed: boolean;
   model: string;
   effort: GeminiEffort;
   /** The model id `agy` was last set to. */
@@ -573,8 +585,9 @@ function selected(
 }
 
 /**
- * Answers a call `agy` asked about: at once where the mode's rules allow it,
- * and otherwise held for the member's answer (`approvals.ts`), an Always
+ * Answers a call `agy` asked about: refused at once, in every mode, where it
+ * is a command naming `agy`'s login (`gemini-permissions.ts`); at once where
+ * the mode's rules allow it; and otherwise held for the member's answer (`approvals.ts`), an Always
  * allow kept for the rest of the launch, a withdrawn or ended ask answered
  * as canceled, and a denied one refused.
  */
@@ -590,8 +603,14 @@ function answerPermission(
 
   const { toolCall, options } = request.value;
 
-  if (permissionAnswer(toolCall, seen.rules) === PERMISSION_ANSWER.ALLOW) {
+  const answer = permissionAnswer(toolCall, seen.rules);
+
+  if (answer === PERMISSION_ANSWER.ALLOW) {
     return Effect.succeed(selected(options, OPTION_KIND.ALLOW_ONCE));
+  }
+
+  if (answer === PERMISSION_ANSWER.REFUSE) {
+    return Effect.succeed(selected(options, OPTION_KIND.REJECT_ONCE));
   }
 
   const toolName = toolCall.name ?? toolCall.kind ?? "tool";
@@ -628,7 +647,7 @@ function answerPermission(
 
 /**
  * Signals the prompt silent once it has heard nothing for
- * `RUNNER_UNANSWERED.SILENCE_MS` with none of its tool calls under way. Note
+ * `GEMINI_UNANSWERED.SILENCE_MS` with none of its tool calls under way. Note
  * that a call under way holds the watch off however long it runs or waits
  * on the member, and its end is heard as an update, from which the silence
  * counts afresh.
@@ -642,10 +661,10 @@ const watchSilence = Effect.fn("agent-runner/gemini/watchSilence")(function* (
   for (;;) {
     const quiet = (yield* monotonicMillis) - heard.at;
 
-    if (quiet >= RUNNER_UNANSWERED.SILENCE_MS && heard.calls.size === 0) break;
+    if (quiet >= GEMINI_UNANSWERED.SILENCE_MS && heard.calls.size === 0) break;
 
     const wait =
-      heard.calls.size > 0 ? RUNNER_UNANSWERED.SILENCE_MS : RUNNER_UNANSWERED.SILENCE_MS - quiet;
+      heard.calls.size > 0 ? GEMINI_UNANSWERED.SILENCE_MS : GEMINI_UNANSWERED.SILENCE_MS - quiet;
 
     yield* Effect.sleep(Duration.millis(wait));
   }
@@ -706,6 +725,7 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
             sessionId,
             stopReason,
             ...(usage === undefined ? undefined : { usage }),
+            ...(prompt.compact ? { compact: true } : undefined),
           })
           .pipe(
             Effect.as<Signal>({ kind: SIGNAL.PROMPT_ENDED, prompt, stopReason, error: undefined }),
@@ -813,12 +833,23 @@ const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
   // A message sent while a call waits on the member's answer denies the call, and goes on as the member's words.
   yield* denyForMessage(launch.approvals, line.content);
   const outgoing = outgoingOf(line.uuid ?? randomUUID(), line.content);
+
+  // A launch whose session `agy` no longer held takes the message, opening its turn, and ends on it as the session lost.
+  if (launch.lost) {
+    // Note that the turn it opens still records the checkout before it, as a prompt's does, for a rewind to restore.
+    const opening = line.uuid === undefined ? undefined : yield* launch.snapshot(line.uuid);
+    yield* accepted(launch, outgoing.lines, opening);
+
+    return ended(RUNNER_END.FAILED, GEMINI_SESSION_LOST_DETAIL);
+  }
+
   const { state } = launch;
 
   // A compaction waits for the prompt going to be answered, as it compacts the conversation whole.
   if (line.compact === true) {
     if (state.kind === LAUNCH_STATE.IDLE) return yield* startCompact(launch, outgoing);
-    launch.compactNext = outgoing;
+    const asked = launch.compactNext;
+    launch.compactNext = asked === undefined ? outgoing : merged([asked, outgoing]);
 
     return undefined;
   }
@@ -949,7 +980,11 @@ const settle = Effect.fn("agent-runner/gemini/settle")(function* (launch: Gemini
 
 /** The agent's turn is over: the launch ends, or, where the config asks it to stay warm, posts IDLE and waits for the service's next message. */
 const turnOver = Effect.fn("agent-runner/gemini/turnOver")(function* (launch: GeminiLaunch) {
-  if (launch.context.config.warm !== true) return ended(RUNNER_END.TURN_ENDED);
+  // Note that a launch whose stdin closed is not kept warm, because no message can come to it.
+  if (launch.context.config.warm !== true || launch.inputClosed) {
+    return ended(RUNNER_END.TURN_ENDED);
+  }
+
   launch.state = { kind: LAUNCH_STATE.IDLE, warm: true };
   const files = yield* turnFilesOf(launch);
   yield* launch.context.sink.emit({
@@ -1009,6 +1044,8 @@ function takeSignal(
       return takeLine(launch, signal.text);
     case SIGNAL.INPUT_CLOSED: {
       // A prompt still going is let finish; the launch ends with it.
+      launch.inputClosed = true;
+
       const idle =
         launch.state.kind === LAUNCH_STATE.IDLE &&
         launch.waiting.length === 0 &&
@@ -1105,7 +1142,7 @@ const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
   const opened = (result: Schema.Json, made: boolean) =>
     Option.match(decodeSessionOpened(result), {
       onNone: () => Effect.fail(new GeminiFailed({ detail: "agy's session is unreadable" })),
-      onSome: ({ sessionId }) => Effect.succeed({ sessionId, made }),
+      onSome: ({ sessionId }) => Effect.succeed({ sessionId, made, lost: false }),
     });
 
   const made = agent
@@ -1133,15 +1170,15 @@ const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
     )
     .pipe(Effect.result);
 
-  if (Result.isSuccess(loaded)) return { sessionId: session, made: false };
+  if (Result.isSuccess(loaded)) return { sessionId: session, made: false, lost: false };
 
-  // Note that a sandbox made anew holds none of `agy`'s sessions, so the agent goes on in a new one rather than not at all.
+  // Note that a sandbox made anew on an empty drive holds none of `agy`'s sessions, so the launch
+  // opens on a new one but says the session lost at its first message, which the service goes on
+  // with in a fresh session handed the agent's steps (`GEMINI_SESSION_LOST_DETAIL`).
   if (loaded.failure.code === SESSION_NOT_FOUND) {
-    yield* Effect.logWarning(
-      "agent-runner: agy no longer holds the session, so a new one was made",
-    );
+    yield* Effect.logWarning("agent-runner: agy no longer holds the session");
 
-    return yield* made;
+    return { ...(yield* made), lost: true };
   }
 
   return yield* new GeminiFailed({
@@ -1188,6 +1225,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     rules: {
       mode: config.permissionMode ?? PERMISSION_MODE.FULL_ACCESS,
       cwd: config.cwd,
+      home,
       servers: servers.map((server) => server.name),
       allowedCommands: config.allowedCommands ?? [],
       allowedForAgent,
@@ -1268,11 +1306,13 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     agent: opened.agent,
     approvals,
     sessionId: opened.session.sessionId,
+    lost: opened.session.lost,
     images: opened.images,
     // Note that a warm launch is warm from its start, so one launched with no message waits for its first as one past an IDLE does.
     state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
     waiting: [],
     compactNext: undefined,
+    inputClosed: false,
     model: config.model,
     effort: config.effort,
     // Note that `agy` opens and loads a session on a model of its own, so the agent's is set whatever it last ran on.
@@ -1291,12 +1331,17 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
 
   yield* applyModel(launch);
   seen.posting = true;
-  yield* context.sink.emit({
-    type: GEMINI_EVENT.SESSION,
-    sessionId: launch.sessionId,
-    made: opened.session.made,
-    modelId: launch.modelId,
-  });
+
+  // Note that a session opened in place of one lost is never recorded, since the launch ends at its first message.
+  if (!launch.lost) {
+    yield* context.sink.emit({
+      type: GEMINI_EVENT.SESSION,
+      sessionId: launch.sessionId,
+      made: opened.session.made,
+      modelId: launch.modelId,
+    });
+  }
+
   yield* forwardLines(context, signals);
 
   return launch;

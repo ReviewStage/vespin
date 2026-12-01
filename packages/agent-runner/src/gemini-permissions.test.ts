@@ -15,12 +15,14 @@ import {
 import { PERMISSION_MODE, type PermissionMode } from "./protocol.js";
 
 const CWD = "/vercel/sandbox/repository";
+const HOME = "/home/vercel-sandbox";
 
 /** A launch's rules in the mode given: our server and one integration handed `agy`, `pnpm test` always allowed, and `make` allowed for the agent. */
 function rules(mode: PermissionMode): PermissionRules {
   return {
     mode,
     cwd: CWD,
+    home: HOME,
     servers: ["team", "notion-2"],
     allowedCommands: [["pnpm", "test"]],
     allowedForAgent: new Map([["execute", new Set(["make"])]]),
@@ -56,12 +58,36 @@ const mcp = (tool: string): AgyToolCall => ({
   title: `Run ${tool}`,
 });
 
-const { ALLOW, ASK } = PERMISSION_ANSWER;
+const { ALLOW, ASK, REFUSE } = PERMISSION_ANSWER;
 const { FULL_ACCESS, ASK: ASK_MODE, AUTO } = PERMISSION_MODE;
 
 describe("permissionAnswer", () => {
   it.each([
     ["full access runs any command", FULL_ACCESS, shell("rm -rf build"), ALLOW],
+    [
+      "full access refuses a command naming agy's folder by its absolute path",
+      FULL_ACCESS,
+      shell(`cat ${HOME}/.gemini/antigravity-cli/settings.json`),
+      REFUSE,
+    ],
+    [
+      "Auto refuses a command naming agy's folder from the home",
+      AUTO,
+      shell("tar c ~/.gemini"),
+      REFUSE,
+    ],
+    [
+      "Ask refuses an always-allowed command naming agy's login file",
+      ASK_MODE,
+      shell("pnpm test antigravity-oauth-token"),
+      REFUSE,
+    ],
+    [
+      "Auto holds a command naming a checkout's own .gemini",
+      AUTO,
+      shell("cat .gemini/styleguide.md"),
+      ASK,
+    ],
     ["Ask runs a read outside the checkout", ASK_MODE, READ_OUTSIDE, ALLOW],
     ["Ask holds a command", ASK_MODE, shell("rm -rf build"), ASK],
     ["Ask runs an always-allowed command", ASK_MODE, shell("pnpm test --run"), ALLOW],

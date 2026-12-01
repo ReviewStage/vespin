@@ -47,7 +47,7 @@ import {
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
-import { type ReactElement, type ReactNode, useContext, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import type { RowQuestion } from "./asks.js";
@@ -83,8 +83,8 @@ import { type PageFollowing, PageHeader, type StandingMenus } from "./page-heade
 import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
 import { useRollingCount } from "./rolling-count.js";
-import { RowSidebarPickedContext } from "./row-open.js";
 import type { RowPreview } from "./row-preview-model.js";
+import { useImageInk, useRowInk } from "./selection-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
@@ -111,9 +111,16 @@ function linkInk(colors: BrandColors, tone: LinkRowTone): string {
   return colors.TEXT_BODY;
 }
 
-/** A row's words at the line's end, in the time's style, in the muted ink or the one given, with tabular figures. */
-function EndWords({ words, ink }: { readonly words: string; readonly ink?: string | undefined }) {
+/** A row's words at the line's end, in the time's style, in the muted ink or the one given, with tabular figures, and on the sidebar's selection in the selection's one ink. */
+function EndWords({
+  words,
+  ink: given,
+}: {
+  readonly words: string;
+  readonly ink?: string | undefined;
+}) {
   const colors = useColors();
+  const ink = useRowInk(given ?? colors.TEXT_MUTED);
   // Note that at an accessibility size the end stands under the title with the row's width, so a long name, such as a device's, wraps to a second line rather than being cut.
   const lines = useAccessibilitySize() ? 2 : 1;
 
@@ -122,7 +129,7 @@ function EndWords({ words, ink }: { readonly words: string; readonly ink?: strin
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        foregroundStyle(ink ?? colors.TEXT_MUTED),
+        foregroundStyle(ink),
         lineLimit(lines),
       ]}
     >
@@ -141,7 +148,15 @@ function LeadGlyph({
   readonly ink: string;
   readonly textStyle?: (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
 }) {
-  return <Image {...glyphImage(symbol)} color={ink} modifiers={[font({ textStyle })]} />;
+  const drawn = useImageInk(ink);
+
+  return (
+    <Image
+      {...glyphImage(symbol)}
+      {...drawn.color}
+      modifiers={[font({ textStyle }), ...drawn.modifiers]}
+    />
+  );
 }
 
 /**
@@ -728,8 +743,6 @@ type PlaceRowProps = {
 export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
   const colors = useColors();
   const counted = count !== undefined && count > 0;
-  // Note that a selected place's count stands in the accent fill's own ink, as iOS's sidebar draws a count white on its accent, since the attention ink is copper and vanishes on the copper fill.
-  const selected = useContext(RowSidebarPickedContext) === id;
 
   return (
     <RowFrame
@@ -749,10 +762,8 @@ export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
           ink={colors.TEXT_BODY}
           end={
             counted ? (
-              <EndWords
-                words={String(count)}
-                ink={selected ? colors.ON_ACCENT : colors.ATTENTION}
-              />
+              // Note that a selected place's count stands in the selection's one ink (`EndWords`), as iOS's sidebar turns a count with its selection, since the attention ink is copper and vanished on the copper fill.
+              <EndWords words={String(count)} ink={colors.ATTENTION} />
             ) : null
           }
         />

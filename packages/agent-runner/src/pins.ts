@@ -209,6 +209,22 @@ export const AGY_PIN = {
 } as const;
 
 /**
+ * `agy`'s own folder under the home it runs in, and the folders of it that
+ * hold its sessions: `conversations`, one database per session, which is
+ * all `session/load` reads, and `brain`, the files each session wrote
+ * beside it (its plans and task lists), which its history names. In a
+ * sandbox those two are links to the agent's own drive, made at each
+ * launch's readying (`sandbox-machine.ts`), so a session outlives a stop;
+ * the rest of the folder, `agy`'s settings and a plan's sign-in among it,
+ * stays in the home, which a stop loses, and never reaches the drive, which
+ * a continued or forked agent's sandbox forks.
+ */
+export const AGY_FOLDER = {
+  IN_HOME: ".gemini/antigravity-cli",
+  SESSIONS: ["conversations", "brain"],
+} as const;
+
+/**
  * A binary a local agent's Mac or host fetches once and keeps (`@repo/host`'s
  * `localAgentTool`), checked before anything in it is kept: an archive at a
  * pinned address, its exact size and SHA-256, and what of it is kept. A bump

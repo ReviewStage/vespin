@@ -137,6 +137,7 @@ export {
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
+  type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,
   type DocumentFieldOpening,
@@ -170,6 +171,7 @@ export {
   FeedList,
   FeedNotice,
   FeedReplyPress,
+  type FeedSwipes,
 } from "./feed-card.js";
 
 export {

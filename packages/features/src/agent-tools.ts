@@ -70,6 +70,10 @@ export const AGENT_TOOL = {
   // The ports a server listens on in a coding agent's own cloud sandbox, and the one it shares by link.
   LIST_PORTS: "list_ports",
   SHARE_PORT: "share_port",
+  // The workspace's cloud setup as a cloud agent reads it, and its install script, its repository's setup script, and its run actions as the agent saves them for its starter.
+  READ_SANDBOX_SETUP: "read_sandbox_setup",
+  EDIT_SANDBOX_SETUP: "edit_sandbox_setup",
+  EDIT_RUN_ACTION: "edit_run_action",
   // One app on the developer's own Mac, seen and used in the background, every role's.
   COMPUTER: "computer",
   // The retired runtime's shell and file tools and the code extension's, started in a coding agent's checkout.
@@ -440,4 +444,28 @@ export const CURSOR_TOOL = {
   CREATE_PLAN: "cursorCreatePlan",
   TASK: "cursorTask",
   MCP: "cursorMcp",
+} as const;
+
+/**
+ * Gemini's own tools, by the names its transcript stores their calls under:
+ * by the kind of work ACP says each call does (`kind`), behind `gemini`,
+ * since `agy`'s own names (`read_file`, `write_file`) are the names of
+ * tools of ours a stored call of another kind already holds, and ACP
+ * promises the kinds where `agy`'s names may change. A shell command, a
+ * read, a change to files, a deletion, a move, and the turn's plan each
+ * keep the inputs the drawing reads (`native-tool-calls.ts`). Any other
+ * call is stored as `geminiTool`, naming `agy`'s own tool. That includes
+ * searches, fetches, and a call to an MCP server that is neither ours nor
+ * an integration's, where ACP names none of those kinds for it. A call to our own MCP server, which `agy` names
+ * `mcp_<server>_<tool>`, is stored under our tool's name, and one to an
+ * integration's server as that integration's call (`gemini-moments.ts`).
+ */
+export const GEMINI_TOOL = {
+  COMMAND: "geminiCommand",
+  READ: "geminiRead",
+  EDIT: "geminiEdit",
+  DELETE: "geminiDelete",
+  MOVE: "geminiMove",
+  PLAN: "geminiPlan",
+  TOOL: "geminiTool",
 } as const;

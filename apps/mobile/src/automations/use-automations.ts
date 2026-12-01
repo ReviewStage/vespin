@@ -134,7 +134,7 @@ export function useWorkspaceRuns(
 
 /** What the workspace's integrations say to the Automations pages: whether its Slack bot is connected, so a run's result may be sent on Slack, and its Sentry, through whose installation a Sentry trigger's events arrive; neither while the read is out or failed. */
 export interface WorkspaceIntegrations {
-  readonly slackBot: boolean;
+  readonly slackBot: boolean | undefined;
   readonly sentry: WorkspaceSentry | undefined;
 }
 
@@ -152,7 +152,11 @@ export function useWorkspaceIntegrations(workspaceId: string): WorkspaceIntegrat
 
   const rows = useQuery({ ...appStateQuery, select }).data;
 
-  return { slackBot: rows?.slack.team !== undefined, sentry: rows?.sentry };
+  // Note that the bot is unknown while the read is out, so nothing offers to connect a workspace that may hold one.
+  return {
+    slackBot: rows === undefined ? undefined : rows.slack.team !== undefined,
+    sentry: rows?.sentry,
+  };
 }
 
 /** An automation's writes on the phone: Run now, its switch, Take over, and Delete. */

@@ -1717,7 +1717,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 }
 
 /**
- * The tree's sections inside a list: Managers, Pinned, Following, then My
+ * The tree's sections inside a list: Pinned, Managers, Following, then My
  * tasks heading the member's sections and the repository groups, as the Tasks list and an
  * iPad's sidebar both draw them, as the panel's sidebar does.
  */
@@ -1755,7 +1755,6 @@ function TreeSections({
 
   return (
     <PartedSections>
-      <ManagersSection workspaceId={listing.workspace?.id} managers={placed.rest} hold={hold} />
       {pinned === undefined ? null : (
         <GroupSection
           group={pinned}
@@ -1765,6 +1764,7 @@ function TreeSections({
           placeOf={pinPlaceOf}
         />
       )}
+      <ManagersSection workspaceId={listing.workspace?.id} managers={placed.rest} hold={hold} />
       {tree.following === undefined ? null : (
         <GroupSection group={tree.following} listing={listing} hold={hold} />
       )}
@@ -1805,7 +1805,7 @@ const MANAGERS_WORDS = {
 const NEW_MANAGER_ROUTE = "/new-manager";
 
 /**
- * The workspace's Managers as the Tasks list's first section, above Pinned,
+ * The workspace's Managers as the Tasks list's section under Pinned,
  * as the desktop's sidebar stands them (`sidebar-managers.tsx`): each a
  * task's row with its face in the ring's place (`ManagerTaskRow`), newest
  * started first until a sort is chosen, and its press opening its chat
@@ -3488,7 +3488,7 @@ function repliesWords(count: number): string | undefined {
  * edge resolves it, or reopens it once resolved, which a full swipe runs; a
  * press opens it.
  */
-function CommentRow({
+export function CommentRow({
   thread,
   now,
   agents,
@@ -3691,6 +3691,7 @@ function InlineDescriptionSection({
 }) {
   const { task } = overview;
   const inline = useInlineDescription(task.id, overview.workspace?.id, body, chrome);
+  const openNewComment = useOpenNewComment();
   const { field } = inline;
   // Note that the field reads the description's pictures only while it edits, since the read rows read their own while they stand.
   const media = useDescriptionPictures(inline.editing ? body : undefined);
@@ -3715,6 +3716,7 @@ function InlineDescriptionSection({
             opensAt={inline.opensAt}
             media={media}
             onBlur={inline.onBlur}
+            onComment={(commented) => openNewComment(task.id, commented)}
             testID={DESCRIPTION_FIELD_ID}
           />
         </FieldRow>

@@ -75,6 +75,7 @@ const statuses: IntegrationStatuses = {
   listed: () => false,
   signInOf: () => undefined,
   readFailed: false,
+  readError: undefined,
   read: () => Promise.resolve(),
   signInBegun: () => undefined,
   cancelSignIn: () => Promise.resolve(true),

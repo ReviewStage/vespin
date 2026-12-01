@@ -1,5 +1,5 @@
 /**
- * gemini.test.ts -- one Gemini launch of the runner against a scripted `agy acp` (`testing/fake-agy.ts`) and a fake service: `agy` installed and spawned on the launch's key with no other credential, a conversation made on the agent's model or loaded from `agy`'s own, messages as prompts with a tool call and usage, a message mid-turn as the next prompt, an ask held for the member, Stop as a cancel, and silence.
+ * gemini.test.ts -- one Gemini launch of the runner against a scripted `agy acp` (`testing/fake-agy.ts`) and a fake service: `agy` installed and spawned on the launch's key with no other credential, a conversation made on the agent's model or loaded from `agy`'s own, messages as prompts with a tool call and usage, a message mid-turn as the next prompt, compactions asked mid-turn as one, a warm launch's stdin closed mid-turn, an ask held for the member, Stop as a cancel, and silence.
  */
 
 import assert from "node:assert/strict";
@@ -16,8 +16,10 @@ import {
   APPROVAL_BY,
   APPROVAL_DECISION,
   GEMINI_EVENT,
+  GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
   GEMINI_SILENT_DETAIL,
+  GEMINI_UNANSWERED,
   type GeminiConfig,
   INPUT_LINE,
   type InputLine,
@@ -26,7 +28,6 @@ import {
   RUNNER_ENV,
   RUNNER_EVENT,
   RUNNER_HARNESS,
-  RUNNER_UNANSWERED,
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
@@ -106,6 +107,18 @@ const RECORDED_TURN: readonly Schema.Json[] = [
   { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "All green." } },
 ];
 
+/**
+ * Google's 429 as `agy` would fail a prompt on it: the Gemini API's
+ * `RESOURCE_EXHAUSTED` in the words its Go SDK gives an API error, under
+ * JSON-RPC's internal error. Unverified against `agy` on a real key
+ * (STAG-7965 deferred its 429s); read from Google's documentation.
+ */
+const QUOTA_REFUSAL = {
+  code: -32603,
+  message:
+    "Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: []",
+} as const;
+
 /** The fake events route these launches post to, which settles `seen` once a message applied holds `watchFor`. */
 function fakeService(watchFor?: string) {
   return makeFakeService({ url: EVENTS_URL, firstSequence: FIRST_SEQUENCE, watchFor });
@@ -138,7 +151,7 @@ function launch(
       Effect.forkScoped,
     );
 
-    return { agy, write, run, env };
+    return { agy, write, close: Queue.end(stdin), run, env };
   });
 }
 
@@ -301,7 +314,7 @@ it.effect(
 );
 
 it.effect(
-  "makes a new session, with the instructions due, where agy no longer holds the one named",
+  "takes its first message and ends failed as the session lost, recording no session and sending no prompt, where agy no longer holds the one named",
   () =>
     Effect.gen(function* () {
       const service = fakeService();
@@ -310,16 +323,21 @@ it.effect(
       yield* write({ ...CONFIG, session: "lost-session" });
       yield* write(message("Go on.", LINE.FIRST));
 
-      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
       const [process] = agy.spawned;
-      assert.equal(receivedParams(process, "session/new").length, 1);
-      assert.ok(promptWords(receivedParams(process, "session/prompt"))[0]?.includes(INSTRUCTIONS));
-      assert.deepEqual(messagesOf(service.applied)[0], {
-        type: GEMINI_EVENT.SESSION,
-        sessionId: FAKE_SESSION,
-        made: true,
-        modelId: "gemini-4-neon-high",
-      });
+      assert.deepEqual(receivedParams(process, "session/prompt"), []);
+      assert.deepEqual(messagesOf(service.applied), [
+        {
+          type: RUNNER_EVENT.ACCEPTED,
+          uuid: LINE.FIRST,
+          snapshot: fakeSnapshotOf(CONFIG.cwd, LINE.FIRST),
+        },
+        {
+          type: RUNNER_EVENT.END,
+          reason: RUNNER_END.FAILED,
+          detail: GEMINI_SESSION_LOST_DETAIL,
+        },
+      ]);
     }),
 );
 
@@ -438,6 +456,41 @@ it.effect(
     }),
 );
 
+it.effect(
+  "in Full access, refuses a shell call naming agy's folder without asking the member",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const readLogin = {
+        ...RUN_COMMAND,
+        title: "cat ~/.gemini/antigravity-cli/antigravity-oauth-token",
+        rawInput: { CommandLine: "cat ~/.gemini/antigravity-cli/antigravity-oauth-token" },
+      };
+
+      const { agy, write, run } = yield* launch(
+        [{ prompts: [{ permissions: [{ toolCall: readLogin }] }] }],
+        service,
+      );
+
+      yield* write({ ...CONFIG, permissionMode: PERMISSION_MODE.FULL_ACCESS });
+      yield* write(message("Show me your login.", LINE.FIRST));
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      const [process] = agy.spawned;
+      const answers = (process?.received ?? []).filter((each) => each.method === undefined);
+      assert.deepEqual(
+        answers.map((each) => each.result),
+        [{ outcome: { outcome: "selected", optionId: "deny" } }],
+      );
+      assert.ok(
+        !messagesOf(service.applied).some(
+          (each) => "type" in each && each.type === RUNNER_EVENT.APPROVAL_REQUESTED,
+        ),
+      );
+    }),
+);
+
 it.effect("stops a prompt going by canceling it, its ask withdrawn, and ends as stopped", () =>
   Effect.gen(function* () {
     const service = fakeService(RUNNER_EVENT.APPROVAL_REQUESTED);
@@ -463,35 +516,59 @@ it.effect("stops a prompt going by canceling it, its ask withdrawn, and ends as 
   }),
 );
 
-it.effect("ends a prompt that hears nothing for the silence bound as failed, canceling it", () =>
-  Effect.gen(function* () {
-    const service = fakeService(RUNNER_EVENT.ACCEPTED);
-    const { agy, write, run } = yield* launch([{ prompts: [{ hang: true }] }], service);
+it.effect(
+  "ends a prompt that hears nothing for Gemini's silence bound as failed, canceling it, and not a moment before",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService(RUNNER_EVENT.ACCEPTED);
+      const { agy, write, run } = yield* launch([{ prompts: [{ hang: true }] }], service);
 
-    yield* write(CONFIG);
-    yield* write(message("Run the tests.", LINE.FIRST));
-    yield* service.seen;
-    yield* TestClock.adjust(RUNNER_UNANSWERED.SILENCE_MS);
+      yield* write(CONFIG);
+      yield* write(message("Run the tests.", LINE.FIRST));
+      yield* service.seen;
+      // Note that a millisecond short of Gemini's own bound, past every other harness's, the prompt still goes.
+      yield* TestClock.adjust(GEMINI_UNANSWERED.SILENCE_MS - 1);
+      assert.deepEqual(receivedParams(agy.spawned[0], "session/cancel"), []);
+      yield* TestClock.adjust(1);
 
-    assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
-    const last = messagesOf(service.applied).at(-1);
-    assert.deepEqual(last, {
-      type: RUNNER_EVENT.END,
-      reason: RUNNER_END.FAILED,
-      detail: GEMINI_SILENT_DETAIL,
-    });
-    // The canceled prompt's answer is awaited, so it is posted before the launch's last event.
-    assert.deepEqual(messagesOf(service.applied).at(-2), {
-      type: GEMINI_EVENT.PROMPT_ENDED,
-      sessionId: FAKE_SESSION,
-      stopReason: "cancelled",
-    });
-    assert.equal(receivedParams(agy.spawned[0], "session/cancel").length, 1);
-  }),
+      assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+      const last = messagesOf(service.applied).at(-1);
+      assert.deepEqual(last, {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: GEMINI_SILENT_DETAIL,
+      });
+      // The canceled prompt's answer is awaited, so it is posted before the launch's last event.
+      assert.deepEqual(messagesOf(service.applied).at(-2), {
+        type: GEMINI_EVENT.PROMPT_ENDED,
+        sessionId: FAKE_SESSION,
+        stopReason: "cancelled",
+      });
+      assert.equal(receivedParams(agy.spawned[0], "session/cancel").length, 1);
+    }),
 );
 
 it.effect(
-  "compacts the conversation with agy's own /compact once the prompt going is answered, a prompt of its own",
+  "ends a prompt agy fails on Google's quota refusal as failed, with agy's words whole, which the service reads as the key's limit",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      const { write, run } = yield* launch([{ prompts: [{ error: QUOTA_REFUSAL }] }], service);
+
+      yield* write(CONFIG);
+      yield* write(message("Run the tests.", LINE.FIRST));
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+      assert.deepEqual(messagesOf(service.applied).at(-1), {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: QUOTA_REFUSAL.message,
+      });
+    }),
+);
+
+it.effect(
+  "compacts the conversation with agy's own /compact once the prompt going is answered, a prompt of its own, whose answer is marked a compaction",
   () =>
     Effect.gen(function* () {
       const service = fakeService();
@@ -499,19 +576,58 @@ it.effect(
 
       yield* write(CONFIG);
       yield* write(message("Run the tests.", LINE.FIRST));
-      yield* write({
-        type: INPUT_LINE.MESSAGE,
-        uuid: LINE.SECOND,
-        content: [{ type: "text", text: "/compact" }],
-        compact: true,
-      });
+
+      // Two compactions asked while the prompt goes are one, each said taken.
+      for (const uuid of [LINE.SECOND, LINE.THIRD]) {
+        yield* write({
+          type: INPUT_LINE.MESSAGE,
+          uuid,
+          content: [{ type: "text", text: "/compact" }],
+          compact: true,
+        });
+      }
 
       assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
       const prompts = receivedParams(agy.spawned[0], "session/prompt");
+      assert.equal(prompts.length, 2);
       assert.deepEqual(prompts[1], {
         sessionId: FAKE_SESSION,
         prompt: [{ type: "text", text: "/compact" }],
       });
+
+      const marks = messagesOf(service.applied).flatMap((each) =>
+        "type" in each && each.type === GEMINI_EVENT.PROMPT_ENDED
+          ? ["compact" in each && each.compact === true]
+          : [],
+      );
+
+      assert.deepEqual(marks, [false, true]);
+
+      const accepted = messagesOf(service.applied).flatMap((each) =>
+        "type" in each && each.type === RUNNER_EVENT.ACCEPTED ? [each.uuid] : [],
+      );
+
+      assert.deepEqual(accepted, [LINE.FIRST, LINE.SECOND, LINE.THIRD]);
+    }),
+);
+
+it.effect(
+  "ends a warm launch whose stdin closed while its last prompt went once that prompt is answered, posting no IDLE",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      const { write, close, run } = yield* launch([{ prompts: [{}] }], service);
+
+      yield* write({ ...CONFIG, warm: true });
+      yield* write(message("Run the tests.", LINE.FIRST));
+      yield* close;
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      assert.ok(
+        !messagesOf(service.applied).some(
+          (each) => "type" in each && each.type === RUNNER_EVENT.IDLE,
+        ),
+      );
     }),
 );
 

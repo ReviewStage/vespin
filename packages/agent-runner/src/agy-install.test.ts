@@ -20,6 +20,13 @@ import { type AgyInstall, agyInstallScript, agyPath } from "./agy-install.js";
 
 const folders: string[] = [];
 
+/**
+ * The script runs where the agents' image does, on Linux: off it, `uname -m`
+ * names no pinned build (Apple silicon's `arm64`), and BSD's `stat` takes no
+ * `-c`, so a Mac runs neither case.
+ */
+const LINUX = process.platform === "linux";
+
 afterEach(() => {
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
@@ -53,27 +60,33 @@ function pinnedTarball(
   return { root, pin };
 }
 
-it("keeps a build that matches its pin, links it, and fetches nothing once it is kept", () => {
-  const { root, pin } = pinnedTarball((build) => build);
+it.runIf(LINUX)(
+  "keeps a build that matches its pin, links it, and fetches nothing once it is kept",
+  () => {
+    const { root, pin } = pinnedTarball((build) => build);
 
-  const first = execFileSync("sh", ["-c", agyInstallScript(pin)], { encoding: "utf8" });
+    const first = execFileSync("sh", ["-c", agyInstallScript(pin)], { encoding: "utf8" });
 
-  assert.equal(first.trim(), agyPath(pin));
-  assert.equal(readlinkSync(pin.LINK), agyPath(pin));
-  assert.equal(execFileSync(pin.LINK, { encoding: "utf8" }), "agy 9.9.9\n");
-  // With the tarball gone, a second run still answers the kept binary.
-  rmSync(join(root, "cli.tar.gz"));
-  const again = execFileSync("sh", ["-c", agyInstallScript(pin)], { encoding: "utf8" });
-  assert.equal(again.trim(), agyPath(pin));
-});
+    assert.equal(first.trim(), agyPath(pin));
+    assert.equal(readlinkSync(pin.LINK), agyPath(pin));
+    assert.equal(execFileSync(pin.LINK, { encoding: "utf8" }), "agy 9.9.9\n");
+    // With the tarball gone, a second run still answers the kept binary.
+    rmSync(join(root, "cli.tar.gz"));
+    const again = execFileSync("sh", ["-c", agyInstallScript(pin)], { encoding: "utf8" });
+    assert.equal(again.trim(), agyPath(pin));
+  },
+);
 
-it("refuses a build whose SHA-512 is not its pin's, keeping and linking nothing", () => {
-  const { pin } = pinnedTarball((build) => ({ ...build, SHA512: "0".repeat(128) }));
+it.runIf(LINUX)(
+  "refuses a build whose SHA-512 is not its pin's, keeping and linking nothing",
+  () => {
+    const { pin } = pinnedTarball((build) => ({ ...build, SHA512: "0".repeat(128) }));
 
-  const run = spawnSync("sh", ["-c", agyInstallScript(pin)], { encoding: "utf8" });
+    const run = spawnSync("sh", ["-c", agyInstallScript(pin)], { encoding: "utf8" });
 
-  assert.notEqual(run.status, 0);
-  assert.match(run.stderr, /not the pinned SHA-512/);
-  assert.ok(!existsSync(agyPath(pin)));
-  assert.ok(!existsSync(pin.LINK));
-});
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /not the pinned SHA-512/);
+    assert.ok(!existsSync(agyPath(pin)));
+    assert.ok(!existsSync(pin.LINK));
+  },
+);

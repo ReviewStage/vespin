@@ -28,6 +28,7 @@ import {
   CODEX_TOOL,
   CONNECTION_TOOL,
   CURSOR_TOOL,
+  GEMINI_TOOL,
   RETIRED_TOOL,
 } from "@repo/features/agent-tools";
 import {
@@ -71,6 +72,8 @@ export const CUT_TOOLS: ReadonlySet<string> = new Set([
   CURSOR_TOOL.GREP,
   CURSOR_TOOL.WEB_SEARCH,
   CURSOR_TOOL.WEB_FETCH,
+  GEMINI_TOOL.COMMAND,
+  GEMINI_TOOL.READ,
   CONNECTION_TOOL.SEARCH,
   CONNECTION_TOOL.EXECUTE,
   ...Object.values(INTEGRATION_REMOTE_TOOL),

@@ -1,4 +1,5 @@
 import { Result } from "effect";
+import { FIRING_MARK, type FiringMark } from "./automation-firing-mark.js";
 import type { AutomationPreset } from "./automation-presets.js";
 import {
   nextScheduledRun,
@@ -32,13 +33,18 @@ import {
   scheduleRunsOnce,
 } from "./automation-wire.js";
 import { dateLabel, dateOfWords, dateWall } from "./date-mention.js";
+import { INTEGRATION_PROVIDER } from "./integration-wire.js";
 import type { ModelChoice } from "./models-wire.js";
 import { formatCount } from "./number-format.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   SENTRY_TRIGGER_EVENT,
   type SentryTriggerEvent,
+  SLACK_TRIGGER_EVENT,
+  type SlackTriggerEvent,
   TRIGGER_PROVIDER,
+  type TriggerEvent,
+  type TriggerProvider,
 } from "./trigger-catalog.js";
 
 /**
@@ -71,6 +77,17 @@ export const SCHEDULE_KIND = {
 } as const;
 
 export type ScheduleKind = (typeof SCHEDULE_KIND)[keyof typeof SCHEDULE_KIND];
+
+/** What the editor's Type picker offers: each trigger kind, an integration's by its provider. */
+export const TRIGGER_CHOICE = {
+  SCHEDULE: AUTOMATION_TRIGGER.SCHEDULE,
+  GITHUB: AUTOMATION_TRIGGER.GITHUB,
+  WEBHOOK: AUTOMATION_TRIGGER.WEBHOOK,
+  SENTRY: TRIGGER_PROVIDER.SENTRY,
+  SLACK: TRIGGER_PROVIDER.SLACK,
+} as const;
+
+export type TriggerChoice = (typeof TRIGGER_CHOICE)[keyof typeof TRIGGER_CHOICE];
 
 /** The fields a draft's problems are said at. */
 export const DRAFT_FIELD = {
@@ -289,14 +306,23 @@ function sameSettings(one: GitHubTriggerSettings, other: GitHubTriggerSettings):
   );
 }
 
+/** An integration trigger's filters as every provider's fields read them, none where it names none. */
+export function integrationFiltersOf(trigger: IntegrationTrigger): IntegrationTriggerFilters {
+  return trigger.filters ?? {};
+}
+
 /** Whether two integration triggers listen for the same event under the same filters, each filter's values in any order. */
 function sameIntegrationTrigger(one: IntegrationTrigger, other: IntegrationTrigger): boolean {
+  const ones = integrationFiltersOf(one);
+  const others = integrationFiltersOf(other);
+
   return (
     one.provider === other.provider &&
     one.event === other.event &&
-    sameSet(one.filters?.project, other.filters?.project) &&
-    sameSet(one.filters?.environment, other.filters?.environment) &&
-    sameSet(one.filters?.level, other.filters?.level)
+    sameSet(ones.project, others.project) &&
+    sameSet(ones.environment, others.environment) &&
+    sameSet(ones.level, others.level) &&
+    sameSet(ones.channel, others.channel)
   );
 }
 
@@ -309,8 +335,10 @@ export function filterAdmitted(values: readonly string[] = []): boolean {
 }
 
 /** Whether an integration trigger's filters are each within the wire's bounds. */
-function filtersAdmitted(filters: IntegrationTriggerFilters | undefined): boolean {
-  return [filters?.project, filters?.environment, filters?.level].every(filterAdmitted);
+function filtersAdmitted(filters: IntegrationTriggerFilters): boolean {
+  return [filters.project, filters.environment, filters.level, filters.channel].every(
+    filterAdmitted,
+  );
 }
 
 /** The trigger a draft writes: its schedule's cron and zone, its GitHub event with the filters it kept, its webhook, or its integration's event. */
@@ -589,7 +617,7 @@ export function draftProblems(
   const integration = draft.triggerKind === AUTOMATION_TRIGGER.INTEGRATION;
 
   const filters =
-    integration && !filtersAdmitted(draft.integrationTrigger.filters)
+    integration && !filtersAdmitted(integrationFiltersOf(draft.integrationTrigger))
       ? `Keep each filter to ${AUTOMATION_BOUNDS.MAX_FILTER_VALUES} values of up to ${AUTOMATION_BOUNDS.MAX_FILTER_VALUE_CHARS} characters.`
       : undefined;
 
@@ -818,15 +846,116 @@ export function presetDraft(
   }
 }
 
+const SENTRY_EVENTS: ReadonlySet<TriggerEvent> = new Set(Object.values(SENTRY_TRIGGER_EVENT));
+
+const SLACK_EVENTS: ReadonlySet<TriggerEvent> = new Set(Object.values(SLACK_TRIGGER_EVENT));
+
+function isSentryEvent(event: TriggerEvent): event is SentryTriggerEvent {
+  return SENTRY_EVENTS.has(event);
+}
+
+function isSlackEvent(event: TriggerEvent): event is SlackTriggerEvent {
+  return SLACK_EVENTS.has(event);
+}
+
+/** The filters given with every empty field dropped, since an empty one keeps nothing out; none where no field is left. */
+function keptFilters<Filters extends IntegrationTriggerFilters>(
+  filters: Filters,
+): { readonly filters?: Filters } {
+  const kept = Object.fromEntries(
+    Object.entries(filters).filter(([, values]) => values !== undefined && values.length > 0),
+  );
+
+  // SAFETY: the entries kept are some of the filters' own, each as it was.
+  return Object.keys(kept).length === 0 ? {} : { filters: kept as Filters };
+}
+
+/**
+ * The provider's trigger on the event given, or on the provider's first
+ * where it delivers no such event, keeping of the filters given only the
+ * fields its provider reads, each one left empty dropped.
+ */
+function integrationTriggerOf(
+  provider: TriggerProvider,
+  event: TriggerEvent,
+  filters: IntegrationTriggerFilters,
+): IntegrationTrigger {
+  const kind = AUTOMATION_TRIGGER.INTEGRATION;
+
+  switch (provider) {
+    case TRIGGER_PROVIDER.SENTRY: {
+      const { project, environment, level } = filters;
+
+      return {
+        kind,
+        provider,
+        event: isSentryEvent(event) ? event : SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
+        ...keptFilters({
+          ...(project === undefined ? undefined : { project }),
+          ...(environment === undefined ? undefined : { environment }),
+          ...(level === undefined ? undefined : { level }),
+        }),
+      };
+    }
+
+    case TRIGGER_PROVIDER.SLACK: {
+      const { channel } = filters;
+
+      return {
+        kind,
+        provider,
+        event: isSlackEvent(event) ? event : SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+        ...keptFilters(channel === undefined ? {} : { channel }),
+      };
+    }
+  }
+}
+
+/** The Type picker's choice a draft stands on: its trigger's kind, or its integration's provider. */
+export function draftTriggerChoice(draft: AutomationDraft): TriggerChoice {
+  return draft.triggerKind === AUTOMATION_TRIGGER.INTEGRATION
+    ? draft.integrationTrigger.provider
+    : draft.triggerKind;
+}
+
+/**
+ * A draft moved to the Type picker's choice. An integration keeps its
+ * trigger where the provider is the one it had, so going away and back
+ * loses nothing, and starts on the provider's first event, unfiltered,
+ * where it was another's.
+ */
+export function withTriggerChoice(draft: AutomationDraft, choice: TriggerChoice): AutomationDraft {
+  switch (choice) {
+    case TRIGGER_CHOICE.SENTRY:
+    case TRIGGER_CHOICE.SLACK: {
+      const had = draft.integrationTrigger;
+
+      const integrationTrigger =
+        had.provider === choice ? had : integrationTriggerOf(choice, had.event, {});
+
+      return { ...draft, triggerKind: AUTOMATION_TRIGGER.INTEGRATION, integrationTrigger };
+    }
+
+    default:
+      return { ...draft, triggerKind: choice };
+  }
+}
+
 /**
  * A draft moved to another event of its integration. The filters stay,
  * since every event of a provider carries the same fields.
  */
-export function withIntegrationEvent(
-  draft: AutomationDraft,
-  event: SentryTriggerEvent,
-): AutomationDraft {
-  return { ...draft, integrationTrigger: { ...draft.integrationTrigger, event } };
+export function withIntegrationEvent(draft: AutomationDraft, event: TriggerEvent): AutomationDraft {
+  const trigger = draft.integrationTrigger;
+
+  return {
+    ...draft,
+    integrationTrigger: integrationTriggerOf(
+      trigger.provider,
+      event,
+      integrationFiltersOf(trigger),
+    ),
+  };
 }
 
 /**
@@ -838,25 +967,13 @@ export function withIntegrationFilters(
   draft: AutomationDraft,
   filters: IntegrationTriggerFilters,
 ): AutomationDraft {
-  const { filters: had, ...trigger } = draft.integrationTrigger;
-  const merged = { ...had, ...filters };
+  const trigger = draft.integrationTrigger;
+  const merged = { ...integrationFiltersOf(trigger), ...filters };
 
-  const kept: {
-    -readonly [Key in keyof IntegrationTriggerFilters]: IntegrationTriggerFilters[Key];
-  } = {};
-
-  if (merged.project !== undefined && merged.project.length > 0) kept.project = merged.project;
-
-  if (merged.environment !== undefined && merged.environment.length > 0) {
-    kept.environment = merged.environment;
-  }
-
-  if (merged.level !== undefined && merged.level.length > 0) kept.level = merged.level;
-
-  const integrationTrigger =
-    Object.keys(kept).length === 0 ? trigger : { ...trigger, filters: kept };
-
-  return { ...draft, integrationTrigger };
+  return {
+    ...draft,
+    integrationTrigger: integrationTriggerOf(trigger.provider, trigger.event, merged),
+  };
 }
 
 /** The values a filter's field spells, comma-separated, each trimmed, empty ones and repeats left out. */
@@ -876,4 +993,19 @@ export function withRepository(draft: AutomationDraft, repository: string | null
   if (repository === draft.repository) return draft;
 
   return { ...draft, repository, agentId: null };
+}
+
+/** The mark an editor's Type choice leads with: the one an automation fired so wears in its list, so the menu and the list say a trigger alike. */
+export function triggerChoiceMark(choice: TriggerChoice): FiringMark {
+  switch (choice) {
+    case TRIGGER_CHOICE.SCHEDULE:
+      return { kind: FIRING_MARK.SCHEDULE };
+    case TRIGGER_CHOICE.WEBHOOK:
+      return { kind: FIRING_MARK.WEBHOOK };
+    case TRIGGER_CHOICE.GITHUB:
+      return { kind: FIRING_MARK.PROVIDER, provider: INTEGRATION_PROVIDER.GITHUB };
+    case TRIGGER_CHOICE.SENTRY:
+    case TRIGGER_CHOICE.SLACK:
+      return { kind: FIRING_MARK.PROVIDER, provider: choice };
+  }
 }

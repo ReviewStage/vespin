@@ -133,12 +133,15 @@ const openWorkspace = Effect.gen(function* () {
   return { owner, workspaceId: task.workspaceId, installation };
 });
 
+/** A trigger on Sentry's events. */
+type SentryTrigger = Extract<IntegrationTrigger, { provider: "sentry" }>;
+
 /** An automation of the workspace on the Sentry event, filtered as named. */
 const sentryAutomation = (
   owner: string,
   workspaceId: string,
-  event: IntegrationTrigger["event"],
-  filters?: IntegrationTrigger["filters"],
+  event: SentryTrigger["event"],
+  filters?: SentryTrigger["filters"],
 ) =>
   Effect.map(
     createAutomation(owner, {

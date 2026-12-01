@@ -63,11 +63,16 @@ import {
 import { AGENT_FEEDBACK, AGENT_FEEDBACK_DOOR, sendAgentFeedback } from "./agent-feedback.js";
 import { allowedCommandsProcedures } from "./allowed-commands-procedures.js";
 import { memoriesProcedures } from "./memories-procedures.js";
-import { providerKeysProcedures } from "./provider-keys-procedures.js";
+import {
+  type ProviderKeysProcedureSeams,
+  providerKeysProcedures,
+} from "./provider-keys-procedures.js";
 import { soundsProcedures } from "./sounds-procedures.js";
 import { viewChoicesProcedures } from "./view-choices-procedures.js";
 
-export interface AccountProcedureSeams extends AccountPreferenceSeams {
+export interface AccountProcedureSeams
+  extends AccountPreferenceSeams,
+    Pick<ProviderKeysProcedureSeams, "agentImageReference"> {
   resolveUserId: UserIdResolver;
   /** The role and the grant of support access on the account's own row, as Better Auth stores them. */
   readAccess: (userId: string) => AccountSeamEffect<AccountAccessRow>;

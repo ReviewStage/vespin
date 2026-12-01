@@ -21,7 +21,9 @@
  * decides the runtime (`agent-runtime-choice.ts`). Where the agent's
  * workspace has the harness switch on, the chip offers every other
  * harness's models the account pays for beside them (`switchModels`), a pick
- * of one moving the agent to that harness.
+ * of one moving the agent to that harness. What a workspace offers at all,
+ * to Start and to the chip alike, is narrowed first by `modelsInWorkspace`:
+ * Gemini's models only where the workspace has `EXPERIMENT.GEMINI` on.
  */
 
 import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
@@ -214,6 +216,24 @@ export function runtimeModels<
       // SAFETY: only the two optional keys are left out, which `M` holds as optional.
       return [kept as M];
     });
+}
+
+/**
+ * The models a member is offered in one workspace, to start an agent on or
+ * move one to: Gemini's only where the workspace has Gemini on
+ * (`EXPERIMENT.GEMINI`), since the service lists them to a member where any
+ * workspace of theirs does, Gemini's key being the member's own. The same
+ * array where nothing is left out.
+ */
+export function modelsInWorkspace<M extends { readonly provider: string }>(
+  models: readonly M[],
+  geminiOn: boolean,
+): readonly M[] {
+  if (geminiOn || !models.some((model) => model.provider === MODEL_PROVIDER.GOOGLE)) {
+    return models;
+  }
+
+  return models.filter((model) => model.provider !== MODEL_PROVIDER.GOOGLE);
 }
 
 /**

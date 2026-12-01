@@ -84,6 +84,8 @@ type TokenRepositoriesRead = (typeof TOKEN_REPOSITORIES_READ)[keyof typeof TOKEN
 export interface TokenRepositories {
   /** Whether `listed` is still being read or was refused, in which case it stands for nothing. */
   readonly read: TokenRepositoriesRead;
+  /** The error a refused read failed with, which its report reads; none while it stands. */
+  readonly error: unknown;
   readonly listed: readonly WorkspaceTokenRepository[];
   /** Reads the list again after a failure. */
   readonly retry: () => void;
@@ -144,6 +146,7 @@ export function useTokenRepositories(workspaceId: string): TokenRepositories {
 
   return {
     read: tokenRepositoriesReadOf(read),
+    error: read.error,
     listed: read.data ?? NONE_LISTED,
     retry: () => retry({ workspaceId }),
     change,
@@ -472,6 +475,7 @@ export function TokenOwnerRows({
       <ReadFailed
         line={WORDS.ROWS_NOT_READ}
         surface={FAILURE_SURFACE.WORKSPACE_REPOSITORIES_READ}
+        error={repositories.error}
         onRetry={repositories.retry}
       />
     );
