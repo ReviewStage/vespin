@@ -263,7 +263,7 @@
         "packages/ui-native/src/message-row.tsx",
         "packages/ui-native/src/turn-end-line.tsx"
       ],
-      "flows": ["agent", "transcript-open", "transcript-switch"]
+      "flows": ["agent", "transcript-open", "transcript-switch", "manager-thread"]
     },
     {
       "paths": ["patches/react-native@"],

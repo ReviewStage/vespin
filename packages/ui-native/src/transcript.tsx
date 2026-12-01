@@ -159,13 +159,12 @@ const AUTOSCROLL_SHARE = 0.1;
 
 /** How the list keeps its place as rows land while it follows its end: opening at its newest row, keeping it in view as rows land while the reader stands near it, and leaving the row the reader reads where it stood as an older page lands before the oldest row, as FlashList's chat lists do. */
 const FOLLOWING_END = {
-  startRenderingFromBottom: true,
   autoscrollToBottomThreshold: AUTOSCROLL_SHARE,
   animateAutoScrollToBottom: false,
 } as const;
 
 /** The same without scrolling to the end as rows land, while a row the reader opened stands where they pressed it. */
-const HOLDING_PLACE = { startRenderingFromBottom: true } as const;
+const HOLDING_PLACE = {} as const;
 
 /** How far past its newest row's top the list opens, which the scroll view clamps to its end: as far as any row could stand, so a newest row taller than the screen opens at its end rather than its top. */
 const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
@@ -2866,7 +2865,7 @@ const REVEAL_POSITION = 0.35;
 /**
  * An agent's transcript as one lazy list, the app's one React Native list,
  * since SwiftUI has no piece for its rows: FlashList's own chat list, which
- * opens at its newest row (`startRenderingFromBottom`), while a row that
+ * opens at its newest row (`initialScrollIndex`), while a row that
  * lands as the reader reads back holds their place. It keeps to its newest
  * row as `@repo/ui/end-anchor` keeps a log on the panel: it opens anchored
  * there, only the reader's own drag, a row they open, or a reveal lets go,
@@ -2878,6 +2877,10 @@ const REVEAL_POSITION = 0.35;
  * scrolled back is offered Jump to latest, at the end of the row of capsules
  * over the composer of the dock it stands in (`useOfferLatest`).
  * Only the rows near the screen are drawn, however long the transcript runs.
+ * One too short to fill the screen stands from the top, as the panel's log
+ * stands one, never set at the foot by the composer, and clear of the bar
+ * over it, since its end is reckoned within the bar's room
+ * (`patches/react-native@0.88.1.patch`).
  */
 export function AgentTranscript({
   items,
@@ -3174,6 +3177,7 @@ export function AgentTranscript({
             revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
           }
           // Note that a row the reader opened stops the autoscroll too, since FlashList scrolls to its end as the rows it opens land, whatever the list's own anchor says, which would carry the row they pressed, such as a Manager's working line over the work it opens below it, off the screen.
+          // Note that FlashList's start from the bottom is left off, since it sets a few rows at the foot, where the panel's log stands them from the top; `initialScrollIndex` still opens a long one at its newest row.
           maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
           // Note that the list stands its end clear of the keyboard with the system's own inset, moved on the keyboard's own curve, so the newest rows never sit behind it.
           automaticallyAdjustKeyboardInsets
