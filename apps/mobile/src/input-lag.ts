@@ -14,7 +14,7 @@ import { hostStateRootIn } from "./host/expo-file-system.js";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
 import { hearInputs } from "./native-interactions-module.js";
-import { keepTapEnd } from "./taps.js";
+import { keepTapEnd, TOUCH_ENDS } from "./taps.js";
 
 /** The build number this build was released as (`CFBundleVersion`), which a lag is read beside; none where the build names none. */
 const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
@@ -39,9 +39,6 @@ const RIG_BEAT_MS = 100;
 
 /** How long each of the rig's busy windows is, in milliseconds. */
 const RIG_BUSY_WINDOW_MS = 30_000;
-
-/** The event timing entries a tap ends with, whose wait to the next frame the rig reads as tap → paint. */
-const TAP_ENDS: ReadonlySet<string> = new Set(["touchend", "pointerup", "click"]);
 
 /** The Event Timing spec's own option, which TypeScript's DOM lib leaves out. */
 interface EventTimingInit extends PerformanceObserverInit {
@@ -99,8 +96,8 @@ interface KeyStretch {
 /** The stretch of keys under way. */
 const stretch: KeyStretch = { lags: [], lastAt: 0 };
 
-/** Whether the screens have mounted, after which the rig's heartbeat keeps its longest hold. */
-let screensMounted = false;
+/** When the screens mounted, on the performance clock, after which the rig's heartbeat keeps its longest hold; none before. */
+let screensMountedAt: number | undefined;
 
 /** Whether the stretch's end is set to be looked for. */
 let endWatched = false;
@@ -247,11 +244,15 @@ function startRig(marks: RigMarks): void {
   setInterval(() => {
     const now = performance.now();
     const held = Math.max(0, now - lastBeat - RIG_BEAT_MS);
-    lastBeat = now;
     windowHeld += held;
 
-    if (screensMounted)
-      marks.longest_js_hold_ms = Math.max(marks.longest_js_hold_ms, Math.round(held));
+    // Note that a hold straddling the screens' mount counts only its part after it, so the launch's own work never stands as the longest hold after it.
+    if (screensMountedAt !== undefined) {
+      const since = Math.max(0, now - Math.max(lastBeat, screensMountedAt) - RIG_BEAT_MS);
+      marks.longest_js_hold_ms = Math.max(marks.longest_js_hold_ms, Math.round(since));
+    }
+
+    lastBeat = now;
 
     if (now - windowStart < RIG_BUSY_WINDOW_MS) return;
     marks.js_busy_percent.push(Math.round((windowHeld / (now - windowStart)) * 100));
@@ -262,7 +263,7 @@ function startRig(marks: RigMarks): void {
   // Note that every tap's entry is kept, however short, since the rig reads the whole spread of tap → paint.
   const taps = new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) {
-      if (TAP_ENDS.has(entry.name)) marks.tap_paint.push(productLagMilliseconds(entry.duration));
+      if (TOUCH_ENDS.has(entry.name)) marks.tap_paint.push(productLagMilliseconds(entry.duration));
     }
   });
 
@@ -284,7 +285,7 @@ export function useInputLagCount(): void {
 
   useEffect(() => {
     hostCount = count;
-    screensMounted = true;
+    screensMountedAt ??= performance.now();
     handToHost();
 
     const away = AppState.addEventListener("change", (next) => {

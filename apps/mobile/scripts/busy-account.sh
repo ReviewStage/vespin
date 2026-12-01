@@ -77,7 +77,7 @@ udid=$1
 output=$2
 mkdir -p "$output"
 # Note that an earlier run's count and trace are let go first, so a run that writes none never leaves an older one standing as its own, and xctrace, which refuses to record over a trace, records afresh.
-rm -f "$output/launch-load.json" "$output/app-ready.json" "$output/xctrace.log" "$output/stub-cpu-ms" "$output/hermes-profile.json" "$output/launch-stages.json" "$output/marks.json" "$output/flow.log"
+rm -f "$output/launch-load.json" "$output/app-ready.json" "$output/xctrace.log" "$output/stub-cpu-ms" "$output/hermes-profile.json" "$output/launch-stages.json" "$output/marks.json" "$output/flow.log" "$output/main-holds.json"
 rm -rf "$output/launch.trace"
 seed=$(mktemp -d)
 server=

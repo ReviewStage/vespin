@@ -1,7 +1,7 @@
 // taps.ts -- when the app's latest touches ended, as React Native's event timing or the app's own touch watch stamped each where it landed, before JavaScript ran anything for it: what `tab:drawn` and `open:drawn` time a switch or an open from.
 
 /** The input entries a touch ends with, as React Native's event timing names them. */
-const TOUCH_ENDS: ReadonlySet<string> = new Set(["touchend", "pointerup", "click"]);
+export const TOUCH_ENDS: ReadonlySet<string> = new Set(["touchend", "pointerup", "click"]);
 
 /** The least wait event timing tells of, in milliseconds: the spec's floor, so a touch slow enough to matter is always heard. */
 const EVENT_TIMING_FLOOR_MS = 16;
