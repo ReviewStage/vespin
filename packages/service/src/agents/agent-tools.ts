@@ -102,7 +102,6 @@ import {
 } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
 import type { Sandbox } from "@repo/sandbox";
-import { EXPERIMENT } from "@repo/settings";
 import { describeWire } from "@repo/wire/effect";
 import { isTextUIPart } from "ai";
 import { Clock, Data, Effect, Option, Predicate, Result, Schema } from "effect";
@@ -183,11 +182,6 @@ import {
   workspaceAgent,
   workspaceAgentsOf,
 } from "./workspace-agents.js";
-import {
-  EVERY_EXPERIMENT_ON,
-  type ExperimentsOn,
-  experimentOnIn,
-} from "./workspace-experiment-on.js";
 import { workspaceNamingOf } from "./written-mentions.js";
 
 /**
@@ -441,9 +435,6 @@ export const START_AGENT_REFUSAL = {
     "Not started: name the task to start the agent on as taskId: your own is the taskId in your " +
     `instructions' own values, another the id ${AGENT_TOOL.LIST_TASKS} answered, and with from the ` +
     `task of the agent it starts from. ${START_BRANCH_MISSING_WORDS}`,
-  PROMPT_NEEDED:
-    "Not started: give the agent a prompt carrying everything it needs to start on its work; " +
-    "every start takes one but a start from another agent.",
   BRANCH_NO_REPOSITORY:
     "Not started: the task works in no repository, so there is no branch to clone; leave branch " +
     `out, or give the task a repository with ${AGENT_TOOL.UPDATE_TASK} first.`,
@@ -619,16 +610,12 @@ export const AGENT_CALLER = {
  * said: a coding agent, acting for the member who started it, on its own
  * task; or a member, as an outside agent acts for them through the member
  * MCP server (`../member-mcp/`) on a token minted to an OAuth client, in the
- * one workspace the call is about, on no task and as no agent. A coding
- * agent carries whether it reaches tasks' descriptions, read once with the
- * rest of its standing by the catalog (`tool-catalog/gates.ts`); a member's
- * own Task descriptions are read where a tool needs them.
+ * one workspace the call is about, on no task and as no agent.
  */
 export type AgentCaller =
   | {
       readonly kind: typeof AGENT_CALLER.AGENT;
       readonly agent: Agent;
-      readonly descriptionsOn: boolean;
     }
   | {
       readonly kind: typeof AGENT_CALLER.MEMBER;
@@ -813,37 +800,16 @@ const START_FROM = Schema.Union([
   }),
 ]);
 
-/**
- * `start_agent`'s `prompt` and `note` as a workspace with Task descriptions on
- * or off words them: off, a start is handed no description, so its prompt
- * carries everything the agent needs, and nothing names a description.
- */
+/** `start_agent`'s `prompt` and `note`. */
 const START_WORDS = {
-  on: {
-    prompt:
-      "What the agent should do, typed to it as its first message; the developer's words where " +
-      "they named the job. Leave it out to start the agent on the task's description itself.",
-    note:
-      "Everything else the agent should hear as it starts (what to start with, what to watch out " +
-      "for, what to leave alone), handed to it after the description or the prompt in the same first " +
-      "message; leave it out where there is nothing beyond the description.",
-  },
-  off: {
-    prompt:
-      "What the agent should do, typed to it as its first message: everything it needs to start " +
-      "on its work, or the developer's words where they named the job. Every start takes one but " +
-      "a start from another agent, which takes none.",
-    note:
-      "Everything else the agent should hear as it starts (what to start with, what to watch out " +
-      "for, what to leave alone), handed to it after the prompt in the same first message; leave " +
-      "it out where there is nothing beyond the prompt.",
-  },
+  prompt:
+    "What the agent should do, typed to it as its first message; the developer's words where " +
+    "they named the job. Leave it out to start the agent on the task's description itself.",
+  note:
+    "Everything else the agent should hear as it starts (what to start with, what to watch out " +
+    "for, what to leave alone), handed to it after the description or the prompt in the same first " +
+    "message; leave it out where there is nothing beyond the description.",
 } as const;
-
-/** Which of a tool's two wordings a workspace reads: the one naming its description, or the one naming none. */
-function wordsOf(on: Pick<ExperimentsOn, "descriptionsOn">): "on" | "off" {
-  return on.descriptionsOn ? "on" : "off";
-}
 
 /** Where a start runs, as `start_agent`'s runsOn says it, before what leaving it out means. */
 const START_RUNS_ON_WORDS =
@@ -938,58 +904,53 @@ const START_CHOICE_FIELDS = {
 /** The model, effort, permissionMode, and runsOn of a member's start, who is no agent and names each. */
 export const MEMBER_START_CHOICE_FIELDS = START_CHOICE_FIELDS.named;
 
-/** `start_agent`'s input in the words of the workspace's experiments. */
-function startAgentInputOf(on: Pick<ExperimentsOn, "descriptionsOn">) {
-  return Schema.Struct({
-    taskId: describeWire(
-      TASK_REF_INPUT,
-      "The task to start the agent on, by its id or its key, such as ACME-42: the taskId in " +
-        `your instructions' own values for your own, the id ${AGENT_TOOL.LIST_TASKS} answered or ` +
-        "the key for another, and with from the task of the agent it starts from.",
+const START_AGENT_INPUT = Schema.Struct({
+  taskId: describeWire(
+    TASK_REF_INPUT,
+    "The task to start the agent on, by its id or its key, such as ACME-42: the taskId in " +
+      `your instructions' own values for your own, the id ${AGENT_TOOL.LIST_TASKS} answered or ` +
+      "the key for another, and with from the task of the agent it starts from.",
+  ),
+  prompt: Schema.optionalKey(describeWire(START_PROMPT, START_WORDS.prompt)),
+  note: Schema.optionalKey(describeWire(START_PROMPT, START_WORDS.note)),
+  images: Schema.optionalKey(
+    describeWire(
+      Schema.Array(wireUuidSchema).check(Schema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS)),
+      "Pictures handed to the agent with its first message: at most " +
+        `${AGENT_BOUNDS.MAX_ATTACHMENTS} attachment ids of pictures in your own ` +
+        `conversation, such as one ${AGENT_TOOL.SHOW_MEDIA} kept, each at most ${megabytesOf(AGENT_BOUNDS.MAX_IMAGE_BYTES)} and all of them ` +
+        `${megabytesOf(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES)} together; a larger one is refused.`,
     ),
-    prompt: Schema.optionalKey(describeWire(START_PROMPT, START_WORDS[wordsOf(on)].prompt)),
-    note: Schema.optionalKey(describeWire(START_PROMPT, START_WORDS[wordsOf(on)].note)),
-    images: Schema.optionalKey(
-      describeWire(
-        Schema.Array(wireUuidSchema).check(Schema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS)),
-        "Pictures handed to the agent with its first message: at most " +
-          `${AGENT_BOUNDS.MAX_ATTACHMENTS} attachment ids of pictures in your own ` +
-          `conversation, such as one ${AGENT_TOOL.SHOW_MEDIA} kept, each at most ${megabytesOf(AGENT_BOUNDS.MAX_IMAGE_BYTES)} and all of them ` +
-          `${megabytesOf(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES)} together; a larger one is refused.`,
-      ),
+  ),
+  title: Schema.optionalKey(
+    describeWire(
+      START_TITLE,
+      "The agent's title from the start, how the developer sees it named, such as the pull " +
+        "request it will open; leave it out to have it named from what it is told.",
     ),
-    title: Schema.optionalKey(
-      describeWire(
-        START_TITLE,
-        "The agent's title from the start, how the developer sees it named, such as the pull " +
-          "request it will open; leave it out to have it named from what it is told.",
-      ),
+  ),
+  branch: Schema.optionalKey(
+    describeWire(
+      START_BRANCH,
+      "The branch of the task's repository to clone the agent's checkout at and cut its own " +
+        "branch from, such as the repository's default branch or the head branch of a pull " +
+        "request it builds on; it must already be on GitHub. Required on a task with a " +
+        "repository, except with from; leave it out for a task with no repository or a start " +
+        "from another agent.",
     ),
-    branch: Schema.optionalKey(
-      describeWire(
-        START_BRANCH,
-        "The branch of the task's repository to clone the agent's checkout at and cut its own " +
-          "branch from, such as the repository's default branch or the head branch of a pull " +
-          "request it builds on; it must already be on GitHub. Required on a task with a " +
-          "repository, except with from; leave it out for a task with no repository or a start " +
-          "from another agent.",
-      ),
+  ),
+  ...START_CHOICE_FIELDS.inherited,
+  from: Schema.optionalKey(
+    describeWire(
+      START_FROM,
+      "Another agent of your workspace to take over from, on its own task: the new agent is " +
+        `handed its brief, its transcript (with ${PRODUCT_NAME}'s summary of the steps that do not fit), ` +
+        "and a copy of its work, runs on its model unless you name one, and hears the note after them; " +
+        `it takes no prompt and no branch. mode ${START_FROM_MODE.CONTINUE} continues the agent, ` +
+        `which is stopped; mode ${START_FROM_MODE.FORK} forks it at messageId, and it goes on.`,
     ),
-    ...START_CHOICE_FIELDS.inherited,
-    from: Schema.optionalKey(
-      describeWire(
-        START_FROM,
-        "Another agent of your workspace to take over from, on its own task: the new agent is " +
-          `handed its brief, its transcript (with ${PRODUCT_NAME}'s summary of the steps that do not fit), ` +
-          "and a copy of its work, runs on its model unless you name one, and hears the note after them; " +
-          `it takes no prompt and no branch. mode ${START_FROM_MODE.CONTINUE} continues the agent, ` +
-          `which is stopped; mode ${START_FROM_MODE.FORK} forks it at messageId, and it goes on.`,
-      ),
-    ),
-  });
-}
-
-const START_AGENT_INPUT = startAgentInputOf(EVERY_EXPERIMENT_ON);
+  ),
+});
 
 const readAgentRef = Schema.decodeUnknownResult(READ_AGENT_INPUT);
 const readAgentAsked = Schema.decodeUnknownResult(CODER_READ_AGENT_INPUT);
@@ -999,66 +960,55 @@ const readAgentAsked = Schema.decodeUnknownResult(CODER_READ_AGENT_INPUT);
  * menu changes of it: its name, its repository, where it stands, and the
  * member's own pin.
  */
-/** `update_task`'s `name` as a workspace with Task descriptions on or off words it. */
-const UPDATE_NAME_WORDS = {
-  on: "Its new name, as the sidebar shows it, which its description's heading follows.",
-  off: "Its new name, as the sidebar shows it.",
-} as const;
-
-/** `update_task`'s input in the words of the workspace's experiments. */
-function updateTaskInputOf(on: Pick<ExperimentsOn, "descriptionsOn">) {
-  return Schema.Struct({
-    taskId: describeWire(
-      TASK_REF_INPUT,
-      `The task, by its id as ${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.LIST_AGENTS} answered it, or by its key, such as ACME-42.`,
+const UPDATE_TASK_INPUT = Schema.Struct({
+  taskId: describeWire(
+    TASK_REF_INPUT,
+    `The task, by its id as ${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.LIST_AGENTS} answered it, or by its key, such as ACME-42.`,
+  ),
+  name: Schema.optionalKey(
+    describeWire(
+      Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(TASK_BOUNDS.MAX_NAME_CHARS)),
+      "Its new name, as the sidebar shows it, which its description's heading follows.",
     ),
-    name: Schema.optionalKey(
-      describeWire(
-        Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(TASK_BOUNDS.MAX_NAME_CHARS)),
-        UPDATE_NAME_WORDS[wordsOf(on)],
-      ),
+  ),
+  repository: Schema.optionalKey(
+    describeWire(
+      Schema.NullOr(githubRepositoryFullNameSchema),
+      "The GitHub repository its agents work in, as owner/name, which the workspace's GitHub " +
+        "installation must reach; null for none.",
     ),
-    repository: Schema.optionalKey(
-      describeWire(
-        Schema.NullOr(githubRepositoryFullNameSchema),
-        "The GitHub repository its agents work in, as owner/name, which the workspace's GitHub " +
-          "installation must reach; null for none.",
-      ),
+  ),
+  pinned: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "true to pin it in the sidebar of the developer you work for, false to unpin it; their pin " +
+        "alone, no other member's.",
     ),
-    pinned: Schema.optionalKey(
-      describeWire(
-        Schema.Boolean,
-        "true to pin it in the sidebar of the developer you work for, false to unpin it; their pin " +
-          "alone, no other member's.",
-      ),
+  ),
+  status: Schema.optionalKey(describeWire(taskStatusSchema, "Where the task now stands.")),
+  priority: Schema.optionalKey(describeWire(taskPrioritySchema, TASK_PRIORITY_WORDS)),
+  assignee: Schema.optionalKey(TASK_ASSIGNEE_INPUT),
+  sectionId: Schema.optionalKey(
+    describeWire(
+      Schema.NullOr(wireUuidSchema),
+      "The sidebar section the developer you work for keeps it in, by the id " +
+        `${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.CREATE_SECTION} answered; it leaves the section ` +
+        "it stood in and lands at the top of this one. null takes it out of its section, back " +
+        "under Tasks.",
     ),
-    status: Schema.optionalKey(describeWire(taskStatusSchema, "Where the task now stands.")),
-    priority: Schema.optionalKey(describeWire(taskPrioritySchema, TASK_PRIORITY_WORDS)),
-    assignee: Schema.optionalKey(TASK_ASSIGNEE_INPUT),
-    sectionId: Schema.optionalKey(
-      describeWire(
-        Schema.NullOr(wireUuidSchema),
-        "The sidebar section the developer you work for keeps it in, by the id " +
-          `${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.CREATE_SECTION} answered; it leaves the section ` +
-          "it stood in and lands at the top of this one. null takes it out of its section, back " +
-          "under Tasks.",
-      ),
+  ),
+  parentTaskId: Schema.optionalKey(
+    describeWire(
+      Schema.NullOr(TASK_REF_INPUT),
+      `The task to make it a child of, by ${TASK_REF_WORDS}: a task of ` +
+        "your workspace working in the same repository, and neither this task nor one of its " +
+        "sub-tasks; where its agents run stays its own. null takes it out from under its parent, " +
+        "to stand at the top.",
     ),
-    parentTaskId: Schema.optionalKey(
-      describeWire(
-        Schema.NullOr(TASK_REF_INPUT),
-        `The task to make it a child of, by ${TASK_REF_WORDS}: a task of ` +
-          "your workspace working in the same repository, and neither this task nor one of its " +
-          "sub-tasks; where its agents run stays its own. null takes it out from under its parent, " +
-          "to stand at the top.",
-      ),
-    ),
-    blockedBy: Schema.optionalKey(BLOCKED_BY_INPUT),
-    blocks: Schema.optionalKey(BLOCKS_INPUT),
-  });
-}
-
-const UPDATE_TASK_INPUT = updateTaskInputOf(EVERY_EXPERIMENT_ON);
+  ),
+  blockedBy: Schema.optionalKey(BLOCKED_BY_INPUT),
+  blocks: Schema.optionalKey(BLOCKS_INPUT),
+});
 
 /**
  * A task's change as a call carries it: `archived`, which a session still
@@ -1138,17 +1088,6 @@ export const CODER_READ_AGENT_TOOL = {
   inputSchema: CODER_READ_AGENT_INPUT,
 } as const;
 
-/** How a start is handed what it is told, as a workspace with Task descriptions on or off words it. */
-const START_HANDED_WORDS = {
-  on:
-    "on the task's description itself with no prompt, or on the prompt given in the " +
-    "description's place, with the note after either and any pictures images names, which it sees as " +
-    "images.",
-  off:
-    "on the prompt given, with the note after it and any pictures images names, which it sees as " +
-    "images.",
-} as const;
-
 /** What a tool's start does to its task, which the coding agent's and the member MCP's descriptions share: nothing, but for its first turn's move. */
 export const START_LEAVES_TASK_WORDS =
   "The start leaves the task's assignee and status as they stand, and the agent's first turn " +
@@ -1163,21 +1102,13 @@ export const START_PAYER_WORDS =
   "which may switch it between a subscription and an API key; an agent on a device runs on that " +
   "machine's own login whatever the member keeps.";
 
-/** `start_agent` in the words of the workspace's experiments: its name, its words, and its input schema. */
-export function startAgentToolOf(on: Pick<ExperimentsOn, "descriptionsOn">) {
-  return {
-    name: AGENT_TOOL.START_AGENT,
-    description: startAgentWords(on),
-    inputSchema: startAgentInputOf(on),
-  } as const;
-}
-
-function startAgentWords(on: Pick<ExperimentsOn, "descriptionsOn">): string {
-  const words = wordsOf(on);
-
-  return (
+export const START_AGENT_TOOL = {
+  name: AGENT_TOOL.START_AGENT,
+  description:
     "Start a new agent on the task its taskId names, your own or another of your workspace, " +
-    `${START_HANDED_WORDS[words]} ${START_LEAVES_TASK_WORDS} ${START_PAYER_WORDS} ` +
+    "on the task's description itself with no prompt, or on the prompt given in the " +
+    "description's place, with the note after either and any pictures images names, which it sees as " +
+    `images. ${START_LEAVES_TASK_WORDS} ${START_PAYER_WORDS} ` +
     "Start it on the task you work on, by your own taskId, for any part of that task's work, even one " +
     "that runs apart from yours, so its branch, pull request, and transcript stand under that task; " +
     "name another task only for work unrelated to it, or where the developer asked for that, and for " +
@@ -1191,11 +1122,9 @@ function startAgentWords(on: Pick<ExperimentsOn, "descriptionsOn">): string {
     "ended, or ran out of context, with mode continue, which stops it, or forks one with mode fork at a " +
     "messageId to try another direction while it goes on; one already continued may be continued again, and the answer names " +
     "the earlier continuations (earlierContinuations). A start from another agent copies its work " +
-    "and summarizes its transcript, so it may take a minute to answer."
-  );
-}
-
-export const START_AGENT_TOOL = startAgentToolOf(EVERY_EXPERIMENT_ON);
+    "and summarizes its transcript, so it may take a minute to answer.",
+  inputSchema: START_AGENT_INPUT,
+} as const;
 
 export const LIST_MODELS_TOOL = {
   name: AGENT_TOOL.LIST_MODELS,
@@ -1215,11 +1144,6 @@ export const LIST_MODELS_TOOL = {
     "Codex GPT models alone, with no fast version, and neither takes a choice of context window.",
   inputSchema: LIST_MODELS_INPUT,
 } as const;
-
-/** `update_task` in the words of the workspace's experiments. */
-export function updateTaskToolOf(on: Pick<ExperimentsOn, "descriptionsOn">) {
-  return { ...UPDATE_TASK_TOOL, inputSchema: updateTaskInputOf(on) } as const;
-}
 
 export const UPDATE_TASK_TOOL = {
   name: AGENT_TOOL.UPDATE_TASK,
@@ -2834,15 +2758,6 @@ export function runStartAgent(
       );
 
       if (modeRefused !== undefined) return agentToolRejected(modeRefused);
-
-      // Note that a workspace with Task descriptions off has no description to hand a start, so every start but one from another agent names its prompt.
-      if (
-        landing === undefined &&
-        prompt === undefined &&
-        !(yield* experimentOnIn(callerWorkspaceId(caller), EXPERIMENT.DESCRIPTIONS))
-      ) {
-        return agentToolRejected(START_AGENT_REFUSAL.PROMPT_NEEDED);
-      }
 
       // The pictures it is handed are read as the caller may read them, and refused whole where one is not.
       const images =

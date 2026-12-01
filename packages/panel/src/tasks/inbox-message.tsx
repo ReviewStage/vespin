@@ -1,6 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
+import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   inboxCommentFiles,
@@ -33,7 +34,7 @@ import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 import { markedPictureFiles, useWordFiles, WordFilesContext } from "./file-chips.js";
 import type { InboxCodeDoors } from "./inbox-code-card.js";
 import { inboxFileChips } from "./inbox-model.js";
-import { InboxPictures, InboxPictureTile } from "./inbox-pictures.js";
+import { InboxPicture, InboxPictures, InboxPictureTile } from "./inbox-pictures.js";
 import { LoneLinkCards } from "./lone-link-card.js";
 import { SentWords } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
@@ -120,9 +121,11 @@ export function ItemWords({
 /**
  * The files a message on the thread carried, drawn over its words. A picture its words
  * name already stands there, as an agent's do, so it is not drawn again;
- * every other picture or recording is drawn as a thumbnail of one height
- * (`PictureSet`'s `thumbnails`, `InboxPictureTile`), a press opening it full
- * size, the item's viewer walking it with the rest (`inbox-pictures.tsx`),
+ * a recording or a sound clip plays where it stands, its own block at the
+ * transcript's player size (`InboxPicture`), and every other picture is
+ * drawn as a thumbnail of one height (`PictureSet`'s `thumbnails`,
+ * `InboxPictureTile`), a press or a player's Expand opening it full size,
+ * the item's viewer walking it with the rest (`inbox-pictures.tsx`),
  * and any other file as the agent's tab draws a sent message's, its chip
  * (`attached-file-chips.tsx`). Each asks for its bytes as it is first
  * drawn, through the same read a picture in its words takes, and a chip
@@ -150,6 +153,9 @@ function CommentFiles({
     [files, words, itemId],
   );
 
+  const played = pictures.filter((file) => isPlayedType(file.mediaType));
+  const stills = pictures.filter((file) => !isPlayedType(file.mediaType));
+
   // Note that a picture's tile says itself where its read did not answer (`InboxPictureTile`), so only the other files' are said here, the words' chips among them.
   const failed = [...others, ...named].flatMap((file) => {
     const read = reads.get(file.attachmentId);
@@ -159,9 +165,18 @@ function CommentFiles({
 
   return (
     <>
-      {pictures.length === 0 ? null : (
-        <PictureSet label={MESSAGE_PICTURES_LABEL} count={pictures.length} thumbnails>
-          {pictures.map((file) => (
+      {played.map((file) => (
+        <InboxPicture
+          key={file.attachmentId}
+          attachmentId={file.attachmentId}
+          alt={file.name}
+          caption={undefined}
+          name={file.name}
+        />
+      ))}
+      {stills.length === 0 ? null : (
+        <PictureSet label={MESSAGE_PICTURES_LABEL} count={stills.length} thumbnails>
+          {stills.map((file) => (
             <InboxPictureTile
               key={file.attachmentId}
               attachmentId={file.attachmentId}

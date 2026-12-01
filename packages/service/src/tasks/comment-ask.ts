@@ -10,14 +10,12 @@ import {
   type DescriptionCommentAsked,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { type CommentLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
-import { experimentOnIn } from "../agents/workspace-experiment-on.js";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 
 /**
@@ -177,29 +175,18 @@ export function reviewAskMessage(ask: ReviewAsk): string {
 }
 
 /**
- * The agent an ask names, where it is the plan's own and stands, and, for a
- * thread on the description rather than a page, where its workspace has Task
- * descriptions on (`workspace-experiment-on.ts`), since an agent with it off
- * is told nothing of the description's comments; nothing otherwise, which no
- * ask is written for.
+ * The agent an ask names, where it is the plan's own and stands; nothing
+ * otherwise, which no ask is written for.
  */
 export const askableAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   taskId: string,
   to: DescriptionCommentAsked,
-  thread: Pick<DescriptionCommentThread, "page">,
 ) {
   if (to.actor !== DESCRIPTION_COMMENT_ACTOR.AGENT || to.agentId === undefined) return undefined;
   const agent = yield* hostedStoreOrUnavailable(readAgent(userId, to.agentId));
 
   if (Option.isNone(agent) || agent.value.taskId !== taskId || agent.value.archivedAt !== null) {
-    return undefined;
-  }
-
-  if (
-    thread.page === undefined &&
-    !(yield* experimentOnIn(agent.value.organizationId, EXPERIMENT.DESCRIPTIONS))
-  ) {
     return undefined;
   }
 

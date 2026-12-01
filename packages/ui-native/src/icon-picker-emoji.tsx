@@ -71,7 +71,8 @@ function listedFor(query: string, lead: EmojiGroup | undefined): readonly EmojiG
 }
 
 /**
- * The app's one icon picker over every emoji: each category of the app's
+ * The app's one icon picker over every emoji, its full-screen sheet with no
+ * tabs, swatch, or Remove: each category of the app's
  * one table of emoji (`@repo/features/emoji-model`) under its name, the
  * owner's own group first where it leads with one (`lead`, as a reaction's
  * 👍 and 👎), its search finding emoji by name, keyword, or shortcode,
@@ -114,10 +115,10 @@ export function IconPickerEmojiSheet({
   return (
     <IconPickerSheet
       title={title}
-      searchPrompt={EMOJI_WORDS.SEARCH}
+      filterPrompt={EMOJI_WORDS.SEARCH}
       empty={EMOJI_WORDS.NONE}
       presented={presented}
-      onDismiss={onDismiss}
+      onClose={onDismiss}
       onQuery={setQuery}
       groups={listed.map((group) => ({
         key: group.name,
@@ -129,7 +130,7 @@ export function IconPickerEmojiSheet({
           picked: ringed.has(bareEmoji(one.emoji)),
         })),
       }))}
-      onPick={(key) => onPick(key)}
+      onPick={(_group, key) => onPick(key)}
     />
   );
 }

@@ -33,7 +33,7 @@ import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { pasteCutWords } from "@repo/features/words";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
+import { EXPERIMENT, NO_EXPERIMENTS } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { experimentsOn } from "@repo/settings/testing";
@@ -138,10 +138,10 @@ import { tasksControl } from "../testing/tasks-control.js";
 import { viewerPlace } from "../testing/viewer-place.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 // Note that each case starts with the document handing Descriptions on, whatever an earlier case handed.
-beforeEach(() => handState(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeEach(() => handState(NO_EXPERIMENTS));
 
 // Landed before any box renders, as the panel lands it after its first paint.
 beforeAll(() => Effect.runPromise(editorBundleLanded));

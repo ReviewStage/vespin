@@ -18,18 +18,18 @@ import {
 describe("a choice of experiments read from the store or the wire", () => {
   test("keeps a known experiment's on and off, and passes over a key or a value it does not know", () => {
     const read = experimentChoicesFrom(
-      unparsedWire({ [EXPERIMENT.MEMORY]: true, graduated: true, newer: false }),
+      unparsedWire({ [EXPERIMENT.SKILLS]: true, graduated: true, newer: false }),
     );
 
-    assert.deepEqual(read, { [EXPERIMENT.MEMORY]: true });
-    assert.deepEqual(experimentChoicesFrom(unparsedWire({ [EXPERIMENT.MEMORY]: false })), {
-      [EXPERIMENT.MEMORY]: false,
+    assert.deepEqual(read, { [EXPERIMENT.SKILLS]: true });
+    assert.deepEqual(experimentChoicesFrom(unparsedWire({ [EXPERIMENT.SKILLS]: false })), {
+      [EXPERIMENT.SKILLS]: false,
     });
-    assert.deepEqual(experimentChoicesFrom(unparsedWire({ [EXPERIMENT.MEMORY]: "on" })), {});
+    assert.deepEqual(experimentChoicesFrom(unparsedWire({ [EXPERIMENT.SKILLS]: "on" })), {});
   });
 
   test("refuses only what is not a record of choices at all", () => {
-    for (const value of [null, "browser", 1, [EXPERIMENT.MEMORY]]) {
+    for (const value of [null, "browser", 1, [EXPERIMENT.SKILLS]]) {
       assert.equal(experimentChoicesFrom(unparsedWire(value)), undefined, JSON.stringify(value));
     }
   });
@@ -37,18 +37,20 @@ describe("a choice of experiments read from the store or the wire", () => {
 
 describe("the experiments on where a member works in a workspace", () => {
   test("take the account's own from the account and a workspace experiment only from the workspace, whatever the account's store still holds", () => {
-    const account = { [EXPERIMENT.SKILLS]: true, [EXPERIMENT.DESCRIPTIONS]: true };
+    const account = { [EXPERIMENT.SKILLS]: true, [EXPERIMENT.REPLY_BUTTONS]: true };
 
-    const workspace = workspaceExperimentChoicesFrom([
-      { experiment: EXPERIMENT.MEMORY, on: true },
+    const off = workspaceExperimentChoicesFrom([
+      { experiment: EXPERIMENT.REPLY_BUTTONS, on: false },
       { experiment: EXPERIMENT.SKILLS, on: true },
     ]);
 
-    const choices = experimentsIn(account, workspace);
+    const on = workspaceExperimentChoicesFrom([{ experiment: EXPERIMENT.REPLY_BUTTONS, on: true }]);
+
+    const choices = experimentsIn(account, off);
 
     assert.equal(experimentOn(choices, EXPERIMENT.SKILLS), true);
-    assert.equal(experimentOn(choices, EXPERIMENT.MEMORY), true);
-    assert.equal(experimentOn(choices, EXPERIMENT.DESCRIPTIONS), false);
-    assert.equal(experimentOn(experimentsIn({}, workspace), EXPERIMENT.SKILLS), false);
+    assert.equal(experimentOn(choices, EXPERIMENT.REPLY_BUTTONS), false);
+    assert.equal(experimentOn(experimentsIn({}, on), EXPERIMENT.REPLY_BUTTONS), true);
+    assert.equal(experimentOn(experimentsIn({}, off), EXPERIMENT.SKILLS), false);
   });
 });

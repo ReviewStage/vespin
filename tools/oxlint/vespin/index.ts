@@ -41,6 +41,7 @@ import { settingsRowEndRule } from "./rules/settings-row-end.ts";
 import { settingsSectionDeclaredRule } from "./rules/settings-section-declared.ts";
 import { skeletonThroughComponentsRule } from "./rules/skeleton-through-components.ts";
 import { storeFailureLoggedRule } from "./rules/store-failure-logged.ts";
+import { subscriptionSaysStartRule } from "./rules/subscription-says-start.ts";
 import { writeThroughMutationRule } from "./rules/write-through-mutation.ts";
 
 /**
@@ -96,6 +97,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "settings-section-declared": settingsSectionDeclaredRule,
     "skeleton-through-components": skeletonThroughComponentsRule,
     "store-failure-logged": storeFailureLoggedRule,
+    "subscription-says-start": subscriptionSaysStartRule,
     "write-through-mutation": writeThroughMutationRule,
   },
 });

@@ -233,7 +233,7 @@ export function ChannelMessage({
 function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
     <View style={{ paddingStart: CHANNEL_SEAT }}>
-      <NativeReminderMark at={reminded.at} />
+      <NativeReminderMark at={reminded.at} onRemove={reminded.onRemove} />
     </View>
   );
 }

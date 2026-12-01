@@ -21,6 +21,7 @@ import {
   openWorkspace,
 } from "../../testing/index.js";
 import { createAgent } from "../agent-store.js";
+import { logMemoryRecalls } from "../memory-recall-store.js";
 import {
   forgetMemory,
   listMemories,
@@ -40,8 +41,9 @@ import {
  * words of whoever kept them first; a correction rewrites the memory in
  * place as the corrector's words; two corrections at once leave one memory;
  * a forgotten memory is gone for good, and only the member whose words it
- * holds or one who manages the workspace may forget it; the bound refuses a
- * new memory and never a correction; and a memory outlives the member who
+ * holds or one who manages the workspace may forget it; a new memory at the
+ * bound takes the place of the least recently used, and a correction there
+ * deletes nothing; and a memory outlives the member who
  * said it, as git history outlives its committers: one who leaves leaves
  * their memories with the workspace, and an account deleted leaves them too,
  * named by nobody, which then only a manager may forget. Where a memory's
@@ -499,30 +501,48 @@ it.layer(getTestDB())("the workspace's memory store", (it) => {
     }),
   );
 
-  it.effect("a full workspace refuses a new memory and still takes a correction", () =>
-    Effect.gen(function* () {
-      const db = yield* Database;
-      const { owner, workspaceId } = yield* openTeam;
-      const now = new Date(0);
-      yield* db.insert(memory).values(
-        Array.from({ length: MEMORY_BOUNDS.MAX_MEMORIES }, (_, index) => ({
-          organizationId: workspaceId,
-          userId: owner,
-          text: `Convention number ${index}.`,
-          createdAt: now,
-          updatedAt: now,
-        })),
-      );
-      const [oldest] = yield* listMemories(workspaceId);
-      assert.ok(oldest !== undefined);
+  it.effect(
+    "a new memory at the bound is kept in place of the least recently used, a recall counting as a use, and a correction there deletes nothing",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const { owner, workspaceId } = yield* openTeam;
 
-      const refused = yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined);
-      const corrected = yield* rememberMemory(workspaceId, owner, DEPLOYS, oldest.id);
+        // Note that the workspace is filled in one insert, kept a second apart, the first kept the longest ago.
+        const filled = yield* db
+          .insert(memory)
+          .values(
+            Array.from({ length: MEMORY_BOUNDS.MAX_MEMORIES }, (_, index) => ({
+              organizationId: workspaceId,
+              userId: owner,
+              text: `Convention number ${index}.`,
+              createdAt: new Date(index * 1_000),
+              updatedAt: new Date(index * 1_000),
+            })),
+          )
+          .returning({ id: memory.id, text: memory.text });
 
-      assert.equal(refused.kind, MEMORY_OUTCOME.FULL);
-      assert.equal(corrected.kind, MEMORY_OUTCOME.CORRECTED);
-      assert.equal((yield* listMemories(workspaceId)).length, MEMORY_BOUNDS.MAX_MEMORIES);
-    }),
+        const [first, second] = filled;
+        assert.ok(first !== undefined && second !== undefined);
+        yield* TestClock.adjust(Duration.days(1));
+        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+        yield* logMemoryRecalls(workspaceId, [first.id], { agentId, messageId: null });
+
+        const kept = yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined);
+        const corrected = yield* rememberMemory(workspaceId, owner, TESTS_RUN, keptId(kept));
+        const words = yield* wordsOf(workspaceId);
+
+        assert.ok(kept.kind === MEMORY_OUTCOME.KEPT);
+        assert.deepEqual(
+          kept.evicted.map((gone) => gone.text),
+          [second.text],
+        );
+        assert.ok(corrected.kind === MEMORY_OUTCOME.CORRECTED);
+        assert.deepEqual(corrected.evicted, []);
+        assert.equal(words.length, MEMORY_BOUNDS.MAX_MEMORIES);
+        assert.ok(words.includes(TESTS_RUN) && words.includes(first.text));
+        assert.ok(!words.includes(second.text));
+      }),
   );
 
   it.effect(

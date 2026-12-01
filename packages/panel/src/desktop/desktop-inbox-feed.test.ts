@@ -34,8 +34,10 @@ import {
 import {
   AGENT,
   answeredBy,
+  answerSend,
   attachedNames,
   BILLING,
+  checkedOptions,
   EXPIRY,
   FEED_LIST_KEY,
   gatedAnswers,
@@ -44,6 +46,7 @@ import {
   mount,
   noticeOf,
   openOptions,
+  pressKey,
   pushAgain,
   READER,
   repliedOn,
@@ -619,6 +622,156 @@ test("a Manager thread card's box keeps the words typed in it as an ask lands on
   assert.equal(modelChip(card), undefined, "the ask's box offers no model");
   assert.equal(composerWords(card), "Half a thought");
 });
+
+test("a Manager thread opened beside the feed stands its ask's box whole, options over its field, after the thread's last message in its log with nothing docked under it, where Send with none picked takes the keyboard and the number keys pick", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [
+    AGENT,
+    { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER },
+  ];
+
+  // The Manager asks on the thread's root, which waits on the reader.
+  const asked = {
+    ...item("b1c2d3e4-0000-4000-8000-000000000003", "Cut it now?", 6_000),
+    agentId: MANAGER_ID,
+    key: ROOT,
+  };
+
+  world.inboxes.set(MANAGER_ID, [asked]);
+  world.tasklessInboxes.set(MANAGER_ID, [asked]);
+  const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+      [LIVE_READ.MANAGER_CHAT]: {
+        [MANAGER_ID]: { rows: { messages: [...THREAD.replies, THREAD.root], sending: [] } },
+      },
+    }),
+  );
+  await settle();
+
+  const card =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+    ) ?? assert.fail("the Manager's thread's card");
+
+  press(card, CHAT_THREAD_WORDS.REPLY);
+  await settle();
+  const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
+  await vi.waitFor(() => assert.ok(openOptions(tab)[0], "the ask's options"));
+  const log = tab.querySelector('[role="log"]') ?? assert.fail("the thread's log");
+  const box = log.querySelector("form.inbox-answer") ?? assert.fail("the ask's box in the log");
+  assert.ok(
+    openOptions(tab).every((option) => box.contains(option)),
+    "the options stand in the box, scrolling with the thread",
+  );
+  const messages = [...log.querySelectorAll("[data-message-id]")];
+  assert.ok(
+    (messages.at(-1)?.compareDocumentPosition(box) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING,
+    "the box stands after the thread's last message",
+  );
+  assert.equal(
+    tab.querySelector(".agent-tab-foot")?.childElementCount ?? 0,
+    0,
+    "nothing of the ask stays docked",
+  );
+
+  // Send with nothing picked takes the keyboard to the first option, where it stands in the log.
+  act(() => answerSend(tab).click());
+  await settle();
+  assert.ok(document.activeElement === openOptions(tab)[0], "the first option takes the keyboard");
+
+  pressKey("2", document.activeElement ?? document.body);
+  await settle();
+  assert.deepEqual(checkedOptions(tab), ["Retry once"]);
+});
+
+test.each([
+  { left: false, held: "keeps it" },
+  { left: true, held: "never takes it again once left" },
+])(
+  "an option of a Manager thread's ask that held the keyboard while the thread is read beside the feed $held as the ask moves into the read thread's log",
+  async ({ left }) => {
+    world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+    world.listedAgents = [
+      AGENT,
+      { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER },
+    ];
+
+    const asked = {
+      ...item("b1c2d3e4-0000-4000-8000-000000000004", "Cut it now?", 6_000),
+      agentId: MANAGER_ID,
+      key: ROOT,
+    };
+
+    world.inboxes.set(MANAGER_ID, [asked]);
+    world.tasklessInboxes.set(MANAGER_ID, [asked]);
+    const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
+    act(() =>
+      world.deliverParts({
+        [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+      }),
+    );
+    await settle();
+
+    const card =
+      cardsOf(page).find(
+        (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+      ) ?? assert.fail("the Manager's thread's card");
+
+    // While the chat is read, the ask's box stands in the tab's foot, where the reader takes its second option.
+    press(card, CHAT_THREAD_WORDS.REPLY);
+    await settle();
+    const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
+    await vi.waitFor(() => assert.ok(openOptions(tab)[1], "the ask's options"));
+    const held = openOptions(tab)[1];
+    act(() => held?.focus());
+
+    // Note that a reader's Escape out of a control blurs it to nothing, as leaving it this way does.
+    if (left) act(() => openOptions(tab)[1]?.blur());
+
+    act(() =>
+      world.deliverParts({
+        [LIVE_READ.MANAGER_CHAT]: {
+          [MANAGER_ID]: { rows: { messages: [...THREAD.replies, THREAD.root], sending: [] } },
+        },
+      }),
+    );
+    await settle();
+
+    const log = tab.querySelector('[role="log"]') ?? assert.fail("the thread's log");
+    const moved = openOptions(tab)[1] ?? assert.fail("the ask's second option");
+    assert.ok(
+      log.querySelector("form.inbox-answer")?.contains(moved) === true,
+      "the ask's box moved into the log whole",
+    );
+    // Note that the box is moved, never drawn anew, so what it holds (a dictation running in its field among it) lives on.
+    assert.ok(moved === held, "the box's controls are the ones drawn before the move");
+
+    // Note that the box drawn before the log still offers Reply over words selected in the log that came after it.
+    const said = log.querySelector(".ui-channel-message-words p")?.firstChild;
+    assert.ok(said instanceof Text, "a message's words in the log");
+    const range = document.createRange();
+    range.setStart(said, 0);
+    range.setEnd(said, 4);
+    act(() => {
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+      said.parentElement?.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    });
+    await settle();
+    assert.ok(
+      [...document.querySelectorAll(".reply-to-selection button")].some(
+        (each) => each.textContent === "Reply",
+      ),
+      "Reply stands over the selection",
+    );
+    assert.ok(
+      (document.activeElement === moved) === !left,
+      "the option holds the keyboard as it did",
+    );
+  },
+);
 
 test("words that answer nothing, sent from a Manager thread card while its ask waits, go as the chat's own message in that thread, never over the box as a reply to the ask's item, the ask still waiting", async () => {
   world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
@@ -1259,6 +1412,63 @@ test.each(FIRST_MARKS)(
   },
 );
 
+test("a Manager thread card whose own reminder came due offers Remove reminder on its messages' right-click, which removes the thread's reminder and reads nothing", async () => {
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  const { page } = mount({ drawnWhileOpen: true });
+  const sent: AnyAct[] = [];
+  const previous = fakeActsAnswer();
+
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct) => {
+      if (
+        request.kind === ACT_KIND.AGENTS_REMIND_THREAD ||
+        request.kind === ACT_KIND.AGENTS_MARK_READ
+      ) {
+        sent.push(request);
+      }
+
+      return previous(request);
+    },
+  });
+
+  // The reminder was set on the thread as a whole, so it stands on no message of it, and has since come due.
+  const reminded: ManagerThreadView = {
+    ...THREAD,
+    remindAt: THREAD.lastActivityAt + 1,
+    remindThrough: THREAD.lastActivityAt,
+  };
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [reminded] } } },
+    }),
+  );
+  await settle();
+
+  const card = cardNamed(page, THREAD.managerTitle ?? assert.fail("the Manager's title"));
+  const root = card.querySelector(`[data-message-id="${ROOT}"]`) ?? assert.fail("the root");
+
+  act(() => {
+    root
+      .querySelector(".ui-channel-message-words")
+      ?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+
+  const remove =
+    [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(
+      (each) => each.querySelector(".ui-menu-item-label")?.textContent === REMIND_WORDS.REMOVE,
+    ) ?? assert.fail("the right-click offers Remove reminder");
+
+  act(() => remove.click());
+  await settle();
+
+  assert.deepEqual(
+    sent.map((request) => [request.kind, request.payload]),
+    [[ACT_KIND.AGENTS_REMIND_THREAD, { agentId: MANAGER_ID, thread: ROOT, until: null }]],
+  );
+});
+
 /** A notice's card's box as the reader leaves it before opening its thread, and whether opening acknowledges the notice. */
 const NOTICE_OPENINGS = [
   { box: "left empty", words: "", acknowledged: true },
@@ -1370,6 +1580,59 @@ test("a Manager thread, as its card and as its tab beside the feed, draws an ans
   await settle();
   const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
   await vi.waitFor(() => assert.deepEqual(answerRows(tab), read));
+});
+
+test("a Manager thread opened beside the feed from its card stands New by the mark the card held as it was pressed, and drawn again from the strip's tab, once read, stands none", async () => {
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
+  // The Manager's reply stands past the reader's mark of the thread.
+  const unread = { ...THREAD, unread: true, readThrough: 4_500 };
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [unread] } } },
+      [LIVE_READ.MANAGER_CHAT]: {
+        // Note that the chat's read carries its messages newest first.
+        [MANAGER_ID]: {
+          rows: { messages: [...unread.replies].reverse().concat(unread.root), sending: [] },
+        },
+      },
+    }),
+  );
+  await settle();
+
+  /** The card whose place names `title`. */
+  const cardOf = (title: string | undefined) =>
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === title,
+    ) ?? assert.fail(`the card of ${title}`);
+
+  /** How many New rules the side panel's tab stands. */
+  const tabNews = () =>
+    page.querySelector(".side-panel-content")?.querySelectorAll(".ui-new-messages-rule").length;
+
+  press(cardOf(THREAD.managerTitle ?? undefined), CHAT_THREAD_WORDS.REPLY);
+  await settle();
+  const opened = tabNews();
+
+  // The press read the thread, and the task's thread opens beside it in a tab of its own.
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: {
+        [READER.userId]: { rows: { threads: [{ ...unread, unread: false, readThrough: 5_000 }] } },
+      },
+    }),
+  );
+  press(cardOf(BILLING.name), CHAT_THREAD_WORDS.REPLY);
+  await settle();
+
+  // The Manager's thread is drawn again from its tab in the strip.
+  const [managerTab] = page.querySelectorAll<HTMLElement>("[role=tab]");
+  act(() => managerTab?.click());
+  await settle();
+
+  assert.deepEqual([opened, tabNews()], [1, 0]);
 });
 
 test("a member's reply on a Manager thread card draws the picture its words name where its marker stands, as the chat and the Inbox's thread draw it, never the marker's words", async () => {
@@ -1488,6 +1751,69 @@ test("J and K step between the cards, and E resolves the card stood on, closing 
     [first],
   );
   assert.equal(stoodOn(page), second, "E stands on the next card");
+});
+
+test("a number picks that option of the open ask on the card the keyboard stands on, and on no other card", async () => {
+  world.inboxes = new Map([
+    [BILLING.id, [THRESHOLD]],
+    [INVITES.id, [EXPIRY]],
+  ]);
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  const [first, second] = cardsOf(page);
+  assert.ok(first !== undefined && second !== undefined, "two cards");
+  await vi.waitFor(() => assert.equal(openOptions(second).length, 2, "the second card's options"));
+
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  assert.equal(stoodOn(page), second.dataset.placeKey);
+  assert.deepEqual(
+    openOptions(first).map((option) => option.getAttribute("aria-keyshortcuts")),
+    [null, null],
+    "a card the keyboard is not on wears no numbers",
+  );
+
+  pressKey("2");
+  assert.deepEqual(checkedOptions(second), ["Retry once"]);
+  assert.deepEqual(checkedOptions(first), [], "the other card's ask is left as it stands");
+});
+
+test("a number picks the option of a thread opened beside the feed, whose column holds the keys, and never the card the keyboard stands on", async () => {
+  world.inboxes = new Map([
+    [BILLING.id, [THRESHOLD]],
+    [INVITES.id, [EXPIRY]],
+  ]);
+  const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
+  await settle();
+  const [first, second] = cardsOf(page);
+  assert.ok(first !== undefined && second !== undefined, "two cards");
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  assert.equal(stoodOn(page), first.dataset.placeKey);
+
+  // The other card's thread opens beside the feed, which hands the panel the keys.
+  press(second, CHAT_THREAD_WORDS.REPLY);
+  await settle();
+  const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
+  await vi.waitFor(() => assert.equal(openOptions(tab).length, 2, "the thread's options"));
+  assert.deepEqual(
+    openOptions(first).map((option) => option.getAttribute("aria-keyshortcuts")),
+    [null, null],
+    "the card the keyboard stands on wears no numbers while the panel holds the keys",
+  );
+
+  pressKey("2");
+  assert.deepEqual(checkedOptions(tab), ["Retry once"]);
+  assert.deepEqual(checkedOptions(first), [], "the card's ask is left as it stands");
+
+  // K steps the feed again, which hands its column the keys back, so a number picks on the card it stands on.
+  act(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  act(() => runAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM));
+  assert.equal(stoodOn(page), first.dataset.placeKey);
+  pressKey("1");
+  assert.deepEqual(checkedOptions(first), ["Retry 3 times over an hour"]);
+  assert.deepEqual(checkedOptions(tab), ["Retry once"], "the thread's ask is left as it stands");
 });
 
 test("⌘F finds in the feed, its bar under the Inbox's head, and counts a match in a reply its card folds", async () => {

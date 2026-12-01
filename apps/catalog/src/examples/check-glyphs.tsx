@@ -6,8 +6,7 @@ import { CatalogSection } from "../section";
 /**
  * check-glyphs.tsx -- where a check stands, as one glyph in its standing's
  * ink, each beside the word it stands for: passed, failed, running, and
- * skipped, as a pull request's Checks tab and the Merge queue page lead
- * their rows with it.
+ * skipped, as a pull request's Checks tab leads its rows with it.
  */
 
 const STATES = [

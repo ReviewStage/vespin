@@ -250,6 +250,8 @@ export {
   pictureExtension,
 } from "./keep-model.js";
 
+export { keptMembers, useKept } from "./kept.js";
+
 export {
   NO_WRITES,
   newestValue,
@@ -323,8 +325,6 @@ export {
   type SharedThreadMention,
   type WorkspaceMentions,
 } from "./mention-source-model.js";
-
-export { MergeQueueRow } from "./merge-queue-row.js";
 
 export { useMinute, useToday } from "./minute.js";
 
@@ -694,6 +694,7 @@ export {
 } from "./window-size-class.js";
 
 export {
+  adminAction,
   newWorkspaceAction,
   SWITCHER_LOOK,
   type SwitcherAccount,
@@ -702,6 +703,7 @@ export {
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
+  workspaceSettingsAction,
 } from "./workspace-switcher.js";
 
 export { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";

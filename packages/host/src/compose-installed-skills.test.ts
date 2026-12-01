@@ -3,6 +3,7 @@ import { it } from "@effect/vitest";
 import type { InstalledSkillLiveRow } from "@repo/features/installed-skill-live";
 import {
   type InstalledSkillSummary,
+  UNSUPPORTED_DRAFT,
   UNSUPPORTED_PREVIEW,
 } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
@@ -12,6 +13,7 @@ import {
   MAC_SKILL_APP,
 } from "@repo/features/installed-skill-wire";
 import { LIVE_READ, type LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { EMPTY_SKILL_FORM } from "@repo/features/skill-form";
 import type { GatewayEventKind } from "@repo/gateway";
 import { entityPool } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
@@ -149,6 +151,9 @@ function fakeService(options: { refuseInstall?: boolean } = {}) {
 
         return UNSUPPORTED_PREVIEW;
       }),
+    draft: () => Effect.succeed(UNSUPPORTED_DRAFT),
+    create: (params) => writing(`create:${params.form.name}`, () => ({ skill: SKILL })),
+    update: (skillId) => writing(`update:${skillId}`, () => ({ skill: SKILL })),
     install: (params) => writing(`install:${params.scope}`, () => replies.install),
     importFolder: (params) => writing(`import:${params.mac.folder}`, () => ({ skills: [SKILL] })),
     remove: (skillId) => writing(`remove:${skillId}`, () => replies.remove),
@@ -234,6 +239,18 @@ it.effect("each ask reaches the service and answers the window its view", () =>
       skills: [SKILL],
     });
     assert.deepEqual(yield* acts.INSTALLED_SKILLS_IMPORT(IMPORT), { skills: [SKILL] });
+    assert.deepEqual(
+      yield* acts.INSTALLED_SKILLS_CREATE({
+        workspaceId: WORKSPACE_ID,
+        scope: INSTALLED_SKILL_SCOPE.PERSONAL,
+        form: { ...EMPTY_SKILL_FORM, name: "release-notes" },
+      }),
+      { skill: SKILL },
+    );
+    assert.deepEqual(
+      yield* acts.INSTALLED_SKILLS_UPDATE({ skillId: SKILL_ID, form: EMPTY_SKILL_FORM }),
+      { skill: SKILL },
+    );
     assert.deepEqual(yield* acts.INSTALLED_SKILLS_READ({ skillId: SKILL_ID }), CONTENT);
     assert.deepEqual(yield* acts.INSTALLED_SKILLS_REMOVE({ skillId: SKILL_ID }), {
       id: SKILL_ID,
@@ -241,6 +258,8 @@ it.effect("each ask reaches the service and answers the window its view", () =>
     assert.deepEqual(asked, [
       `install:${INSTALLED_SKILL_SCOPE.WORKSPACE}`,
       `import:${IMPORT.mac.folder}`,
+      "create:release-notes",
+      `update:${SKILL_ID}`,
       `read:${SKILL_ID}`,
       `remove:${SKILL_ID}`,
     ]);

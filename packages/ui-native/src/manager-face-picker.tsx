@@ -1,17 +1,29 @@
-// manager-face-picker.tsx -- where a Manager's face is picked on iOS: the app's one icon picker (`IconPickerSheet`) over Characters and Emoji, as the panel picks a face, each face's press opening the system's menu of its colors.
+// manager-face-picker.tsx -- where a Manager's face is picked on iOS: the app's one icon picker (`IconPickerSheet`) over Characters and Emoji, as the panel picks a face, in the color its swatch holds.
 
 import { type EmojiGroup, emojiGroups } from "@repo/features/emoji-model";
-import { type ManagerFace, managerFaceName } from "@repo/features/manager-face";
+import {
+  MANAGER_FACE_COLOR_NAME,
+  type ManagerFace,
+  type ManagerFaceColor,
+  managerFaceName,
+} from "@repo/features/manager-face";
 import { useEffect, useMemo, useState } from "react";
 import { useColorScheme } from "react-native";
-import { ICON_PICKER_LOOK, IconPickerSheet } from "./icon-picker.js";
-import { managerFaceAsset, managerFaceEdge, managerFaceFill } from "./manager-face-look.js";
+import { ICON_PICKER_LOOK, type IconPickerChoice, IconPickerSheet } from "./icon-picker.js";
 import {
+  managerColorFill,
+  managerFaceAsset,
+  managerFaceEdge,
+  managerFaceFill,
+} from "./manager-face-look.js";
+import {
+  FACE_COLORS,
   FACE_PICKER_WORDS,
   FACE_TAB,
   type FaceCell,
   type FaceTab,
   faceGroups,
+  openingColor,
   openingTab,
 } from "./manager-face-picker-model.js";
 import { MANAGER_FACE_SEAT, ManagerFace as ManagerFaceMark } from "./marks.js";
@@ -20,7 +32,8 @@ import { PictureRow } from "./settings-form.js";
 /** The picker's words, the panel's own (`@repo/ui`'s `ManagerFacePicker`). */
 const WORDS = {
   TITLE: "Manager face",
-  SEARCH: "Search faces",
+  FILTER: "Filter…",
+  COLOR: "Color",
   TABS: "Faces",
   NONE: "No faces match.",
   LOADING: "Loading emoji…",
@@ -72,8 +85,8 @@ function useEmoji(wanted: boolean): readonly EmojiGroup[] | undefined {
   return emoji;
 }
 
-/** A face's cell as the icon picker draws it, heard by its whole name where it is the face standing and by its character or its emoji otherwise: its character's picture, or its emoji, on its disc in the theme's shade where it stands on one; and its colors, each led by the face in it. */
-function faceChoice(cell: FaceCell, dark: boolean) {
+/** A face's cell as the icon picker draws it, heard by its whole name where it is the face standing and by its character or its emoji otherwise: its character's picture, or its emoji, on its disc in the theme's shade where it stands on one. */
+function faceChoice(cell: FaceCell, dark: boolean): IconPickerChoice {
   const face = cell.face;
 
   return {
@@ -89,21 +102,21 @@ function faceChoice(cell: FaceCell, dark: boolean) {
             edge: cell.disc ? managerFaceEdge(dark) : undefined,
           },
     picked: cell.picked,
-    options: cell.colors,
   };
 }
 
 /**
  * A Manager's face as the panel picks it, in the app's one icon picker:
- * Characters and Emoji as the system's segmented control, and a search that
- * finds both, each under its kind (`manager-face-picker-model.ts`).
- * Characters offers Recent, the faces this phone picked last in the colors
- * they were picked in, then the six characters, the one standing in its
- * color and the rest gray; Emoji offers every emoji by category, read the
- * first time it is shown. A face's press opens the system's menu of its
- * colors, gray first, each led by the face in it and the face standing
- * checked; a color chosen hands the face on and puts the sheet away, as the
- * panel's pick puts its picker away. The caller keeps Recent (`recent`).
+ * Characters and Emoji as its tabs, and a filter that finds both, each
+ * under its kind (`manager-face-picker-model.ts`), with the color a face is
+ * picked in as the swatch beside it, gray first, opening on the face
+ * standing's color. Characters offers Recent, the faces the account picked
+ * last in the colors they were picked in, then the six characters; Emoji
+ * offers every emoji by category, read the first time it is shown. A
+ * character or an emoji stands in the swatch's color, and a tap picks it in
+ * that color, a recent face in its own, hands it on, and puts the sheet
+ * away, as the panel's pick puts its picker away. There is no Remove, since
+ * a Manager always wears a face. The caller keeps Recent (`recent`).
  */
 export function ManagerFaceSheet({
   face,
@@ -114,7 +127,7 @@ export function ManagerFaceSheet({
 }: {
   /** The face standing; none before a pick at New Manager, where the service picks one. */
   readonly face: ManagerFace | undefined;
-  /** The faces this phone picked last, newest first. */
+  /** The faces the account picked last, newest first. */
   readonly recent: readonly ManagerFace[];
   readonly presented: boolean;
   readonly onDismiss: () => void;
@@ -123,21 +136,25 @@ export function ManagerFaceSheet({
   const dark = useColorScheme() === "dark";
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<FaceTab>(() => openingTab(face));
+  const [color, setColor] = useState<ManagerFaceColor>(() => openingColor(face));
   const [shown, setShown] = useState(presented);
 
-  // Note that a sheet a screen keeps for its rows opens over one Manager after another, so each opening starts on the tab its face wears, as React keeps what an earlier render saw.
+  // Note that a sheet a screen keeps for its rows opens over one Manager after another, so each opening starts on the tab and the color its face wears, as React keeps what an earlier render saw.
   if (presented !== shown) {
     setShown(presented);
 
-    if (presented) setTab(openingTab(face));
+    if (presented) {
+      setTab(openingTab(face));
+      setColor(openingColor(face));
+    }
   }
 
   const searching = query.trim() !== "";
   const emoji = useEmoji(presented && (searching || tab === FACE_TAB.EMOJI));
 
   const groups = useMemo(
-    () => faceGroups({ tab, query, recent, standing: face, emoji }),
-    [tab, query, recent, face, emoji],
+    () => faceGroups({ tab, query, color, recent, standing: face, emoji }),
+    [tab, query, color, recent, face, emoji],
   );
 
   const choices = useMemo(
@@ -157,7 +174,7 @@ export function ManagerFaceSheet({
 
   const waiting = emoji === undefined && (searching || tab === FACE_TAB.EMOJI);
 
-  // Note that the search's words go with the sheet, as its field does, so it opens again on every face.
+  // Note that the filter's words go with the sheet, as its field does, so it opens again on every face.
   const dismiss = () => {
     setQuery("");
     onDismiss();
@@ -166,27 +183,34 @@ export function ManagerFaceSheet({
   return (
     <IconPickerSheet
       title={WORDS.TITLE}
-      searchPrompt={WORDS.SEARCH}
-      empty={waiting && groups.length === 0 ? WORDS.LOADING : WORDS.NONE}
       presented={presented}
-      onDismiss={dismiss}
+      onClose={dismiss}
+      tabs={{
+        label: WORDS.TABS,
+        scopes: tabs.map((each) => ({
+          label: each.label,
+          selected: each.tab === tab,
+          onPress: () => setTab(each.tab),
+        })),
+      }}
+      filterPrompt={WORDS.FILTER}
       onQuery={setQuery}
-      scopes={
-        searching
-          ? undefined
-          : {
-              label: WORDS.TABS,
-              scopes: tabs.map((each) => ({
-                label: each.label,
-                selected: each.tab === tab,
-                onPress: () => setTab(each.tab),
-              })),
-            }
-      }
+      swatch={{
+        label: WORDS.COLOR,
+        colors: FACE_COLORS.map((each) => ({
+          key: each,
+          label: MANAGER_FACE_COLOR_NAME[each],
+          fill: managerColorFill(each, dark),
+        })),
+        chosen: color,
+        onChoose: (key) => setColor(FACE_COLORS.find((each) => each === key) ?? color),
+      }}
+      empty={waiting && groups.length === 0 ? WORDS.LOADING : WORDS.NONE}
       groups={choices}
-      onPick={(key, option) => {
-        const cell = groups.flatMap((group) => group.cells).find((each) => each.key === key);
-        const picked = option === undefined ? undefined : cell?.colors[option]?.face;
+      onPick={(group, key) => {
+        const picked = groups
+          .find((each) => each.key === group)
+          ?.cells.find((each) => each.key === key)?.face;
 
         if (picked === undefined) return;
         onPick(picked);

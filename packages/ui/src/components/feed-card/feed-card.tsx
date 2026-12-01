@@ -14,7 +14,7 @@
  * finds what the count names: "Teammate invitations · Asked you". Where the
  * reason is a reminder come due (`reminder`), the head says it as every
  * reminder is said (`ReminderMark`), with when it was for: "Teammate
- * invitations · 🕘 Reminder · 3:04 PM". The entry's acts (Remind me, Mark
+ * invitations · 🕘 Reminder · 3:04 PM ×", its × removing it. The entry's acts (Remind me, Mark
  * as read) stand at the head's end, handed in as nodes (`actions`). Under
  * the head stands what the entry holds (`children`), its first message
  * carrying its own sender, so a sender is named once, on its message. A
@@ -33,9 +33,10 @@ import { REMINDER_MARK_TONE, ReminderMark } from "../message/reminder-mark.js";
 import { MetaReason } from "../meta-reason/meta-reason.js";
 import { Skeleton } from "../skeleton/skeleton.js";
 
-/** A reminder come due as a card's head says it: when it was for, where known. */
+/** A reminder come due as a card's head says it: when it was for, where known, and the act its × presses, which removes it, where it can be removed from the card. */
 export interface FeedCardReminder {
   readonly at?: number | undefined;
+  readonly onRemove?: (() => void) | undefined;
 }
 
 /** A feed card's frame: its head's row, and its body under it, which the card and its skeleton both stand in, washed in the attention ink while the card needs the reader (`washed`) and ringed in the selected edge's neutral ink while the keyboard stands on it (`current`). */
@@ -127,7 +128,11 @@ export function FeedCard({
                 <span className="text-muted-foreground" aria-hidden="true">
                   ·
                 </span>
-                <ReminderMark at={reminder.at} tone={REMINDER_MARK_TONE.ATTENTION} />
+                <ReminderMark
+                  at={reminder.at}
+                  tone={REMINDER_MARK_TONE.ATTENTION}
+                  onRemove={reminder.onRemove}
+                />
               </>
             )}
             {need === undefined || reminder !== undefined ? null : (

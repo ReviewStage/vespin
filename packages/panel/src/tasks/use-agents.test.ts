@@ -4,11 +4,9 @@ import assert from "node:assert/strict";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
-  AGENT_MACHINE,
   AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentSummary,
-  LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
 import type { Failure } from "@repo/features/failure-remedy";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
@@ -1056,115 +1054,32 @@ test("a continue on a model named starts on that model, another model minting a 
   const continueAgent = tab.control().continueAgent ?? assert.fail("a Start could run");
 
   await act(async () => {
-    await continueAgent(SOURCE, undefined, [], undefined, {
-      model: "openai/gpt-6.1-sol",
-      effort: "high",
-    });
-    await continueAgent(SOURCE, undefined, [], undefined, {
-      model: "anthropic/claude-sonnet-5.5",
-      effort: "high",
-    });
-  });
-
-  assert.deepEqual(startPayloads(tab.asked), [
-    {
-      taskId: TASK,
-      idempotencyKey: "key-1",
-      from: { agentId: SOURCE },
-      model: "openai/gpt-6.1-sol",
-      effort: "high",
-    },
-    {
-      taskId: TASK,
-      idempotencyKey: "key-2",
-      from: { agentId: SOURCE },
-      model: "anthropic/claude-sonnet-5.5",
-      effort: "high",
-    },
-  ]);
-});
-
-test("a move is a continue naming its place, another place minting a key of its own, and its refusal is said in a toast though the developer stayed on the task", async () => {
-  const SOURCE = "9d2b7b5a-4e3f-4e9c-9c77-7a5d8b3f4c32";
-  const STUDIO = "3f2e1d0c-9b8a-4c7d-8e6f-5a4b3c2d1e0f";
-  const tab = mount({ taskId: TASK, repository: "acme/relay", listedAgents: [] });
-  tab.answer(
-    ACT_KIND.AGENTS_START,
-    { failure: AGENT_CALL_FAILURE.UNANSWERED },
-    {
-      failure: AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED,
-      localAgentRefusal: LOCAL_AGENT_REFUSAL.PREPARING,
-      refusedDevice: { name: "Studio" },
-    },
-  );
-  await tab.mount();
-  const continueAgent = tab.control().continueAgent ?? assert.fail("a Start could run");
-
-  await act(async () => {
-    await continueAgent(SOURCE, undefined, [], { machine: AGENT_MACHINE.VERCEL });
     await continueAgent(SOURCE, undefined, [], {
-      machine: AGENT_MACHINE.DEVICE,
-      deviceId: STUDIO,
+      model: "openai/gpt-6.1-sol",
+      effort: "high",
+    });
+    await continueAgent(SOURCE, undefined, [], {
+      model: "anthropic/claude-sonnet-5.5",
+      effort: "high",
     });
   });
-  await settle();
 
   assert.deepEqual(startPayloads(tab.asked), [
     {
       taskId: TASK,
       idempotencyKey: "key-1",
       from: { agentId: SOURCE },
-      runsOn: { machine: AGENT_MACHINE.VERCEL },
+      model: "openai/gpt-6.1-sol",
+      effort: "high",
     },
     {
       taskId: TASK,
       idempotencyKey: "key-2",
       from: { agentId: SOURCE },
-      runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: STUDIO },
+      model: "anthropic/claude-sonnet-5.5",
+      effort: "high",
     },
   ]);
-  assert.ok(
-    document.body.textContent?.includes(
-      "Studio is still getting ready for local agents. Try again in a few minutes.",
-    ),
-    "the refusal is said in a toast",
-  );
-});
-
-test("a move that lands after another place was picked leaves that pick's key, so asking it again carries the same key", async () => {
-  const SOURCE = "9d2b7b5a-4e3f-4e9c-9c77-7a5d8b3f4c32";
-  const STUDIO = "3f2e1d0c-9b8a-4c7d-8e6f-5a4b3c2d1e0f";
-  const toStudio = { machine: AGENT_MACHINE.DEVICE, deviceId: STUDIO } as const;
-  const first = Promise.withResolvers<WireBoundaryInput>();
-  const tab = mount({ taskId: TASK, repository: "acme/relay", listedAgents: [] });
-  tab.answer(
-    ACT_KIND.AGENTS_START,
-    first.promise,
-    { failure: AGENT_CALL_FAILURE.UNANSWERED },
-    { failure: AGENT_CALL_FAILURE.UNANSWERED },
-  );
-  await tab.mount();
-  const continueAgent = tab.control().continueAgent ?? assert.fail("a Start could run");
-
-  let toCloud: Promise<Failure | undefined> | undefined;
-  act(() => {
-    toCloud = continueAgent(SOURCE, undefined, [], { machine: AGENT_MACHINE.VERCEL });
-  });
-  await act(async () => {
-    await continueAgent(SOURCE, undefined, [], toStudio);
-  });
-  await act(async () => {
-    first.resolve({ agent: { ...STARTED, from: { agentId: SOURCE, steps: 3, totalSteps: 3 } } });
-    await toCloud;
-  });
-  await act(async () => {
-    await continueAgent(SOURCE, undefined, [], toStudio);
-  });
-
-  assert.deepEqual(
-    startPayloads(tab.asked).map((each) => each.idempotencyKey),
-    ["key-1", "key-2", "key-2"],
-  );
 });
 
 test("a second continue of an agent once the first landed mints a key of its own and lands a second agent, from a press or from the task's draft, never answered with the first", async () => {

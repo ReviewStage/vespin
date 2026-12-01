@@ -42,7 +42,9 @@
  *
  * The order holds while the feed stands: a card read or written on in place
  * keeps its place until the Inbox is opened again, and a card new to the
- * feed, or whose reminder came due, stands first (`feedOrder`). The head's
+ * feed, or whose reminder came due, stands first (`feedOrder`). So do a
+ * card's replies: a reply landing adds under those it drew, folding none
+ * away above it (`@repo/features/shown-replies-model`). The head's
  * switch narrows it to what needs the reader (Needs you, which it opens on,
  * the sidebar's count) or what is unread, keeping a card read or answered
  * while the list stands, and the window keeps the list last chosen
@@ -66,6 +68,7 @@
 
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
@@ -87,7 +90,9 @@ import {
   feedUnreadCount,
   inboxFeedEntries,
   itemMessageReminder,
+  type MessageReminder,
   threadMessageReminder,
+  threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -128,6 +133,7 @@ import {
 import {
   type NewLine,
   type NewLineHolds,
+  type NewLineMark,
   type NewLineMessage,
   newLineAt,
   newLineHolds,
@@ -135,6 +141,7 @@ import {
 } from "@repo/features/new-line-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -235,7 +242,7 @@ import {
   useReaderAuthor,
 } from "./held-reply.js";
 import { answerKeywords } from "./inbox-answer-box.js";
-import { HeldControls } from "./inbox-ask-controls.js";
+import { HeldControls, OptionKeysContext } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
@@ -248,7 +255,7 @@ import {
   useMessageResolve,
 } from "./manager-chat-ask.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
-import { ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
+import { ManagerThreadBox, ManagerThreadTab, type ThreadOpening } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
@@ -433,6 +440,48 @@ function readSeen(
   for (const { item, dueAt } of dueItems) acts.letGo(item.id, dueAt);
 }
 
+/**
+ * Removes an entry's reminders that came due, as the reader's Remove
+ * reminder does from its card: its item's, or a Manager thread's own and
+ * its asks'. Note that it reads nothing, and that only a reminder that came
+ * due goes, so one still ahead stands. The thread's own is weighed at the
+ * minute the feed drew the entry by (`now`), the one its asks were weighed
+ * at, so a press between two of its minutes removes what the card showed.
+ */
+function removeDue(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  acts: FeedActs,
+  now: number,
+): void {
+  if (entry.kind === FEED_ENTRY.TASK_THREAD) {
+    void acts.marks.onRemind(entry.item, null);
+
+    return;
+  }
+
+  if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return;
+  const { thread } = entry;
+
+  if (threadReminderDue(thread, now)) {
+    acts.remindThread({ agentId: thread.agentId, thread: thread.rootId, until: null });
+  }
+
+  for (const { item } of feedEntryRead(entry).dueItems) {
+    void acts.marks.onRemind(item, null, { quiet: true });
+  }
+}
+
+/** The act that removes an entry's reminders come due from its card (`removeDue`); none where none came due. */
+function removeDueOf(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  acts: FeedActs,
+  now: number,
+): (() => void) | undefined {
+  if (!entry.due) return undefined;
+
+  return () => removeDue(entry, acts, now);
+}
+
 /** Reads an entry as opening its place or Mark all as read does (`readSeen`), a notice whose box holds a draft kept open (`drafted`). */
 function readEntry(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
@@ -483,6 +532,79 @@ function threadLineMessage(
 
 /** The New lines the feed holds while it stays open, by its cards' keys; none outside a feed, where a thread holds its own. */
 const NewLinesContext = createContext<NewLineHolds | undefined>(undefined);
+
+/** The reminders come due the feed's cards hold while it stays open, by their threads' keys; none outside a feed, where a thread draws what stands. */
+const HeldRemindersContext = createContext<HeldReminders | undefined>(undefined);
+
+/**
+ * The reminder come due the thread of `key` marks only because the feed
+ * held it as the thread stood `ready` for the reader, once viewing it let
+ * that go and nothing of its reminder stands (`fresh`, `standing`), so the
+ * line saying it does not drop out from under the reader
+ * (`@repo/features/held-reminder-model`); none outside a feed.
+ */
+function useHeldReminder(
+  key: string,
+  ready: boolean,
+  fresh: MessageReminder | undefined,
+  standing: boolean,
+): MessageReminder | undefined {
+  const feed = useContext(HeldRemindersContext);
+
+  return feed?.held(key, ready, fresh, standing);
+}
+
+/** `reminding`, marked as the held reminder (`useHeldReminder`) marks the message `messageId`, as a mark alone: no ×, and the menu offering what it offers with no reminder standing. */
+function withHeld(
+  reminding: MessageReminding,
+  messageId: string,
+  held: MessageReminder | undefined,
+): MessageReminding {
+  return held?.messageId === messageId
+    ? { ...reminding, reminded: true, remindedAt: held.at }
+    : reminding;
+}
+
+/** Lets go of the reminder the feed holds for the thread of `key`, as the reader setting or removing one on it does, since what they did is what stands. */
+function useReminderLetGo(key: string): () => void {
+  const feed = useContext(HeldRemindersContext);
+
+  return () => feed?.letGo(key);
+}
+
+/** `act`, letting go first (`useReminderLetGo`); none where it is none. */
+function lettingGo(letGo: () => void, act: (() => void) | undefined): (() => void) | undefined {
+  return act === undefined
+    ? undefined
+    : () => {
+        letGo();
+        act();
+      };
+}
+
+/** The replies the feed's cards hold while it stays open, by their cards' keys; none outside a feed, where a thread draws its latest. */
+const ShownRepliesContext = createContext<ShownHolds | undefined>(undefined);
+
+/**
+ * The replies a card of `key` draws of `replies`: the latest
+ * `LATEST_REPLIES` until it is `ready` for the reader, then those it drew
+ * and every one landing after them while the feed stays open
+ * (`@repo/features/shown-replies-model`), so a reply landing folds none
+ * away above it; the latest alone outside a feed.
+ */
+function useShownReplies<Reply extends ShownReply>(
+  key: string,
+  ready: boolean,
+  replies: readonly Reply[],
+  /** Whether the read carries only the thread's latest replies, as the Manager threads read does, rather than every one. */
+  partial: boolean,
+): readonly Reply[] {
+  const feed = useContext(ShownRepliesContext);
+
+  return feed === undefined
+    ? replies.slice(-LATEST_REPLIES)
+    : feed.shown(key, ready, replies, { count: LATEST_REPLIES, partial });
+}
 
 /**
  * Where New stands in the thread of `key`: where it stood the first time the
@@ -614,6 +736,8 @@ interface CardDoors {
 export interface ViewedThread {
   readonly tab: InboxThreadStripTab | ThreadStripTab;
   readonly unread: boolean;
+  /** A Manager's thread's mark as its card was pressed open, which the press reads, and its tab's New stands by (`ManagerThreadTab`'s `opened`); none for an Inbox thread. */
+  readonly mark?: NewLineMark | undefined;
 }
 
 /** What an item's reply controller reads: the account's feed of the item's holder, its task's, or its agent's on no task. */
@@ -837,6 +961,8 @@ interface TaskThreadProps {
   frame: (messages: ReactNode, box: ReactNode, keys: readonly string[]) => ReactNode;
   /** When the item's reminder that came due was for, as its feed entry kept it, which its message's mark says where the item no longer carries it. */
   dueAt?: number | undefined;
+  /** Removes the card's reminders that came due, which every message's Remove reminder presses; none where none came due or no card holds the thread. */
+  onRemoveDue?: (() => void) | undefined;
 }
 
 /**
@@ -922,6 +1048,7 @@ function TaskThreadBody({
   onView,
   boxed,
   frame,
+  onRemoveDue,
   inbox,
   dueAt,
 }: TaskThreadProps & {
@@ -979,9 +1106,9 @@ function TaskThreadBody({
   const finding = useFindOpen();
 
   const [root, ...replies] = thread;
-
-  const earlier =
-    earlierOpen || finding ? [] : replies.slice(0, Math.max(0, replies.length - LATEST_REPLIES));
+  // Note that the card keeps the replies it drew while the feed stays open, so a reply landing adds under them rather than folding the oldest away.
+  const latest = useShownReplies(row.id, item !== undefined && boxed, replies, false);
+  const earlier = earlierOpen || finding ? [] : replies.slice(0, replies.length - latest.length);
 
   const shown = replies.slice(earlier.length);
   const skipped = earlier.length;
@@ -1027,8 +1154,21 @@ function TaskThreadBody({
 
   const standing = item === undefined ? undefined : itemMessageReminder(item, now, dueAt);
 
-  const remindOn = (until: number | null, messageId: string) =>
+  // Note that a reminder come due stays marked while the feed stays open, once viewing the card lets it go, so its line does not drop out from under the reader; one set again on the whole item lets it go.
+  const heldMark = useHeldReminder(
+    row.id,
+    item !== undefined && boxed,
+    standing,
+    // Note that a reminder come due on the whole item stands in the entry's `dueAt` alone, its item no longer carrying its time.
+    item?.remindAt !== undefined || dueAt !== undefined,
+  );
+
+  const letGo = useReminderLetGo(row.id);
+
+  const remindOn = (until: number | null, messageId: string) => {
+    letGo();
     void marks.onRemind(row, until, undefined, messageId);
+  };
 
   const lineOf = (key: string, line: ItemLine) =>
     item === undefined ? null : (
@@ -1044,7 +1184,13 @@ function TaskThreadBody({
         under={line.kind === ITEM_LINE.HELD && line.message.id === askedAt ? askUnder : undefined}
         onView={onView}
         onMarkUnread={markUnread}
-        reminding={(messageId) => messageReminding(messageId, standing, remindOn)}
+        reminding={(messageId) =>
+          withHeld(
+            messageReminding(messageId, standing, remindOn, onRemoveDue),
+            messageId,
+            heldMark,
+          )
+        }
       />
     );
 
@@ -1103,8 +1249,12 @@ function TaskThreadCard({
   near: boolean;
 }): React.JSX.Element {
   const { tasks, agents, acts, onViewThread } = doors;
+  // Note that the minute is the feed's own (`useMinute`), the one its entries were weighed at.
+  const now = useMinute();
   const { holder } = entry;
   const current = useCurrentCard(entry.key);
+  // Note that removing the reminder come due lets go of the one the feed holds for the thread too, so its mark goes.
+  const removeDue = lettingGo(useReminderLetGo(entry.item.id), removeDueOf(entry, acts, now));
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
@@ -1145,27 +1295,30 @@ function TaskThreadCard({
       onOpenPlace={openPlace}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
-      reminder={feedReminderMark(entry)}
+      reminder={feedReminderMark(entry, removeDue)}
     >
-      <TaskThread
-        holder={holder}
-        row={entry.item}
-        unread={isUnread(entry.item)}
-        dueAt={entry.dueAt}
-        whole={whole}
-        tasks={tasks}
-        agents={agents}
-        marks={acts.marks}
-        allReplies={false}
-        onView={viewThread}
-        boxed={near}
-        frame={(messages, box) => (
-          <>
-            {messages}
-            {box}
-          </>
-        )}
-      />
+      <CardOptionKeys current={current}>
+        <TaskThread
+          holder={holder}
+          row={entry.item}
+          unread={isUnread(entry.item)}
+          dueAt={entry.dueAt}
+          whole={whole}
+          tasks={tasks}
+          agents={agents}
+          marks={acts.marks}
+          allReplies={false}
+          onView={viewThread}
+          onRemoveDue={removeDue}
+          boxed={near}
+          frame={(messages, box) => (
+            <>
+              {messages}
+              <ReplyBoxPart>{box}</ReplyBoxPart>
+            </>
+          )}
+        />
+      </CardOptionKeys>
     </FeedCard>
   );
 }
@@ -1262,6 +1415,7 @@ function ThreadMessageLine({
   remind,
   reminded,
   remindedAt,
+  onRemoveReminder,
 }: {
   thread: ManagerThreadView;
   message: ManagerThreadMessage;
@@ -1278,6 +1432,8 @@ function ThreadMessageLine({
   reminded: boolean;
   /** When that reminder was for. */
   remindedAt?: number | undefined;
+  /** Removes that reminder, which its mark's × presses. */
+  onRemoveReminder?: (() => void) | undefined;
 }): React.JSX.Element {
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
 
@@ -1316,6 +1472,7 @@ function ThreadMessageLine({
       writer={writer}
       reminded={reminded}
       remindedAt={remindedAt}
+      onRemoveReminder={onRemoveReminder}
       actions={actions}
       under={
         <>
@@ -1428,10 +1585,13 @@ export function FeedManagerThreadTab({
   tab,
   tasks,
   agents,
+  opened,
 }: {
   tab: ThreadStripTab;
   tasks: TasksControl;
   agents: AgentsControl;
+  /** The thread's mark as its card was pressed open, which its New stands by (`ManagerThreadTab`'s `opened`). */
+  opened?: ThreadOpening | undefined;
 }): React.JSX.Element | null {
   const { manager, asks } = useManagerAsks(tab.manager, tasks, agents);
 
@@ -1446,6 +1606,7 @@ export function FeedManagerThreadTab({
           control={agents}
           shown={tasks.shown}
           root={tab.thread}
+          opened={opened}
         />
       </AgentPlaceMentions>
     </ManagerAsksProvider>
@@ -1476,10 +1637,24 @@ function ManagerThreadCard({
   const chat = useQuery(managerChatQuery(near ? entry.thread.agentId : undefined)).data;
 
   // Note that the reader's replies the chat already holds stand in the card from the draw their line on its way goes in, ahead of the threads read (`withChatReplies`).
-  const thread = useMemo(
+  const read = useMemo(
     () => withChatReplies(entry.thread, chat?.messages, readerId),
     [entry.thread, chat?.messages, readerId],
   );
+
+  // Note that the card keeps the replies it drew while the feed stays open, those the read lets go as a reply lands among them, so a reply landing adds under them rather than folding the oldest away.
+  // Note that only the latest replies are held, those its asks are keyed by standing apart as the read carries them.
+  const kept = useShownReplies(entry.key, near, read.replies, true);
+  // Note that a held reply the latest let go into the replies its asks are keyed by is drawn from that newest copy, so an edit to it is drawn.
+  const newest = new Map([...read.askedEarlier, ...read.replies].map((reply) => [reply.id, reply]));
+  const shown = kept.map((reply) => newest.get(reply.id) ?? reply);
+  const shownIds = new Set(shown.map((reply) => reply.id));
+
+  const thread: ManagerThreadView = {
+    ...read,
+    replies: shown,
+    askedEarlier: read.askedEarlier.filter((reply) => !shownIds.has(reply.id)),
+  };
 
   const { manager, asks } = useManagerAsks(thread.agentId, tasks, agents);
   const scope = useRef<HTMLDivElement>(null);
@@ -1493,7 +1668,11 @@ function ManagerThreadCard({
   // Note that the thread opens beside the feed where the feed's holder takes it; else the Manager's page opens first, since a reveal lands on a chat already drawn, as a row of its ask opens it (`useOpenManagerAsk`).
   const viewThread = () => {
     if (onViewThread !== undefined) {
-      onViewThread({ tab: threadTab(thread.rootId, thread.agentId), unread: entry.unread });
+      onViewThread({
+        tab: threadTab(thread.rootId, thread.agentId),
+        unread: entry.unread,
+        mark: { unread: thread.unread, readThrough: thread.readThrough },
+      });
       readEntry(entry, acts, drafted);
 
       return;
@@ -1536,7 +1715,7 @@ function ManagerThreadCard({
   );
 
   const newAt = newLineAt(replied, newLine);
-  const earlier = thread.replyCount - thread.replies.length;
+  const earlier = Math.max(0, thread.replyCount - thread.replies.length);
 
   // Note that the box reads the older replies the thread's asks are keyed by too, so an ask folded in from one is still answered here.
   const messages = [thread.root, ...thread.askedEarlier, ...thread.replies].map(
@@ -1545,13 +1724,26 @@ function ManagerThreadCard({
 
   const standing = threadMessageReminder(thread, now);
 
-  const remindOn = (until: number | null, messageId: string) =>
+  // Note that a reminder come due stays marked while the feed stays open, once viewing the card lets it go, so its line does not drop out from under the reader; a reminder the thread's reading settled still stands in its row, so only one set again for later lets the held one go.
+  const held = useHeldReminder(
+    entry.key,
+    near,
+    standing,
+    thread.remindAt !== null && thread.remindAt > now,
+  );
+
+  const letGo = useReminderLetGo(entry.key);
+  const onRemoveDue = lettingGo(letGo, removeDueOf(entry, acts, now));
+
+  const remindOn = (until: number | null, messageId: string) => {
+    letGo();
     acts.remindThread({
       agentId: thread.agentId,
       thread: thread.rootId,
       until,
       ...(until === null ? undefined : { messageId }),
     });
+  };
 
   const line = (message: ManagerThreadMessage) => (
     <ThreadMessageLine
@@ -1565,12 +1757,12 @@ function ManagerThreadCard({
       onOpenManager={openManager}
       onView={viewThread}
       onMarkUnread={() => markUnreadFrom(message)}
-      {...messageReminding(message.id, standing, remindOn)}
+      {...withHeld(messageReminding(message.id, standing, remindOn, onRemoveDue), message.id, held)}
     />
   );
 
   const replyAt = new Map(thread.replies.map((reply, at) => [reply.id, at] as const));
-  const landed = useMemo(() => threadClientKeys(thread), [thread]);
+  const landed = useMemo(() => threadClientKeys(read), [read]);
 
   const body = (
     <ManagerAsksProvider value={asks}>
@@ -1587,6 +1779,7 @@ function ManagerThreadCard({
                   images={asks.inbox.images}
                   clamp
                   onView={viewThread}
+                  onRemoveDue={onRemoveDue}
                 />
               );
             }
@@ -1606,6 +1799,7 @@ function ManagerThreadCard({
       </AgentPicturesProvider>
       {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}
       {manager === undefined || !near ? null : (
+        // Note that the box marks its composer alone as the card's box part, the reader's replies on their way standing over it as messages do.
         <ManagerThreadBox
           agent={manager}
           control={agents}
@@ -1629,13 +1823,15 @@ function ManagerThreadCard({
       onOpenPlace={openManager}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
-      reminder={feedReminderMark(entry)}
+      reminder={feedReminderMark(entry, onRemoveDue)}
     >
-      {manager === undefined ? (
-        body
-      ) : (
-        <AgentPlaceMentions agent={manager}>{body}</AgentPlaceMentions>
-      )}
+      <CardOptionKeys current={current}>
+        {manager === undefined ? (
+          body
+        ) : (
+          <AgentPlaceMentions agent={manager}>{body}</AgentPlaceMentions>
+        )}
+      </CardOptionKeys>
     </FeedCard>
   );
 }
@@ -1707,6 +1903,13 @@ function entryHolding(
       (entry.kind === FEED_ENTRY.TASK_THREAD && entry.item.id === itemId) ||
       (entry.kind === FEED_ENTRY.MANAGER_THREAD &&
         entry.asks.some(({ item }) => item.id === itemId)),
+  );
+}
+
+/** A card's box, marked as a part of its card the feed may hold the reader's place on (`useNewAbove`), so a reply laid in above it moves it nothing while the reader reads at it; none where no box stands. */
+function ReplyBoxPart({ children }: { children: ReactNode }): ReactNode {
+  return children === null || children === undefined ? null : (
+    <div data-place-part="box">{children}</div>
   );
 }
 
@@ -1870,11 +2073,20 @@ const STOOD_ON_INSET = 12;
 interface CurrentCard {
   readonly key: () => string | undefined;
   readonly subscribe: (heard: () => void) => () => void;
+  /** Whether the feed's keys answer now: the feed drawn, and the keyboard its own (`feedHoldsKeys`). */
+  readonly holds: () => boolean;
 }
 
-const NO_CURRENT_CARD: CurrentCard = { key: () => undefined, subscribe: () => () => undefined };
+const NO_CURRENT_CARD: CurrentCard = {
+  key: () => undefined,
+  subscribe: () => () => undefined,
+  holds: () => false,
+};
 
 const CurrentCardContext = createContext<CurrentCard>(NO_CURRENT_CARD);
+
+/** Whether the column beside the feed holds the page's keys, so no card takes the number keys (`InboxFeedProps.keysAside`). */
+const KeysAsideContext = createContext(false);
 
 /** Whether the keyboard stands on the card of `key`. */
 function useCurrentCard(key: string): boolean {
@@ -1883,11 +2095,37 @@ function useCurrentCard(key: string): boolean {
   return useSyncExternalStore(current.subscribe, () => current.key() === key);
 }
 
-/** A card the keyboard stands on, kept where each card can hear it move. */
-function useCurrentCardStore(currentKey: string | undefined): CurrentCard {
+/**
+ * The number keys given to the open ask of the card the keyboard stands on,
+ * while the feed holds the keys and its page's column beside it does not,
+ * and to no other card's, whose options are drawn unnumbered.
+ */
+function CardOptionKeys({
+  current,
+  children,
+}: {
+  current: boolean;
+  children: ReactNode;
+}): React.JSX.Element {
+  const { holds } = useContext(CurrentCardContext);
+  const aside = useContext(KeysAsideContext);
+
+  return (
+    <OptionKeysContext.Provider value={current && !aside ? holds : undefined}>
+      {children}
+    </OptionKeysContext.Provider>
+  );
+}
+
+/** A card the keyboard stands on in the feed drawn in `frame`, kept where each card can hear it move. */
+function useCurrentCardStore(
+  currentKey: string | undefined,
+  frame: React.RefObject<HTMLDivElement | null>,
+): CurrentCard {
   const held = useRef(currentKey);
   const heard = useRef(new Set<() => void>());
 
+  // Note that a feed hidden under a thread filling the window (`hidden` on its page) answers nothing.
   const store = useMemo<CurrentCard>(
     () => ({
       key: () => held.current,
@@ -1896,8 +2134,12 @@ function useCurrentCardStore(currentKey: string | undefined): CurrentCard {
 
         return () => heard.current.delete(listener);
       },
+      holds: () =>
+        frame.current !== null &&
+        frame.current.closest("[hidden]") === null &&
+        feedHoldsKeys(frame.current),
     }),
-    [],
+    [frame],
   );
 
   useLayoutEffect(() => {
@@ -2000,6 +2242,7 @@ function useFeedTriage({
   shown,
   acts,
   viewReads,
+  onFeedKeys,
 }: {
   cards: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
   lines: React.RefObject<HTMLDivElement | null>;
@@ -2008,19 +2251,23 @@ function useFeedTriage({
   acts: FeedActs;
   /** The feed's view reads, which a card U marks unread is held viewed in. */
   viewReads: FeedViewReads;
+  /** Hands the page's keys to the feed's column (`InboxFeedProps.onFeedKeys`). */
+  onFeedKeys: (() => void) | undefined;
 }): FeedTriage {
   const [currentKey, setCurrentKey] = useState<string | undefined>(undefined);
   const [sheet, setSheet] = useState(false);
-  const current = useCurrentCardStore(currentKey);
+  const current = useCurrentCardStore(currentKey, frame);
   const resolve = useInboxResolver();
   const at = currentKey === undefined ? -1 : cards.findIndex((entry) => entry.key === currentKey);
   const stoodOn = cards[at];
 
   // Note that the card is brought to the top of the feed's own scroller (`topWithin`) once it is drawn ringed, never through `scrollIntoView`, which would scroll every box around it.
+  // Note that standing on a card hands the feed's column the page's keys, so the number keys pick from the card the keyboard now stands on, never a thread left beside it.
   const standOn = (key: string | undefined) => {
     setCurrentKey(key);
 
     if (key === undefined) return;
+    onFeedKeys?.();
     requestAnimationFrame(() => {
       const scroller = lines.current;
       const card = cardElement(scroller, key);
@@ -2068,7 +2315,7 @@ function useFeedTriage({
 
   // Note that a feed hidden under a thread filling the window (`hidden` on its page) answers nothing, and a key answers only while the keyboard is the feed's, since an offer that claims nothing still runs where no other stands.
   const visible = () => frame.current !== null && frame.current.closest("[hidden]") === null;
-  const holds = () => visible() && feedHoldsKeys(frame.current);
+  const { holds } = current;
   const keys = shown && cards.length > 0;
 
   const held = (run: () => void) => () => {
@@ -2139,6 +2386,10 @@ export interface InboxFeedProps {
   phone?: boolean | undefined;
   /** Opens a thread beside the feed, in the window's side panel; none opens it where its card's place opens. */
   onViewThread?: ((viewed: ViewedThread) => void) | undefined;
+  /** Whether the column beside the feed holds the page's keys (`useColumnFocus`), whose threads then take the number keys rather than the card the keyboard stands on. */
+  keysAside?: boolean | undefined;
+  /** Hands the page's keys to the feed's column as its keys step onto a card; none where the feed stands in no page's columns. */
+  onFeedKeys?: (() => void) | undefined;
 }
 
 /** The feed, a fresh order each time it is opened (`useOpenings`); see the module's head. */
@@ -2165,6 +2416,8 @@ function OpenedFeed({
   phone = false,
   onViewThread,
   shown,
+  keysAside = false,
+  onFeedKeys,
 }: InboxFeedProps): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
@@ -2314,6 +2567,10 @@ function OpenedFeed({
 
   // Note that each card's New stands where it stood as the card first stood near the screen while this opening of the feed stands, so a card read by viewing keeps it (`useNewLine`).
   const [newLines] = useState(newLineHolds);
+  // Note that each card keeps the reminder come due it marked while this opening stands, once viewing it lets that go (`useHeldReminder`).
+  const [reminders] = useState(heldReminders);
+  // Note that each card keeps the replies it drew as it first stood near the screen while this opening stands, so a reply landing adds under them and folds none away (`useShownReplies`).
+  const [shownReplies] = useState(shownHolds);
 
   const viewReads = useFeedViewReads({
     root: stream,
@@ -2346,6 +2603,7 @@ function OpenedFeed({
     shown,
     acts,
     viewReads,
+    onFeedKeys,
   });
 
   // Note that the card a link asked for is brought to the middle of the feed's own scroller as it lands, so the reader meets the item the link named, and held there as the cards take their size, each card's body drawn once its item's controller stands, until the reader scrolls themselves.
@@ -2446,23 +2704,29 @@ function OpenedFeed({
             ) : (
               <FeedViewReadsProvider value={viewReads}>
                 <NewLinesContext.Provider value={newLines}>
-                  <CurrentCardContext.Provider value={triage.current}>
-                    <FeedCards>
-                      {drawn.map((entry, at) => (
-                        <FeedSlot
-                          key={entry.key}
-                          entry={entry}
-                          whole={whole}
-                          doors={doors}
-                          onNear={
-                            at === drawn.length - 1 && drawn.length < cards.length
-                              ? nextPage
-                              : undefined
-                          }
-                        />
-                      ))}
-                    </FeedCards>
-                  </CurrentCardContext.Provider>
+                  <HeldRemindersContext.Provider value={reminders}>
+                    <ShownRepliesContext.Provider value={shownReplies}>
+                      <CurrentCardContext.Provider value={triage.current}>
+                        <KeysAsideContext.Provider value={keysAside}>
+                          <FeedCards>
+                            {drawn.map((entry, at) => (
+                              <FeedSlot
+                                key={entry.key}
+                                entry={entry}
+                                whole={whole}
+                                doors={doors}
+                                onNear={
+                                  at === drawn.length - 1 && drawn.length < cards.length
+                                    ? nextPage
+                                    : undefined
+                                }
+                              />
+                            ))}
+                          </FeedCards>
+                        </KeysAsideContext.Provider>
+                      </CurrentCardContext.Provider>
+                    </ShownRepliesContext.Provider>
+                  </HeldRemindersContext.Provider>
                 </NewLinesContext.Provider>
               </FeedViewReadsProvider>
             )}
@@ -2488,11 +2752,17 @@ export function ManagerInboxFeed({
   workspaceId,
   shown,
   focus,
+  keysAside,
+  onFeedKeys,
 }: {
   tasks: TasksControl;
   agents: AgentsControl;
   /** The Manager's item the page asked for, whose card the feed brings into view; none asks for none. */
   focus?: string | undefined;
+  /** Whether the column beside the feed holds the page's keys (`InboxFeedProps.keysAside`). */
+  keysAside: boolean;
+  /** Hands the page's keys to the feed's column (`InboxFeedProps.onFeedKeys`). */
+  onFeedKeys: () => void;
   /** The Manager's items as its page reads them. */
   inbox: Pick<HeldTaskInboxControl, "board" | "reading">;
   /** The Manager as the holder of its items. */
@@ -2523,6 +2793,8 @@ export function ManagerInboxFeed({
       shown={shown}
       managerId={managerId}
       focus={focus}
+      keysAside={keysAside}
+      onFeedKeys={onFeedKeys}
     />
   );
 }

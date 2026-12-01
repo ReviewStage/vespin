@@ -789,6 +789,10 @@ test("an agent a call starts, reads, or messages opens its tab while it is on th
     assert.deepEqual(toolTarget(call(tool)), opened, `${tool}, answered before the service said`);
     assert.equal(toolTarget(call(tool, false)), undefined, tool);
   }
+
+  // A message to an agent named by its id's first characters opens the whole id its answer gives.
+  const shortened = { ...call("message_agent", true), input: { agentId: "agent", text: "Hi." } };
+  assert.deepEqual(toolTarget(shortened), { kind: TOOL_TARGET.AGENT, agent: "agent-2" });
 });
 
 test("an archive names the agent its answer titles and opens nothing, its tab being gone, and an unarchive opens the agent it brought back", () => {

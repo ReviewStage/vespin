@@ -21,6 +21,14 @@
  * view folds or does not hold, New stands over every reply it shows, since
  * each came after it.
  *
+ * A Manager's thread drawn whole in a pane of its own, the panel's thread tab
+ * and the iPhone's thread page, weighs New over its replies alone
+ * (`paneNewLineOf`): the pane draws its root apart above every reply, and a
+ * mark set just before the root, as Mark as unread on it sets one, reads
+ * every reply after it new. Its replies are every one the reads it draws
+ * from hold, since the threads read may carry a reply the chat's own read
+ * has yet to deliver.
+ *
  * It reads no DOM and no React, so the panel and the iPhone hold New alike.
  */
 
@@ -47,6 +55,12 @@ export interface NewLineThread {
 
 /** Where New stands in a view: over the message by its id and when it was sent, or nowhere. */
 export type NewLine = Pick<NewLineMessage, "id" | "at"> | null;
+
+/** The reader's own mark of a Manager's thread, as the threads read carries it: whether a reply of it is new to them, and the instant they read it through, null where they keep no mark of it of its own. */
+export interface NewLineMark {
+  readonly unread: boolean;
+  readonly readThrough: number | null;
+}
 
 /** The lines a view holds while it stays open, each by the key of the thread it stands in. */
 export interface NewLineHolds {
@@ -111,4 +125,16 @@ export function newLineHolds(): NewLineHolds {
       return fresh;
     },
   };
+}
+
+/** Where New stands in a Manager's thread drawn whole in a pane of its own, by the reader's `mark`: over its replies alone, every one any of `reads` holds, each read's oldest first (the module's head). */
+export function paneNewLineOf(
+  reads: readonly (readonly NewLineMessage[])[],
+  mark: NewLineMark,
+): NewLine {
+  const byId = new Map(reads.flat().map((reply) => [reply.id, reply] as const));
+  const replies = [...byId.values()].toSorted((a, b) => a.at - b.at);
+
+  // Note that the root is left out, since the pane draws it apart, and a mark set just before it reads every reply new, where its own check would read none.
+  return newLineOf({ root: undefined, replies, ...mark });
 }
