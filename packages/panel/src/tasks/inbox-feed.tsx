@@ -1896,9 +1896,9 @@ function AgentFailedCard({
       glyph={
         <PlaceMark
           entity={
-            agent.taskId === null
+            task === undefined
               ? { kind: ENTITY_KIND.AGENT, agentId: agent.id }
-              : { kind: ENTITY_KIND.PLAN, taskId: agent.taskId }
+              : { kind: ENTITY_KIND.PLAN, taskId: task.id }
           }
           name={task?.name ?? label}
         />
