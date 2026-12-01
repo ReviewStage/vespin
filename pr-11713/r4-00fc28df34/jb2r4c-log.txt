@@ -1,0 +1,12 @@
+-- jb2r4c: main pinned to 5af141759c: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 00fc28df34
+== bundle PJjb2r4c base 00fc28df347
+  built 00fc28df347 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+after-iphone-light-inbox: fails 0 shots 16 
+after-iphone-dark-inbox: fails 0 shots 16 
+after-ipad27-light-landscape-inbox: fails 1 shots 10 Assert that "Pick a date and time…" is visible... FAILED
+after-ipad27-dark-landscape-inbox: fails 1 shots 10 Assert that "Pick a date and time…" is visible... FAILED
