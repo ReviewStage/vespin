@@ -22,16 +22,17 @@ env:
     file: subflows/show-sidebar.yaml
 - assertVisible:
     id: "workspace-switcher"
-# The scopes stand under the title as the system's segmented control, All,
-# Needs you, and Reminders, All chosen for the account's Open, which a phone
-# reads as All; an iPad's narrow list column stands them as the menu picker,
-# its button naming All alone.
-- assertVisible: "All"
+# The scopes stand under the title as the system's segmented control, the
+# panel's own, Questions, Open, All, and Reminders, the account's Open
+# chosen; an iPad's narrow list column stands them as the menu picker, its
+# button naming Open alone.
+- assertVisible: "Open"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - assertVisible: "Needs you"
+      - assertVisible: "Questions"
+      - assertVisible: "All"
       - assertVisible: "Reminders"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-list
@@ -150,7 +151,7 @@ env:
 # submenu, and a regular window's detail bar stands it as its own clock
 # (`bar-act.yaml`). Each time says when it comes due, and Pick a date and
 # time… stands last. A tap off the menu closes it unchanged, so the row's
-# Remind me below still finds the thread under All.
+# Remind me below still finds the thread under Open.
 - runFlow:
     file: subflows/bar-act.yaml
     env:
@@ -251,9 +252,9 @@ env:
           direction: UP
 # Remind me, which a row's trailing swipe and its long press both open, offers
 # the panel's times in a submenu, Tomorrow and Next week saying when; In 1 hour puts
-# the thread away, out of All and under Reminders, its time in the row's
+# the thread away, out of Open and under Reminders, its time in the row's
 # time's place. The long press is used, since a regular window's sidebar
-# stands its rows elsewhere. All is chosen again for the scroll below.
+# stands its rows elsewhere. Open is chosen again for the search below.
 - runFlow:
     file: subflows/row-menu.yaml
     env:
@@ -281,7 +282,7 @@ env:
 - runFlow:
     file: subflows/inbox-scope.yaml
     env:
-      SHOWN: "All"
+      SHOWN: "Open"
       SCOPE: "Reminders"
 - assertVisible: "Recorded the invite flow"
 - assertVisible: "Reminder .*"
@@ -291,9 +292,14 @@ env:
     file: subflows/inbox-scope.yaml
     env:
       SHOWN: "Reminders"
-      SCOPE: "All"
+      SCOPE: "Open"
 # All lists the settled threads too. It comes after every press on a row,
 # since it scrolls the list down.
+- runFlow:
+    file: subflows/inbox-scope.yaml
+    env:
+      SHOWN: "Open"
+      SCOPE: "All"
 - scrollUntilVisible:
     element: "Which day the digest goes out"
     direction: DOWN
@@ -311,6 +317,11 @@ env:
       ROW: "Older thread 9.*"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-all-older
+- runFlow:
+    file: subflows/inbox-scope.yaml
+    env:
+      SHOWN: "All"
+      SCOPE: "Open"
 # The search, a round glass button in the bar, narrows the list to
 # the threads whose words hold every word typed. It comes last, since its
 # keyboard stands over the rows.

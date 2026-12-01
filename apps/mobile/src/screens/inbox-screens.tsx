@@ -22,9 +22,11 @@ import {
   INBOX_NOT_READ,
   INBOX_READ_MARK,
   INBOX_RUN_LABEL,
+  INBOX_SCOPES,
   INBOX_SETTLED_STANDING,
   INBOX_SHOW,
   INBOX_SHOW_EMPTY,
+  INBOX_SHOW_LABEL,
   INBOX_VIEW_WORDS,
   INBOX_WHOSE,
   type InboxAnyHolder,
@@ -46,7 +48,6 @@ import {
   MARK_ALL_READ,
   MINE,
   narrowedByWhose,
-  PHONE_INBOX_SCOPES,
   READING_INBOX,
   READING_OLDER_INBOX,
   SEARCH_INBOX,
@@ -283,13 +284,6 @@ const THREAD_NOT_FOUND = "This thread isn't in your inbox";
 
 /** What Activity's scope control is heard as by VoiceOver, before the scope chosen. */
 const SCOPE_LABEL = "Show";
-
-/** What Activity's scopes are called on a phone, as its segments name them. */
-const SCOPE_WORDS = {
-  [INBOX_SHOW.ALL]: "All",
-  [INBOX_SHOW.NEEDS_ME]: "Needs you",
-  [INBOX_SHOW.REMINDERS]: "Reminders",
-} as const satisfies Record<(typeof PHONE_INBOX_SCOPES)[number], string>;
 
 /** The bar's menu of the Inbox's other acts, a round glass ⋯ as iOS draws a toolbar's menu. */
 const MORE = { label: "More", symbol: GLYPH.MORE } as const;
@@ -746,7 +740,7 @@ function InboxEmpty({
     );
   }
 
-  const instead = inboxScopeInstead(show, counts, PHONE_INBOX_SCOPES);
+  const instead = inboxScopeInstead(show, counts);
 
   return (
     <EmptyState
@@ -767,10 +761,11 @@ function InboxEmpty({
 
 /**
  * Activity's scopes as the system's control under its title (`ScopeControl`):
- * All, Needs you, and Reminders, the one shown chosen, standing as the
- * list's first row in `look`. Note that the segments are plain words with no
- * count, as round 4's Activity draws them, since the tab's badge already
- * says how many need the reader.
+ * the panel's own (`INBOX_SCOPES`), Questions, Open, All, and Reminders, in
+ * its words, the account's scope chosen, standing as the list's first row in
+ * `look`. Note that the segments are plain words with no count, as round 4's
+ * Activity draws them, since the tab's badge already says how many need the
+ * reader.
  */
 function scopeSegments(
   show: InboxShow,
@@ -780,9 +775,9 @@ function scopeSegments(
   return {
     label: SCOPE_LABEL,
     look,
-    scopes: PHONE_INBOX_SCOPES.map(
+    scopes: INBOX_SCOPES.map(
       (scope): Scope => ({
-        label: SCOPE_WORDS[scope],
+        label: INBOX_SHOW_LABEL[scope],
         selected: scope === show,
         onPress: () => choose(scope),
       }),

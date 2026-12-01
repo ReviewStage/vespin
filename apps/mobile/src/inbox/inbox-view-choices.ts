@@ -10,8 +10,7 @@
  * folded is kept on this phone (`../device-folds.ts`), starting once from
  * the account's where it kept them. Until a choice is made,
  * the Inbox shows Open, the reader's own items, the pinned tasks' first,
- * no run folded, as the panel's opens; the phone, which offers no Open
- * (`PHONE_INBOX_SCOPES`), shows All for it.
+ * no run folded, as the panel's opens.
  */
 
 import { FEED_LIST, type FeedList } from "@repo/features/inbox-feed-model";
@@ -21,7 +20,6 @@ import {
   type InboxShow,
   type InboxWhose,
   MINE,
-  phoneInboxShow,
 } from "@repo/features/inbox-list-model";
 import { foldsPressed } from "@repo/features/view-choice-folds";
 import {
@@ -97,7 +95,7 @@ export interface InboxScope {
   readonly choose: (show: InboxShow) => void;
 }
 
-/** The Inbox's scope, the account's as the phone shows it (`phoneInboxShow`), and the press that keeps another. */
+/** The Inbox's scope, the account's, and the press that keeps another. */
 export function useInboxScope(): InboxScope {
   const [show, choose] = useMovedUpChoice(
     VIEW_CHOICE_KEY.INBOX_SHOW,
@@ -105,8 +103,7 @@ export function useInboxScope(): InboxScope {
     INBOX_SHOW.OPEN,
   );
 
-  // Note that the account's Open is read as All here, never written back, so the Mac keeps showing Open until the phone's reader picks a segment.
-  return { show: phoneInboxShow(show), choose };
+  return { show, choose };
 }
 
 /** Whom the items the Inbox lists are addressed to, and the press that names another. */

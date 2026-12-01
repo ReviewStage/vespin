@@ -1,4 +1,4 @@
-# inbox-scope.yaml -- shows Activity's scope `SCOPE` names (All, Needs you, or Reminders), from the scope `SHOWN` names: on an iPhone by its segment, the scopes standing as the segmented control under the title, or on an iPad by the menu picker its split view's narrow list column stands them in, opened first by its button, which names the scope shown.
+# inbox-scope.yaml -- shows Activity's scope `SCOPE` names (Questions, Open, All, or Reminders), from the scope `SHOWN` names: on an iPhone by its segment, the scopes standing as the segmented control under the title, or on an iPad by the menu picker its split view's narrow list column stands them in, opened first by its button, which names the scope shown.
 #
 # Note that the way is chosen by the device, `FLOATING_TABS` that
 # `scripts/simulator-screenshots.sh` sets for an iPad, as `feed-list.yaml`
