@@ -161,7 +161,7 @@ const PULL_REQUEST_REFUSAL = {
 } as const;
 
 /** The repositories the agent works in, as a refusal lists them. */
-function listedRepositories(repositories: readonly AgentRepositoryEntry[]): string {
+export function listedRepositories(repositories: readonly AgentRepositoryEntry[]): string {
   return repositories.map((each) => `\`${each.repository}\``).join(", ");
 }
 
@@ -555,7 +555,7 @@ const recordOpened = (
  * undefined; one it works in beside it, where it names that one; else why it
  * opened nothing, listing them, where it names one it does not work in.
  */
-function chosenExtra(
+export function chosenExtra(
   named: string,
   repositories: readonly AgentRepositoryEntry[],
 ): Result.Result<AgentRepositoryEntry | undefined, string> {

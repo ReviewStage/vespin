@@ -257,7 +257,21 @@ component, or add the component or variant there.
   app's own words, and an unmask option, a network detail allowed for an
   address, or a way of drawing the SDK cannot mask is what would change that.
 - Never push PR media to a branch but `pr-assets`, under `pr-<number>/`, if
-  you add any. PR media is not required.
+  you add any. PR media is not required. A picture or recording an agent
+  showed with `show_media` in its own transcript may go to its pull request
+  through `post_pull_request_evidence`
+  (`packages/service/src/agents/coder-host/pull-request-evidence.ts`), and
+  nothing else beside a transcript may: it is committed to that
+  repository's `pr-assets` branch, only where the branch already stands, and
+  drawn in the description's How I checked this section, so whoever can read
+  the repository reads it, the whole world on a public one, and it stays in
+  the branch's history past any delete in Vespin. PR media holds only
+  fixture or test data of the change itself: never a transcript, a Slack
+  message, a customer's or production data, a credential, or a window of a
+  member's Mac. The service checks only that the agent's own transcript
+  showed the picture, never what it shows: choosing among what it showed
+  only fixture or test data is the agent's, held by the tool's words and
+  review.
 - Never add to this file (`AGENTS.md`, which `CLAUDE.md` links to) unless the
   user explicitly approved the addition.
 

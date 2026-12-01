@@ -92,6 +92,8 @@ export const AGENT_TOOL = {
   LIST_THREADS: INBOX_TOOL.LIST,
   READ_THREAD: INBOX_TOOL.READ,
   OPEN_PULL_REQUEST: "open_pull_request",
+  // The How I checked this section a coding agent writes into its pull request's description, with the pictures it showed.
+  POST_PULL_REQUEST_EVIDENCE: "post_pull_request_evidence",
   // The retired runtime's own, which loaded one of the skills a session was offered.
   LOAD_SKILL: "load_skill",
   // An interactive page shown in the task's side panel, and a read of one by its id.

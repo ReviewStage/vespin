@@ -97,6 +97,7 @@ import {
   runAgentEditDescription,
   runAgentLookAtPicture,
   runAgentOpenPullRequest,
+  runAgentPostPullRequestEvidence,
   runAgentShowMedia,
   runAgentShowPage,
 } from "../coder-host/agent-doors.js";
@@ -547,6 +548,7 @@ const SERVED_TOOLS = [
   "inbox_read_thread",
   "inbox_withdraw_ask",
   "open_pull_request",
+  "post_pull_request_evidence",
   "edit_description",
   "look_at_picture",
   "show_media",
@@ -610,6 +612,7 @@ const DOOR_OF: Readonly<
   inbox_withdraw_ask: (admitted, input) =>
     runAgentInbox(admitted, { tool: INBOX_TOOL.WITHDRAW, input }),
   open_pull_request: (admitted, input) => runAgentOpenPullRequest(admitted, input),
+  post_pull_request_evidence: (admitted, input) => runAgentPostPullRequestEvidence(admitted, input),
   edit_description: (admitted, input) => runAgentEditDescription(admitted, input, 0, NO_SANDBOX),
   look_at_picture: (admitted, input) => runAgentLookAtPicture(admitted, input, NO_SANDBOX),
   show_media: (admitted, input) => runAgentShowMedia(admitted, input, NO_SANDBOX),
@@ -883,6 +886,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       agent: agentInNoRepositoryWithBearer,
       withheld: [
         "open_pull_request",
+        "post_pull_request_evidence",
         "read_sandbox_setup",
         "edit_sandbox_setup",
         "edit_run_action",
