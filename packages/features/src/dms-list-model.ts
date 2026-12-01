@@ -3,8 +3,8 @@
  *
  * A DM is a conversation the reader holds with one agent: a Manager of the
  * workspace (`workspace-managers-model.ts`), or an agent they started, on a
- * task or not. A Manager stands only among the workspace's Managers, so none
- * stands while the workspace has Managers off, whoever started it. A row reads
+ * task or not. A Manager stands only as the workspace's Managers list it,
+ * whoever started it. A row reads
  * unread while its chat said something past the reader's mark of it
  * (`managerChatUnread`), while the reader marked it unread, or while it
  * waits on the reader (its threads needing them), so a coder, whose row
@@ -80,7 +80,7 @@ function dmUnread(agent: DmAgent, needsYou: number): boolean {
 export function dmsListOf<Agent extends DmAgent>(input: DmsListInput<Agent>): DmsList<Agent> {
   const byId = new Map<string, Agent>();
 
-  // Note that a Manager is taken from the workspace's Managers alone, which stand empty while its Managers experiment is off, so one the reader started stays hidden then too.
+  // Note that a Manager is taken from the workspace's Managers alone, so one the reader started stands as that list stands it.
   for (const agent of [...input.managers, ...input.started.filter((each) => !isManager(each))])
     if (agent.archivedAt === undefined && !byId.has(agent.id)) byId.set(agent.id, agent);
 

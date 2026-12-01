@@ -26,7 +26,13 @@ import { TabColumns } from "../split-columns.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
+import {
+  COMPOSE_FLOATS,
+  NewTaskFloats,
+  useComposeAction,
+  useDetailColumnBar,
+  useSplitBuild,
+} from "./app-sidebar.js";
 import { DmTaskRow, useAgentRowAsk } from "./task-screens.js";
 
 /** The DMs tab's words: its title, its ⋯, and what it says while it lists nothing or nothing is picked beside it. */
@@ -111,7 +117,7 @@ function DmsRows({ dms }: { readonly dms: DmsShown }) {
   );
 }
 
-/** The DMs tab's root under the Stack's bar, in an iPhone's window either size: its title large, the switcher leading the bar, its ⋯, then New task's compose. */
+/** The DMs tab's root under the Stack's bar, in an iPhone's window either size: its title large, the switcher leading the bar, its ⋯, and New task floating over the tab bar (`NewTaskFloats`). */
 function DmsStackScreen() {
   const dms = useDms();
   const menu = useDmsMenu(dms);
@@ -126,18 +132,22 @@ function DmsStackScreen() {
         <Stack.Toolbar.View>
           <StackBarMenu menu={menu} />
         </Stack.Toolbar.View>
-        {/* Note that New task's compose ends the bar, as every tab root's does. */}
-        <Stack.Toolbar.Button
-          icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-          accessibilityLabel={compose.label}
-          onPress={compose.onPress}
-        >
-          {compose.label}
-        </Stack.Toolbar.Button>
+        {/* Note that New task ends the bar as its compose only where it does not float over the tab bar (`COMPOSE_FLOATS`). */}
+        {COMPOSE_FLOATS ? null : (
+          <Stack.Toolbar.Button
+            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
+            accessibilityLabel={compose.label}
+            onPress={compose.onPress}
+          >
+            {compose.label}
+          </Stack.Toolbar.Button>
+        )}
       </Stack.Toolbar>
-      <Screen>
-        <DmsRows dms={dms} />
-      </Screen>
+      <NewTaskFloats>
+        <Screen>
+          <DmsRows dms={dms} />
+        </Screen>
+      </NewTaskFloats>
     </FaceAsking>
   );
 }
