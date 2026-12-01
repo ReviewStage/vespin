@@ -292,7 +292,9 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.equal(after.body.outcome, GEMINI_PLAN_LOGIN.CANCELED);
 
         // Note that disconnecting the plan drops a login still standing, so it never connects the plan again.
-        const pending = String((yield* ask(owner, PATH.START)).body.loginId);
+        const restarted = yield* ask(owner, PATH.START);
+        assert.equal(restarted.status, 200);
+        const pending = String(restarted.body.loginId);
         yield* ask(
           owner,
           `/api/account/provider-keys?provider=${PROVIDER_KEY_PROVIDER.GOOGLE}&kind=${PROVIDER_KEY_KIND.GEMINI_PLAN}`,

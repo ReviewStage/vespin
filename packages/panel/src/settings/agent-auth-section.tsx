@@ -1532,6 +1532,12 @@ function CredentialLists({
   const [open, setOpen] = useState<OpenSteps | undefined>(undefined);
   // Note that Gemini's login is one more open credential, so opening it puts the harnesses' steps away and the reverse.
   const [geminiOpen, setGeminiOpen] = useState(false);
+  const geminiShown = signedIn && withGemini && geminiOn.data === true;
+
+  // Note that the login is put away whenever its card goes, signed out or Gemini turned off, so it never starts again unasked as the card comes back.
+  useEffect(() => {
+    if (!geminiShown) setGeminiOpen(false);
+  }, [geminiShown]);
 
   if (!signedIn) {
     return (
@@ -1580,7 +1586,7 @@ function CredentialLists({
             aligned={aligned}
           />
         ))}
-        {withGemini && geminiOn.data === true ? (
+        {geminiShown ? (
           <GeminiCredentials
             answer={answer}
             open={geminiOpen}
