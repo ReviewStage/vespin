@@ -1406,7 +1406,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             // The harness's sign-in, where it reads one from files, stands before it starts.
             made.homeFiles.length === 0
               ? Effect.void
-              : machine.writeHomeFiles(place.running, made.homeFiles),
+              : machine.writeHomeFiles(
+                  place.running,
+                  made.homeFiles,
+                  path !== undefined &&
+                    path !== LAUNCH_PATH.RELAUNCHED &&
+                    path !== LAUNCH_PATH.WARM,
+                ),
             // Note that a post refused for want of its bearer is refused for good.
             made.sources === undefined
               ? Effect.void

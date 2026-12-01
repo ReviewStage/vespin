@@ -197,7 +197,7 @@ function world(
     readTab: () => Effect.sync(() => Option.fromUndefinedOr(row)),
     sessionOf: () => Effect.succeed(options.session ?? Option.some(SESSION)),
     browser,
-    drives: (userId, agent) => Effect.succeed(controlsAgent(userId, agent)),
+    drives: (userId, reached) => Effect.succeed(controlsAgent(userId, reached.agent)),
     takeOver: (_tab, userId, heldUntil, now) =>
       Effect.sync(() => {
         const driver = drivenBy(now);

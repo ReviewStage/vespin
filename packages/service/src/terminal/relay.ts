@@ -49,6 +49,7 @@ import {
 } from "@repo/features/terminal-wire";
 import {
   type InteractiveShell,
+  type ListedSandbox,
   ptyExitSchema,
   type SandboxError,
   touchedWhileUsed,
@@ -72,7 +73,7 @@ import {
 } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
 import type { FirewallSession, RepositoryCredential } from "../agents/sandbox-firewall.js";
-import type { AgentSandboxService } from "../agents/terminal/agent-sandbox.js";
+import { type AgentSandboxService, ATTACH_REFUSED } from "../agents/terminal/agent-sandbox.js";
 import { attachTerminal, TMUX } from "../agents/terminal/tmux.js";
 import { jsonOf } from "../http/http-effect.js";
 import { frameBytes } from "../http/socket.js";
@@ -117,6 +118,8 @@ export interface RelayAgent {
   readonly memberToken: boolean;
   /** The workspace's variables a shell made afresh for the connection starts with, read as it attaches. */
   readonly environment: Effect.Effect<Readonly<Record<string, string>>, unknown>;
+  /** Whether the account may still have a shell in the sandbox as the attach finds it, asked again of the run it chose; every run where none is given. */
+  readonly admits?: (sandbox: ListedSandbox) => Effect.Effect<boolean, SandboxError>;
 }
 
 /** What the relay stands on: the deployment's in production, a script's in a test. */
@@ -387,11 +390,14 @@ export function relayTerminal(
     );
 
     const attached = yield* Effect.result(
-      deps.sandbox.attach(agent.sessionId, ask.terminalId, environment),
+      deps.sandbox.attach(agent.sessionId, ask.terminalId, environment, agent.admits),
     );
 
     if (Result.isFailure(attached)) return yield* device.close(TERMINAL_RELAY_CLOSE.UNAVAILABLE);
     const sandbox = attached.success;
+
+    // A run the account may no longer have a shell in reads as the agent gone to it, as a reach refused does.
+    if (sandbox.state === ATTACH_REFUSED) return yield* device.close(TERMINAL_RELAY_CLOSE.GONE);
 
     if (sandbox.state !== SANDBOX_STATE.RUNNING) {
       return yield* device.close(

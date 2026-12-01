@@ -145,13 +145,11 @@ export interface BrowserLiveDependencies {
   };
   /**
    * Whether the member may drive the tab's agent's browser: who reaches its
-   * sandbox (`reachesAgentSandbox`) in production, since a driven page may
+   * sandbox (`reachesAgentSandbox`), in a run holding no sign-in of
+   * another's (`teammateRunAdmits`), in production, since a driven page may
    * read the sandbox's files; none where that could not be read.
    */
-  readonly drives: (
-    userId: string,
-    agent: ReachedBrowserTab["agent"],
-  ) => Effect.Effect<boolean, unknown>;
+  readonly drives: (userId: string, reached: ReachedBrowserTab) => Effect.Effect<boolean, unknown>;
   /** Makes the member the tab's driver until the instant given, answering whether they now drive it. */
   readonly takeOver: (
     tabId: string,
@@ -470,14 +468,14 @@ function openView(
   startedAt: Date,
 ): Effect.Effect<LiveView> {
   return Effect.gen(function* () {
-    const { tab, agent } = reached;
+    const { tab } = reached;
 
     return {
       viewer,
       ask,
       reached,
       deps,
-      drivable: yield* deps.drives(ask.userId, agent).pipe(Effect.orElseSucceed(() => false)),
+      drivable: yield* deps.drives(ask.userId, reached).pipe(Effect.orElseSucceed(() => false)),
       driving: yield* Ref.make<number | undefined>(undefined),
       releasePending: yield* Ref.make(false),
       lastDriver: yield* Ref.make<

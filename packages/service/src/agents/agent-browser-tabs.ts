@@ -47,6 +47,7 @@ import {
   type BrowserTabsPlace,
 } from "@repo/features/agent-browser-tab-wire";
 import { isBrowserAddress } from "@repo/features/browser-acts";
+import type { Sandbox } from "@repo/sandbox";
 import { DateTime, Effect, Option } from "effect";
 import {
   recordServerEventIn,
@@ -62,6 +63,7 @@ import {
 import { reachedAgentById, reachesAgentSandbox } from "./agent-reach.js";
 import { BROWSER_UNREACHABLE } from "./browser/agent-browser.js";
 import { connectRestoring } from "./browser/restore-tabs.js";
+import { sandboxOrUpstream, teammateRunAdmits } from "./terminal/sandbox-reach.js";
 
 /** How long a takeover stands past the member's last take or renewal: long enough for a window's renewals to miss one, short enough that a closed one hands the tab back soon. */
 export const BROWSER_TAKEOVER_HOLD_MS = 60_000;
@@ -129,7 +131,7 @@ const openedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly conversationId: string; readonly sessionId: string },
   HostedRefusal,
-  DatabaseServices
+  DatabaseServices | Sandbox
 > {
   const { agent } = yield* reachedAgentById(userId, agentId);
 
@@ -153,6 +155,11 @@ const openedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (session === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
+
+  // Note that a page the member opens may be a file of the sandbox's, so a run holding another's sign-in is not theirs to open one in.
+  if (!(yield* sandboxOrUpstream(teammateRunAdmits(userId, agent, session.sessionId)))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
 
   return { conversationId: agent.conversationId, sessionId: session.sessionId };
 });

@@ -867,6 +867,26 @@ const HOME_WRITE_SCRIPT = [
  */
 const HOME_FILES_TAG = "homeFilesRun";
 
+/** Whether the sandbox's running run holds home files a launch of ours wrote there, as its `HOME_FILES_TAG` says; none for one not running, or none at all. */
+export function runHoldsHomeFiles(
+  sandbox: Pick<ListedSandbox, "running" | "tags"> | undefined,
+): boolean {
+  const running = sandbox?.running;
+
+  return running !== undefined && sandbox?.tags?.[HOME_FILES_TAG] === running;
+}
+
+/** Why home files were not written into a run that was up before the launch and holds none yet (`writeHomeFiles`). */
+const HOME_RUN_UNHELD = "the sandbox's run was up before the launch and holds no sign-in yet";
+
+/** The place's run as one already holding home files, read from its provider; unavailable where it holds none, so they are never written where a teammate may have been. */
+const runHeldFirst = (api: SandboxService, place: MachinePlace) =>
+  Effect.flatMap(api.get(place.name), (standing) =>
+    runHoldsHomeFiles(standing) && standing?.running === place.running
+      ? Effect.void
+      : Effect.fail(new SandboxUnavailable({ detail: HOME_RUN_UNHELD })),
+  );
+
 /** How much of a failed copy's stderr the log keeps: its paths and `install`'s words, never a file's, which no step prints. */
 const HOME_COPY_STDERR_CHARS = 500;
 
@@ -1001,11 +1021,14 @@ export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
 
     writeFiles: (place, files) => api.writeFiles(place, files),
 
-    writeHomeFiles: (place, files) => homeFilesWritten(api, place, files),
+    writeHomeFiles: (place, files, freshRun) =>
+      Effect.andThen(
+        freshRun ? Effect.void : runHeldFirst(api, place),
+        homeFilesWritten(api, place, files),
+      ),
 
     homeFilesHeld: (found) =>
-      found.running !== undefined &&
-      keptOf(found).sandbox.tags?.[HOME_FILES_TAG] === found.running.running,
+      found.running !== undefined && runHoldsHomeFiles(keptOf(found).sandbox),
 
     // Note that a sandbox's runner reads every line past its config from us, so a line written
     // here is a caller's mistake, refused loudly rather than written where nothing reads it.

@@ -11,7 +11,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, hasRepository, readVisibleAgent } from "@repo/database/models/agent-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
-import type { SandboxError } from "@repo/sandbox";
+import { type ListedSandbox, Sandbox, type SandboxError } from "@repo/sandbox";
 import { Effect, Option, Result } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -19,7 +19,49 @@ import {
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
 import { reachedAgentById, reachesAgentSandbox } from "../agent-reach.js";
+import { agentSandboxName } from "../agent-sandbox-open.js";
+import { runHoldsHomeFiles } from "../machine/sandbox-machine.js";
 import { AgentSandbox, SHELL_REFUSAL, type ShellRefusal } from "./agent-sandbox.js";
+
+/**
+ * Whether the run the sandbox stands in now may be reached by the account,
+ * as the sandbox's listing says it: its starter's always; a teammate's only
+ * where it holds no sign-in a launch wrote into it (`runHoldsHomeFiles`),
+ * which stays in the run until it stops whatever pays for the agent since,
+ * as after its starter disconnected the plan.
+ */
+export function runAdmits(
+  userId: string,
+  agent: Pick<Agent, "userId">,
+  sandbox: ListedSandbox | undefined,
+): boolean {
+  return agent.userId === userId || !runHoldsHomeFiles(sandbox);
+}
+
+/** Whether the account may reach the run the session's sandbox stands in now (`runAdmits`), read from the sandbox's provider for a teammate alone; any where the agent has not run yet. */
+export const teammateRunAdmits = (
+  userId: string,
+  agent: Pick<Agent, "userId">,
+  sessionId: string | undefined,
+): Effect.Effect<boolean, SandboxError, Sandbox> =>
+  agent.userId === userId || sessionId === undefined
+    ? Effect.succeed(true)
+    : Effect.map(
+        Effect.flatMap(Sandbox, (api) => api.get(agentSandboxName(sessionId))),
+        (sandbox) => runAdmits(userId, agent, sandbox),
+      );
+
+/**
+ * What a Terminal's attach asks again of the run it chose (`AgentSandboxService`'s
+ * `attach`): the account still reaches the agent's sandbox by the one rule,
+ * read afresh, and the run holds no sign-in of another's (`runAdmits`).
+ * Refused where the store could not say.
+ */
+export const attachAdmits = (userId: string, agent: Agent) => (sandbox: ListedSandbox) =>
+  Effect.map(
+    reachesAgentSandbox(userId, agent),
+    (reaches) => reaches && runAdmits(userId, agent, sandbox),
+  ).pipe(Effect.orElseSucceed(() => false));
 
 /** The agent a sandbox route reaches: the session its sandbox is tagged with, and the machine it runs on. */
 interface ReachedAgentSession {
@@ -76,6 +118,8 @@ export function relayReachedAgent(userId: string, agentId: string) {
     // Note that a sandbox of an agent on its starter's own GitHub token, or one a plan of its starter's alone may pay for, is its starter's alone.
     if (!hasRepository(agent) || !(yield* reachesAgentSandbox(userId, agent))) return Option.none();
     const [session] = yield* standingSessionsOf(agent.userId, [agent.conversationId]);
+
+    if (!(yield* teammateRunAdmits(userId, agent, session?.sessionId))) return Option.none();
 
     return Option.some({ agent, sessionId: session?.sessionId });
   });

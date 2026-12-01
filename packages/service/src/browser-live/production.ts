@@ -28,6 +28,7 @@ import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { sandboxLetGo } from "../agents/coder-host/runner-sessions.js";
 import { sandboxPtyOf } from "../agents/sandbox-pty.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "../agents/sandbox-use.js";
+import { teammateRunAdmits } from "../agents/terminal/sandbox-reach.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import type { BrowserLiveDependencies } from "./relay.js";
 
@@ -65,7 +66,15 @@ export const browserLiveDependencies: Effect.Effect<
           Effect.provide(context),
         ),
     },
-    drives: (userId, agent) => run(reachesAgentSandbox(userId, agent)),
+    drives: (userId, reached) =>
+      run(
+        Effect.gen(function* () {
+          if (!(yield* reachesAgentSandbox(userId, reached.agent))) return false;
+          const [session] = yield* standingSessionsNamed([reached.tab.conversationId]);
+
+          return yield* teammateRunAdmits(userId, reached.agent, session?.sessionId);
+        }),
+      ),
     takeOver: (tabId, userId, heldUntil, now) =>
       run(takeOverBrowserTab(tabId, userId, heldUntil, now)),
     renew: (tabId, userId, heldUntil, now) =>
