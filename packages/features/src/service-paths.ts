@@ -10,6 +10,12 @@ export const HOSTED_SERVICE_PATH = {
   /** A feedback submission, forwarded as email to the founders (POST); it takes no credential. */
   FEEDBACK: "/api/feedback",
   /**
+   * A note an agent acting for the signed-in member sends the founders
+   * (POST), which the service carries on to `FEEDBACK` signed as the
+   * member's; `feedback-wire.ts` declares it.
+   */
+  ACCOUNT_FEEDBACK: "/api/account/feedback",
+  /**
    * Store and read account preferences (GET, PUT). Only settings named by
    * `@repo/settings` as cross-device preferences belong here.
    */

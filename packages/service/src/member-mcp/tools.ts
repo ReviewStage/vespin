@@ -82,6 +82,7 @@ import {
   descriptionCommentWordsSchema,
 } from "@repo/features/description-comment-wire";
 import { descriptionNotesSchema, locatedPhrase } from "@repo/features/description-notes";
+import { agentFeedbackRequestSchema } from "@repo/features/feedback-wire";
 import {
   githubPullRequestNumberSchema,
   githubRepositoryFullNameSchema,
@@ -191,6 +192,11 @@ import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { writeOwnPreferences } from "../accounts/account-preferences.js";
 import { accountProcedureSeams } from "../accounts/account-seams.js";
+import {
+  AGENT_FEEDBACK,
+  AGENT_FEEDBACK_DOOR,
+  sendAgentFeedback,
+} from "../accounts/agent-feedback.js";
 import { createdWorkspace, WorkspacePlugin } from "../accounts/workspace-create.js";
 import {
   workspaceInvitationCancel,
@@ -5972,6 +5978,47 @@ const CREATE_WORKSPACE_TOOL = memberMcpTool({
     }),
 });
 
+const SendFeedbackInputSchema = Schema.Struct({
+  feedback: describeWire(
+    agentFeedbackRequestSchema.fields.feedback,
+    `What to tell the people who make ${PRODUCT_NAME}, in plain words: what you were doing, ` +
+      "which tool it was about, what got in the way, and what would have worked better.",
+  ),
+});
+
+/** Why a note was not sent, in words the agent can act on. */
+const SEND_FEEDBACK_REFUSAL = {
+  NO_ACCOUNT: "Not sent: the member's account is gone.",
+  UNDELIVERED: (reason: string) => `Not sent: ${reason}`.trim(),
+} as const;
+
+const SEND_FEEDBACK_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.SEND_FEEDBACK,
+  description:
+    `Send product feedback to the people who make ${PRODUCT_NAME}, signed with the member's ` +
+    "name and email and marked as sent by an agent. Use it whenever one of these tools is " +
+    "awkward, confusing, or missing something you needed, or when it failed you in a way its " +
+    "answer did not explain, so it can be fixed. One call per point, in your own words; never " +
+    "include a credential or anything private of the member's. Answers `accepted` once it is " +
+    "sent, or `rejected` and why.",
+  input: SendFeedbackInputSchema,
+  annotations: ADDITIVE,
+  run: ({ feedback }) =>
+    Effect.gen(function* () {
+      const member = yield* AdmittedMember;
+      const answer = yield* sendAgentFeedback(member.userId, feedback, AGENT_FEEDBACK_DOOR.MCP);
+
+      switch (answer.kind) {
+        case AGENT_FEEDBACK.NO_ACCOUNT:
+          return agentToolRejected(SEND_FEEDBACK_REFUSAL.NO_ACCOUNT);
+        case AGENT_FEEDBACK.UNDELIVERED:
+          return agentToolRejected(SEND_FEEDBACK_REFUSAL.UNDELIVERED(answer.reason));
+        case AGENT_FEEDBACK.SENT:
+          return { status: ACTION_RESULT_STATUS.ACCEPTED };
+      }
+    }),
+});
+
 /** Every tool the server offers, listed in the order an agent reads them. */
 /**
  * The workspace experiments on in one of the member's workspaces at least,
@@ -6106,4 +6153,5 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   SET_ENVIRONMENT_VARIABLE_TOOL,
   DELETE_ENVIRONMENT_VARIABLE_TOOL,
   CREATE_WORKSPACE_TOOL,
+  SEND_FEEDBACK_TOOL,
 ];
