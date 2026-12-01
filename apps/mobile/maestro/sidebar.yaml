@@ -36,7 +36,7 @@ onFlowComplete:
       - assertVisible: "Created by .*"
       - waitForAnimationToEnd
       - takeScreenshot: sidebar-task-picked
-      # Note that Pinned is pressed by its first match, the sidebar's head, since the sidebar is the split view's first column and Tasks' own list heads a group Pinned too.
+      # Note that Pinned is pressed by its first match, the sidebar's head, since the sidebar is the split view's first column and stands first in the tree, whatever another column heads.
       - tapOn:
           text: "Pinned"
           index: 0

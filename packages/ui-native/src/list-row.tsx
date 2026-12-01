@@ -213,6 +213,9 @@ type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];
 /** The system's primary hierarchical style, which a row's title in the system's sidebar list stands in. */
 const PRIMARY_STYLE = { type: "hierarchical", style: "primary" } as const;
 
+/** The system's secondary hierarchical style, which a row's time in the system's sidebar list stands in. */
+const SECONDARY_STYLE = { type: "hierarchical", style: "secondary" } as const;
+
 /** What parts the pieces of what a row is heard as, as VoiceOver pauses between a label's phrases. */
 const HEARD_PART = ", ";
 
@@ -491,13 +494,15 @@ export function choiceContent(
 /** A row's time, in the time's style, in the muted ink and tabular figures, as the panel's rows end. Note that it keeps its whole width, so a long title is what cuts short, as Mail's date stands whole beside a sender. */
 export function RowTime({ at, now }: { readonly at: number; readonly now: number | undefined }) {
   const colors = useColors();
+  const system = useContext(RowSystemLookContext);
 
+  // Note that a time in the system's sidebar list stands in the system's secondary style, so the sidebar's selection turns it as it turns its own rows' words, where the muted ink vanished on the copper of a selected task.
   return (
     <Text
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        foregroundStyle(colors.TEXT_MUTED),
+        foregroundStyle(system ? SECONDARY_STYLE : colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >

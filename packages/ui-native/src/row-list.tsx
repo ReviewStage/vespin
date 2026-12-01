@@ -31,6 +31,7 @@ import {
   environment,
   foregroundStyle,
   frame,
+  imageScale,
   lineLimit,
   listRowBackground,
   listRowInsets,
@@ -825,47 +826,45 @@ function GroupHeader({
     ) : emoji !== undefined ? (
       <Text modifiers={[font({ textStyle }), accessibilityHidden()]}>{emoji}</Text>
     ) : glyph === undefined ? null : (
-      // Note that a sidebar head's glyph takes no size of its own, so it stands at its words' size, as a label's icon does, in whatever style the sidebar's head sets them.
+      // Note that a sidebar head's glyph stands at a place's glyph's size, the row title's, at the medium scale, since the system's sidebar header draws its images at the large scale, which stood a head's pin half again as tall as the places' glyphs above it; and in the head's own ink, but where its member chose a color.
       <Image
         {...glyphImage(glyph)}
         {...(sidebar ? {} : { size: glyphSize })}
-        color={glyphColor === undefined ? colors.TEXT_MUTED : sectionInk(glyphColor, dark)}
-        modifiers={[accessibilityHidden()]}
+        {...(glyphColor !== undefined
+          ? { color: sectionInk(glyphColor, dark) }
+          : sidebar
+            ? {}
+            : { color: colors.TEXT_MUTED })}
+        modifiers={[
+          ...(sidebar ? [font({ textStyle: TYPE_ROLE.ROW_TITLE }), imageScale("medium")] : []),
+          accessibilityHidden(),
+        ]}
       />
     );
 
+  // Note that a sidebar head's count stands in the head's own style and ink, the system header's, as its title does.
+  const figureLook = sidebar
+    ? [font({ textStyle: TYPE_ROLE.SIDEBAR_HEAD }), monospacedDigit()]
+    : [font({ textStyle }), monospacedDigit(), foregroundStyle(colors.TEXT_MUTED)];
+
   const figures =
     progress !== undefined ? (
-      <Text
-        modifiers={[
-          ...(sidebar ? [] : [font({ textStyle })]),
-          monospacedDigit(),
-          foregroundStyle(colors.TEXT_MUTED),
-          accessibilityLabel(progress.heard),
-          ...rolling,
-        ]}
-      >
+      <Text modifiers={[...figureLook, accessibilityLabel(progress.heard), ...rolling]}>
         {`${progress.done}/${progress.total}`}
       </Text>
     ) : count === undefined ? null : (
-      <Text
-        modifiers={[
-          ...(sidebar ? [] : [font({ textStyle })]),
-          monospacedDigit(),
-          foregroundStyle(colors.TEXT_MUTED),
-          ...rolling,
-        ]}
-      >
-        {String(count)}
-      </Text>
+      <Text modifiers={[...figureLook, ...rolling]}>{String(count)}</Text>
     );
 
-  // Note that a sidebar head's words stand in the system's own sidebar header, as Mail's and Files' heads do, on one line cut short rather than wrapped but at an accessibility size, so its count and + keep their column.
+  // Note that a sidebar head's words stand as the system's own sidebar header stands them, as Mail's and Files' heads do: in its style and weight, the body's regular (`TYPE_ROLE.SIDEBAR_HEAD`), set in the app's face, and in its secondary ink, which the system gives it; on one line cut short rather than wrapped but at an accessibility size, so its count and + keep their column.
   const words = (
     <Text
       modifiers={
         sidebar
-          ? [lineLimit(stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD)]
+          ? [
+              font({ textStyle: TYPE_ROLE.SIDEBAR_HEAD }),
+              lineLimit(stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD),
+            ]
           : [
               font({ textStyle, weight: group ? "bold" : "medium" }),
               foregroundStyle(group ? colors.TEXT : colors.TEXT_MUTED),
@@ -1133,6 +1132,8 @@ export function ListSection({
   const folded = held ?? own;
   const look = useContext(ListLookContext);
   const sidebar = look === LIST_LOOK.SIDEBAR;
+  // Note that in the system's sidebar list every headed section with no footer folds, one holding nothing yet included, as the sidebar's own sections stand their chevron whatever they hold, so its + stands in the column of the +s beside a chevron rather than past it; one with a footer, such as Managers' "No Managers yet.", stands still, since SwiftUI's folding section holds no footer.
+  const folds = foldable || (sidebar && title !== undefined && footer === undefined);
   const stacked = useAccessibilitySize();
   const parted = useContext(SectionPartedContext);
   const reduceMotion = useReduceMotion();
@@ -1166,17 +1167,17 @@ export function ListSection({
         look={sectionLook}
         sidebar={sidebar}
         // Note that in the system's sidebar list the system draws the fold's chevron itself (`isExpanded`), so the head draws none.
-        folded={foldable && !sidebar ? folded : undefined}
+        folded={folds && !sidebar ? folded : undefined}
       />
     );
 
   const heard = `${title}${shown === undefined ? "" : `, ${shown}`}`;
-  const fold = foldable ? () => setFolded(!folded) : undefined;
+  const fold = folds ? () => setFolded(!folded) : undefined;
 
   const heading = [
     accessibilityAddTraits(["isHeader"]),
     accessibilityLabel(heard),
-    ...(foldable
+    ...(folds
       ? [
           accessibilityValue(folded ? FOLD_HEARD.SHUT : FOLD_HEARD.OPEN),
           accessibilityHint(FOLD_HINT),
@@ -1272,7 +1273,7 @@ export function ListSection({
   // Note that a page's grouped list fills each row with the system's card gray, so its sections clear it, standing their rows on the brand's ground as a plain list does.
   const modifiers = [
     ...(look === LIST_LOOK.DETAIL ? [listRowBackground("clear")] : []),
-    ...(foldable && !reduceMotion ? [animation(Animation.default, folded)] : []),
+    ...(folds && !reduceMotion ? [animation(Animation.default, folded)] : []),
   ];
 
   // Note that a plain list's header pins under the bar as the system's do, its insets its own so its words line up with the rows', and paints no ground: the list's automatic top edge effect covers it and the rows scrolling under it, attached to the bar, where a ground of ours stood as a flat band over half-hidden rows. A page's grouped list never pins its headers.
@@ -1300,9 +1301,9 @@ export function ListSection({
       <HStack modifiers={[edges, ...padded]}>{header}</HStack>
     );
 
-  // Note that a foldable section of the system's sidebar list folds as the sidebar's own sections do (`isExpanded`), the system standing its chevron at the head's trailing end and folding on its press as on the head's; a folding section there draws no footer, which SwiftUI's folding section holds none of.
+  // Note that a folding section of the system's sidebar list folds as the sidebar's own sections do (`isExpanded`), the system standing its chevron at the head's trailing end and folding on its press as on the head's; a folding section there draws no footer, which SwiftUI's folding section holds none of.
   const expansion =
-    sidebar && foldable
+    sidebar && folds
       ? { isExpanded: !folded, onIsExpandedChange: (expanded: boolean) => setFolded(!expanded) }
       : {};
 
@@ -1315,7 +1316,7 @@ export function ListSection({
         ? {}
         : { footer: <SectionFooter words={footer} tone={footerTone} link={footerLink} /> })}
     >
-      {foldable && folded ? [] : children}
+      {folds && folded ? [] : children}
     </Section>
   );
 }
