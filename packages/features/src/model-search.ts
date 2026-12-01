@@ -36,7 +36,7 @@ const PROVIDER_ORDER: readonly string[] = Object.values(MODEL_PROVIDER);
 
 /**
  * The model families the menus lead with, in the order they list them,
- * Anthropic's, then OpenAI's, then Cursor's: the newest of each is listed before
+ * Anthropic's, then OpenAI's, then Cursor's, then Google's: the newest of each is listed before
  * anything is searched, and every other version only once something is. A
  * new version needs nothing here; a new family is one word.
  */
@@ -52,6 +52,9 @@ const LEAD_FAMILIES: readonly string[] = [
   "composer",
   "auto",
   "grok",
+  "neon",
+  "hydrogen",
+  "carbon",
 ];
 
 /** A model as the menus offer it: the base model, and its fast and Ultrafast versions where the catalog lists each beside it. */
