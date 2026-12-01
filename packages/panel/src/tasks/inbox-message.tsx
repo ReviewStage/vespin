@@ -31,7 +31,7 @@ import { pictureQuery } from "../picture-query.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
-import { useWordFiles, WordFilesContext } from "./file-chips.js";
+import { markedPictureFiles, useWordFiles, WordFilesContext } from "./file-chips.js";
 import type { InboxCodeDoors } from "./inbox-code-card.js";
 import { inboxFileChips } from "./inbox-model.js";
 import { InboxPicture, InboxPictures, InboxPictureTile } from "./inbox-pictures.js";
@@ -135,11 +135,14 @@ export function ItemWords({
 function CommentFiles({
   itemId,
   files,
+  named,
   words,
   reads,
 }: {
   itemId: string;
   files: NonNullable<InboxMessage["files"]>;
+  /** The files a member's words draw as their chips, whose chip offers no Retry, so a read of one that did not answer is said here. */
+  named: NonNullable<InboxMessage["files"]>;
   /** The comment's words, whose own pictures stand where they name them; none where it wrote none. */
   words: string | undefined;
   /** Each file's read, by its id (`MessageWords`). */
@@ -153,8 +156,8 @@ function CommentFiles({
   const played = pictures.filter((file) => isPlayedType(file.mediaType));
   const stills = pictures.filter((file) => !isPlayedType(file.mediaType));
 
-  // Note that a picture's tile says itself where its read did not answer (`InboxPictureTile`), so only the other files' are said here.
-  const failed = others.flatMap((file) => {
+  // Note that a picture's tile says itself where its read did not answer (`InboxPictureTile`), so only the other files' are said here, the words' chips among them.
+  const failed = [...others, ...named].flatMap((file) => {
     const read = reads.get(file.attachmentId);
 
     return read?.isError === true && !read.isFetching ? [read] : [];
@@ -262,19 +265,39 @@ export function MessageWords({
 }): React.JSX.Element {
   const fromAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
   const { files, reads, chips } = useMessageFiles(itemId, message, images);
-  // Note that an agent's words write no markers, so they name none of its files.
-  const shown = useWordFiles(chips, fromAgent ? "" : message.text);
+
+  // Note that an agent's words write no markers, so they name none of its files, and that each picture a member put in is marked in their words, so it draws as its chip there (`markedPictureFiles`).
+  const marked = useMemo(() => {
+    if (fromAgent) return { words: message.text, files: chips };
+    // Note that a picture the words draw by its address stands there alone (`inboxCommentFiles`), so it takes no marker.
+    const { pictures, others } = inboxCommentFiles(files, message.text, itemId);
+    const listed = new Set([...pictures, ...others]);
+
+    const inline = new Set(
+      chips.filter((_, at) => {
+        const file = files[at];
+
+        return file !== undefined && !listed.has(file);
+      }),
+    );
+
+    return markedPictureFiles(message.text, chips, inline);
+  }, [fromAgent, message.text, chips, files, itemId]);
+
+  const shown = useWordFiles(marked.files, fromAgent ? "" : marked.words);
   const { named, viewer } = shown;
+  const besides = (at: number) => shown.beside.some((chip) => chip === marked.files[at]);
 
   return (
     <WordFilesContext value={named}>
       <CommentFiles
         itemId={itemId}
-        files={files.filter((_, at) => shown.beside.some((chip) => chip === chips[at]))}
+        files={files.filter((_, at) => besides(at))}
+        named={files.filter((_, at) => !besides(at))}
         words={message.text}
         reads={reads}
       />
-      {message.text === "" ? null : (
+      {marked.words === "" ? null : (
         <div
           className="inbox-message-words m-0 leading-reading select-text"
           data-inbox-message-text=""
@@ -282,7 +305,7 @@ export function MessageWords({
           {fromAgent ? (
             <TranscriptWords text={message.text} asDocument />
           ) : (
-            <SentWords text={message.text} asDocument />
+            <SentWords text={marked.words} asDocument />
           )}
         </div>
       )}
@@ -369,19 +392,20 @@ export function SendingReplyWords({
   attachments: readonly AgentAttachment[];
   uploading?: boolean;
 }): React.JSX.Element {
-  const shown = useWordFiles(attachmentChips(attachments), text, uploading);
+  const marked = markedPictureFiles(text, attachmentChips(attachments));
+  const shown = useWordFiles(marked.files, marked.words, uploading);
 
   return (
     <WordFilesContext value={shown.named}>
       {shown.beside.length === 0 ? null : (
         <AttachedFileChips files={shown.beside} uploading={uploading} />
       )}
-      {text === "" ? null : (
+      {marked.words === "" ? null : (
         <div
           className="inbox-message-words m-0 leading-reading select-text"
           data-inbox-message-text=""
         >
-          <SentWords text={text} asDocument />
+          <SentWords text={marked.words} asDocument />
         </div>
       )}
       {shown.viewer}
