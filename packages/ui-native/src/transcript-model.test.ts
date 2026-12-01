@@ -8,7 +8,7 @@ import {
   PART_CUT_FIELD,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { managerChatView } from "@repo/features/manager-chat-view";
@@ -2021,6 +2021,50 @@ describe("managerChatItems", () => {
       [TRANSCRIPT_ITEM.RULE, "2 replies"],
       ["Ship it.", "Grace", { itemId: "item", messageId: "answer" }, false],
       ["On it.", "Pat", undefined, false],
+    ]);
+  });
+
+  it("counts a member's answer to a thread's ask in the Inbox among the replies its summary sums, their face beside the Manager's", () => {
+    const rows = [
+      row("0a1b2c3d", 1, { authorKind: MANAGER_CHAT_AUTHOR.AGENT, text: "Ship it?" }),
+      row("r1", 2, {
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        text: "Shots.",
+        threadRoot: "0a1b2c3d",
+      }),
+    ];
+
+    const answer = {
+      id: "answer",
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      member: { userId: "u2", name: "Grace" },
+      text: "",
+      answers: {
+        ask: "00000000-0000-4000-8000-000000000001",
+        reply: INBOX_REPLY.ANSWERED,
+        choices: ["Ship it"],
+      },
+      createdAt: 3 * minute,
+    };
+
+    const [summary] = managerChatItems(
+      managerChatView(rows, [], { running: undefined, sending: [] }),
+      [],
+      {
+        writing: false,
+        readerId: "u1",
+        toggles: NO_TOGGLES,
+        now: 4 * minute,
+        pullRequests: [],
+        asks: [{ item: { id: "item", key: "0a1b2c3d" }, thread: [answer] }],
+      },
+    );
+
+    const thread = summary?.kind === TRANSCRIPT_ITEM.SAID ? summary.thread : undefined;
+
+    expect([thread?.words, thread?.repliers.map((sender) => sender.name)]).toEqual([
+      "2 replies",
+      ["Pat", "Grace"],
     ]);
   });
 
