@@ -8,6 +8,7 @@ import {
   Host,
   HStack,
   Image,
+  Label,
   LazyVStack,
   Menu,
   NavigationStack,
@@ -463,7 +464,7 @@ function GroupBar({
   );
 }
 
-/** The swatch: the color a pick takes as a filled circle, whose press opens the system's palette of the colors, the one chosen marked as the system marks it. */
+/** The swatch: the color a pick takes as a filled circle, whose press opens the system's palette of the colors, each heard by its name, the one chosen marked and heard selected as the system marks it. */
 function Swatch({ swatch }: { readonly swatch: IconPickerSwatch }) {
   const colors = useColors();
   const side = useScaledSize(SWATCH_SIDE);
@@ -488,11 +489,12 @@ function Swatch({ swatch }: { readonly swatch: IconPickerSwatch }) {
         modifiers={[pickerStyle("palette"), labelsHidden()]}
       >
         {swatch.colors.map((each) => (
-          <Image
+          // Note that each color is a Label, never a bare Image, because a palette draws its image alone and hands VoiceOver its title, where an image's own label never reaches the menu.
+          <Label
             key={each.key}
-            systemName="circle.fill"
-            color={each.fill}
-            modifiers={[tint(each.fill), tag(each.key), accessibilityLabel(each.label)]}
+            title={each.label}
+            systemImage="circle.fill"
+            modifiers={[foregroundStyle(each.fill), tint(each.fill), tag(each.key)]}
           />
         ))}
       </Picker>
