@@ -2692,7 +2692,14 @@ function OpenedFeed({
               readFailed ? null : list === FEED_LIST.NEEDS_YOU ? (
                 <CaughtUp unread={unread} onShow={showList} />
               ) : (
-                <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
+                <EmptyState
+                  icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
+                  action={
+                    list === FEED_LIST.UNREAD
+                      ? { label: FEED_WORDS.SHOW_ALL, onClick: () => showList(FEED_LIST.ALL) }
+                      : undefined
+                  }
+                >
                   {list === FEED_LIST.UNREAD ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
                 </EmptyState>
               )
