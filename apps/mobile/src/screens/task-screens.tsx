@@ -1864,7 +1864,12 @@ function ManagersSection({
       }}
     >
       {managers.map((agent) => (
-        <ManagerTaskRow key={agent.id} agent={agent} asking={asking} />
+        <ManagerTaskRow
+          key={agent.id}
+          agent={agent}
+          asking={asking}
+          among={MANAGER_ROW_AMONG.MANAGERS}
+        />
       ))}
     </ListSection>
   );
@@ -2949,6 +2954,16 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
   };
 }
 
+/** What a Manager's row stands among, which says whether it wears its MANAGER badge. */
+export const MANAGER_ROW_AMONG = {
+  /** Managers alone, under a heading naming them, as the Tasks list's Managers, Search's, and a person's page's. */
+  MANAGERS: "managers",
+  /** Rows of other kinds, such as the tasks of Pinned or a section. */
+  OTHERS: "others",
+} as const;
+
+export type ManagerRowAmong = (typeof MANAGER_ROW_AMONG)[keyof typeof MANAGER_ROW_AMONG];
+
 /**
  * A Manager on the Tasks list, drawn by the task row the tasks under it
  * stand in (`TaskRow`), as the desktop's sidebar draws its Managers in a
@@ -2964,9 +2979,12 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
 export function ManagerTaskRow({
   agent,
   asking,
+  among = MANAGER_ROW_AMONG.OTHERS,
 }: {
   readonly agent: ListedAgent;
   readonly asking: AgentAsking;
+  /** What it stands among: Managers alone, under a heading that names them, where its badge would only repeat the heading, or other rows, such as Pinned's tasks, where the badge tells it apart. */
+  readonly among?: ManagerRowAmong | undefined;
 }) {
   const name = agentName(agent);
   const state = agentGlyphState(agent.status);
@@ -2981,7 +2999,12 @@ export function ManagerTaskRow({
     <TaskRow
       id={agent.id}
       name={name}
-      agent={{ kind: KIND_BADGE.MANAGER, face, working: state === GLYPH_STATE.WORKING }}
+      agent={{
+        kind: KIND_BADGE.MANAGER,
+        badged: among === MANAGER_ROW_AMONG.OTHERS,
+        face,
+        working: state === GLYPH_STATE.WORKING,
+      }}
       unread={managerChatUnread(agent)}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       at={agentLastMovedAt(agent)}

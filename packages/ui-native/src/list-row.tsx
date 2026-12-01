@@ -389,6 +389,8 @@ type TaskRowLead =
       /** What kind it is, its badge's; a Manager's face, or the provider whose harness an agent runs in, which its tile wears in its place; and whether it works, which a face wears. */
       readonly agent: {
         readonly kind: KindBadgeKind;
+        /** Whether its kind's badge stands after its name: false where the section it stands in already names the kind, as a Managers section does, so no row there repeats it; it is still heard. */
+        readonly badged?: boolean | undefined;
         readonly face?: ManagerFaceValue | undefined;
         readonly harness?: ModelProvider | undefined;
         readonly working: boolean;
@@ -1746,9 +1748,11 @@ export function TaskRow(props: TaskRowProps) {
 
   const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
 
+  const badged = props.agent !== undefined && props.agent.badged !== false;
+
   // Note that a narrow column, such as an iPad's 320 pt list, cut a long name to its first word while its marks kept their room, so the agents' mark and then the sub-tasks' progress step aside first.
   const spared = useSparedMarks(id, [
-    ...(props.agent === undefined ? [] : [SPARED_MARK.BADGE]),
+    ...(badged ? [SPARED_MARK.BADGE] : []),
     ...(agentsMarked ? [SPARED_MARK.AGENTS] : []),
     ...(props.subTasks === undefined ? [] : [SPARED_MARK.SUB_TASKS]),
   ]);
@@ -1779,7 +1783,9 @@ export function TaskRow(props: TaskRowProps) {
         }
         title={name}
         after={
-          props.agent === undefined || spared.aside.has(SPARED_MARK.BADGE) ? undefined : (
+          props.agent === undefined ||
+          !badged ||
+          spared.aside.has(SPARED_MARK.BADGE) ? undefined : (
             <HStack
               modifiers={[
                 onGeometryChange(({ width }) => spared.measured(SPARED_MARK.BADGE)(width)),
