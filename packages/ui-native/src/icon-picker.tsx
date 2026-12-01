@@ -486,11 +486,11 @@ function swatchTree(swatch: IconPickerSwatch): string {
  * The swatch: the color a pick takes as a filled circle, heard as the
  * swatch and the color chosen, whose press opens the system's menu of the
  * colors, each a row heard by its name and led by its circle, the one chosen
- * checked and heard selected. Note that the menu is the native module's
- * (`headerMenu`), as a face's colors were before the sheet, rather than
- * SwiftUI's palette picker, which `@expo/ui` hands its items wrapped in its
- * own views, so the palette drew their pictures alone and VoiceOver heard
- * each as "Circle", never its name.
+ * checked and heard selected, as the system offers a short list of choices.
+ * Note that the menu is the native module's (`headerMenu`), as a face's
+ * colors were before the sheet, rather than SwiftUI's palette picker, whose
+ * one row ran past an iPhone's edge, hiding the colors beyond Blue with no
+ * sign there were more.
  */
 function Swatch({ swatch }: { readonly swatch: IconPickerSwatch }) {
   const colors = useColors();
