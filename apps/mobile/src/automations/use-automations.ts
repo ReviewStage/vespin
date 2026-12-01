@@ -247,9 +247,11 @@ export function useAutomationActs(): AutomationActs {
     [acts, write],
   );
 
-  // Note that each send marks the automation's Delete as on its way until its answer lands, a Try again's too, since the host takes it out of every list as the send goes, so a page standing on it can hold it until the answer says whether it is gone (`useAutomationDeleting`).
+  // Note that each send marks the automation's Delete as on its way until its answer lands, a Try again's too, since the host takes it out of every list as the send goes, so a page standing on it can hold it until the answer says whether it is gone (`useAutomationDeleting`); and that a Delete asked again while one is on its way sends nothing, since the second would only answer that the automation is not found.
   const remove = useCallback(
-    (automation: AutomationSummary) =>
+    (automation: AutomationSummary) => {
+      if (deleting.has(automation.id)) return;
+
       void write(
         () => {
           markDeleting(automation.id, true);
@@ -263,7 +265,8 @@ export function useAutomationActs(): AutomationActs {
             "failure" in answer ? AUTOMATION_DELETE_REFUSAL_WORDS[answer.failure] : undefined,
           retry: true,
         },
-      ),
+      );
+    },
     [acts, write],
   );
 

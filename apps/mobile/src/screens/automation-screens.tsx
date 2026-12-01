@@ -241,18 +241,16 @@ export function AutomationsScreen() {
   return APP_SIDEBAR ? <AutomationsPageScreen /> : <AutomationsStackScreen />;
 }
 
-/** Which automation an iPad's Automations root opened on, in which workspace, and which stands in for it once it is gone. */
+/** Which automation an iPad's Automations root stands on, in which workspace. */
 type OpenedAutomation = {
   readonly workspaceId: string | undefined;
-  /** The automation the root opened on, kept while the workspace's list holds it. */
+  /** The automation the root stands on, kept while the workspace's list holds it or its Delete is on its way. */
   readonly opened: string | undefined;
-  /** The one standing in once the opened one is out of the list with no Delete of it on its way, kept while it stands. */
-  readonly standIn: string | undefined;
 };
 
 /** What the root holds in a workspace before it has opened on anything. */
 function nothingOpened(workspaceId: string | undefined): OpenedAutomation {
-  return { workspaceId, opened: undefined, standIn: undefined };
+  return { workspaceId, opened: undefined };
 }
 
 /** The automation of the list with this id, while the list holds it. */
@@ -270,13 +268,14 @@ function listedAutomation(
  * desktop and so changed later, never swaps the page, or a question asked
  * on it, from under the reader; that one as it last stood while its Delete
  * is on its way (`useAutomationDeleting`), since the host takes it out of
- * the list as the Delete goes and puts it back if the Delete is refused, so
- * no other automation's page, or a question asked on it, stands in until
- * the answer is known; then, once it is gone, a stand-in, the one changed
- * latest (`latestAutomation`), kept while it stands; and as the root first
- * opens in a workspace, the one changed latest. Note that what it holds
- * belongs to one workspace, so a switch to another, even one with no
- * automations, opens anew on the switch back.
+ * the list as the Delete goes and puts it back, before the Delete's answer
+ * lands, if it is refused, so no other automation's page, or a question
+ * asked on it, stands in until the answer is known; and, as the root first
+ * opens in a workspace or once the one it stood on is gone, the one changed
+ * latest (`latestAutomation`), which it then stands on in its place, held as
+ * that one was. Note that what it holds belongs to one workspace, so a
+ * switch to another, even one with no automations, opens anew on the
+ * switch back.
  */
 function useOpenedAutomation(
   workspaceId: string | undefined,
@@ -289,23 +288,14 @@ function useOpenedAutomation(
   const deletingOpened = useAutomationDeleting(own.opened);
   const holding = deletingOpened && lastDrawn?.id === own.opened ? lastDrawn : undefined;
 
-  const shown =
-    opened ??
-    holding ??
-    listedAutomation(rows, own.standIn) ??
-    (rows === undefined ? undefined : latestAutomation(rows));
+  const shown = opened ?? holding ?? (rows === undefined ? undefined : latestAutomation(rows));
 
-  // Note that the automation first shown in a workspace becomes the one opened on, and one shown after it once that one is gone only stands in for it.
-  const gone = opened === undefined && holding === undefined;
-
-  const next: OpenedAutomation =
-    own.opened === undefined
-      ? { workspaceId, opened: shown?.id, standIn: undefined }
-      : { workspaceId, opened: own.opened, standIn: gone ? shown?.id : undefined };
+  // Note that whatever the root shows becomes what it stands on, so the one shown once the one before it is gone is held as that one was; and that it keeps what it stood on while its workspace's list is still read.
+  const standsOn = shown?.id ?? own.opened;
 
   useEffect(() => {
-    hold(next);
-  }, [next.workspaceId, next.opened, next.standIn]);
+    hold({ workspaceId, opened: standsOn });
+  }, [workspaceId, standsOn]);
 
   useEffect(() => {
     if (opened !== undefined) keepLastDrawn(opened);
