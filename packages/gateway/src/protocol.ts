@@ -31,6 +31,15 @@ export const GATEWAY_METHOD = {
   /** The account inbox let go: no more `ACCOUNT_INBOX_CHANGED` events until it is followed again. */
   AGENTS_ACCOUNT_INBOX_UNFOLLOW: "agents.accountInboxUnfollow",
   /**
+   * The Manager chat threads the account is in, held for main's notices
+   * from now until let go, as a window holds them, so the Dock counts them
+   * whichever page is open, or none; told on their live follow's slice,
+   * never answered. Main's own hold, which no window asks.
+   */
+  AGENTS_MANAGER_THREADS_HOLD: "agents.managerThreadsHold",
+  /** Main's hold on the Manager chat threads let go; a window's own hold stands. */
+  AGENTS_MANAGER_THREADS_UNHOLD: "agents.managerThreadsUnhold",
+  /**
    * A coding agent's terminals (`@repo/features/terminal-view`): its shells
    * listed, started, named, and ended, and its sandbox resumed on the
    * developer's click; and a shell attached for one panel under a

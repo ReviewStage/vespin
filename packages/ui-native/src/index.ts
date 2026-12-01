@@ -137,6 +137,7 @@ export {
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
+  type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,
   type DocumentFieldOpening,
@@ -303,7 +304,12 @@ export {
   Picture,
 } from "./markdown.js";
 
-export { markdownGithubPages, markdownReplyButtons, markdownShows } from "./markdown-model.js";
+export {
+  type MarkedWords,
+  markdownGithubPages,
+  markdownReplyButtons,
+  markdownShows,
+} from "./markdown-model.js";
 
 export { MarkdownPage } from "./markdown-page.js";
 

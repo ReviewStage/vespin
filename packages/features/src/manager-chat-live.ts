@@ -17,6 +17,9 @@
  * is Slack's name for its emoji (`thumbsup`, `tada`), any name at all, so
  * a build reads every kind a later service gives, and the row carries each
  * kind's emoji beside it, so a build draws a kind it has never heard of.
+ * Each kind names who gave it, the reader left out, since its mark says
+ * the reader: a member by their name and the Manager by its own, the first
+ * `MANAGER_CHAT_REACTION_NAMES` of them in the order they gave it.
  * Note that its row carries them as lists of one length, a kind, its
  * count, the reader's mark, and its emoji at each place, which the reader
  * zips (`managerChatPageOf`), because the statement builds no JSON:
@@ -76,12 +79,16 @@ export const isOfferedReaction = EffectSchema.is(
   EffectSchema.Literals(Object.values(MANAGER_CHAT_REACTION)),
 );
 
-/** One kind of reaction a message was given: how many gave it, the Manager among them, whether the reader did, and its emoji, where the service sent it. */
+/** The most givers of one kind a message's row names, the rest counted. */
+export const MANAGER_CHAT_REACTION_NAMES = 10;
+
+/** One kind of reaction a message was given: how many gave it, the Manager among them, whether the reader did, its emoji, where the service sent it, and who gave it beside the reader, by name, where the service named them. */
 export const managerChatReactionCountSchema = EffectSchema.Struct({
   kind: managerChatReactionKindSchema,
   count: countedNumber,
   reacted: EffectSchema.Boolean,
   emoji: EffectSchema.optionalKey(EffectSchema.String),
+  by: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
 });
 
 export type ManagerChatReactionCount = typeof managerChatReactionCountSchema.Type;
@@ -127,6 +134,28 @@ function reactionRank(kind: string): number {
   return at === -1 ? REACTION_ORDER.length : at;
 }
 
+/** One kind of reaction as it is built, its emoji and givers added where they stand. */
+type ReactionCountBuilt = {
+  -readonly [Key in keyof ManagerChatReactionCount]: ManagerChatReactionCount[Key];
+};
+
+/** One kind of reaction, its emoji where it has one and its givers where they were named. */
+function reactionCount(
+  kind: string,
+  count: number,
+  reacted: boolean,
+  emoji: string | undefined,
+  by: readonly string[] | undefined,
+): ManagerChatReactionCount {
+  const counted: ReactionCountBuilt = { kind, count, reacted };
+
+  if (emoji !== undefined && emoji !== "") counted.emoji = emoji;
+
+  if (by !== undefined) counted.by = by;
+
+  return counted;
+}
+
 /**
  * A message's reactions with the reader's own of `kind` given or taken off,
  * as `reacted` says: counted one more where the reader gives one they had
@@ -151,9 +180,10 @@ export function withReaction(
 
   if (count <= 0) return reactions.filter((reaction) => reaction.kind !== kind);
   const shown = held?.emoji ?? emoji;
+  // Note that the reader is never among a kind's givers by name, so the names stand as they were.
+  const by = held?.by;
 
-  const next: ManagerChatReactionCount =
-    shown === undefined ? { kind, count, reacted } : { kind, count, reacted, emoji: shown };
+  const next = reactionCount(kind, count, reacted, shown, by);
 
   if (held !== undefined) return reactions.map((reaction) => (reaction === held ? next : reaction));
 
@@ -237,7 +267,9 @@ export function sendingChatAttachments(
  * One message as its row delivers it: the key it was written under, its
  * author, its words and files, the root of the thread it replies in, the
  * turn and line it stands with, its instants in epoch milliseconds, and its
- * reactions as lists of one length, in the order `withReaction` draws them. The key is the one a person's send went
+ * reactions as lists of one length, in the order `withReaction` draws them,
+ * and who gave each by name as two more lists of one length of their own,
+ * each giver's kind and name, absent from a service before them. The key is the one a person's send went
  * under, which their message on its way is held by, so a reader lets that
  * message go in the draw its row lands in, whether or not the send has
  * answered.
@@ -272,6 +304,8 @@ export const managerChatMessageRowFields = {
   reactionCounts: EffectSchema.optionalKey(EffectSchema.Array(countedNumber)),
   reactionsReacted: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.Boolean)),
   reactionEmoji: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  reactorKinds: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionKindSchema)),
+  reactorNames: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
 };
 
 const MESSAGES = liveRows({
@@ -303,10 +337,9 @@ export const MANAGER_CHAT_READ = liveRead({
 type ManagerChatLiveRow = LiveRowOf<typeof MESSAGES>;
 
 /** One message of a Manager's chat, as a reader draws it: its row, its reactions zipped into one list; none from a service before reactions. */
-export type ManagerChatLiveMessage = Omit<
-  ManagerChatLiveRow,
-  "reactionKinds" | "reactionCounts" | "reactionsReacted" | "reactionEmoji"
-> & { readonly reactions?: readonly ManagerChatReactionCount[] };
+export type ManagerChatLiveMessage = Omit<ManagerChatLiveRow, ReactionLists> & {
+  readonly reactions?: readonly ManagerChatReactionCount[];
+};
 
 /** One page of a Manager's chat as a reader draws it: its messages, newest first, and the `seq` to ask the next older page before, absent where the page reaches the chat's start. */
 export interface ManagerChatPageView {
@@ -315,26 +348,57 @@ export interface ManagerChatPageView {
 }
 
 /** The lists a message's row carries its reactions in, which a reader zips into one (`managerChatMessageOf`). */
-type ReactionLists = "reactionKinds" | "reactionCounts" | "reactionsReacted" | "reactionEmoji";
+type ReactionLists =
+  | "reactionKinds"
+  | "reactionCounts"
+  | "reactionsReacted"
+  | "reactionEmoji"
+  | "reactorKinds"
+  | "reactorNames";
 
-/** A message from its row, any read's row that carries a message's fields: its reactions zipped from the row's lists, a kind with no count or mark beside it read as none given and not the reader's, and one with no emoji beside it drawn by its name alone. */
+/** Who gave each kind by name, from a row's givers' lists, in the order the row names them; none from a service before them. */
+function giversOf(
+  kinds: readonly string[] | undefined,
+  names: readonly string[] | undefined,
+): ReadonlyMap<string, readonly string[]> | undefined {
+  if (kinds === undefined || names === undefined) return undefined;
+  const givers = new Map<string, string[]>();
+
+  kinds.forEach((kind, index) => {
+    const name = names[index];
+
+    if (name === undefined || name === "") return;
+    givers.set(kind, [...(givers.get(kind) ?? []), name]);
+  });
+
+  return givers;
+}
+
+/** A message from its row, any read's row that carries a message's fields: its reactions zipped from the row's lists, a kind with no count or mark beside it read as none given and not the reader's, one with no emoji beside it drawn by its name alone, and each named by who gave it where the row names them. */
 export function managerChatMessageOf<Row extends ManagerChatLiveRow>(
   row: Row,
 ): Omit<Row, ReactionLists> & { readonly reactions?: readonly ManagerChatReactionCount[] } {
-  const { reactionKinds, reactionCounts, reactionsReacted, reactionEmoji, ...message } = row;
+  const {
+    reactionKinds,
+    reactionCounts,
+    reactionsReacted,
+    reactionEmoji,
+    reactorKinds,
+    reactorNames,
+    ...message
+  } = row;
 
   if (reactionKinds === undefined) return message;
+  const givers = giversOf(reactorKinds, reactorNames);
 
-  const reactions = reactionKinds.map((kind, index) => {
-    const emoji = reactionEmoji?.[index];
-
-    const counted = {
+  const reactions = reactionKinds.map((kind, index): ManagerChatReactionCount => {
+    return reactionCount(
       kind,
-      count: reactionCounts?.[index] ?? 0,
-      reacted: reactionsReacted?.[index] === true,
-    };
-
-    return emoji === undefined || emoji === "" ? counted : { ...counted, emoji };
+      reactionCounts?.[index] ?? 0,
+      reactionsReacted?.[index] === true,
+      reactionEmoji?.[index],
+      givers === undefined ? undefined : (givers.get(kind) ?? []),
+    );
   });
 
   return { ...message, reactions };

@@ -102,6 +102,16 @@ Apart from them, we generally do not keep copies of repository content beyond
 what lands in an agent's transcript, except a pull request's number, title,
 state, and checks, and any chapters you generate for it.
 
+When an agent writes how it checked its pull request, the pictures and
+recordings it showed in its own transcript may be committed to the
+repository's `pr-assets` branch, where one already exists, and drawn in the
+pull request's description. They are then repository content on GitHub:
+anyone who can read the repository can see them, everyone on a public one,
+and they stay in the repository's history after the conversation is deleted
+in Vespin. Agents are told to post only pictures of the change itself on
+test data, never a conversation, a message, customer or production data, a
+credential, or a window of your Mac.
+
 ### Credentials you save
 
 If you save an Anthropic, OpenAI, or Cursor API key, a GitHub personal access

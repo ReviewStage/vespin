@@ -424,8 +424,10 @@ interface GeminiLaunch {
   state: LaunchState;
   /** Messages for the next prompt. */
   waiting: Outgoing[];
-  /** A compaction the service asked for while a prompt went, run once none does. */
+  /** A compaction the service asked for while a prompt went, run once none does; several asked meanwhile are one, each line said taken. */
   compactNext: Outgoing | undefined;
+  /** Whether the service closed stdin: no message can come, so a turn over ends the launch rather than keeping it warm. */
+  inputClosed: boolean;
   model: string;
   effort: GeminiEffort;
   /** The model id `agy` was last set to. */
@@ -890,7 +892,8 @@ const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
   // A compaction waits for the prompt going to be answered, as it compacts the conversation whole.
   if (line.compact === true) {
     if (state.kind === LAUNCH_STATE.IDLE) return yield* startCompact(launch, outgoing);
-    launch.compactNext = outgoing;
+    const asked = launch.compactNext;
+    launch.compactNext = asked === undefined ? outgoing : merged([asked, outgoing]);
 
     return undefined;
   }
@@ -1021,7 +1024,11 @@ const settle = Effect.fn("agent-runner/gemini/settle")(function* (launch: Gemini
 
 /** The agent's turn is over: the launch ends, or, where the config asks it to stay warm, posts IDLE and waits for the service's next message. */
 const turnOver = Effect.fn("agent-runner/gemini/turnOver")(function* (launch: GeminiLaunch) {
-  if (launch.context.config.warm !== true) return ended(RUNNER_END.TURN_ENDED);
+  // Note that a launch whose stdin closed is not kept warm, because no message can come to it.
+  if (launch.context.config.warm !== true || launch.inputClosed) {
+    return ended(RUNNER_END.TURN_ENDED);
+  }
+
   launch.state = { kind: LAUNCH_STATE.IDLE, warm: true };
   const files = yield* turnFilesOf(launch);
   yield* launch.context.sink.emit({
@@ -1081,6 +1088,8 @@ function takeSignal(
       return takeLine(launch, signal.text);
     case SIGNAL.INPUT_CLOSED: {
       // A prompt still going is let finish; the launch ends with it.
+      launch.inputClosed = true;
+
       const idle =
         launch.state.kind === LAUNCH_STATE.IDLE &&
         launch.waiting.length === 0 &&
@@ -1347,6 +1356,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
     waiting: [],
     compactNext: undefined,
+    inputClosed: false,
     model: config.model,
     effort: config.effort,
     // Note that `agy` opens and loads a session on a model of its own, so the agent's is set whatever it last ran on.

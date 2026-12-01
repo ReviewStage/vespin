@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import type { TasksStartRequest } from "@repo/features/tasks-view";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -16,8 +17,9 @@ import { CloudSetupSections } from "./cloud-setup-sections.js";
 /**
  * cloud-setup-sections.test.ts -- Settings › Cloud environment's scripts: a
  * saved setup script emptied in its editor is deleted, its Save standing as
- * Delete script and asking first, rather than refusing to save; and a run
- * action's change is drawn while its save is out. Synthetic names.
+ * Delete script and asking first, rather than refusing to save; a run
+ * action's change is drawn while its save is out; and a failing script's ⋯
+ * starts a cloud agent on its fix. Synthetic names.
  */
 
 declare global {
@@ -177,4 +179,59 @@ test("a run action made the default is drawn as it while its save is out", async
   await settle();
   assert.equal(held.length, 1, "the save is out");
   assert.equal(defaultDrawn(), true);
+});
+
+test("a setup script whose last run failed offers Fix with agent, which starts a cloud agent on its repository with the fix brief", async () => {
+  const sent: TasksStartRequest[] = [];
+
+  const failed: WorkspaceSandboxSetupAnswer = {
+    ...NONE,
+    setups: [
+      {
+        repository: REPOSITORY,
+        script: "uv sync",
+        updatedAt: 1,
+        lastRun: {
+          ranAt: 2,
+          exitCode: 1,
+          agent: { id: "agent-1", taskId: "task-1", name: "Fix login" },
+        },
+      },
+    ],
+  };
+
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]: () => Promise.resolve(failed),
+    [ACT_KIND.TASKS_START]: (start) => {
+      sent.push(start);
+
+      return Promise.resolve({ taskId: "task-2" });
+    },
+  });
+
+  await drawSections();
+  act(() => button(document, `${REPOSITORY} actions`).click());
+  await settle();
+
+  const item =
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (each) => each.textContent === "Fix with agent",
+    ) ?? assert.fail("no Fix with agent");
+
+  act(() => item.click());
+  await settle();
+
+  assert.equal(sent.length, 1);
+
+  const [start] = sent;
+  const prompt = start?.agent?.prompt ?? "";
+
+  assert.deepEqual(
+    [start?.name, start?.repository, start?.workspaceId, start?.agent?.runsOn],
+    ["Set up acme/api for cloud agents", REPOSITORY, WORKSPACE.id, { machine: "vercel" }],
+  );
+  assert.ok(
+    prompt.startsWith("acme/api's setup script failed the last time it ran (it exited 1)."),
+    prompt,
+  );
 });

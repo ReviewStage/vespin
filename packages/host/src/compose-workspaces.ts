@@ -255,6 +255,8 @@ export interface WorkspacesDependencies {
   pool: EntityPool;
   /** GitHub's standing as an integration asked again, as a GitHub disconnect that answered asks; done once each ask has landed (`compose-integrations.ts`). */
   githubMoved: Effect.Effect<void>;
+  /** The account's models asked again, as a workspace's experiments moving moves which models the service offers (`AgentsComposer.modelsMoved`). */
+  modelsMoved: Effect.Effect<void>;
   /** Counts a product event, as a workspace experiment an admin turned on or off is counted once the service takes it. */
   recordProductEvent: RecordProductEvent;
   /** The tasks' view the workspaces are drawn on, and the tasks a workspace's move reaches. */
@@ -472,15 +474,43 @@ function workspacePhotos({ dependencies, served, gate }: WorkspacesReach) {
   });
 }
 
+/** The experiments the follow last answered on, by workspace, which a session's first answer sets; none before it. */
+interface ExperimentsAnswered {
+  last: string | undefined;
+}
+
+/**
+ * The experiments each of `workspaces` has on, as one value two answers are
+ * compared by: a choice turned off reads as one never made, and who made it
+ * when is left out, since neither moves what the service offers.
+ */
+function experimentsOn(workspaces: readonly Workspace[]): string {
+  const on = workspaces
+    .map((each) => ({
+      id: each.id,
+      on: (each.experiments ?? [])
+        .filter((chosen) => chosen.on)
+        .map((chosen) => chosen.experiment)
+        .toSorted(),
+    }))
+    .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  return JSON.stringify(on);
+}
+
 /**
  * The workspaces one answer of the follow lists, drawn: a list of none said
- * failed and broken off; otherwise taken whole, kept on disk, and the
+ * failed and broken off; otherwise taken whole, kept on disk, the
  * repository lists of each workspace whose GitHub installations moved asked
- * again.
+ * again, and the models asked again where the experiments on moved since the
+ * follow last answered. Note that this compares with the last answer rather
+ * than the view, because the view draws an experiment's write the moment it
+ * is asked, before the service holds it and offers what it gates.
  */
 function workspacesAnswered(
   { dependencies }: WorkspacesReach,
   rows: WorkspaceRows,
+  experiments: ExperimentsAnswered,
   workspaces: readonly Workspace[],
 ) {
   return Effect.gen(function* () {
@@ -527,6 +557,10 @@ function workspacesAnswered(
     }
 
     if (reinstalled.size > 0) yield* tasks.repositoriesMovedIn(reinstalled);
+    const was = experiments.last;
+    experiments.last = experimentsOn(workspaces);
+
+    if (was !== undefined && was !== experiments.last) yield* dependencies.modelsMoved;
   });
 }
 
@@ -544,6 +578,7 @@ function workspacesAnswered(
 function workspacesFollowed(
   reach: WorkspacesReach,
   rows: () => WorkspaceRows,
+  experiments: ExperimentsAnswered,
   workspacesFollow: FiberHandle.FiberHandle<void>,
 ) {
   const { dependencies, served, gate } = reach;
@@ -576,7 +611,7 @@ function workspacesFollowed(
 
       // A follow gone mid-way was refused as signed out by a poll, which no read mends either.
       const gone = yield* Stream.runForEach(moves, (workspaces) =>
-        workspacesAnswered(reach, rows(), workspaces),
+        workspacesAnswered(reach, rows(), experiments, workspaces),
       ).pipe(
         Effect.as(false),
         Effect.catch((broken) => Effect.succeed(broken.reason === LIVE_GONE)),
@@ -633,7 +668,9 @@ function workspaceList(reach: WorkspacesReach) {
     let list = yield* openWorkspaces;
     yield* Effect.addFinalizer(() => Scope.close(list.scope, Exit.void));
 
-    const followed = workspacesFollowed(reach, () => list.rows, workspacesFollow);
+    /** The experiments the follow last answered on, let go with the session so the next account's first answer asks nothing again. */
+    const experiments: ExperimentsAnswered = { last: undefined };
+    const followed = workspacesFollowed(reach, () => list.rows, experiments, workspacesFollow);
 
     /**
      * The workspaces stood again on the local database the gate just
@@ -659,6 +696,7 @@ function workspaceList(reach: WorkspacesReach) {
       /** The follow let go and the session's workspaces closed, a new session's opened in their place. */
       reset: Effect.gen(function* () {
         yield* FiberHandle.clear(workspacesFollow);
+        experiments.last = undefined;
         yield* Scope.close(list.scope, Exit.void);
         list = yield* openWorkspaces;
       }),

@@ -12,8 +12,9 @@
  * which the panel shows; the account signs in and pastes the code Google
  * shows back, and the code goes to `agy`'s stdin and nowhere else. Once `agy`
  * has written its token file, a poll reads it and the auth state beside it
- * once, seals them whole as the account's `gemini_plan` row (bound to its
- * kind, as every subscription is), and deletes the sandbox, the files with
+ * once, seals them whole as one of the account's `gemini_plan` rows (bound
+ * to its kind, as every subscription is), added or in place of the plan its
+ * start named, and deletes the sandbox, the files with
  * it. A Vercel function lives too briefly to wait on the account, so the
  * panel drives the polling, and every poll touches the sandbox so it runs
  * while the login does.
@@ -36,7 +37,9 @@ import {
   beginGeminiPlanLogin,
   dropGeminiPlanLogin,
   dropGeminiPlanLogins,
+  type GeminiPlanLanding,
   type GeminiPlanLoginOwner,
+  type GeminiPlanLoginRow,
   recordGeminiPlanLoginCodeSent,
   recordGeminiPlanLoginCommand,
   settleGeminiPlanLogin,
@@ -228,12 +231,13 @@ const loginProvisioned = (owner: GeminiPlanLoginOwner, sandboxName: string, imag
 export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   image: string,
+  landing: GeminiPlanLanding = {},
 ) {
   const owner: GeminiPlanLoginOwner = { userId, loginId: randomUUID() };
   const sandboxName = sandboxNameOf(owner.loginId);
   const now = yield* DateTime.nowAsDate;
   const expiresAt = new Date(now.getTime() + Duration.toMillis(LOGIN_LIFETIME));
-  const dropped = yield* beginGeminiPlanLogin(owner, sandboxName, expiresAt, now);
+  const dropped = yield* beginGeminiPlanLogin(owner, sandboxName, landing, expiresAt, now);
   yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
   yield* afterResponse(
     "A Google AI plan login's sandbox",
@@ -250,10 +254,18 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
 });
 
 /**
- * The account's sign-in sealed and kept from `agy`'s files, as the one
- * Google AI plan it holds; false where `agy` wrote no token.
+ * The account's sign-in sealed and kept from `agy`'s files as a Google AI
+ * plan of its own, where its login's row says it lands: added at the bottom
+ * of the account's order, in place of the plan it names, or, naming
+ * neither, in place of its first; false where `agy` wrote no token.
  */
-const signInKept = (owner: GeminiPlanLoginOwner, ring: KeyRing, printed: string, now: Date) =>
+const signInKept = (
+  owner: GeminiPlanLoginOwner,
+  landing: GeminiPlanLoginRow,
+  ring: KeyRing,
+  printed: string,
+  now: Date,
+) =>
   Effect.gen(function* () {
     const [tokenLine, authStateLine] = printed.split("\n");
     const token = fileOf(tokenLine);
@@ -271,6 +283,11 @@ const signInKept = (owner: GeminiPlanLoginOwner, ring: KeyRing, printed: string,
       GEMINI_PLAN_HINT,
       null,
       now,
+      null,
+      {
+        add: landing.adds,
+        ...(landing.replaces === null ? undefined : { subscriptionId: landing.replaces }),
+      },
     );
 
     return true;
@@ -340,7 +357,7 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
 
       const printed = yield* Effect.option(asRoot(row.sandboxName, readFilesScript()));
 
-      if (Option.isSome(printed) && (yield* signInKept(owner, ring, printed.value, now))) {
+      if (Option.isSome(printed) && (yield* signInKept(owner, row, ring, printed.value, now))) {
         return yield* settle(GEMINI_PLAN_LOGIN.CONNECTED);
       }
 
@@ -419,14 +436,17 @@ export const cancelGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function*
 });
 
 /**
- * Every login the account holds dropped with its sandbox, as disconnecting
- * its plan does first. Note that a login connecting at that moment holds
- * its row's lock, so the drop waits for it and the plan it kept is then
- * removed with the rest.
+ * The account's logins that would connect in place of the plan of this id
+ * dropped with their sandboxes, as disconnecting that plan does first;
+ * every login it holds where no plan is named. A login adding a plan or
+ * reconnecting another stands. Note that a login connecting at that moment
+ * holds its row's lock, so the drop waits for it and the plan it kept is
+ * then removed with the rest.
  */
 export const geminiPlanLoginsDropped = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  subscriptionId?: string,
 ) {
-  const dropped = yield* dropGeminiPlanLogins(userId);
+  const dropped = yield* dropGeminiPlanLogins(userId, subscriptionId);
   yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
 });

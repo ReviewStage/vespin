@@ -118,11 +118,13 @@ import {
   RowPickedContext,
   RowSearchedContext,
   RowSelectedContext,
+  RowSidebarPickedContext,
   RowSystemLookContext,
 } from "./row-open.js";
 import { previewTree, type RowPreview } from "./row-preview-model.js";
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
+import { RowOnSelectionContext, SELECTION_INK } from "./selection-ink.js";
 import { sparedMarksDropped } from "./task-row-fit-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
@@ -209,9 +211,6 @@ export const ROW_TEST_ID = {
 } as const;
 
 type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];
-
-/** The system's primary hierarchical style, which a row's title in the system's sidebar list stands in. */
-const PRIMARY_STYLE = { type: "hierarchical", style: "primary" } as const;
 
 /** The system's secondary hierarchical style, which a row's time in the system's sidebar list stands in. */
 const SECONDARY_STYLE = { type: "hierarchical", style: "secondary" } as const;
@@ -392,7 +391,7 @@ type TaskRowLead =
       /** What kind it is, its badge's; a Manager's face, or the provider whose harness an agent runs in, which its tile wears in its place; and whether it works, which a face wears. */
       readonly agent: {
         readonly kind: KindBadgeKind;
-        /** Whether its kind's badge stands after its name: false where the section it stands in already names the kind, as a Managers section does, so no row there repeats it; it is still heard. */
+        /** Whether its kind's badge stands after its name: false where the section it stands in already names the kind, as a Managers section does, so no row there repeats it; it is still heard. A row in an iPad's own sidebar wears none whatever this says, as the desktop's sidebar draws none. */
         readonly badged?: boolean | undefined;
         readonly face?: ManagerFaceValue | undefined;
         readonly harness?: ModelProvider | undefined;
@@ -497,14 +496,15 @@ export function choiceContent(
 export function RowTime({ at, now }: { readonly at: number; readonly now: number | undefined }) {
   const colors = useColors();
   const system = useContext(RowSystemLookContext);
+  const onSelection = useContext(RowOnSelectionContext);
 
-  // Note that a time in the system's sidebar list stands in the system's secondary style, so the sidebar's selection turns it as it turns its own rows' words, where the muted ink vanished on the copper of a selected task.
+  // Note that a time in the system's sidebar list stands in the system's secondary style, as its rows' quieter words do, and on the sidebar's selection in the selection's one ink, as the row's title, since the secondary style stood pale on the copper fill.
   return (
     <Text
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        foregroundStyle(system ? SECONDARY_STYLE : colors.TEXT_MUTED),
+        foregroundStyle(onSelection ? SELECTION_INK : system ? SECONDARY_STYLE : colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
@@ -706,6 +706,7 @@ export function RowFrame({
   const open = useContext(RowOpenContext);
   const selected = useContext(RowSelectedContext) === id;
   const system = useContext(RowSystemLookContext);
+  const sidebarPicked = useContext(RowSidebarPickedContext);
   const disclosure = useContext(RowDisclosedContext);
   const disclosed = disclosure !== undefined;
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
@@ -783,19 +784,24 @@ export function RowFrame({
   });
 
   const pickedHere = pickedRows?.has(id) === true;
+  // Note that a row the system's sidebar list stands selected tells its words and marks so, so each takes the selection's one ink (`RowOnSelectionContext`), as the system turns the title itself.
+  const onSelection = system && sidebarPicked === id;
 
   // Note that in a pick list every row keeps the check's room at its end, picked or not, so its words never shift as a pick comes and goes.
-  const shown =
-    pickedRows === undefined ? (
-      row
-    ) : (
-      <HStack spacing={SPACE.ROW}>
-        {row}
-        <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
-          <PickedCheck />
+  const shown = (
+    <RowOnSelectionContext value={onSelection}>
+      {pickedRows === undefined ? (
+        row
+      ) : (
+        <HStack spacing={SPACE.ROW}>
+          {row}
+          <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
+            <PickedCheck />
+          </HStack>
         </HStack>
-      </HStack>
-    );
+      )}
+    </RowOnSelectionContext>
+  );
 
   const frameModifiers = [
     ...(pickedHere ? [accessibilityAddTraits(["isSelected"])] : []),
@@ -984,7 +990,7 @@ export function RowHead({
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_TITLE, weight }),
         // Note that a title in the system's sidebar list stands in the system's primary style, so the sidebar's own selection turns it as it turns its own rows' words.
-        foregroundStyle(system ? PRIMARY_STYLE : ink),
+        foregroundStyle(system ? SELECTION_INK : ink),
         lineLimit(lines.title),
       ]}
     />
@@ -1776,9 +1782,10 @@ export function useNestColumn(look: RowHeadLook = ROW_HEAD_LOOK.LIST): number {
  * folds them; the row offers Show and Hide sub-tasks in its long press too
  * (`fold`), and says which. A Manager or an agent the list stands beside its
  * tasks is drawn by the same row, its tile in the ring's place and its
- * kind's badge after its name (`agent`), so its height, insets, words, and
- * end line up with the tasks under it, as the panel's sidebar draws its
- * Managers in a task row's anatomy.
+ * kind's badge after its name (`agent`), but under a heading that names its
+ * kind or in an iPad's own sidebar, which the desktop's sidebar draws with
+ * none, so its height, insets, words, and end line up with the tasks under
+ * it, as the panel's sidebar draws its Managers in a task row's anatomy.
  */
 export function TaskRow(props: TaskRowProps) {
   const { id, name, unread = false, finished = false, taskKey, fold, depth = 0 } = props;
@@ -1797,7 +1804,10 @@ export function TaskRow(props: TaskRowProps) {
 
   const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
 
-  const badged = props.agent !== undefined && props.agent.badged !== false;
+  const system = useContext(RowSystemLookContext);
+
+  // Note that a row in the system's sidebar list wears no kind's badge, as the desktop's sidebar draws none, since there it came and went with the sidebar's width, as a long name sent it aside.
+  const badged = props.agent !== undefined && props.agent.badged !== false && !system;
 
   // Note that a narrow column, such as an iPad's 320 pt list, cut a long name to its first word while its marks kept their room, so the agents' mark and then the sub-tasks' progress step aside first.
   const spared = useSparedMarks(id, [

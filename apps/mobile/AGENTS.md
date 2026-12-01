@@ -27,7 +27,8 @@ Every command here runs from `apps/mobile`.
 | `xcrun simctl launch booted dev.vespin.ios -sentryTest js` | Send Sentry a test report from a live launch (`native` crashes the app instead, sent on the next launch), to check a build's reports arrive symbolicated (`src/crash-reports.ts`); `xcrun devicectl device process launch --device <iPhone> dev.vespin.ios -sentryTest js` does it on a connected iPhone |
 | `scripts/simulator-build.sh` | Generate `ios/` and build a Release app for the simulator, its bundle embedded, naming the `.app` on its last line |
 | `scripts/simulator-bundle.sh <base .app> <output .app>` | Copy a simulator app built before with this checkout's JavaScript as its bundle, signed ad hoc with the base's entitlements, naming the copy on its last line: a JavaScript change seen in a minute rather than a native build, over a base built from the same native sources |
-| `scripts/simulator-screenshots.sh [--flows inbox,tasks] <app> <output> <simulator>...` | Install that app on each named simulator, run every flow under `maestro/` on it, or only those `--flows` names (`notification` for the notification flow), in the light appearance and the dark, with the screenshots under `<output>/<simulator slug>/<appearance>/`, and shut the simulator down |
+| `scripts/simulator-screenshots.sh [--flows inbox,tasks] <app> <output> <simulator>...` | Install that app on each named simulator, pinned to an iOS version by an `@` where named so (`"iPad Pro 11-inch (M5)@26.5"`), run every flow under `maestro/` on it, or only those `--flows` names (`notification` for the notification flow), in the light appearance and the dark, with the screenshots under `<output>/<simulator slug>/<appearance>/`, and shut the simulator down |
+| `git diff --name-only origin/main... \| scripts/affected-flows.sh` | Name the flows a change runs, as the pull request's device check chooses them, comma-separated, saying why on standard error |
 | `xcrun simctl io booted screenshot shot.png` | One screenshot of the booted simulator by hand |
 | `pnpm export:ios` | Bundle the app with Metro, as CI's Linux job does; it catches a module Hermes cannot resolve |
 | `pnpm typecheck`, `pnpm test:vitest` | The TypeScript and the logic tests |
@@ -59,10 +60,13 @@ with it. Touch nothing of the developer's outside the checkout.
 
 ## In a cloud sandbox
 
-A cloud agent has no Xcode. All iOS simulator and device work (builds, Maestro
-flows, screenshots, recordings) goes through the workspace's Mac queue agent,
-and waits for it when the Mac is busy or offline. Never use Revyl or any other
-cloud device service, and never dispatch `ios-simulators.yml` from an agent.
+A cloud agent has no Xcode. A pull request's own check runs the Maestro
+flows its change affects on GitHub's Macs (CI, below), so its screenshots
+come from there. Other iOS simulator and device work (native proofs,
+recordings, a flow no change of yours selects) goes through the workspace's
+Mac queue agent, and waits for it when the Mac is busy or offline. Never use
+Revyl or any other cloud device service, and never dispatch
+`ios-simulators.yml` from an agent.
 
 ## CI
 
@@ -70,19 +74,35 @@ cloud device service, and never dispatch `ios-simulators.yml` from an agent.
   vitest tests, and `export:ios` on every pull request, through the same turbo
   tasks as every workspace. It is the pull request's only gate.
 - **macOS** (`.github/workflows/ios-simulators.yml`, on GitHub's `xcode-27`
-  image) runs only by hand, never from an agent. It generates
-  the native project and builds the Release simulator app once, then runs the
-  Maestro flows on the iPhone 18 Pro, the iPhone Duo as it boots, and the iPad
-  Pro 11-inch, each simulator's flows split into shards of at most 20, each
-  shard a job of its own on its own runner, in parallel, and uploads each
-  shard's screenshots as an artifact of its own,
-  `mobile-screenshots-<simulator slug>-<shard>`, kept whether or not the flows
+  image) runs on every pull request that touches `apps/mobile`,
+  `packages/ui-native`, `packages/brand` (the icon and marks
+  `app.config.ts` builds from), `patches` (pnpm's patches to the native
+  libraries among others), or the workflow, and by hand, never from an
+  agent. On
+  a pull request it runs only the flows the change affects, which
+  `scripts/affected-flows.sh` reads from the changed paths: a changed flow
+  runs itself, a changed subflow every flow that runs it, and any other path
+  the flows `maestro/affected-flows.json` gives it, or the map's few smoke
+  flows where the map leaves it out; past the map's limit, the smoke flows
+  and the changed flows alone. A path the map gives no flows, such as a
+  test or this file, runs none. By hand it runs every flow, or those its `flows` input
+  names. It generates the native project and builds the Release simulator
+  app once, then runs the flows on the iPhone 18 Pro, the iPhone Duo as it
+  boots, and the iPad Pro 11-inch (M5), each on iOS 27.2, each simulator
+  pinned to its runtime by an `@` after its name (`iPhone 18 Pro@27.2`),
+  which `scripts/simulator-screenshots.sh` takes. No iOS 26 lane runs
+  there: the image has no iOS 26 runtime, and the 26.5 one it downloads has
+  failed its first boot, so iOS 26 is checked on the Mac mini. Each simulator's flows are split
+  into shards of at most 20, each shard a job of its own on its own runner,
+  in parallel, and each shard's screenshots are uploaded as an artifact of
+  its own, `mobile-screenshots-<simulator slug>-<shard>`, the slug ending in
+  its version (`iphone-18-pro-ios-27.2`), kept whether or not the flows
   passed, or ran past their limit.
 
-A pull request merges on the Linux checks alone, with no device check first;
-device problems show in the TestFlight builds. For screenshots, ask the Mac
-queue agent; do not dispatch `ios-simulators.yml`. Its artifacts, where one
-exists, are read like this:
+A pull request merges on the Linux checks alone: its device check is
+reported, not required, and device problems also show in the TestFlight
+builds. A new screen's flow is added to the map beside the paths it covers,
+so a change to them runs it. The check's artifacts are read like this:
 
 ```
 gh run list --branch <your branch> --workflow "iOS simulators" --limit 1 --json databaseId --jq '.[0].databaseId'

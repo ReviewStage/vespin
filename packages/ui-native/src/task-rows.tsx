@@ -47,7 +47,7 @@ import {
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
-import { type ReactElement, type ReactNode, useContext, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import type { RowQuestion } from "./asks.js";
@@ -77,14 +77,15 @@ import {
   useNestColumn,
 } from "./list-row.js";
 import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
+import type { MarkedWords } from "./markdown-model.js";
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
 import { useRollingCount } from "./rolling-count.js";
-import { RowSidebarPickedContext } from "./row-open.js";
 import type { RowPreview } from "./row-preview-model.js";
+import { useImageInk, useRowInk } from "./selection-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
@@ -111,18 +112,16 @@ function linkInk(colors: BrandColors, tone: LinkRowTone): string {
   return colors.TEXT_BODY;
 }
 
-/** The system's primary hierarchical style, which the system's sidebar list turns with its selection: white on its focused accent fill, and the label's ink on the gray it stands a selection on while another column holds the focus. */
-const SIDEBAR_SELECTED_INK = { type: "hierarchical", style: "primary" } as const;
-
-/** A row's words at the line's end, in the time's style, in the muted ink or the one given, with tabular figures. */
+/** A row's words at the line's end, in the time's style, in the muted ink or the one given, with tabular figures, and on the sidebar's selection in the selection's one ink. */
 function EndWords({
   words,
-  ink,
+  ink: given,
 }: {
   readonly words: string;
-  readonly ink?: string | typeof SIDEBAR_SELECTED_INK | undefined;
+  readonly ink?: string | undefined;
 }) {
   const colors = useColors();
+  const ink = useRowInk(given ?? colors.TEXT_MUTED);
   // Note that at an accessibility size the end stands under the title with the row's width, so a long name, such as a device's, wraps to a second line rather than being cut.
   const lines = useAccessibilitySize() ? 2 : 1;
 
@@ -131,7 +130,7 @@ function EndWords({
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        foregroundStyle(ink ?? colors.TEXT_MUTED),
+        foregroundStyle(ink),
         lineLimit(lines),
       ]}
     >
@@ -150,7 +149,15 @@ function LeadGlyph({
   readonly ink: string;
   readonly textStyle?: (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
 }) {
-  return <Image {...glyphImage(symbol)} color={ink} modifiers={[font({ textStyle })]} />;
+  const drawn = useImageInk(ink);
+
+  return (
+    <Image
+      {...glyphImage(symbol)}
+      {...drawn.color}
+      modifiers={[font({ textStyle }), ...drawn.modifiers]}
+    />
+  );
 }
 
 /**
@@ -737,8 +744,6 @@ type PlaceRowProps = {
 export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
   const colors = useColors();
   const counted = count !== undefined && count > 0;
-  // Note that a selected place's count stands in the system's own selected ink, as iOS's sidebar turns a count with its selection, since the attention ink is copper and vanished on the copper fill, and a fixed white vanished on the gray the sidebar stands its selection on while another column holds the focus.
-  const selected = useContext(RowSidebarPickedContext) === id;
 
   return (
     <RowFrame
@@ -758,10 +763,8 @@ export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
           ink={colors.TEXT_BODY}
           end={
             counted ? (
-              <EndWords
-                words={String(count)}
-                ink={selected ? SIDEBAR_SELECTED_INK : colors.ATTENTION}
-              />
+              // Note that a selected place's count stands in the selection's one ink (`EndWords`), as iOS's sidebar turns a count with its selection, since the attention ink is copper and vanished on the copper fill.
+              <EndWords words={String(count)} ink={colors.ATTENTION} />
             ) : null
           }
         />
@@ -975,6 +978,9 @@ type WordsRowProps = {
   readonly reactions?: readonly ReactionPill[] | undefined;
   /** Whether the words stand cut to their first dozen lines or so, fading into the ground at their foot, as a long pull request description stands until Show more. */
   readonly folded?: boolean | undefined;
+  /** The words comment threads stand on, by offsets into the words, each underlined and opening its thread on a press (`onOpenMarked`); none marks nothing. */
+  readonly marked?: readonly MarkedWords[] | undefined;
+  readonly onOpenMarked?: ((id: string) => void) | undefined;
 };
 
 /**
@@ -1161,6 +1167,8 @@ export function WordsRow({
   menuGroups = [],
   reactions,
   edge = WORDS_EDGE.PAGE,
+  marked,
+  onOpenMarked,
 }: WordsRowProps) {
   const colors = useColors();
   const inset = useRowInset();
@@ -1190,6 +1198,8 @@ export function WordsRow({
             fileAt={fileAt}
             linkStanding={linkStanding}
             githubWords={githubWords}
+            marked={marked}
+            onOpenMarked={onOpenMarked}
             headings
             diagrams
           />

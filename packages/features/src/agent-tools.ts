@@ -70,6 +70,10 @@ export const AGENT_TOOL = {
   // The ports a server listens on in a coding agent's own cloud sandbox, and the one it shares by link.
   LIST_PORTS: "list_ports",
   SHARE_PORT: "share_port",
+  // The workspace's cloud setup as a cloud agent reads it, and its install script, its repository's setup script, and its run actions as the agent saves them for its starter.
+  READ_SANDBOX_SETUP: "read_sandbox_setup",
+  EDIT_SANDBOX_SETUP: "edit_sandbox_setup",
+  EDIT_RUN_ACTION: "edit_run_action",
   // One app on the developer's own Mac, seen and used in the background, every role's.
   COMPUTER: "computer",
   // The retired runtime's shell and file tools and the code extension's, started in a coding agent's checkout.
@@ -88,6 +92,8 @@ export const AGENT_TOOL = {
   LIST_THREADS: INBOX_TOOL.LIST,
   READ_THREAD: INBOX_TOOL.READ,
   OPEN_PULL_REQUEST: "open_pull_request",
+  // The How I checked this section a coding agent writes into its pull request's description, with the pictures it showed.
+  POST_PULL_REQUEST_EVIDENCE: "post_pull_request_evidence",
   // The retired runtime's own, which loaded one of the skills a session was offered.
   LOAD_SKILL: "load_skill",
   // An interactive page shown in the task's side panel, and a read of one by its id.

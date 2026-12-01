@@ -621,6 +621,19 @@ export const geminiPlanLoginStartAnswerSchema = EffectSchema.Struct({
 
 export type GeminiPlanLoginStartAnswer = typeof geminiPlanLoginStartAnswerSchema.Type;
 
+/**
+ * A Google AI plan's login begun (POST): where the plan it connects lands,
+ * added at the bottom of the account's order (`add`), or in place of the
+ * plan of this id. A start that sends no body, as every client before the
+ * plans' shared list does, replaces the account's first.
+ */
+export const geminiPlanLoginStartRequestSchema = EffectSchema.Struct({
+  add: EffectSchema.optionalKey(EffectSchema.Boolean),
+  subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
+});
+
+export type GeminiPlanLoginStartRequest = typeof geminiPlanLoginStartRequestSchema.Type;
+
 /** A wait on or a cancel of a Google AI plan's login (POST), by the login its start answered. */
 export const geminiPlanLoginRequestSchema = EffectSchema.Struct({
   loginId: EffectSchema.String.check(

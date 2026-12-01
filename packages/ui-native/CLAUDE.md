@@ -237,7 +237,7 @@ builds a control of its own.
   Slack's channel rows stand; its status ring, or a Manager's or an agent's
   tile with its `KindBadge`, MANAGER or AGENT, after its name, but
   without the badge under a heading that already names its kind, such as
-  Managers; its name,
+  Managers, or in an iPad's sidebar, as the desktop's sidebar draws none; its name,
   set in bold while it has news with no unread dot; and at its end the
   stop sign of a blocked task, the count of its threads that need you
   (`NeedsYouDot`'s count, in the attention fill), its sub-tasks as a

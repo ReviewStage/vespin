@@ -33,6 +33,9 @@ const MODELS = [
   model("cursor/claude-opus-5.5", "Claude Opus 5.5", MODEL_PROVIDER.CURSOR),
   model("cursor/gemini-3-pro", "Gemini 3 Pro", MODEL_PROVIDER.CURSOR),
   model("cursor/grok-4.7-max", "Grok 4.7 Max", MODEL_PROVIDER.CURSOR),
+  model("google/gemini-4-neon", "Gemini 4 Neon", MODEL_PROVIDER.GOOGLE),
+  model("google/gemini-4-hydrogen", "Gemini 4 Hydrogen", MODEL_PROVIDER.GOOGLE),
+  model("google/gemini-4-carbon", "Gemini 4 Carbon", MODEL_PROVIDER.GOOGLE),
 ];
 
 /** The rows a picker draws, as the iOS sheet hands them on: each model's id, name, and harness. */
@@ -58,6 +61,9 @@ test("before a search, each lead family shows its newest model alone, and Cursor
     "cursor/composer-2.5",
     "cursor/gemini-3-pro",
     "cursor/grok-4.7-max",
+    "google/gemini-4-carbon",
+    "google/gemini-4-hydrogen",
+    "google/gemini-4-neon",
     "openai/gpt-6.1-sol",
   ]);
   // The one chosen stays listed however old.

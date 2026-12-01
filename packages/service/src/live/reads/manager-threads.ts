@@ -42,6 +42,7 @@ import {
   memberSync,
   taskSync,
   threadReadSync,
+  userSync,
 } from "@repo/database/sync/tables";
 import {
   MANAGER_THREAD_REPLIES_SHOWN,
@@ -189,6 +190,7 @@ export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
     managerChatReactionSync,
     agentSync,
     memberSync,
+    userSync,
     threadReadSync,
     inboxItemSync,
     taskSync,

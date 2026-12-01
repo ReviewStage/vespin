@@ -7,6 +7,8 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat
 import {
   CHAT_LANDING,
   chatMessageLanding,
+  chatReactionCard,
+  chatReactionWords,
   managerChatView,
   managerWorkingLine,
 } from "./manager-chat-view.js";
@@ -15,7 +17,8 @@ import {
  * manager-chat-view.test.ts -- a Manager's chat drawn from its rows: oldest
  * first in runs by sender, and each ended turn's work, less what the chat
  * draws, folded over the Manager's first message of the turn, the turn
- * under way's apart. Synthetic words.
+ * under way's apart; and who gave a reaction, by name where the read names
+ * them. Synthetic words.
  */
 
 const MINUTE = 60 * 1000;
@@ -193,3 +196,27 @@ test("the line a Manager's chat ends on names it while it works, says what waits
   assert.equal(managerWorkingLine(idle, { ...working, phase: "Stopping…" })?.words, "Stopping…");
   assert.equal(managerWorkingLine(idle, { ...working, name: "" })?.words, "Working…");
 });
+
+test.each([
+  {
+    reaction: { kind: "tada", count: 4, reacted: true, by: ["Ada Lovelace", "Release manager"] },
+    words: "You, Ada Lovelace, Release manager, and 1 other reacted with :tada:",
+    card: { who: "You, Ada Lovelace, Release manager, and 1 other", what: "reacted with :tada:" },
+  },
+  {
+    reaction: { kind: "thumbsup", count: 2, reacted: true },
+    words: "You and 1 other reacted with thumbs up",
+    card: { who: "You and 1 other", what: "reacted with :thumbsup:" },
+  },
+  {
+    reaction: { kind: "tada", count: 2, reacted: false },
+    words: "2 reacted with :tada:",
+    card: { who: "2", what: "reacted with :tada:" },
+  },
+])(
+  "a reaction names who gave it, the reader as You, the rest counted: $words",
+  ({ reaction, words, card }) => {
+    assert.equal(chatReactionWords(reaction), words);
+    assert.deepEqual(chatReactionCard(reaction), card);
+  },
+);

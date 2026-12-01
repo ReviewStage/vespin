@@ -86,6 +86,12 @@ export const CALL_KIND = {
   SHARE_PORT: "share-port",
   /** A coding agent's link to its port closed (`share_port` of null). */
   UNSHARE_PORT: "unshare-port",
+  /** The workspace's cloud setup read by a cloud agent (`read_sandbox_setup`). */
+  READ_SANDBOX_SETUP: "read-sandbox-setup",
+  /** A cloud setup script saved by a cloud agent (`edit_sandbox_setup`). */
+  EDIT_SANDBOX_SETUP: "edit-sandbox-setup",
+  /** One of the repository's run actions added, changed, or removed by a cloud agent (`edit_run_action`). */
+  EDIT_RUN_ACTION: "edit-run-action",
   /** A coding agent renamed, moved to another model, pinned, or given other servers (`update_agent`), its row naming it by its chip. */
   UPDATE_AGENT: "update-agent",
   /** One task of the workspace read with its description (`read_task`), its row naming the task once answered. */
@@ -122,6 +128,8 @@ export const CALL_KIND = {
   SHOW_IMAGE: "show-image",
   /** A pull request a coding agent opened (`open_pull_request`), its row naming it by its number and title, which opens its Pull request tab; a refusal folds open its reason instead. */
   OPEN_PULL_REQUEST: "open-pull-request",
+  /** The How I checked this section a coding agent wrote into its pull request's description (`post_pull_request_evidence`), its row naming the pull request; a refusal folds open its reason instead. */
+  PULL_REQUEST_EVIDENCE: "pull-request-evidence",
   /** A pause a coding agent took (`sleep`) before it checked again on what takes time, its row naming how long. */
   SLEEP: "sleep",
   /** One message a coding agent sent in its Slack thread (`send_slack_message`), its row saying the words. */
@@ -222,6 +230,9 @@ export const CALL_WORDS = {
   [CALL_KIND.LIST_PORTS]: { verb: "Listed the ports", code: false },
   [CALL_KIND.SHARE_PORT]: { verb: "Shared port", code: true },
   [CALL_KIND.UNSHARE_PORT]: { verb: "Stopped sharing the port", code: false },
+  [CALL_KIND.READ_SANDBOX_SETUP]: { verb: "Read the cloud setup", code: false },
+  [CALL_KIND.EDIT_SANDBOX_SETUP]: { verb: "Saved a cloud setup script", code: false },
+  [CALL_KIND.EDIT_RUN_ACTION]: { verb: "Changed the run actions", code: false },
   [CALL_KIND.UPDATE_AGENT]: { verb: "Changed the agent", code: false },
   [CALL_KIND.READ_TASK]: { verb: "Read the task", code: false },
   [CALL_KIND.CREATE_SECTION]: { verb: "Made the section", code: false },
@@ -242,6 +253,10 @@ export const CALL_WORDS = {
   [CALL_KIND.READ_PAGE]: { verb: "Read the page", code: false },
   [CALL_KIND.SHOW_IMAGE]: { verb: "Showed", code: true },
   [CALL_KIND.OPEN_PULL_REQUEST]: { verb: "Opened pull request", code: false },
+  [CALL_KIND.PULL_REQUEST_EVIDENCE]: {
+    verb: "Wrote How I checked this on pull request",
+    code: false,
+  },
   [CALL_KIND.SLEEP]: { verb: "Waited", code: false },
   [CALL_KIND.SCHEDULE_WAKEUP]: { verb: "Set a wakeup in", code: false },
   [CALL_KIND.CANCEL_WAKEUP]: { verb: "Canceled the wakeup", code: false },
@@ -423,6 +438,7 @@ const MADE_CALL_WORDS = {
   [CALL_KIND.READ_TASK]: "Read",
   [CALL_KIND.UPDATE_TASK]: "Updated",
   [CALL_KIND.OPEN_PULL_REQUEST]: "Opened",
+  [CALL_KIND.PULL_REQUEST_EVIDENCE]: "Wrote How I checked this on",
 } as const satisfies Partial<Record<CallKind, string>>;
 
 export type MadeCallKind = keyof typeof MADE_CALL_WORDS;
@@ -528,7 +544,11 @@ export function callLine(
     kind === CALL_KIND.BROWSER ||
     kind === CALL_KIND.COMPUTER ||
     kind === CALL_KIND.OPEN_PULL_REQUEST ||
-    kind === CALL_KIND.SLACK_MESSAGE
+    kind === CALL_KIND.PULL_REQUEST_EVIDENCE ||
+    kind === CALL_KIND.SLACK_MESSAGE ||
+    kind === CALL_KIND.READ_SANDBOX_SETUP ||
+    kind === CALL_KIND.EDIT_SANDBOX_SETUP ||
+    kind === CALL_KIND.EDIT_RUN_ACTION
   ) {
     return { verb: description, subject, code: false };
   }

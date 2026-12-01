@@ -1479,7 +1479,7 @@ const TODOS_AGENT = fixtureTodosAgent(
 
 /**
  * The workspace's one Manager, an agent on no task, which the Tasks list
- * stands above Pinned and Search finds: at rest, its chat having said
+ * stands under Pinned and Search finds: at rest, its chat having said
  * something since the account last read it, so its row stands unread. It
  * started the invitations and digest agents, which its overview lists with
  * the invitations agent's pull request.
@@ -2969,9 +2969,9 @@ const MANAGER_CHAT: AppManagerChat = {
       createdAt: MANAGER_STARTED + 2 * MINUTE,
       editedAt: null,
       reactions: [
-        { kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 2, reacted: true },
-        { kind: "tada", count: 1, reacted: false, emoji: "🎉" },
-        { kind: "eyes", count: 1, reacted: false, emoji: "👀" },
+        { kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 2, reacted: true, by: [GRACE.name] },
+        { kind: "tada", count: 1, reacted: false, emoji: "🎉", by: ["Release manager"] },
+        { kind: "eyes", count: 1, reacted: false, emoji: "👀", by: [GRACE.name] },
       ],
     },
     {
@@ -2989,7 +2989,14 @@ const MANAGER_CHAT: AppManagerChat = {
       lineId: "fixture-manager-ask",
       createdAt: MANAGER_STARTED,
       editedAt: MANAGER_STARTED + MINUTE,
-      reactions: [{ kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 1, reacted: false }],
+      reactions: [
+        {
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          count: 1,
+          reacted: false,
+          by: ["Release manager"],
+        },
+      ],
     },
     {
       id: "9a41c6d2",
