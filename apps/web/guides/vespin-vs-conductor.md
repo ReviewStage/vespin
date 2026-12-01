@@ -8,7 +8,7 @@ faq:
   - q: Is Conductor shutting down?
     a: "No. Conductor [joined Meta](https://www.conductor.build/announcement) and first said it would wind down, then reversed that on November 13, 2026: its changelog says [\"Conductor isn't shutting down\"](https://www.conductor.build/changelog/0.94.2-conductor-is-back) and removed the Conductor Cloud shutdown banner. It has shipped new releases since."
   - q: Is Conductor free?
-    a: "Its [FAQ](https://www.conductor.build/docs/faq) says it doesn't charge right now and plans to charge for collaboration features at some point. Conductor Cloud has [no extra fee for now](https://www.conductor.build/docs/cloud/faq), with usage-based pricing for cloud compute planned. Vespin's app is free, agents on your own machines cost nothing, and each workspace gets $10 of cloud usage a month, and more needs billing set up."
+    a: "Its [FAQ](https://www.conductor.build/docs/faq) says it doesn't charge right now and plans to charge for collaboration features at some point. Conductor Cloud has [no extra fee for now](https://www.conductor.build/docs/cloud/faq), with usage-based pricing for cloud compute planned. Vespin's app is free, agents on your own machines cost nothing, and each workspace gets $10 of cloud usage a month, and usage past that needs billing set up."
   - q: Can I run both?
     a: Yes. They don't conflict. Conductor works in its own folder under `~/conductor`, and Vespin's agents on your Mac work in worktrees under `~/.vespin`. Both run Claude Code on your own plan or key.
   - q: Does Vespin run Cursor or OpenCode like Conductor does?
@@ -27,7 +27,7 @@ We build Vespin, so read this with that in mind. We checked every Conductor fact
 | Keeps running with the laptop closed | In Conductor Cloud | In the cloud, or on a machine that stays on |
 | Agents | [Claude Code, Codex, Cursor, OpenCode](https://www.conductor.build/docs/faq) | Claude Code, Codex |
 | Model billing | [Your own subscriptions or API keys](https://www.conductor.build/docs/cloud/faq) | Your own Claude or ChatGPT plan, or an API key |
-| Price of the tool | [No charge right now](https://www.conductor.build/docs/faq); cloud compute pricing [planned](https://www.conductor.build/docs/cloud/faq) | Free app. $10 of cloud usage a month included per workspace; more needs billing set up |
+| Price of the tool | [No charge right now](https://www.conductor.build/docs/faq); cloud compute pricing [planned](https://www.conductor.build/docs/cloud/faq) | Free app. $10 of cloud usage a month included per workspace; usage past that needs billing set up |
 | Apps | [Mac app and an iPhone app](https://www.conductor.build) | Mac app (Apple silicon) and a web app; Linux machines for agents |
 | Team workspace | [Shared workspaces with other Pro users, and multiplayer on Team plans](https://www.conductor.build/docs/cloud/faq), which are invite-only | Yes, in every workspace |
 | Git host for cloud work | [GitHub](https://www.conductor.build/docs/cloud/faq) | GitHub |
