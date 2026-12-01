@@ -1,5 +1,5 @@
 /**
- * agent-runtime-choice.ts -- the runtime a coding agent runs on, decided once as it starts, and who pays for each of its turns, chosen afresh at every launch.
+ * agent-runtime-choice.ts -- the runtime a coding agent runs on, decided as it starts and changed only by a switch to another provider's model, and who pays for each of its turns, chosen afresh at every launch.
  *
  * An agent runs on a native harness when, and only when, that provider's
  * plan or the account's API key for it pays for it. The plan is offered to
@@ -28,8 +28,9 @@
  * API key the account has not saved or the Preview cannot open
  * (`accounts/own-api-key.ts`).
  *
- * The runtime is written on the agent's conversation as it starts and never
- * changes. Who pays is chosen again at each launch, a message to a warm
+ * The runtime is written on the agent's conversation as it starts, and
+ * changes only where a switch to another provider's model moves the agent
+ * to that provider's harness (`switch.ts`). Who pays is chosen again at each launch, a message to a warm
  * runner among them (`turnPayerOf`): the first credential of the
  * provider's, in the one order the account keeps its subscriptions of the
  * harness's plan and its API keys in, with room, a subscription having room
@@ -466,6 +467,24 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   return { machine: AGENT_MACHINE.DEVICE, deviceId: offer.deviceId };
+});
+
+/**
+ * Why the account's device would refuse an agent on the runtime given, as a
+ * Start on it is refused where it lists none of the runtime's provider
+ * (`MISSING_HARNESS_REFUSAL`), whether or not it beats now, since an agent
+ * already on it waits for it; none where it runs that harness.
+ */
+export const deviceHarnessRefusal = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  deviceId: string,
+  runtime: NativeRuntime,
+): Effect.fn.Return<LocalAgentRefusal | undefined, StoreFailure, DatabaseServices> {
+  const offer = (yield* macOffers(userId)).find((each) => each.deviceId === deviceId);
+
+  if (offer?.providers.includes(HARNESS_SPEC[runtime].provider) === true) return undefined;
+
+  return MISSING_HARNESS_REFUSAL[runtime];
 });
 
 /** Whether the account's device registered that it launches an agent on its own GitHub sign-in (`DEVICE_CAPABILITY.GITHUB_SIGN_IN`). */

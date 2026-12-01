@@ -35,6 +35,12 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops agents in ${workspace} from making suggestions, draws the ones already in replies as plain links, and stops any from being sent.`,
   },
+  [EXPERIMENT.HARNESS_SWITCH]: {
+    on: (workspace: string) =>
+      `Lets members in ${workspace} move an agent to another provider's model mid-chat, where it goes on in a fresh session with the chat so far as history.`,
+    off: (workspace: string) =>
+      `Stops agents in ${workspace} from moving to another provider's model; an agent already moved stays on the one it moved to.`,
+  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }
