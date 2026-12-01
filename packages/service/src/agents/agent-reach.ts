@@ -15,10 +15,13 @@
  * the Start reads its session from the service and its work from the branch
  * it pushed, and runs nothing on the Mac but the stop a continue sends.
  *
- * An agent its starter's Claude or ChatGPT plan pays for is read and forked
- * by every member who reaches it, a fork running on the forker's own payer,
- * but written to (messaged, steered, continued, or stopped) by those
- * `PLAN_AGENT_WRITER_POLICY` admits (`admitsPlanWriter`).
+ * An agent its starter's Claude, ChatGPT, or Google AI plan pays for is read
+ * and forked by every member who reaches it, a fork running on the forker's
+ * own payer, but written to (messaged, steered, continued, or stopped) by
+ * those its plan's `PLAN_AGENT_WRITER_POLICY` admits (`admitsPlanWriter`):
+ * every message reaches its agent through one steer (`steer.ts`), which
+ * reads the payer its last launch recorded, so a teammate's line, and one
+ * from an agent, automation, or wake a teammate started, is refused there.
  */
 
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
@@ -140,39 +143,40 @@ export function agentStarterName(
  *   act as the starter.
  * - `WORKSPACE`: any member who reaches it, as for an agent on any other payer.
  */
-export const PLAN_AGENT_WRITERS = {
+const PLAN_AGENT_WRITERS = {
   STARTER: "starter",
   WORKSPACE: "workspace",
 } as const;
 
-export type PlanAgentWriters = (typeof PLAN_AGENT_WRITERS)[keyof typeof PLAN_AGENT_WRITERS];
+type PlanAgentWriters = (typeof PLAN_AGENT_WRITERS)[keyof typeof PLAN_AGENT_WRITERS];
 
 /**
- * The switch: who writes to a plan-funded agent. The developer decided "same
- * as today": any member who reaches it messages, steers, continues, or stops
- * it, billed to its starter's plan, as with an agent on any other payer.
- * Changing it is this one line.
+ * The switch: who writes to an agent each plan funds. The developer decided
+ * "same as today" for a Claude or ChatGPT plan: any member who reaches it
+ * messages, steers, continues, or stops it, billed to its starter's plan, as
+ * with an agent on any other payer. A Google AI plan is its starter's alone
+ * (Charles, Dec 1, 2026), so no other member spends it, nor an agent,
+ * automation, or wake another member started. Changing one is its one line.
  */
-const PLAN_AGENT_WRITER_POLICY: PlanAgentWriters = PLAN_AGENT_WRITERS.WORKSPACE;
-
-/** The payers that are a member's own plan, which the policy above holds writers to. */
-const PLAN_PAYERS: ReadonlySet<AgentPayer> = new Set([
-  AGENT_PAYER.CLAUDE_SUBSCRIPTION,
-  AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+const PLAN_AGENT_WRITER_POLICY: ReadonlyMap<AgentPayer, PlanAgentWriters> = new Map([
+  [AGENT_PAYER.CLAUDE_SUBSCRIPTION, PLAN_AGENT_WRITERS.WORKSPACE],
+  [AGENT_PAYER.CHATGPT_SUBSCRIPTION, PLAN_AGENT_WRITERS.WORKSPACE],
+  [AGENT_PAYER.GEMINI_SUBSCRIPTION, PLAN_AGENT_WRITERS.STARTER],
 ]);
 
 /**
  * Whether the account may write to the agent, which its payer funds: any
- * member who reaches an agent on any other payer, or none recorded; and for
- * one a plan pays for, those the policy admits.
+ * member who reaches an agent on any payer but a plan, or none recorded;
+ * and for one a plan pays for, those its plan's policy admits.
  */
 export function writesToAgent(
   userId: string,
   agent: Pick<Agent, "userId">,
   payer: AgentPayer | null,
-  policy: PlanAgentWriters = PLAN_AGENT_WRITER_POLICY,
 ): boolean {
-  if (payer === null || !PLAN_PAYERS.has(payer)) return true;
+  const policy = payer === null ? undefined : PLAN_AGENT_WRITER_POLICY.get(payer);
+
+  if (policy === undefined) return true;
 
   return policy === PLAN_AGENT_WRITERS.WORKSPACE || agent.userId === userId;
 }

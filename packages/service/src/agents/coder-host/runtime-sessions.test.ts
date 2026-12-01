@@ -11,6 +11,7 @@ import {
   readAgentByKey,
   readAgentRouting,
   recordAgentNativeSession,
+  recordAgentPayer,
 } from "@repo/database/models/agent-store";
 import { type DeviceRegistration, registerDevice } from "@repo/database/models/device-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
@@ -25,7 +26,7 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import { createTask } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
-import { storeWriter } from "@repo/database/models/writer";
+import { type LineSender, storeWriter } from "@repo/database/models/writer";
 import { conversations, messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
@@ -69,7 +70,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
-import { PLAN_AGENT_WRITERS, writesToAgent } from "../agent-reach.js";
+import { writesToAgent } from "../agent-reach.js";
 import {
   type AgentSessions,
   KEY_REFUSAL,
@@ -383,6 +384,59 @@ const everyCall = (sessions: AgentSessions, agent: Agent) =>
 
 /** Which calls each runtime heard, by kind. */
 const heard = (each: Recording) => each.calls.map((call) => call.split(":")[0]);
+
+/**
+ * Who sends a line to an agent its starter's Google AI plan pays for, by the
+ * account it acts for, and whether a turn takes it: its starter from any
+ * door, and what its starter started, acting for them; nothing another
+ * member started, so no one else spends the plan.
+ */
+const GEMINI_PLAN_SENDERS = [
+  { name: "its starter", by: "owner", sender: MESSAGE_SENDER.MEMBER, taken: true },
+  { name: "an agent its starter started", by: "owner", sender: MESSAGE_SENDER.AGENT, taken: true },
+  {
+    name: "a wake of its own pull request",
+    by: "owner",
+    sender: MESSAGE_SENDER.GITHUB,
+    taken: true,
+  },
+  { name: "a teammate", by: "teammate", sender: MESSAGE_SENDER.MEMBER, taken: false },
+  {
+    name: "an agent a teammate started",
+    by: "teammate",
+    sender: MESSAGE_SENDER.AGENT,
+    taken: false,
+  },
+  {
+    name: "a teammate's automation",
+    by: "teammate",
+    sender: MESSAGE_SENDER.AUTOMATION,
+    taken: false,
+  },
+] as const;
+
+/** The line's sender of the kind given, acting for the account. */
+function geminiPlanSender(
+  kind: (typeof GEMINI_PLAN_SENDERS)[number]["sender"],
+  account: string,
+): LineSender {
+  return Match.value(kind).pipe(
+    Match.when(MESSAGE_SENDER.MEMBER, () => ({ kind: MESSAGE_SENDER.MEMBER, userId: account })),
+    Match.when(MESSAGE_SENDER.AGENT, () => ({
+      kind: MESSAGE_SENDER.AGENT,
+      agentId: randomUUID(),
+      name: "Invitations helper",
+      model: "anthropic/claude-opus-5.5",
+    })),
+    Match.when(MESSAGE_SENDER.GITHUB, () => ({ kind: MESSAGE_SENDER.GITHUB, login: "reviewer" })),
+    Match.when(MESSAGE_SENDER.AUTOMATION, () => ({
+      kind: MESSAGE_SENDER.AUTOMATION,
+      automationId: undefined,
+      name: "Nightly triage",
+    })),
+    Match.exhaustive,
+  );
+}
 
 it.layer(Layer.merge(getTestDB(), REACHED))(
   "a coding agent's sessions answered by its runtime",
@@ -876,7 +930,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
-      "who may write to an agent its starter's plan pays for: any member, as today, its words reaching the harness acting for the starter, whose plan pays; under the starter-only switch, its starter alone",
+      "who may write to an agent its starter's plan pays for: any member, as today, its words reaching the harness acting for the starter, whose Claude plan pays",
       () =>
         Effect.gen(function* () {
           const { owner, teammate, taskId } = yield* openTeam;
@@ -949,11 +1003,41 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             [
               writesToAgent(owner, onClaudeCode, payer),
               writesToAgent(teammate, onClaudeCode, payer),
-              writesToAgent(owner, onClaudeCode, payer, PLAN_AGENT_WRITERS.STARTER),
-              writesToAgent(teammate, onClaudeCode, payer, PLAN_AGENT_WRITERS.STARTER),
-              writesToAgent(teammate, onRetired, null, PLAN_AGENT_WRITERS.STARTER),
+              writesToAgent(teammate, onRetired, null),
             ],
-            [true, true, true, false, true],
+            [true, true, true],
+          );
+        }),
+    );
+
+    it.effect.each(GEMINI_PLAN_SENDERS)(
+      "a line from $name to an agent its starter's Google AI plan pays for is taken: $taken",
+      ({ by, sender, taken }) =>
+        Effect.gen(function* () {
+          const { owner, teammate, taskId } = yield* openTeam;
+          const onPlan = yield* agentOn(owner, taskId, "claude_code");
+          // Note that the rule reads the payer the agent's last launch recorded, whichever harness runs it.
+          yield* recordAgentPayer(owner, onPlan.id, AGENT_PAYER.GEMINI_SUBSCRIPTION, null);
+          const { native } = runtimes();
+          yield* claimRuntimeSession(
+            { userId: owner, conversationId: onPlan.conversationId },
+            `${NATIVE_SESSION_PREFIX.claude_code}000000000001-x`,
+            new Date(0),
+          );
+          const account = by === "owner" ? owner : teammate;
+          const sessions = yield* routedSessions(account).pipe(Effect.provide(native));
+
+          const sent = yield* Effect.result(
+            steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), account, onPlan, {
+              text: "Also the emails.",
+              clientKey: randomUUID(),
+              sender: geminiPlanSender(sender, account),
+            }),
+          );
+
+          assert.deepEqual(
+            sent,
+            taken ? Result.succeed(STEER_OUTCOME.SENT) : Result.fail(HOSTED_REFUSAL.NOT_PERMITTED),
           );
         }),
     );
