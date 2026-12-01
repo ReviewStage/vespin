@@ -1,0 +1,85 @@
+11715 head 30c6a1002c
+Auto-merging packages/ui-native/src/held-menu.tsx
+built main cf095d10a0 + #11715 30c6a1002c as d9bc67f3a1
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+fixture patch: True
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 09:25:05 15376 MB
+curve 09:25:35 15270 MB
+curve 09:26:05 13248 MB
+curve 09:26:35 12853 MB
+curve 09:27:05 12844 MB
+curve 09:27:35 12775 MB
+curve 09:28:05 12776 MB
+curve 09:28:35 12721 MB
+curve 09:29:05 12297 MB
+curve 09:29:36 12792 MB
+curve 09:30:06 12754 MB
+curve 09:30:36 12649 MB
+curve 09:31:06 12542 MB
+curve 09:31:36 12473 MB
+curve 09:32:06 12443 MB
+curve 09:32:37 12385 MB
+curve 09:33:07 12351 MB
+curve 09:33:37 12334 MB
+curve 09:34:07 12323 MB
+curve 09:34:37 12307 MB
+curve 09:35:08 12287 MB
+curve 09:35:38 12280 MB
+curve 09:36:08 12278 MB
+curve 09:36:38 12259 MB
+curve 09:37:08 12232 MB
+curve 09:37:38 12214 MB
+curve 09:38:08 12189 MB
+curve 09:38:39 12172 MB
+curve 09:39:09 12109 MB
+curve 09:39:39 11993 MB
+curve 09:40:09 11920 MB
+curve 09:40:39 11904 MB
+curve 09:41:09 11875 MB
+curve 09:41:39 11843 MB
+curve 09:42:09 11809 MB
+curve 09:42:39 11705 MB
+curve 09:43:09 11651 MB
+curve 09:43:40 11595 MB
+curve 09:44:10 11397 MB
+curve 09:44:40 12554 MB
+curve 09:45:10 28248 MB
+curve 09:45:40 28167 MB
+curve 09:46:10 28001 MB
+curve 09:46:40 27390 MB
+curve 09:47:10 27323 MB
+curve 09:47:40 27237 MB
+curve 09:48:11 27088 MB
+curve 09:48:41 27054 MB
+curve 09:49:11 27036 MB
+curve 09:49:41 27017 MB
+curve 09:50:11 26941 MB
+curve 09:50:41 26904 MB
+curve 09:51:11 26801 MB
+curve 09:51:41 26757 MB
+curve 09:52:11 26707 MB
+curve 09:52:41 26693 MB
+curve 09:53:11 26641 MB
+curve 09:53:42 26324 MB
+curve 09:54:12 26315 MB
+curve 09:54:42 26314 MB
+curve 09:55:12 26277 MB
+curve 09:55:42 26254 MB
+BUILD EXIT 0 09:56:12
+sizes: Assets.car 25460712 bytes (main Vmain26.app 25460712), .app 130568 KB (main 130124 KB), zipped .app 49672706 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/VjnatA8.app: replacing existing signature
+p11715-after-iphone-light: fails 1 shots 9 Assert that "Pink" is visible... FAILED
+p11715-after-iphone-dark: fails 1 shots 9 Assert that "Pink" is visible... FAILED
+p11715-after-iphone-quick-action: fails 0 shots 1 
+p11715-after-ipad27-light: fails 1 shots 6 Assert that "Pink" is visible... FAILED
+p11715-after-ipad27-dark: fails 1 shots 6 Assert that "Pink" is visible... FAILED
+p11715-after-ipad27-menubar: fails 0 shots 3 
+p11715-before-iphone-light: fails 1 shots 9 Assert that "Pink" is visible... FAILED
+p11715-before-iphone-dark: fails 1 shots 9 Assert that "Pink" is visible... FAILED
+p11715-before-ipad27-light: fails 1 shots 6 Assert that "Pink" is visible... FAILED
+p11715-before-ipad27-dark: fails 1 shots 6 Assert that "Pink" is visible... FAILED
