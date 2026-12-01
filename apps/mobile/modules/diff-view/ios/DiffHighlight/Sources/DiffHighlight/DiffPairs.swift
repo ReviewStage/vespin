@@ -5,9 +5,10 @@
 // run of added lines that follows it, the first with the first, the shorter
 // run's half left blank past its end. A row that is no line of either side,
 // a hunk's header or a review thread's card, stands across both halves, and
-// ends any run before it; git's note ("\ No newline at end of file") stands
-// across both halves too, but under the run it falls in, which it leaves
-// whole, since it marks the line above it rather than parting the run. Nothing here draws: a view lays out
+// ends any run before it. Git's note ("\ No newline at end of file") marks
+// the line above it rather than parting the run: inside a run it stands under
+// the run's pairs, in the half of the line it marks, so a split diff still
+// tells which side lacks the newline; anywhere else it stands across both. Nothing here draws: a view lays out
 // and draws each display row from the diff's own rows, by their places.
 
 /// One row as it is drawn: a row of the diff across the whole width, or the old side's row beside the new side's, either half blank where none stands there.
@@ -23,7 +24,9 @@ public func displayRows(sides: [DiffLine.Side], notes: Set<Int> = [], split: Boo
   var shown = [DisplayRow]()
   var removed = [Int]()
   var added = [Int]()
-  var held = [Int]()
+  var held = [DisplayRow]()
+  // The side of the last line a run took, which a note after it marks.
+  var lastSide = DiffLine.Side.neither
 
   // Pairs the runs held so far, the first removed line beside the first added, stands the notes that fell in them under them, and lets them go.
   func flush() {
@@ -31,7 +34,7 @@ public func displayRows(sides: [DiffLine.Side], notes: Set<Int> = [], split: Boo
       shown.append(.pair(old: at < removed.count ? removed[at] : nil, new: at < added.count ? added[at] : nil))
     }
 
-    shown.append(contentsOf: held.map { .single($0) })
+    shown.append(contentsOf: held)
     removed.removeAll()
     added.removeAll()
     held.removeAll()
@@ -43,13 +46,15 @@ public func displayRows(sides: [DiffLine.Side], notes: Set<Int> = [], split: Boo
       // Note that a removed line after added ones starts a run of its own, since it stands below them in the diff.
       if !added.isEmpty { flush() }
       removed.append(row)
+      lastSide = .old
     case .new:
       added.append(row)
+      lastSide = .new
     case .both:
       flush()
       shown.append(.pair(old: row, new: row))
     case .neither where notes.contains(row) && !(removed.isEmpty && added.isEmpty):
-      held.append(row)
+      held.append(lastSide == .old ? .pair(old: row, new: nil) : .pair(old: nil, new: row))
     case .neither:
       flush()
       shown.append(.single(row))

@@ -518,9 +518,10 @@ final class DiffLineCell: UICollectionViewCell {
       number.font = look.font
       number.textColor = look.muted
       number.backgroundColor = look.gutter(of: kind)
-      number.text = String(numbers[row])
+      // Note that git's note on a half stands with no number and in the muted ink, as it does across a unified diff.
+      number.text = numbers[row] == 0 ? nil : String(numbers[row])
       text.font = look.font
-      text.textColor = look.text
+      text.textColor = kind == .note ? look.muted : look.text
       // Note that a half's words wrap freely, because a cell reused from a hunk's header keeps that header's one line.
       text.numberOfLines = 0
       text.lineBreakMode = look.wrap ? .byCharWrapping : .byClipping
