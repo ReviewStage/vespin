@@ -384,11 +384,13 @@ function heldMedia(
 
   if (video !== undefined) {
     const kind = video.audio === true ? MEDIA_KIND.AUDIO : MEDIA_KIND.VIDEO;
+    // Note that a recording its words name is called by them, as the read rows' player calls it.
+    const label = alt.trim() === "" ? video.label : alt.trim();
 
     // Note that a recording whose file is not there yet stands on its way, and one that could not be read stands unread, as the read rows' player says.
-    if (source === undefined) return { address, kind: MEDIA_KIND.READING, label: video.label };
+    if (source === undefined) return { address, kind: MEDIA_KIND.READING, label };
 
-    if (source === null) return { address, kind: MEDIA_KIND.UNREAD, label: video.label };
+    if (source === null) return { address, kind: MEDIA_KIND.UNREAD, label };
 
     // Note that one the system's player cannot play, such as a WebM, opens where it plays, as the read rows' Open in Safari does.
     return {
@@ -396,7 +398,7 @@ function heldMedia(
       kind,
       file: source.uri,
       headers: source.headers,
-      label: video.label,
+      label,
       elsewhere: video.onOpenElsewhere !== undefined,
     };
   }

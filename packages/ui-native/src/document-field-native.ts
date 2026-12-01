@@ -14,7 +14,7 @@ export interface NativeCard {
 }
 
 /** A picture's Markdown standing in a line, drawn as the media it names: the source it is written back as, the address it names, and its words. */
-export interface NativeMediaRun {
+interface NativeMediaRun {
   readonly source: string;
   readonly address: string;
   readonly alt: string;
@@ -30,7 +30,7 @@ export const MEDIA_KIND = {
   UNREAD: "unread",
 } as const;
 
-export type MediaKind = (typeof MEDIA_KIND)[keyof typeof MEDIA_KIND];
+type MediaKind = (typeof MEDIA_KIND)[keyof typeof MEDIA_KIND];
 
 /** What an address holds once read: its kind, the file or address it is drawn from with the header a read of it carries, the words its strip or card says, and whether a recording the system's player cannot play opens elsewhere (`onMediaElsewhere`). */
 export interface NativeMedia {

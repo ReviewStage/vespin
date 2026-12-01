@@ -379,6 +379,8 @@ final class MediaView: UIView {
   /// Draws what the address holds, at the size it was read at.
   func draw(_ media: Media, size: CGSize?) {
     let changed = media != self.media
+    // Note that a picture decoded before its size was read stands at the unsized frame's shape, so it is decoded again at the size it stands at once read.
+    let resized = size != self.size
     self.media = media
     self.size = size
     accessibilityLabel = heard()
@@ -393,8 +395,9 @@ final class MediaView: UIView {
     if changed {
       letPictureGo()
       letPlayerGo()
-      if near { drawPicture() }
     }
+
+    if (changed || resized) && near { drawPicture() }
 
     setNeedsLayout()
   }
@@ -487,7 +490,8 @@ final class MediaView: UIView {
   private func drawPicture() {
     guard let file = media.file, media.kind == .picture || media.kind == .video else { return }
     let scale = window?.screen.scale ?? traitCollection.displayScale
-    let frame = mediaFrame(media.kind, natural: size, width: max(bounds.width, MediaSpace.mostWidth))
+    // Note that a view not laid out yet decodes at the most a picture stands at, and one laid out at the width it stands in, never wider.
+    let frame = mediaFrame(media.kind, natural: size, width: bounds.width > 0 ? bounds.width : MediaSpace.mostWidth)
     let pixels = CGSize(width: frame.width * scale, height: frame.height * scale)
 
     if media.kind == .picture {
