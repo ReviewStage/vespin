@@ -10,7 +10,12 @@
  * and the replay summary's stay private to their modules.
  */
 
-import { RUNNER_HEARTBEAT, RUNNER_RECONNECT } from "@repo/agent-runner/protocol";
+import {
+  type Harness,
+  RUNNER_HARNESS,
+  RUNNER_HEARTBEAT,
+  RUNNER_RECONNECT,
+} from "@repo/agent-runner/protocol";
 import {
   ADMIN_LIMIT_UNIT,
   ADMIN_TOOL_LOADING,
@@ -27,12 +32,7 @@ import { SANDBOX_IDLE } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import { AGENT_WAKEUP } from "../agents/coder-host/agent-wakeup-bounds.js";
 import { CODER } from "../agents/coder-host/bounds.js";
-import {
-  CODER_HARNESS,
-  type CoderHarness,
-  coderInstructions,
-  managerInstructions,
-} from "../agents/coder-host/instructions.js";
+import { coderInstructions, managerInstructions } from "../agents/coder-host/instructions.js";
 import { REPLAY_FIT } from "../agents/coder-host/replay-summary.js";
 import { TURN_DELIVERY } from "../agents/coder-host/turn-delivery-bounds.js";
 import { WAKEUP_DELAY } from "../agents/coder-host/wakeup-tool.js";
@@ -94,10 +94,10 @@ const QUEUED_ENVIRONMENTS: ReadonlySet<string> = new Set([
 ]);
 
 const HARNESS_LABEL = {
-  [CODER_HARNESS.CLAUDE_CODE]: "Coding agent instructions, Claude Code",
-  [CODER_HARNESS.CODEX]: "Coding agent instructions, Codex",
-  [CODER_HARNESS.CURSOR]: "Coding agent instructions, Cursor",
-} as const satisfies Record<CoderHarness, string>;
+  [RUNNER_HARNESS.CLAUDE_CODE]: "Coding agent instructions, Claude Code",
+  [RUNNER_HARNESS.CODEX]: "Coding agent instructions, Codex",
+  [RUNNER_HARNESS.CURSOR]: "Coding agent instructions, Cursor",
+} as const satisfies Record<Harness, string>;
 
 const ms = (duration: Duration.Duration) => Duration.toMillis(duration);
 
@@ -236,7 +236,7 @@ function prompt(label: string, source: string, text: string): AdminCatalogPrompt
 }
 
 function prompts(): AdminCatalogPrompt[] {
-  const instructions = Object.values(CODER_HARNESS).map((harness) =>
+  const instructions = Object.values(RUNNER_HARNESS).map((harness) =>
     prompt(
       HARNESS_LABEL[harness],
       "coderInstructions",

@@ -1,3 +1,4 @@
+import type { Harness } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { settledTurnAgent } from "@repo/database/models/agent-store";
 import { readWorkspaceFace, type WorkspaceFace } from "@repo/database/models/workspace-store";
@@ -160,13 +161,6 @@ export const SERVER_AGENT_START_KIND = {
   FRESH: "fresh",
   FORK: "fork",
   CONTINUE: "continue",
-} as const;
-
-/** Which harness a coding agent runs, as `conversations.runtime` spells it. */
-export const SERVER_AGENT_HARNESS = {
-  CLAUDE_CODE: "claude_code",
-  CODEX: "codex",
-  CURSOR: "cursor",
 } as const;
 
 /**
@@ -417,7 +411,7 @@ export interface ServerEventProperties {
   [SERVER_EVENT.WORKSPACE_CREATE]: Record<string, never>;
   /** Counts alone: how the message reached the runner, whether a turn was under way, and how long since the agent's last turn ended. */
   [SERVER_EVENT.AGENT_HANDOFF]: {
-    harness: Values<typeof SERVER_AGENT_HARNESS>;
+    harness: Harness;
     path: Values<typeof SERVER_HANDOFF_PATH>;
     turn_running: boolean;
     idle_seconds?: number;
@@ -483,7 +477,7 @@ export interface ServerEventProperties {
   /** One finished voice call, by how long it ran and the harness of the agent it spoke for; nothing it said is ever counted. */
   [SERVER_EVENT.VOICE_CALL]: {
     duration: Values<typeof SERVER_VOICE_CALL_DURATION>;
-    harness: Values<typeof SERVER_AGENT_HARNESS>;
+    harness: Harness;
   };
   /** A member's forget of one of the workspace's memories; what it held is never counted. */
   [SERVER_EVENT.MEMORY_FORGET]: Record<string, never>;

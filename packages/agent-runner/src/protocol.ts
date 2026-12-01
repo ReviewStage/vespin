@@ -203,14 +203,18 @@ export const CLAUDE_CODE_UNASKED_TOOLS = [
  */
 const AllowedCommandsSchema = Schema.Array(Schema.Array(Schema.String));
 
-/** The harness a launch runs, spelled as `conversations.runtime` spells it. */
+/**
+ * The harnesses an agent runs on, the one id set every other one spreads
+ * (`AGENT_RUNTIME`, `CONVERSATION_RUNTIME`): the harness a launch runs,
+ * spelled as `conversations.runtime` spells it.
+ */
 export const RUNNER_HARNESS = {
   CLAUDE_CODE: "claude_code",
   CODEX: "codex",
   CURSOR: "cursor",
 } as const;
 
-export type RunnerHarness = (typeof RUNNER_HARNESS)[keyof typeof RUNNER_HARNESS];
+export type Harness = (typeof RUNNER_HARNESS)[keyof typeof RUNNER_HARNESS];
 
 /**
  * How a message reached its runner, as the launch's trace names it: a place

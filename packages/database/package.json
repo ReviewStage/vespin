@@ -207,6 +207,7 @@
   },
   "dependencies": {
     "@effect/sql-pg": "catalog:",
+    "@repo/agent-runner": "workspace:*",
     "@repo/features": "workspace:*",
     "@repo/runtime": "workspace:*",
     "@repo/settings": "workspace:*",

@@ -112,6 +112,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   type ContentBlock,
+  type Harness,
   IMAGE_MEDIA_TYPE,
   INPUT_LINE,
   type InputLine,
@@ -222,7 +223,6 @@ import { SqlError } from "effect/sql/SqlError";
 import { HostedEnvironment } from "../../environment.js";
 import {
   recordServerEvent,
-  type SERVER_AGENT_HARNESS,
   SERVER_EVENT,
   SERVER_HANDOFF_PATH,
 } from "../../events/server-events.js";
@@ -367,7 +367,7 @@ export interface RunnerHarness<E extends { readonly _tag: string }> {
   /** How the log and a message's unsupported attachment name it. */
   readonly name: string;
   /** Which harness it is, as a counted hand-off names it (`SERVER_EVENT.AGENT_HANDOFF`). */
-  readonly runtime: (typeof SERVER_AGENT_HARNESS)[keyof typeof SERVER_AGENT_HARNESS];
+  readonly runtime: Harness;
   /** What a session id it mints begins with, before a fresh UUID. */
   readonly sessionPrefix: string;
   /**
