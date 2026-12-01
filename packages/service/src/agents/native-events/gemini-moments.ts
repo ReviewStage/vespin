@@ -658,6 +658,7 @@ export function geminiMoments(message: WireValue, held: NativeHeld): readonly Na
   if (Option.isSome(own)) {
     return withOpenCallsSettled(withSessionLost(withKeyRefusal(message, own.value)));
   }
+
   const opened = readSessionOpened(message);
 
   if (Option.isSome(opened)) return inSession(opened.value.sessionId, held, []);
