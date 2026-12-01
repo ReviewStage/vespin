@@ -1,15 +1,13 @@
-# inbox-scope.yaml -- shows Activity's scope `SCOPE` names (Questions, Open, All, or Reminders), from the scope `SHOWN` names: on an iPhone by its segment, the scopes standing as the segmented control under the title, or on an iPad by the menu picker its split view's narrow list column stands them in, opened first by its button, which names the scope shown.
+# inbox-scope.yaml -- shows Activity's scope `SCOPE` names (Questions, Open, All, or Reminders), from the scope `SHOWN` names: by its segment where the scopes stand as the segmented control under the title, as in a compact window, or else by the menu picker a split view's narrow list column stands them in, opened first by its button, which names the scope shown.
 #
-# Note that the way is chosen by the device, `FLOATING_TABS` that
-# `scripts/simulator-screenshots.sh` sets for an iPad, as `feed-list.yaml`
-# chooses it.
+# Note that the way is chosen by what the screen shows rather than by the
+# device, since an iPad and an unfolded iPhone Duo alike stand the picker:
+# where `SCOPE` stands on screen, it is a segment.
 appId: dev.vespin.ios
-env:
-  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - runFlow:
     when:
-      true: ${FLOATING_TABS == 'true'}
+      notVisible: ${SCOPE}
     commands:
       - tapOn: ${SHOWN}
 - tapOn: ${SCOPE}
