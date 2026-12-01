@@ -32,21 +32,17 @@ env:
 # The summary opens the thread: the message it hangs on, the rule counting
 # its replies, and the replies in their runs; on its own page in a compact
 # window, and on an iPad in the inspector beside the chat, whose own
-# messages still stand, with the chat's bar offering to hide it.
+# messages still stand, with the thread's own bar offering to close it.
 - tapOn: "3 replies.*"
 - extendedWaitUntil:
     visible: "Which pull request is it?"
     timeout: 10000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible: "Thread"
+- assertVisible: "Thread"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - assertVisible: "Hide thread"
+      - assertVisible: "Close"
       - assertVisible: "Left before it ships.*"
 - assertVisible: "#128, Invite a teammate by email.*"
 # Note that the thread, with its reactions and the account's answer from the
