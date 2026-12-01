@@ -3,9 +3,8 @@
  *
  * The launch machinery the `claude_code` and `codex` implementations of
  * `AgentSessions` (`sessions/agent-sessions.ts`) share; each names what is
- * its own as a `RunnerHarness` (`claude-code-sessions.ts`,
- * `codex-sessions.ts`): the credential its runner is started with, its
- * config line, and the lines that go ahead of a message to a runner already
+ * its own as a `HarnessAdapter` (`harness-adapter.ts`): the credential its
+ * runner is started with, its config line, and the lines that go ahead of a message to a runner already
  * running. Its session is our own: an id minted as the session opens,
  * which the machine finds the agent's place by (in a sandbox, the name the
  * sandbox is opened under, so the Terminal tab and the stop find the
@@ -121,6 +120,7 @@ import {
   type LaunchPath,
   RUNNER_END,
   RUNNER_ENV,
+  RUNNER_HARNESS,
   type RunnerConfig,
   type RunnerEnd,
   type RunnerTrace,
@@ -278,7 +278,9 @@ import {
   repositoryCredentialOf,
 } from "./checkout.js";
 import { contextWindowOf } from "./context.js";
+import type { LaunchAdapter } from "./harness-adapter.js";
 import { COMMAND_ROUTE, type CommandRoute, routeBesideReplay } from "./harness-commands.js";
+import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import { permissionModeOf } from "./permission-mode.js";
 import { restartReplayOf } from "./replay.js";
@@ -332,6 +334,8 @@ export interface RunnerSessionsOptions {
   readonly transcriptsUrl: string;
   /** Where a runner keeps a picture its harness's tool answered apart from its events (`RUNNER_KEPT_PICTURE_KEY`), which the composing edge names. */
   readonly picturesUrl: string;
+  /** Our token route, which Codex's runner asks for the plan's token, mid-turn included (`RUNNER_TOKEN_PATH`); the other harnesses never read it. */
+  readonly tokenUrl: string;
   /** The integrations the agent is handed as its launch starts, each an MCP server of its own beside ours. */
   readonly integrations: (agent: Agent) => Effect.Effect<readonly IntegrationServer[]>;
   /** Our coder instructions for the agent, naming its checkout and the files the service reads back where its machine keeps them, which the harness's config carries. */
@@ -354,49 +358,16 @@ export interface HarnessLaunch {
 }
 
 /** The lines a message to a running runner goes behind. */
-interface HarnessAhead {
+export interface HarnessAhead {
   readonly lines: readonly InputLine[];
 }
 
-/**
- * What a harness's sessions do of their own; everything else is shared. Its
- * effects reach the shared services alone, and fail with `LaunchRefused`, or
- * with anything else tagged, which answers as unavailable.
- */
-export interface RunnerHarness<E extends { readonly _tag: string }> {
-  /** How the log and a message's unsupported attachment name it. */
-  readonly name: string;
-  /** Which harness it is, as a counted hand-off names it (`SERVER_EVENT.AGENT_HANDOFF`). */
-  readonly runtime: Harness;
-  /** What a session id it mints begins with, before a fresh UUID. */
-  readonly sessionPrefix: string;
-  /**
-   * Whether it keeps its sessions in files on its machine's disk, as Claude
-   * Code's and Codex's CLIs do, so a Mac's launch may resume one the store
-   * does not hold whole from there (`MachineLayout`'s `diskSessions`);
-   * Cursor's SDK keeps its store in memory and at the service alone.
-   */
-  readonly sessionsOnDisk: boolean;
-  /** The credential a launch on a machine of the layout given starts with, read afresh for every launch. */
-  readonly launch: (
-    agent: Agent,
-    layout: MachineLayout,
-  ) => Effect.Effect<HarnessLaunch, E | LaunchRefused, RunnerServices>;
-  /** The config line of a launch on a machine of the layout given, resuming the harness's session where one is named, cut before the line a rewind dropped where one waits. */
-  readonly config: (
-    agent: Agent,
-    layout: MachineLayout,
-    resume: string | undefined,
-    firstSequence: number,
-    rewindBefore: string | undefined,
-  ) => Effect.Effect<RunnerConfig, E | LaunchRefused, RunnerServices>;
-  /** What goes ahead of a message to a runner already running. */
-  readonly ahead: (agent: Agent) => Effect.Effect<HarnessAhead, E | LaunchRefused, RunnerServices>;
-  /** How a message opening with the command named is handed to the harness (`harness-commands.ts`). */
-  readonly commandRoute: (name: string) => CommandRoute;
-  /** Whether a block of words the harness would read as a command is handed it as words, wherever it stands in the message (`claudeCodeHeldAsWords`); none where it holds none. */
-  readonly heldAsWords?: (text: string) => boolean;
-}
+/** How the log and a message's unsupported attachment name each harness. */
+const HARNESS_NAME = {
+  [RUNNER_HARNESS.CLAUDE_CODE]: "Claude Code",
+  [RUNNER_HARNESS.CODEX]: "Codex",
+  [RUNNER_HARNESS.CURSOR]: "Cursor",
+} as const satisfies Record<Harness, string>;
 
 /** How many hex characters of a launch's fingerprint its record keeps. */
 const FINGERPRINT_CHARS = 32;
@@ -1057,11 +1028,8 @@ function mayTakeAgain(failure: { readonly _tag: string }): boolean {
 }
 
 /** The sessions for one account on the harness given, over the calling fiber's services. */
-export const runnerSessions = <
-  E extends { readonly _tag: string },
-  Turn extends SessionTurn = SessionTurn,
->(
-  harness: RunnerHarness<E>,
+export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
+  harness: LaunchAdapter,
   options: RunnerSessionsOptions,
 ): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>
   Effect.gen(function* () {
@@ -1120,7 +1088,7 @@ export const runnerSessions = <
       (files.length === 0 ? Effect.void : machine.writeFiles(place, files)).pipe(
         Effect.catch((failure) =>
           Effect.logWarning(
-            `The installed skills of a ${harness.name} agent were not written: ${keptFailureWords(failureWords(failure))}`,
+            `The installed skills of a ${HARNESS_NAME[harness.harness]} agent were not written: ${keptFailureWords(failureWords(failure))}`,
           ),
         ),
       );
@@ -1471,7 +1439,7 @@ export const runnerSessions = <
               userId: agent.userId,
               workspaceId: agent.organizationId,
               repository: agent.repository,
-              harness: harness.runtime,
+              harness: harness.harness,
             }),
             machine: place.running.machine,
             ...(path === undefined ? undefined : { path }),
@@ -1509,7 +1477,7 @@ export const runnerSessions = <
           SERVER_EVENT.AGENT_HANDOFF,
           { userId, workspaceId: agent.organizationId },
           {
-            harness: harness.runtime,
+            harness: harness.harness,
             path,
             turn_running: turnRunning,
             ...(!turnRunning &&
@@ -1526,7 +1494,7 @@ export const runnerSessions = <
 
       const { content, files } = runnerContent(
         message.message,
-        harness.name,
+        HARNESS_NAME[harness.harness],
         uuid,
         layout.attachments,
       );
@@ -1756,7 +1724,7 @@ export const runnerSessions = <
     const failed = (call: string) => (failure: { readonly _tag: string }) =>
       Effect.as(
         agentFailureSaid(
-          `A ${harness.name} ${call} failed: ${keptFailureWords(failureWords(failure))}`,
+          `A ${HARNESS_NAME[harness.harness]} ${call} failed: ${keptFailureWords(failureWords(failure))}`,
           failureKind(failure),
           !namedOutcome(failure),
         ),
@@ -1788,7 +1756,7 @@ export const runnerSessions = <
     const unavailable = (call: string) => (failure: { readonly _tag: string }) =>
       Effect.as(
         Effect.logWarning(
-          `A ${harness.name} ${call} failed: ${keptFailureWords(failureWords(failure))}`,
+          `A ${HARNESS_NAME[harness.harness]} ${call} failed: ${keptFailureWords(failureWords(failure))}`,
         ),
         {
           outcome: "failed" as const,
@@ -1927,7 +1895,7 @@ export const runnerSessions = <
             session: sessionId,
             target,
             agent,
-            harness: harness.name,
+            harness: HARNESS_NAME[harness.harness],
             repositoryToken,
             setup: Effect.provideContext(sandboxSetupOf(agent, kind), services),
             beside: Effect.all(
@@ -1953,7 +1921,7 @@ export const runnerSessions = <
           (opened, [skills, made]) =>
             Effect.andThen(
               Effect.andThen(
-                Effect.logInfo(`A ${harness.name} launch opened its sandbox`),
+                Effect.logInfo(`A ${HARNESS_NAME[harness.harness]} launch opened its sandbox`),
                 sandboxOpened,
               ),
               Effect.flatMap(made, (ready) =>
@@ -2323,11 +2291,11 @@ export const runnerSessions = <
             // fails is logged and the message stands, since the runner already took it; the next
             // message renews it.
             yield* afterResponse(
-              `A ${harness.name} runner's credential renewal`,
+              `A ${HARNESS_NAME[harness.harness]} runner's credential renewal`,
               renewCredential(target, agent, runnerPlace).pipe(
                 Effect.catch((failure) =>
                   Effect.logWarning(
-                    `A ${harness.name} runner's credential was not renewed: ${keptFailureWords(failureWords(failure))}`,
+                    `A ${HARNESS_NAME[harness.harness]} runner's credential was not renewed: ${keptFailureWords(failureWords(failure))}`,
                   ),
                 ),
                 Effect.annotateLogs(runningLogId(runnerPlace.running)),
@@ -2358,7 +2326,7 @@ export const runnerSessions = <
         yield* handed(wasUp ? SERVER_HANDOFF_PATH.RELAUNCHED : SERVER_HANDOFF_PATH.RESUMED);
 
         return accepted;
-      }).pipe(Effect.withSpan("web/runnerSend", { attributes: { harness: harness.runtime } }));
+      }).pipe(Effect.withSpan("web/runnerSend", { attributes: { harness: harness.harness } }));
 
     /**
      * A Stop of the turn named, under the agent's runner lease, to the runner
@@ -2437,7 +2405,7 @@ export const runnerSessions = <
 
             if (Option.isSome(found) && live !== undefined && live.mark.firstSequence === launch) {
               yield* Effect.logWarning(
-                `A ${harness.name} runner did not end its turn on a Stop, and was ended`,
+                `A ${HARNESS_NAME[harness.harness]} runner did not end its turn on a Stop, and was ended`,
               );
               yield* letGo(found.value, agent.id, live.handle);
             }
@@ -2628,7 +2596,7 @@ export const runnerSessions = <
 
           if (waited < Duration.toMillis(TURN_DELIVERY.TAKE_GRACE)) return TURN_HANDOVER.AWAITED;
           yield* Effect.logWarning(
-            `A ${harness.name} runner left its line untaken past its grace, and was launched again`,
+            `A ${HARNESS_NAME[harness.harness]} runner left its line untaken past its grace, and was launched again`,
           );
           yield* letGo(found.value, agent.id, runner.handle);
         }
@@ -2695,7 +2663,7 @@ export const runnerSessions = <
           const words = keptFailureWords(failureWords(failure));
           // The turn's failure is the one `settleRunnerLostTurns` writes below.
           yield* agentFailureSaid(
-            `A ${harness.name} launch failed on a turn's delivery: ${words}`,
+            `A ${HARNESS_NAME[harness.harness]} launch failed on a turn's delivery: ${words}`,
             failureKind(failure),
             !namedOutcome(failure),
             TURN_FAILURE.MODEL,
@@ -2899,7 +2867,11 @@ export const runnerSessions = <
       open: (message) =>
         Effect.gen(function* () {
           const agent = yield* agentOf(message.conversationId);
-          const sessionId = sessionIdOf(harness.sessionPrefix, yield* Clock.currentTimeMillis);
+
+          const sessionId = sessionIdOf(
+            NATIVE_SESSION_PREFIX[harness.harness],
+            yield* Clock.currentTimeMillis,
+          );
 
           return yield* Effect.gen(function* () {
             const layout = yield* machine.layout(agent);
@@ -2941,7 +2913,11 @@ export const runnerSessions = <
       boot: (conversationId) =>
         Effect.gen(function* () {
           const agent = yield* agentOf(conversationId);
-          const sessionId = sessionIdOf(harness.sessionPrefix, yield* Clock.currentTimeMillis);
+
+          const sessionId = sessionIdOf(
+            NATIVE_SESSION_PREFIX[harness.harness],
+            yield* Clock.currentTimeMillis,
+          );
 
           return yield* Effect.gen(function* () {
             const layout = yield* machine.layout(agent);
@@ -2965,7 +2941,7 @@ export const runnerSessions = <
               Effect.catch((failure) =>
                 Effect.as(
                   agentFailureSaid(
-                    `A ${harness.name} boot failed: ${keptFailureWords(failureWords(failure))}`,
+                    `A ${HARNESS_NAME[harness.harness]} boot failed: ${keptFailureWords(failureWords(failure))}`,
                     failureKind(failure),
                     !namedOutcome(failure),
                   ),
@@ -3080,7 +3056,7 @@ export const runnerSessions = <
 
             const launch = "launch" in canceled ? canceled.launch : undefined;
             yield* afterResponse(
-              `A ${harness.name} Stop's force`,
+              `A ${HARNESS_NAME[harness.harness]} Stop's force`,
               forcedStop(sessionId, turnId, agent.value, launch).pipe(
                 Effect.annotateLogs(agentLogIds(agent.value, sessionId)),
               ),
@@ -3128,7 +3104,7 @@ export const runnerSessions = <
           Effect.catch((failure) =>
             Effect.as(
               Effect.logWarning(
-                `A ${harness.name} halt failed: ${keptFailureWords(failureWords(failure))}`,
+                `A ${HARNESS_NAME[harness.harness]} halt failed: ${keptFailureWords(failureWords(failure))}`,
               ),
               false,
             ),
@@ -3188,11 +3164,11 @@ export const runnerSessions = <
         Effect.gen(function* () {
           const agent = yield* agentOf(conversationId);
           yield* afterResponse(
-            `A ${harness.name} warm launch`,
+            `A ${HARNESS_NAME[harness.harness]} warm launch`,
             holdingRunnerIfFree(agent.id, warmHolding(sessionId, agent)).pipe(
               Effect.catch((failure) =>
                 Effect.logWarning(
-                  `A ${harness.name} warm launch failed: ${keptFailureWords(failureWords(failure))}`,
+                  `A ${HARNESS_NAME[harness.harness]} warm launch failed: ${keptFailureWords(failureWords(failure))}`,
                 ),
               ),
               Effect.annotateLogs(agentLogIds(agent, sessionId)),
@@ -3201,7 +3177,7 @@ export const runnerSessions = <
         }).pipe(
           Effect.catch((failure) =>
             Effect.logWarning(
-              `A ${harness.name} warm call failed: ${keptFailureWords(failureWords(failure))}`,
+              `A ${HARNESS_NAME[harness.harness]} warm call failed: ${keptFailureWords(failureWords(failure))}`,
             ),
           ),
           Effect.annotateLogs(agentLogIds({ conversationId }, sessionId)),
@@ -3218,7 +3194,7 @@ export const runnerSessions = <
           Effect.catch((failure) =>
             Effect.as(
               Effect.logWarning(
-                `A ${harness.name} answer to an ask failed: ${keptFailureWords(failureWords(failure))}`,
+                `A ${HARNESS_NAME[harness.harness]} answer to an ask failed: ${keptFailureWords(failureWords(failure))}`,
               ),
               RUNNER_ANSWER.FAILED,
             ),
@@ -3238,7 +3214,7 @@ export const runnerSessions = <
           Effect.catch((failure) =>
             Effect.as(
               Effect.logWarning(
-                `A ${harness.name} model change failed: ${keptFailureWords(failureWords(failure))}`,
+                `A ${HARNESS_NAME[harness.harness]} model change failed: ${keptFailureWords(failureWords(failure))}`,
               ),
               RUNNER_CHOICE.FAILED,
             ),

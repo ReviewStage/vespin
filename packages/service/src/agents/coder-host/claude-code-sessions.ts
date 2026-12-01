@@ -41,7 +41,6 @@ import {
   parseKeyRing,
 } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import {
@@ -59,12 +58,11 @@ import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import { BEARER_PREFIX } from "../workspace-mcp/bearer.js";
 import { launchPayerOf, roomAfterLimit } from "./agent-runtime-choice.js";
+import type { LaunchAdapter } from "./harness-adapter.js";
 import { claudeCodeCommandRoute, claudeCodeHeldAsWords } from "./harness-commands.js";
-import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { launchAllowedCommands, launchPermissionMode } from "./permission-mode.js";
 import {
   type HarnessLaunch,
-  type RunnerHarness,
   type RunnerServices,
   type RunnerSessionsOptions,
   runnerSessions,
@@ -126,8 +124,8 @@ function effortOf(effort: string): Effort | undefined {
   return Object.values(EFFORT).find((level) => level === effort);
 }
 
-/** Claude Code as the shared launch drives it, for one account. */
-function claudeCode(options: RunnerSessionsOptions): RunnerHarness<{ readonly _tag: string }> {
+/** Claude Code as the shared launch drives it, for one account (`HARNESS_ADAPTERS`). */
+export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId } = options;
 
   /**
@@ -337,9 +335,7 @@ function claudeCode(options: RunnerSessionsOptions): RunnerHarness<{ readonly _t
   };
 
   return {
-    name: "Claude Code",
-    runtime: RUNNER_HARNESS.CLAUDE_CODE,
-    sessionPrefix: NATIVE_SESSION_PREFIX[CONVERSATION_RUNTIME.CLAUDE_CODE],
+    harness: RUNNER_HARNESS.CLAUDE_CODE,
     sessionsOnDisk: true,
     // Note that a launch carries one credential alone, the key or the plan's token, because the CLI prefers the key where both are set.
     launch: (agent) =>
@@ -359,8 +355,8 @@ function claudeCode(options: RunnerSessionsOptions): RunnerHarness<{ readonly _t
   };
 }
 
-/** The sessions for one account, over the calling fiber's services. */
+/** The sessions for one account, over the calling fiber's services: what `HARNESS_ADAPTERS` builds in production, as tests and `local-agent.ts` reach it. */
 export const claudeCodeSessions = <Turn extends SessionTurn = SessionTurn>(
   options: RunnerSessionsOptions,
 ): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>
-  runnerSessions<{ readonly _tag: string }, Turn>(claudeCode(options), options);
+  runnerSessions<Turn>(claudeCodeAdapter(options), options);
