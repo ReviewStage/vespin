@@ -95,16 +95,15 @@ env:
     visible: "Release manager"
     timeout: 10000
 # Note that the Manager's own row, under Agents, is the last "Release
-# manager" found and stands behind the search field at the foot of the
-# screen, so it is scrolled to the list's middle before it is tapped, the
-# keyboard still up.
-- scrollUntilVisible:
-    element:
-      text: "Release manager"
-      index: -1
-    direction: DOWN
-    centerElement: true
-    timeout: 10000
+# manager" found, and stands half behind the search field floating at the
+# foot of the list, where a tap on it lands on the field. The list is drawn
+# up from the Agents heading, clear of the field, so the row stands above
+# the field, the keyboard still up.
+- swipe:
+    from:
+      text: "Agents"
+    direction: UP
+    duration: 1500
 - assertVisible: "space"
 - tapOn:
     text: "Release manager"
