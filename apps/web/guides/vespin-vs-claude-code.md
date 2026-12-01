@@ -53,7 +53,7 @@ Vespin runs each cloud agent in its own sandbox with its own checkout. A sandbox
 
 Claude Code's sessions belong to the account that started them. Team and Enterprise plans add organization settings, Slack routing through Claude Tag, and links that [share a session](https://code.claude.com/docs/en/share-sessions) with teammates.
 
-In Vespin, the workspace is shared by default. Teammates see each other's tasks and agents, can message an agent, and can fork one to carry on with their own plan. Once an admin connects it, Vespin's Slack bot starts agents from a mention, and automations start them on a schedule or a GitHub or Sentry event.
+In Vespin, the workspace is shared by default. Teammates see each other's tasks and agents, can message an agent, and can fork one to carry on with their own plan. Vespin's Slack bot starts agents from a mention once an admin connects it, and automations start them on a schedule or a GitHub or Sentry event.
 
 ## When Claude Code alone is the better choice
 
