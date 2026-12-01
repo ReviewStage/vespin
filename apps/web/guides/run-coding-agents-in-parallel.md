@@ -68,7 +68,7 @@ Anthropic, OpenAI, Cursor, Cognition, GitHub, and Google each ship their own age
 | Copilot coding agent | GitHub's cloud | Copilot; Claude and Codex in preview | Yes | From $10/mo | Hosted service |
 | Cursor (now Grok Build) | Mac, Windows, Linux, terminal; cloud from Premium | Cursor's agent | Teams plan | Free; cloud agents from $30/mo | Proprietary |
 | Devin | Desktop app, CLI; a VM per cloud session | Devin; Claude Code, Codex via ACP locally | Teams plan | Free; Pro $20/mo | Proprietary |
-| Jules | Google's cloud VMs | Jules (Gemini) | Not stated | Base plan: 15 tasks/day; Pro and Ultra plans raise it | Hosted service |
+| Jules | Google's cloud VMs | Jules (Gemini) | Not stated | No price listed; base plan 15 tasks/day, more on its Pro and Ultra plans | Hosted service |
 | Warp | Warp's cloud | Warp's agent; Claude Code, Codex in beta | Yes | Free tier; from $20/mo | Hosted service |
 | Vespin | Cloud, your Mac, or Linux | Claude Code, Codex | Yes | Free app; $10/mo of cloud usage included per workspace | Apache-2.0 |
 
