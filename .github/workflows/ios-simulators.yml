@@ -19,13 +19,16 @@ name: iOS simulators
 # runs the flows under `apps/mobile/maestro/` on an iPhone, the iPhone Duo
 # as it boots, folded, and an iPad for the regular-width layout the unfolded
 # Duo shows, since no supported command folds or unfolds the Duo simulator,
-# each on iOS 27.2, and an iPad on iOS 26.5, a release of the iOS 26 the
-# app's deployment target names. Each simulator is pinned to its runtime,
-# because a name alone took the image's first device of that name, which ran
-# iOS 27.0, where the iPad hangs (STAG-7784). Each simulator's flows are split into shards of at most
-# `FLOWS_PER_SHARD`, and each shard is a job of its own, on its own runner
-# and in parallel, because every flow in light and dark on one simulator
-# takes some nine hours, past one job's limit. A shard's screenshots are an
+# each on iOS 27.2. Each simulator is pinned to its runtime, because a name
+# alone took the image's first device of that name, which ran iOS 27.0,
+# where the iPad hangs (STAG-7784). Note that no iOS 26 lane runs here: the
+# image carries no iOS 26 runtime, and the 26.5 one `xcodebuild` downloads
+# stalled in its first boot's data migration and failed as a malformed bundle
+# (run 46744569912), so iOS 26 is checked on the Mac mini. Each simulator's
+# flows are split into shards of at most `FLOWS_PER_SHARD`, and each shard
+# is a job of its own, on its own runner and in parallel, because every flow
+# in light and dark on one simulator takes some nine hours, past one job's
+# limit. A shard's screenshots are an
 # artifact of its own, `mobile-screenshots-<simulator slug>-<shard>`, which
 # `apps/mobile/AGENTS.md` says how to read. The image is GitHub's Xcode 27
 # one, whose label names the Xcode major rather than a macOS version, and
@@ -43,7 +46,7 @@ on:
   workflow_dispatch:
     inputs:
       simulators:
-        description: The simulators to run the flows on, comma-separated, each as `xcrun simctl list devices` names it, pinned to an iOS version after an `@` (`iPhone 18 Pro@27.2`); empty runs the four a pull request runs
+        description: The simulators to run the flows on, comma-separated, each as `xcrun simctl list devices` names it, pinned to an iOS version after an `@` (`iPhone 18 Pro@27.2`); empty runs the three a pull request runs
         type: string
         default: ""
       flows:
@@ -60,7 +63,7 @@ concurrency:
 
 env:
   XCODE_VERSION: "27.2"
-  SIMULATORS: "iPhone 18 Pro@27.2,iPhone Duo@27.2,iPad Pro 11-inch (M5)@27.2,iPad Pro 11-inch (M5)@26.5"
+  SIMULATORS: "iPhone 18 Pro@27.2,iPhone Duo@27.2,iPad Pro 11-inch (M5)@27.2"
 
 jobs:
   shards:
@@ -178,7 +181,8 @@ jobs:
       - name: Unpack the app
         run: tar -xzf "$RUNNER_TEMP/Vespin.app.tgz" -C "$RUNNER_TEMP"
       # Note that the image may not carry every runtime a simulator is
-      # pinned to, iOS 26.5 among them, so a missing one is downloaded.
+      # pinned to, so a missing one is downloaded; iOS 26.5's has not yet
+      # booted once downloaded (run 46744569912).
       - name: Install the simulator's runtime
         if: ${{ matrix.version != '' }}
         env:
