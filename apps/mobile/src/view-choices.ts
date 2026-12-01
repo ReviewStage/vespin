@@ -150,7 +150,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
       // Note that a choice answered once another account is signed in leaves that account's book as it stands.
       if (book.accountId !== accountId) return went;
       const state = client.getQueryData(appStateQuery.queryKey);
-      const read = (state === undefined ? undefined : heldChoices(accountId)(state)) ?? NO_CHOICES;
+      const read = state === undefined ? undefined : heldChoices(accountId)(state);
 
       PENDING.set({
         accountId,
@@ -163,15 +163,15 @@ export function useViewChoice<Key extends ViewChoiceKey>(
     });
   };
 
-  // Note that every delivery of the account's read lets go the choices it carries or moved past, after the draw that read it, which still drew them over it.
+  // Note that every delivery of the account's read lets go the choices whose place it carries or moved, after the draw that read it, which still drew them over it.
   useEffect(() => {
     const book = PENDING.read();
 
     if (accountId === undefined || book.accountId !== accountId) return;
-    const pending = viewChoicesRead(book.pending, rows);
+    const pending = viewChoicesRead(book.pending, heldRows);
 
     if (pending !== book.pending) PENDING.set({ accountId, pending });
-  }, [accountId, rows]);
+  }, [accountId, heldRows]);
 
   // Note that the value is decoded once for the rows read, and once for a choice made, so a record or a list stands as one object across draws until either moves, and an effect over it runs only then.
   const stored = useMemo(

@@ -30,6 +30,14 @@ const BY_NAME: readonly ViewChoiceLiveRow[] = [
   },
 ];
 
+/** The same choice kept for another workspace, whose moves leave this one's alone. */
+const OTHER_PLACE: ViewChoiceLiveRow = {
+  id: "3e1b0f6d-4a5c-4d8e-8f9a-0b1c2d3e4f5a",
+  key: KEY,
+  workspaceId: "7a2d3c0f-4b5e-4f6a-9b8c-1d2e3f4a5b6c",
+  value: MANAGER_SORT.NAME,
+};
+
 /** The choice of the workspace's sort as a reader draws it, over `rows`. */
 function drawn(rows: readonly ViewChoiceLiveRow[], pending: typeof NO_PENDING_VIEW_CHOICES) {
   return viewChoiceDrawn(
@@ -59,7 +67,7 @@ describe("a view choice made on this device", () => {
     );
   });
 
-  it("once kept, stands until the account's read moves, then draws the read", () => {
+  it("once kept, stands while another place moves, and draws the read once its own moves", () => {
     const made = viewChoiceSent(
       NO_PENDING_VIEW_CHOICES,
       BY_NAME,
@@ -71,11 +79,31 @@ describe("a view choice made on this device", () => {
 
     const elsewhere = BY_NAME.map((row) => ({ ...row, value: MANAGER_SORT.RECENT_ACTIVITY }));
     const kept = viewChoiceKept(made.pending, made.sent, BY_NAME);
+    const another = [...BY_NAME, { ...OTHER_PLACE, value: MANAGER_SORT.RECENT_ACTIVITY }];
 
-    expect(drawn(BY_NAME, viewChoicesRead(kept, BY_NAME))).toEqual(
+    expect(drawn(another, viewChoicesRead(kept, another))).toEqual(
       Option.some(MANAGER_SORT.CREATED),
     );
     expect(drawn(elsewhere, viewChoicesRead(kept, elsewhere))).toEqual(
+      Option.some(MANAGER_SORT.RECENT_ACTIVITY),
+    );
+  });
+
+  it("once kept over an unread read, stands over the first read and goes with the next that moves", () => {
+    const made = viewChoiceSent(
+      NO_PENDING_VIEW_CHOICES,
+      [],
+      KEY,
+      WORKSPACE,
+      MANAGER_SORT.CREATED,
+      MINTED[0] ?? "",
+    );
+
+    const first = viewChoicesRead(viewChoiceKept(made.pending, made.sent, undefined), BY_NAME);
+    const elsewhere = BY_NAME.map((row) => ({ ...row, value: MANAGER_SORT.RECENT_ACTIVITY }));
+
+    expect(drawn(BY_NAME, first)).toEqual(Option.some(MANAGER_SORT.CREATED));
+    expect(drawn(elsewhere, viewChoicesRead(first, elsewhere))).toEqual(
       Option.some(MANAGER_SORT.RECENT_ACTIVITY),
     );
   });
