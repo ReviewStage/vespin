@@ -356,7 +356,7 @@ const runsCodex = (device: Device): boolean => device.codexExecutable !== null;
 /** Whether the Mac runs Cursor agents: it registered a Cursor SDK it checked against the pin, which a Linux host and a host from before it never do. */
 const runsCursor = (device: Device): boolean => device.cursorSdk !== null;
 
-/** Whether the machine runs a Start of the provider's models: Claude Code's anywhere, Codex's where it checked a Codex, and Cursor's where it keeps Cursor's SDK. */
+/** Whether the machine runs a Start of the provider's models: Claude Code's anywhere, Codex's where it checked a Codex, Cursor's where it keeps Cursor's SDK, and Gemini's nowhere yet. */
 function macRunsProvider(device: Device, provider: ModelProvider): boolean {
   switch (provider) {
     case MODEL_PROVIDER.ANTHROPIC:
@@ -365,6 +365,8 @@ function macRunsProvider(device: Device, provider: ModelProvider): boolean {
       return runsCodex(device);
     case MODEL_PROVIDER.CURSOR:
       return runsCursor(device);
+    case MODEL_PROVIDER.GOOGLE:
+      return false;
   }
 }
 
@@ -400,11 +402,12 @@ export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   }));
 });
 
-/** Why a Mac that lists no provider of the runtime's refuses its Start: Codex or Cursor not had there yet; Claude Code, which every Mac runs, never so. */
+/** Why a Mac that lists no provider of the runtime's refuses its Start: Codex or Cursor not had there yet, or Gemini, which no Mac runs yet; Claude Code, which every Mac runs, never so. */
 const MISSING_HARNESS_REFUSAL = {
   [CONVERSATION_RUNTIME.CLAUDE_CODE]: LOCAL_AGENT_REFUSAL.NO_HARNESS,
   [CONVERSATION_RUNTIME.CODEX]: LOCAL_AGENT_REFUSAL.CODEX,
   [CONVERSATION_RUNTIME.CURSOR]: LOCAL_AGENT_REFUSAL.CURSOR,
+  [CONVERSATION_RUNTIME.GEMINI]: LOCAL_AGENT_REFUSAL.NO_HARNESS,
 } as const satisfies Record<NativeRuntime, LocalAgentRefusal>;
 
 /** Why a device still setting itself up takes no agent, by where its setup stands. */

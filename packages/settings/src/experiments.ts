@@ -24,6 +24,8 @@ export const EXPERIMENT = {
   INBOX_FEED: "inbox-feed",
   /** Harness switch: a model of another provider's chosen for an agent mid-chat moves it to that provider's harness, a fresh session there handed the chat so far as history. */
   HARNESS_SWITCH: "harness-switch",
+  /** Gemini: Gemini as a fourth harness, on Google's Antigravity CLI, its models in the picker and its API key in Settings › Agents, while it is being built. */
+  GEMINI: "gemini",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -134,6 +136,16 @@ export interface ExperimentEntry {
  * Settings sets it, and every other read treats it as any experiment.
  */
 export const EXPERIMENTS = [
+  {
+    key: EXPERIMENT.GEMINI,
+    // Note that Gemini is the workspace's choice, an exception to the rule above, since its admins decide which providers' agents run in it (Charles, Dec 1).
+    scope: EXPERIMENT_SCOPE.WORKSPACE,
+    listed: false,
+    name: "Gemini",
+    detail: "Run agents on Google's Gemini models, with your own Gemini API key.",
+    owner: "Charles",
+    since: "2026-12-01",
+  },
   {
     key: EXPERIMENT.HARNESS_SWITCH,
     scope: EXPERIMENT_SCOPE.WORKSPACE,

@@ -20,6 +20,7 @@ const PREVIEW_API_KEY_ENVIRONMENT = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "PREVIEW_ANTHROPIC_API_KEY",
   [PROVIDER_KEY_PROVIDER.OPENAI]: "PREVIEW_OPENAI_API_KEY",
   [PROVIDER_KEY_PROVIDER.CURSOR]: "PREVIEW_CURSOR_API_KEY",
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: "PREVIEW_GOOGLE_API_KEY",
 } as const satisfies Record<ProviderKeyProvider, string>;
 
 /** A Preview's stand-in API key for each provider it holds one for; none on any other deployment. */
@@ -144,6 +145,9 @@ export const hostedEnvironment = Layer.effect(
         ),
         [PROVIDER_KEY_PROVIDER.CURSOR]: Config.option(
           Config.Redacted(PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.CURSOR]),
+        ),
+        [PROVIDER_KEY_PROVIDER.GOOGLE]: Config.option(
+          Config.Redacted(PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.GOOGLE]),
         ),
       }),
     }),

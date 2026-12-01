@@ -44,9 +44,12 @@ import { PRODUCT_PLATFORM } from "./analytics/product-events.js";
  * `LIVE_READ.WORKSPACE_MACHINES` read) or approves a host for a workspace,
  * so the service dropped those stand-ins when the floor reached 11, and with
  * them the gates on 4, 6, and 10, since every build it serves reads Cursor,
- * an agent on no task, and a reaction of any kind.
+ * an agent on no task, and a reaction of any kind. A build from 12 on reads
+ * Gemini as a model provider, an agent's runtime, and a harness
+ * (`MODEL_PROVIDER.GOOGLE`, `AGENT_RUNTIME.GEMINI`), so a service may offer
+ * Gemini's models, keys, and agents to it alone until the floor passes 11.
  */
-export const HOSTED_API_VERSION = 11;
+export const HOSTED_API_VERSION = 12;
 
 /** The headers a client names itself in: which app and version, as `platform/version`, and the hosted API version it was built against. */
 export const CLIENT_HEADER = {
