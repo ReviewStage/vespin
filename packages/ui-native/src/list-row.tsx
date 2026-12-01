@@ -118,11 +118,13 @@ import {
   RowPickedContext,
   RowSearchedContext,
   RowSelectedContext,
+  RowSidebarPickedContext,
   RowSystemLookContext,
 } from "./row-open.js";
 import { previewTree, type RowPreview } from "./row-preview-model.js";
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
+import { RowOnSelectionContext, SELECTION_INK } from "./selection-ink.js";
 import { sparedMarksDropped } from "./task-row-fit-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
@@ -209,9 +211,6 @@ export const ROW_TEST_ID = {
 } as const;
 
 type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];
-
-/** The system's primary hierarchical style, which a row's title in the system's sidebar list stands in. */
-const PRIMARY_STYLE = { type: "hierarchical", style: "primary" } as const;
 
 /** The system's secondary hierarchical style, which a row's time in the system's sidebar list stands in. */
 const SECONDARY_STYLE = { type: "hierarchical", style: "secondary" } as const;
@@ -497,14 +496,15 @@ export function choiceContent(
 export function RowTime({ at, now }: { readonly at: number; readonly now: number | undefined }) {
   const colors = useColors();
   const system = useContext(RowSystemLookContext);
+  const onSelection = useContext(RowOnSelectionContext);
 
-  // Note that a time in the system's sidebar list stands in the system's secondary style, so the sidebar's selection turns it as it turns its own rows' words, where the muted ink vanished on the copper of a selected task.
+  // Note that a time in the system's sidebar list stands in the system's secondary style, as its rows' quieter words do, and on the sidebar's selection in the selection's one ink, as the row's title, since the secondary style stood pale on the copper fill.
   return (
     <Text
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        foregroundStyle(system ? SECONDARY_STYLE : colors.TEXT_MUTED),
+        foregroundStyle(onSelection ? SELECTION_INK : system ? SECONDARY_STYLE : colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
@@ -706,6 +706,7 @@ export function RowFrame({
   const open = useContext(RowOpenContext);
   const selected = useContext(RowSelectedContext) === id;
   const system = useContext(RowSystemLookContext);
+  const sidebarPicked = useContext(RowSidebarPickedContext);
   const disclosure = useContext(RowDisclosedContext);
   const disclosed = disclosure !== undefined;
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
@@ -783,19 +784,24 @@ export function RowFrame({
   });
 
   const pickedHere = pickedRows?.has(id) === true;
+  // Note that a row the system's sidebar list stands selected tells its words and marks so, so each takes the selection's one ink (`RowOnSelectionContext`), as the system turns the title itself.
+  const onSelection = system && sidebarPicked === id;
 
   // Note that in a pick list every row keeps the check's room at its end, picked or not, so its words never shift as a pick comes and goes.
-  const shown =
-    pickedRows === undefined ? (
-      row
-    ) : (
-      <HStack spacing={SPACE.ROW}>
-        {row}
-        <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
-          <PickedCheck />
+  const shown = (
+    <RowOnSelectionContext value={onSelection}>
+      {pickedRows === undefined ? (
+        row
+      ) : (
+        <HStack spacing={SPACE.ROW}>
+          {row}
+          <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
+            <PickedCheck />
+          </HStack>
         </HStack>
-      </HStack>
-    );
+      )}
+    </RowOnSelectionContext>
+  );
 
   const frameModifiers = [
     ...(pickedHere ? [accessibilityAddTraits(["isSelected"])] : []),
@@ -984,7 +990,7 @@ export function RowHead({
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_TITLE, weight }),
         // Note that a title in the system's sidebar list stands in the system's primary style, so the sidebar's own selection turns it as it turns its own rows' words.
-        foregroundStyle(system ? PRIMARY_STYLE : ink),
+        foregroundStyle(system ? SELECTION_INK : ink),
         lineLimit(lines.title),
       ]}
     />
