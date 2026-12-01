@@ -1,0 +1,2 @@
+flow: 1 thread-composer-field refs (5ec37a7134)
+p4374-iphone-light-manager-chat-dock-c: fails 1 shots 5 Assert that "Chat line 6 keeps.*" is visible... FAILED
