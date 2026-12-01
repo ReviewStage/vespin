@@ -68,7 +68,7 @@ env:
     visible: "Thread"
     timeout: 10000
 - tapOn:
-    id: "composer-field"
+    id: "thread-composer-field"
 - assertVisible: "space"
 - tapOn: "Back"
 - extendedWaitUntil:
