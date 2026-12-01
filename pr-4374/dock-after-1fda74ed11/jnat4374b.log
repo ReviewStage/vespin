@@ -1,0 +1,84 @@
+4374 pinned to 1fda74ed11 (wanted 1fda74ed11c39d2a9628f6be7f3b3364edb2bd23)
+built main 58d558472a + #stag4374 1fda74ed11 as 73a613037d
+fix guard: main merged 58d558472a (test(mobile): reach six Maestro flows where the iPad now stands them (#11823)); git log --oneline -3: 73a613037d9 Merge remote-tracking branch 'pr/stag4374' into HEAD|58d558472a6 test(mobile): reach six Maestro flows where the iPad now stands them (#11823)|d22dda7244e test(mobile): reach the Maestro flows' rows, threads, and queue capsule where the fixture now stands them (#11707)|
+fix guard: keyboardLayoutGuide lines: 367:    let guide = host.keyboardLayoutGuide|
+fix guard: CADisplayLink lines in keyboard-dock (expect none): none
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+fixture patch: True
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 06:37:47 25869 MB
+curve 06:38:17 25767 MB
+curve 06:38:47 23666 MB
+curve 06:39:17 23359 MB
+curve 06:39:48 23354 MB
+curve 06:40:18 23346 MB
+curve 06:40:48 23280 MB
+curve 06:41:18 23007 MB
+curve 06:41:48 22450 MB
+curve 06:42:18 22273 MB
+curve 06:42:49 22234 MB
+curve 06:43:19 22110 MB
+curve 06:43:49 21959 MB
+curve 06:44:19 21907 MB
+curve 06:44:49 21828 MB
+curve 06:45:19 21804 MB
+curve 06:45:50 21777 MB
+curve 06:46:20 21762 MB
+curve 06:46:50 21735 MB
+curve 06:47:20 21712 MB
+curve 06:47:50 21695 MB
+curve 06:48:20 21669 MB
+curve 06:48:50 21649 MB
+curve 06:49:21 21420 MB
+curve 06:49:51 21382 MB
+curve 06:50:21 21368 MB
+curve 06:50:51 21331 MB
+curve 06:51:21 21296 MB
+curve 06:51:51 21263 MB
+curve 06:52:22 21241 MB
+curve 06:52:52 21153 MB
+curve 06:53:22 21069 MB
+curve 06:53:52 20889 MB
+curve 06:54:22 20348 MB
+curve 06:54:52 20237 MB
+curve 06:55:23 20049 MB
+curve 06:55:53 19952 MB
+curve 06:56:23 19850 MB
+curve 06:56:53 19702 MB
+curve 06:57:23 19695 MB
+curve 06:57:54 19669 MB
+curve 06:58:24 19603 MB
+curve 06:58:54 19633 MB
+curve 06:59:24 19520 MB
+curve 06:59:54 19480 MB
+curve 07:00:24 19473 MB
+curve 07:00:54 19406 MB
+curve 07:01:25 19411 MB
+curve 07:01:55 19380 MB
+curve 07:02:25 19341 MB
+curve 07:02:55 19221 MB
+curve 07:03:25 19222 MB
+curve 07:03:55 19220 MB
+curve 07:04:26 19158 MB
+BUILD EXIT 0 07:04:56
+sizes: Assets.car 25460168 bytes (main Vmain26.app 25460712), .app 130564 KB (main 130124 KB), zipped .app 49689957 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnat4374b.app: replacing existing signature
+p4374-iphone-light-manager-chat-dock: fails 1 shots 3 Tap on id: composer-field... FAILED
+p4374-iphone-light-answer: fails 0 shots 18 
+p4374-iphone-light-new-task: fails 0 shots 9 
+p4374-iphone-light-manager-thread: fails 1 shots 2 Assert that "On it. The invitations agent has its pull request open.*" is visible... FAILED
+p4374-iphone-light-dock-bounds: fails 1 shots 3
+  bounds at manager-chat-from-thread: 'Chat line 6' [64,726][386,772]
+p4374-ipad27-light-new-task: fails 0 shots 9 
+p4374-ipad27-light-description-edit: fails 0 shots 11 
+p4374 idle trace (after): open flow FAILED: 
+p4374-ipad27-light-manager-thread-landscape: fails 1 shots 7 Tap on "Reply in thread"... FAILED
+  p4374 landscape Send tap: 07:33:17.219 [ INFO] maestro.Maestro.tap-HgV9Ck0: Tapping on element:  UiElement(treeNode=TreeNode(attributes={accessibilityText=Send, title=, value=, text=, hintText=, resource-id=arrow.up, bounds=[7|07:33:30.033 [ INFO] maestro.Maestro.tap-HgV9Ck0: Tapping on element:  UiElement(treeNode=TreeNode(attributes={accessibilityText=Left before it ships: a Resend button on pending invites, and the audit|
+p4374-iphone-light-kb-PORTRAIT: fails 1 shots 3 Tap on id: composer-field... FAILED
+  p4374-iphone-light-kb-PORTRAIT keyboard up, orientation PORTRAIT: screen [0,0][402,874]; composer-field missing; Send [340,784][384,828]; keyboard top 784; Send bottom 828 > keyboard top 784
+p4374-iphone-light-kb-LANDSCAPE_LEFT: fails 1 shots 3 Tap on id: composer-field... FAILED
+  p4374-iphone-light-kb-LANDSCAPE_LEFT keyboard up, orientation LANDSCAPE_LEFT: screen [0,0][874,402]; composer-field missing; Send [735,326][779,370]; keyboard top 326; Send bottom 370 > keyboard top 326
