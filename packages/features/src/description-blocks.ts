@@ -172,10 +172,13 @@ function seenLetters(markdown: string): SeenLetters {
   let text = "";
   const at: number[] = [];
 
+  // Note that the parse counts no leading byte order mark, as `blocksIn` reads it.
+  const shift = markdown.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK.length : 0;
+
   const visit = (node: Nodes) => {
     if (node.type === "text" || node.type === "inlineCode" || node.type === "code") {
-      const start = node.position?.start.offset ?? 0;
-      const written = markdown.slice(start, node.position?.end.offset ?? start);
+      const start = (node.position?.start.offset ?? 0) + shift;
+      const written = markdown.slice(start, (node.position?.end.offset ?? 0) + shift);
 
       const lead =
         node.type === "text" && written !== node.value ? NOWHERE : written.indexOf(node.value);

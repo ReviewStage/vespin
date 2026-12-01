@@ -69,4 +69,5 @@ test("words selected in the drawn field stand over the same words in the Markdow
 
   // A letter selected stands over the words it is, never a mark that spells the same letter, such as a ticked box's.
   assert.deepEqual(drawnSpan("x", "- [x] **x**", 0, 1), { from: 8, to: 9, quote: "x" });
+  assert.deepEqual(drawnSpan("x", "\uFEFF- [x] **x**", 0, 1), { from: 9, to: 10, quote: "x" });
 });
