@@ -6,6 +6,10 @@
 # move the page beside it (`to-row.yaml`). Then the way is chosen by what
 # the screen shows rather than by the device, since an iPad and an unfolded
 # iPhone Duo alike stand the picker: where `SCOPE` stands, it is a segment.
+# Once settled, where `SHOWN` still stands beside it as a segment, `SCOPE`
+# is the one selected and `SHOWN` no longer is, so a draw carrying the scope
+# before the tap that turned the control back fails here (vjnat11506, where
+# Open stayed selected after a tap on Reminders).
 appId: dev.vespin.ios
 ---
 - repeat:
@@ -26,3 +30,13 @@ appId: dev.vespin.ios
 - tapOn: ${SCOPE}
 - waitForAnimationToEnd:
     timeout: 5000
+- runFlow:
+    when:
+      visible: ${SHOWN}
+    commands:
+      - assertVisible:
+          text: ${SCOPE}
+          selected: true
+      - assertVisible:
+          text: ${SHOWN}
+          selected: false
