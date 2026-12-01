@@ -4,7 +4,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { CONFIRM_LOSS } from "@repo/ui";
 
 /**
- * skills-model.ts -- Settings › Skills as the window draws it, judged without drawing: a Delete's weight, over the page's shared words and rows (`@repo/features/skills-settings-words`), and Add skill's own judgment shared with the iOS app (`@repo/features/skill-install-model`).
+ * skills-model.ts -- Settings › Skills as the window draws it, judged without drawing: a Delete's weight, over the page's shared words and rows (`@repo/features/skills-settings-words`), and Create skill's own judgment shared with the iOS app (`@repo/features/skill-form-model`).
  *
  * The page lists the workspace's skills, then the account's own, the same
  * split the Automations list makes, because whose a skill is decides who

@@ -1,5 +1,5 @@
 /**
- * skill-form-model.ts -- Settings › Skills' Create skill form judged without drawing, on the desktop, the web, and the iOS app alike: whether its source box may Fill, what a paste into the empty Instructions fills in, whether the form may be sent, what it says of a name off the rule, of files a draft left out or a save drops, and what each draft's wait or failure says.
+ * skill-form-model.ts -- Settings › Skills' Create skill form judged without drawing, on the desktop, the web, and the iOS app alike: whether its source box may Fill, what a paste into the empty Instructions fills in, whom it creates for, whether the form may be sent, what it says of a name off the rule, of files a draft left out or a save drops, and what each draft's wait or failure says.
  *
  * The form opens empty for a new skill, or filled from an installed
  * skill's `SKILL.md` to edit it (`skill-form.ts`). The box at its head
@@ -22,12 +22,17 @@ import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillDraftView,
 } from "./installed-skill-view.js";
-import { INSTALLED_SKILL_MAIN_FILE } from "./installed-skill-wire.js";
+import {
+  INSTALLED_SKILL_MAIN_FILE,
+  INSTALLED_SKILL_SCOPE,
+  type InstalledSkillScope,
+} from "./installed-skill-wire.js";
 import { readSkillFile, SKILL_NAME_RULE } from "./skill-file.js";
 import { type SkillForm, skillFormOf } from "./skill-form.js";
 import { parseSkillPaste } from "./skill-paste.js";
-import { failureLine, SKILLS_LINE } from "./skills-settings-words.js";
+import { everyoneIn, failureLine, SKILLS_LINE } from "./skills-settings-words.js";
 import { readFailedWords } from "./words.js";
+import type { Workspace } from "./workspace-wire.js";
 
 /** What a change to Instructions asks of the form. */
 export const INSTRUCTIONS_CHANGE = {
@@ -105,6 +110,17 @@ export function sentForm(form: SkillForm): SkillForm {
     description: form.description.trim(),
     instructions: form.instructions.trim(),
   };
+}
+
+/** The scopes the form offers: the account's own, and the workspace's to any member outside a personal workspace. */
+export function installScopes(
+  workspace: Workspace,
+): readonly { readonly value: InstalledSkillScope; readonly label: string }[] {
+  const mine = { value: INSTALLED_SKILL_SCOPE.PERSONAL, label: SKILLS_LINE.ONLY_YOU };
+
+  if (workspace.personal === true) return [mine];
+
+  return [mine, { value: INSTALLED_SKILL_SCOPE.WORKSPACE, label: everyoneIn(workspace) }];
 }
 
 /** What the form says of the files a draft left out, which no skill made here keeps; nothing where it left none. */

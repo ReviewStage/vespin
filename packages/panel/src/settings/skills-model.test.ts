@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
-import { installScopes } from "@repo/features/skill-install-model";
+import { installScopes } from "@repo/features/skill-form-model";
 import {
   failureLine,
   fencedSkillFile,

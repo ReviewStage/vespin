@@ -106,8 +106,6 @@ export const installedSkillPreviewViewSchema = EffectSchema.Union([
   pasteFailed,
 ]);
 
-export type InstalledSkillPreviewView = typeof installedSkillPreviewViewSchema.Type;
-
 /** The skills an install made, or why it made none. */
 export const installedSkillInstallViewSchema = EffectSchema.Union([
   installedSkillInstallAnswerSchema,

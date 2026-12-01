@@ -22,12 +22,12 @@ import {
   formOfInstalled,
   formSendable,
   INSTRUCTIONS_CHANGE,
+  installScopes,
   instructionsChange,
   leftOutLine,
   nameProblem,
   sentForm,
 } from "@repo/features/skill-form-model";
-import { installScopes } from "@repo/features/skill-install-model";
 import { failureLine, SKILLS_LINE } from "@repo/features/skills-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
