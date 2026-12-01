@@ -12,7 +12,7 @@ import {
   ThreadPage,
   useMinute,
 } from "@repo/ui-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { type Href, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo } from "react";
 import { useMemberPictures } from "../member-pictures.js";
 import { LINK_OPENS, useOpenLink } from "../open-link.js";
@@ -120,7 +120,22 @@ export function NewPageCommentScreen() {
     [page, version, path, quote, section],
   );
 
-  return <NewPageComment taskId={task} spot={spot} title={title} />;
+  // Note that the field's own route is kept for a refused start, which opens it again in its thread's place.
+  const field = useMemo<Href>(
+    () => ({
+      pathname: PAGE_COMMENT_ROUTE.NEW,
+      params: {
+        task,
+        page,
+        version,
+        title,
+        ...(path === undefined ? undefined : { path, quote, section }),
+      },
+    }),
+    [task, page, version, title, path, quote, section],
+  );
+
+  return <NewPageComment taskId={task} spot={spot} title={title} field={field} />;
 }
 
 /** A new thread on a page, as `NewPageCommentScreen` describes it. */
@@ -128,10 +143,13 @@ function NewPageComment({
   taskId,
   spot,
   title,
+  field,
 }: {
   readonly taskId: string;
   readonly spot: PageSpot;
   readonly title: string;
+  /** The field's own route, which a refused start opens again in its thread's place. */
+  readonly field: Href;
 }) {
   const router = useRouter();
   const half = useSheetAtHalf();
@@ -139,7 +157,7 @@ function NewPageComment({
   // Note that a link opens on the tabs under the sheet, closing it, as a thread's does.
   const openLink = useOpenLink(overview?.task.workspaceId, LINK_OPENS.OUT_OF_SHEET);
   const task = overview?.task.id ?? taskId;
-  const start = usePageCommentStart(task, spot);
+  const start = usePageCommentStart(task, spot, field);
   const path = commentPath(overview);
 
   // Note that the thread opens in this screen's place as the start goes, drawn under the id the start chose.

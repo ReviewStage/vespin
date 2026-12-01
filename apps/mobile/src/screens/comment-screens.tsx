@@ -68,6 +68,7 @@ import {
   useTaskCommentsHeld,
   useTaskCommentsRetry,
 } from "../tasks/use-comments.js";
+import { useStandingPageThread } from "../tasks/use-page-comments.js";
 import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider } from "../use-pictures.js";
@@ -423,6 +424,9 @@ function CommentThread({
       standingThreads.delete(id);
     };
   }, [standing, id, router]);
+
+  // Note that a page's thread stands for its own field too, which a refused start opens again in its place.
+  useStandingPageThread(pageId === undefined ? undefined : id, standing);
 
   const agents = commentAgents([...(overview?.agents ?? []), ...(overview?.archived ?? [])]);
 

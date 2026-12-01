@@ -10,6 +10,9 @@
  * after a lost answer start one thread. The words typed are kept for the
  * spot they were typed on until they go, and again where the service
  * refused them, so Comment pressed again on the same words opens on them.
+ * A start the service refused, or never answered, puts its field back in
+ * the place of the thread it opened, where that thread still stands in
+ * front, with why in the field's head, as a description's start does.
  * Note that they are let go when the account signs out, as an agent's
  * composer drafts are (`composer-drafts.ts`), and a refusal answered after
  * that keeps nothing, so the next account signed in never opens on
@@ -25,6 +28,7 @@ import type { PageMark } from "@repo/features/page-pick";
 import { ACT_KIND } from "@repo/host/acts";
 import { BUZZ, buzz, NOTICE_KIND, useFailureNotices } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
+import { type Href, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import {
@@ -54,11 +58,12 @@ interface SentStart extends SentReply {
   readonly threadId: string;
 }
 
-/** A new thread's draft on one spot of a page: its words, the pictures picked for it, and the start the service refused or never answered, so the same words go again under its key. */
+/** A new thread's draft on one spot of a page: its words, the pictures picked for it, and the start the service refused or never answered, with why, so the same words go again under its key. */
 interface PageDraft {
   readonly words: string;
   readonly pictures: readonly HeldPicture[];
   readonly sent: SentStart | undefined;
+  readonly note?: string | undefined;
 }
 
 /** What a draft on the page whole is kept under in place of an element's path and words, which are never empty. */
@@ -66,6 +71,9 @@ const WHOLE_PAGE = "";
 
 /** Each new thread's draft, by the page, then the element's path, then the words selected, so it outlives the sheet it was typed in. */
 const pageDrafts = new Map<string, Map<string, Map<string, PageDraft>>>();
+
+/** What puts another screen in the place of each page thread standing in front, by the thread's id, so a refused start opens its field again there. */
+const standingPageThreads = new Map<string, (to: Href) => void>();
 
 /** Whether an account stood signed in when the root last looked, so a sign-out is seen as it happens. */
 let wasSignedIn = false;
@@ -86,6 +94,20 @@ function followPageDraftsAccount(signedIn: boolean): void {
 /** Lets every page comment draft go when the account signs out, so the next account's fields open empty. */
 export function usePageDraftsSignOut(signedIn: boolean): void {
   useEffect(() => followPageDraftsAccount(signedIn), [signedIn]);
+}
+
+/** Holds a page's thread, by its id, as standing in front while `standing`, so a refused start of it opens its field again in its place; none for a thread on no page. */
+export function useStandingPageThread(threadId: string | undefined, standing: boolean): void {
+  const router = useRouter();
+
+  useEffect(() => {
+    if (threadId === undefined || !standing) return;
+    standingPageThreads.set(threadId, (to) => router.replace(to));
+
+    return () => {
+      standingPageThreads.delete(threadId);
+    };
+  }, [threadId, standing, router]);
 }
 
 /** The draft kept on one spot of a page; none kept. */
@@ -164,16 +186,17 @@ export interface PageCommentStart {
 
 /**
  * A new thread on a spot of one of a task's pages, as the module's head
- * says. A send the service refused, or never answered, says why in the
- * failure notice, since the thread it opened stands in the field's place,
- * and keeps the words, the pictures, and their key on the spot.
+ * says. A send the service refused, or never answered, keeps the words, the
+ * pictures, their key and why on the spot, and opens the field again at
+ * `field` in the place of the thread it opened where that still stands in
+ * front, or says why in the failure notice anywhere else.
  */
-export function usePageCommentStart(taskId: string, spot: PageSpot): PageCommentStart {
+export function usePageCommentStart(taskId: string, spot: PageSpot, field: Href): PageCommentStart {
   const acts = useHostActs();
   const write = useWrite();
   const notices = useFailureNotices();
   const [words, setLocal] = useState(() => draftOf(spot)?.words ?? "");
-  const [note, setNote] = useState<string | undefined>(undefined);
+  const [note, setNote] = useState(() => draftOf(spot)?.note);
   // Note that a second tap before the sheet has moved on would start the thread twice, so the send in flight is held here.
   const inFlight = useRef(false);
 
@@ -181,7 +204,7 @@ export function usePageCommentStart(taskId: string, spot: PageSpot): PageComment
     held: draftOf(spot)?.pictures ?? [],
     keep: (held) => {
       const was = draftOf(spot);
-      keepDraft(spot, { words: was?.words ?? "", pictures: held, sent: was?.sent });
+      keepDraft(spot, { ...was, words: was?.words ?? "", pictures: held, sent: was?.sent });
     },
   });
 
@@ -189,7 +212,7 @@ export function usePageCommentStart(taskId: string, spot: PageSpot): PageComment
     const onWords = (next: string) => {
       setLocal(next);
       const was = draftOf(spot);
-      keepDraft(spot, { words: next, pictures: was?.pictures ?? [], sent: was?.sent });
+      keepDraft(spot, { ...was, words: next, pictures: was?.pictures ?? [], sent: was?.sent });
     };
 
     const send = (typed: string): string | undefined => {
@@ -253,10 +276,14 @@ export function usePageCommentStart(taskId: string, spot: PageSpot): PageComment
               (since?.words ?? "").trim() === "" &&
               (since?.pictures.length ?? 0) === 0
             ) {
-              keepDraft(spot, { words: kept, pictures: carried, sent: start });
+              keepDraft(spot, { words: kept, pictures: carried, sent: start, note: why });
             }
 
-            if (!noticed) notices.say({ kind: NOTICE_KIND.REFUSED, words: why });
+            const reopen =
+              sentUnder === signOuts ? standingPageThreads.get(start.threadId) : undefined;
+
+            if (reopen !== undefined) reopen(field);
+            else if (!noticed) notices.say({ kind: NOTICE_KIND.REFUSED, words: why });
           },
           went: BUZZ.SUCCESS,
         },
@@ -275,5 +302,5 @@ export function usePageCommentStart(taskId: string, spot: PageSpot): PageComment
       send,
       note,
     };
-  }, [acts, write, notices, taskId, spot, words, note, pictures]);
+  }, [acts, write, notices, taskId, spot, field, words, note, pictures]);
 }
