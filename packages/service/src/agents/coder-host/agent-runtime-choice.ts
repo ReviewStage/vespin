@@ -1,5 +1,5 @@
 /**
- * agent-runtime-choice.ts -- the runtime a coding agent runs on, decided once as it starts, and who pays for each of its turns, chosen afresh at every launch.
+ * agent-runtime-choice.ts -- the runtime a coding agent runs on, decided as it starts and changed only by a switch to another provider's model, and who pays for each of its turns, chosen afresh at every launch.
  *
  * An agent runs on a native harness when, and only when, that provider's
  * plan or the account's API key for it pays for it. The plan is offered to

@@ -1171,7 +1171,8 @@ const findMessageBeforeSwitch = SqlSchema.findAll({
       const marks = alias(messages, "switch_marks");
 
       const latest = db
-        .select({ seq: max(marks.seq) })
+        // Note that the sequence is selected bare, because Drizzle's `max` casts it to text, which no bigint compares with.
+        .select({ seq: sql<number | null>`max(${marks.seq})` })
         .from(marks)
         .where(
           and(

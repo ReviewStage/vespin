@@ -3559,16 +3559,20 @@ export function runUpdateAgent(
       const choice = accepted === undefined ? undefined : Result.getOrUndefined(accepted);
       const member = yield* askingMember(caller);
 
-      // Note that a switch is written on its own, before the rest, so one refused changes nothing.
+      // Note that a switch is written on its own, before the rest, so one refused changes nothing, and the
+      // rest is written on the agent as it moved, which the answer names.
+      let standingAgent = found.value.agent;
+
       if (switching && choice !== undefined) {
         const moved = yield* Effect.result(
-          switchedAgent(call.writer, member, found.value.agent, choice, call.summaryModel),
+          switchedAgent(call.writer, member, standingAgent, choice, call.summaryModel),
         );
 
         if (Result.isFailure(moved)) return agentToolRejected(switchRefusalWords(moved.failure));
+        standingAgent = moved.success;
       }
 
-      const written = yield* changedAgent(member, found.value.agent, {
+      const written = yield* changedAgent(member, standingAgent, {
         title,
         choice: switching ? undefined : choice,
         pinned,

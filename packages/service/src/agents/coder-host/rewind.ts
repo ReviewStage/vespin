@@ -141,8 +141,10 @@ const restoredForRewind = /* @__PURE__ */ Effect.fnUntraced(function* (
  * above, its files put back too where `restoreFiles` asks. Refused where
  * the caller may not write to the agent, where no such line stands, where
  * the line sits inside a turn's work, where a voice call stands on the
- * agent, where it runs on Cursor, whose session no cut resumes yet, or
- * where the files are asked back and no snapshot of them stands.
+ * agent, where it runs on Cursor, whose session no cut resumes yet, where
+ * the line stands before the agent's latest switch to another harness
+ * (`switch.ts`), or where the files are asked back and no snapshot of them
+ * stands.
  */
 export const rewoundAgent = /* @__PURE__ */ Effect.fn("web/rewoundAgent")(function* (
   account: string,

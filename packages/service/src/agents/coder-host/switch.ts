@@ -109,8 +109,10 @@ export function harnessOfModel(model: string): Harness | undefined {
 /**
  * Whether the agent's goal still runs, as its transcript's newest page
  * leaves it (`readGoal`): one its harness keeps across turns, active and
- * not ended. Note that a harness that runs a goal only through the turn it
- * was set in is caught as a turn under way.
+ * not ended; a page that does not read counts as one running. Note that a
+ * harness that runs a goal only through the turn it was set in is caught as
+ * a turn under way, and that a goal set before the newest page is read as
+ * that page's moves of it leave it (`older`).
  */
 const goalRunning = (agent: Agent, from: Harness) =>
   Effect.gen(function* () {
@@ -125,7 +127,8 @@ const goalRunning = (agent: Agent, from: Harness) =>
       AGENT_BOUNDS.MESSAGES_PAGE,
     );
 
-    if (!page.ok) return false;
+    // Note that a page the vocabulary refuses says nothing of the goal, so it reads as one running, and the switch waits.
+    if (!page.ok) return true;
 
     const messages = yield* transcriptMessagesOf(target, page.value);
 
@@ -159,7 +162,7 @@ function historyCounted(history: SwitchHistory) {
  * The agent moved to the choice given, a model of another provider's than
  * its harness runs, as above; refused where it may not be. The caller has
  * checked the choice against the catalog and that the workspace has the
- * switch on.
+ * switch on, which is asked again here.
  */
 export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(function* (
   writer: Effect.Effect<StoreWriter>,
@@ -169,6 +172,12 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
   summaryModel: SummaryModelOf | undefined,
 ): Effect.fn.Return<Agent, HostedRefusal, DatabaseServices> {
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  // Note that the callers ask first, so this answers only a caller that did not, as another provider's model always was.
+  if (!(yield* hostedStoreOrUnavailable(harnessSwitchOn(agent)))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
   const routing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));
   const from = harnessOf(Option.getOrUndefined(routing)?.runtime);
   const to = harnessOfModel(choice.model);
@@ -238,7 +247,8 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
 
   if (busy !== undefined) return yield* refused(busy, HOSTED_REFUSAL.AGENT_NOT_READY);
 
-  // The history is fitted to the new window, and its oldest steps summarized, before anything changes.
+  // The history is fitted to the window the first launch on the new harness fits its replay to, the same
+  // the restart's replay is (`runner-sessions.ts`), and its oldest steps summarized, before anything changes.
   const windowTokens = contextWindowOf(
     [],
     choice.model,
