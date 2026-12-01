@@ -307,7 +307,11 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   bar items (`Stack.Toolbar`, `Stack.SearchBar` with `integratedButton`, a
   split view's `ToolbarItem`s), which iOS 26 draws as round glass; the back
   button is the chevron alone, and a column's ⋯ is its glyph alone
-  (`BarMenuItem`), never a menu's own button inside the bar's glass. In a
+  (`BarMenuItem`), never a menu's own button inside the bar's glass. An iPad's
+  columns stand one bar each, on one row: the sidebar's holds the system's
+  own sidebar button, and the list's, whose UIKit bar stands aside under its
+  SwiftUI one, leads with Show Sidebar in that button's place while the
+  sidebar is folded (`ShowSidebarContext`), in the system's words and symbol. In a
   compact window's stack, a bar's menu, such as View options or a page's ⋯,
   is the same SwiftUI menu hosted as the bar's item (`StackBarMenu`), as the
   switcher stands, so its choices lead with their own marks (a status's ring
