@@ -834,6 +834,51 @@ function GroupHeader({
       />
     );
 
+  const figures =
+    progress !== undefined ? (
+      <Text
+        modifiers={[
+          ...(sidebar ? [] : [font({ textStyle })]),
+          monospacedDigit(),
+          foregroundStyle(colors.TEXT_MUTED),
+          accessibilityLabel(progress.heard),
+          ...rolling,
+        ]}
+      >
+        {`${progress.done}/${progress.total}`}
+      </Text>
+    ) : count === undefined ? null : (
+      <Text
+        modifiers={[
+          ...(sidebar ? [] : [font({ textStyle })]),
+          monospacedDigit(),
+          foregroundStyle(colors.TEXT_MUTED),
+          ...rolling,
+        ]}
+      >
+        {String(count)}
+      </Text>
+    );
+
+  // Note that a sidebar head's words stand in the system's own sidebar header, as Mail's and Files' heads do, on one line cut short rather than wrapped but at an accessibility size, so its count and + keep their column.
+  const words = (
+    <Text
+      modifiers={
+        sidebar
+          ? [lineLimit(stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD)]
+          : [
+              font({ textStyle, weight: group ? "bold" : "medium" }),
+              foregroundStyle(group ? colors.TEXT : colors.TEXT_MUTED),
+            ]
+      }
+    >
+      {title}
+    </Text>
+  );
+
+  // Note that at an accessibility size a sidebar head's count stands under its title, as a row's end stands under its title there, so the title keeps the room its words wrap in rather than breaking a word letter by letter.
+  const countUnder = sidebar && stacked;
+
   // Note that the header's whole row takes a press, its blank run after the count among it, since a plain button otherwise answers only where it draws.
   // Note that the header is heard as one heading, its title and count together, so VoiceOver's Headings rotor moves from section to section.
   return (
@@ -852,53 +897,21 @@ function GroupHeader({
         ) : (
           <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
         )}
-        {/* Note that a sidebar head's words stand in the system's own sidebar header, as Mail's and Files' heads do, on one line cut short rather than wrapped but at an accessibility size, so its count and + keep their column. */}
-        <Text
-          modifiers={
-            sidebar
-              ? [
-                  lineLimit(
-                    stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD,
-                  ),
-                ]
-              : [
-                  font({ textStyle, weight: group ? "bold" : "medium" }),
-                  foregroundStyle(group ? colors.TEXT : colors.TEXT_MUTED),
-                ]
-          }
-        >
-          {title}
-        </Text>
+        {countUnder ? (
+          <VStack alignment="leading" spacing={SPACE.TIGHT / 2}>
+            {words}
+            {figures}
+          </VStack>
+        ) : (
+          words
+        )}
       </HStack>
       {mark === undefined ? null : (
         <ToneGlyph glyph={mark.symbol} tone={mark.tone} textStyle={textStyle} hidden />
       )}
       {/* Note that a sidebar head's count stands at its end, in the trailing column its rows' counts stand in, before its + and the system's chevron, as Notes counts a folder before its chevron. */}
       {sidebar ? <Spacer /> : null}
-      {progress !== undefined ? (
-        <Text
-          modifiers={[
-            ...(sidebar ? [] : [font({ textStyle })]),
-            monospacedDigit(),
-            foregroundStyle(colors.TEXT_MUTED),
-            accessibilityLabel(progress.heard),
-            ...rolling,
-          ]}
-        >
-          {`${progress.done}/${progress.total}`}
-        </Text>
-      ) : count === undefined ? null : (
-        <Text
-          modifiers={[
-            ...(sidebar ? [] : [font({ textStyle })]),
-            monospacedDigit(),
-            foregroundStyle(colors.TEXT_MUTED),
-            ...rolling,
-          ]}
-        >
-          {String(count)}
-        </Text>
-      )}
+      {countUnder ? null : figures}
       {sidebar ? null : <Spacer />}
       {/* Note that the fold chevron stands at the header's trailing end, as Mail's mailboxes, Files' sidebar and Reminders' groups fold, and as a parent row's disclosure stands its own. It is one glyph turned as the section folds, as Mail turns its own, so the turn reads as motion and no frame of it stands between two glyphs, where swapping the open glyph for the folded one crossfaded them. */}
       {folded === undefined ? null : (
@@ -974,9 +987,10 @@ function SectionAddButton({
 }
 
 /**
- * The room a sidebar head's + takes, kept where the head adds nothing, so
- * its count stands in the column the counts of heads with a + stand in.
- * Never heard or pressed.
+ * The room a sidebar head's + takes: under its +, which stands over it, and
+ * kept where the head adds nothing, so its count stands in the column the
+ * counts of heads with a + stand in. Its height is none, so the head stands
+ * its words' height. Never heard or pressed.
  */
 function SectionAddRoom() {
   return (
@@ -1119,6 +1133,7 @@ export function ListSection({
   const folded = held ?? own;
   const look = useContext(ListLookContext);
   const sidebar = look === LIST_LOOK.SIDEBAR;
+  const stacked = useAccessibilitySize();
   const parted = useContext(SectionPartedContext);
   const reduceMotion = useReduceMotion();
   const inset = useRowInset();
@@ -1214,11 +1229,17 @@ export function ListSection({
   // Note that a lone + stands over the header's trailing end rather than beside it, so its 44 pt target lays out nothing and the header keeps its title's height, as a section with no + does; a press is taken across the whole of the overlay's own frame, where a target padded back to its glyph's height answered only inside it. The header keeps the +'s width clear at its end, so a long title or count at a large text size wraps before it rather than running under it. A section with words beside its +, such as Show all, stands them in a row after the header, since their width is the words'.
   const words = more ?? act;
 
-  // Note that in the system's sidebar list the + stands after the head's count, in a slot every counted head keeps, the + or its room alike, so the counts, the +s and the system's chevrons each stand in one column down the sidebar, as Mail's counts stand.
+  // Note that in the system's sidebar list the + stands after the head's count, in a slot every counted head keeps, the + or its room alike, so the counts, the +s and the system's chevrons each stand in one column down the sidebar, as Mail's counts stand; at an accessibility size, where the count stands under the title, a head with no + keeps no room for one.
+  // Note too that the + stands over its room rather than in the row, as the lone + stands elsewhere, so its 44 pt target lays out nothing and a head with a + stands as tall as one without.
   const addSlot =
     add !== undefined ? (
-      <SectionAddButton add={add} sidebar={sidebar} />
-    ) : shown === undefined && progress === undefined ? null : (
+      <Overlay alignment="center">
+        <SectionAddRoom />
+        <Overlay.Content>
+          <SectionAddButton add={add} sidebar={sidebar} />
+        </Overlay.Content>
+      </Overlay>
+    ) : stacked || (shown === undefined && progress === undefined) ? null : (
       <SectionAddRoom />
     );
 

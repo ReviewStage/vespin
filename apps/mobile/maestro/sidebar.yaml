@@ -53,14 +53,16 @@ onFlowComplete:
           file: subflows/show-sidebar.yaml
       - takeScreenshot: sidebar-portrait
       # The third accessibility text size, where a head's words wrap rather than cut and its count and + keep their column.
+      # Note that the relaunch waits for the sidebar's own button before it turns, as `show-sidebar.yaml` does for up to half a minute, since a cold launch at a large text size draws the bar late.
       - launchApp:
           clearState: true
           arguments:
             fixture: inbox
             UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
-      - setOrientation: LANDSCAPE_LEFT
       - runFlow:
           file: subflows/show-sidebar.yaml
-      - waitForAnimationToEnd:
-          timeout: 5000
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/show-sidebar.yaml
       - takeScreenshot: sidebar-ax3

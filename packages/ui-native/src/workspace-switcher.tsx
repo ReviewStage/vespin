@@ -31,7 +31,7 @@ import {
 import { identityLetter, WORKSPACE_SWITCHER_WORDS } from "@repo/features/workspace-tile";
 import { memo } from "react";
 import { useColorScheme } from "react-native";
-import { useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, letterTileGlyph } from "./glyph.js";
 import { actContent, menuActContent } from "./glyph-label.js";
@@ -48,6 +48,9 @@ const SIDEBAR_TILE = LEAD_COLUMN.SIDEBAR;
 
 /** The widest the name stands in a bar, so a long one is cut short rather than pushing the bar's other buttons off it. */
 const NAME_MAX_WIDTH = 180;
+
+/** The lines the sidebar's workspace name takes: one, cut short, but at an accessibility size, where it wraps. */
+const NAME_LINES = { STANDARD: 1, ACCESSIBILITY: 2 } as const;
 
 /** The chevron after the name, which says the name opens a list, in the body's ink, since the muted ink faded into a dark bar's glass. */
 const CHEVRON_SIZE = 10;
@@ -200,6 +203,7 @@ function SwitcherFace({
   const column = useScaledSize(SIDEBAR_TILE.width);
   const chevron = useScaledSize(CHEVRON_SIZE);
   const nameWidth = useScaledSize(NAME_MAX_WIDTH);
+  const stacked = useAccessibilitySize();
 
   if (look === SWITCHER_LOOK.TILE) {
     return <MarkedTile workspace={chosen} size={tileSize} marked={marked} />;
@@ -219,7 +223,8 @@ function SwitcherFace({
           modifiers={[
             font({ textStyle: TYPE_ROLE.SIDEBAR_TITLE, weight: "semibold" }),
             foregroundStyle(colors.TEXT),
-            lineLimit(1),
+            // Note that at an accessibility size the name wraps to a second line rather than cut to a letter or two beside its tile and New task, as the rows under it wrap.
+            lineLimit(stacked ? NAME_LINES.ACCESSIBILITY : NAME_LINES.STANDARD),
             frame({ maxWidth: nameWidth, alignment: "leading" }),
           ]}
         >

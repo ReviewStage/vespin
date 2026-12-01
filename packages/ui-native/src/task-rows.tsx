@@ -111,8 +111,17 @@ function linkInk(colors: BrandColors, tone: LinkRowTone): string {
   return colors.TEXT_BODY;
 }
 
+/** The system's primary hierarchical style, which the system's sidebar list turns with its selection: white on its focused accent fill, and the label's ink on the gray it stands a selection on while another column holds the focus. */
+const SIDEBAR_SELECTED_INK = { type: "hierarchical", style: "primary" } as const;
+
 /** A row's words at the line's end, in the time's style, in the muted ink or the one given, with tabular figures. */
-function EndWords({ words, ink }: { readonly words: string; readonly ink?: string | undefined }) {
+function EndWords({
+  words,
+  ink,
+}: {
+  readonly words: string;
+  readonly ink?: string | typeof SIDEBAR_SELECTED_INK | undefined;
+}) {
   const colors = useColors();
   // Note that at an accessibility size the end stands under the title with the row's width, so a long name, such as a device's, wraps to a second line rather than being cut.
   const lines = useAccessibilitySize() ? 2 : 1;
@@ -728,7 +737,7 @@ type PlaceRowProps = {
 export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
   const colors = useColors();
   const counted = count !== undefined && count > 0;
-  // Note that a selected place's count stands in the accent fill's own ink, as iOS's sidebar draws a count white on its accent, since the attention ink is copper and vanishes on the copper fill.
+  // Note that a selected place's count stands in the system's own selected ink, as iOS's sidebar turns a count with its selection, since the attention ink is copper and vanished on the copper fill, and a fixed white vanished on the gray the sidebar stands its selection on while another column holds the focus.
   const selected = useContext(RowSidebarPickedContext) === id;
 
   return (
@@ -751,7 +760,7 @@ export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
             counted ? (
               <EndWords
                 words={String(count)}
-                ink={selected ? colors.ON_ACCENT : colors.ATTENTION}
+                ink={selected ? SIDEBAR_SELECTED_INK : colors.ATTENTION}
               />
             ) : null
           }
