@@ -750,6 +750,7 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
 
           assert.equal(turn?.status, TURN_STATUS.QUEUED);
           assert.equal(turn?.failure, null);
+          assert.equal(turn?.waitsUntil?.getTime(), reset.getTime());
         }),
     );
 
