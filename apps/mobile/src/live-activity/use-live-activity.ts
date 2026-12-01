@@ -12,9 +12,7 @@
  * the native module too, so a token iOS hands while the app is woken in the
  * background goes from Swift before the host is up; an activity ended or dismissed on the phone is told too, with
  * its own token, so the service clears that token alone and push-to-starts
- * a fresh activity next time, and a sign-out ends it on the phone. A Stop
- * pressed on an agent's row is sent from Swift, in the app's process
- * (`StopAgentIntent`), never through here. A fixture run, which no push reaches, starts an
+ * a fresh activity next time, and a sign-out ends it on the phone. A fixture run, which no push reaches, starts an
  * activity of the fixture's content state where its launch asks for one
  * (`-liveActivity true`, as `maestro/live-activity.yaml` launches), so a
  * flow can shoot the Dynamic Island and the Lock Screen, and ends any
@@ -221,7 +219,7 @@ export function useLiveActivity(signedIn: boolean): void {
   // Whether an account was signed in at the last render, so a sign-out is told from a launch still reading the account.
   const wasSignedIn = useRef(false);
   useEffect(() => {
-    // Note that a sign-out ends the activity on the phone, so none of the account's agents stay on the Lock Screen with a Stop nothing answers, and forgets the phone, so Swift sends no token for the account signed out of.
+    // Note that a sign-out ends the activity on the phone, so none of the account's agents stay on the Lock Screen after it, and forgets the phone, so Swift sends no token for the account signed out of.
     if (wasSignedIn.current && !signedIn) {
       liveActivityModule.keepPhone(null);
       liveActivityModule
