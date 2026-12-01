@@ -2073,19 +2073,16 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      * open's does. In a place made anew in place of one whose disk was lost
      * (`created`), the member's installed skills went with that disk, so
      * they are uploaded again, as a new place's are; a harness whose
-     * sessions stand on the place's drive (`sessionsInPlace`) lost them only
-     * where the drive was lost with it (`driveLost`). A launch whose
+     * sessions stand on the place's drive (`sessionsInPlace`) resumes its own
+     * there whatever, and its runner says the session lost where it is gone
+     * (`GEMINI_SESSION_LOST_DETAIL`), which goes on with the turn replayed. A launch whose
      * harness's session was lost (`replayed`) resumes it by no path, the disk's
      * included, and opens a fresh one handed the agent's steps. Answers the place.
      */
     const relaunched = <PE, PR>(
       agent: Agent,
       sessionId: string,
-      placed: Effect.Effect<
-        { readonly place: MachinePlace; readonly created: boolean; readonly driveLost?: true },
-        PE,
-        PR
-      >,
+      placed: Effect.Effect<{ readonly place: MachinePlace; readonly created: boolean }, PE, PR>,
       kind: AgentMachineKind,
       wasUp: boolean,
       layout: MachineLayout,
@@ -2100,12 +2097,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const [place, made] = yield* Effect.all(
           [
             placed.pipe(
-              // Note that a harness whose sessions stand on its place's drive (`sessionsInPlace`) lost them only where the drive was lost.
+              // Note that a harness whose sessions stand on its place's drive (`sessionsInPlace`) resumes
+              // its own wherever the place was found, its runner saying the session lost where the drive
+              // came through without it, as the line the delivery takes was composed on that resume.
               Effect.tap((place) =>
-                Deferred.succeed(
-                  created,
-                  harness.sessionsInPlace === true ? place.driveLost === true : place.created,
-                ),
+                Deferred.succeed(created, harness.sessionsInPlace !== true && place.created),
               ),
               // Note that the agent's own checkout is cloned here where the place holds none, as a launch whose checkout failed leaves it.
               Effect.tap((place) =>

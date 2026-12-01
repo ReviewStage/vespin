@@ -1260,6 +1260,15 @@ export const GEMINI_SILENT_DETAIL = `Gemini stopped answering for ${RUNNER_UNANS
 /** What a Gemini launch anywhere but the cloud's sandbox ends `FAILED` with, since no Mac or host is handed one. */
 export const GEMINI_CLOUD_ONLY_DETAIL = "Gemini agents run only in the cloud.";
 
+/**
+ * What a Gemini launch ends `FAILED` with once it took its first message
+ * where `agy` no longer held the session its config named, as on a sandbox
+ * made anew on an empty drive: the service reads it as the session lost and
+ * goes on with the turn in a fresh session handed the agent's steps so far,
+ * rather than one that knows nothing of them.
+ */
+export const GEMINI_SESSION_LOST_DETAIL = "agy no longer holds the agent's session.";
+
 /** The END event; `detail` is the CLI's failure, with the launch's secrets taken out, where it failed; `files` the files the turn it ended changed, as IDLE carries them, where a turn ended with it. */
 export interface RunnerEndEvent {
   readonly type: typeof RUNNER_EVENT.END;

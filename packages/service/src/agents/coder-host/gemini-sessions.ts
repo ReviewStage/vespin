@@ -28,9 +28,12 @@
  *   `GEMINI_EVENT.SESSION`. `agy` keeps its sessions on the agent's own
  *   drive alone (`sessionsInPlace`), its session folders linked there from
  *   its home (`sandbox-machine.ts`'s `LINK_AGY_SESSIONS`), so a launch
- *   resumes one wherever the sandbox kept its drive, after a stop too, and
- *   a sandbox made anew on an empty drive, or none found, opens a fresh one
- *   handed the agent's steps so far (`restartReplayOf`). `agy`
+ *   resumes one wherever a sandbox is found, after a stop too, and none
+ *   found opens a fresh one handed the agent's steps so far
+ *   (`restartReplayOf`). A session the runner finds gone, as on a sandbox
+ *   made anew on an empty drive, it says lost at its first message
+ *   (`GEMINI_SESSION_LOST_DETAIL`), and the turn goes on in a fresh session
+ *   handed those steps (`gemini-moments.ts`). `agy`
  *   cannot cut its session before a line, so a rewind opens a fresh one
  *   handed the conversation as the rewind cut it (`cutsSession`).
  * - A `model` line with the agent's model and effort as they stand goes

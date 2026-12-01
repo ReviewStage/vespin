@@ -189,15 +189,11 @@ export interface FoundPlace {
 /**
  * A found place running again: where it runs now, and whether it was made
  * anew in place of one whose disk was lost (`created`), which holds nothing
- * the place kept on its disk, the harness's own session among it. A sandbox
- * made anew on the drive it kept holds what it kept there, as `agy`'s
- * sessions (`sessionsInPlace`); one made anew on an empty drive holds none of
- * it either (`driveLost`).
+ * the place kept on its disk, the harness's own session among it.
  */
 interface ResumedPlace {
   readonly place: MachinePlace;
   readonly created: boolean;
-  readonly driveLost?: true;
 }
 
 /**

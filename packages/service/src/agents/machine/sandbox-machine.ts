@@ -78,7 +78,7 @@
  * and whatever else stood on the old disk went with it; the harness's own
  * session is kept in our store, not on the disk, and is resumed from there
  * (`../coder-host/runner-sessions.ts`), but for `agy`'s, which stands on the
- * drive (`LINK_AGY_SESSIONS`) and is lost only with it (`driveLost`). A legacy
+ * drive (`LINK_AGY_SESSIONS`) and is lost only with it. A legacy
  * sandbox, opened before `getOrCreate` under a UUID, is used where it runs,
  * and otherwise moved to its session's name from its last snapshot
  * (`reopenedOf`), never resumed in place.
@@ -1464,13 +1464,9 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         // A sandbox made again on the checkout its drive kept is set up now; one on an empty drive, once its checkout is cloned (`checkOutMissing`).
         if ((created && driveKept) || remade) yield* setUpAgain(agent, { name, running }, setup);
 
-        // Note that a sandbox made from the image on a drive made empty kept nothing of its drive either.
-        const driveLost = created && from === CREATED_FROM.IMAGE && !driveKept;
-
         return {
           place: sandboxPlace(found.session, name, running),
           created: (created && from === CREATED_FROM.IMAGE) || remade,
-          ...(driveLost ? { driveLost } : undefined),
         };
       }).pipe(Effect.tapError(() => recordedSandboxBootFailed(agentSandboxName(found.session)))),
 

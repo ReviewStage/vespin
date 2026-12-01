@@ -58,10 +58,11 @@ interface HarnessAdapter {
   /**
    * Whether it keeps its sessions on its place's drive alone, never at the
    * store, as Gemini's `agy` does (`LINK_AGY_SESSIONS`), so a launch resumes
-   * one from there in a sandbox too wherever the sandbox kept its drive, a
-   * stopped one made again on it included, and a sandbox made anew on an
-   * empty drive, or none found, opens a fresh one handed the agent's steps
-   * so far.
+   * one from there in a sandbox too wherever one is found, a stopped one
+   * made again on its drive included, and none found opens a fresh one
+   * handed the agent's steps so far; a session its runner finds gone, as on
+   * a sandbox made anew on an empty drive, it says lost, and the turn goes on
+   * in a fresh one handed them (`GEMINI_SESSION_LOST_DETAIL`).
    */
   readonly sessionsInPlace?: true;
   /** Whether a launch may cut its session before a line a rewind dropped; one that cannot (Gemini's) opens afresh on a rewind, handed the conversation as the rewind cut it. None for one that can. */
