@@ -1,0 +1,3 @@
+launch_seen_ms=1796135505088
+rec_start_ms=1796135560775
+tap_offset_s=76
