@@ -537,7 +537,10 @@ export function callLine(
     kind === CALL_KIND.BROWSER ||
     kind === CALL_KIND.COMPUTER ||
     kind === CALL_KIND.OPEN_PULL_REQUEST ||
-    kind === CALL_KIND.SLACK_MESSAGE
+    kind === CALL_KIND.SLACK_MESSAGE ||
+    kind === CALL_KIND.READ_SANDBOX_SETUP ||
+    kind === CALL_KIND.EDIT_SANDBOX_SETUP ||
+    kind === CALL_KIND.EDIT_RUN_ACTION
   ) {
     return { verb: description, subject, code: false };
   }

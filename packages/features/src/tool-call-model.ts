@@ -1016,6 +1016,42 @@ function openedPullRequestView(
   };
 }
 
+/** The cloud setup's calls, each by its kind. */
+type SetupCallKind =
+  | typeof CALL_KIND.READ_SANDBOX_SETUP
+  | typeof CALL_KIND.EDIT_SANDBOX_SETUP
+  | typeof CALL_KIND.EDIT_RUN_ACTION;
+
+/** What a refused cloud setup call's line says in place of its verb, since it read or saved nothing. */
+const SETUP_CALL_REFUSED = {
+  [CALL_KIND.READ_SANDBOX_SETUP]: "Couldn't read the cloud setup",
+  [CALL_KIND.EDIT_SANDBOX_SETUP]: "Didn't save the cloud setup script",
+  [CALL_KIND.EDIT_RUN_ACTION]: "Didn't change the run actions",
+} as const satisfies Record<SetupCallKind, string>;
+
+/** The status a cloud setup call answers with when it read or saved nothing. */
+const SETUP_CALL_REJECTED = "rejected";
+
+/** A cloud setup call's row: what it read or saved, its answer as its JSON; a refused one says it did nothing, its answer drawn as the text of its reason. */
+function setupCallView(
+  kind: SetupCallKind,
+  input: WireValue | undefined,
+  output: WireValue | undefined,
+): ToolCallView {
+  const reason =
+    stringAt(output, "status") === SETUP_CALL_REJECTED ? stringAt(output, "reason") : undefined;
+
+  return {
+    kind,
+    subject: "",
+    ...(reason === undefined
+      ? undefined
+      : { description: SETUP_CALL_REFUSED[kind], refused: true }),
+    input: input === undefined ? textBlock("") : jsonBlock(input),
+    output: answerOrReason(output, reason),
+  };
+}
+
 /** What a refused Slack message's line says in place of its verb, since it sent nothing. */
 const SLACK_MESSAGE_REFUSED = "Didn't send on Slack:";
 
@@ -1607,11 +1643,11 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.LIST_PORTS, input, output, undefined),
   [AGENT_TOOL.SHARE_PORT]: ({ input, output }) => sharePortView(input, output),
   [AGENT_TOOL.READ_SANDBOX_SETUP]: ({ input, output }) =>
-    namedCall(CALL_KIND.READ_SANDBOX_SETUP, input, output, undefined),
+    setupCallView(CALL_KIND.READ_SANDBOX_SETUP, input, output),
   [AGENT_TOOL.EDIT_SANDBOX_SETUP]: ({ input, output }) =>
-    namedCall(CALL_KIND.EDIT_SANDBOX_SETUP, input, output, undefined),
+    setupCallView(CALL_KIND.EDIT_SANDBOX_SETUP, input, output),
   [AGENT_TOOL.EDIT_RUN_ACTION]: ({ input, output }) =>
-    namedCall(CALL_KIND.EDIT_RUN_ACTION, input, output, undefined),
+    setupCallView(CALL_KIND.EDIT_RUN_ACTION, input, output),
   [AGENT_TOOL.BASH]: ({ input, output }) => {
     const command = stringAt(input, "command") ?? "";
     const description = commandDescription(stringAt(input, "description"));

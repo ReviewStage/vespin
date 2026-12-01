@@ -644,6 +644,12 @@ interface Setup {
   readonly script: string;
 }
 
+/** A repository's run actions as the cloud setup tools answer them. */
+interface RunActions {
+  readonly repository: string;
+  readonly actions: readonly { readonly command: string }[];
+}
+
 /** A tool's result as the server answers it, its first block's JSON. */
 function firstJson<Called extends object>(called: Called) {
   // SAFETY: every result but a picture's is one text block (`app.ts`'s `toolResult`).
@@ -985,7 +991,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "edit_sandbox_setup saves the agent's own repository's setup script for a starter who manages its workspace, and refuses one who is only a member",
+    "edit_sandbox_setup and edit_run_action save the agent's own repository's setup script and run action for a starter who manages its workspace, and refuse one who is only a member",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -998,6 +1004,14 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
           );
 
         const saved = yield* save("pnpm install");
+
+        const added = yield* Effect.promise(() =>
+          client.callTool({
+            name: "edit_run_action",
+            arguments: { edit: { operation: "add", label: "Dev server", command: "pnpm dev" } },
+          }),
+        );
+
         yield* Database.use((db) =>
           db
             .update(member)
@@ -1021,6 +1035,13 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             script: each.script,
           })),
           [{ repository: "acme/relay", script: "pnpm install" }],
+        );
+        assert.deepEqual(
+          firstJson(added).runActions.map((list: RunActions) => ({
+            repository: list.repository,
+            commands: list.actions.map((action) => action.command),
+          })),
+          [{ repository: "acme/relay", commands: ["pnpm dev"] }],
         );
         assert.equal(refused.isError, true);
         assert.match(firstJson(refused).reason, /neither/u);
