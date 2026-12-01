@@ -782,7 +782,17 @@ function collectOpenings(
             const source = peekPicture(ref);
 
             if (source != null) {
-              view([{ source: pictureUri(source), title: run.name, subtitle: undefined }], 0);
+              view(
+                [
+                  {
+                    source: pictureUri(source),
+                    title: run.name,
+                    subtitle: undefined,
+                    caption: undefined,
+                  },
+                ],
+                0,
+              );
             }
           },
         });
@@ -1412,6 +1422,8 @@ type PictureProps = {
   readonly source: PictureRef | null | undefined;
   /** What the picture shows, heard in its place. */
   readonly alt: string;
+  /** The words drawn under it, which its viewer stands over its foot; none where it has none. */
+  readonly caption?: string | undefined;
   /** A tile's fixed shape, width over height, the picture standing whole inside it, as wide as its tile; the picture's own shape and size, held to `MEDIA_BOUNDS`, where none is given. */
   readonly tileAspect?: number | undefined;
   /** Reads the picture again where it could not be read; none offers nothing. */
@@ -1445,6 +1457,7 @@ export function Quote({ children }: { readonly children: ReactNode }) {
 export function Picture({
   source: ref,
   alt,
+  caption,
   tileAspect,
   onRetry,
   fill = false,
@@ -1466,7 +1479,7 @@ export function Picture({
   const acts = useKeptActs(kept);
   const lead = useLeadActs();
   const drawn = useRef<ComponentRef<typeof View>>(null);
-  const show = usePictureView(uri, heard, drawn);
+  const show = usePictureView(uri, heard, drawn, caption === "" ? undefined : caption);
 
   // Note that a tile fills its tile at the tile's shape, and any other picture stands at its own shape and size, held to the one rule every message's media keeps (`mediaFrame`) in its box (`MediaBox`).
   const frame = tileAspect === undefined ? mediaFrame(size ?? natural, bounds) : undefined;
@@ -1545,10 +1558,13 @@ const UNNAMED_FILE = "Attachment";
 function PictureBlock({
   source,
   alt,
+  caption,
   drawing,
 }: {
   readonly source: string;
   readonly alt: string;
+  /** The words under it, which a picture's viewer stands over its foot too. */
+  readonly caption: string | undefined;
   readonly drawing: Drawing;
 }) {
   const file = drawing.fileAt(source);
@@ -1574,6 +1590,7 @@ function PictureBlock({
       <Picture
         source={drawing.pictureSource(source)}
         alt={alt}
+        caption={caption}
         size={drawing.pictureSize(source)}
         onRetry={retry === undefined ? undefined : () => retry(source)}
       />
@@ -1786,7 +1803,12 @@ function BlockView({
     case MARKDOWN_BLOCK.PICTURE:
       return (
         <CaptionedMedia caption={block.caption}>
-          <PictureBlock source={block.source} alt={block.alt} drawing={drawing} />
+          <PictureBlock
+            source={block.source}
+            alt={block.alt}
+            caption={block.caption}
+            drawing={drawing}
+          />
         </CaptionedMedia>
       );
     case MARKDOWN_BLOCK.DETAILS:
