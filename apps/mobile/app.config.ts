@@ -41,6 +41,7 @@ import {
   withAppDelegate,
   withDangerousMod,
   withXcodeProject,
+  type XcodeProject,
 } from "expo/config-plugins";
 
 const EMBEDDED_WEIGHTS = ["400Regular", "500Medium", "600SemiBold", "700Bold"] as const;
@@ -189,6 +190,18 @@ const extensionPlistName = (extension: AppExtension) => `${extension.TARGET}-Inf
 const extensionEntitlementsName = (extension: AppExtension) => `${extension.TARGET}.entitlements`;
 const extensionCatalogName = (extension: AppExtension) => `${extension.TARGET}.xcassets`;
 
+// Note that the xcode library's addTarget writes the target's name quoted, which its findTargetKey compares bare, so an extension's target is found by either spelling; one not found would be read as the app's, the library's first.
+const extensionTargetKey = (project: XcodeProject, extension: AppExtension): string => {
+  const key: string | null =
+    project.findTargetKey(extension.TARGET) ?? project.findTargetKey(`"${extension.TARGET}"`);
+
+  if (key === null) throw new Error(`the Xcode project holds no ${extension.TARGET} target`);
+
+  return key;
+};
+
+// The Inbox widget's snapshot as the app keeps it in the App Group: the
+// widget reads it, and the Notification Service Extension moves it on a push.
 const INBOX_WIDGET_SNAPSHOT: ExtensionFile = {
   FROM: "live-activity",
   NAME: "InboxWidgetSnapshot.swift",
@@ -884,7 +897,8 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
       project.addBuildPhase(resources, "PBXResourcesBuildPhase", "Resources", target.uuid);
       project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
     } else {
-      const target = project.findTargetKey(extension.TARGET);
+      // A target made before a source joined it builds that source too, in its group as a new target's are.
+      const target = extensionTargetKey(project, extension);
       const group = project.findPBXGroupKey({ name: extension.TARGET });
 
       for (const source of sources)
@@ -892,7 +906,7 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
     }
 
     if (extension.REACT_NATIVE !== undefined) {
-      const target: string = project.findTargetKey(extension.TARGET);
+      const target = extensionTargetKey(project, extension);
 
       const phases: readonly { readonly comment?: string }[] =
         project.pbxNativeTargetSection()[target]?.buildPhases ?? [];
