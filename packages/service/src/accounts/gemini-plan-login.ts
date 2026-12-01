@@ -35,6 +35,7 @@ import { AGENT_USER, AGY_PIN } from "@repo/agent-runner/pins";
 import {
   beginGeminiPlanLogin,
   dropGeminiPlanLogin,
+  dropGeminiPlanLogins,
   type GeminiPlanLoginOwner,
   recordGeminiPlanLoginCodeSent,
   recordGeminiPlanLoginCommand,
@@ -136,10 +137,13 @@ function quoted(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
-/** The script that prints each of `agy`'s sign-in files as one line of base64, an empty line where it wrote none. */
+/** The script that prints each of `agy`'s sign-in files as one line of base64, an empty line where it wrote none or one past `MAX_FILE_BYTES`, which is never read out. */
 function readFilesScript(): string {
   return [AGY_FILES.TOKEN, AGY_FILES.AUTH_STATE]
-    .map((file) => `if [ -s ${quoted(file)} ]; then base64 -w0 ${quoted(file)}; fi; echo`)
+    .map(
+      (file) =>
+        `if [ -s ${quoted(file)} ] && [ "$(stat -c %s ${quoted(file)})" -le ${MAX_FILE_BYTES} ]; then base64 -w0 ${quoted(file)}; fi; echo`,
+    )
     .join("\n");
 }
 
@@ -436,4 +440,17 @@ export const cancelGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function*
   const dropped = yield* dropGeminiPlanLogin(owner);
 
   if (Option.isSome(dropped)) yield* sandboxDeletedLater(dropped.value);
+});
+
+/**
+ * Every login the account holds dropped with its sandbox, as disconnecting
+ * its plan does first. Note that a login connecting at that moment holds
+ * its row's lock, so the drop waits for it and the plan it kept is then
+ * removed with the rest.
+ */
+export const geminiPlanLoginsDropped = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+) {
+  const dropped = yield* dropGeminiPlanLogins(userId);
+  yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
 });

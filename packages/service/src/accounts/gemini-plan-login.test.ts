@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { agyInstallScript } from "@repo/agent-runner/agy-install";
 import { Database } from "@repo/database/core/query";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
@@ -43,6 +44,14 @@ const SIGN_IN_URL =
 const PRINTED = `Open this link in a browser to log in with Google:\n  ${SIGN_IN_URL}\nThen paste the authorization code, or the full URL of the page you land on, and press Enter:\n`;
 
 const CODE = "4/test-authorization-code";
+
+/** Where `agy` 1.5.21 prints its login and keeps its sign-in, as the spike (STAG-7965) found them for the sandbox's `agent`. */
+const AGY_PATH = {
+  OUTPUT: "/home/agent/agy-login.out",
+  TOKEN: "/home/agent/.gemini/antigravity-cli/antigravity-oauth-token",
+  AUTH_STATE: "/home/agent/.gemini/antigravity-cli/cache/acp-auth-state.json",
+} as const;
+
 const TOKEN_FILE = '{"access_token":"ya29.test-access","refresh_token":"1//test-refresh"}';
 const AUTH_STATE_FILE = '{"authMethod":"oauth-personal"}';
 
@@ -74,9 +83,13 @@ const agySandbox = () => {
       const script = command.ask.args.at(-1) ?? "";
       const coded = loginCommand(sandbox.state.commands)?.stdin === `${CODE}\n`;
 
-      if (script.startsWith("cat ")) return { exitCode: 0, stdout: PRINTED, stderr: "" };
+      if (script === `cat '${AGY_PATH.OUTPUT}'`)
+        return { exitCode: 0, stdout: PRINTED, stderr: "" };
 
-      if (script.includes("base64")) {
+      if (
+        script.includes(`base64 -w0 '${AGY_PATH.TOKEN}'`) &&
+        script.includes(AGY_PATH.AUTH_STATE)
+      ) {
         const lines = coded
           ? [TOKEN_FILE, AUTH_STATE_FILE].map((file) => Buffer.from(file).toString("base64"))
           : ["", ""];
@@ -84,7 +97,10 @@ const agySandbox = () => {
         return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
       }
 
-      return undefined;
+      if (script === agyInstallScript()) return { exitCode: 0, stdout: "", stderr: "" };
+
+      // Note that a command the login was never meant to run fails, so a broken one fails the test.
+      return { exitCode: 1, stdout: "", stderr: "" };
     },
   });
 
@@ -202,6 +218,19 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         yield* ask(other, PATH.CANCEL, { loginId });
         assert.equal(sandbox.state.deleted.length, 0, "another account's cancel drops nothing");
 
+        // Note that agy's login runs as the sandbox's `agent`, on file storage, its stdin held for the code.
+        const login = loginCommand(sandbox.state.commands);
+        assert.equal(login?.ask.command, "sh");
+        assert.match(
+          login?.ask.args.at(-1) ?? "",
+          / acp --login > '\/home\/agent\/agy-login\.out' 2>&1$/u,
+        );
+        assert.equal(login?.ask.env?.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, "true");
+        assert.equal(
+          login !== undefined && "user" in login.ask ? login.ask.user : undefined,
+          "agent",
+        );
+
         const coded = yield* ask(owner, PATH.CODE, { loginId, code: ` ${CODE}\n` });
         assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.SIGNING_IN);
         assert.equal(loginCommand(sandbox.state.commands)?.stdin, `${CODE}\n`);
@@ -247,19 +276,35 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       }),
   );
 
-  it.effect("a cancel drops the login with its sandbox, and the login reads canceled after", () =>
-    Effect.gen(function* () {
-      const { owner, sandbox, ask } = yield* openAccounts(true);
-      const started = yield* ask(owner, PATH.START);
-      const loginId = String(started.body.loginId);
+  it.effect(
+    "a cancel, or disconnecting the plan, drops a login with its sandbox, and it reads canceled after",
+    () =>
+      Effect.gen(function* () {
+        const { owner, sandbox, ask } = yield* openAccounts(true);
+        const started = yield* ask(owner, PATH.START);
+        const loginId = String(started.body.loginId);
 
-      const canceled = yield* ask(owner, PATH.CANCEL, { loginId });
-      assert.equal(canceled.body.outcome, GEMINI_PLAN_LOGIN.CANCELED);
-      assert.equal(sandbox.state.sandboxes.size, 0);
+        const canceled = yield* ask(owner, PATH.CANCEL, { loginId });
+        assert.equal(canceled.body.outcome, GEMINI_PLAN_LOGIN.CANCELED);
+        assert.equal(sandbox.state.sandboxes.size, 0);
 
-      const after = yield* ask(owner, PATH.POLL, { loginId });
-      assert.equal(after.body.outcome, GEMINI_PLAN_LOGIN.CANCELED);
-    }),
+        const after = yield* ask(owner, PATH.POLL, { loginId });
+        assert.equal(after.body.outcome, GEMINI_PLAN_LOGIN.CANCELED);
+
+        // Note that disconnecting the plan drops a login still standing, so it never connects the plan again.
+        const pending = String((yield* ask(owner, PATH.START)).body.loginId);
+        yield* ask(
+          owner,
+          `/api/account/provider-keys?provider=${PROVIDER_KEY_PROVIDER.GOOGLE}&kind=${PROVIDER_KEY_KIND.GEMINI_PLAN}`,
+          undefined,
+          "DELETE",
+        );
+        assert.equal(
+          (yield* ask(owner, PATH.POLL, { loginId: pending })).body.outcome,
+          GEMINI_PLAN_LOGIN.CANCELED,
+        );
+        assert.equal(sandbox.state.sandboxes.size, 0);
+      }),
   );
 
   it.effect("with Gemini off in every workspace of the account, no login starts", () =>

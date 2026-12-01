@@ -1,5 +1,5 @@
 import { GEMINI_PLAN_LOGIN, type GeminiPlanLoginSettled } from "@repo/features/provider-key-wire";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
@@ -123,7 +123,7 @@ const writeCommand = SqlSchema.findAll({
       db
         .update(accountGeminiPlanLogin)
         .set({ commandId })
-        .where(ownLogin(owner))
+        .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome)))
         .returning({ loginId: accountGeminiPlanLogin.loginId }),
     ),
 });
@@ -139,7 +139,24 @@ const writeCodeSent = SqlSchema.void({
 const settleLogin = SqlSchema.void({
   Request: Schema.Struct({ ...OwnerSchema.fields, outcome: SettledSchema }),
   execute: ({ outcome, ...owner }) =>
-    Database.use((db) => db.update(accountGeminiPlanLogin).set({ outcome }).where(ownLogin(owner))),
+    Database.use((db) =>
+      db
+        .update(accountGeminiPlanLogin)
+        .set({ outcome })
+        .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome))),
+    ),
+});
+
+const deleteAll = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String }),
+  Result: Schema.Struct({ sandboxName: Schema.String }),
+  execute: ({ userId }) =>
+    Database.use((db) =>
+      db
+        .delete(accountGeminiPlanLogin)
+        .where(eq(accountGeminiPlanLogin.userId, userId))
+        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
+    ),
 });
 
 const deleteLogin = SqlSchema.findAll({
@@ -197,7 +214,7 @@ export function withGeminiPlanLoginLocked<A, E, R>(
   );
 }
 
-/** Records `agy`'s login command for the account's login of this id, once it started in its sandbox; false where the login no longer stands, as a later start or a cancel dropped it. */
+/** Records `agy`'s login command for the account's login of this id, once it started in its sandbox; false where the login no longer stands pending, as a later start or a cancel dropped it or it settled meanwhile. */
 export function recordGeminiPlanLoginCommand(
   owner: GeminiPlanLoginOwner,
   commandId: string,
@@ -213,7 +230,7 @@ export function recordGeminiPlanLoginCodeSent(
   return writeCodeSent({ ...owner, now });
 }
 
-/** Settles the account's login of this id at `outcome`. */
+/** Settles the account's login of this id at `outcome`, where it is still pending: a login settled once keeps how it settled. */
 export function settleGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
   outcome: GeminiPlanLoginSettled,
@@ -228,4 +245,9 @@ export function dropGeminiPlanLogin(
   return Effect.map(deleteLogin(owner), (rows) =>
     Option.fromUndefinedOr(rows[0]).pipe(Option.map((row) => row.sandboxName)),
   );
+}
+
+/** Drops every login the account holds, answering their sandboxes for the caller to delete: what disconnecting its plan does, so no login still standing connects one again. */
+export function dropGeminiPlanLogins(userId: string): TaskStoreEffect<readonly string[]> {
+  return Effect.map(deleteAll({ userId }), (rows) => rows.map((row) => row.sandboxName));
 }

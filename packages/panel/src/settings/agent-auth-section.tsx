@@ -1396,12 +1396,22 @@ function HarnessCredentials({
   );
 }
 
-/** Gemini's card while it is built behind `EXPERIMENT.GEMINI`: its plan's row (`gemini-plan.tsx`). */
-function GeminiCredentials({ answer }: { answer: ProviderKeysAnswer }): React.JSX.Element {
+/** Gemini's card while it is built behind `EXPERIMENT.GEMINI`: its plan's row (`gemini-plan.tsx`), its login opened under the page's one open credential. */
+function GeminiCredentials({
+  answer,
+  open,
+  onOpen,
+  onClose,
+}: {
+  answer: ProviderKeysAnswer;
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+}): React.JSX.Element {
   return (
     <SettingsSection>
       <SettingsRow label={HARNESS_SPEC[RUNNER_HARNESS.GEMINI].shortName} />
-      <GeminiPlanRow answer={answer} />
+      <GeminiPlanRow answer={answer} open={open} onOpen={onOpen} onClose={onClose} />
     </SettingsSection>
   );
 }
@@ -1520,6 +1530,8 @@ function CredentialLists({
   });
 
   const [open, setOpen] = useState<OpenSteps | undefined>(undefined);
+  // Note that Gemini's login is one more open credential, so opening it puts the harnesses' steps away and the reverse.
+  const [geminiOpen, setGeminiOpen] = useState(false);
 
   if (!signedIn) {
     return (
@@ -1560,12 +1572,25 @@ function CredentialLists({
             provider={provider}
             answer={answer}
             open={open?.provider === provider ? open : undefined}
-            onOpen={(steps) => setOpen({ ...steps, provider })}
+            onOpen={(steps) => {
+              setGeminiOpen(false);
+              setOpen({ ...steps, provider });
+            }}
             onClose={() => setOpen(undefined)}
             aligned={aligned}
           />
         ))}
-        {withGemini && geminiOn.data === true ? <GeminiCredentials answer={answer} /> : null}
+        {withGemini && geminiOn.data === true ? (
+          <GeminiCredentials
+            answer={answer}
+            open={geminiOpen}
+            onOpen={() => {
+              setOpen(undefined);
+              setGeminiOpen(true);
+            }}
+            onClose={() => setGeminiOpen(false)}
+          />
+        ) : null}
       </Stack>
     </ReplayMask>
   );

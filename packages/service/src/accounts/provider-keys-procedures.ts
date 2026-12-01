@@ -134,6 +134,7 @@ import { readChatGptUsage, rereadPlanUsage } from "./chatgpt-usage.js";
 import { rereadClaudeUsage } from "./claude-usage.js";
 import {
   cancelGeminiPlanLogin,
+  geminiPlanLoginsDropped,
   pollGeminiPlanLogin,
   sendGeminiPlanLoginCode,
   startGeminiPlanLogin,
@@ -457,6 +458,11 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         );
 
         return yield* keysAnswer(context, undefined, !confirmed);
+      }
+
+      // Note that a Google AI plan's logins go first, so none still standing connects the plan again.
+      if (kind === PROVIDER_KEY_KIND.GEMINI_PLAN) {
+        yield* hostedStoreOrUnavailable(geminiPlanLoginsDropped(userId));
       }
 
       yield* hostedStoreOrUnavailable(

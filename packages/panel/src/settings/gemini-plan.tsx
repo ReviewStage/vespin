@@ -289,6 +289,13 @@ function useGeminiPlanLogin(onConnected: () => void) {
 function GeminiPlanLogin({ onDone }: { onDone: () => void }): React.JSX.Element {
   const { standing, code, change, send, retry } = useGeminiPlanLogin(onDone);
   const openLink = useOpenLink();
+  const field = useRef<HTMLInputElement | null>(null);
+  const awaitingCode = standing.kind === STANDING.STANDING && standing.loginUrl !== undefined;
+
+  // Note that the field takes the focus once the address arrives, as a pasted key's does as its steps open.
+  useEffect(() => {
+    if (awaitingCode) field.current?.focus();
+  }, [awaitingCode]);
 
   if (standing.kind === STANDING.FAILED) {
     return (
@@ -319,6 +326,7 @@ function GeminiPlanLogin({ onDone }: { onDone: () => void }): React.JSX.Element 
 
   return (
     <PasteSteps
+      fieldRef={field}
       first={{
         title: WORDS.SIGN_IN,
         body: (done) => (
@@ -382,9 +390,19 @@ function useDisconnect(plan: SubscriptionKeySummary | undefined): DialogConfirm 
  * not, Connect or Reconnect opening the login under it, and Disconnect.
  * Self-contained, so Gemini's card mounts it beside its API keys' rows.
  */
-export function GeminiPlanRow({ answer }: { answer: ProviderKeysAnswer }): React.JSX.Element {
+export function GeminiPlanRow({
+  answer,
+  open,
+  onOpen,
+  onClose,
+}: {
+  answer: ProviderKeysAnswer;
+  /** Whether its login stands open, which its owner holds so one credential's steps stand open at a time across the page. */
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+}): React.JSX.Element {
   const plan = geminiPlanOf(answer);
-  const [open, setOpen] = useState(false);
   const disconnect = useDisconnect(plan);
   const ok = plan !== undefined && planStanding(plan);
 
@@ -405,18 +423,18 @@ export function GeminiPlanRow({ answer }: { answer: ProviderKeysAnswer }): React
           </SettingsRowStateLine>
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
-        below={open ? () => <GeminiPlanLogin onDone={() => setOpen(false)} /> : undefined}
+        below={open ? () => <GeminiPlanLogin onDone={onClose} /> : undefined}
       >
         {() =>
           open ? (
-            <Button variant={BUTTON_VARIANT.QUIET} onClick={() => setOpen(false)}>
+            <Button variant={BUTTON_VARIANT.QUIET} onClick={onClose}>
               {WORDS.CANCEL}
             </Button>
           ) : (
             <Inline>
               <Button
                 variant={plan === undefined ? BUTTON_VARIANT.PRIMARY : BUTTON_VARIANT.OUTLINE}
-                onClick={() => setOpen(true)}
+                onClick={onOpen}
               >
                 {plan === undefined ? WORDS.CONNECT : WORDS.RECONNECT}
               </Button>
