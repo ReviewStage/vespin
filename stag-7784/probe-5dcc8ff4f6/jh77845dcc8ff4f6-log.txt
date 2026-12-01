@@ -1,0 +1,9 @@
+-- jh77845dcc8ff4f6: main pinned to 5af141759c: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 5dcc8ff4f6
+== bundle PJjh77845dcc8ff4f6 base 5dcc8ff4f6e
+  built 5dcc8ff4f6e base app Vmain25.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+probe-ipad27-light: fails 0 shots 3 
