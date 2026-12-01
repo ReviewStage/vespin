@@ -325,7 +325,7 @@ export class ProductEventSender {
     return Effect.gen({ self: this }, function* () {
       if (!this.#allowed()) return;
       const account = yield* this.#readHolder();
-      // Note that the day's mark, which every tick asks for, keeps the holder counts are queued under fresh while nothing is queued to flush.
+      // Note that the day's mark, which every tick asks for, keeps fresh the holder new counts are queued under, even while nothing is queued to flush.
       this.#knownHolder = account;
 
       if (account === undefined) return;
