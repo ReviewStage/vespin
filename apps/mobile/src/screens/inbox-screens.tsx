@@ -2421,12 +2421,14 @@ function InboxOwnRoot() {
  */
 function InboxLayouts({ held }: { readonly held: InboxHeld }) {
   const sizeClass = useWindowSizeClass();
-  const { selected, select } = useSplitSelection(SPLIT_TAB.INBOX);
   const feedOn = useInboxFeedOn();
+  const feedAlone = feedOn && APP_SIDEBAR && sizeClass === WINDOW_SIZE_CLASS.REGULAR;
+  // Note that the feed standing alone pushes the thread its route names over it, as a compact window does, so one a notification handed to the split view before the feed was read as on still opens.
+  const { selected, select } = useSplitSelection(SPLIT_TAB.INBOX, feedAlone);
+
+  if (feedAlone) return <InboxFeedPage held={held} />;
 
   if (sizeClass === WINDOW_SIZE_CLASS.REGULAR) {
-    if (feedOn && APP_SIDEBAR) return <InboxFeedPage held={held} />;
-
     return feedOn ? (
       <InboxFeedSplitScreen selected={selected} select={select} held={held} />
     ) : (
