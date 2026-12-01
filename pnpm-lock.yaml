@@ -1122,6 +1122,9 @@ importers:
       '@effect/sql-pg':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)
+      '@repo/agent-runner':
+        specifier: workspace:*
+        version: link:../agent-runner
       '@repo/features':
         specifier: workspace:*
         version: link:../features

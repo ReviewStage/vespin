@@ -70,7 +70,6 @@ import { Duration, Effect, Option, type Redacted, Result } from "effect";
 import { CHATGPT_ACCESS, refreshChatGptAccess } from "../../accounts/chatgpt-credentials.js";
 import { ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
-import { SERVER_AGENT_HARNESS } from "../../events/server-events.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import {
   LaunchRefused,
@@ -372,7 +371,7 @@ function codex(options: CodexSessionsOptions): RunnerHarness<{ readonly _tag: st
 
   return {
     name: "Codex",
-    runtime: SERVER_AGENT_HARNESS.CODEX,
+    runtime: RUNNER_HARNESS.CODEX,
     sessionPrefix: NATIVE_SESSION_PREFIX[CONVERSATION_RUNTIME.CODEX],
     sessionsOnDisk: true,
     launch,

@@ -1,3 +1,4 @@
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import {
   arrayReadingKnown,
   COMMENT_LINE_BOUNDS,
@@ -234,9 +235,7 @@ export const agentPayerSchema = literalsReadingLegacy(
 export const AGENT_RUNTIME = {
   /** The runtime agents ran on before the native harnesses, which runs nothing any more; its agents stand archived, their sessions ended for good. */
   RETIRED: "eve",
-  CLAUDE_CODE: "claude_code",
-  CODEX: "codex",
-  CURSOR: "cursor",
+  ...RUNNER_HARNESS,
 } as const;
 
 export type AgentRuntime = (typeof AGENT_RUNTIME)[keyof typeof AGENT_RUNTIME];

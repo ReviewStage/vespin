@@ -62,7 +62,6 @@ import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Effect, type Redacted } from "effect";
 import { ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
-import { SERVER_AGENT_HARNESS } from "../../events/server-events.js";
 import { CursorModelCatalog, cursorModelSelectionOf } from "../../providers/cursor-models.js";
 import {
   LaunchRefused,
@@ -225,7 +224,7 @@ function cursor(options: RunnerSessionsOptions): RunnerHarness<{ readonly _tag: 
 
   return {
     name: "Cursor",
-    runtime: SERVER_AGENT_HARNESS.CURSOR,
+    runtime: RUNNER_HARNESS.CURSOR,
     sessionPrefix: NATIVE_SESSION_PREFIX[CONVERSATION_RUNTIME.CURSOR],
     sessionsOnDisk: false,
     launch,

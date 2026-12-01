@@ -53,7 +53,6 @@ import {
 import { Clock, Effect, Option, type Redacted, Result } from "effect";
 import { ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
-import { SERVER_AGENT_HARNESS } from "../../events/server-events.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
@@ -339,7 +338,7 @@ function claudeCode(options: RunnerSessionsOptions): RunnerHarness<{ readonly _t
 
   return {
     name: "Claude Code",
-    runtime: SERVER_AGENT_HARNESS.CLAUDE_CODE,
+    runtime: RUNNER_HARNESS.CLAUDE_CODE,
     sessionPrefix: NATIVE_SESSION_PREFIX[CONVERSATION_RUNTIME.CLAUDE_CODE],
     sessionsOnDisk: true,
     // Note that a launch carries one credential alone, the key or the plan's token, because the CLI prefers the key where both are set.
