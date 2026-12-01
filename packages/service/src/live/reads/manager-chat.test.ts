@@ -175,9 +175,13 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         // Note that the outsider keeps a Manager of their own, so they read as a member of a workspace, only not this one.
         yield* openManager(outsider, yield* openWorkspace(outsider));
 
-        // Note that a message written wakes the read on the Manager's topic, which it is held on.
+        // Note that a message written wakes the read on the Manager's topic, which it is held on, and names its workspace's Manager chats for the members' threads.
         const chatTopic: SyncTopic = [TOPIC.AGENT, agentId];
-        const first = yield* expectTopicsFire(say(owner, agentId, "Message 0"), [chatTopic]);
+
+        const first = yield* expectTopicsFire(say(owner, agentId, "Message 0"), [
+          chatTopic,
+          [TOPIC.WORKSPACE_MANAGER_CHATS, workspace],
+        ]);
 
         assert.ok(
           managerChatRead
