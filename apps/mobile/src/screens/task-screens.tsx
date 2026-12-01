@@ -3467,7 +3467,7 @@ function repliesWords(count: number): string | undefined {
  * edge resolves it, or reopens it once resolved, which a full swipe runs; a
  * press opens it.
  */
-function CommentRow({
+export function CommentRow({
   thread,
   now,
   agents,

@@ -386,6 +386,17 @@ patchedDependencies:
 # the optional style. Only `lib/addon-webgl.mjs` is patched, the build the
 # browser bundles resolve. Delete it when an addon release carries #6312.
   "@xterm/addon-webgl@0.19.0": patches/@xterm__addon-webgl@0.19.0.patch
+#
+# `react-native-webview` 14.0.1's custom menu items (`menuItems`), which an
+# agent's page offers Comment by, take WebKit's edit menu over: its web view
+# refuses every system action, drops Look Up, and presents a menu of its
+# own at the long press's point rather than beside the selection. The patch
+# keeps the system's actions, adds the custom items inline before them in
+# WebKit's own menu (`buildMenuWithBuilder:`), and installs no long press of
+# its own, so a page's menu is iOS's own with Comment before Copy, Look Up,
+# Translate and Share. Delete it when a react-native-webview release adds
+# custom items to the system's edit menu rather than replacing it.
+  react-native-webview@14.0.1: patches/react-native-webview@14.0.1.patch
 
 # Transitive versions raised past a published advisory, each within the major
 # its dependents already take. Delete a line once nothing resolves below it.

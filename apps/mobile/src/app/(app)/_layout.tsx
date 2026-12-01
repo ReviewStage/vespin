@@ -37,6 +37,7 @@ import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { releaseSplashForLanding } from "../../splash.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
+import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
 import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 
 /** The routes the root stack presents as sheets over the app. */
@@ -168,6 +169,7 @@ export default function GuardedScreens() {
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
+  usePageDraftsSignOut(signedIn);
   useNewTaskDraftsSignOut(signedIn);
   useCommentDraftsSignOut(signedIn);
   useHeldSendsSignOut(signedIn);
