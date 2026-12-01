@@ -1,15 +1,15 @@
-// place-columns.tsx -- an iPad's middle column, the list of the place standing (the Inbox, Tasks, Search, or Automations), and what each place holds above the system's split view for its list and its page alike.
+// place-columns.tsx -- an iPad's middle column, the list of the place standing (the Inbox, Search, or Automations; none for Tasks, whose tree the sidebar holds), and what each place holds above the system's split view for its list and its page alike.
 
 import { IOS_TAB, type IosTab, iosTabOfGroup } from "@repo/features/ios-app-links";
 import { useSegments } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
 import { useInboxFeedOn } from "../inbox/use-inbox-feed.js";
+import { listStandsAside } from "../split-columns.js";
 import { tabGroupOf } from "../tab-route.js";
 import { AutomationsListColumn, AutomationsSearchProvider } from "./automation-screens.js";
 import { InboxHeldProvider, InboxListColumn } from "./inbox-screens.js";
 import { SearchListColumn, SearchWordsProvider } from "./search-screens.js";
-import { TasksListColumn } from "./task-screens.js";
 
 /**
  * The place standing, by the route's tab group; while none stands, as under
@@ -29,16 +29,13 @@ function usePlaceStanding(): IosTab | undefined {
 }
 
 /**
- * Whether the Inbox feed stands alone in an iPad's page column beside the
- * sidebar (`InboxFeedPage`): its place standing, or standing last under a
- * sheet, with the feed on (`EXPERIMENT.INBOX_FEED`), so the root split view
- * stands its middle column aside at no width while it does.
+ * Whether the place standing, or standing last under a sheet, stands its
+ * page alone in an iPad's page column beside the sidebar
+ * (`listStandsAside`), so the root split view stands its middle column
+ * aside at no width while it does.
  */
-export function useFeedStandsAlone(): boolean {
-  const place = usePlaceStanding();
-  const feedOn = useInboxFeedOn();
-
-  return place === IOS_TAB.INBOX && feedOn;
+export function useListStandsAside(): boolean {
+  return listStandsAside(usePlaceStanding(), useInboxFeedOn());
 }
 
 /**
@@ -64,8 +61,9 @@ function PlaceList() {
   switch (place) {
     case IOS_TAB.INBOX:
       return <InboxListColumn />;
+    // Note that Tasks draws no list here, since the sidebar holds its tree and its column stands aside (`useListStandsAside`).
     case IOS_TAB.TASKS:
-      return <TasksListColumn />;
+      return null;
     case IOS_TAB.SEARCH:
       return <SearchListColumn />;
     case IOS_TAB.AUTOMATIONS:

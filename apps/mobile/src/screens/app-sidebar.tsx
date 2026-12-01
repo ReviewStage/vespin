@@ -26,6 +26,7 @@ import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
 import {
+  listStandsAside,
   SIDEBAR_STEP,
   type SidebarStep,
   stepSidebarAside,
@@ -52,24 +53,28 @@ const SIDEBAR_PLACE = {
 
 type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
 
+/** The place each of the sidebar's place rows opens, by its id; the call, a task, and an agent open none. */
+const PLACE_TABS: ReadonlyMap<string, IosTab> = new Map([
+  [SIDEBAR_PLACE.SEARCH, IOS_TAB.SEARCH],
+  [SIDEBAR_PLACE.INBOX, IOS_TAB.INBOX],
+  [SIDEBAR_PLACE.TASKS, IOS_TAB.TASKS],
+  [SIDEBAR_PLACE.AUTOMATIONS, IOS_TAB.AUTOMATIONS],
+]);
+
 /**
  * Where a pick in an upright iPad's sidebar steps it aside to, by the row
  * picked: a place's list, over its page, as Mail's mailboxes give way to a
  * mailbox's messages; or the page alone, for the call, a task, or an agent,
- * and for the Inbox while its feed stands alone in the page column, its list
- * column aside at no width.
+ * and for a place that stands its list column aside at no width
+ * (`listStandsAside`): Tasks, whose tree the sidebar holds, and the Inbox
+ * while its feed stands alone in the page column.
  */
 function sidebarStep(id: string, feedOn: boolean): SidebarStep {
-  switch (id) {
-    case SIDEBAR_PLACE.SEARCH:
-    case SIDEBAR_PLACE.TASKS:
-    case SIDEBAR_PLACE.AUTOMATIONS:
-      return SIDEBAR_STEP.LIST;
-    case SIDEBAR_PLACE.INBOX:
-      return feedOn ? SIDEBAR_STEP.PAGE : SIDEBAR_STEP.LIST;
-    default:
-      return SIDEBAR_STEP.PAGE;
-  }
+  const place = PLACE_TABS.get(id);
+
+  return place === undefined || listStandsAside(place, feedOn)
+    ? SIDEBAR_STEP.PAGE
+    : SIDEBAR_STEP.LIST;
 }
 
 /** Each place's name, as the panel's sidebar names it. */
@@ -185,7 +190,7 @@ export function AppSidebarPane() {
   return (
     <SidebarColumn
       view={
-        <RowList look={LIST_LOOK.SIDEBAR} selected={here} onSelect={go}>
+        <RowList look={LIST_LOOK.SIDEBAR} selected={here} onSelect={go} newAbove={tasks?.newAbove}>
           {/* Note that the workspace heads the sidebar, as the panel's does, its menu holding the workspaces, Manage, and the account's Settings; New task's compose leads the list's bar instead (`ListComposeContext`), so it stands in one place whether the sidebar stands or not. */}
           {switcher === undefined ? null : <WorkspaceSwitcherRow {...switcher} />}
           <ListSection>

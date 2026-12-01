@@ -1,5 +1,6 @@
 // split-columns.tsx -- a tab's list and its page in a regular window: beside each other in the tab's own split view, or on an iPad the page alone in the last column of the system's split view at the root, whose middle column draws the list itself.
 
+import { IOS_TAB, type IosTab } from "@repo/features/ios-app-links";
 import {
   type BarAction,
   GLYPH,
@@ -302,6 +303,19 @@ export function useSplitSidebar(listAside: boolean) {
       onExpand: () => setCollapsed(false),
     },
   };
+}
+
+/**
+ * Whether a place stands its page alone in an iPad's page column beside the
+ * sidebar, the root split view's list column standing aside at no width
+ * while it stands: Tasks, whose tree the sidebar draws, as the desktop
+ * stands a task beside its sidebar's tree (Dean's P1, Dec 1, 2026); and the
+ * Inbox with its feed on (`EXPERIMENT.INBOX_FEED`), whose cards have no row
+ * to open beside them. Note that it takes the place, so a pick can ask it of
+ * the place it goes to before that place stands.
+ */
+export function listStandsAside(place: IosTab | undefined, feedOn: boolean): boolean {
+  return place === IOS_TAB.TASKS || (place === IOS_TAB.INBOX && feedOn);
 }
 
 /**

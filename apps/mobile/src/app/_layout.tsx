@@ -34,7 +34,7 @@ import { AppSidebarPane, useComposeAction } from "../screens/app-sidebar.js";
 import {
   PlaceListColumn,
   PlacesHeldProvider,
-  useFeedStandsAlone,
+  useListStandsAside,
 } from "../screens/place-columns.js";
 import { SidebarTasksProvider } from "../screens/task-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
@@ -128,8 +128,8 @@ function AppFrame() {
  * columns changes.
  */
 function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
-  const feedAlone = useFeedStandsAlone();
-  const sidebar = useSplitSidebar(feedAlone);
+  const listAside = useListStandsAside();
+  const sidebar = useSplitSidebar(listAside);
   const compose = useComposeAction();
   const inspector = useInspectorProps();
 
@@ -162,7 +162,7 @@ function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
         displayModeButtonVisibility="automatic"
         presentsWithGesture
         topColumnForCollapsing="secondary"
-        columnMetrics={feedAlone ? FEED_ALONE_WIDTHS : COLUMN_WIDTHS}
+        columnMetrics={listAside ? LIST_ASIDE_WIDTHS : COLUMN_WIDTHS}
         preferredSplitBehavior={sidebar.behavior}
         preferredDisplayMode={signedIn ? sidebar.preferred : "secondaryOnly"}
       >
@@ -196,10 +196,11 @@ const COLUMN_WIDTHS = {
 } as const;
 
 /**
- * The widths while the Inbox feed stands alone in the page column beside
- * the sidebar (`useFeedStandsAlone`), as Reminders stands a list beside its
- * lists: the sidebar's as ever, and the list column at no width, which a
- * person cannot drag open. Note that the split view stays three columns and
+ * The widths while a place's page stands alone in the page column beside
+ * the sidebar (`useListStandsAside`), Tasks' as the desktop stands a task
+ * beside its sidebar's tree and the Inbox feed's as Reminders stands a list
+ * beside its lists: the sidebar's as ever, and the list column at no width,
+ * which a person cannot drag open. Note that the split view stays three columns and
  * its list column only stands aside, because UIKit's three-column split view
  * has no display mode that stands the sidebar beside the page without the
  * list, and a split view of two columns is another split view, built anew
@@ -207,7 +208,7 @@ const COLUMN_WIDTHS = {
  * that the list's preferred width is left as it stood, so its maximum alone
  * holds it at none and it comes back at its own width.
  */
-const FEED_ALONE_WIDTHS = {
+const LIST_ASIDE_WIDTHS = {
   minimumPrimaryColumnWidth: COLUMN_WIDTHS.minimumPrimaryColumnWidth,
   preferredPrimaryColumnWidthOrFraction: COLUMN_WIDTHS.preferredPrimaryColumnWidthOrFraction,
   maximumPrimaryColumnWidth: COLUMN_WIDTHS.maximumPrimaryColumnWidth,
