@@ -21,7 +21,9 @@
  * decides the runtime (`agent-runtime-choice.ts`). Where the agent's
  * workspace has the harness switch on, the chip offers every other
  * harness's models the account pays for beside them (`switchModels`), a pick
- * of one moving the agent to that harness.
+ * of one moving the agent to that harness. What a workspace offers at all,
+ * to Start and to the chip alike, is narrowed first by `modelsInWorkspace`:
+ * Gemini's models only where the workspace has `EXPERIMENT.GEMINI` on.
  */
 
 import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";

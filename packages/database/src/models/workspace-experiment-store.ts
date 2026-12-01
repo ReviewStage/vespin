@@ -19,7 +19,10 @@ import { InstantColumnSchema } from "./columns.js";
  *
  * A gate asks whether an experiment is on for the workspace the work is in
  * (`workspaceExperimentOn`), never for the member asking, so every member
- * and agent of one workspace reads the same answer. A workspace with no row
+ * and agent of one workspace reads the same answer. The one exception is
+ * what a member owns rather than a workspace, such as a Gemini API key,
+ * offered where any of the member's workspaces has the experiment on
+ * (`experimentOnInAnyWorkspaceOf`). A workspace with no row
  * for an experiment has it off. Who may change a workspace's experiments is
  * the caller's to hold; this module keeps only the choice, who made it last,
  * and when. A row naming an experiment this build no longer lists, one that
@@ -177,10 +180,10 @@ export function workspaceExperimentOn(
 }
 
 /**
- * Whether any workspace the account is a member of has the experiment on:
- * for what is the member's own rather than a workspace's, such as an API key
- * an experiment's harness runs on, offered where any of its workspaces may
- * run it.
+ * Whether any workspace the account is a member of has the experiment on.
+ * This gates what the member owns rather than a workspace, such as the API
+ * key an experiment's harness runs on, which is offered wherever any of the
+ * member's workspaces may run that harness.
  */
 export function experimentOnInAnyWorkspaceOf(
   userId: string,

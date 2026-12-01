@@ -234,11 +234,8 @@ const HARNESS = {
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
     ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.GOOGLE],
-    rowMark: (
-      <SettingsRowMark>
-        <HarnessMark provider={MODEL_PROVIDER.GOOGLE} />
-      </SettingsRowMark>
-    ),
+    // Note that Gemini's rows lead with Google's own mark until Gemini's own is drawn, since `HarnessMark` draws Claude's spark for it meanwhile.
+    rowMark: <ProviderMark provider={MARK_PROVIDER.GOOGLE} size={PROVIDER_MARK_SIZE.ROW} />,
     anchor: SETTINGS_SECTION.GEMINI,
   },
 } as const satisfies Record<SettingsProvider, Harness>;

@@ -320,7 +320,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
-      // Note that a Gemini key is kept only for a member some workspace of whose has Gemini on, asking from a build that reads one.
+      // Note that a Gemini key is kept only for a member of a workspace with Gemini on, and only when asked from a build that reads one.
       if (
         provider === PROVIDER_KEY_PROVIDER.GOOGLE &&
         !(yield* geminiOfferedTo(userId, context.request))
