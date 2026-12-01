@@ -6,7 +6,8 @@
  * read one account's credentials (`PROVIDER_KEYS_FOLLOW`) the same way and
  * in the same words, so a plan connected on one reads alike on the other.
  * A harness keeps plans (Claude's `claude setup-token`, Codex's ChatGPT
- * sign-in) beside its API keys; Cursor and Gemini keep keys alone.
+ * sign-in, Gemini's Google AI sign-in through `agy`) beside its API keys;
+ * Cursor keeps keys alone.
  */
 
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
@@ -36,10 +37,11 @@ export type CredentialProvider =
   | typeof PROVIDER_KEY_PROVIDER.CURSOR
   | typeof PROVIDER_KEY_PROVIDER.GOOGLE;
 
-/** The harnesses that keep a plan as well as API keys: Claude's setup-token and Codex's ChatGPT sign-in. Cursor keeps none. */
+/** The harnesses that keep a plan as well as API keys: Claude's setup-token, Codex's ChatGPT sign-in, and Gemini's Google AI sign-in. Cursor keeps none. */
 export type PlanProvider =
   | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
-  | typeof PROVIDER_KEY_PROVIDER.OPENAI;
+  | typeof PROVIDER_KEY_PROVIDER.OPENAI
+  | typeof PROVIDER_KEY_PROVIDER.GOOGLE;
 
 /** What a harness is called and where its keys are made. */
 export interface HarnessInfo {
@@ -109,7 +111,7 @@ export interface HarnessPlan {
   readonly plan: SubscriptionKeySummary["kind"];
 }
 
-/** The plan of each harness that keeps one, Claude's and Codex's. */
+/** The plan of each harness that keeps one, Claude's, Codex's, and Gemini's. */
 export const HARNESS_PLAN = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
     planName: PLAN_NAME[PROVIDER_KEY_PROVIDER.ANTHROPIC],
@@ -119,15 +121,15 @@ export const HARNESS_PLAN = {
     planName: PLAN_NAME[PROVIDER_KEY_PROVIDER.OPENAI],
     plan: HARNESS_SPEC[RUNNER_HARNESS.CODEX].plan,
   },
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    planName: PLAN_NAME[PROVIDER_KEY_PROVIDER.GOOGLE],
+    plan: HARNESS_SPEC[RUNNER_HARNESS.GEMINI].plan,
+  },
 } as const satisfies Record<PlanProvider, HarnessPlan>;
 
 /** Whether the harness keeps a plan, so a plan's rows, its Add, and its steps may stand for it. */
 export function keepsPlan(provider: CredentialProvider): provider is PlanProvider {
-  // Note that Google's plan is connected through a row of its own (`@repo/panel`'s `gemini-plan.tsx`), through `agy`'s login, never through the plans' shared rows.
-  return (
-    provider !== PROVIDER_KEY_PROVIDER.GOOGLE &&
-    HARNESS_SPEC[harnessOfProvider(provider)].plan !== undefined
-  );
+  return HARNESS_SPEC[harnessOfProvider(provider)].plan !== undefined;
 }
 
 /** The harnesses every account draws, in their order. */
@@ -195,12 +197,14 @@ export const CREDENTIAL_WORDS = {
   CHATGPT_UNREADABLE: "This sign-in can no longer be read.",
   CHATGPT_INELIGIBLE:
     "OpenAI says this account's plan doesn't include Codex. Sign in again to use another.",
+  GEMINI_SIGNED_OUT: "Google no longer takes this sign-in. Reconnect to sign in again.",
   REVOCATION_UNCONFIRMED: `${PRODUCT_NAME} signed out of Codex, but OpenAI didn't confirm it ended. To end it there too, remove ${PRODUCT_NAME} in your ChatGPT settings.`,
   SAVE_TOKEN_FAILED: "Couldn't save the token. Try again.",
   SAVE_KEY_FAILED: "Couldn't save the key. Try again.",
   DELETE_KEY_FAILED: "Couldn't delete the key. Try again.",
   CLAUDE_DISCONNECT_FAILED: "Couldn't disconnect your Claude plan. Try again.",
   CHATGPT_DISCONNECT_FAILED: "Couldn't disconnect your Codex plan. Try again.",
+  GEMINI_DISCONNECT_FAILED: "Couldn't disconnect your Google AI plan. Try again.",
   REORDER_FAILED: "Couldn't reorder. Try again.",
   RENAME_FAILED: "Couldn't rename it. Try again.",
 } as const;
@@ -225,6 +229,12 @@ export const PLAN_DISCONNECT_WORDS = {
     title: "Disconnect your Codex plan?",
     body: `Codex agents stop running on this plan, and ${PRODUCT_NAME} signs out of it.`,
     verb: "Disconnect Codex plan",
+    running: CREDENTIAL_WORDS.DISCONNECTING,
+  },
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    title: "Disconnect your Google AI plan?",
+    body: `Gemini agents stop running on this plan, and ${PRODUCT_NAME} deletes its sign-in.`,
+    verb: "Disconnect Google AI plan",
     running: CREDENTIAL_WORDS.DISCONNECTING,
   },
 } as const satisfies Record<PlanProvider, CredentialRemovalWords>;
@@ -297,7 +307,7 @@ export function limitWords(plan: SubscriptionKeySummary, now: number): string {
 }
 
 /** What a Claude token that does not stand says. */
-export function tokenWords(plan: SubscriptionKeySummary): string {
+function tokenWords(plan: SubscriptionKeySummary): string {
   switch (plan.status) {
     case PROVIDER_KEY_STATUS.QUOTA_EXCEEDED:
       return CREDENTIAL_WORDS.TOKEN_QUOTA;
@@ -309,7 +319,7 @@ export function tokenWords(plan: SubscriptionKeySummary): string {
 }
 
 /** What a Codex sign-in that does not stand says. */
-export function signInWords(plan: SubscriptionKeySummary): string {
+function signInWords(plan: SubscriptionKeySummary): string {
   switch (plan.status) {
     case PROVIDER_KEY_STATUS.UNREADABLE:
       return CREDENTIAL_WORDS.CHATGPT_UNREADABLE;
@@ -327,6 +337,18 @@ export function signInFix(plan: SubscriptionKeySummary): string {
     : CREDENTIAL_WORDS.RECONNECT;
 }
 
+/** What a plan that does not stand says, by its harness, its limit aside: a Claude token's, a Codex sign-in's, or a Google AI sign-in's, which `agy` alone renews. */
+export function planDownWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
+  switch (provider) {
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
+      return tokenWords(plan);
+    case PROVIDER_KEY_PROVIDER.OPENAI:
+      return signInWords(plan);
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return CREDENTIAL_WORDS.GEMINI_SIGNED_OUT;
+  }
+}
+
 /** What a plan that does not stand says, by its harness; nothing where it stands. */
 export function planProblemWords(
   provider: PlanProvider,
@@ -337,7 +359,7 @@ export function planProblemWords(
 
   if (planStanding(plan)) return undefined;
 
-  return provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? tokenWords(plan) : signInWords(plan);
+  return planDownWords(provider, plan);
 }
 
 /** What an API key's line says, by the provider it names: nothing where it stands, but its hint where its name hides it, or what is wrong with it. */

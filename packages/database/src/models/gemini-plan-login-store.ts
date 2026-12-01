@@ -41,13 +41,15 @@ const OwnerSchema = Schema.Struct({ userId: Schema.String, loginId: Schema.Strin
 
 const LoginRowSchema = Schema.Struct({
   sandboxName: Schema.String,
+  adds: Schema.Boolean,
+  replaces: Schema.NullOr(Schema.String),
   commandId: Schema.NullOr(Schema.String),
   codeSentAt: Schema.NullOr(InstantColumnSchema),
   outcome: Schema.NullOr(SettledSchema),
   expiresAt: InstantColumnSchema,
 });
 
-/** A pending login as its row holds it: where it runs, whether its code went to `agy`, how it settled, and when it lapses. */
+/** A pending login as its row holds it: where it runs, where its plan lands, whether its code went to `agy`, how it settled, and when it lapses. */
 export type GeminiPlanLoginRow = typeof LoginRowSchema.Type;
 
 /** The account's login of this id, where it is still the account's one. */
@@ -61,6 +63,8 @@ const insertLogin = SqlSchema.void({
   Request: Schema.Struct({
     ...OwnerSchema.fields,
     sandboxName: Schema.String,
+    adds: Schema.Boolean,
+    replaces: Schema.NullOr(Schema.String),
     expiresAt: Schema.Date,
     now: Schema.Date,
   }),
@@ -70,6 +74,8 @@ const insertLogin = SqlSchema.void({
         loginId: write.loginId,
         userId: write.userId,
         sandboxName: write.sandboxName,
+        adds: write.adds,
+        replaces: write.replaces,
         commandId: null,
         codeSentAt: null,
         outcome: null,
@@ -104,6 +110,8 @@ const lockLogin = SqlSchema.findAll({
       db
         .select({
           sandboxName: accountGeminiPlanLogin.sandboxName,
+          adds: accountGeminiPlanLogin.adds,
+          replaces: accountGeminiPlanLogin.replaces,
           commandId: accountGeminiPlanLogin.commandId,
           codeSentAt: accountGeminiPlanLogin.codeSentAt,
           outcome: accountGeminiPlanLogin.outcome,
@@ -171,8 +179,15 @@ const deleteLogin = SqlSchema.findAll({
     ),
 });
 
+/** Where the plan a login connects lands: added at the bottom of the account's order, in place of the plan of this id, or, naming neither, in place of its first. */
+export interface GeminiPlanLanding {
+  readonly add?: boolean;
+  readonly subscriptionId?: string;
+}
+
 /**
- * Keeps the account's new pending login, run in the sandbox named, and
+ * Keeps the account's new pending login, run in the sandbox named, its plan
+ * to land where `landing` says, and
  * drops every other login the account held, answering their sandboxes for
  * the caller to delete. Note that the two run in one transaction under the
  * account's own lock, because two starts at once would each drop the
@@ -181,6 +196,7 @@ const deleteLogin = SqlSchema.findAll({
 export function beginGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
   sandboxName: string,
+  landing: GeminiPlanLanding,
   expiresAt: Date,
   now: Date,
 ): TaskStoreEffect<readonly string[]> {
@@ -188,7 +204,14 @@ export function beginGeminiPlanLogin(
     client.withTransaction(
       Effect.gen(function* () {
         yield* client`select pg_advisory_xact_lock(hashtextextended(${owner.userId}, ${LOGIN_LOCK}))`;
-        yield* insertLogin({ ...owner, sandboxName, expiresAt, now });
+        yield* insertLogin({
+          ...owner,
+          sandboxName,
+          adds: landing.add === true,
+          replaces: landing.subscriptionId ?? null,
+          expiresAt,
+          now,
+        });
         const dropped = yield* deleteOthers(owner);
 
         return dropped.map((row) => row.sandboxName);

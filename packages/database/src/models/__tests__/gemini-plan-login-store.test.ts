@@ -43,17 +43,23 @@ const readLogin = (userId: string, loginId: string) =>
 
 it.layer(getTestDB())("a pending Google AI plan login", (it) => {
   it.effect(
-    "a start drops the account's other logins with their sandboxes, and a login keeps its command, its code, and its outcome",
+    "a start drops the account's other logins with their sandboxes, and a login keeps where its plan lands, its command, its code, and its outcome",
     () =>
       Effect.gen(function* () {
         const userId = yield* openAccount;
         const [first, second] = [randomUUID(), randomUUID()];
         assert.deepEqual(
-          yield* beginGeminiPlanLogin({ userId, loginId: first }, "sandbox-1", LAPSES, AT),
+          yield* beginGeminiPlanLogin({ userId, loginId: first }, "sandbox-1", {}, LAPSES, AT),
           [],
         );
         assert.deepEqual(
-          yield* beginGeminiPlanLogin({ userId, loginId: second }, "sandbox-2", LAPSES, AT),
+          yield* beginGeminiPlanLogin(
+            { userId, loginId: second },
+            "sandbox-2",
+            { subscriptionId: "plan-1" },
+            LAPSES,
+            AT,
+          ),
           ["sandbox-1"],
         );
         assert.equal(yield* readLogin(userId, first), undefined);
@@ -65,6 +71,8 @@ it.layer(getTestDB())("a pending Google AI plan login", (it) => {
 
         assert.deepEqual(yield* readLogin(userId, second), {
           sandboxName: "sandbox-2",
+          adds: false,
+          replaces: "plan-1",
           commandId: "cmd-1",
           codeSentAt: AT,
           outcome: GEMINI_PLAN_LOGIN.CONNECTED,
@@ -81,7 +89,13 @@ it.layer(getTestDB())("a pending Google AI plan login", (it) => {
       const owner = yield* openAccount;
       const other = yield* openAccount;
       const loginId = randomUUID();
-      yield* beginGeminiPlanLogin({ userId: owner, loginId }, "sandbox-own", LAPSES, AT);
+      yield* beginGeminiPlanLogin(
+        { userId: owner, loginId },
+        "sandbox-own",
+        { add: true },
+        LAPSES,
+        AT,
+      );
 
       const theirs = { userId: other, loginId };
       assert.equal(yield* readLogin(other, loginId), undefined);
@@ -93,12 +107,15 @@ it.layer(getTestDB())("a pending Google AI plan login", (it) => {
       yield* beginGeminiPlanLogin(
         { userId: other, loginId: randomUUID() },
         "sandbox-other",
+        {},
         LAPSES,
         AT,
       );
 
       assert.deepEqual(yield* readLogin(owner, loginId), {
         sandboxName: "sandbox-own",
+        adds: true,
+        replaces: null,
         commandId: null,
         codeSentAt: null,
         outcome: null,

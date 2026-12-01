@@ -84,7 +84,8 @@ export interface Removal {
   readonly provider: CredentialProvider;
   readonly kind?:
     | typeof PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
-    | typeof PROVIDER_KEY_KIND.CHATGPT_OAUTH;
+    | typeof PROVIDER_KEY_KIND.CHATGPT_OAUTH
+    | typeof PROVIDER_KEY_KIND.GEMINI_PLAN;
   readonly subscriptionId?: string;
   readonly title: string;
   readonly body: string;
