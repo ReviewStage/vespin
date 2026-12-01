@@ -863,7 +863,7 @@ function feedRow(id: string, patch: Partial<InboxRow> = {}): InboxRow {
 }
 
 it.effect(
-  "with the Inbox feed on, the badge is Slack's: how many threads need the account, else a dot where one is unread, else nothing, an ask put off counting once its reminder comes due",
+  "with the Inbox feed on, the badge is Slack's: how many threads need the account, else a dot where one is unread, else nothing, a thread put off counting on neither until its reminder comes due",
   () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(READ_AT);
@@ -909,7 +909,7 @@ it.effect(
       draw([feedRow(ITEM_B)]);
       yield* settled;
       const caughtUp = f.badges.at(-1);
-      draw([{ ...asked, remindAt: READ_AT + DAY }]);
+      draw([{ ...asked, unread: true, remindAt: READ_AT + DAY }]);
       yield* settled;
       const putOff = f.badges.at(-1);
       yield* TestClock.adjust(Duration.days(1));

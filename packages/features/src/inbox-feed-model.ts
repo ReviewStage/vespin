@@ -882,7 +882,9 @@ export interface FeedBadgeAt {
 /**
  * The badge the entries draw (`FEED_BADGE`): how many need the reader, the
  * Inbox's count, so the badge and the cards it counts are the same; else a
- * dot where any is unread, as Unreads lists them; else nothing. Each entry
+ * dot where any is unread, as Unreads lists them, but one the reader put off
+ * with a reminder still ahead, which counts on no badge until it comes due;
+ * else nothing. Each entry
  * was weighed at one instant, so the badge holds only until the soonest
  * reminder still ahead comes due (`changesAt`), when the entries are to be
  * weighed again.
@@ -894,7 +896,7 @@ export function feedBadge(entries: readonly FeedStanding[]): FeedBadgeAt {
   const badge: FeedBadge =
     needing > 0
       ? { kind: FEED_BADGE.COUNT, count: needing }
-      : feedUnreadCount(entries) > 0
+      : entries.some((entry) => entry.unread && entry.remindAt === undefined)
         ? { kind: FEED_BADGE.DOT }
         : { kind: FEED_BADGE.NONE };
 

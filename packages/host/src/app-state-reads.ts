@@ -337,8 +337,7 @@ export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefi
   sharesUsageData(state);
 
 /** Whether the account keeps an Inbox (`@repo/settings`'s `inbox`): every window draws it but the account's that turned it off; signed out, or before the settings are read, it stands. */
-export const selectInboxOn = (state: AppStateSnapshot): boolean =>
-  state.settings?.stored.inbox !== false;
+export const selectInboxOn = (state: AppState): boolean => state.settings?.stored.inbox !== false;
 
 /** The MCP servers a new agent starts switched off (`@repo/settings`'s `newAgentServersOff`); signed out, or before the settings are read, none. */
 export const selectNewAgentServersOff = (state: AppStateSnapshot): readonly string[] =>

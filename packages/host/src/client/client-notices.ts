@@ -22,6 +22,7 @@ import {
   memoizedSelect,
   selectExperiment,
   selectInboxHoldings,
+  selectInboxOn,
   selectInboxReader,
 } from "../app-state-reads.js";
 import type { HostOperator } from "../host-operator.js";
@@ -51,6 +52,8 @@ type NoticeHost = Pick<
   HostOperator,
   | "agentAccountInboxFollow"
   | "agentAccountInboxUnfollow"
+  | "managerThreadsHold"
+  | "managerThreadsUnhold"
   | "onAccountInboxChanged"
   | "onAccountChanged"
   | "workspacesRefresh"
@@ -95,23 +98,28 @@ function accountInboxOf(host: NoticeHost): Stream.Stream<AgentAccountInboxAnswer
 /** No item, thread, or agent: what the feed counts of a holder or a read that holds none. */
 const NONE: readonly never[] = [];
 
-/** Whether the account has the Inbox feed on, which the Dock's badge counts while it does. */
+/** Whether the account has the Inbox feed on. */
 const selectFeedOn = selectExperiment(EXPERIMENT.INBOX_FEED);
+
+/** Whether the Dock's badge counts the account's Inbox feed: someone is signed in, keeps an Inbox (`selectInboxOn`), and has the feed on; else it counts what Open lists. */
+function selectFeedBadged(state: AppState): boolean {
+  return selectInboxReader(state) !== undefined && selectInboxOn(state) && selectFeedOn(state);
+}
 
 /**
  * The account's Inbox feed as the document holds it, every workspace's,
  * while the account has it on: the items of each task main says holds one,
  * as the window's Inbox groups them (`selectInboxHoldings`), and of each
  * agent on no task, a Manager's among them, and the Manager threads the
- * account is in as the windows hold them; none while it has the feed off or
- * nobody is signed in. Note that each group names its holder by id alone,
+ * account is in as main and the windows hold them; none while the Dock
+ * does not count the feed (`selectFeedBadged`). Note that each group names its holder by id alone,
  * since the feed only hands it on and a count draws none. The agents are
  * read beside it (`failedAgentsOf`).
  */
 const selectFeedCounted = memoizedSelect(
   (state: AppState) => [
     selectInboxReader(state),
-    selectFeedOn(state),
+    selectFeedBadged(state),
     selectInboxHoldings(state),
     state[LIVE_READ.MANAGER_THREADS],
   ],
@@ -280,6 +288,14 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
   const failed = new Map<string, ListedAgent>();
   const failedListed = yield* SubscriptionRef.make<readonly ListedAgent[]>(NONE);
   const failedAgents = Stream.changesWith(SubscriptionRef.changes(failedListed), sameAgents);
+
+  // Note that the Manager threads are held for the Dock while it counts the feed, so a mention in one is counted whichever page is open, or none.
+  yield* Effect.acquireRelease(Effect.void, () => host.managerThreadsUnhold());
+  yield* Effect.forkScoped(
+    Stream.runForEach(Stream.changes(Stream.map(state.changes, selectFeedBadged)), (badged) =>
+      badged ? host.managerThreadsHold() : host.managerThreadsUnhold(),
+    ),
+  );
 
   const feedCounted = Stream.changesWith(
     Stream.map(state.changes, selectFeedCounted),
