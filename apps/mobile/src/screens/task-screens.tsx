@@ -260,7 +260,7 @@ import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { SidebarTasksContext } from "../sidebar-tasks.js";
 import { TabColumns } from "../split-columns.js";
-import { SPLIT_TAB, useHandToSplit, useSplitSelection } from "../split-route.js";
+import { landOn, SPLIT_TAB, useHandToSplit, useLanded, useSplitSelection } from "../split-route.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
@@ -4343,22 +4343,17 @@ function TasksPage({
 }) {
   const chrome = useInlineChrome();
   const recent = mostRecentTask(screen.listing.tree);
-  // The task Tasks opened on by itself, until the reader picks another, which stands selected but unread.
-  const [landed, setLanded] = useState<string | undefined>(undefined);
+  // The task Tasks opened on by itself, which stands selected but unread until the reader picks it or another.
+  const landed = useLanded(SPLIT_TAB.TASKS);
   const opened = selected !== undefined && selected !== landed;
   const { detail, detailBar } = useTaskDetail(selected ?? recent, screen.listing, chrome, opened);
   const pageBar = useDetailColumnBar(detailBar);
   const build = useSplitBuild();
 
   useOpenOnMostRecent(selected, recent, (id) => {
-    setLanded(id);
     select(id);
+    landOn(SPLIT_TAB.TASKS, id);
   });
-
-  // Note that the landing is let go once the reader picks another task, so a pick back to it later reads it.
-  useEffect(() => {
-    if (landed !== undefined && selected !== landed) setLanded(undefined);
-  }, [selected, landed]);
 
   return (
     <InlineSplitView

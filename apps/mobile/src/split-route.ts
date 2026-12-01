@@ -57,6 +57,25 @@ function keepPick(tab: SplitTab, id: string | undefined): void {
   told();
 }
 
+/** Each tab's item its root stands on by itself, no reader having picked it, as an iPad's Tasks opens on its most recent task; let go by the reader's next pick or a link handed to the tab. */
+const landings = new Map<SplitTab, string>();
+
+/** Lets a tab's landing go, telling whoever hears it, once the reader picks or a link hands the tab an item. */
+function letLandingGo(tab: SplitTab): void {
+  if (landings.delete(tab)) told();
+}
+
+/** Keeps the item a tab's root just picked by itself as its landing, which stands selected but reads nothing (`useLanded`). Note that it is kept after the root's own pick, which lets nothing go. */
+export function landOn(tab: SplitTab, id: string): void {
+  landings.set(tab, id);
+  told();
+}
+
+/** The item a tab's root stands on by itself (`landOn`), until the reader picks or a link hands the tab an item; none otherwise. */
+export function useLanded(tab: SplitTab): string | undefined {
+  return useSyncExternalStore(subscribe, () => landings.get(tab));
+}
+
 /** Each place's root's own pick while it stands, which an iPad's list column hands its picks to. */
 const rootPicks = new Map<SplitTab, (id: string) => void>();
 
@@ -78,6 +97,9 @@ export function usePickInPlace(tab: SplitTab): (id: string) => void {
   return useCallback(
     (id) => {
       const pick = rootPicks.get(tab);
+
+      // Note that a reader's pick lets the root's landing go, the item it lands on included, so a tap on the landed row reads it (`RowFrame`'s own tap on the sidebar's selected row).
+      letLandingGo(tab);
 
       if (pick !== undefined) return pick(id);
 
@@ -221,8 +243,11 @@ export function useHandToSplit(tab: SplitTab, id: string | undefined): boolean {
   // Note that the hand-off runs as a focus effect rather than on a read of focus, as the roots hear theirs (#9516), so a screen behind never redraws on a page pushed over it or popped.
   useFocusEffect(
     useCallback(() => {
-      if (handing && id !== undefined)
-        router.dismissTo({ pathname: tab, params: { selected: id } });
+      if (!handing || id === undefined) return;
+
+      // Note that a link handed to the tab is the reader's open, so it lets the root's landing go, as a pick does.
+      letLandingGo(tab);
+      router.dismissTo({ pathname: tab, params: { selected: id } });
     }, [handing, router, tab, id]),
   );
 
