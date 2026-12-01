@@ -15,7 +15,6 @@ import {
   controlSize,
   font,
   foregroundStyle,
-  frame,
   lineLimit,
   type ModifierConfig,
   monospacedDigit,
