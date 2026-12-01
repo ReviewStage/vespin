@@ -260,7 +260,14 @@ import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { SidebarTasksContext } from "../sidebar-tasks.js";
 import { TabColumns } from "../split-columns.js";
-import { landOn, SPLIT_TAB, useHandToSplit, useLanded, useSplitSelection } from "../split-route.js";
+import {
+  landOn,
+  SPLIT_TAB,
+  useHandToSplit,
+  useLanded,
+  useLetPickGo,
+  useSplitSelection,
+} from "../split-route.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
@@ -4323,22 +4330,26 @@ function useOpenOnMostRecent(
   );
 }
 
+/** A task picked beside the sidebar's tree and the workspace it was picked in. */
+type PickMadeIn = {
+  readonly id: string | undefined;
+  readonly workspaceId: string | undefined;
+};
+
 /**
  * The task picked beside the sidebar's tree, while the workspace it was
  * picked in stands; none once the reader switches to another, whose tree
  * stands it nowhere, so Tasks lands again in the new one rather than
- * standing the old workspace's task beside its tree. Note that a pick made
- * before the workspace is read is taken as made in the first one read, so a
- * link opening the app on a task keeps it.
+ * standing the old workspace's task beside its tree, the old selection let
+ * go from the route too (`useLetPickGo`), so a link naming that task later
+ * selects it anew. Note that a pick made before the workspace is read is
+ * taken as made in the first one read, so a link opening the app on a task
+ * keeps it.
  */
-function useSelectedInWorkspace(
-  selected: string | undefined,
-  workspaceId: string | undefined,
-): string | undefined {
-  const [madeIn, setMadeIn] = useState<{
-    readonly id: string | undefined;
-    readonly workspaceId: string | undefined;
-  }>({ id: selected, workspaceId });
+function useSelectedInWorkspace(selected: string | undefined, workspaceId: string | undefined) {
+  const letPickGo = useLetPickGo(SPLIT_TAB.TASKS);
+
+  const [madeIn, setMadeIn] = useState<PickMadeIn>({ id: selected, workspaceId });
 
   useEffect(() => {
     if (madeIn.id !== selected || (madeIn.workspaceId === undefined && workspaceId !== undefined)) {
@@ -4347,12 +4358,17 @@ function useSelectedInWorkspace(
   }, [selected, workspaceId, madeIn]);
 
   const moved =
+    selected !== undefined &&
     madeIn.id === selected &&
     madeIn.workspaceId !== undefined &&
     workspaceId !== undefined &&
     madeIn.workspaceId !== workspaceId;
 
-  return moved ? undefined : selected;
+  useEffect(() => {
+    if (moved) letPickGo();
+  }, [moved, letPickGo]);
+
+  return { current: moved ? undefined : selected, moved };
 }
 
 /**
@@ -4384,7 +4400,7 @@ function TasksPage({
   const chrome = useInlineChrome();
   const { tree, workspace } = screen.listing;
   const recent = mostRecentTask(tree);
-  const current = useSelectedInWorkspace(selected, workspace?.id);
+  const { current, moved } = useSelectedInWorkspace(selected, workspace?.id);
   // The task Tasks opened on by itself, which stands selected but unread until the reader picks it or another.
   const landed = useLanded(SPLIT_TAB.TASKS);
   const opened = current !== undefined && current !== landed;
@@ -4395,7 +4411,8 @@ function TasksPage({
   // Note that a list its tab has not yet read says it is reading, as the Tasks list said, never that the workspace holds no task.
   const read = useWholeListRead() ? status : TASKS_READ.READING;
 
-  useOpenOnMostRecent(current, recent, (id) => {
+  // Note that Tasks lands only once an old workspace's selection has gone from the route, so letting it go never takes the landing with it.
+  useOpenOnMostRecent(current, moved ? undefined : recent, (id) => {
     select(id);
     landOn(SPLIT_TAB.TASKS, id);
   });

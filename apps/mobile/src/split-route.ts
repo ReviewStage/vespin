@@ -141,7 +141,24 @@ export function useSplitPicked(tab: SplitTab): string | undefined {
 }
 
 /** A tab root's own navigation, whose stack tells when its transition in ends and whose params hold its selection. */
-type RootNavigation = NativeStackNavigationProp<Record<string, { selected?: string } | undefined>>;
+type RootNavigation = NativeStackNavigationProp<
+  Record<string, { selected?: string | undefined } | undefined>
+>;
+
+/**
+ * Lets a tab's selection go from its root, the route's and the pick kept
+ * beside it alike, its landing with it, so the root stands nothing picked
+ * and a link naming the same item later selects it anew. Called from the
+ * root's own screen, whose navigation holds the route's selection.
+ */
+export function useLetPickGo(tab: SplitTab): () => void {
+  const navigation = useNavigation<RootNavigation>();
+
+  return useCallback(() => {
+    keepPick(tab, undefined);
+    navigation.setParams({ selected: undefined });
+  }, [navigation, tab]);
+}
 
 /** An item just picked from the list, and the selection the route held when it was. */
 type HeldPick = { readonly id: string; readonly over: string | undefined };
@@ -180,7 +197,9 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
   const beside = regular && !pushed;
   const navigation = useNavigation<RootNavigation>();
   const [held, hold] = useState<HeldPick | undefined>(undefined);
-  const routed = selected ?? (beside ? picked.get(tab) : undefined);
+  // Note that the tab's last pick is read as it changes, so a pick let go (`useLetPickGo`) stands the root unselected at once.
+  const kept = useSplitPicked(tab);
+  const routed = selected ?? (beside ? kept : undefined);
 
   // Note that a moved route drops the hold outright, so a later return to the selection it was made over can't raise it again.
   useEffect(() => hold(undefined), [routed]);
