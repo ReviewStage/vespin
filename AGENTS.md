@@ -25,7 +25,7 @@ that touches `apps/mobile`, `packages/ui-native`, `packages/brand`,
 `patches`, or the workflow itself, and by hand (`ios-simulators.yml`, on GitHub's `xcode-27` image): it builds the app for
 the simulator, runs the Maestro flows the PR's change affects
 (`apps/mobile/scripts/affected-flows.sh`), or every flow by hand, on an
-iPhone, the iPhone Duo, and an iPad on iOS 27.2 and an iPad on 26.5, and
+iPhone, the iPhone Duo, and an iPad on iOS 27.2, and
 uploads each one's screenshots as a `mobile-screenshots-*` artifact, which
 `apps/mobile/AGENTS.md` says how to read. Its result is reported, not
 required. No workflow runs the

@@ -88,10 +88,11 @@ Revyl or any other cloud device service, and never dispatch
   test or this file, runs none. By hand it runs every flow, or those its `flows` input
   names. It generates the native project and builds the Release simulator
   app once, then runs the flows on the iPhone 18 Pro, the iPhone Duo as it
-  boots, and the iPad Pro 11-inch (M5), each on iOS 27.2, and the iPad again
-  on iOS 26.5, a release of the iOS 26 the app's deployment target names, each simulator pinned to its
-  runtime by an `@` after its name (`iPhone 18 Pro@27.2`), which
-  `scripts/simulator-screenshots.sh` takes. Each simulator's flows are split
+  boots, and the iPad Pro 11-inch (M5), each on iOS 27.2, each simulator
+  pinned to its runtime by an `@` after its name (`iPhone 18 Pro@27.2`),
+  which `scripts/simulator-screenshots.sh` takes. No iOS 26 lane runs
+  there: the image has no iOS 26 runtime, and the 26.5 one it downloads has
+  failed its first boot, so iOS 26 is checked on the Mac mini. Each simulator's flows are split
   into shards of at most 20, each shard a job of its own on its own runner,
   in parallel, and each shard's screenshots are uploaded as an artifact of
   its own, `mobile-screenshots-<simulator slug>-<shard>`, the slug ending in
