@@ -456,6 +456,7 @@ function fakeService() {
 
       const settled = (answer: ItemsAnswer) =>
         itemsStalledAt ?? answer.queries.stamps.digest ?? "0";
+
       // Note that a stalled id is one a long transaction holds back, as its answers say.
       const stalled = () => itemsStalledAt !== undefined;
 
