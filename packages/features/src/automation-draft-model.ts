@@ -1,4 +1,5 @@
 import { Result } from "effect";
+import { FIRING_MARK, type FiringMark } from "./automation-firing-mark.js";
 import type { AutomationPreset } from "./automation-presets.js";
 import {
   nextScheduledRun,
@@ -32,6 +33,7 @@ import {
   scheduleRunsOnce,
 } from "./automation-wire.js";
 import { dateLabel, dateOfWords, dateWall } from "./date-mention.js";
+import { INTEGRATION_PROVIDER } from "./integration-wire.js";
 import type { ModelChoice } from "./models-wire.js";
 import { formatCount } from "./number-format.js";
 import { PRODUCT_NAME } from "./product-name.js";
@@ -75,6 +77,17 @@ export const SCHEDULE_KIND = {
 } as const;
 
 export type ScheduleKind = (typeof SCHEDULE_KIND)[keyof typeof SCHEDULE_KIND];
+
+/** What the editor's Type picker offers: each trigger kind, an integration's by its provider. */
+export const TRIGGER_CHOICE = {
+  SCHEDULE: AUTOMATION_TRIGGER.SCHEDULE,
+  GITHUB: AUTOMATION_TRIGGER.GITHUB,
+  WEBHOOK: AUTOMATION_TRIGGER.WEBHOOK,
+  SENTRY: TRIGGER_PROVIDER.SENTRY,
+  SLACK: TRIGGER_PROVIDER.SLACK,
+} as const;
+
+export type TriggerChoice = (typeof TRIGGER_CHOICE)[keyof typeof TRIGGER_CHOICE];
 
 /** The fields a draft's problems are said at. */
 export const DRAFT_FIELD = {
@@ -898,6 +911,36 @@ function integrationTriggerOf(
   }
 }
 
+/** The Type picker's choice a draft stands on: its trigger's kind, or its integration's provider. */
+export function draftTriggerChoice(draft: AutomationDraft): TriggerChoice {
+  return draft.triggerKind === AUTOMATION_TRIGGER.INTEGRATION
+    ? draft.integrationTrigger.provider
+    : draft.triggerKind;
+}
+
+/**
+ * A draft moved to the Type picker's choice. An integration keeps its
+ * trigger where the provider is the one it had, so going away and back
+ * loses nothing, and starts on the provider's first event, unfiltered,
+ * where it was another's.
+ */
+export function withTriggerChoice(draft: AutomationDraft, choice: TriggerChoice): AutomationDraft {
+  switch (choice) {
+    case TRIGGER_CHOICE.SENTRY:
+    case TRIGGER_CHOICE.SLACK: {
+      const had = draft.integrationTrigger;
+
+      const integrationTrigger =
+        had.provider === choice ? had : integrationTriggerOf(choice, had.event, {});
+
+      return { ...draft, triggerKind: AUTOMATION_TRIGGER.INTEGRATION, integrationTrigger };
+    }
+
+    default:
+      return { ...draft, triggerKind: choice };
+  }
+}
+
 /**
  * A draft moved to another event of its integration. The filters stay,
  * since every event of a provider carries the same fields.
@@ -950,4 +993,19 @@ export function withRepository(draft: AutomationDraft, repository: string | null
   if (repository === draft.repository) return draft;
 
   return { ...draft, repository, agentId: null };
+}
+
+/** The mark an editor's Type choice leads with: the one an automation fired so wears in its list, so the menu and the list say a trigger alike. */
+export function triggerChoiceMark(choice: TriggerChoice): FiringMark {
+  switch (choice) {
+    case TRIGGER_CHOICE.SCHEDULE:
+      return { kind: FIRING_MARK.SCHEDULE };
+    case TRIGGER_CHOICE.WEBHOOK:
+      return { kind: FIRING_MARK.WEBHOOK };
+    case TRIGGER_CHOICE.GITHUB:
+      return { kind: FIRING_MARK.PROVIDER, provider: INTEGRATION_PROVIDER.GITHUB };
+    case TRIGGER_CHOICE.SENTRY:
+    case TRIGGER_CHOICE.SLACK:
+      return { kind: FIRING_MARK.PROVIDER, provider: choice };
+  }
 }

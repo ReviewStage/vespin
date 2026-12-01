@@ -2,13 +2,16 @@
  * automation-editor-words.ts -- what an automation's editor offers and calls each choice, the desktop's and the phone's alike: the triggers, the schedule's kinds, days, and hourly minutes, a zone's name, GitHub's and Sentry's events and settings, and the form's group headings.
  */
 
-import { SCHEDULE_KIND, type ScheduleKind } from "./automation-draft-model.js";
+import {
+  SCHEDULE_KIND,
+  type ScheduleKind,
+  TRIGGER_CHOICE,
+  type TriggerChoice,
+} from "./automation-draft-model.js";
 import { AUTOMATION_CALL_FAILURE, type AutomationCallFailure } from "./automation-view.js";
 import {
   AUTOMATION_TARGET,
-  AUTOMATION_TRIGGER,
   type AutomationTargetKind,
-  type AutomationTriggerKind,
   GITHUB_SENDER,
   GITHUB_TRIGGER_EVENT,
   type GitHubSender,
@@ -23,6 +26,8 @@ import {
   SENTRY_TRIGGER_EVENT,
   type SentryLevel,
   type SentryTriggerEvent,
+  SLACK_TRIGGER_EVENT,
+  type SlackTriggerEvent,
 } from "./trigger-catalog.js";
 import { IRREVERSIBLE_WORDS } from "./words.js";
 
@@ -43,12 +48,22 @@ export const SCHEDULE_KINDS: readonly EditorChoice<ScheduleKind>[] = [
   { value: SCHEDULE_KIND.CUSTOM, label: "Custom" },
 ];
 
-/** What may fire an automation, as the Type picker names them. */
-export const AUTOMATION_TRIGGERS: readonly EditorChoice<AutomationTriggerKind>[] = [
-  { value: AUTOMATION_TRIGGER.SCHEDULE, label: "Schedule" },
-  { value: AUTOMATION_TRIGGER.GITHUB, label: "GitHub event" },
-  { value: AUTOMATION_TRIGGER.WEBHOOK, label: "Webhook" },
-  { value: AUTOMATION_TRIGGER.INTEGRATION, label: "Sentry" },
+/** What may fire an automation, as the Type picker names them, an integration by its provider. */
+export const AUTOMATION_TRIGGERS: readonly EditorChoice<TriggerChoice>[] = [
+  { value: TRIGGER_CHOICE.SCHEDULE, label: "Schedule" },
+  { value: TRIGGER_CHOICE.GITHUB, label: "GitHub" },
+  { value: TRIGGER_CHOICE.WEBHOOK, label: "Webhook" },
+  { value: TRIGGER_CHOICE.SENTRY, label: "Sentry" },
+  { value: TRIGGER_CHOICE.SLACK, label: "Slack" },
+];
+
+/** The Slack events the event menu offers, saying which messages fire it. */
+export const SLACK_EVENTS: readonly EditorChoice<SlackTriggerEvent>[] = [
+  {
+    value: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+    label: "New message",
+    detail: `A new message, not a thread reply, in a channel ${PRODUCT_NAME}'s Slack bot is in, posted by a person or an app.`,
+  },
 ];
 
 /** The Sentry events the event menu offers, the recommended one first, an alert saying how it reaches us. */
@@ -201,6 +216,17 @@ export const SENTRY_WORDS = {
   ALL: "All",
   LEVELS: "Levels",
   LEVELS_DETAIL: "None picked for every level.",
+} as const;
+
+/** A Slack trigger's rows and what they say beside or under themselves. */
+export const SLACK_WORDS = {
+  NOT_CONNECTED: "Slack isn't connected",
+  OPEN_SETTINGS: "Open workspace settings",
+  CONNECT: "Connect Slack",
+  NOT_CONNECTED_DETAIL: `Its messages reach ${PRODUCT_NAME} through the workspace's Slack bot, which an owner or admin connects, here or in Settings › Workspace under Workspace connections.`,
+  CHANNELS: "Channels",
+  CHANNELS_DETAIL:
+    "Channel names, comma-separated, such as #feedback. Leave empty for every channel the bot is in.",
 } as const;
 
 /** The agent a same-agent automation's runs go to, as its picker names what is not one of the listed agents. */

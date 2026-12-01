@@ -14,10 +14,12 @@ import {
   SCHEDULE_KIND,
   sameDraft,
   scheduleDraftOf,
+  TRIGGER_CHOICE,
   withGithubEvent,
   withIntegrationEvent,
   withIntegrationFilters,
   withRepository,
+  withTriggerChoice,
 } from "./automation-draft-model.js";
 import {
   AUTOMATION_ACTION,
@@ -32,7 +34,12 @@ import {
   PULL_REQUEST_MOMENT,
 } from "./automation-wire.js";
 import { INTEGRATION_PROVIDER } from "./integration-wire.js";
-import { SENTRY_LEVEL, SENTRY_TRIGGER_EVENT, TRIGGER_PROVIDER } from "./trigger-catalog.js";
+import {
+  SENTRY_LEVEL,
+  SENTRY_TRIGGER_EVENT,
+  SLACK_TRIGGER_EVENT,
+  TRIGGER_PROVIDER,
+} from "./trigger-catalog.js";
 
 /**
  * An automation as its editor holds it: a schedule read into the picker's
@@ -684,6 +691,35 @@ test("a new Sentry automation is made on its event and filters", () => {
     event: SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
     filters: { environment: ["production"] },
   });
+});
+
+test("a move to Slack starts on a new message unfiltered and keeps only its channels, and a move back to Sentry finds the Sentry trigger again", () => {
+  const opened = automationDraft(ALERTED, DEFAULTS);
+  const slack = withTriggerChoice(opened, TRIGGER_CHOICE.SLACK);
+
+  assert.deepEqual(slack.integrationTrigger, {
+    kind: AUTOMATION_TRIGGER.INTEGRATION,
+    provider: TRIGGER_PROVIDER.SLACK,
+    event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+  });
+
+  const feedback = withIntegrationFilters(slack, { channel: ["#feedback"], project: ["web"] });
+
+  assert.deepEqual(changeOf(feedback, ALERTED, DEFAULTS), {
+    trigger: {
+      kind: AUTOMATION_TRIGGER.INTEGRATION,
+      provider: TRIGGER_PROVIDER.SLACK,
+      event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+      filters: { channel: ["#feedback"] },
+    },
+  });
+
+  const webhook = withTriggerChoice(opened, TRIGGER_CHOICE.WEBHOOK);
+
+  assert.deepEqual(
+    withTriggerChoice(webhook, TRIGGER_CHOICE.SENTRY).integrationTrigger,
+    ALERTED.trigger,
+  );
 });
 
 test("a Sentry trigger stops a save where a filter holds too much", () => {
