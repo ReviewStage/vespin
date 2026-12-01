@@ -17,9 +17,9 @@ import { loadModule, type RepositoryGuard, readJson, record, text } from "./guar
  * Codex, Cursor's SDK, and Playwright the pins name, its `ARG`s written out
  * beside them; and the Cursor SDK the runner types itself against, and the
  * one every Mac fetches, is the one `CURSOR_SDK_PIN` has the image install;
- * and each build of `agy` a sandbox fetches (`AGY_PIN`) is at an address
- * naming the release and build pinned, since its size and digest are read
- * off that address.
+ * and each build of `agy` a sandbox fetches (`AGY_PIN`) is on Google's own
+ * bucket, under the release and build pinned, since its size and digest
+ * are read off that address and the install fetches it as it stands.
  * A pin moved on one side alone builds, typechecks, and fails only in a
  * hosted sandbox.
  */
@@ -28,6 +28,9 @@ const SDK = "@anthropic-ai/claude-agent-sdk";
 const CURSOR_SDK = "@cursor/sdk";
 const RUNNER = "packages/agent-runner";
 const DOCKERFILE = "apps/web/agent-image/Dockerfile";
+
+/** Where every `agy` build Google publishes stands, under its release and build id: the one place a pinned build may be fetched from. */
+const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
 
 /** Each of the Dockerfile's `ARG`s that installs a pinned release, and the pin it is held to. */
 const IMAGE_ARGS = {
@@ -110,8 +113,10 @@ export function pinProblems(pins: AgentPins): readonly string[] {
     }
   }
   for (const build of pins.agyBuilds) {
-    if (!build.archive.includes(`/${build.version}/`)) {
-      problems.push(`${build.name}.ARCHIVE names no ${build.version}: ${build.archive}`);
+    if (!build.archive.startsWith(`${AGY_BUCKET}${build.version}/`)) {
+      problems.push(
+        `${build.name}.ARCHIVE is not Google's build of ${build.version}: ${build.archive}`,
+      );
     }
   }
   const pinned: Record<keyof typeof IMAGE_ARGS, string> = {

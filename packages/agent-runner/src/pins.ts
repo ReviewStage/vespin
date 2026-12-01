@@ -172,12 +172,9 @@ export interface AgyBuild {
  * tarball holds (`MEMBER`) as root under `DIRECTORY`, one folder per
  * version, on the sandbox's persisted disk, linked as `agy`
  * (`agy-install.ts`), where `agy`'s own updater cannot replace it. Each
- * build's address names the version
+ * build is on Google's own bucket under the release and build pinned
  * (`tools/oxlint/vespin/guards/agent-pins.ts`), and a bump reads every
- * field off Google's manifest (`bump-agent-pins.mjs`). `HOME` is where
- * `agy` keeps its settings, sessions, and sign-in (`antigravity-cli/`
- * under it), in `agent`'s home on the same disk, so a session outlives a
- * stop.
+ * field off Google's manifest (`bump-agent-pins.mjs`).
  */
 export const AGY_PIN = {
   VERSION: "1.5.21",
@@ -192,7 +189,6 @@ export const AGY_PIN = {
   BINARY: "agy",
   /** Where the kept binary is linked as `agy`. */
   LINK: "/usr/local/bin/agy",
-  HOME: `/home/${AGENT_USER}/.gemini`,
   /** Each Linux build, by Node's name for its architecture (`process.arch`). */
   BUILDS: {
     x64: {

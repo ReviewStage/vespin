@@ -225,16 +225,15 @@ it.effect(
         uuid: LINE.FIRST,
         snapshot: fakeSnapshotOf(CONFIG.cwd, LINE.FIRST),
       });
-      // Every update of the turn is posted as `agy` wrote it, then the prompt's answer, then IDLE.
-      assert.deepEqual(
-        posted
-          .slice(2, 6)
-          .flatMap((each) =>
-            "method" in each && each.method === GEMINI_SESSION_UPDATE ? [each.params.update] : [],
-          ),
-        RECORDED_TURN,
-      );
-      assert.deepEqual(posted[6], {
+
+      // Every update of each turn is posted as `agy` wrote it, then the prompt's answer with its usage; the turn is over at IDLE.
+      const updates = RECORDED_TURN.map((update) => ({
+        jsonrpc: "2.0",
+        method: GEMINI_SESSION_UPDATE,
+        params: { sessionId: FAKE_SESSION, update },
+      }));
+
+      const answered = {
         type: GEMINI_EVENT.PROMPT_ENDED,
         sessionId: FAKE_SESSION,
         stopReason: "end_turn",
@@ -246,13 +245,17 @@ it.effect(
           thoughtTokens: 7,
           totalTokens: 1297,
         },
-      });
-      assert.deepEqual(posted[7], { type: RUNNER_EVENT.ACCEPTED, uuid: LINE.SECOND });
-      assert.equal(
-        posted.filter((each) => "type" in each && each.type === GEMINI_EVENT.PROMPT_ENDED).length,
-        2,
-      );
-      assert.deepEqual(posted.at(-2), { type: RUNNER_EVENT.IDLE });
+      };
+
+      assert.deepEqual(posted.slice(2), [
+        ...updates,
+        answered,
+        { type: RUNNER_EVENT.ACCEPTED, uuid: LINE.SECOND },
+        ...updates,
+        answered,
+        { type: RUNNER_EVENT.IDLE },
+        { type: RUNNER_EVENT.END, reason: RUNNER_END.IDLED },
+      ]);
       assert.ok(!service.bodies.join("").includes(GEMINI_KEY));
     }),
 );

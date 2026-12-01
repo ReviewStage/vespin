@@ -71,15 +71,15 @@ describe("pinProblems", () => {
       agyBuilds: [
         {
           name: "AGY_PIN.BUILDS.x64",
-          version: "1.5.22-7000000000000000",
+          version: "1.5.21-6662629461196800",
           archive:
-            "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.21-6662629461196800/linux-x64/cli_linux_x64.tar.gz",
+            "https://example.test/cli_linux_x64.tar.gz?under=/antigravity-cli/1.5.21-6662629461196800/",
         },
       ],
     });
     expect(drifted).toHaveLength(9);
     expect(drifted.join("\n")).toContain(
-      "AGY_PIN.BUILDS.x64.ARCHIVE names no 1.5.22-7000000000000000",
+      "AGY_PIN.BUILDS.x64.ARCHIVE is not Google's build of 1.5.21-6662629461196800",
     );
     expect(drifted.join("\n")).toContain("^0.3.304 against 0.3.304");
     expect(drifted.join("\n")).toContain("2.1.299 against 2.1.300");

@@ -115,8 +115,11 @@ const TOOLS = {
 /** The tool `agy` is bumped as, by name alone (`bumpAgy`). */
 const AGY = "agy";
 
-/** Google's manifest name for each Linux build `AGY_PIN.BUILDS` pins, by Node's name for its architecture. */
-const AGY_PLATFORMS = { x64: "linux_amd64", arm64: "linux_arm64" };
+/** Google's manifest and folder for each Linux build `AGY_PIN.BUILDS` pins, by Node's name for its architecture. */
+const AGY_PLATFORMS = {
+  x64: { manifest: "linux_amd64", folder: "linux-x64" },
+  arm64: { manifest: "linux_arm64", folder: "linux-arm" },
+};
 
 /** Where every `agy` build Google publishes stands, under its version and build id. */
 const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
@@ -660,19 +663,20 @@ async function bump(tool, to) {
 }
 
 /** One `agy` build as Google's manifest names its newest: its version, build id, address, size, and SHA-512, the tarball held to the digest first. */
-async function readAgyBuild(arch, platform) {
+async function readAgyBuild(arch, { manifest: platform, folder }) {
   const answer = await fetch(`${pins.AGY_PIN.MANIFEST}/${platform}.json`);
 
   if (!answer.ok) throw new Error(`agy's ${platform} manifest answered ${answer.status}`);
   const { version, url, sha512 } = await answer.json();
 
   const named = url.startsWith(AGY_BUCKET)
-    ? /^([^/]+)-(\d+)\//u.exec(url.slice(AGY_BUCKET.length))
+    ? /^([^/]+)-(\d+)\/([^/]+)\/[^/]+\.tar\.gz$/u.exec(url.slice(AGY_BUCKET.length))
     : null;
 
-  if (!stable(version) || named === null || named[1] !== version) {
+  // Note that the build's folder is checked too, since a build pinned under another architecture would install a binary that cannot run.
+  if (!stable(version) || named === null || named[1] !== version || named[3] !== folder) {
     throw new Error(
-      `agy's ${platform} manifest names ${version} at ${url}, not a stable build on Google's bucket`,
+      `agy's ${platform} manifest names ${version} at ${url}, not a stable ${folder} build on Google's bucket`,
     );
   }
 
@@ -705,13 +709,14 @@ async function bumpAgy() {
     );
   }
 
-  if (!newer(to, from)) {
+  // Note that a release Google built again under the same version is a new build, whose address and digest the pin must follow.
+  if (!newer(to, from) && !(to === from && build !== pins.AGY_PIN.BUILD)) {
     say(`agy: ${from} is current (${to} is the newest release)`);
 
     return undefined;
   }
 
-  say(`agy: ${from} -> ${to}`);
+  say(`agy: ${from}-${pins.AGY_PIN.BUILD} -> ${to}-${build}`);
   rewrite(PINS_FILE, (text) =>
     reads.reduce(
       (next, read) => {
@@ -758,6 +763,10 @@ function requested(args) {
 }
 
 async function main(args) {
+  const others = args.filter((arg) => arg !== AGY);
+  // Every tool named is read before any is bumped, so a name that is no tool writes nothing.
+  const asked = args.length > 0 && others.length === 0 ? [] : requested(others);
+
   // Note that `agy` is bumped where it is named alone, so a run naming no tool moves what it always moved.
   if (args.includes(AGY)) {
     const bumped = await bumpAgy();
@@ -765,11 +774,7 @@ async function main(args) {
     if (bumped !== undefined) process.stdout.write(`${JSON.stringify(bumped)}\n`);
   }
 
-  const others = args.filter((arg) => arg !== AGY);
-
-  if (args.length > 0 && others.length === 0) return;
-
-  for (const { tool, version } of requested(others)) {
+  for (const { tool, version } of asked) {
     const spec = TOOLS[tool];
     const to = version ?? (await chooseRelease(spec.package));
 
