@@ -43,6 +43,7 @@ import {
   TRIGGER_CATALOG,
   TRIGGER_PROVIDER,
   type TriggerProvider,
+  triggerEventEntry,
 } from "@repo/features/trigger-catalog";
 import { failureKind } from "@repo/runtime/effect";
 import { Effect, Option, Result } from "effect";
@@ -104,6 +105,15 @@ const WEBHOOK_FRAME_CHARS = 256;
 /** The tag each provider's event summary is fenced in, so the agent reads where the provider's text begins and ends. */
 const INTEGRATION_FENCE = {
   [TRIGGER_PROVIDER.SENTRY]: "sentry-event",
+  [TRIGGER_PROVIDER.SLACK]: "slack-message",
+} as const satisfies Record<TriggerProvider, string>;
+
+/** What the agent is told after an event's summary of where to read the rest, and for Slack, how to answer the message. */
+const INTEGRATION_MORE = {
+  [TRIGGER_PROVIDER.SENTRY]:
+    "Read more of the event through your Sentry connection where you have one.",
+  [TRIGGER_PROVIDER.SLACK]:
+    "Read the message and any replies under it with read_slack, naming its channel and its ts above as the thread. Where your prompt asks you to answer it, reply under it with send_slack_message, naming the same channel and thread.",
 } as const satisfies Record<TriggerProvider, string>;
 
 /** What a body cut to fit the prompt's bound ends with. */
@@ -186,7 +196,10 @@ function firingSentence(automation: Automation, run: ActedRun): string {
     case AUTOMATION_FIRING.WEBHOOK:
       return "its webhook was called";
     case AUTOMATION_FIRING.INTEGRATION:
-      return TRIGGER_CATALOG[firing.provider].events[firing.event].sentence;
+      return (
+        triggerEventEntry(firing.provider, firing.event)?.sentence ??
+        `${TRIGGER_CATALOG[firing.provider].name} sent an event`
+      );
   }
 }
 
@@ -300,7 +313,7 @@ function integrationLines(run: ActedRun, room: number): readonly string[] {
           `<${fence}>\n${fenceable(handedBody(run.payload, room))}\n</${fence}>`,
         ];
 
-  return [...summary, `Read more of the event through your ${name} connection where you have one.`];
+  return [...summary, INTEGRATION_MORE[firing.provider]];
 }
 
 /**
