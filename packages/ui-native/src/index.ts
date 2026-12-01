@@ -73,8 +73,6 @@ export type { CaretAtWord } from "./caret-at-word.js";
 
 export { ChangedFileRow } from "./changed-file-row.js";
 
-export type { ChannelFaces } from "./channel-row.js";
-
 export {
   AppIconAskProvider,
   ChipMarkProvider,
@@ -258,6 +256,8 @@ export {
 
 export { keptMembers, useKept } from "./kept.js";
 
+export { KeyHeardContext } from "./key-heard.js";
+
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
 export {
@@ -333,6 +333,8 @@ export {
   type SharedThreadMention,
   type WorkspaceMentions,
 } from "./mention-source-model.js";
+
+export type { MessageFaces } from "./message-row.js";
 
 export { useMinute, useToday } from "./minute.js";
 
@@ -644,6 +646,7 @@ export {
   type MessageItem,
   type OlderPages,
   type TranscriptReveal,
+  type TranscriptWriters,
 } from "./transcript.js";
 
 export {

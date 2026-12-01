@@ -8,6 +8,7 @@ import {
   Host,
   HStack,
   Image,
+  Label,
   LazyVStack,
   Menu,
   NavigationStack,
@@ -54,6 +55,7 @@ import { type ListScopes, ScopeControl } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
+import { useHeldSelection } from "./held-selection.js";
 import { MANAGER_FACE_EDGE_WIDTH, MANAGER_FACE_EMOJI_SCALE } from "./manager-face-look.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
@@ -463,11 +465,12 @@ function GroupBar({
   );
 }
 
-/** The swatch: the color a pick takes as a filled circle, whose press opens the system's palette of the colors, the one chosen marked as the system marks it. */
+/** The swatch: the color a pick takes as a filled circle, whose press opens the system's palette of the colors, each heard by its name, the one chosen marked and heard selected as the system marks it. */
 function Swatch({ swatch }: { readonly swatch: IconPickerSwatch }) {
   const colors = useColors();
   const side = useScaledSize(SWATCH_SIDE);
-  const chosen = swatch.colors.find((each) => each.key === swatch.chosen);
+  const picker = useHeldSelection(swatch.chosen, swatch.onChoose);
+  const chosen = swatch.colors.find((each) => each.key === picker.selection);
 
   return (
     <Menu
@@ -483,16 +486,16 @@ function Swatch({ swatch }: { readonly swatch: IconPickerSwatch }) {
     >
       <Picker<string>
         label={swatch.label}
-        selection={swatch.chosen}
-        onSelectionChange={swatch.onChoose}
+        {...picker}
         modifiers={[pickerStyle("palette"), labelsHidden()]}
       >
         {swatch.colors.map((each) => (
-          <Image
+          // Note that each color is a Label, never a bare Image, because a palette draws its image alone and hands VoiceOver its title, where an image's own label never reaches the menu.
+          <Label
             key={each.key}
-            systemName="circle.fill"
-            color={each.fill}
-            modifiers={[tint(each.fill), tag(each.key), accessibilityLabel(each.label)]}
+            title={each.label}
+            systemImage="circle.fill"
+            modifiers={[foregroundStyle(each.fill), tint(each.fill), tag(each.key)]}
           />
         ))}
       </Picker>

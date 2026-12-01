@@ -51,17 +51,21 @@ env:
 - takeScreenshot: tasks-headers-repository-menu
 # A section's long press holds Change icon after Rename, as the desktop's
 # does. Note that the app is launched again rather than the menu tapped
-# away, because a tall menu stands over any point a tap off it could take.
+# away, because a tall menu stands over any point a tap off it could take,
+# from a cleared state, so the list opens at its top whatever it kept, and
+# Experiments is scrolled down to as a row is, in an iPad's list column too.
 - launchApp:
+    clearState: true
     arguments:
       fixture: inbox
 - runFlow:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- scrollUntilVisible:
-    element: "Experiments"
-    direction: UP
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Experiments"
 - waitForAnimationToEnd
 - longPressOn: "Experiments"
 - assertVisible: "Rename"

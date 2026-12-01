@@ -306,7 +306,14 @@ on those same steps, whether it came from the copy the app kept on the phone
 or was read from the Service, and how, whose picture it was (an agent's, a thread's,
 a description's, or a comment's), its size rounded to a step (under 100 KB,
 500 KB, 1 MB, 3 MB, or larger), and the app's build number, never which
-picture it was or what it showed. They go through the Service, as the Mac
+picture it was or what it showed, and, each time you tap, how long the app
+took to hear the tap after your finger lifted, each time you stop typing in
+a message box, how many keys you typed and how long the app took to hear
+them (nearly the slowest, and the slowest), and each time a row's menu
+opens, how long it took from your finger landing, each rounded down to a
+step (under 4 thousandths of a second, then steps from 4 thousandths up to
+10 seconds or more), and the app's build number, never what you tapped,
+what you typed, or which row it was. They go through the Service, as the Mac
 app's do, and the app holds no PostHog key of its own.
 
 The Mac app and the web app also count each file Vespin refuses to attach
