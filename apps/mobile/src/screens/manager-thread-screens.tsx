@@ -490,6 +490,8 @@ export function ManagerThread({
         ? CHAT_STANDS
         : { box: THREAD_BOX.INBOX, itemId: ask.listed.item.id },
     composer.carry,
+    // Note that the chat's box stands while the ask is read, so what was typed in it then goes into the ask's box once that takes its place on a first visit.
+    CHAT_STANDS,
   );
 
   const failed = chatHeld?.failed === true;

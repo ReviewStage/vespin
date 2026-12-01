@@ -37,8 +37,8 @@ import { useAskingRows, useManagerAskRows } from "./use-chat-thread-ask.js";
  * The open ask of the thread `itemId` that waits on the reader, as its own
  * card answered in place (`InPlaceAsk`), read whole as the thread's page
  * reads it, its options' media read under the thread's own item
- * (`files`); nothing while the thread is still read, or once its ask no
- * longer waits on the reader.
+ * (`files`); nothing while the thread or its messages are still read, or
+ * once its ask no longer waits on the reader.
  */
 function InPlaceThreadAsk({
   itemId,
@@ -53,7 +53,8 @@ function InPlaceThreadAsk({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
 
-  if (listed === undefined) return null;
+  // Note that an ask whose thread's messages are still read stands nowhere yet, since its answer would go nowhere until they load.
+  if (listed === undefined || listed.reading === true) return null;
 
   const card = (
     <InPlaceAsk

@@ -63,12 +63,16 @@ function sameStand(one: ThreadBoxStands | undefined, other: ThreadBoxStands): bo
  * over: words find their way into a box only while it holds none
  * (`carryDraft`), and stay where they were otherwise; and that one ask's
  * box taking another ask's place carries nothing, each keeping its own.
+ * `drawnBefore` is the box a screen drew while it recorded none (`stands`
+ * none), as a thread's page draws the chat's while its ask is read, which
+ * the first box recorded carries from where no screen recorded one before.
  */
 export function useThreadBoxCarry(
   agentId: string,
   root: string,
   stands: ThreadBoxStands | undefined,
   chat: DraftEnd | undefined,
+  drawnBefore?: ThreadBoxStands,
 ): void {
   const box = stands?.box;
   const itemId = stands?.box === THREAD_BOX.INBOX ? stands.itemId : undefined;
@@ -76,7 +80,7 @@ export function useThreadBoxCarry(
   const carry = useEffectEvent(() => {
     if (stands === undefined) return;
     const threads = lastStood.get(agentId) ?? new Map<string, ThreadBoxStands>();
-    const last = threads.get(root);
+    const last = threads.get(root) ?? drawnBefore;
     lastStood.set(agentId, threads.set(root, stands));
 
     // Note that a box that takes the place of another ask's Inbox box carries nothing over, since each ask's draft is its own Inbox thread's, which its own box takes back up when it stands again.
