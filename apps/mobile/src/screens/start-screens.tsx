@@ -949,7 +949,11 @@ export function NewAgentScreen({
 
   // Note that a fork goes with the field empty, as the panel's forks alone.
   const ready =
-    (drafted || fork !== undefined) && placed && !starting && dictationIdle(dictated.dictation);
+    (drafted || fork !== undefined) &&
+    placed &&
+    !starting &&
+    !pictures.reading &&
+    dictationIdle(dictated.dictation);
 
   return (
     <>
@@ -1496,7 +1500,9 @@ export function NewTaskScreen({
       ),
   );
 
-  const ready = drafted && placed && !starting && dictationIdle(dictated.dictation);
+  // Note that a picture still being read holds Start, since the start would go without it.
+  const ready =
+    drafted && placed && !starting && !pictures.reading && dictationIdle(dictated.dictation);
 
   return (
     <>

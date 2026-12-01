@@ -28,6 +28,7 @@ import {
   managerFaceGlyph,
 } from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET, REPOSITORY_CORNER } from "./mark-look.js";
+import { sectionGlyphColor } from "./section-ink.js";
 import {
   PRIORITY_MARK_SYMBOL,
   PRIORITY_MARK_TONE,
@@ -351,7 +352,7 @@ export function repositoryChoice(
   };
 }
 
-/** A section's choice, as the panel's section menus lead each with its icon: its glyph, or its emoji as the item's image, so every section's name lines up. */
+/** A section's choice, as the panel's section menus lead each with its icon: its glyph in the color its member chose, as its header inks it, or its emoji as the item's image, so every section's name lines up. */
 export function sectionChoice(
   title: string,
   icon: TaskSectionIcon | undefined,
@@ -359,9 +360,16 @@ export function sectionChoice(
 ): MenuChoice {
   const emoji = sectionEmoji(icon);
 
-  return emoji === undefined
-    ? { label: title, symbol: sectionGlyph(icon), ...press }
-    : { label: title, mark: { kind: CHOICE_MARK.EMOJI, emoji }, ...press };
+  const mark: ChoiceMark =
+    emoji === undefined
+      ? {
+          kind: CHOICE_MARK.SECTION_GLYPH,
+          glyph: sectionGlyph(icon),
+          color: sectionGlyphColor(icon),
+        }
+      : { kind: CHOICE_MARK.EMOJI, emoji };
+
+  return { label: title, mark, ...press };
 }
 
 /** No one's choice, as the panel's Assignee menu offers it first: its words beside no one's dashed ring. */
