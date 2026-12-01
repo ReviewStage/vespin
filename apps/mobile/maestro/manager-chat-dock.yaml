@@ -84,11 +84,13 @@ env:
     above:
       id: "composer-field"
 
-# The Tasks list's search field holding the keyboard, and the Manager it
-# finds opened. Note that the list is searched rather than the Search tab,
-# whose Agents row for the Manager stands behind its field floating over
-# the keyboard, under its Inbox threads from the same Manager, where no tap
-# reaches it; the Tasks list stands the Manager first.
+# The Tasks list's search field holding the keyboard, and the Manager its
+# list stands opened. Note that the field is pressed and nothing typed, since
+# words narrow the list to the tasks they find and leave its Managers out;
+# an empty search stands the whole list, the Managers first. The Search tab is
+# not used, since its Agents row for the Manager stands behind its field
+# floating over the keyboard, under the Manager's Inbox threads, where no tap
+# reaches it.
 - tapOn: "Back"
 - extendedWaitUntil:
     visible: "Release manager"
@@ -101,12 +103,16 @@ env:
       - tapOn:
           text: "Search"
           above: "Tab Bar"
+- runFlow:
+    when:
+      notVisible: "Search tasks"
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Show Sidebar"
+      - waitForAnimationToEnd
 - tapOn: "Search tasks"
-- inputText: "Release"
-- extendedWaitUntil:
-    visible: "Release manager"
-    timeout: 10000
 - assertVisible: "space"
+- assertVisible: "Release manager"
 - tapOn: "Release manager"
 - extendedWaitUntil:
     visible: "Chat line 6 keeps.*"
