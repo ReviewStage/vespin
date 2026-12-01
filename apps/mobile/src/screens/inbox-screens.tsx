@@ -203,7 +203,7 @@ import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { releaseSplashForLanding } from "../splash.js";
-import { TabColumns } from "../split-columns.js";
+import { TabColumns, useShowSidebarAct } from "../split-columns.js";
 import {
   SPLIT_TAB,
   STAYS_PAGE,
@@ -2292,20 +2292,25 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
  * (`useFeedStandsAlone`, `app/_layout.tsx`). Its cards stand at the reading
  * width under the column's own large title, its lists as the segmented
  * control under it, which the column is wide enough for, its ⋯ (Mark all as
- * read) at the bar's trailing edge, and New task's compose leading the bar
- * while the sidebar is folded, as every page column's bar leads with it
- * (`useDetailColumnBar`); a card's thread is pushed over the feed in the
+ * read) at the bar's trailing edge, and Show Sidebar then New task's
+ * compose leading the bar while the sidebar is folded, as a list column's
+ * bar and every page column's lead with them (`useShowSidebarAct`,
+ * `useDetailColumnBar`); a card's thread is pushed over the feed in the
  * same column, as an iPhone pushes it, and Back comes back to the feed.
  */
 function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
   const open = useFeedPush(screen);
-  const bar = useDetailColumnBar({ title: INBOX_TITLE, menu: screen.menu });
+  const { lead = [], ...bar } = useDetailColumnBar({ title: INBOX_TITLE, menu: screen.menu });
+  const showSidebar = useShowSidebarAct();
 
   return (
     <>
-      {/* Note that the root stands its own header in its large title, since the stack hides a split root's from its first frame (`TabStack`). */}
-      <StackColumnBar bar={bar} large />
+      {/* Note that the root stands its own header in its large title, since the stack hides a split root's from its first frame (`TabStack`), led by Show Sidebar while the sidebar is folded, since the system's own button would stand in the list column, which stands at no width beside the feed. */}
+      <StackColumnBar
+        bar={{ ...bar, lead: showSidebar === undefined ? lead : [showSidebar, ...lead] }}
+        large
+      />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
