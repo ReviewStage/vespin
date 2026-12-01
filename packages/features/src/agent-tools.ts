@@ -451,8 +451,8 @@ export const CURSOR_TOOL = {
  * read, a change to files, a deletion, a move, and the turn's plan each
  * keep the inputs the drawing reads (`native-tool-calls.ts`). Any other
  * call is stored as `geminiTool`, naming `agy`'s own tool. That includes
- * searches, fetches, and calls to an MCP server that is neither ours nor an
- * integration's. A call to our own MCP server, which `agy` names
+ * searches, fetches, and a call to an MCP server that is neither ours nor
+ * an integration's, where ACP names none of those kinds for it. A call to our own MCP server, which `agy` names
  * `mcp_<server>_<tool>`, is stored under our tool's name, and one to an
  * integration's server as that integration's call (`gemini-moments.ts`).
  */
