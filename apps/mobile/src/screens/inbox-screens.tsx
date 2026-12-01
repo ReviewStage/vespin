@@ -2298,37 +2298,14 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
  * same column, as an iPhone pushes it, and Back comes back to the feed.
  */
 function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
-  const colors = useColors();
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
   const open = useFeedPush(screen);
-  const { lead = [] } = useDetailColumnBar(undefined);
+  const bar = useDetailColumnBar({ title: INBOX_TITLE, menu: screen.menu });
 
   return (
     <>
-      {/* Note that the root stands its header here, since the stack hides a split root's from its first frame (`TabStack`), and says its large title outright, since a page column's own bar, which the list stood under before the feed was turned on, turned it off (`TabColumns`). */}
-      <Stack.Screen
-        options={{ headerShown: true, headerLargeTitleEnabled: true, title: INBOX_TITLE }}
-      />
-      {lead.length === 0 ? null : (
-        <Stack.Toolbar placement="left">
-          {lead.map((act) => (
-            <Stack.Toolbar.Button
-              key={act.label}
-              {...(act.symbol === undefined ? {} : { icon: glyphSymbol(act.symbol) })}
-              tintColor={colors.TEXT}
-              accessibilityLabel={act.label}
-              onPress={act.onPress}
-            >
-              {act.label}
-            </Stack.Toolbar.Button>
-          ))}
-        </Stack.Toolbar>
-      )}
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.View>
-          <StackBarMenu menu={screen.menu} />
-        </Stack.Toolbar.View>
-      </Stack.Toolbar>
+      {/* Note that the root stands its own header in its large title, since the stack hides a split root's from its first frame (`TabStack`). */}
+      <StackColumnBar bar={bar} large />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
