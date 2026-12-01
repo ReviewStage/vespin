@@ -19,7 +19,9 @@
  * pressed anything.
  */
 
+import { ORPCError } from "@orpc/client";
 import type { AGENT_CALL_FAILURE, AgentAgentAnswer } from "@repo/features/agent-view";
+import { type FailureFacts, failureFactsSchema } from "@repo/features/failure-facts";
 import type { SendTrace } from "@repo/features/sentry-tracing";
 import { FAILURE_CONDITION, FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { type Unreached, unreachedAs } from "@repo/features/unreached";
@@ -33,6 +35,7 @@ import {
 } from "@repo/host/contract";
 import { STATUS_TONE } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
+import { Schema } from "effect";
 import { actPort } from "./app-bridge.js";
 import type { ShownFailure } from "./failure-report.js";
 import { fixtureClient, loadedTasksFixture } from "./tasks/tasks-fixture-loader.js";
@@ -67,7 +70,17 @@ type ActArguments<Kind extends PortActKind> =
  * any other failure carries `ACT_UNREACHED_WORDS` and its own error as the
  * cause, so no text a transport or a fault happened to carry reaches a screen.
  */
-class ActRefusal extends Error {}
+class ActRefusal extends Error {
+  /** What failed beneath a refusal, where the host named it, which a report reads and nothing draws. */
+  readonly facts: FailureFacts | undefined;
+
+  constructor(sentence: string, cause: unknown, facts?: FailureFacts) {
+    super(sentence, { cause });
+    this.facts = facts;
+  }
+}
+
+const isFailureFacts = Schema.is(failureFactsSchema);
 
 /**
  * What a fixture run answers itself, from the synthetic data its profile
@@ -122,10 +135,13 @@ async function portAct(
   } catch (error) {
     const refusal = actRefusalSentence(error);
 
-    if (refusal !== undefined) throw new ActRefusal(refusal, { cause: error });
+    // Note that a refusal carries what failed beneath it as its data (`ActRefused`'s `cause`), where the host named it.
+    const facts = error instanceof ORPCError && isFailureFacts(error.data) ? error.data : undefined;
+
+    if (refusal !== undefined) throw new ActRefusal(refusal, error, facts);
     // Note that the failure's own text goes to the log, where a fault is diagnosed, and never to a person.
     console.error(`The act ${kind} failed on its way to the service.`, error);
-    throw new ActRefusal(ACT_UNREACHED_WORDS, { cause: error });
+    throw new ActRefusal(ACT_UNREACHED_WORDS, error);
   }
 }
 
@@ -178,6 +194,15 @@ export function tellAct<Kind extends PortActKind>(
  */
 export function actFailureWords(cause: unknown): string {
   return cause instanceof ActRefusal ? cause.message : ACT_UNREACHED_WORDS;
+}
+
+/**
+ * What failed beneath an act's failure, as the host named it: the facts of
+ * the call a refusal stood for, which a read's failure is reported under
+ * (`readFailedShown`); none where the host named none.
+ */
+export function actFailureFacts(cause: unknown): FailureFacts | undefined {
+  return cause instanceof ActRefusal ? cause.facts : undefined;
 }
 
 /**
