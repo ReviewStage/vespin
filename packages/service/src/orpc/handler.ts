@@ -89,7 +89,7 @@ export const HOSTED_BODY_CEILING_BYTES = FUNCTION_BODY_LIMIT_BYTES;
  * a way a build before the move cannot read. A request that names no
  * version, a build from before the headers, is served.
  */
-const HOSTED_API_FLOOR = 3;
+const HOSTED_API_FLOOR = 11;
 
 const HTTP_METHOD_HEAD = "HEAD";
 

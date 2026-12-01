@@ -41,9 +41,8 @@ import { PRODUCT_PLATFORM } from "./analytics/product-events.js";
  * sends a Manager's chat to it with every kind given, and to an older build
  * with 👍 and 👎 alone (`manager-chat.ts`'s `reactions`). A
  * build from 11 on never asks for the machines a workspace owns
- * (`workspaceMachines.*`, `LIVE_READ.WORKSPACE_MACHINES`) or approves a host
- * for a workspace, so a service may stop serving those once the floor
- * reaches 11.
+ * or approves a host for a workspace, so the service stopped serving those
+ * when the floor reached 11.
  */
 export const HOSTED_API_VERSION = 11;
 
