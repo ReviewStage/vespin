@@ -59,7 +59,11 @@ while (($# > 0)); do
     --empty) empty=1; shift ;;
     --stub-in-app) in_app=1; shift ;;
     --hermes-profile) hermes_profile=1; shift ;;
-    --flow) flow=$2; shift 2 ;;
+    --flow)
+        flow=$2
+        [[ -f "$flow" ]] || { echo "error: no such flow: $flow" >&2; exit 2; }
+        shift 2
+        ;;
     --) shift; break ;;
     -*) echo "$USAGE" >&2; exit 2 ;;
     *) break ;;
@@ -86,7 +90,16 @@ stop_server() {
         server=
     fi
 }
-trap 'stop_server; rm -rf "$seed"' EXIT
+driver=
+# Note that the flow's Maestro is stopped however the run ends too, so a run cut short never leaves it driving the simulator.
+stop_driver() {
+    if [[ -n "$driver" ]]; then
+        kill "$driver" 2>/dev/null || true
+        wait "$driver" 2>/dev/null || true
+        driver=
+    fi
+}
+trap 'stop_driver; stop_server; rm -rf "$seed"' EXIT
 trap 'exit 130' INT TERM
 
 echo "seeding a busy account at ${scale}x"
@@ -160,7 +173,6 @@ if ((trace)); then
         --time-limit "${seconds}s" --output "$output/launch.trace" >"$output/xctrace.log" 2>&1 &
     recorder=$!
 fi
-driver=
 if [[ -n "$flow" ]]; then
     maestro --udid "$udid" test "$flow" >"$output/flow.log" 2>&1 &
     driver=$!
@@ -176,13 +188,14 @@ fi
 # Note that a flow still running past the window is stopped, since its marks after the window would be read from no file, and counts as failed.
 if [[ -n "$driver" ]]; then
     if kill -0 "$driver" 2>/dev/null; then
-        kill "$driver" 2>/dev/null || true
+        stop_driver
         echo "error: the flow outlasted the ${seconds}s window; see $output/flow.log" >&2
         traced=1
     elif ! wait "$driver"; then
         echo "error: the flow failed; see $output/flow.log" >&2
         traced=1
     fi
+    driver=
 fi
 
 stop_server
@@ -223,5 +236,7 @@ else
 fi
 if [[ -f "$host/busy-account/marks.json" ]]; then
     cp "$host/busy-account/marks.json" "$output/marks.json"
+elif [[ -n "$flow" ]]; then
+    echo "warning: the flow's launch wrote no marks.json; was the build made from a commit with src/input-lag.ts?" >&2
 fi
 exit "$traced"

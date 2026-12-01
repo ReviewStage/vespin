@@ -107,11 +107,13 @@ function scaleBudgets(directory: string): ScaleBudgets {
   };
 }
 
-/** Whether `now` moved more than the flag's fraction from `before`; never where either is missing, and only by a millisecond's worth past nothing. */
+/** Whether `now` moved more than the flag's fraction from `before`, in the budget's own units; never where either is missing, and from nothing, any change. */
 function flagged(now: number | null, before: number | null | undefined): boolean {
   if (now === null || before === null || before === undefined) return false;
 
-  return Math.abs(now - before) > FLAG_CHANGE * Math.max(Math.abs(before), 1);
+  if (before === 0) return now !== 0;
+
+  return Math.abs(now - before) > FLAG_CHANGE * Math.abs(before);
 }
 
 function cell(now: number | null, before: number | null | undefined): string {
@@ -136,12 +138,14 @@ function table(lane: LaneBudgets, previous: LaneBudgets | undefined): string {
     ),
   );
 
+  const percent = `${Math.round(FLAG_CHANGE * 100)}%`;
+
   const flags =
     previous === undefined
       ? "No previous night to compare with."
       : moved.length === 0
-        ? "Nothing moved more than 20% from the night before."
-        : `Moved more than 20% from the night before: ${moved.join("; ")}.`;
+        ? `Nothing moved more than ${percent} from the night before.`
+        : `Moved more than ${percent} from the night before: ${moved.join("; ")}.`;
 
   return `${head}\n${rows.join("\n")}\n\n${flags}\n`;
 }
@@ -158,6 +162,12 @@ function main(): void {
   const lane = Object.fromEntries(
     SCALES.map((scale) => [scale, scaleBudgets(join(laneDirectory, scale))]),
   ) as LaneBudgets;
+
+  // Note that a previous night named but missing is an error, since reading it as no night at all would pass a lane that compared nothing.
+  if (previousPath !== undefined && !existsSync(previousPath)) {
+    process.stderr.write(`no previous budgets at ${previousPath}\n`);
+    process.exit(2);
+  }
 
   const previous = previousPath === undefined ? undefined : readJson<LaneBudgets>(previousPath);
   const written = table(lane, previous);

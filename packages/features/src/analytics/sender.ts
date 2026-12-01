@@ -169,9 +169,9 @@ export class ProductEventSender {
   readonly #keptDays: RecordedDayStore;
   readonly #queue: QueuedEvent[] = [];
   /**
-   * The holder the sender last read, as it was built and at each flush, which
-   * an event is queued under, since queuing is synchronous and reading the
-   * holder is not; none while nobody is signed in.
+   * The holder the sender read at its last flush, which an event is queued
+   * under, since queuing is synchronous and reading the holder is not; none
+   * before the first flush and while nobody is signed in.
    */
   #knownHolder: string | undefined;
   /**
@@ -261,7 +261,6 @@ export class ProductEventSender {
   ): Effect.Effect<ProductEventSender, never, Scope.Scope> {
     return Effect.gen(function* () {
       const sender = new ProductEventSender(options);
-      sender.#knownHolder = yield* sender.#readHolder();
 
       // The day is marked on the tick rather than at launch alone, because an
       // app left running crosses midnight without relaunching — which is the
@@ -407,16 +406,39 @@ export class ProductEventSender {
 
   #flushEffect(): Effect.Effect<void, never, HttpClient.HttpClient> {
     return Effect.gen({ self: this }, function* () {
-      if (this.#queue.length === 0) return;
+      // Note that the holder is read on an empty tick too, so a count queued after a sign-out or a sign-in is never filed under the account before it.
+      if (this.#queue.length === 0) {
+        this.#knownHolder = yield* this.#readHolder();
+
+        return;
+      }
+
       yield* this.#confirmAccount();
       const holder = yield* this.#readHolder();
-      this.#knownHolder = holder;
+      this.#holdUnder(holder);
       // Gone whatever becomes of the request, save for the one end that never
       // authenticated at all.
       const queued = this.#ownCounts(this.#queue.splice(0, PRODUCT_EVENT_BATCH_LIMIT), holder);
 
       if (queued.length > 0) yield* this.#send(queued);
     });
+  }
+
+  /**
+   * Keeps `holder` as the account counts are queued under, and files under it
+   * every count queued before any holder was known, such as those of a
+   * launch's first minute, so the counts left past this flush's batch belong
+   * to it. Note that signed out, nothing is filed, so a count queued then
+   * waits for whoever signs in.
+   */
+  #holdUnder(holder: string | undefined): void {
+    this.#knownHolder = holder;
+
+    if (holder === undefined) return;
+
+    for (const [index, queued] of this.#queue.entries()) {
+      if (queued.account === undefined) this.#queue[index] = { ...queued, account: holder };
+    }
   }
 
   /**

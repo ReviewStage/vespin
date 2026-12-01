@@ -29,6 +29,9 @@ private final class TouchWatchRecognizer: UIGestureRecognizer, UIGestureRecogniz
   /// Where and when the touch being watched landed, in the window's points and the system's uptime.
   private var landing: (point: CGPoint, at: TimeInterval)?
 
+  /// Whether the touch being watched has moved past the slop at any point, so a drag that comes back to where it landed is still no tap.
+  private var strayed = false
+
   /// A watch that cancels, delays, and excludes nothing, standing beside every other recognizer.
   static func make() -> TouchWatchRecognizer {
     let watch = TouchWatchRecognizer(target: nil, action: nil)
@@ -46,12 +49,22 @@ private final class TouchWatchRecognizer: UIGestureRecognizer, UIGestureRecogniz
     InputWatch.landed(at: touch.timestamp)
   }
 
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    if let touch = touches.first, !strayed { strayed = movedPastSlop(touch) }
+  }
+
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-    if let touch = touches.first, let landing {
-      let moved = hypot(touch.location(in: view).x - landing.point.x, touch.location(in: view).y - landing.point.y)
-      if moved <= tapSlop && touch.timestamp - landing.at <= tapHold { InputWatch.tapped(at: touch.timestamp) }
+    if let touch = touches.first, let landing, !strayed, !movedPastSlop(touch), touch.timestamp - landing.at <= tapHold {
+      InputWatch.tapped(at: touch.timestamp)
     }
     state = .failed
+  }
+
+  /// Whether `touch` stands farther than the slop from where the watched touch landed.
+  private func movedPastSlop(_ touch: UITouch) -> Bool {
+    guard let landing else { return true }
+    let point = touch.location(in: view)
+    return hypot(point.x - landing.point.x, point.y - landing.point.y) > tapSlop
   }
 
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -61,6 +74,7 @@ private final class TouchWatchRecognizer: UIGestureRecognizer, UIGestureRecogniz
   override func reset() {
     super.reset()
     landing = nil
+    strayed = false
   }
 
   // Note that it never stands in another recognizer's way, nor waits on one.

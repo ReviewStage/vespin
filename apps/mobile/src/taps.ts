@@ -6,6 +6,9 @@ const TOUCH_ENDS: ReadonlySet<string> = new Set(["touchend", "pointerup", "click
 /** The least wait event timing tells of, in milliseconds: the spec's floor, so a touch slow enough to matter is always heard. */
 const EVENT_TIMING_FLOOR_MS = 16;
 
+/** How close two touch ends stand, in milliseconds, to be one touch heard twice. */
+const SAME_TOUCH_MS = 1;
+
 /** How many of the latest touches are kept, enough for a burst of taps on one row and no more. */
 const KEPT_TOUCHES = 16;
 
@@ -26,8 +29,13 @@ const touchEnds: number[] = [];
 
 /** Keeps the ends among `entries`. */
 function keepTouchEnds(entries: readonly Pick<PerformanceEntry, "name" | "startTime">[]): void {
+  // Note that a touch both event timing and the touch watch heard is kept once, since both stamp it with the same moment.
   for (const entry of entries) {
-    if (TOUCH_ENDS.has(entry.name)) touchEnds.push(entry.startTime);
+    if (!TOUCH_ENDS.has(entry.name)) continue;
+
+    if (!touchEnds.some((at) => Math.abs(at - entry.startTime) < SAME_TOUCH_MS)) {
+      touchEnds.push(entry.startTime);
+    }
   }
 
   touchEnds.sort((left, right) => left - right);
