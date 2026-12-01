@@ -122,14 +122,18 @@ env:
       - waitForAnimationToEnd
       - assertVisible: "People"
       - takeScreenshot: search-opened-person
-      - tapOn: "People"
-      - waitForAnimationToEnd
-      - assertVisible: "Grace Hopper"
-      - takeScreenshot: search-scope-people
-      - tapOn: "All"
+      # Note that the scope is checked on words a task answers and no person
+      # does, so People narrows the task away, and its chip is the only
+      # "People" on screen, no People section standing for it to match.
       - tapOn: "grace"
       - eraseText
       - inputText: "rounding"
+      - assertVisible: "Ledger rounding"
+      - tapOn: "People"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Ledger rounding"
+      - takeScreenshot: search-scope-people
+      - tapOn: "All"
       - assertVisible: "Ledger rounding"
 # Back on Search with nothing typed, Recent lists the task just opened, as
 # Apple's search tabs list their recents. A compact window pushed the task on

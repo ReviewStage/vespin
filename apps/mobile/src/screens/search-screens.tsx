@@ -74,7 +74,15 @@ import {
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter, useSegments } from "expo-router";
+import {
+  type NativeStackNavigationProp,
+  Stack,
+  useFocusEffect,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+  useSegments,
+} from "expo-router";
 import {
   createContext,
   type ReactNode,
@@ -217,6 +225,43 @@ type SearchPicked = {
   readonly pick: (id: string | undefined) => void;
 };
 
+/** Search's root's own navigation on an iPad, whose stack says how many pages stand over it and tells when its transition back in ends. */
+type SearchRootNavigation = NativeStackNavigationProp<Record<string, undefined>>;
+
+/** Search's root's navigation while it stands on an iPad, kept by its page (`SearchPageScreen`), for a pick from the list column, which stands outside every route, to read its stack. */
+let searchRoot: SearchRootNavigation | null = null;
+
+/**
+ * Opens a result in Search's detail, replacing what stands there, as a pick
+ * in Mail's list replaces the message: pushed where nothing stands over the
+ * root; put in the place of the one result standing, so no pop and push
+ * cross; or, where pages stand over that result, pushed only once the root's
+ * transition back in has ended, as `useSplitSelection` picks under a page,
+ * since a push dispatched while the pop still drew raced it.
+ */
+function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: () => void): void {
+  const root = searchRoot;
+  const pages = (root?.getState().routes.length ?? 1) - 1;
+
+  kept();
+
+  if (root === null || pages === 0) {
+    router.push(route);
+  } else if (pages === 1) {
+    router.replace(route);
+  } else {
+    const stop = root.addListener("transitionEnd", (event) => {
+      if (event.data.closing) return;
+      stop();
+      router.push(route);
+      // Note that the pick is kept again, since the root coming back in front let it go (`SearchPageScreen`).
+      kept();
+    });
+
+    router.dismissTo(SEARCH_ROOT_ROUTE);
+  }
+}
+
 /**
  * Where a pick from the results or from Recent opens: on its own tab, the
  * search ended first where `leave` is given (the Stack's Search), or, where
@@ -232,7 +277,7 @@ type SearchOpens = {
  * Opens a row's route, as a pick from the results or from Recent does: the
  * keyboard the field raised lowered first, as Mail and Notes lower it; then
  * beside the results on Search's own stack (`beside`), the page standing
- * there let go first, as Mail's message list replaces the message, or else
+ * there replaced, as Mail's message list replaces the message (`openBeside`), or else
  * on the tab it belongs on, the search ended before the route opens where
  * `leave` is given.
  */
@@ -250,10 +295,7 @@ function useOpenPicked(
     if (route === undefined) return;
 
     if (beside !== undefined) {
-      // Note that a result already open goes back to Search's root first, so its pages pushed over it go too and Back from the new one returns to the empty detail, as a pick in Mail's list replaces the whole message.
-      if (beside.picked !== undefined) router.dismissTo(SEARCH_ROOT_ROUTE);
-      beside.pick(id);
-      router.push(iosRouteOnTab(route, IOS_TAB.SEARCH));
+      openBeside(router, iosRouteOnTab(route, IOS_TAB.SEARCH), () => beside.pick(id));
       showPickedPage();
 
       return;
@@ -1027,9 +1069,19 @@ function SearchColumnRows({ picked, pick, ...words }: SearchHeld) {
 function SearchPageScreen({ query, pick }: SearchHeld) {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
+  const navigation = useNavigation<SearchRootNavigation>();
   const words = query.trim() === "" ? DETAIL_BEFORE_TYPED : DETAIL_NONE_PICKED;
 
   useFocusEffect(useCallback(() => pick(undefined), [pick]));
+
+  // Note that the root keeps its navigation for the list column's picks while it stands, and lets it go as it leaves, so a pick never reads a root that is gone.
+  useEffect(() => {
+    searchRoot = navigation;
+
+    return () => {
+      if (searchRoot === navigation) searchRoot = null;
+    };
+  }, [navigation]);
 
   return (
     <TabColumns
