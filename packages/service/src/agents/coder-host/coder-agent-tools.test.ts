@@ -201,6 +201,7 @@ import { RUN_ON_MAC_TOOL } from "../machine-command.js";
 import { LIST_MACHINES_TOOL } from "../machines-tool.js";
 import { FORGET_MEMORY_TOOL, LIST_MEMORIES_TOOL, saveMemoryToolOf } from "../memory-tools.js";
 import { ADD_SUGGESTION_REFUSAL, ADD_SUGGESTION_TOOL } from "../reply-buttons/add-suggestion.js";
+import { EDIT_RUN_ACTION_TOOL, EDIT_SANDBOX_SETUP_TOOL } from "../sandbox-setup-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
   type AgentSessions,
@@ -2132,6 +2133,19 @@ test("schedule_wakeup shows the model the recorded input", async () => {
     GOLDEN_ROOT,
     "schedule-wakeup-input",
     SCHEDULE_WAKEUP_TOOL.inputSchema,
+  );
+});
+
+test("edit_sandbox_setup and edit_run_action show the model the recorded input", async () => {
+  await settleJsonSchemaGolden(
+    GOLDEN_ROOT,
+    "edit-sandbox-setup-input",
+    EDIT_SANDBOX_SETUP_TOOL.inputSchema,
+  );
+  await settleJsonSchemaGolden(
+    GOLDEN_ROOT,
+    "edit-run-action-input",
+    EDIT_RUN_ACTION_TOOL.inputSchema,
   );
 });
 

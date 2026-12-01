@@ -70,6 +70,10 @@ export const AGENT_TOOL = {
   // The ports a server listens on in a coding agent's own cloud sandbox, and the one it shares by link.
   LIST_PORTS: "list_ports",
   SHARE_PORT: "share_port",
+  // The workspace's cloud setup as a cloud agent reads it, and its install script, its repository's setup script, and its run actions as the agent saves them for its starter.
+  READ_SANDBOX_SETUP: "read_sandbox_setup",
+  EDIT_SANDBOX_SETUP: "edit_sandbox_setup",
+  EDIT_RUN_ACTION: "edit_run_action",
   // One app on the developer's own Mac, seen and used in the background, every role's.
   COMPUTER: "computer",
   // The retired runtime's shell and file tools and the code extension's, started in a coding agent's checkout.

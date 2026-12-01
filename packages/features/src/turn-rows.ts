@@ -86,6 +86,12 @@ export const CALL_KIND = {
   SHARE_PORT: "share-port",
   /** A coding agent's link to its port closed (`share_port` of null). */
   UNSHARE_PORT: "unshare-port",
+  /** The workspace's cloud setup read by a cloud agent (`read_sandbox_setup`). */
+  READ_SANDBOX_SETUP: "read-sandbox-setup",
+  /** A cloud setup script saved by a cloud agent (`edit_sandbox_setup`). */
+  EDIT_SANDBOX_SETUP: "edit-sandbox-setup",
+  /** One of the repository's run actions added, changed, or removed by a cloud agent (`edit_run_action`). */
+  EDIT_RUN_ACTION: "edit-run-action",
   /** A coding agent renamed, moved to another model, pinned, or given other servers (`update_agent`), its row naming it by its chip. */
   UPDATE_AGENT: "update-agent",
   /** One task of the workspace read with its description (`read_task`), its row naming the task once answered. */
@@ -222,6 +228,9 @@ export const CALL_WORDS = {
   [CALL_KIND.LIST_PORTS]: { verb: "Listed the ports", code: false },
   [CALL_KIND.SHARE_PORT]: { verb: "Shared port", code: true },
   [CALL_KIND.UNSHARE_PORT]: { verb: "Stopped sharing the port", code: false },
+  [CALL_KIND.READ_SANDBOX_SETUP]: { verb: "Read the cloud setup", code: false },
+  [CALL_KIND.EDIT_SANDBOX_SETUP]: { verb: "Saved a cloud setup script", code: false },
+  [CALL_KIND.EDIT_RUN_ACTION]: { verb: "Changed the run actions", code: false },
   [CALL_KIND.UPDATE_AGENT]: { verb: "Changed the agent", code: false },
   [CALL_KIND.READ_TASK]: { verb: "Read the task", code: false },
   [CALL_KIND.CREATE_SECTION]: { verb: "Made the section", code: false },
@@ -528,7 +537,10 @@ export function callLine(
     kind === CALL_KIND.BROWSER ||
     kind === CALL_KIND.COMPUTER ||
     kind === CALL_KIND.OPEN_PULL_REQUEST ||
-    kind === CALL_KIND.SLACK_MESSAGE
+    kind === CALL_KIND.SLACK_MESSAGE ||
+    kind === CALL_KIND.READ_SANDBOX_SETUP ||
+    kind === CALL_KIND.EDIT_SANDBOX_SETUP ||
+    kind === CALL_KIND.EDIT_RUN_ACTION
   ) {
     return { verb: description, subject, code: false };
   }
