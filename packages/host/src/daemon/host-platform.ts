@@ -25,9 +25,8 @@ import type { HostOs } from "./host-os.js";
  * sign-in. Claude Code refuses to skip its
  * permissions as root unless it is told the box is a sandbox of its own, so
  * a host running as root, as a dedicated box's may, tells it so
- * (`IS_SANDBOX`). What differs by OS, the platform it registers as, its
- * name, and its check for unsaved work, comes from its description
- * (`HostOs`).
+ * (`IS_SANDBOX`). What differs by OS, the platform it registers as and its
+ * name, comes from its description (`HostOs`).
  *
  * Every host keeps its own Claude Code, Codex, and GitHub CLI, the pinned
  * builds for its OS and architecture (`HostOs.agentClis`), fetched under
@@ -45,7 +44,7 @@ const ROOT = 0;
 const CLAUDE_CODE_SANDBOXED = "IS_SANDBOX";
 
 interface HostPlatformOptions {
-  /** The OS the host runs on, which names its platform, its name, and its check for unsaved work. */
+  /** The OS the host runs on, which names its platform and its name. */
   readonly os: HostOs;
   /** The folder the host's release is installed in (a version folder of `~/.local/share/vespin-host`, or the app's `Contents/Resources/host`), under which the runner's bundle stands. */
   readonly installFolder: string;

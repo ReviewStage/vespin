@@ -1,9 +1,11 @@
-// marks.tsx -- the small marks a row leads or ends with: the unread dot, a task's status, a person's avatar or photo, an agent's tile or a Manager's face, the needs-you, working, and failed marks and a glyph in its tone.
+// marks.tsx -- the small marks a row leads or ends with: the unread dot, a task's status, a person's avatar or photo, an agent's tile or a Manager's face, the needs-you dot or count, the working and failed marks, and a glyph in its tone.
 
 import { Circle, Gauge, HStack, Image, RoundedRectangle, ZStack } from "@expo/ui/swift-ui";
+import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHidden,
   accessibilityLabel,
+  background,
   fixedSize,
   foregroundStyle,
   frame,
@@ -12,6 +14,7 @@ import {
   monospacedDigit,
   offset,
   opacity,
+  padding,
   resizable,
   scaleEffect,
   strokeBorder,
@@ -19,7 +22,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { NEEDS_YOU } from "@repo/features/inbox-list-model";
+import { NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -72,7 +75,7 @@ import {
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
+import { COUNT_INSET, GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { tileHue } from "./workspace-tile-model.js";
 
@@ -144,11 +147,14 @@ export function ToneGlyph({
  */
 export const TaskStatusMark = memo(function TaskStatusMark({
   status,
+  size: given = MARK_SIZE.GLYPH,
 }: {
   readonly status: TaskStatus;
+  /** Its side, in points before Dynamic Type scales it, a `MARK_SIZE`: a chip's and an Inbox row's glyph where none is given, or a task row's larger mark (`MARK_SIZE.ROW_MARK`). */
+  readonly size?: number | undefined;
 }) {
   const colors = useColors();
-  const size = useScaledSize(MARK_SIZE.GLYPH);
+  const size = useScaledSize(given);
 
   return (
     <Image
@@ -608,19 +614,47 @@ export function IntegrationMark({
   );
 }
 
-/** The dot a row ends with where a thread of it waits on the reader, in the attention ink, heard as Needs you. */
-export function NeedsYouDot() {
+/**
+ * What a row ends with where threads of it wait on the reader, in the
+ * attention ink: a dot heard as Needs you, or, where it is handed how many
+ * wait, that count in the attention fill's capsule, as Slack ends a channel's
+ * row with its mentions (round 4, Nov 27, 2026), heard as "2 need you". The
+ * capsule is never narrower than it is tall, so one figure stands in a
+ * circle, and its figures are tabular, so a count that moves keeps its width.
+ */
+export function NeedsYouDot({ count }: { readonly count?: number | undefined } = {}) {
   const colors = useColors();
   const dot = useScaledSize(MARK_SIZE.DOT);
+  const side = useScaledSize(MARK_SIZE.COUNT);
+
+  if (count === undefined) {
+    return (
+      <Circle
+        modifiers={[
+          frame({ width: dot, height: dot }),
+          foregroundStyle(colors.ATTENTION),
+          accessibilityLabel(NEEDS_YOU.LABEL),
+        ]}
+      />
+    );
+  }
 
   return (
-    <Circle
+    <Text
       modifiers={[
-        frame({ width: dot, height: dot }),
-        foregroundStyle(colors.ATTENTION),
-        accessibilityLabel(NEEDS_YOU.LABEL),
+        font({ textStyle: TYPE_ROLE.COUNT, weight: "semibold" }),
+        monospacedDigit(),
+        foregroundStyle(colors.ON_ACCENT),
+        lineLimit(1),
+        fixedSize(),
+        padding({ horizontal: COUNT_INSET }),
+        frame({ minWidth: side, minHeight: side }),
+        background(colors.ATTENTION_FILL, SwiftModifiers.shapes.capsule()),
+        accessibilityLabel(needsYouWords(count)),
       ]}
-    />
+    >
+      {String(count)}
+    </Text>
   );
 }
 

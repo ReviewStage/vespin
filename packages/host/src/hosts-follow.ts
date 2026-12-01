@@ -22,7 +22,7 @@ import { followLiveRead } from "./live-read-follow.js";
 /**
  * hosts-follow.ts -- the account's hosts the windows hold, followed over the service's held poll into the sync engine's pool by their ids, told whole on their app-state slice, and a removal drawn gone over them the moment it is asked.
  *
- * Settings › Hosts holds the account's hosts, and the host follows them
+ * Settings › Machines holds the account's hosts, and the host follows them
  * while any window holds them and a while after (`heldSlice`), so a host
  * enrolled, approved, renamed, removed, or moving through an update draws on
  * every open page within the service's coalesce window. Each host is one

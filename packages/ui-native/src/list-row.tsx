@@ -45,7 +45,7 @@ import {
   zIndex,
 } from "@expo/ui/swift-ui/modifiers";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
+import { type InboxLineKind, NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -72,6 +72,7 @@ import { GLYPH, glyphImage } from "./glyph.js";
 import { LookIcon, menuActContent } from "./glyph-label.js";
 import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { cellFocusRingOff, dragLink, rowHeard, rowMenu, rowSwipes } from "./interactions.js";
+import { KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
 import {
   AgentTile,
@@ -125,7 +126,15 @@ import { sectionInk } from "./section-ink.js";
 import { sparedMarksDropped } from "./task-row-fit-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, RADIUS, ROW_INSET, SPACE } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  LEAD_COLUMN,
+  type LeadColumn,
+  MARK_SIZE,
+  RADIUS,
+  ROW_INSET,
+  SPACE,
+} from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
 import { SYSTEM_COLOR, type SystemColor, useSystemColors } from "./tokens/swipe-colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";
@@ -151,6 +160,39 @@ const ROW_LINES = {
 function useRowLines(): (typeof ROW_LINES)[keyof typeof ROW_LINES] {
   return useAccessibilitySize() ? ROW_LINES.ACCESSIBILITY : ROW_LINES.STANDARD;
 }
+
+/**
+ * How a row's head stands. A list's row, an Inbox thread's or one on a
+ * task's page, stands its 16 pt mark in a 20 pt column past the unread dot's
+ * gutter, its unread title in semibold, as Mail's rows do. Home's, DMs' and
+ * an iPad sidebar's row (`TaskRow`) stands its 24 pt mark at the layout
+ * margin, filling its column, 44 pt tall, its unread name in bold, as Slack's
+ * channel and DM rows stand (round 4, Nov 27, 2026).
+ */
+const ROW_HEAD_LOOK = {
+  LIST: {
+    column: LEAD_COLUMN.ROW,
+    mark: MARK_SIZE.GLYPH,
+    unread: "semibold",
+    vertical: ROW_INSET.VERTICAL,
+  },
+  HOME: {
+    column: LEAD_COLUMN.TASK,
+    mark: MARK_SIZE.ROW_MARK,
+    unread: "bold",
+    vertical: ROW_INSET.MARKED_VERTICAL,
+  },
+} as const satisfies Record<
+  string,
+  {
+    readonly column: LeadColumn;
+    readonly mark: number;
+    readonly unread: "semibold" | "bold";
+    readonly vertical: number;
+  }
+>;
+
+type RowHeadLook = (typeof ROW_HEAD_LOOK)[keyof typeof ROW_HEAD_LOOK];
 
 /** How a row's title is drawn: plain, or as Markdown with a search's words in bold, each by a native text of its own. */
 const TITLE_LOOK = {
@@ -328,34 +370,41 @@ export type FoldWords = { readonly show: string; readonly hide: string };
 
 /**
  * What leads a task's row: its status ring, which opens its Status menu
- * where it has one, or, for a Manager the Tasks list stands beside its
- * tasks, the Manager's face, livelier while it works, as the panel's
- * sidebar leads a Manager's row with it in a task's status glyph's place.
+ * where it has one, or, for a Manager or an agent a list stands beside its
+ * tasks, as Home and DMs do, its tile (`AgentTile`): a Manager's face,
+ * livelier while it works, as the panel's sidebar leads a Manager's row with
+ * it in a task's status glyph's place, or an agent's harness mark, with its
+ * kind's badge after its name (`KindBadge`).
  */
 type TaskRowLead =
   | {
       readonly status: TaskStatus;
       /** Its status as a menu its ring opens, each status by its mark in its tone, as the panel's row opens its status chip; none where the row only reads, where the ring is its mark alone. */
       readonly statusMenu?: RowSubmenu | undefined;
-      readonly manager?: undefined;
+      readonly agent?: undefined;
     }
   | {
       readonly status?: undefined;
       readonly statusMenu?: undefined;
-      /** The Manager's face, and whether it works, which the face wears. */
-      readonly manager: { readonly face: ManagerFaceValue; readonly working: boolean };
+      /** What kind it is, its badge's; a Manager's face, or the provider whose harness an agent runs in, which its tile wears in its place; and whether it works, which a face wears. */
+      readonly agent: {
+        readonly kind: KindBadgeKind;
+        readonly face?: ManagerFaceValue | undefined;
+        readonly harness?: ModelProvider | undefined;
+        readonly working: boolean;
+      };
     };
 
 type TaskRowProps = RowActs &
   TaskRowLead & {
     readonly id: string;
     readonly name: string;
-    /** Whether the task has news unread, which sets its name in semibold, as the panel's task rows say it, with no dot. */
+    /** Whether it has news unread, which sets its name in bold, as the panel's task rows say it, with no dot. */
     readonly unread?: boolean | undefined;
     /** Whether the task is done or canceled, which mutes its name, as a search finds one. */
     readonly finished?: boolean | undefined;
-    /** Whether a thread of it waits on the reader, which its end says before anything of its agents. */
-    readonly needsYou?: boolean | undefined;
+    /** How many of its threads wait on the reader, which its end counts before anything of its agents (`NeedsYouDot`'s count); none at none. */
+    readonly needsYou?: number | undefined;
     /** What its agents say at the line's end, as the panel's row end says it: failed, at work, or its pull request. */
     readonly agents?: TaskAgentsStatus | undefined;
     /** Whether a task it waits on is still open, which its end marks with a stop sign in the muted ink and says as Blocked, as the panel's rows do. */
@@ -486,20 +535,23 @@ export function rowPlacement(
     vertical = ROW_INSET.VERTICAL,
     indent = 0,
     dot = true,
+    column,
     reach = 0,
     system = false,
   }: {
     readonly selected?: boolean | undefined;
     readonly vertical?: number | undefined;
     readonly indent?: number | undefined;
-    /** Whether the row draws the unread dot's column, which stands in the margin; a task's row, which draws none, starts its lead at `inset.lead`. */
+    /** Whether the row draws the unread dot's column, which stands in the margin; a row that draws none starts its lead at `inset.lead`. */
     readonly dot?: boolean | undefined;
+    /** The lead column a row with no dot starts at, past the layout margin by its gutter (`LEAD_COLUMN`), as Home's rows start their marks at the margin; a list row's, at `inset.lead`, where none is given. */
+    readonly column?: LeadColumn | undefined;
     readonly reach?: number | undefined;
     /** Whether the row keeps the system sidebar list's own ground and selection highlight, as an iPad's own sidebar's rows do, rather than clearing it for a fill of ours. */
     readonly system?: boolean | undefined;
   } = {},
 ) {
-  const leading = dot ? inset.dotted : inset.lead;
+  const leading = dot ? inset.dotted : inset.margin + (column ?? LEAD_COLUMN.ROW).gutter;
 
   return [
     // Note that a row of the system's sidebar list keeps its cell's ground, since a row ground of ours hides the list's own selection highlight.
@@ -620,6 +672,7 @@ export function RowFrame({
   vertical,
   indent,
   dot,
+  column,
   now,
   testId,
 }: RowActs & {
@@ -631,8 +684,10 @@ export function RowFrame({
   readonly vertical?: number | undefined;
   /** How far past the list's text column the row's words start, where it stands in deeper, a second mark leads it, or its lead grows, so its hairline starts under them. */
   readonly indent?: number | undefined;
-  /** Whether the row draws the unread dot's column, as it does where none is said; a task's row draws none, its lead standing where a dotted row's does. */
+  /** Whether the row draws the unread dot's column, as it does where none is said; a task's row draws none. */
   readonly dot?: boolean | undefined;
+  /** Where a row with no dot starts its lead (`rowPlacement`'s `column`). */
+  readonly column?: LeadColumn | undefined;
   /** What its preview's times count from: its list's minute, where the row reads one; the moment it draws otherwise. */
   readonly now?: number | undefined;
 }) {
@@ -742,6 +797,7 @@ export function RowFrame({
       vertical,
       indent,
       dot,
+      column,
       reach: disclosed ? inset.margin + chevronRoom : 0,
       system,
     }),
@@ -834,6 +890,7 @@ type TitleFit = {
  * row's chevron there.
  */
 export function RowHead({
+  look = ROW_HEAD_LOOK.LIST,
   dot = true,
   unread,
   faded,
@@ -848,7 +905,9 @@ export function RowHead({
   trail,
   fit,
 }: {
-  /** Whether the unread dot stands in the margin; a task's row draws none, its unread name standing in semibold alone, as the panel's task rows do. */
+  /** How its lead and title stand (`ROW_HEAD_LOOK`): a list's row where none is given. */
+  readonly look?: RowHeadLook | undefined;
+  /** Whether the unread dot stands in the margin; a task's row draws none, its unread name standing in bold alone, as the panel's task rows do. */
   readonly dot?: boolean | undefined;
   readonly unread: boolean;
   readonly faded: boolean;
@@ -871,13 +930,14 @@ export function RowHead({
   const system = useContext(RowSystemLookContext);
   const lines = useRowLines();
   const stacked = useAccessibilitySize();
-  const leadWidth = useScaledSize(MARK_SIZE.LEAD);
+  const leadWidth = useScaledSize(look.column.width);
+  const weight = unread ? look.unread : "regular";
 
   const titled = (
     <TitleWords
       title={title}
       modifiers={[
-        font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: unread ? "semibold" : "regular" }),
+        font({ textStyle: TYPE_ROLE.ROW_TITLE, weight }),
         // Note that a title in the system's sidebar list stands in the system's primary style, so the sidebar's own selection turns it as it turns its own rows' words.
         foregroundStyle(system ? PRIMARY_STYLE : ink),
         lineLimit(lines.title),
@@ -907,7 +967,7 @@ export function RowHead({
           <HStack modifiers={[frame({ width: 0, height: 0 }), hidden(), accessibilityHidden(true)]}>
             <Text
               modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: unread ? "semibold" : "regular" }),
+                font({ textStyle: TYPE_ROLE.ROW_TITLE, weight }),
                 fixedSize(),
                 onGeometryChange(({ width }) => fit.onName(width)),
               ]}
@@ -920,7 +980,7 @@ export function RowHead({
       </HStack>
     );
 
-  // Note that at an accessibility size the line's end stands under the title rather than beside it, as Mail's rows stack their date, so the title keeps the row's width rather than wrapping a word to a line, and the dot stands on the title's first line rather than centered on the whole stack.
+  // Note that at an accessibility size the line's end, and what stands after the title, such as a kind's badge, stand under the title rather than beside it, as Mail's rows stack their date, so the title keeps the row's width rather than wrapping a word to a line, and the dot stands on the title's first line rather than centered on the whole stack.
   const line = (
     <HStack spacing={SPACE.ROW} alignment={stacked ? "top" : "center"}>
       {/* Note that the fold and the marks stand centered on each other, so the chevron sits beside the ring rather than on the row's top edge where an accessibility size aligns the line to its top. */}
@@ -934,7 +994,8 @@ export function RowHead({
       {beside}
       {stacked ? (
         <VStack alignment="leading" spacing={2}>
-          {words}
+          {titled}
+          {after}
           {end}
         </VStack>
       ) : (
@@ -1264,14 +1325,14 @@ function agentsHeard(agents: TaskAgentsStatus | undefined): string | undefined {
   }
 }
 
-/** What a task row is heard as: its name, then unread, its status or its Manager at work, Blocked, a thread that needs you, its sub-tasks' count, its agents, who is on it or No assignee, when it last moved, its key, and whether its sub-tasks are open. */
+/** What a task row is heard as: its name, then its kind where it is a Manager or an agent, unread, its status or its Manager at work, Blocked, how many threads need you, its sub-tasks' count, its agents, who is on it or No assignee, when it last moved, its key, and whether its sub-tasks are open. */
 function taskHeard(props: TaskRowProps, moment: number): RowHeard {
   const {
     name,
     status,
-    manager,
+    agent,
     unread = false,
-    needsYou = false,
+    needsYou = 0,
     blocked = false,
     agents,
     taskKey,
@@ -1285,11 +1346,12 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
   return {
     label: name,
     value: [
+      agent === undefined ? undefined : KIND_BADGE_HEARD[agent.kind],
       unread && UNREAD_WORDS,
       status === undefined ? undefined : TASK_STATUS_WORDS[status],
-      manager?.working === true && GLYPH_STATE_WORDS[GLYPH_STATE.WORKING],
+      agent?.working === true && GLYPH_STATE_WORDS[GLYPH_STATE.WORKING],
       blocked && BLOCKED_WORDS,
-      needsYou && NEEDS_YOU.LABEL,
+      needsYou > 0 && needsYouWords(needsYou),
       subTasks === undefined ? undefined : subTasksHeard(subTasks.finished, subTasks.total),
       agentsHeard(agents),
       assignee?.name,
@@ -1307,8 +1369,9 @@ const NO_ASSIGNEE_HEARD = "No assignee";
 /** What a blocked task's row says, the panel's word for its mark (`@repo/ui`'s `BLOCKED_WORDS`). */
 const BLOCKED_WORDS = "Blocked";
 
-/** The marks of a task row's end it lets go before its name is cut, in the order it lets them go: its agents' mark, then its sub-tasks' progress, as Mail's rows keep the sender's name over their marks. */
+/** The marks of a task row it lets go before its name is cut, in the order it lets them go: a Manager's or an agent's kind badge after its name, then its agents' mark, then its sub-tasks' progress, as Mail's rows keep the sender's name over their marks. */
 const SPARED_MARK = {
+  BADGE: "badge",
   AGENTS: "agents",
   SUB_TASKS: "subTasks",
 } as const;
@@ -1317,6 +1380,13 @@ type SparedMark = (typeof SPARED_MARK)[keyof typeof SPARED_MARK];
 
 /** The gap between the marks of a task row's end, in points. */
 const END_GAP = SPACE.TIGHT + 2;
+
+/** The gap before each mark a row lets go, in points: the badge's after its name (`RowHead`'s `after`), and an end mark's beside the others. */
+const SPARED_GAP = {
+  [SPARED_MARK.BADGE]: SPACE.TIGHT,
+  [SPARED_MARK.AGENTS]: END_GAP,
+  [SPARED_MARK.SUB_TASKS]: END_GAP,
+} as const satisfies Record<SparedMark, number>;
 
 /** What a task row measured of its line, for the task it last drew, since a recycled row holds another task's. */
 type RowFitState = {
@@ -1338,7 +1408,9 @@ type SparedMarks = {
  * Which of a task row's lesser marks stand aside so its name reads whole, as
  * the row measures its line (`sparedMarksDropped`), and what its title and
  * each mark are measured by; none stands aside, and nothing is measured,
- * where the row has none to let go.
+ * where the row has none to let go. Note that the kind badge stands inside
+ * the room its title is measured in, so the room the name has is that room
+ * less the badge while it stands.
  */
 function useSparedMarks(id: string, spared: readonly SparedMark[]): SparedMarks {
   const [state, setState] = useState<RowFitState>({
@@ -1358,9 +1430,11 @@ function useSparedMarks(id: string, spared: readonly SparedMark[]): SparedMarks 
 
       if (next.name === undefined || next.room === undefined) return next;
 
+      const badgeStands = spared.includes(SPARED_MARK.BADGE) && base.dropped === 0;
+
       const dropped = sparedMarksDropped({
         name: next.name,
-        room: next.room,
+        room: next.room - (badgeStands ? (next.widths[SPARED_MARK.BADGE] ?? 0) : 0),
         marks: spared.map((mark, at) => ({ width: next.widths[mark], dropped: at < base.dropped })),
       });
 
@@ -1375,7 +1449,7 @@ function useSparedMarks(id: string, spared: readonly SparedMark[]): SparedMarks 
       spared.length === 0
         ? undefined
         : { onName: (name) => measure({ name }), onRoom: (room) => measure({ room }) },
-    measured: (mark) => (width) => measure({ widths: { [mark]: width + END_GAP } }),
+    measured: (mark) => (width) => measure({ widths: { [mark]: width + SPARED_GAP[mark] } }),
   };
 }
 
@@ -1552,18 +1626,22 @@ export function StatusRing({
   status,
   menu,
   edge,
+  look = ROW_HEAD_LOOK.LIST,
 }: {
   readonly status: TaskStatus;
   readonly menu: RowSubmenu | undefined;
+  /** How its row's head stands (`ROW_HEAD_LOOK`), which sizes the ring and its column; a list's row where none is given. */
+  readonly look?: RowHeadLook | undefined;
   /** How far toward the row's leading edge its target reaches: the row's leading inset, or nothing beside a fold, whose chevron's square takes the gap. */
   readonly edge: number;
 }) {
   const colors = useColors();
   const choosing = useContext(RowChoosingContext);
-  const lead = useScaledSize(MARK_SIZE.LEAD);
+  const lead = useScaledSize(look.column.width);
   const target = Math.max(FOLD_TARGET, lead);
+  const mark = <TaskStatusMark status={status} size={look.mark} />;
 
-  if (menu === undefined || choosing) return <TaskStatusMark status={status} />;
+  if (menu === undefined || choosing) return mark;
 
   // Note that the ring never reaches past the gap before the name.
   const reach = {
@@ -1583,7 +1661,7 @@ export function StatusRing({
             SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
           ]}
         >
-          <TaskStatusMark status={status} />
+          {mark}
         </HStack>
       }
       modifiers={[
@@ -1626,29 +1704,30 @@ export function foldActions(fold: RowFold | undefined, words: FoldWords): readon
   ];
 }
 
-/** How far each level of nesting, or a parent's fold, sets a row in: a column of the lead's scaled width, so a nested row's mark stands under its parent's at every size. */
-export function useNestColumn(): number {
-  return useScaledSize(MARK_SIZE.LEAD) + SPACE.ROW;
+/** How far each level of nesting, or a parent's fold, sets a row in: a column of the lead's scaled width, its row look's (`ROW_HEAD_LOOK`), a list's where none is given, so a nested row's mark stands under its parent's at every size. */
+export function useNestColumn(look: RowHeadLook = ROW_HEAD_LOOK.LIST): number {
+  return useScaledSize(look.column.width) + SPACE.ROW;
 }
 
 /**
  * One task on a single line, as the panel's sidebar draws it
- * (`SidebarTask`): its status ring, its name in the row title's style,
- * semibold while it has news, and at the line's end its trailing run: the
- * stop sign while a task it waits on is open, the needs-you dot while a
- * thread of it waits on the reader, how many of its sub-tasks are finished
+ * (`SidebarTask`), in Home's look (`ROW_HEAD_LOOK.HOME`: 44 pt tall, its
+ * 24 pt mark at the layout margin, as Slack's channel rows stand): its
+ * status ring, its name in the row title's style, bold while it has news,
+ * and at the line's end its trailing run: the stop sign while a task it
+ * waits on is open, the count of its threads that wait on the reader, how many of its sub-tasks are finished
  * as a ring and "2/5", one mark for its agents (failed, at work, or its pull
  * request), the face of who is on it where that is someone other than the
  * reader or the dashed mark where no one is, and how long ago it last moved.
- * It draws no unread dot, its ring standing where an Inbox row's stands past
- * the dot and its gutter, so the two lists' marks and words line up. A task with
+ * It draws no unread dot. A task with
  * sub-tasks stands as the label of its caller's `RowDisclosure`, whose
  * chevron, at the line's trailing edge as Files and Notes stand theirs,
  * folds them; the row offers Show and Hide sub-tasks in its long press too
- * (`fold`), and says which. A Manager the list stands beside its tasks is
- * drawn by the same row, its face in the ring's place (`manager`), so its
- * height, insets, words, and end line up with the tasks under it, as the
- * panel's sidebar draws its Managers in a task row's anatomy.
+ * (`fold`), and says which. A Manager or an agent the list stands beside its
+ * tasks is drawn by the same row, its tile in the ring's place and its
+ * kind's badge after its name (`agent`), so its height, insets, words, and
+ * end line up with the tasks under it, as the panel's sidebar draws its
+ * Managers in a task row's anatomy.
  */
 export function TaskRow(props: TaskRowProps) {
   const { id, name, unread = false, finished = false, taskKey, fold, depth = 0 } = props;
@@ -1656,15 +1735,20 @@ export function TaskRow(props: TaskRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const minute = useMinute();
-  const lead = useScaledSize(MARK_SIZE.LEAD);
-  const column = useNestColumn();
-  // Note that the hairline starts under the name, as Reminders' does under a subtask's, so it stands in by the row's depth, each a column of the lead's scaled width, and by however much the lead has grown.
-  const indent = depth * column + lead - MARK_SIZE.LEAD;
+  const look = ROW_HEAD_LOOK.HOME;
+  const lead = useScaledSize(look.column.width);
+  const column = useNestColumn(look);
+  const needsYou = props.needsYou ?? 0;
+
+  // Note that the hairline starts under the name, as Reminders' does under a subtask's, so it stands in by the row's depth, each a column of the lead's scaled width, and by how far its name stands from a list row's words (`inset.text`): its column's gutter and scaled width past a list row's.
+  const indent =
+    depth * column + look.column.gutter + lead - (LEAD_COLUMN.ROW.gutter + LEAD_COLUMN.ROW.width);
 
   const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
 
   // Note that a narrow column, such as an iPad's 320 pt list, cut a long name to its first word while its marks kept their room, so the agents' mark and then the sub-tasks' progress step aside first.
   const spared = useSparedMarks(id, [
+    ...(props.agent === undefined ? [] : [SPARED_MARK.BADGE]),
     ...(agentsMarked ? [SPARED_MARK.AGENTS] : []),
     ...(props.subTasks === undefined ? [] : [SPARED_MARK.SUB_TASKS]),
   ]);
@@ -1672,17 +1756,39 @@ export function TaskRow(props: TaskRowProps) {
   const row: ReactElement = (
     <HStack modifiers={[padding({ leading: depth * column })]}>
       <RowHead
+        look={look}
         dot={false}
         unread={unread}
         faded={finished}
         lead={
-          props.manager === undefined ? (
-            <StatusRing status={props.status} menu={props.statusMenu} edge={inset.lead} />
+          props.agent === undefined ? (
+            <StatusRing
+              status={props.status}
+              menu={props.statusMenu}
+              edge={inset.margin + look.column.gutter}
+              look={look}
+            />
           ) : (
-            <ManagerFace face={props.manager.face} size={lead} working={props.manager.working} />
+            <AgentTile
+              harness={props.agent.harness}
+              face={props.agent.face}
+              size={lead}
+              working={props.agent.working}
+            />
           )
         }
         title={name}
+        after={
+          props.agent === undefined || spared.aside.has(SPARED_MARK.BADGE) ? undefined : (
+            <HStack
+              modifiers={[
+                onGeometryChange(({ width }) => spared.measured(SPARED_MARK.BADGE)(width)),
+              ]}
+            >
+              <KindBadge kind={props.agent.kind} />
+            </HStack>
+          )
+        }
         ink={titleInk(colors, unread, finished)}
         fit={spared.fit}
         end={
@@ -1690,7 +1796,7 @@ export function TaskRow(props: TaskRowProps) {
             {props.blocked === true ? (
               <ToneGlyph glyph={GLYPH.BLOCKED_BY} tone={STATUS_TONE.NEUTRAL} hidden />
             ) : null}
-            {props.needsYou === true ? <NeedsYouDot /> : null}
+            {needsYou > 0 ? <NeedsYouDot count={needsYou} /> : null}
             {props.subTasks === undefined || spared.aside.has(SPARED_MARK.SUB_TASKS) ? null : (
               <HStack
                 modifiers={[
@@ -1743,8 +1849,10 @@ export function TaskRow(props: TaskRowProps) {
       id={id}
       testId={ROW_TEST_ID.TASK}
       row={row}
+      vertical={look.vertical}
       indent={indent}
       dot={false}
+      column={look.column}
       menuActions={[...foldActions(fold, SUB_TASK_FOLD), ...(props.menuActions ?? [])]}
       heard={props.heard ?? taskHeard(props, minute)}
       now={minute}

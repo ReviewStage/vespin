@@ -256,6 +256,8 @@ export {
 
 export { keptMembers, useKept } from "./kept.js";
 
+export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
+
 export {
   NO_WRITES,
   newestValue,
