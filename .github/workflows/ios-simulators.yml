@@ -31,8 +31,28 @@ name: iOS simulators
 # one, whose label names the Xcode major rather than a macOS version, and
 # which carries the iOS 27.1 runtime the Duo simulator needs; the Xcode
 # point release is pinned below.
+#
+# A pull request whose native inputs match its base's skips the Xcode build:
+# the `build` job hashes them (`@expo/fingerprint`, with
+# `apps/mobile/fingerprint.config.js`), takes the simulator app its base
+# branch built from the same hash, and puts the pull request's JavaScript
+# into it (`apps/mobile/scripts/simulator-bundle.sh`), a few minutes in
+# place of some thirty. A push to `main` that touches those inputs runs the
+# `build` job alone, which builds and keeps the app for that hash where no
+# build of it is kept yet. The app is kept as an artifact rather than in the
+# Actions cache, because the pnpm stores of the pull requests fill that cache
+# past its limit, which evicts its oldest entries within hours.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - apps/mobile/**
+      - packages/brand/**
+      - packages/ui-native/**
+      - patches/**
+      - pnpm-lock.yaml
+      - .github/workflows/ios-simulators.yml
   pull_request:
     paths:
       - apps/mobile/**
@@ -54,9 +74,12 @@ on:
 permissions:
   contents: read
 
+# Note that a push to `main` never cancels the build before it, since each
+# merge would restart a half-hour build and the busiest days would keep none;
+# only the newest push waits behind the running one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   XCODE_VERSION: "27.2"
@@ -81,7 +104,9 @@ jobs:
         env:
           FLOWS: ${{ inputs.flows }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            flows=
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             flows=$(git diff --name-only HEAD^1 HEAD | apps/mobile/scripts/affected-flows.sh 2> notes.txt)
             {
               echo "### Flows this change runs"
@@ -130,23 +155,76 @@ jobs:
   build:
     name: Build the app for the simulator
     needs: shards
-    if: ${{ needs.shards.outputs.list != '[]' }}
+    if: ${{ needs.shards.outputs.list != '[]' || github.event_name == 'push' }}
     runs-on: xcode-27
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: ${{ env.XCODE_VERSION }}
       - uses: ./.github/actions/setup
-      - name: Generate the native project and build for the simulator
-        run: apps/mobile/scripts/simulator-build.sh "$RUNNER_TEMP/derived-data"
+      - name: Hash the app's native inputs
+        id: native
+        working-directory: apps/mobile
+        run: |
+          hash=$(pnpm exec fingerprint fingerprint:generate --platform ios | jq -r .hash)
+          echo "name=ios-simulator-app-xcode-$XCODE_VERSION-$hash" >> "$GITHUB_OUTPUT"
+      # The newest app kept under that hash by a run on the base branch (a
+      # pull request's base, else the branch run on), in this repository.
+      # Note that only such a run is trusted, because a pull request's run,
+      # a fork's among them, may upload an artifact of any name it likes.
+      - name: Find the base branch's build of those inputs
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.native.outputs.name }}
+          BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=100" --jq '
+            [.artifacts[] | select((.expired | not)
+              and .workflow_run.head_branch == $ENV.BRANCH
+              and .workflow_run.head_repository_id == .workflow_run.repository_id)]
+            | first | .workflow_run.id // empty')
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "${run:+Reusing run $run's build of $NAME}${run:-No build of $NAME on $BRANCH: building it}"
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        if: ${{ steps.base.outputs.run != '' && github.event_name != 'push' }}
+        with:
+          name: ${{ steps.native.outputs.name }}
+          run-id: ${{ steps.base.outputs.run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/base
       # Note that the app is handed on as a tarball, because an artifact
       # keeps neither a file's mode nor a symbolic link, and the app's
       # executable and frameworks need both.
-      - name: Pack the app
-        run: tar -czf "$RUNNER_TEMP/Vespin.app.tgz" -C "$RUNNER_TEMP/derived-data/Build/Products/Release-iphonesimulator" Vespin.app
+      - name: Put this checkout's JavaScript into the base branch's build
+        if: ${{ steps.base.outputs.run != '' && github.event_name != 'push' }}
+        run: |
+          tar -xzf "$RUNNER_TEMP/base/Vespin.app.tgz" -C "$RUNNER_TEMP/base"
+          apps/mobile/scripts/simulator-bundle.sh "$RUNNER_TEMP/base/Vespin.app" "$RUNNER_TEMP/Vespin.app"
+          tar -czf "$RUNNER_TEMP/Vespin.app.tgz" -C "$RUNNER_TEMP" Vespin.app
+      - name: Generate the native project and build for the simulator
+        if: ${{ steps.base.outputs.run == '' }}
+        run: |
+          apps/mobile/scripts/simulator-build.sh "$RUNNER_TEMP/derived-data"
+          tar -czf "$RUNNER_TEMP/Vespin.app.tgz" -C "$RUNNER_TEMP/derived-data/Build/Products/Release-iphonesimulator" Vespin.app
+      # Kept from a push or a run by hand, never a pull request's run, so a
+      # pull request into the branch finds it.
+      - name: Keep the build for pull requests
+        if: ${{ steps.base.outputs.run == '' && github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.native.outputs.name }}
+          path: ${{ runner.temp }}/Vespin.app.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ github.event_name != 'push' }}
         with:
           name: mobile-app
           path: ${{ runner.temp }}/Vespin.app.tgz
@@ -157,6 +235,7 @@ jobs:
   mobile:
     name: iOS app on ${{ matrix.label }} (${{ matrix.shard }}/${{ matrix.count }})
     needs: [shards, build]
+    if: ${{ needs.shards.outputs.list != '[]' }}
     runs-on: xcode-27
     strategy:
       fail-fast: false
