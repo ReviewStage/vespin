@@ -96,6 +96,22 @@ describe("faceGroups", () => {
     expect(groups[1]?.cells[1]?.face).toEqual({ character: "planet", color: "teal", glyph: "cat" });
   });
 
+  // Note that the regression this catches is a face stored under Lucide's older name, `flask`, left unringed beside `flask-conical`, the one name both draw.
+  it("rings a glyph face stored under an older Lucide name", () => {
+    const standing = { character: "cat", color: "blue", glyph: "flask" } as const;
+
+    const [suggested] = faceGroups({
+      ...STATE,
+      tab: FACE_TAB.ICONS,
+      standing,
+      glyphs: glyphChoices(["FlaskConical"]),
+    });
+
+    expect(suggested?.cells.map((cell) => [cell.label, cell.picked])).toEqual([
+      ["Flask conical", true],
+    ]);
+  });
+
   // Note that the regression this catches is Recent keying a glyph face by its name, which collides with the character of the same word, so a tap on one picks the other.
   it("tells Recent's faces apart by their place, so a cat glyph and the cat character both stand", () => {
     const recent: ManagerFace[] = [

@@ -19,6 +19,7 @@ import {
 import {
   MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
+  MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
   managerFaceEdge,
   managerFaceFill,
@@ -314,7 +315,7 @@ export function ChipMarkView({
         return (
           <ChipSymbol
             glyph={glyph}
-            size={size}
+            size={size * MANAGER_FACE_GLYPH_SCALE}
             color={managerFaceInk(mark.face, dark, colors.TEXT)}
           />
         );

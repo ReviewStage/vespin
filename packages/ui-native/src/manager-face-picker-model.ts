@@ -14,7 +14,12 @@ import {
   type ManagerFaceColor,
 } from "@repo/features/manager-face";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
-import { findGlyphs, type GlyphChoice, isSuggestedGlyph } from "@repo/features/section-icon-model";
+import {
+  findGlyphs,
+  type GlyphChoice,
+  glyphKey,
+  isSuggestedGlyph,
+} from "@repo/features/section-icon-model";
 import { sectionGlyphWords } from "@repo/features/task-sections-model";
 import { VIEW_CHOICE_LIST_BOUNDS } from "@repo/features/view-choice-wire";
 import { Schema } from "effect";
@@ -91,9 +96,16 @@ function sameLook(one: ManagerFace | undefined, other: ManagerFace): boolean {
   if (one === undefined) return false;
 
   if (wearsMark(one) || wearsMark(other))
-    return one.emoji === other.emoji && one.glyph === other.glyph;
+    return one.emoji === other.emoji && sameGlyph(one.glyph, other.glyph);
 
   return one.character === other.character;
+}
+
+/** Whether two glyph names draw one Lucide glyph, `flask` and `flask-conical` alike, as the section picker matches them (`glyphKey`); two faces wearing none are alike too. */
+function sameGlyph(one: string | undefined, other: string | undefined): boolean {
+  if (one === undefined || other === undefined) return one === other;
+
+  return glyphKey(one) === glyphKey(other);
 }
 
 /** Whether a face wears an emoji or a glyph in its character's place. */
@@ -101,9 +113,11 @@ function wearsMark(face: ManagerFace): boolean {
   return face.emoji !== undefined || face.glyph !== undefined;
 }
 
-/** What tells a choice of its group apart, whatever its color: its emoji, its glyph, or its character's word. Note that a glyph's name may spell a character's word ("cat"), so Recent, which holds both, tells its faces apart by their place instead. */
+/** What tells a choice of its group apart, whatever its color: its emoji, its glyph as Lucide draws it (`glyphKey`), or its character's word. Note that a glyph's name may spell a character's word ("cat"), so Recent, which holds both, tells its faces apart by their place instead. */
 function lookKey(face: ManagerFace): string {
-  return face.emoji ?? face.glyph ?? face.character;
+  if (face.emoji !== undefined) return face.emoji;
+
+  return face.glyph === undefined ? face.character : glyphKey(face.glyph);
 }
 
 /** What a face is called in the grid: its emoji, its glyph's words, or its character's name. */
