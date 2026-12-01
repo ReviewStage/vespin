@@ -6,7 +6,7 @@
 # Note that this is a compact window's path alone: two pages pushed over the
 # list rest it in React's Activity (`tab-stack.tsx`), which takes the
 # Stack's search field down with the list's effects, and the field built in
-# its place stands empty behind the bar's round button
+# its place stands empty behind the list's Search button
 # (`@repo/ui-native`'s `heldSearchField`). An iPad's list searches in its
 # own column's field, which no page covers, so the flow passes there
 # unchecked.
@@ -49,9 +49,8 @@ env:
       # iOS's own search does, and the whole list stands again. Note that
       # the X is found by either name iOS 26 may give its search's close
       # button.
-      - tapOn:
-          text: "Search"
-          above: "Tab Bar"
+      - runFlow:
+          file: subflows/list-search.yaml
       - tapOn: "Search tasks"
       - inputText: "rounding"
       - assertVisible: "Ledger rounding"
