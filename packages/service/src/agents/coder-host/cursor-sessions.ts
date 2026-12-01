@@ -230,7 +230,7 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   };
 }
 
-/** The sessions for one account, over the calling fiber's services. */
+/** The sessions for one account, over the calling fiber's services: what `HARNESS_ADAPTERS` builds in production, as tests and `local-agent.ts` reach it. */
 export const cursorSessions = <Turn extends SessionTurn = SessionTurn>(
   options: RunnerSessionsOptions,
 ): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>

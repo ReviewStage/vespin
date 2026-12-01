@@ -43,7 +43,7 @@ type AdapterFailure = LaunchRefused | { readonly _tag: string };
  * What a harness's sessions do of their own; everything else is shared
  * (`runner-sessions.ts`). Its effects reach the shared services alone.
  */
-export interface HarnessAdapter {
+interface HarnessAdapter {
   /** Which harness it is: what names it in the log, begins its session ids, and a counted hand-off names (`SERVER_EVENT.AGENT_HANDOFF`). */
   readonly harness: Harness;
   /**
