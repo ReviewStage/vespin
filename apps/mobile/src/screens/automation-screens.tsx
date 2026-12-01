@@ -19,6 +19,7 @@ import {
   automationTriggerText,
   DEFAULT_AUTOMATIONS_ORDER,
   finishedAutomations,
+  latestAutomation,
   RUNS_SHOWN,
   shownRuns,
 } from "@repo/features/automation-list-model";
@@ -79,6 +80,7 @@ import { Stack, useRouter } from "expo-router";
 import {
   type ComponentProps,
   createContext,
+  Fragment,
   type ReactNode,
   useContext,
   useMemo,
@@ -114,7 +116,7 @@ import { TabColumns } from "../split-columns.js";
 import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
-import { WorkspaceRunsList } from "./automation-page-screens.js";
+import { AutomationColumnPage, WorkspaceRunsList } from "./automation-page-screens.js";
 
 /** What the list's field says before anything is typed. */
 const SEARCH_AUTOMATIONS = "Search automations";
@@ -238,24 +240,44 @@ export function AutomationsScreen() {
 }
 
 /**
- * The Automations tab's root on an iPad: an automation opened beside its
- * list, pushed on its own stack, as Mail stands a message beside its
- * mailbox, and none before one is, New task leading its bar; the list
- * stands in the middle column (`AutomationsListColumn`).
+ * The Automations tab's root on an iPad: the automation changed latest
+ * (`latestAutomation`), as Mail and Notes open on their newest, so an
+ * upright iPad's page, standing alone at its full width, never stands
+ * empty; an automation picked in the list pushed over it on the tab's own
+ * stack; and none while the workspace holds none, or before its
+ * automations are read, the column's lead (Show Sidebar and New task where
+ * no list stands beside it) leading its bar. The list stands in the middle
+ * column (`AutomationsListColumn`).
  */
 function AutomationsPageScreen() {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
+  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const { chosen } = useChosenWorkspace(workspaces);
+  const read = useWorkspaceAutomations(chosen?.id);
+  const latest = read.rows === undefined ? undefined : latestAutomation(read.rows);
+
+  if (chosen !== undefined && latest !== undefined) {
+    // Note that the page is drawn anew for each workspace, as the list is, and for each build of the column after a turn (`useSplitBuild`).
+    return (
+      <Fragment key={chosen.id}>
+        <AutomationColumnPage
+          key={build}
+          automation={latest}
+          workspace={chosen}
+          lead={detailBar.lead ?? []}
+        />
+      </Fragment>
+    );
+  }
 
   return (
-    <>
-      <TabColumns
-        build={build}
-        sidebar={null}
-        detail={<NoSelection title={NO_AUTOMATION_SELECTED} />}
-        detailBar={detailBar}
-      />
-    </>
+    <TabColumns
+      build={build}
+      sidebar={null}
+      detail={<NoSelection title={NO_AUTOMATION_SELECTED} />}
+      detailBar={detailBar}
+    />
   );
 }
 

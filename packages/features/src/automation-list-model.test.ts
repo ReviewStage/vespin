@@ -17,6 +17,7 @@ import {
   automationRunTitle,
   automationTriggerText,
   finishedAutomations,
+  latestAutomation,
   parseAutomationClock,
 } from "./automation-list-model.js";
 import {
@@ -178,6 +179,29 @@ test("Finished lists the one-time automations that ran by when each ran, the lat
     finishedAutomations([early, late, middle]).map(({ id }) => id),
     ["late", "middle", "early"],
   );
+});
+
+test("a page with none picked opens on the automation changed latest, a finished one only where none stands", () => {
+  const once = {
+    kind: AUTOMATION_TRIGGER.SCHEDULE,
+    at: "2026-11-19T17:30",
+    timezone: "UTC",
+  } as const;
+
+  const finished = automation("finished", {
+    trigger: once,
+    enabled: false,
+    nextRunAt: null,
+    createdAt: 90,
+    lastRun: run({ firing: { kind: "schedule", dueAt: Date.UTC(2026, 10, 19, 17, 30) } }),
+  });
+
+  const madeLater = automation("made-later", { createdAt: 50 });
+  const changedLater = automation("changed-later", { createdAt: 10, updatedAt: 70 });
+
+  assert.equal(latestAutomation([madeLater, finished, changedLater])?.id, "changed-later");
+  assert.equal(latestAutomation([finished])?.id, "finished");
+  assert.equal(latestAutomation([]), undefined);
 });
 
 test.each([
