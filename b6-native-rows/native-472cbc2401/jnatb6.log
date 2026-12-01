@@ -1,0 +1,63 @@
+b6 pinned to 472cbc2401
+Auto-merging packages/ui-native/src/held-menu.tsx
+built main 538e11ba2d + #b6 472cbc2401 as c1cbaa44fc
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 05:03:27 33729 MB
+curve 05:03:57 33231 MB
+curve 05:04:27 31215 MB
+curve 05:04:57 31135 MB
+curve 05:05:27 30715 MB
+curve 05:05:57 31166 MB
+curve 05:06:27 30993 MB
+curve 05:06:57 30879 MB
+curve 05:07:28 30791 MB
+curve 05:07:58 30735 MB
+curve 05:08:28 30690 MB
+curve 05:08:58 30670 MB
+curve 05:09:28 30645 MB
+curve 05:09:59 30627 MB
+curve 05:10:29 30720 MB
+curve 05:10:59 30696 MB
+curve 05:11:29 30670 MB
+curve 05:11:59 30653 MB
+curve 05:12:30 30453 MB
+curve 05:13:00 30426 MB
+curve 05:13:30 30403 MB
+curve 05:14:00 30375 MB
+curve 05:14:30 30338 MB
+curve 05:15:00 30270 MB
+curve 05:15:30 30234 MB
+curve 05:16:00 30206 MB
+curve 05:16:31 30125 MB
+curve 05:17:01 30070 MB
+curve 05:17:31 29560 MB
+curve 05:18:01 29464 MB
+curve 05:18:31 29245 MB
+curve 05:19:02 29155 MB
+curve 05:19:32 29064 MB
+curve 05:20:02 28928 MB
+curve 05:20:32 28873 MB
+curve 05:21:02 28860 MB
+curve 05:21:32 28781 MB
+curve 05:22:02 28750 MB
+curve 05:22:33 28630 MB
+curve 05:23:03 28615 MB
+curve 05:23:33 28577 MB
+curve 05:24:03 28543 MB
+curve 05:24:33 28653 MB
+curve 05:25:03 28635 MB
+curve 05:25:34 28608 MB
+curve 05:26:04 28574 MB
+curve 05:26:34 28456 MB
+curve 05:27:04 28456 MB
+curve 05:27:34 28456 MB
+curve 05:28:04 28453 MB
+curve 05:28:35 28416 MB
+BUILD EXIT 0 05:29:05
+sizes: Assets.car 25498760 bytes (main Vmain26.app 25460712), .app 130952 KB (main 130124 KB), zipped .app 49785389 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnatb6.app: replacing existing signature
