@@ -54,13 +54,8 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
-import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
-import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Effect, type Redacted } from "effect";
-import { ownApiKeyOf } from "../../accounts/own-api-key.js";
-import { HostedEnvironment } from "../../environment.js";
 import { CursorModelCatalog, cursorModelSelectionOf } from "../../providers/cursor-models.js";
 import {
   LaunchRefused,
@@ -68,13 +63,12 @@ import {
   type RunnerCredential,
 } from "../machine/agent-machine.js";
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
-import { KEY_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
-import { launchPayerOf } from "./agent-runtime-choice.js";
+import type { SessionTurn } from "../sessions/agent-sessions.js";
+import { apiKeyLaunch } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { cursorCommandRoute } from "./harness-commands.js";
 import { launchPermissionMode } from "./permission-mode.js";
 import {
-  type HarnessLaunch,
   type RunnerServices,
   type RunnerSessionsOptions,
   runnerSessions,
@@ -129,44 +123,11 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
   /**
    * No credential on a device, whose Cursor runs on the Mac's own sign-in;
-   * else the account's Cursor API key, declared as `CURSOR_API_KEY`; a
-   * Preview's stand-in where the key is gone or unreadable
-   * (`accounts/own-api-key.ts`); refused where neither is.
+   * else the account's Cursor API key, declared as `CURSOR_API_KEY`
+   * (`apiKeyLaunch`).
    */
   const launch = (agent: Agent, _layout: MachineLayout) =>
-    Effect.gen(function* () {
-      const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.CURSOR);
-
-      if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) {
-        const onMachineLogin: HarnessLaunch = { env: {} };
-
-        return onMachineLogin;
-      }
-
-      const environment = yield* HostedEnvironment;
-
-      const key = yield* ownApiKeyOf(
-        userId,
-        PROVIDER_KEY_PROVIDER.CURSOR,
-        environment,
-        turn.subscriptionId,
-      );
-
-      if (key === undefined) {
-        return yield* new LaunchRefused({ reason: "no API key", keyRefusal: KEY_REFUSAL.MISSING });
-      }
-
-      if (key === PROVIDER_KEY_UNREADABLE) {
-        return yield* new LaunchRefused({
-          reason: "API key unreadable",
-          keyRefusal: KEY_REFUSAL.UNREADABLE,
-        });
-      }
-
-      const launched: HarnessLaunch = { env: {}, credentials: [apiKeyCredential(key)] };
-
-      return launched;
-    });
+    apiKeyLaunch(userId, agent, MODEL_PROVIDER.CURSOR, apiKeyCredential);
 
   const config = (
     agent: Agent,

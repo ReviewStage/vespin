@@ -441,3 +441,27 @@ export const CURSOR_TOOL = {
   TASK: "cursorTask",
   MCP: "cursorMcp",
 } as const;
+
+/**
+ * Gemini's own tools, by the names its transcript stores their calls under:
+ * by the kind of work ACP says each call does (`kind`), behind `gemini`,
+ * since `agy`'s own names (`read_file`, `run_command`) are the names of
+ * tools of ours a stored call of another kind already holds, and ACP
+ * promises the kinds where `agy`'s names may change. A shell command, a
+ * read, a change to files, a deletion, a move, and the turn's plan each
+ * keep the inputs the drawing reads (`native-tool-calls.ts`); any other
+ * call, a search, a fetch, and an MCP server's that is neither ours nor an
+ * integration's among them, is stored as `geminiTool`, naming `agy`'s own
+ * tool. A call to our own MCP server, which `agy` names
+ * `mcp_<server>_<tool>`, is stored under our tool's name, and one to an
+ * integration's server as that integration's call (`gemini-moments.ts`).
+ */
+export const GEMINI_TOOL = {
+  COMMAND: "geminiCommand",
+  READ: "geminiRead",
+  EDIT: "geminiEdit",
+  DELETE: "geminiDelete",
+  MOVE: "geminiMove",
+  PLAN: "geminiPlan",
+  TOOL: "geminiTool",
+} as const;

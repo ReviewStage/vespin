@@ -1206,7 +1206,8 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                 picturesUrl: named(options.picturesUrl),
                 ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
                 ...(layout.linesRead ? { linesUrl: named(options.linesUrl) } : undefined),
-                ...(resumed.fromDisk !== true
+                // Note that a harness whose sessions the store never keeps (`sessionsInPlace`) is handed no transcripts route.
+                ...(resumed.fromDisk !== true && harness.sessionsInPlace !== true
                   ? { transcriptsUrl: named(options.transcriptsUrl) }
                   : undefined),
                 ...(resumed.fork === true ? { fork: true } : undefined),
@@ -1866,7 +1867,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      * (`replay`); on a Mac, whose disk keeps it (`diskSessions`) for a
      * harness that keeps it there (`sessionsOnDisk`), it resumes
      * from the disk with the store left out of the launch (`fromDisk`), so
-     * the store never comes to hold a tail it would load alone. A continued or forked agent with
+     * the store never comes to hold a tail it would load alone. A harness
+     * whose sessions the store never holds (`sessionsInPlace`) resumes from
+     * its place's disk wherever the place was not made anew, a sandbox's
+     * included, and one that cannot cut its session (`cutsSession`) opens
+     * afresh, its conversation replayed, while a rewind waits. A continued or forked agent with
      * no session of its own yet forks its source's in a new place, where the
      * Start copied a transcript the store holds from its first entry, cut
      * where the Start cut it. An agent moved to another place since its last
@@ -1886,6 +1891,14 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         // A move since the last turn opens afresh, its conversation replayed, since the session's instructions name the place it left.
         if (yield* movedSinceSession(agent)) return { replay: true } satisfies ResumedSession;
+
+        // Note that a harness that cannot cut its session before a line opens afresh on a rewind, handed the conversation as the rewind cut it.
+        if (harness.cutsSession === false) {
+          const rewind = yield* readNativeRewind({ userId, conversationId });
+
+          if (Option.isSome(rewind)) return { replay: true } satisfies ResumedSession;
+        }
+
         const routing = yield* readAgentRouting(userId, agent.id);
 
         const own = Option.getOrUndefined(
@@ -1897,7 +1910,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             return { resume: own } satisfies ResumedSession;
           }
 
-          const fromDisk = harness.sessionsOnDisk && layout.diskSessions && !(yield* created);
+          // Note that a harness that keeps its sessions on its place's disk alone resumes from there in a sandbox too, wherever the sandbox was not made anew.
+          const fromDisk =
+            harness.sessionsOnDisk &&
+            (layout.diskSessions || harness.sessionsInPlace === true) &&
+            !(yield* created);
 
           return (fromDisk ? { resume: own, fromDisk } : { replay: true }) satisfies ResumedSession;
         }

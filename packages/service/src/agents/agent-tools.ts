@@ -3532,7 +3532,7 @@ export function runUpdateAgent(
         switchTo !== undefined &&
         switchTo !== standing &&
         runtimeChoiceRefusal(switchTo, asked) === undefined &&
-        (yield* harnessSwitchOn(found.value.agent));
+        (yield* harnessSwitchOn(found.value.agent, switchTo));
 
       if (refused !== undefined && !switching) {
         return agentToolRejected(
