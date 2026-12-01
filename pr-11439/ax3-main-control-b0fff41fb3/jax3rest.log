@@ -1,0 +1,5 @@
+main-ipad-light-inbox-feed: fails 1 shots 4 Scrolling DOWN until "#128, Invite a teammate by email.*" is visible with speed 40, visibility percentage 100%, timeout 30000 ms, with cente
+main-ipad-light-inbox-feed-large: fails 1 shots 2 Scrolling DOWN until "Round to even, as the ledger does.*" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with cent
+main-ipad-light-inbox-off: fails 1 shots 5 Scrolling DOWN until "Agents" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+main-ipad-light-tasks-view: fails 1 shots 1 Scrolling DOWN until "ledger" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+main-ipad-light-thread-latest: fails 1 shots 1 Assert that "Jump to latest" is visible... FAILED
