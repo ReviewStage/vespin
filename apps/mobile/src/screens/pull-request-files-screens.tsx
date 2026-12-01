@@ -215,7 +215,10 @@ export function PullRequestFilesScreen() {
           searchStands
           searched={search}
           empty={empty}
-          onRefresh={changes.refresh}
+          onRefresh={async () => {
+            viewed.refresh();
+            await changes.refresh();
+          }}
           onSelect={(path) => {
             if (byPath.has(path)) router.push(onOwnTab(iosPullRequestFileRoute(key, path)));
           }}

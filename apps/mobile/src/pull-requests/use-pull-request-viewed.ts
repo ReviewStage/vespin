@@ -6,13 +6,17 @@
  * workspace, the repository, and the number), and each press goes to GitHub
  * as one of the pull request's changes (`MARK_FILE_VIEWED`,
  * `UNMARK_FILE_VIEWED`) through TanStack Query's own mutations: a file's
- * screen owns its one `useMutation` under the file's own `scope`, so its
- * marks go to GitHub one after another in the order pressed while another
+ * screen owns its one `useMutation`, keyed and scoped by the file's path, so
+ * its marks go to GitHub one after another in the order pressed while another
  * file's go beside them, and a press stands drawn while it is out
  * (`useMutationState`, read on every screen alike, so a mark pressed on a
  * file's screen stands ticked on the list behind it). A mark GitHub took
- * stands until the marks are read again, which it asks for; one it refused
- * falls back to what the read holds, its words said under the list.
+ * stands over the read for as long as TanStack Query keeps it, since a read
+ * already under way as it was taken may still answer with the file's earlier
+ * mark; the marks are read again once it is taken, and a mark the file's
+ * screen no longer holds goes after the cache's own few minutes, so one
+ * changed on GitHub since is read then. One GitHub refused falls back to what
+ * the read holds, its words said under the list until the next read.
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
@@ -62,14 +66,11 @@ class MarkRefused extends Error {
   }
 }
 
-/** When a press was answered: GitHub's taking it, or its refusal, which stands as long as a press taken would; never for one still out. */
-function answeredAt(state: MutationState): number {
-  if (state.error instanceof MarkRefused) return state.error.at;
+/** Whether a press still stands over the read: out, taken, or refused since the marks were last read, whose words the list says. */
+function standing(state: MutationState, readAt: number): boolean {
+  if (state.error instanceof MarkRefused) return state.error.at > readAt;
 
-  // SAFETY: every mutation under the marks' key is built by this hook, whose answer is the time GitHub took it.
-  const data = state.data as { readonly at: number } | undefined;
-
-  return data?.at ?? 0;
+  return state.status === "pending" || state.status === "success";
 }
 
 /** The member's marks as the Files screen draws them. */
@@ -78,6 +79,8 @@ export interface PullRequestViewed {
   readonly viewed: (path: string) => boolean;
   /** Why the last press did not stand, or the marks could not be read, in the pull request's changes' words; none while nothing failed. */
   readonly note: string | undefined;
+  /** Reads the marks again, as a pull to refresh asks, so a read that failed or went stale is read anew. */
+  readonly refresh: () => void;
 }
 
 /** One file's mark as its own screen draws and sets it. */
@@ -140,7 +143,7 @@ function useMarks(key: PullRequestKey): Marks {
   const files =
     rows !== undefined && !("failure" in rows) && "files" in rows ? rows.files : undefined;
 
-  // When the marks were last read, so a mark GitHub took before it is the read's to say, and one taken after it still stands drawn.
+  // When the marks were last read, so a refusal's words stand under the list until the next read.
   const [readAt, setReadAt] = useState(0);
   useEffect(() => {
     if (rows !== undefined) setReadAt(Date.now());
@@ -148,12 +151,11 @@ function useMarks(key: PullRequestKey): Marks {
 
   const mutationKey = [MUTATION_ROOT, accountId, repository.toLowerCase(), number];
 
-  // Every press on this pull request standing over the read, from whichever file's screen it was made: out, or answered since it.
+  // Every press on this pull request standing over the read, from whichever file's screen it was made.
   const presses = useMutationState({
     filters: {
       mutationKey,
-      predicate: (each: Mutation) =>
-        each.state.status === "pending" || answeredAt(each.state) > readAt,
+      predicate: (each: Mutation) => standing(each.state, readAt),
     },
     select: (each) => ({
       // SAFETY: every mutation under this key is `useFileViewed`'s, whose variables are a press.
@@ -181,6 +183,13 @@ function useMarks(key: PullRequestKey): Marks {
     note:
       refusal?.words ??
       (rows !== undefined && files === undefined ? pullRequestWriteWords(rows)?.words : undefined),
+    refresh: () =>
+      void acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({
+        part: PULL_REQUEST_PART.VIEWED,
+        workspaceId,
+        repository,
+        number,
+      }),
     readable: files !== undefined,
     mutationKey,
   };
@@ -188,25 +197,30 @@ function useMarks(key: PullRequestKey): Marks {
 
 /** The member's marks on the files of the pull request `key` names, read while the calling screen is in focus. */
 export function usePullRequestViewed(key: PullRequestKey): PullRequestViewed {
-  const { viewed, note } = useMarks(key);
+  const { viewed, note, refresh } = useMarks(key);
 
-  return { viewed, note };
+  return { viewed, note, refresh };
 }
 
 /**
  * The member's mark on the file at `path` of the pull request `key` names,
  * as the file's screen draws and sets it. The screen owns the file's one
- * mutation, under the file's own `scope`, so its presses go to GitHub one
- * after another in the order pressed, while another file's go beside them.
+ * mutation, keyed and scoped by the file's path, so its presses go to GitHub
+ * one after another in the order pressed, while another file's go beside
+ * them. Note that the path is in the key as well as the scope, because a
+ * screen kept as the reader steps to the next file would otherwise move a
+ * press still queued on the last file into the next file's scope.
  */
 export function useFileViewed(key: PullRequestKey, path: string): FileViewed {
   const acts = useHostActs();
   const marks = useMarks(key);
   const { workspaceId, repository, number } = key;
 
+  const fileKey = [...marks.mutationKey, path];
+
   const mark = useMutation({
-    mutationKey: marks.mutationKey,
-    scope: { id: hashKey([...marks.mutationKey, path]) },
+    mutationKey: fileKey,
+    scope: { id: hashKey(fileKey) },
     mutationFn: async (press: Press) => {
       const answer = await acts[ACT_KIND.PULL_REQUESTS_ACTION]({
         workspaceId,
@@ -223,8 +237,6 @@ export function useFileViewed(key: PullRequestKey, path: string): FileViewed {
       if ("failure" in answer || answer.outcome !== PULL_REQUEST_WRITE_OUTCOME.DONE) {
         throw new MarkRefused(answer);
       }
-
-      return { at: Date.now() };
     },
     // Note that the marks are read again once GitHub took one, so the read soon says it.
     onSuccess: () =>
