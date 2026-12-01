@@ -1,6 +1,6 @@
 ---
 title: Vespin vs Cursor (now Grok Build)
-description: Cursor, which its site now calls Grok Build, is an editor, an Agents Window, a terminal app, and cloud agents, all running its own agent: its own models from your plan's usage pool, and Claude or Gemini at API list price. Vespin runs Claude Code and Codex on your own Claude or ChatGPT plan. Here's how they differ.
+description: "Cursor, which its site now calls Grok Build, is an editor, an Agents Window, a terminal app, and cloud agents, all running its own agent: its own models from your plan's usage pool, and Claude or Gemini at API list price. Vespin runs Claude Code and Codex on your own Claude or ChatGPT plan. Here's how they differ."
 published: 2026-11-30
 updated: 2026-11-30
 related: [run-coding-agents-in-parallel, where-vespin-agents-run, how-vespin-isolates-coding-agents]
@@ -28,7 +28,7 @@ We build Vespin, so read this with that in mind. We checked every Cursor fact be
 | Agent | Cursor's agent | Claude Code, Codex |
 | Models | Grok models, Cursor's Composer, and [third-party models such as Claude and Gemini](https://docs.grok.com/build/agents-window/models-and-pricing) | Claude models through Claude Code, OpenAI models through Codex |
 | Model billing | [Your plan's usage pool](https://docs.grok.com/build/agents-window/models-and-pricing); third-party models at API list price | Your own Claude or ChatGPT plan, or an API key |
-| Price | [Free, Plus $8, Premium $30, Super $100, Ultra $200 a month](https://grok.com/pricing); cloud agents from Premium | Free app. $10 of cloud usage a month included per workspace; more needs billing set up |
+| Price | [Free, Plus $8, Premium $30, Super $100, Ultra $200 a month](https://grok.com/pricing); cloud agents from Premium | Free app. $10 of cloud usage a month included per workspace; usage past that needs billing set up |
 | Parallel agents | The [Agents Window](https://docs.grok.com/build/agents-window/agent/agents-window), the terminal app's [agent dashboard](https://docs.grok.com/build/features/dashboard), and cloud agents | Tasks with many agents and sub-tasks, and Managers that start and follow agents |
 | Start work from | The app, the terminal, cursor.com/agents, an iOS app, Slack, Linear, GitHub, Bitbucket, and an API ([docs](https://docs.grok.com/build/agents-window/cloud-agent)) | Mac app, web app, Slack, and automations on a schedule or a GitHub or Sentry event |
 | Git hosts for cloud work | [GitHub, GitLab, Bitbucket Cloud, Azure DevOps](https://docs.grok.com/build/agents-window/cloud-agent) | GitHub |
@@ -38,7 +38,7 @@ We build Vespin, so read this with that in mind. We checked every Cursor fact be
 
 Cursor runs its own agent harness everywhere: in the editor, the Agents Window, the terminal, and the cloud. You choose a model from its list, and usage counts against your plan at that model's rate. Paid plans include a weekly pool for Grok Build's included models. Claude and Gemini aren't in that pool, and on Premium and above they cost the [model's API list price](https://docs.grok.com/build/agents-window/models-and-pricing) from your first request, paid from prepaid credit.
 
-Vespin runs Claude Code and Codex themselves, the agents Anthropic and OpenAI ship, with their own tools and behavior. In the cloud they run on the Claude or ChatGPT plan or API key you connect, and on your own machine on the login already there. Either way, their usage counts toward that plan as it would on your laptop. You can add several plans and keys, and a turn starts on the first with room. The app is free, and so are agents on your own machines. Each workspace gets $10 of cloud usage a month, and more needs billing set up.
+Vespin runs Claude Code and Codex themselves, the agents Anthropic and OpenAI ship, with their own tools and behavior. In the cloud they run on the Claude or ChatGPT plan or API key you connect, and on your own machine on the login already there. Either way, their usage counts toward that plan as it would on your laptop. You can add several plans and keys, and a turn starts on the first with room. The app is free, and so are agents on your own machines. Each workspace gets $10 of cloud usage a month, and usage past that needs billing set up.
 
 ## Where the work runs
 
