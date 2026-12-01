@@ -715,7 +715,7 @@ function SlackSections({
   onDraft,
 }: {
   readonly draft: AutomationDraft;
-  readonly slackBot: boolean;
+  readonly slackBot: boolean | undefined;
   readonly workspace: Workspace;
   readonly problems: DraftProblems;
   readonly onDraft: (patch: Partial<AutomationDraft>) => void;
@@ -724,7 +724,7 @@ function SlackSections({
 
   return (
     <>
-      {slackBot ? null : (
+      {slackBot !== false ? null : (
         <ListSection title={SLACK_WORDS.NOT_CONNECTED} footer={SLACK_WORDS.NOT_CONNECTED_DETAIL}>
           <PushRow
             label={SLACK_WORDS.OPEN_SETTINGS}
@@ -1381,7 +1381,7 @@ function EditorForm({
               </>
             )}
             {/* Note that a saved delivery stays offered once the bot is gone, so it can still be turned off. */}
-            {slackBot || automation?.slackDelivery === true ? (
+            {slackBot === true || automation?.slackDelivery === true ? (
               <ToggleRow
                 label={AUTOMATION_EDITOR_WORDS.SLACK_RESULT}
                 on={draft.slackDelivery}

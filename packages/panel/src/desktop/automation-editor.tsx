@@ -1554,7 +1554,7 @@ function SlackRows({
 }: {
   draft: AutomationDraft;
   /** Whether the workspace's Slack bot is connected, through which its messages arrive. */
-  slackBot: boolean;
+  slackBot: boolean | undefined;
   /** The workspace whose Slack bot Connect installs; none while no workspace is listed. */
   workspaceId: string | undefined;
   /** What stops a save, each said under the row of the field it is about. */
@@ -1585,7 +1585,7 @@ function SlackRows({
 
   return (
     <>
-      {slackBot ? null : (
+      {slackBot !== false ? null : (
         <SettingsRow
           label={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED}</ReplayUnmask>}
           description={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED_DETAIL}</ReplayUnmask>}
@@ -2248,7 +2248,7 @@ function EditorForm({
   /** The workspace's Sentry, whose trigger is offered only where this deployment holds the integration. */
   sentry: SentryOffer;
   /** Whether the workspace's Slack bot is connected, which a run's result is sent by. */
-  slackBot: boolean;
+  slackBot: boolean | undefined;
   onDraft: (patch: Partial<AutomationDraft>) => void;
   /** Hears what the schedule's date or time field holds that is no date or time, said as what to write, which a save is refused over. */
   onUnreadable: (words: string | undefined) => void;
@@ -2410,7 +2410,7 @@ function EditorForm({
         taskBacked={taskBacked}
         repositories={repositories}
         // A saved delivery stays offered once the bot is gone, so it can still be turned off.
-        slackOffered={slackBot || automation?.slackDelivery === true}
+        slackOffered={slackBot === true || automation?.slackDelivery === true}
         onDraft={onDraft}
       />
     </AutomationForm>
@@ -2710,7 +2710,7 @@ export function AutomationEditor({
   /** The workspace's Sentry: a Sentry trigger offers its install in place of its rows where none is installed. */
   sentry: SentryOffer;
   /** Whether the workspace's Slack bot is connected, so a run's result may be sent on Slack. */
-  slackBot: boolean;
+  slackBot: boolean | undefined;
 }): React.JSX.Element {
   const runs = useAutomationRuns(automation?.id);
   const linkedRun = linked?.runId;
