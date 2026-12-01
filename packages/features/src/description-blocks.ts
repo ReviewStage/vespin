@@ -153,31 +153,82 @@ const OBJECT_CHARACTER = "\uFFFC";
 /** The most letters a selection's letter-by-letter reading may find changed, past which it reads nothing, as the anchor's own fine reads stop. */
 const MOST_DRAWN_EDITS = 4000;
 
+/** Where a letter a reader sees is written in the Markdown, or none for the line a block ends on. */
+const NOWHERE = -1;
+
+/** The Markdown's words as a reader sees them, and each letter's offset in the Markdown. */
+interface SeenLetters {
+  readonly text: string;
+  readonly at: readonly number[];
+}
+
 /**
- * Where `from` to `to` in `drawn` stands in `markdown`, read letter by letter
- * with nothing cleaned up; none where no letter of it is kept. Note that this
- * is the selection's second reading, because the anchor's reading
- * (`textChange`) takes a short word between two marks (`**OK**`) for an
- * edit and keeps none of it.
+ * The Markdown's words as a reader sees them, each letter beside its offset
+ * in the Markdown, each block ending on a line written nowhere. Note that a
+ * node whose words are not written letter for letter, an escape or an
+ * entity in them, places each of its letters at the node's start.
+ */
+function seenLetters(markdown: string): SeenLetters {
+  let text = "";
+  const at: number[] = [];
+
+  const visit = (node: Nodes) => {
+    if (node.type === "text" || node.type === "inlineCode" || node.type === "code") {
+      const start = node.position?.start.offset ?? 0;
+      const written = markdown.slice(start, node.position?.end.offset ?? start);
+
+      const lead =
+        node.type === "text" && written !== node.value ? NOWHERE : written.indexOf(node.value);
+
+      for (let index = 0; index < node.value.length; index += 1) {
+        at.push(lead === NOWHERE ? start : start + lead + index);
+      }
+
+      text += node.value;
+    } else if ("children" in node) {
+      for (const child of node.children) visit(child);
+    }
+
+    if (
+      node.type === "break" ||
+      node.type === "paragraph" ||
+      node.type === "heading" ||
+      node.type === "code"
+    ) {
+      text += "\n";
+      at.push(NOWHERE);
+    }
+  };
+
+  visit(markdownTree(markdown));
+
+  return { text, at };
+}
+
+/**
+ * Where `from` to `to` in `drawn` is written in `markdown`, read letter by
+ * letter against the words the Markdown shows, never its syntax; none where
+ * no letter of it is kept. Note that this is the selection's second reading,
+ * because the anchor's reading (`textChange`) takes a short word between two
+ * marks (`**OK**`) for an edit and keeps none of it, and that the syntax is
+ * left out, so a letter selected is never laid on a mark that spells the
+ * same letter, such as a ticked box's `[x]`.
  */
 function drawnLetters(drawn: string, markdown: string, from: number, to: number) {
-  const parts = diffChars(drawn, markdown, { maxEditLength: MOST_DRAWN_EDITS }) ?? [];
+  const seen = seenLetters(markdown);
+  const parts = diffChars(drawn, seen.text, { maxEditLength: MOST_DRAWN_EDITS }) ?? [];
+  const written: number[] = [];
   let at = 0;
   let there = 0;
-  let start: number | undefined;
-  let end: number | undefined;
 
   for (const part of parts) {
     const length = part.value.length;
 
-    if (!part.added && !part.removed) {
-      const first = Math.max(from, at);
-      const last = Math.min(to, at + length);
+    // Note that each letter selected and kept is read where the Markdown writes it.
+    for (let index = 0; !part.added && !part.removed && index < length; index += 1) {
+      const place = seen.at[there + index] ?? NOWHERE;
 
-      if (first < last) {
-        start = Math.min(start ?? Number.POSITIVE_INFINITY, there + (first - at));
-        end = Math.max(end ?? 0, there + (last - at));
-      }
+      if (at + index >= from && at + index < to && place !== NOWHERE) written.push(place);
     }
 
     if (!part.added) at += length;
@@ -185,7 +236,9 @@ function drawnLetters(drawn: string, markdown: string, from: number, to: number)
     if (!part.removed) there += length;
   }
 
-  return start === undefined || end === undefined ? undefined : { from: start, to: end };
+  return written.length === 0
+    ? undefined
+    : { from: Math.min(...written), to: Math.max(...written) + 1 };
 }
 
 /**
