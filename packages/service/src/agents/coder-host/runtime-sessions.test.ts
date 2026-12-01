@@ -1057,6 +1057,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
         Effect.gen(function* () {
           const { owner, teammate, taskId } = yield* openTeam;
           yield* saveCredential(owner, PROVIDER_KEY_PROVIDER.GOOGLE, PROVIDER_KEY_KIND.GEMINI_PLAN);
+
           const started = yield* createAgent(owner, {
             taskId,
             idempotencyKey: randomUUID(),
@@ -1068,6 +1069,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             runtime: CONVERSATION_RUNTIME.GEMINI,
             payer: AGENT_PAYER.API_KEY,
           });
+
           const onKey = Option.getOrThrow(started).agent;
           const sessions = yield* routedSessions(teammate).pipe(Effect.provide(runtimes().native));
 
