@@ -9,11 +9,20 @@ import {
   typedPillRuns,
   typedRunsMarkdown,
 } from "@repo/features/pill-words";
-import { type Ref, useCallback, useImperativeHandle, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  useCallback,
+  useContext,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { NativeSyntheticEvent } from "react-native";
 import { type CaretAtWord, caretAtWord, drawnPill, sameAtWord, toldWord } from "./caret-at-word.js";
 import { useChipMarkOf } from "./chip-mark.js";
 import type { TakenWords } from "./composer-press.js";
+import { KeyHeardContext } from "./key-heard.js";
 import {
   NativePillField,
   type NativePillFieldDoors,
@@ -141,6 +150,7 @@ export function PillField({
 
   // Note that a pill leads with a Manager's face where the app holds one, so the words are handed again as the marks move, as they are on each key.
   const markOf = useChipMarkOf();
+  const keyHeard = useContext(KeyHeardContext);
 
   // The words as the view takes them, each mention and each held file's marker its pill.
   const runsOf = useCallback(
@@ -181,6 +191,9 @@ export function PillField({
     const changed = markdown !== told.current.markdown;
     told.current = { markdown };
     setSeen(words.changes);
+
+    // Note that a key's time is told before the holder hears its words, so what the holder's change costs never counts in the key's wait, and whether or not its words were new, since UIKit tells a key's caret move, with its words, before the change itself.
+    if (words.typedAt !== undefined) keyHeard?.(words.typedAt);
 
     if (changed) onChange(markdown);
     const word = caretAtWord(words);

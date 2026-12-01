@@ -138,6 +138,7 @@ const KEY_PROVIDER_LABEL = {
   [MODEL_PROVIDER.ANTHROPIC]: "Anthropic",
   [MODEL_PROVIDER.OPENAI]: "OpenAI",
   [MODEL_PROVIDER.CURSOR]: "Cursor",
+  [MODEL_PROVIDER.GOOGLE]: "Google",
 } as const;
 
 const KEY_STATUS_LABEL = {

@@ -19,6 +19,7 @@
  * where both open the thread it stands in.
  */
 
+import type { ChatThreadReplier } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
@@ -28,7 +29,7 @@ import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { createContext, type ReactNode, use } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { usePerson } from "../member-directory.js";
-import { useThreadAnswers, useThreadMark } from "./manager-chat-ask.js";
+import { useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
 
 /** The words of a thread's presses and its box, as every client says them. */
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
@@ -40,40 +41,22 @@ function PersonFace({ userId, name }: { userId: string | null; name: string }): 
   return <ActorMark actor={actor} size={ACTOR_SIZE.ROW} />;
 }
 
-/** One face to each replier, in the order they first answered: the Manager's, or each person's. */
+const NO_REPLIES: readonly ManagerChatLine[] = [];
+
+/** One face to each replier, in the order they first replied: the Manager's, or each person's. */
 function replierFaces(
-  replies: readonly ManagerChatLine[],
+  repliers: readonly ChatThreadReplier[],
   face: ManagerFaceValue | undefined,
 ): readonly ReactNode[] {
-  const seen = new Set<string>();
-  const faces: ReactNode[] = [];
-
-  for (const { message } of replies) {
-    const manager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
-    const who = manager ? MANAGER_CHAT_AUTHOR.AGENT : (message.authorUserId ?? message.authorName);
-
-    if (seen.has(who)) continue;
-    seen.add(who);
-
-    faces.push(
-      manager ? (
-        face === undefined ? null : (
-          <ManagerFace face={face} size={MANAGER_FACE_SIZE.ROW} />
-        )
-      ) : (
-        <PersonFace userId={message.authorUserId} name={message.authorName} />
-      ),
-    );
-  }
-
-  return faces;
-}
-
-/** The later of two moments, either of which may be missing. */
-function latestOf(a: number | undefined, b: number | undefined): number | undefined {
-  if (a === undefined) return b;
-
-  return b === undefined ? a : Math.max(a, b);
+  return repliers.map((replier) =>
+    replier.kind === MANAGER_CHAT_AUTHOR.AGENT ? (
+      face === undefined ? null : (
+        <ManagerFace face={face} size={MANAGER_FACE_SIZE.ROW} />
+      )
+    ) : (
+      <PersonFace userId={replier.userId} name={replier.name} />
+    ),
+  );
 }
 
 /** The summary of a thread under the message it stands on, which opens it, marked with where its asks stand; none where no one answered it and it asks nothing. */
@@ -95,13 +78,11 @@ export function ThreadSummary({
   open: boolean;
   onOpen: () => void;
 }): ReactNode {
-  const answered = replies ?? [];
+  const answered = replies ?? NO_REPLIES;
   const messages = [root, ...answered.map(({ message }) => message.id)];
   const mark = useThreadMark(agentId, messages);
-  const inbox = useThreadAnswers(messages);
-  // Note that an answer given in the Inbox stands among the thread's replies, so it counts as one and may be the latest, as the thread's tab lays it.
-  const count = answered.length + inbox.count;
-  const lastAt = latestOf(answered.at(-1)?.message.createdAt, inbox.lastAt);
+  // Note that an answer given in the Inbox stands among the thread's replies, so it counts as one, its writer's face stands among the repliers', and it may be the latest, as the thread's tab lays it.
+  const { count, lastAt, repliers } = useThreadReplies(root, answered);
 
   if (count === 0 && mark === undefined) return null;
 
@@ -110,7 +91,7 @@ export function ThreadSummary({
     <ThreadReplies
       count={count}
       lastAt={lastAt}
-      faces={replierFaces(answered, face)}
+      faces={replierFaces(repliers, face)}
       open={open}
       mark={mark}
       onOpen={onOpen}

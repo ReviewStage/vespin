@@ -119,11 +119,6 @@
  * its own settings for agents' commands and apps; woken by a machine
  * joining, removed, its settings changed, or its app coming or going
  * (`machinesRead`).
- * `GET /api/live/workspace-machines?workspaceId=` answers the machines one
- * workspace owns as one, to a member of it alone, so a workspace it is not
- * in is not found; woken by a machine of it approved, registered, renamed,
- * removed, or coming and going, and by a membership moving
- * (`workspaceMachinesRead`).
  * `GET /api/live/machine-asks` answers the asks the account's machines hold
  * for its answer, each with the answer that stands on it, the account's own
  * alone; woken by an ask posted, answered, or taken down (`machineAsksRead`).
@@ -266,7 +261,7 @@ import { accountMiddleware, heldReadMiddleware, hosted } from "../orpc/base.js";
 import { type LiveTopics, ownMovedKeys, syncMovedOf } from "../sync/live-query.js";
 import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
-import { mayHoldFirstPage, pageParents, pageTokenOf } from "./live-pages.js";
+import { FirstPagesHealedAt, pageParents, pageTokenOf } from "./live-pages.js";
 import { type BoundLiveRead, type PartOf, WATCHED_LOOK } from "./live-read-binding.js";
 import { type LiveSealer, NO_ROWS_DIGEST, pollSealer } from "./poll-sealer.js";
 import { accountInboxRead } from "./reads/account-inbox.js";
@@ -313,7 +308,6 @@ import {
 import { viewChoicesRead } from "./reads/view-choices.js";
 import { workspaceIntegrationsRead } from "./reads/workspace-integrations.js";
 import { workspaceInvitationsRead } from "./reads/workspace-invitations.js";
-import { workspaceMachinesRead } from "./reads/workspace-machines.js";
 import { workspaceMembersRead } from "./reads/workspace-members.js";
 import { workspaceMemoriesRead } from "./reads/workspace-memories.js";
 import { workspacesRead } from "./reads/workspaces.js";
@@ -793,7 +787,7 @@ const narrowedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends 
  * past the settled one, that is more than `SYNC_LOG.MOST` rows behind, or
  * whose admission to the rows moved (a `whole` table's row naming its
  * account), or that may hold the first page of a read that binds pages for
- * its whole answer (`firstPage`, `mayHoldFirstPage`), in pages where it is
+ * its whole answer (`FirstPagesHealedAt`), in pages where it is
  * `paged` and the read binds them
  * (`pagedParts`). Otherwise each part is its statement narrowed to what moved,
  * with the reader's id it was read past and the id to read past next, the
@@ -809,7 +803,6 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   params: LiveReadParams<Read>,
   sync: string,
   paged: boolean,
-  firstPage: (past: number) => boolean,
   client: string,
 ) {
   const delta = query.delta;
@@ -821,7 +814,8 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const accounts = new Set(reached.flatMap(([kind, id]) => (kind === TOPIC.ACCOUNT ? [id] : [])));
   const whole = new Set(delta.whole.map((table) => table.name));
   // Note that a read a build took the first page of for its whole answer is answered whole once, so the parents past that page come back to it.
-  const firstPageHeld = past !== undefined && delta.page !== undefined && firstPage(past);
+  const healedAt = yield* FirstPagesHealedAt;
+  const firstPageHeld = past !== undefined && delta.page !== undefined && past < healedAt;
   /** The id the log is read past: the reader's, then the settled id of each window held past. */
   let from = past;
   /** The txids of the windows held past, which the answer carries, since it is read past them too. */
@@ -988,7 +982,6 @@ const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
     query: BoundLiveRead<Read>,
     params: LiveReadParams<Read>,
     asked: { readonly sync: string | undefined; readonly page: string | undefined },
-    firstPage: (past: number) => boolean,
     client: string,
   ) {
     const page = query.delta?.page;
@@ -997,7 +990,7 @@ const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
     if (asked.page === undefined || asked.page === LIVE_FIRST_PAGE) {
       const paged = asked.page === LIVE_FIRST_PAGE;
 
-      return yield* deltaParts(query, params, asked.sync ?? "", paged, firstPage, client);
+      return yield* deltaParts(query, params, asked.sync ?? "", paged, client);
     }
 
     if (page === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -1047,13 +1040,7 @@ function boundParts<Read extends AnyLiveRead>(
   const client = presentedClient(request.headers)?.platform ?? UNNAMED_CLIENT;
 
   if (read.delta !== undefined && (sync !== undefined || page !== undefined)) {
-    return liveDeltaParts(
-      read,
-      bound,
-      { sync, page },
-      (past) => mayHoldFirstPage(request, past),
-      client,
-    );
+    return liveDeltaParts(read, bound, { sync, page }, client);
   }
 
   if (read.cursor !== undefined) {
@@ -1205,7 +1192,6 @@ export function liveProcedures(seams: LiveProcedureSeams) {
 
     hosts: signedIn.hosts.effect(answerBoundRead(hostsRead)),
     machines: signedIn.machines.effect(answerBoundRead(machinesRead)),
-    workspaceMachines: signedIn.workspaceMachines.effect(answerBoundRead(workspaceMachinesRead)),
     machineAsks: signedIn.machineAsks.effect(answerBoundRead(machineAsksRead)),
     viewChoices: signedIn.viewChoices.effect(answerBoundRead(viewChoicesRead)),
     workspaceMemories: signedIn.workspaceMemories.effect(answerBoundRead(workspaceMemoriesRead)),

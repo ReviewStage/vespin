@@ -286,6 +286,7 @@ import {
   useCommentSettle,
   useTaskComments,
   useTaskCommentsRetry,
+  wordsMarkedOnBlocks,
 } from "../tasks/use-comments.js";
 import { useDescriptionPictures } from "../tasks/use-description-pictures.js";
 import { useDescriptionRead } from "../tasks/use-description-read.js";
@@ -1717,7 +1718,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 }
 
 /**
- * The tree's sections inside a list: Managers, Pinned, Following, then My
+ * The tree's sections inside a list: Pinned, Managers, Following, then My
  * tasks heading the member's sections and the repository groups, as the Tasks list and an
  * iPad's sidebar both draw them, as the panel's sidebar does.
  */
@@ -1755,7 +1756,6 @@ function TreeSections({
 
   return (
     <PartedSections>
-      <ManagersSection workspaceId={listing.workspace?.id} managers={placed.rest} hold={hold} />
       {pinned === undefined ? null : (
         <GroupSection
           group={pinned}
@@ -1765,6 +1765,7 @@ function TreeSections({
           placeOf={pinPlaceOf}
         />
       )}
+      <ManagersSection workspaceId={listing.workspace?.id} managers={placed.rest} hold={hold} />
       {tree.following === undefined ? null : (
         <GroupSection group={tree.following} listing={listing} hold={hold} />
       )}
@@ -1805,7 +1806,7 @@ const MANAGERS_WORDS = {
 const NEW_MANAGER_ROUTE = "/new-manager";
 
 /**
- * The workspace's Managers as the Tasks list's first section, above Pinned,
+ * The workspace's Managers as the Tasks list's section under Pinned,
  * as the desktop's sidebar stands them (`sidebar-managers.tsx`): each a
  * task's row with its face in the ring's place (`ManagerTaskRow`), newest
  * started first until a sort is chosen, and its press opening its chat
@@ -1864,7 +1865,12 @@ function ManagersSection({
       }}
     >
       {managers.map((agent) => (
-        <ManagerTaskRow key={agent.id} agent={agent} asking={asking} />
+        <ManagerTaskRow
+          key={agent.id}
+          agent={agent}
+          asking={asking}
+          among={MANAGER_ROW_AMONG.MANAGERS}
+        />
       ))}
     </ListSection>
   );
@@ -2949,6 +2955,16 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
   };
 }
 
+/** What a Manager's row stands among, which says whether it wears its MANAGER badge. */
+export const MANAGER_ROW_AMONG = {
+  /** Managers alone, under a heading naming them, as the Tasks list's Managers, Search's, and a person's page's. */
+  MANAGERS: "managers",
+  /** Rows of other kinds, such as the tasks of Pinned or a section. */
+  OTHERS: "others",
+} as const;
+
+export type ManagerRowAmong = (typeof MANAGER_ROW_AMONG)[keyof typeof MANAGER_ROW_AMONG];
+
 /**
  * A Manager on the Tasks list, drawn by the task row the tasks under it
  * stand in (`TaskRow`), as the desktop's sidebar draws its Managers in a
@@ -2964,9 +2980,12 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
 export function ManagerTaskRow({
   agent,
   asking,
+  among = MANAGER_ROW_AMONG.OTHERS,
 }: {
   readonly agent: ListedAgent;
   readonly asking: AgentAsking;
+  /** What it stands among: Managers alone, under a heading that names them, where its badge would only repeat the heading, or other rows, such as Pinned's tasks, where the badge tells it apart. */
+  readonly among?: ManagerRowAmong | undefined;
 }) {
   const name = agentName(agent);
   const state = agentGlyphState(agent.status);
@@ -2981,7 +3000,12 @@ export function ManagerTaskRow({
     <TaskRow
       id={agent.id}
       name={name}
-      agent={{ kind: KIND_BADGE.MANAGER, face, working: state === GLYPH_STATE.WORKING }}
+      agent={{
+        kind: KIND_BADGE.MANAGER,
+        badged: among === MANAGER_ROW_AMONG.OTHERS,
+        face,
+        working: state === GLYPH_STATE.WORKING,
+      }}
       unread={managerChatUnread(agent)}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       at={agentLastMovedAt(agent)}
@@ -3325,6 +3349,9 @@ function OverviewDescription({
 
   const onBlocks = threadsOnBlocks(threads, blocks);
 
+  // Note that each block's marked words are kept while the threads and blocks stand, so its words are read again only as a thread opens or closes on them.
+  const marked = useMemo(() => wordsMarkedOnBlocks(threads, blocks), [threads, blocks]);
+
   const files = useMemo(
     () => ({ taskId: task.id, types: overview.document?.fileTypes }),
     [task.id, overview.document?.fileTypes],
@@ -3389,6 +3416,8 @@ function OverviewDescription({
               fileAt={fileAt}
               linkStanding={linkStanding}
               last={block.from === blocks.at(-1)?.from}
+              marked={marked.get(block.from)}
+              onOpenMarked={openThread}
               onPressAt={
                 onPressBlock === undefined ? undefined : (x, y) => onPressBlock(block.from, x, y)
               }
@@ -3465,7 +3494,7 @@ function repliesWords(count: number): string | undefined {
  * edge resolves it, or reopens it once resolved, which a full swipe runs; a
  * press opens it.
  */
-function CommentRow({
+export function CommentRow({
   thread,
   now,
   agents,
@@ -3668,6 +3697,7 @@ function InlineDescriptionSection({
 }) {
   const { task } = overview;
   const inline = useInlineDescription(task.id, overview.workspace?.id, body, chrome);
+  const openNewComment = useOpenNewComment();
   const { field } = inline;
   // Note that what an `@` offers docks over the keyboard on a pushed page, so the caret's line keeps clear of it as of the keyboard; a split view's column ends over the offer at its foot, which the field clears on its own, and no dock stands around it there.
   const room = useDockRoom();
@@ -3689,6 +3719,7 @@ function InlineDescriptionSection({
             keepClear={inline.mentions === undefined ? undefined : room}
             opensAt={inline.opensAt}
             onBlur={inline.onBlur}
+            onComment={(commented) => openNewComment(task.id, commented)}
             testID={DESCRIPTION_FIELD_ID}
           />
         </FieldRow>

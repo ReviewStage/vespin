@@ -62,6 +62,7 @@ import {
   type AppInboxItems,
   type AppManagerChat,
   type AppMemories,
+  type AppState,
   type AppStateDelivery,
   type AppStateRead,
   type AppStateSnapshot,
@@ -336,20 +337,19 @@ export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefi
   sharesUsageData(state);
 
 /** Whether the account keeps an Inbox (`@repo/settings`'s `inbox`): every window draws it but the account's that turned it off; signed out, or before the settings are read, it stands. */
-export const selectInboxOn = (state: AppStateSnapshot): boolean =>
-  state.settings?.stored.inbox !== false;
+export const selectInboxOn = (state: AppState): boolean => state.settings?.stored.inbox !== false;
 
 /** The MCP servers a new agent starts switched off (`@repo/settings`'s `newAgentServersOff`); signed out, or before the settings are read, none. */
 export const selectNewAgentServersOff = (state: AppStateSnapshot): readonly string[] =>
   newAgentServersOffFrom(state.settings?.stored.newAgentServersOff);
 
 /** Every experiment the account chose as its store holds them, a workspace experiment's old choice among them; signed out, every one is off. Read only to combine with a workspace's (`workspace-experiments.ts`). */
-export const selectStoredExperimentChoices = (state: AppStateSnapshot): ExperimentChoices =>
+export const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
   state.settings?.experiments ?? NO_EXPERIMENTS;
 
 /** Every experiment of its own the account chose; signed out, every one is off. A workspace experiment is the workspace's, read through `workspace-experiments.ts`. */
 const selectExperimentChoices = memoizedSelect(
-  (state: AppStateSnapshot) => [selectStoredExperimentChoices(state)],
+  (state: AppState) => [selectStoredExperimentChoices(state)],
   (choices: ExperimentChoices): AccountExperimentChoices => accountExperimentChoices(choices),
 );
 
@@ -392,7 +392,7 @@ export function supportAccessStanding(state: AppStateSnapshot, now: number): Sup
   };
 }
 
-const experimentSelects = new Map<AccountExperiment, (state: AppStateSnapshot) => boolean>();
+const experimentSelects = new Map<AccountExperiment, (state: AppState) => boolean>();
 
 /**
  * Whether the signed-in account has one of its own experiments on: the one
@@ -402,14 +402,12 @@ const experimentSelects = new Map<AccountExperiment, (state: AppStateSnapshot) =
  * `select` a surface hands Query stands still from render to render. Signed
  * out, every experiment is off.
  */
-export function selectExperiment(
-  experiment: AccountExperiment,
-): (state: AppStateSnapshot) => boolean {
+export function selectExperiment(experiment: AccountExperiment): (state: AppState) => boolean {
   const held = experimentSelects.get(experiment);
 
   if (held !== undefined) return held;
 
-  const select = (state: AppStateSnapshot): boolean =>
+  const select = (state: AppState): boolean =>
     experimentOn(selectExperimentChoices(state), experiment);
 
   experimentSelects.set(experiment, select);
@@ -444,11 +442,14 @@ export function selectCapability(capability: HostCapability): (state: AppStateSn
  * parts hands each the same object. For an answer Query's structural
  * sharing cannot keep, such as a `Map` or a `Set`, which would otherwise be
  * made anew, and redraw its reader, on every delivery to any slice.
+ * `State` is the document it reads: a window's snapshot, or main's own
+ * document where a reader there names `AppState`.
  */
-export function memoizedSelect<Inputs extends unknown[], A>(
-  inputs: (state: AppStateSnapshot) => [...Inputs],
-  derive: (...inputs: Inputs) => A,
-): (state: AppStateSnapshot) => A {
+export function memoizedSelect<
+  Inputs extends unknown[],
+  A,
+  State extends AppState = AppStateSnapshot,
+>(inputs: (state: State) => [...Inputs], derive: (...inputs: Inputs) => A): (state: State) => A {
   let held: { readonly inputs: Inputs; readonly answer: A } | undefined;
 
   return (state) => {
@@ -667,11 +668,7 @@ function tasksOfFeed(read: InboxItemReads): readonly { readonly taskId: string }
  * draws its kept rows at once rather than after a round trip.
  */
 export const selectInboxHoldings = memoizedSelect(
-  (state: AppStateSnapshot) => [
-    state[LIVE_READ.INBOX_ITEMS],
-    state.inbox.tasks,
-    state.tasks.listStatus,
-  ],
+  (state: AppState) => [state[LIVE_READ.INBOX_ITEMS], state.inbox.tasks, state.tasks.listStatus],
   (feed, tasks, listStatus): InboxHoldings => {
     const read = feedReads(feed);
 
@@ -1008,7 +1005,7 @@ export function inboxGroupsIn<Item extends InboxFields = InboxItem>(
 }
 
 /** The signed-in account's id, whose own open items alone need them, as `inboxList` reads its reader; none while nobody is signed in. */
-export function selectInboxReader(state: AppStateSnapshot): string | undefined {
+export function selectInboxReader(state: AppState): string | undefined {
   return state.account.status === ACCOUNT_STATUS.SIGNED_IN ? state.account.id : undefined;
 }
 
@@ -1106,6 +1103,20 @@ export function selectWorkspaceExperiment(
   experiment: WorkspaceExperiment,
 ): (state: AppStateSnapshot) => boolean {
   return (state) => workspaceExperimentOnIn(state, workspaceId, experiment);
+}
+
+/**
+ * Whether any workspace the account is in has `experiment` on, as a
+ * `select`: for what is the member's own rather than a workspace's, as a
+ * Gemini API key is, offered where any of its workspaces may run it.
+ */
+export function selectExperimentInAnyWorkspace(
+  experiment: WorkspaceExperiment,
+): (state: AppStateSnapshot) => boolean {
+  return (state) =>
+    state.tasks.workspaces.some((workspace) =>
+      experimentOn(workspaceExperimentChoicesFrom(workspace.experiments), experiment),
+    );
 }
 
 /** One agent as the task list follows it. */

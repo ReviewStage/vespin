@@ -22,7 +22,8 @@
  * of the runner as a change of Codex's thread goal (`thread/goal/set` or
  * `thread/goal/clear`), read from the words after it. Cursor's SDK runs no
  * command either, and summarizes its conversation for `/compact` alone; it
- * keeps no goal, so a `/goal` line to it is refused.
+ * keeps no goal, so a `/goal` line to it is refused. Gemini's `agy` is
+ * handed its messages as Cursor's SDK is.
  */
 
 import { SLASH_COMMAND } from "@repo/features/slash-command";
@@ -124,6 +125,17 @@ export function codexCommandRoute(name: string): CommandRoute {
  * before it is written (`steer.ts`).
  */
 export function cursorCommandRoute(name: string): CommandRoute {
+  return name === SLASH_COMMAND.COMPACT ? COMMAND_ROUTE.COMPACT : COMMAND_ROUTE.WORDS;
+}
+
+/**
+ * How Gemini is handed a message opening with the command named: as `agy`'s
+ * own `/compact`, which the runner sends it in a prompt of its own, and as
+ * words for any other, behind the turn's words, so `agy` runs none of its
+ * own commands from a message. A `/goal` never reaches it: `agy` keeps no
+ * goal, so the line is refused before it is written (`steer.ts`).
+ */
+export function geminiCommandRoute(name: string): CommandRoute {
   return name === SLASH_COMMAND.COMPACT ? COMMAND_ROUTE.COMPACT : COMMAND_ROUTE.WORDS;
 }
 

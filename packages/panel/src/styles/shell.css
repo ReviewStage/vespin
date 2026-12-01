@@ -474,6 +474,19 @@
   pointer-events: none;
 }
 
+/* An agent's threads stand their list's head inside the sheet, not on the
+   frame, so the edge runs the sheet's whole height, past the heads, as the
+   window's Inbox's does under its row. */
+:where(:root):not([data-ui-room="narrow"])
+  .desktop-shell
+  > .desktop-main
+  .desktop-task
+  .agent-threads
+  > .inbox-view[data-columns="both"]
+  .inbox-tasks::after {
+  top: 0;
+}
+
 /* The list's search, or the window's Inbox's head row holding it, the
    first thing in the sheet under its head on the frame, stands a row's
    inset in from the sheet's top as from its rows. */

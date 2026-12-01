@@ -285,29 +285,23 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
       }),
   );
 
-  it.effect(
-    "answer an item on no task beside its agent alone, only to a build that reads one",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(NOW);
-        const userId = yield* openUser;
-        const { workspaceId } = yield* openAgent(userId);
-        const agentId = yield* startAgentOn(userId, { taskId: null, workspaceId });
-        const [item] = yield* postAll({ userId, taskId: null, agentId }, ["release"]);
-        assert.ok(item !== undefined);
-        const now = yield* Clock.currentTimeMillis;
-        yield* settleAt([item], new Date(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS - DAY));
+  it.effect("answer an item on no task beside its agent alone", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const userId = yield* openUser;
+      const { workspaceId } = yield* openAgent(userId);
+      const agentId = yield* startAgentOn(userId, { taskId: null, workspaceId });
+      const [item] = yield* postAll({ userId, taskId: null, agentId }, ["release"]);
+      assert.ok(item !== undefined);
+      const now = yield* Clock.currentTimeMillis;
+      yield* settleAt([item], new Date(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS - DAY));
 
-        const current = pageOf(
-          Result.getOrThrow(yield* askOlder(userId, undefined, CURRENT_BUILD)),
-        );
+      const current = pageOf(Result.getOrThrow(yield* askOlder(userId, undefined, CURRENT_BUILD)));
 
-        assert.deepEqual(
-          { stamps: current.stamps, tasks: current.tasks, agents: current.agents },
-          { stamps: [item], tasks: [], agents: [agentId] },
-        );
-        // A build before HOSTED_API_VERSION 6 fails its whole answer on a null task.
-        assert.deepEqual(pageOf(Result.getOrThrow(yield* askOlder(userId))).stamps, []);
-      }),
+      assert.deepEqual(
+        { stamps: current.stamps, tasks: current.tasks, agents: current.agents },
+        { stamps: [item], tasks: [], agents: [agentId] },
+      );
+    }),
   );
 });

@@ -34,6 +34,8 @@ export const TYPE_ROLE = {
   PAGE_HEADING: "title3",
   /** A wide window's sidebar row's name, in the body style, as Mail names its mailboxes. */
   SIDEBAR_TITLE: "body",
+  /** A section's head in an iPad's own sidebar, and its count: the body style, regular, as iPadOS 27 sets its sidebar headers (measured on the iPad Pro 11-inch, Dec 1, 2026), in the system's secondary ink. */
+  SIDEBAR_HEAD: "body",
   /** Who wrote a message, over its words (`MessageRow`): the body style, 17 pt, set in bold, as Slack names a message's writer (round 4, Nov 28, 2026). */
   WRITER: "body",
 } as const;

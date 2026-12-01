@@ -5,9 +5,12 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
+  type ProviderKeyKind,
+  type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
+import { accountProviderKey } from "../../schemas/account-provider-key.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB } from "../../testing/index.js";
 import {
@@ -95,6 +98,59 @@ it.layer(getTestDB())("the provider key store", (it) => {
         assert.deepEqual(shown(yield* listAccountProviderKeyRows(other)), [
           [OPENAI, API_KEY, "theirs", VERIFIED],
         ]);
+      }),
+  );
+
+  it.effect(
+    "a row of a kind or provider this build does not know is read past, and the account's other keys still read",
+    () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
+        const { API_KEY } = PROVIDER_KEY_KIND;
+        yield* saveProviderKey(owner, ANTHROPIC, API_KEY, sealed("key"), "…a", null, new Date(1));
+        // Note that we write these rows by hand, because they stand for what a later build saved.
+        yield* Database.use((db) =>
+          db.insert(accountProviderKey).values(
+            [
+              {
+                provider: ANTHROPIC,
+                // SAFETY: a kind outside the closed set is what this case stands for.
+                kind: "later_plan" as ProviderKeyKind,
+              },
+              {
+                // SAFETY: a provider outside the closed set is what this case stands for.
+                provider: "later_provider" as ProviderKeyProvider,
+                kind: API_KEY,
+              },
+            ].map((unknown) => ({
+              ...unknown,
+              userId: owner,
+              ...sealed("later"),
+              hint: "…b",
+              status: PROVIDER_KEY_STATUS.UNVERIFIED,
+              statusAt: new Date(2),
+              createdAt: new Date(2),
+            })),
+          ),
+        );
+
+        // A save locks every row of its provider, the later kind's among them.
+        yield* saveProviderKey(owner, ANTHROPIC, API_KEY, sealed("key-2"), "…c", null, new Date(3));
+
+        const known = [
+          [ANTHROPIC, API_KEY, "key", PROVIDER_KEY_STATUS.VERIFIED],
+          [ANTHROPIC, API_KEY, "key-2", PROVIDER_KEY_STATUS.VERIFIED],
+        ];
+
+        assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner)), known);
+        assert.deepEqual(shown(yield* listProviderKeyRows(owner, API_KEY)), known);
+        assert.deepEqual(
+          (yield* listEveryProviderKeyRow())
+            .filter((row) => row.userId === owner)
+            .map((row) => row.sealedKey),
+          ["key", "key-2"],
+        );
       }),
   );
 

@@ -12,7 +12,8 @@
  * picture is its own `data:` address. Note that the header goes to the
  * loader's source alone, never to a log, a report, or a counted event; and
  * that each picture is counted once as it first draws (`picture:shown`), as
- * kept where the loader had it and downloaded where it read it now.
+ * kept where the loader had it and downloaded where it read it now, with the
+ * part of its wait that went to its source apart from the draw.
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
@@ -139,10 +140,11 @@ function readAhead(view: PictureSourceView): void {
   void Image.prefetch([view.uri], { cachePolicy: "memory-disk", headers: { ...view.headers } });
 }
 
-/** What one page holds of its pictures beside their queries: whose they are, when each was first asked for, which were renewed and counted, and each by its address. */
+/** What one page holds of its pictures beside their queries: whose they are, when each was first asked for and when its latest source was in hand, which were renewed and counted, and each by its address. */
 interface PicturesHeld {
   readonly scope: PictureScope;
   readonly askedAt: Map<string, number>;
+  readonly sourcedAt: Map<string, number>;
   readonly renewed: Set<string>;
   readonly counted: Set<string>;
   readonly byUri: Map<string, string>;
@@ -174,14 +176,18 @@ function usePictureById(pictureId: string | undefined): PictureSource | null | u
     enabled: held !== undefined && pictureId !== undefined && accountId !== undefined,
   });
 
-  // Note that each picture is known by its address once it lands, so the loader's word that it drew or failed finds it, and is timed from when it was first asked for.
+  // Note that each picture is known by its address once it lands, so the loader's word that it drew or failed finds it, and is timed from when it was first asked for and when its latest source, a renewed one included, was in hand.
   useEffect(() => {
     if (held === undefined || pictureId === undefined) return;
+    const now = performance.now();
 
-    if (!held.askedAt.has(pictureId)) held.askedAt.set(pictureId, performance.now());
+    if (!held.askedAt.has(pictureId)) held.askedAt.set(pictureId, now);
     const view = read.data;
 
-    if (view !== undefined && !("failure" in view)) held.byUri.set(view.uri, pictureId);
+    if (view === undefined || "failure" in view) return;
+    held.byUri.set(view.uri, pictureId);
+
+    held.sourcedAt.set(pictureId, now);
   }, [held, pictureId, read.data]);
 
   return pictureId === undefined ? undefined : drawnFrom(read.data, read.isError);
@@ -211,6 +217,7 @@ export function PicturesProvider({
     () => ({
       scope: { owner, ownerId },
       askedAt: new Map(),
+      sourcedAt: new Map(),
       renewed: new Set(),
       counted: new Set(),
       byUri: new Map(),
@@ -234,6 +241,7 @@ export function PicturesProvider({
             ? PRODUCT_PICTURE_FROM.DOWNLOADED
             : PRODUCT_PICTURE_FROM.KEPT,
           askedAt,
+          { sourcedAt: held.sourcedAt.get(pictureId) },
         );
       },
       // Note that a picture the loader could not read is asked for once more under a renewed header, and stands failed after that.

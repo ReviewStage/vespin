@@ -25,7 +25,7 @@ export const rendererServicesNow = (): Context.Context<never> => RENDERER_SERVIC
 /**
  * A pause of the milliseconds handed, as a fiber of its own on the
  * renderer's services, for a promise-shaped caller that waits between tries
- * (`settings/add-skill-dialog.tsx`): each pause stands alone, so one never cuts
+ * (the fixtures' staged runs): each pause stands alone, so one never cuts
  * another short.
  */
 export const rendererPause = (ms: number): Promise<void> =>

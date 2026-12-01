@@ -9,9 +9,11 @@ import {
   type DraftProblems,
   draftNextRuns,
   draftProblems,
+  draftTriggerChoice,
   filterAdmitted,
   filterValuesOf,
   type GitHubTriggerSettings,
+  integrationFiltersOf,
   onceDateOf,
   onceDateText,
   presetDraft,
@@ -20,11 +22,14 @@ import {
   type ScheduleDraft,
   sameDraft,
   scheduleOf,
+  TRIGGER_CHOICE,
+  triggerChoiceMark,
   withGithubEvent,
   withIntegrationEvent,
   withIntegrationFilters,
   withRepository,
   withScheduleKind,
+  withTriggerChoice,
 } from "@repo/features/automation-draft-model";
 import {
   AUTOMATION_EDITOR_SECTION,
@@ -44,6 +49,8 @@ import {
   SENTRY_EVENTS,
   SENTRY_LEVELS,
   SENTRY_WORDS,
+  SLACK_EVENTS,
+  SLACK_WORDS,
   WEBHOOK_WORDS,
   WEEKDAYS,
   zoneLabel,
@@ -57,6 +64,7 @@ import {
   type AutomationCreateParams,
   type AutomationView,
 } from "@repo/features/automation-view";
+
 import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
@@ -80,6 +88,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { clockText, dateOfText, dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
+import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import {
   andList,
   IRREVERSIBLE_WORDS,
@@ -89,7 +98,9 @@ import {
   readingWords,
   TERM,
 } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -110,6 +121,7 @@ import {
   ErrorState,
   FailureNote,
   Fill,
+  FiringGlyph,
   FoldingButton,
   GAP,
   IconButton,
@@ -172,6 +184,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, actorMarkWidth, automationActor } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { useScreenRef, useScreenSplit } from "../column-split.js";
@@ -268,10 +281,12 @@ function sentryWithheld(
   automation: AutomationSummary | undefined,
   draft: AutomationDraft,
 ): boolean {
+  const saved = automation?.trigger;
+
   return (
     sentry.read?.configured === false &&
-    draft.triggerKind === AUTOMATION_TRIGGER.INTEGRATION &&
-    automation?.trigger.kind !== AUTOMATION_TRIGGER.INTEGRATION
+    draftTriggerChoice(draft) === TRIGGER_CHOICE.SENTRY &&
+    !(saved?.kind === AUTOMATION_TRIGGER.INTEGRATION && saved.provider === TRIGGER_PROVIDER.SENTRY)
   );
 }
 
@@ -283,6 +298,9 @@ const SENTRY_WITHHELD = SENTRY_WORDS.WITHHELD;
 
 /** What the Trigger card says where the read of the workspace's Sentry did not land. */
 const SENTRY_UNREAD = readFailedWords("the workspace's Sentry");
+
+/** What the Trigger card says where the read of the workspace's Slack bot did not land. */
+const SLACK_UNREAD = readFailedWords("the workspace's Slack bot");
 
 /** The writes the editor makes, as the list's hook answers them (`use-automations.ts`). */
 export interface AutomationWrites {
@@ -1458,9 +1476,9 @@ function SentryRows({
   }
 
   const trigger = draft.integrationTrigger;
+  const filters = integrationFiltersOf(trigger);
 
-  const filter = (filters: IntegrationTriggerFilters) =>
-    onDraft(withIntegrationFilters(draft, filters));
+  const filter = (next: IntegrationTriggerFilters) => onDraft(withIntegrationFilters(draft, next));
 
   return (
     <>
@@ -1492,19 +1510,15 @@ function SentryRows({
       <FilterRow
         label={SENTRY_WORDS.PROJECTS}
         detail={SENTRY_WORDS.PROJECTS_DETAIL}
-        values={trigger.filters?.project ?? []}
-        problem={
-          filterAdmitted(trigger.filters?.project) ? undefined : problems[DRAFT_FIELD.FILTERS]
-        }
+        values={filters.project ?? []}
+        problem={filterAdmitted(filters.project) ? undefined : problems[DRAFT_FIELD.FILTERS]}
         onValues={(project) => filter({ project })}
       />
       <FilterRow
         label={SENTRY_WORDS.ENVIRONMENTS}
         detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
-        values={trigger.filters?.environment ?? []}
-        problem={
-          filterAdmitted(trigger.filters?.environment) ? undefined : problems[DRAFT_FIELD.FILTERS]
-        }
+        values={filters.environment ?? []}
+        problem={filterAdmitted(filters.environment) ? undefined : problems[DRAFT_FIELD.FILTERS]}
         onValues={(environment) => filter({ environment })}
       />
       <SettingsRow
@@ -1517,11 +1531,135 @@ function SentryRows({
               select={CHOICE_SELECT.MANY}
               look={CHOICE_LOOK.PILL}
               options={SENTRY_LEVELS}
-              value={trigger.filters?.level ?? []}
+              value={filters.level ?? []}
               onChange={(level) => filter({ level })}
             />
           </ReplayUnmask>
         )}
+      />
+    </>
+  );
+}
+
+/** The parse the Slack event picker reads its event back with. */
+const slackEventOf = optionValue(SLACK_EVENTS);
+
+/**
+ * A Slack trigger's rows, in the Trigger card: its event and the channels it
+ * keeps to. Where the workspace's Slack bot is not connected, a row saying
+ * so stands above them, since only an owner or admin connects it.
+ */
+function SlackRows({
+  draft,
+  slackBot,
+  workspaceId,
+  canConnect,
+  unread,
+  problems,
+  onDraft,
+}: {
+  draft: AutomationDraft;
+  /** Whether the workspace's Slack bot is connected, through which its messages arrive. */
+  slackBot: boolean | undefined;
+  /** The workspace whose Slack bot Connect installs; none while no workspace is listed. */
+  workspaceId: string | undefined;
+  /** Whether the reader may connect the workspace's Slack bot, an owner or an admin, as Settings offers it; anyone else is told only that it isn't connected. */
+  canConnect: boolean;
+  /** Its retry where the read of the workspace's integrations failed, so whether the bot is connected is unknown; none otherwise. */
+  unread: (() => void) | undefined;
+  /** What stops a save, each said under the row of the field it is about. */
+  problems: DraftProblems;
+  onDraft: (patch: Partial<AutomationDraft>) => void;
+}): React.JSX.Element {
+  const install = useMutation(actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL));
+  const trigger = draft.integrationTrigger;
+  const channels = integrationFiltersOf(trigger).channel;
+  const refusal = install.error?.message;
+
+  // Note that Slack's Add to Slack opens in the browser, so the draft stays open here while an owner or admin connects the bot.
+  const opening = useRef(false);
+
+  // Note that a second press before the next draw is held off by the ref, since `isPending` has not turned yet, so Slack opens once.
+  const connect = () => {
+    if (opening.current || workspaceId === undefined) return;
+    opening.current = true;
+    install.mutate(
+      { workspaceId },
+      {
+        onSettled: () => {
+          opening.current = false;
+        },
+      },
+    );
+  };
+
+  return (
+    <>
+      {unread === undefined ? null : (
+        <SettingsRow
+          label={<ReplayUnmask>Slack</ReplayUnmask>}
+          below={() => (
+            <ReplayUnmask>
+              <ErrorState
+                onRetry={unread}
+                failure={unreadShown(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ)}
+              >
+                {SLACK_UNREAD}
+              </ErrorState>
+            </ReplayUnmask>
+          )}
+        />
+      )}
+      {slackBot !== false ? null : (
+        <SettingsRow
+          label={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED}</ReplayUnmask>}
+          description={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED_DETAIL}</ReplayUnmask>}
+          error={
+            refusal === undefined
+              ? undefined
+              : {
+                  words: refusal,
+                  failure: failureShown({
+                    surface: FAILURE_SURFACE.WORKSPACE_SLACK_BOT,
+                    cause: FAILURE_CONDITION.REFUSED,
+                    refused: true,
+                  }),
+                }
+          }
+        >
+          {() =>
+            canConnect ? (
+              <ReplayUnmask>
+                <Button
+                  variant={BUTTON_VARIANT.PRIMARY}
+                  busy={install.isPending}
+                  busyLabel="Opening Slack"
+                  disabled={workspaceId === undefined}
+                  onClick={connect}
+                >
+                  {SLACK_WORDS.CONNECT}
+                </Button>
+              </ReplayUnmask>
+            ) : null
+          }
+        </SettingsRow>
+      )}
+      <SelectRow
+        width={CHIP_WIDTH.MIN_FIELD}
+        label="Event"
+        labelReplayUnmasked
+        detail={SLACK_EVENTS.find((each) => each.value === trigger.event)?.detail}
+        value={trigger.event}
+        options={SLACK_EVENTS}
+        parse={slackEventOf}
+        onChange={(event) => onDraft(withIntegrationEvent(draft, event))}
+      />
+      <FilterRow
+        label={SLACK_WORDS.CHANNELS}
+        detail={SLACK_WORDS.CHANNELS_DETAIL}
+        values={channels ?? []}
+        problem={filterAdmitted(channels) ? undefined : problems[DRAFT_FIELD.FILTERS]}
+        onValues={(channel) => onDraft(withIntegrationFilters(draft, { channel }))}
       />
     </>
   );
@@ -2095,7 +2233,7 @@ function RunsGroup({
 }
 
 /** The parse the Trigger picker reads its kind back with. */
-const triggerKindOf = optionValue(AUTOMATION_TRIGGERS);
+const triggerChoiceOf = optionValue(AUTOMATION_TRIGGERS);
 
 /** The parse the event picker reads its event back with. */
 const githubEventOf = optionValue(GITHUB_EVENTS);
@@ -2137,7 +2275,7 @@ function EditorForm({
   /** The workspace's Sentry, whose trigger is offered only where this deployment holds the integration. */
   sentry: SentryOffer;
   /** Whether the workspace's Slack bot is connected, which a run's result is sent by. */
-  slackBot: boolean;
+  slackBot: boolean | undefined;
   onDraft: (patch: Partial<AutomationDraft>) => void;
   /** Hears what the schedule's date or time field holds that is no date or time, said as what to write, which a save is refused over. */
   onUnreadable: (words: string | undefined) => void;
@@ -2145,14 +2283,27 @@ function EditorForm({
   onSave: () => void;
 }): React.JSX.Element {
   // Note that Sentry stays listed where the deployment holds no integration, unpickable and saying why, so it can be found.
+  const choice = draftTriggerChoice(draft);
+
+  // Each choice leads with the mark an automation it fires wears in the list.
+  const typeChoices = AUTOMATION_TRIGGERS.map((trigger) => ({
+    ...trigger,
+    icon: <FiringGlyph mark={triggerChoiceMark(trigger.value)} />,
+  }));
+
   const triggers =
-    sentry.read?.configured === false && draft.triggerKind !== AUTOMATION_TRIGGER.INTEGRATION
-      ? AUTOMATION_TRIGGERS.map((trigger) =>
-          trigger.value === AUTOMATION_TRIGGER.INTEGRATION
+    sentry.read?.configured === false &&
+    choice !== TRIGGER_CHOICE.SENTRY &&
+    !(
+      automation?.trigger.kind === AUTOMATION_TRIGGER.INTEGRATION &&
+      automation.trigger.provider === TRIGGER_PROVIDER.SENTRY
+    )
+      ? typeChoices.map((trigger) =>
+          trigger.value === TRIGGER_CHOICE.SENTRY
             ? { ...trigger, disabled: SENTRY_NOT_SET_UP }
             : trigger,
         )
-      : AUTOMATION_TRIGGERS;
+      : typeChoices;
 
   // The form is the area its reveals move, so the groups under a trigger's rows glide as they unroll.
   const workspaceName = workspace?.name ?? "Workspace";
@@ -2190,17 +2341,17 @@ function EditorForm({
           width={CHIP_WIDTH.MIN_FIELD}
           label="Type"
           labelReplayUnmasked
-          value={draft.triggerKind}
+          value={choice}
           options={triggers}
-          parse={triggerKindOf}
+          parse={triggerChoiceOf}
           error={
             draft.triggerKind === AUTOMATION_TRIGGER.SCHEDULE
               ? undefined
               : inputProblem(problems[DRAFT_FIELD.SCHEDULE])
           }
-          onChange={(triggerKind) => onDraft({ triggerKind })}
+          onChange={(picked) => onDraft(withTriggerChoice(draft, picked))}
         />
-        <RevealChoice value={draft.triggerKind}>
+        <RevealChoice value={choice}>
           {(kind) =>
             kind === AUTOMATION_TRIGGER.SCHEDULE ? (
               <ScheduleRows
@@ -2227,7 +2378,17 @@ function EditorForm({
                   onSettings={(githubSettings) => onDraft({ githubSettings })}
                 />
               </>
-            ) : kind === AUTOMATION_TRIGGER.INTEGRATION ? (
+            ) : kind === TRIGGER_CHOICE.SLACK ? (
+              <SlackRows
+                draft={draft}
+                slackBot={slackBot}
+                workspaceId={workspace?.id}
+                canConnect={workspace !== undefined && managesWorkspace(workspace)}
+                unread={sentry.failed ? sentry.onRetry : undefined}
+                problems={problems}
+                onDraft={onDraft}
+              />
+            ) : kind === TRIGGER_CHOICE.SENTRY ? (
               <SentryRows
                 draft={draft}
                 sentry={sentry}
@@ -2278,7 +2439,7 @@ function EditorForm({
         taskBacked={taskBacked}
         repositories={repositories}
         // A saved delivery stays offered once the bot is gone, so it can still be turned off.
-        slackOffered={slackBot || automation?.slackDelivery === true}
+        slackOffered={slackBot === true || automation?.slackDelivery === true}
         onDraft={onDraft}
       />
     </AutomationForm>
@@ -2578,7 +2739,7 @@ export function AutomationEditor({
   /** The workspace's Sentry: a Sentry trigger offers its install in place of its rows where none is installed. */
   sentry: SentryOffer;
   /** Whether the workspace's Slack bot is connected, so a run's result may be sent on Slack. */
-  slackBot: boolean;
+  slackBot: boolean | undefined;
 }): React.JSX.Element {
   const runs = useAutomationRuns(automation?.id);
   const linkedRun = linked?.runId;

@@ -137,6 +137,7 @@ export {
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
+  type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,
   type DocumentFieldOpening,
@@ -170,6 +171,7 @@ export {
   FeedList,
   FeedNotice,
   FeedReplyPress,
+  type FeedSwipes,
 } from "./feed-card.js";
 
 export {
@@ -256,6 +258,8 @@ export {
 
 export { keptMembers, useKept } from "./kept.js";
 
+export { KeyHeardContext } from "./key-heard.js";
+
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
 export {
@@ -300,7 +304,12 @@ export {
   Picture,
 } from "./markdown.js";
 
-export { markdownGithubPages, markdownReplyButtons, markdownShows } from "./markdown-model.js";
+export {
+  type MarkedWords,
+  markdownGithubPages,
+  markdownReplyButtons,
+  markdownShows,
+} from "./markdown-model.js";
 
 export { MarkdownPage } from "./markdown-page.js";
 

@@ -102,6 +102,16 @@ Apart from them, we generally do not keep copies of repository content beyond
 what lands in an agent's transcript, except a pull request's number, title,
 state, and checks, and any chapters you generate for it.
 
+When an agent writes how it checked its pull request, the pictures and
+recordings it showed in its own transcript may be committed to the
+repository's `pr-assets` branch, where one already exists, and drawn in the
+pull request's description. They are then repository content on GitHub:
+anyone who can read the repository can see them, everyone on a public one,
+and they stay in the repository's history after the conversation is deleted
+in Vespin. Agents are told to post only pictures of the change itself on
+test data, never a conversation, a message, customer or production data, a
+credential, or a window of your Mac.
+
 ### Credentials you save
 
 If you save an Anthropic, OpenAI, or Cursor API key, a GitHub personal access
@@ -157,7 +167,11 @@ never the Manager, you, or your workspace, and an emoji face is drawn from
 Twemoji's art, which we fetch from jsDelivr by that emoji alone. So messages in those channels may reach the agent that reads them, its
 transcript, and its traces. A private channel's messages an agent reads land
 in its transcript, which anyone who can open the task can read, whether or
-not they are in that channel. If you allow an app such as Claude Code or Cursor to connect to our MCP
+not they are in that channel. An automation your workspace sets to fire on a
+new Slack message is handed each new message in a channel the bot is in that
+it watches, with its writer's name and its link: its run's agent reads it, it
+lands in that agent's transcript and traces, and it is kept as the run's
+summary in the automation's history. If you allow an app such as Claude Code or Cursor to connect to our MCP
 server, we store a record of the app, your consent, and hashed tokens.
 
 ### Commands on your Mac
@@ -306,7 +320,14 @@ on those same steps, whether it came from the copy the app kept on the phone
 or was read from the Service, and how, whose picture it was (an agent's, a thread's,
 a description's, or a comment's), its size rounded to a step (under 100 KB,
 500 KB, 1 MB, 3 MB, or larger), and the app's build number, never which
-picture it was or what it showed. They go through the Service, as the Mac
+picture it was or what it showed, and, each time you tap, how long the app
+took to hear the tap after your finger lifted, each time you stop typing in
+a message box, how many keys you typed and how long the app took to hear
+them (nearly the slowest, and the slowest), and each time a row's menu
+opens, how long it took from your finger landing, each rounded down to a
+step (under 4 thousandths of a second, then steps from 4 thousandths up to
+10 seconds or more), and the app's build number, never what you tapped,
+what you typed, or which row it was. They go through the Service, as the Mac
 app's do, and the app holds no PostHog key of its own.
 
 The Mac app and the web app also count each file Vespin refuses to attach

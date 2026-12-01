@@ -45,7 +45,6 @@ import {
 } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { agentBrowserTabsRead, taskBrowserTabsRead } from "../live/reads/browser-tabs.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import {
   FAKE_IMAGE,
@@ -55,6 +54,7 @@ import {
   fakeSandboxApi,
   noSandboxBrowserLayer,
 } from "../testing/agent-browser-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { BROWSER_TAKEOVER_HOLD_MS } from "./agent-browser-tabs.js";
 import { agentBrowserTabsProcedures } from "./agent-browser-tabs-procedures.js";
 import { AgentBrowser, agentBrowserOver } from "./browser/agent-browser.js";
@@ -219,7 +219,7 @@ const answer = (
       Effect.provide(ANALYTICS.layer),
     )) as Context.Context<WebServices>;
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       agentBrowserTabs: agentBrowserTabsProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(

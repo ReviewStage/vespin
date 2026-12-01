@@ -54,7 +54,7 @@ export const QUERY_ROOT = {
   /** The place New task's Runs on picked in this window over the account's last pick, until the account's moves (`tasks/runs-on.tsx`). */
   RUNS_ON_PICK: "runs-on-pick",
   INSTALLED_SKILL: "installed-skill",
-  INSTALLED_SKILL_PREVIEW: "installed-skill-preview",
+  INSTALLED_SKILL_DRAFT: "installed-skill-draft",
   TASK_NEWEST_REVISION: "task-newest-revision",
   WORKSPACE_AGENTS: "workspace-agents",
   REPOSITORY_PATHS: "repository-paths",
@@ -86,7 +86,6 @@ export const QUERY_ROOT = {
   MAC_RUN_ACTIONS: "mac-run-actions",
   /** What this Mac spends on the app, read every few seconds while the Resources popover stands open (`desktop/mac-resources.tsx`). */
   MAC_RESOURCES: "mac-resources",
-  MAC_SKILLS: "mac-skills",
   /** One version of a plan, as its version history draws it (`tasks/use-description-history.ts`). */
   TASK_REVISION: "task-revision",
   /** A picture the window reads (`picture-query.ts`'s `pictureQuery`), by what it belongs to and its id there. */
@@ -115,7 +114,7 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.PULL_REQUEST_CHANGES,
   QUERY_ROOT.TASK_REVISION,
   QUERY_ROOT.INSTALLED_SKILL,
-  QUERY_ROOT.INSTALLED_SKILL_PREVIEW,
+  QUERY_ROOT.INSTALLED_SKILL_DRAFT,
   QUERY_ROOT.HOST_PAIRING,
   QUERY_ROOT.WORKSPACE_ENVIRONMENT,
   QUERY_ROOT.WORKSPACE_SANDBOX_SETUP,

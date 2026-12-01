@@ -175,9 +175,13 @@ env:
 - assertVisible: "Merge this pull request?"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-merge-ask
+# Note that the ask's press is the highest below its question (`index: 0`),
+# since Maestro reads the page behind the ask too (`config.yaml`), whose own
+# Squash and merge comes first in the tree's order.
 - tapOn:
     text: "Squash and merge"
     below: "Merge this pull request?"
+    index: 0
 - extendedWaitUntil:
     visible: "Merged"
     timeout: 30000
@@ -575,9 +579,12 @@ env:
 - assertVisible: "Remove from the merge queue?"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-dequeue
+# Note that the ask's press is the highest below its question (`index: 0`),
+# as the merge's is.
 - tapOn:
     text: "Remove from queue"
     below: "Remove from the merge queue?"
+    index: 0
 - extendedWaitUntil:
     notVisible: "Queued #2"
     timeout: 30000

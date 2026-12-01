@@ -515,14 +515,18 @@ export function moreRepliesWords(count: number): string {
 /** The menu's name for giving a reaction, as GitHub's own smiley names it. */
 export const ADD_REACTION_WORDS = "Add reaction";
 
-/** Who gave a reaction, in words, as the panel's tooltip and the iOS app's pill say it: who did, as many as the read named, the rest counted ("ada, grace, and 2 more reacted with thumbs up"). */
-export function reactedWords(names: readonly string[], count: number, name: string): string {
+/** Who gave a reaction, as the panel's card names them: who did, as many as the read named, the rest counted ("ada, grace, and 2 more"), or the count alone where it named none. */
+export function reactedWho(names: readonly string[], count: number): string {
   const others = count - names.length;
 
-  if (names.length === 0) return `${count} reacted with ${name}`;
-  const who = others > 0 ? [...names, `${others} more`] : names;
+  if (names.length === 0) return String(count);
 
-  return `${andList(who)} reacted with ${name}`;
+  return andList(others > 0 ? [...names, `${others} more`] : names);
+}
+
+/** Who gave a reaction, in words, as the panel's tooltip and the iOS app's pill say it: "ada, grace, and 2 more reacted with thumbs up". */
+export function reactedWords(names: readonly string[], count: number, name: string): string {
+  return `${reactedWho(names, count)} reacted with ${name}`;
 }
 
 /* ----- The checks ----- */

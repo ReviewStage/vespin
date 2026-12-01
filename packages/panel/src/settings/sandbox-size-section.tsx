@@ -86,6 +86,7 @@ export function SandboxSizeSection({ workspace }: { workspace: Workspace }): Rea
         <ReadFailed
           line={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_SANDBOX_SIZE_READ}
+          error={size.error}
           onRetry={() => void size.refetch()}
         />
       ) : answer === undefined ? (

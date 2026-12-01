@@ -1,6 +1,7 @@
 import {
   type ChatGptDeviceSettled,
   type FastAccess,
+  type GeminiPlanLoginSettled,
   PROVIDER_KEY_KIND,
   type ProviderKeyKind,
   type ProviderKeyProvider,
@@ -168,3 +169,39 @@ export const accountChatGptDeviceLogin = pgTable("account_chatgpt_device_login",
   expiresAt: timestamptz("expires_at").notNull(),
   createdAt: timestamptz("created_at").notNull(),
 });
+
+/**
+ * One of the account's pending connections of a Google AI plan through
+ * `agy`'s own login, which the service runs in a short-lived sandbox of the
+ * account's own, keyed by the login. An account holds one at a time: a
+ * start drops the others with their sandboxes. The row holds where the login
+ * runs (its sandbox and `agy`'s command), whether the code Google showed was
+ * handed to `agy`, and how it settled; never the code, the address, or what
+ * `agy` writes, which the service reads once from the sandbox and seals
+ * onto the account's `gemini_plan` row. `outcome` is null while it is
+ * pending, so a poll after the one that settled it answers the same. The
+ * row leaves with its account.
+ */
+export const accountGeminiPlanLogin = pgTable(
+  "account_gemini_plan_login",
+  {
+    /** The opaque id the panel waits on, sends the code to, and cancels the login by, minted afresh at every start. */
+    loginId: text("login_id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** The sandbox the login runs in, named for the login alone. */
+    sandboxName: text("sandbox_name").notNull(),
+    /** `agy`'s login command in the sandbox, its stdin held open for the code; null until it started. */
+    commandId: text("command_id"),
+    /** When the code Google showed was handed to `agy`; null until it was. */
+    codeSentAt: timestamptz("code_sent_at"),
+    /** How the login settled; null while it is pending. */
+    outcome: text("outcome").$type<GeminiPlanLoginSettled>(),
+    /** When the login lapses, its sandbox with it. */
+    expiresAt: timestamptz("expires_at").notNull(),
+    createdAt: timestamptz("created_at").notNull(),
+  },
+  // A start drops the account's other logins, and the account's delete cascades to them, each by the account.
+  (table) => [index("account_gemini_plan_login_user").on(table.userId)],
+);

@@ -37,18 +37,18 @@ appId: dev.vespin.ios
           end: "15%, 40%"
 - assertVisible: "Verify the digest's sender domain"
 - tapOn: "Verify the digest's sender domain"
-# Note that the steps and their presses stand in the box's head, which scrolls in place once tall, so the head is dragged from a step until Mark done shows; a swipe at the window's middle would scroll the thread instead.
+# Note that the steps and their presses stand in the box's head, which scrolls in place once tall, so the head is dragged from a step until Mark done shows; a swipe at the window's middle would scroll the thread instead. Note too that a step is found by its own opening words, never by the domain alone, because the thread's message names the domain too and stands first in the tree, so on an iPad, where that message is in sight, the drag scrolled the thread (b0fff41fb3's iPad lane).
 - extendedWaitUntil:
-    visible: ".*relay\\.example\\.com.*"
+    visible: "Open the task.*"
     timeout: 5000
 - repeat:
-    times: 3
+    times: 6
     while:
       notVisible: "Mark done"
     commands:
       - swipe:
           from:
-            text: ".*relay\\.example\\.com.*|.*registrar.*|.*spread.*"
+            text: "Open the task.*|.*registrar.*|.*spread.*"
           direction: UP
 - assertVisible: "Mark done"
 - waitForAnimationToEnd:

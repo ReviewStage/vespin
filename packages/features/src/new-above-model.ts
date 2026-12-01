@@ -1,41 +1,58 @@
 /**
- * new-above-model.ts -- which entries of a feed came to stand above the one the reader holds, the count a feed's "↑ N new" says.
+ * new-above-model.ts -- which rows of a list moved up past others while the reader stood away from its top, which its "↑ N new" counts beside the rows new to it.
  *
- * A feed lists its newest entries first and keeps the reader on the entry
- * they read as others land above it, so it says how many landed: each key
- * standing above the held entry now that did not stand above it before,
- * whether new to the feed or moved up past the reader. The count is kept
- * across changes, each landing adding to it and an entry gone from the
- * feed leaving it, until the reader goes up to them or lets it go.
+ * A list read from its top lists its newest rows first, so a row that comes
+ * alive again, such as a thread a reply lands on or one whose reminder came
+ * due, moves up to its top with the key it had. The rows new to the list
+ * are told by their keys alone; a row moved up is told by its order: the
+ * rows that kept their order among those listed before and after are the
+ * longest run that did, and each other row that now stands higher than it
+ * stood moved up. Where two runs are as long, the one standing lower is
+ * kept, so a row that swapped places with the one under it reads as moved
+ * up rather than the other as moved down, since a list read from its top
+ * moves a row only to its top.
  *
  * It reads no DOM and no React, so the panel and the iPhone count alike.
  */
 
-/** The keys standing before `key` in `keys`; none where `key` is not among them. */
-function keysBefore(keys: readonly string[], key: string): readonly string[] {
-  const at = keys.indexOf(key);
-
-  return at < 0 ? [] : keys.slice(0, at);
-}
-
 /**
- * The keys counted new once the feed's keys went from `before` to `after`
- * with the reader holding `held`: those `counted` still listed, and each
- * key standing above `held` in `after` that did not in `before`. The very
- * set where nothing changed of it.
+ * The keys of `after` that moved up past others since `before`, among the
+ * keys both list; a key new to `after`, one gone from it, and one moved
+ * down are none of them.
  */
-export function landedAbove(
-  counted: ReadonlySet<string>,
-  before: readonly string[],
-  after: readonly string[],
-  held: string,
-): ReadonlySet<string> {
+export function movedUp(before: readonly string[], after: readonly string[]): ReadonlySet<string> {
   const listed = new Set(after);
-  const stood = new Set(keysBefore(before, held));
-  const landed = keysBefore(after, held).filter((key) => !stood.has(key) && !counted.has(key));
-  const kept = [...counted].filter((key) => listed.has(key));
 
-  return landed.length === 0 && kept.length === counted.size
-    ? counted
-    : new Set([...kept, ...landed]);
+  // Each key both list, by where it stood among them.
+  const was = new Map<string, number>();
+
+  for (const key of before) if (listed.has(key)) was.set(key, was.size);
+
+  const kept = after.filter((key) => was.has(key));
+  const ranks = kept.map((key) => was.get(key) ?? 0);
+
+  // The longest run of ranks rising in the new order, by patience: each pile's top is the least rank a run of its length ends on, so a run reaching a later, lower rank replaces an earlier one.
+  const tops: number[] = [];
+  const back: number[] = [];
+
+  ranks.forEach((rank, at) => {
+    let low = 0;
+    let high = tops.length;
+
+    while (low < high) {
+      const middle = (low + high) >> 1;
+
+      if ((ranks[tops[middle] ?? 0] ?? 0) < rank) low = middle + 1;
+      else high = middle;
+    }
+
+    back[at] = low > 0 ? (tops[low - 1] ?? -1) : -1;
+    tops[low] = at;
+  });
+
+  const run = new Set<number>();
+
+  for (let at = tops.at(-1) ?? -1; at >= 0; at = back[at] ?? -1) run.add(at);
+
+  return new Set(kept.filter((key, at) => !run.has(at) && at < (was.get(key) ?? 0)));
 }

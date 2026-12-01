@@ -62,7 +62,6 @@ import {
 } from "@repo/agent-runner/protocol";
 import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
 import { PROVIDER_KEY_UNREADABLE, parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
@@ -70,7 +69,6 @@ import { Duration, Effect, Option, type Redacted, Result } from "effect";
 import { CHATGPT_ACCESS, refreshChatGptAccess } from "../../accounts/chatgpt-credentials.js";
 import { ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
-import { SERVER_AGENT_HARNESS } from "../../events/server-events.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import {
   LaunchRefused,
@@ -85,22 +83,16 @@ import {
   type SessionTurn,
 } from "../sessions/agent-sessions.js";
 import { launchPayerOf, roomAfterLimit } from "./agent-runtime-choice.js";
+import type { LaunchAdapter } from "./harness-adapter.js";
 import { codexCommandRoute } from "./harness-commands.js";
-import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { launchPermissionMode } from "./permission-mode.js";
 import {
   type HarnessLaunch,
-  type RunnerHarness,
   type RunnerServices,
   type RunnerSessionsOptions,
   runnerSessions,
 } from "./runner-sessions.js";
 import type { NativeSessions } from "./runtime-sessions.js";
-
-export interface CodexSessionsOptions extends RunnerSessionsOptions {
-  /** Our token route, which the runner asks for the plan's token, mid-turn included (`RUNNER_TOKEN_PATH`). */
-  readonly tokenUrl: string;
-}
 
 const CODEX_HOME_ENV = "CODEX_HOME";
 
@@ -180,8 +172,8 @@ function homeOf(layout: Pick<MachineLayout, "codexHome">): Readonly<Record<strin
   return layout.codexHome === undefined ? {} : { [CODEX_HOME_ENV]: layout.codexHome };
 }
 
-/** Codex as the shared launch drives it, for one account. */
-function codex(options: CodexSessionsOptions): RunnerHarness<{ readonly _tag: string }> {
+/** Codex as the shared launch drives it, for one account (`HARNESS_ADAPTERS`). */
+export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId, tokenUrl } = options;
 
   /**
@@ -371,9 +363,7 @@ function codex(options: CodexSessionsOptions): RunnerHarness<{ readonly _tag: st
   };
 
   return {
-    name: "Codex",
-    runtime: SERVER_AGENT_HARNESS.CODEX,
-    sessionPrefix: NATIVE_SESSION_PREFIX[CONVERSATION_RUNTIME.CODEX],
+    harness: RUNNER_HARNESS.CODEX,
     sessionsOnDisk: true,
     launch,
     config,
@@ -382,8 +372,8 @@ function codex(options: CodexSessionsOptions): RunnerHarness<{ readonly _tag: st
   };
 }
 
-/** The sessions for one account, over the calling fiber's services. */
+/** The sessions for one account, over the calling fiber's services: what `HARNESS_ADAPTERS` builds in production, as tests and `local-agent.ts` reach it. */
 export const codexSessions = <Turn extends SessionTurn = SessionTurn>(
-  options: CodexSessionsOptions,
+  options: RunnerSessionsOptions,
 ): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>
-  runnerSessions<{ readonly _tag: string }, Turn>(codex(options), options);
+  runnerSessions<Turn>(codexAdapter(options), options);

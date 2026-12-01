@@ -34,11 +34,11 @@ import {
   Fact,
   Facts,
   GAP,
+  PencilIcon,
   PlusIcon,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   SettingsLine,
-  SettingsRow,
   SettingsRowMark,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
@@ -59,9 +59,9 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
+import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import { type ActResult, askAct } from "../act.js";
+import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
@@ -70,23 +70,23 @@ import {
   installedSkillsRetryMutation,
   workspaceMembersQuery,
 } from "../live-reads.js";
-import { useThisMac } from "../machine-name.js";
 import { MarkdownMessage } from "../markdown-message.js";
-import { QUERY_ROOT } from "../query-keys.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
-import { AddSkillDialog } from "./add-skill-dialog.js";
-import { MacSkillsDialog } from "./mac-skills-dialog.js";
-import { MAC_SKILLS_LINE } from "./mac-skills-model.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { shownWorkspace } from "./settings-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import {
+  installedSkillQueryOptions,
+  SkillFormDialog,
+  type SkillFormSubject,
+} from "./skill-form-dialog.js";
 import { removeQuestion } from "./skills-model.js";
 import type { WorkspaceSettingsControl } from "./workspace-page.js";
 
 /**
- * skills-page.tsx -- Settings › Skills: the skills the account installs into the app for its agents, the listed workspace's and its own, and Add skill.
+ * skills-page.tsx -- Settings › Skills: the skills the account installs into the app for its agents, the listed workspace's and its own, and New skill, which opens the form a skill is made and edited in.
  *
  * The page lists the workspace the sidebar lists, its skills first under
  * its name, then the account's own under Personal, as the Automations list
@@ -94,15 +94,14 @@ import type { WorkspaceSettingsControl } from "./workspace-page.js";
  * with (`skill-ref.tsx`) and is the skill's name and under it its
  * description, where its files came from, and who installed it, and it
  * hangs the skill's card beside it; at its end its scope's badge and a ⋯
- * (`skillActions`): View, which opens its `SKILL.md` and its files over the
- * window, and Remove, which asks first. A row the account may not remove,
- * a teammate's workspace skill to a member who is not an owner or admin, as
- * the service says by `manageable`, holds View alone in its ⋯. A line at the top says where repository skills
- * come from and that a change reaches only agents started afterwards, which
- * nothing else on the page can say. Each group's heading holds its Add
- * skill, which opens the dialog (`add-skill-dialog.tsx`) installing for
- * that group's people, whose install lands in the list as it answers,
- * its rows lit once. The page draws the skills as the host holds them,
+ * (`skillActions`): Edit, which opens the skill in the form it was made in
+ * (`skill-form-dialog.tsx`), and Remove, which asks first. A row the
+ * account may not change, a teammate's workspace skill to a member who is
+ * not an owner or admin, as the service says by `manageable`, holds View
+ * alone in its ⋯, which opens its `SKILL.md` and its files over the window.
+ * Each group's heading holds its New skill, which opens the form creating
+ * for that group's people, whose skill lands in the list as it answers,
+ * its row lit once. The page draws the skills as the host holds them,
  * followed live on the service (`LIVE_READ.INSTALLED_SKILLS`), so one a
  * teammate installs or removes draws while the page is open, and the host
  * draws each removal the moment it is asked.
@@ -161,12 +160,14 @@ const UNANSWERED_LINE = failureLine({ failure: INSTALLED_SKILL_CALL_FAILURE.UNAN
 /** The glyph each of a row's acts leads with. */
 const ACTION_ICON = {
   [SKILL_ACTION.VIEW]: <GLYPH.DESCRIPTION />,
+  [SKILL_ACTION.EDIT]: <PencilIcon />,
   [SKILL_ACTION.REMOVE]: <TrashIcon />,
 } as const satisfies Record<SkillAction, React.JSX.Element>;
 
 /** The words each of a row's acts says. */
 const ACTION_LABEL = {
   [SKILL_ACTION.VIEW]: SKILLS_LINE.VIEW,
+  [SKILL_ACTION.EDIT]: SKILLS_LINE.EDIT,
   [SKILL_ACTION.REMOVE]: SKILLS_LINE.REMOVE,
 } as const satisfies Record<SkillAction, string>;
 
@@ -175,15 +176,6 @@ type ContentRead =
   | { readonly kind: typeof LIST.READING }
   | { readonly kind: typeof LIST.FAILED; readonly line: string }
   | { readonly kind: typeof LIST.READ; readonly content: InstalledSkillContent };
-
-/** A skill read whole for View, asked as View opens and again on Try again: answered at once on a failure, never tried again on its own. */
-function installedSkillQueryOptions(skillId: string) {
-  return queryOptions({
-    queryKey: [QUERY_ROOT.INSTALLED_SKILL, skillId],
-    queryFn: () => askAct(ACT_KIND.INSTALLED_SKILLS_READ, { skillId }),
-    retry: false,
-  });
-}
 
 /** Where View's read stands, a failed read being read again shown as reading. */
 function contentRead(
@@ -298,6 +290,9 @@ function SkillRowView({
   const [viewing, setViewing] = useState(false);
   // Note that the card reads the skill while it is drawn, from its opening until its fade has run, so each View reads afresh.
   const viewed = useDrawnThroughExit(viewing);
+  const [editing, setEditing] = useState(false);
+  // Note that the form keeps what is typed while it is drawn, from its opening until its fade has run, so each Edit starts from the skill.
+  const edited = useDrawnThroughExit(editing);
 
   const removalAct = useConfirmAct(removing, {
     send: () => sendInstalledSkillsRemove({ skillId: skill.id }),
@@ -314,6 +309,7 @@ function SkillRowView({
 
   const press = {
     [SKILL_ACTION.VIEW]: () => setViewing(true),
+    [SKILL_ACTION.EDIT]: () => setEditing(true),
     [SKILL_ACTION.REMOVE]: removal.ask,
   } as const satisfies Record<SkillAction, () => void>;
 
@@ -349,9 +345,11 @@ function SkillRowView({
               description: (
                 <>
                   <ReplayMask>{skill.description}</ReplayMask>
-                  <SettingsRowStateLine block>
-                    <ReplayMask>{row.line}</ReplayMask>
-                  </SettingsRowStateLine>
+                  {row.line === undefined ? null : (
+                    <SettingsRowStateLine block>
+                      <ReplayMask>{row.line}</ReplayMask>
+                    </SettingsRowStateLine>
+                  )}
                 </>
               ),
               landed,
@@ -372,6 +370,16 @@ function SkillRowView({
           onExited={viewed.onExited}
         />
       ) : null}
+      {edited.drawn ? (
+        <SkillFormDialog
+          open={editing}
+          workspace={workspace}
+          subject={{ skill }}
+          onWritten={() => undefined}
+          onClose={() => setEditing(false)}
+          onExited={edited.onExited}
+        />
+      ) : null}
     </>
   );
 }
@@ -380,42 +388,31 @@ function SkillRowView({
 function ShownSkills({
   workspace,
   readerId,
-  pause,
 }: {
   workspace: Workspace;
   readerId: string | undefined;
-  pause: ((ms: number) => Promise<void>) | undefined;
 }): React.JSX.Element {
   // The skills as the host holds them, followed live while the page shows them, so one a teammate installs meanwhile draws as it lands.
   const held = useQuery(installedSkillsQuery(workspace.id));
   const retry = useMutation(installedSkillsRetryMutation());
   const [adding, setAdding] = useState(false);
-  // Note that whom the dialog installs for outlives its closing, so its fade shows the choice it was opened on.
-  const [addingFor, setAddingFor] = useState<InstalledSkillScope>(INSTALLED_SKILL_SCOPE.PERSONAL);
-  // Note that the card keeps what is typed and previewed while it is drawn, from its opening until its fade has run, so each opening starts afresh.
+
+  // Note that whom the form creates for outlives its closing, so its fade shows the choice it was opened on.
+  const [addingFor, setAddingFor] = useState<SkillFormSubject>({
+    scope: INSTALLED_SKILL_SCOPE.PERSONAL,
+  });
+
+  // Note that the card keeps what is typed and drafted while it is drawn, from its opening until its fade has run, so each opening starts afresh.
   const added = useDrawnThroughExit(adding);
   const [landed, setLanded] = useState<ReadonlySet<string>>(new Set());
   const members = useQuery(workspaceMembersQuery(workspace.id)).data?.members;
 
   const skills = held.data;
 
-  // Note that an install lights only its own rows, each once, which say what it made; the host draws them.
-  const installed = useCallback((made: readonly InstalledSkillSummary[]) => {
-    setLanded(new Set(made.map((each) => each.id)));
+  // Note that a skill made lights its own row, once; the host draws it.
+  const created = useCallback((made: InstalledSkillSummary) => {
+    setLanded(new Set([made.id]));
   }, []);
-
-  // Note that the skills brought in from the Mac land one send at a time, so each lights beside those before it.
-  const brought = useCallback((made: readonly InstalledSkillSummary[]) => {
-    setLanded((before) => new Set([...before, ...made.map((each) => each.id)]));
-  }, []);
-
-  // Note that Bring in from your Mac reads this Mac's own folders, so it stands only where the window runs on one.
-  const onAMac = useThisMac() !== undefined;
-  const [bringing, setBringing] = useState(false);
-  // Note that Bring in's writes are the page's mutations, so an Undo pressed once the card has closed still sends.
-  const { mutateAsync: importFolder } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_IMPORT));
-  const { mutateAsync: removeBrought } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_REMOVE));
-  const broughtIn = useDrawnThroughExit(bringing);
 
   const groups = skills === undefined ? undefined : skillGroups(skills, readerId, members);
 
@@ -436,21 +433,21 @@ function ShownSkills({
       ))
     );
 
-  // A group's Add skill, on its heading, opening the dialog to install for that group's people.
+  // A group's New skill, on its heading, opening the form to create for that group's people.
   const addTo = (scope: InstalledSkillScope) => (
     <Button
       variant={BUTTON_VARIANT.OUTLINE}
       icon={<PlusIcon />}
       onClick={() => {
-        setAddingFor(scope);
+        setAddingFor({ scope });
         setAdding(true);
       }}
     >
-      {SKILLS_LINE.ADD_SKILL}
+      {SKILLS_LINE.NEW_SKILL}
     </Button>
   );
 
-  // Note that the first group's heading is where a search for Add skill lands, and where a failed read stands under its Add.
+  // Note that the first group's heading is where a search for New skill lands, and where a failed read stands under its Add.
   const first =
     workspace.personal === true ? INSTALLED_SKILL_SCOPE.PERSONAL : INSTALLED_SKILL_SCOPE.WORKSPACE;
 
@@ -464,6 +461,7 @@ function ShownSkills({
           <ReadFailed
             line={SKILLS_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.SKILLS_READ}
+            error={held.error}
             onRetry={() => retry.mutate({ workspaceId: workspace.id })}
           />
         </SettingsSection>
@@ -487,47 +485,14 @@ function ShownSkills({
           </SettingsSection>
         </>
       )}
-      {onAMac ? (
-        <SettingsSection>
-          <SettingsRow
-            leading={
-              <SettingsRowMark>
-                <GLYPH.DESKTOP />
-              </SettingsRowMark>
-            }
-            label={MAC_SKILLS_LINE.ROW_LABEL}
-            description={MAC_SKILLS_LINE.ROW_DESCRIPTION}
-          >
-            {() => (
-              <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setBringing(true)}>
-                {MAC_SKILLS_LINE.LOOK}
-              </Button>
-            )}
-          </SettingsRow>
-        </SettingsSection>
-      ) : null}
-      {broughtIn.drawn ? (
-        <MacSkillsDialog
-          open={bringing}
-          workspace={workspace}
-          personal={(skills ?? []).filter(
-            (skill) => skill.scope === INSTALLED_SKILL_SCOPE.PERSONAL,
-          )}
-          onLanded={brought}
-          doors={{ importFolder, remove: removeBrought }}
-          onClose={() => setBringing(false)}
-          onExited={broughtIn.onExited}
-        />
-      ) : null}
       {added.drawn ? (
-        <AddSkillDialog
+        <SkillFormDialog
           open={adding}
           workspace={workspace}
-          scope={addingFor}
-          onInstalled={installed}
+          subject={addingFor}
+          onWritten={created}
           onClose={() => setAdding(false)}
           onExited={added.onExited}
-          {...(pause === undefined ? undefined : { pause })}
         />
       ) : null}
     </>
@@ -538,14 +503,11 @@ function ShownSkills({
 export function SkillsPage({
   control,
   readerId,
-  pause,
 }: {
   /** The account's workspaces, drawn while it is signed in. */
   control: WorkspaceSettingsControl | undefined;
   /** The signed-in account's id, whose own installs say you. */
   readerId: string | undefined;
-  /** The Add skill dialog's wait before a preview, the renderer's own where none is handed in. */
-  pause?: (ms: number) => Promise<void>;
 }): React.JSX.Element | null {
   if (control === undefined) return null;
   const workspace = shownWorkspace(control);
@@ -556,6 +518,7 @@ export function SkillsPage({
         <ReadFailed
           line="Your workspaces could not be read."
           surface={FAILURE_SURFACE.WORKSPACES_READ}
+          error={undefined}
           onRetry={control.onRetryList}
         />
       </SettingsSection>
@@ -565,5 +528,5 @@ export function SkillsPage({
   }
 
   // Keyed to the workspace, so another one listed reads its own skills and asks nothing left over.
-  return <ShownSkills key={workspace.id} workspace={workspace} readerId={readerId} pause={pause} />;
+  return <ShownSkills key={workspace.id} workspace={workspace} readerId={readerId} />;
 }

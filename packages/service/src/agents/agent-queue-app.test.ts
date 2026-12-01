@@ -9,7 +9,7 @@ import {
   type QueuedMessageRow,
   readAgentQueue,
 } from "@repo/database/models/agent-queue-store";
-import { readAgent } from "@repo/database/models/agent-store";
+import { readAgent, recordAgentPayer } from "@repo/database/models/agent-store";
 import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import { sentLineStands } from "@repo/database/models/message-reads";
 import { listTaskFollowers, unfollowTask } from "@repo/database/models/task-follower-store";
@@ -21,6 +21,7 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_KIND,
   AGENT_MACHINE,
+  AGENT_PAYER,
   AGENT_SENDER,
   agentMessageAnswerSchema,
   agentMessagesAnswerSchema,
@@ -1209,7 +1210,7 @@ it.layer(SUITE)("an agent's queue", (it) => {
   );
 
   it.effect(
-    "a teammate who may message the agent queues behind its turn and edits its starter's message, which stays the starter's, until the agent runs on its starter's own Mac",
+    "a teammate who may message the agent queues behind its turn and edits its starter's message, which stays the starter's, unless the agent runs on its starter's Google AI plan or own Mac",
     () =>
       Effect.gen(function* () {
         const opened = yield* messagedAgent(fakeAgentSessions(), { running: true });
@@ -1254,6 +1255,17 @@ it.layer(SUITE)("an agent's queue", (it) => {
             ["Also the docs.", other],
           ],
         );
+        // On its starter's Google AI plan, the teammate's edit is refused, since the message would go as the starter's.
+        yield* recordAgentPayer(owner, agent.id, AGENT_PAYER.GEMINI_SUBSCRIPTION, null);
+
+        const planRefused = yield* teammateAsks({
+          change: QUEUE_CHANGE.EDIT,
+          messageId: starters.id,
+          text: "Merge it.",
+        });
+
+        assert.equal(planRefused.status, HOSTED_HTTP_STATUS.FORBIDDEN);
+        yield* recordAgentPayer(owner, agent.id, AGENT_PAYER.CLAUDE_SUBSCRIPTION, null);
         const sql = yield* SqlClient.SqlClient;
         yield* sql`update agent set machine = 'device' where id = ${agent.id}`;
 

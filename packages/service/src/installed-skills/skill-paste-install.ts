@@ -40,11 +40,11 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { SKILL_FILE_BOUNDS, SKILL_FRONTMATTER, SKILL_NAME_RULE } from "@repo/features/skill-file";
 import { type SkillForm, skillFileOfForm, skillFormOf } from "@repo/features/skill-form";
+import type { SkillPaste, SkillPasteSource } from "@repo/features/skill-paste";
 import { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_REFUSAL, type HostedRefusal, installedSkillRefused } from "../http/http-effect.js";
-import type { SkillPaste, SkillPasteSource } from "./skill-paste.js";
 import {
   reachSkillRepository,
   readSkillArchive,

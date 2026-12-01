@@ -1,37 +1,54 @@
 name: iOS simulators
 
 # The iOS app built and driven on the simulators, which only a Mac can do,
-# run by hand on any branch (`gh workflow run ios-simulators.yml --ref
-# <branch>`) rather than on every pull request: a run takes hours on a
-# runner billed at ten times a Linux one, and each push restarted it, so
-# it held every iOS pull request for hours. A pull request merges on the Linux
-# checks, which still bundle the app with Metro (`export:ios`), and the
-# TestFlight build (`release-ios.yml`) is the native build's gate; a run here
-# is for the screenshots an agent or the developer asks for.
+# on every pull request that touches the app, its design system, the brand
+# assets and the pnpm patches its native build takes, or this workflow, and
+# by hand on any branch (`gh workflow run ios-simulators.yml
+# --ref <branch>`). A pull request runs only the flows its change affects,
+# as `apps/mobile/scripts/affected-flows.sh` chooses them from what it
+# changed (`apps/mobile/maestro/affected-flows.json`), and none where it
+# changed nothing a flow covers, since every flow on every simulator takes
+# hours and each push restarts the run. Its result is reported, not
+# required: a pull request still merges on the Linux checks, which bundle
+# the app with Metro (`export:ios`), and the TestFlight build
+# (`release-ios.yml`) is the native build's gate. The repository is public,
+# so GitHub's macOS runners cost nothing.
 #
 # Expo generates the native project from `apps/mobile/app.config.ts` and
 # Xcode builds it for the simulator once, in a job of its own, and Maestro
 # runs the flows under `apps/mobile/maestro/` on an iPhone, the iPhone Duo
 # as it boots, folded, and an iPad for the regular-width layout the unfolded
-# Duo shows, since no supported command folds or unfolds the Duo simulator.
-# Each simulator's flows are split into shards of at most `FLOWS_PER_SHARD`,
-# and each shard is a job of its own, on its own runner and in parallel,
-# because every flow in light and dark on one simulator takes some nine
-# hours, past one job's limit, which ended every run at that limit with the
-# dark appearance never shot. A shard's screenshots are an artifact of its
-# own, `mobile-screenshots-<simulator slug>-<shard>`, which
+# Duo shows, since no supported command folds or unfolds the Duo simulator,
+# each on iOS 27.2. Each simulator is pinned to its runtime, because a name
+# alone took the image's first device of that name, which ran iOS 27.0,
+# where the iPad hangs (STAG-7784). Note that no iOS 26 lane runs here: the
+# image carries no iOS 26 runtime, and the 26.5 one `xcodebuild` downloads
+# stalled in its first boot's data migration and failed as a malformed bundle
+# (run 46744569912), so iOS 26 is checked on the Mac mini. Each simulator's
+# flows are split into shards of at most `FLOWS_PER_SHARD`, and each shard
+# is a job of its own, on its own runner and in parallel, because every flow
+# in light and dark on one simulator takes some nine hours, past one job's
+# limit. A shard's screenshots are an
+# artifact of its own, `mobile-screenshots-<simulator slug>-<shard>`, which
 # `apps/mobile/AGENTS.md` says how to read. The image is GitHub's Xcode 27
 # one, whose label names the Xcode major rather than a macOS version, and
 # which carries the iOS 27.1 runtime the Duo simulator needs; the Xcode
 # point release is pinned below.
 
 on:
+  pull_request:
+    paths:
+      - apps/mobile/**
+      - packages/ui-native/**
+      - packages/brand/**
+      - patches/**
+      - .github/workflows/ios-simulators.yml
   workflow_dispatch:
     inputs:
       simulators:
-        description: The simulators to run the flows on, comma-separated, as `xcrun simctl list devices` names them
+        description: The simulators to run the flows on, comma-separated, each as `xcrun simctl list devices` names it, pinned to an iOS version after an `@` (`iPhone 18 Pro@27.2`); empty runs the three a pull request runs
         type: string
-        default: "iPhone 18 Pro,iPhone Duo,iPad Pro 11-inch (M5)"
+        default: ""
       flows:
         description: The flows to run, comma-separated, each as its file under `apps/mobile/maestro/` is named without `.yaml` (`inbox,tasks`), the notification flow as `notification`; empty runs every flow
         type: string
@@ -46,6 +63,7 @@ concurrency:
 
 env:
   XCODE_VERSION: "27.2"
+  SIMULATORS: "iPhone 18 Pro@27.2,iPhone Duo@27.2,iPad Pro 11-inch (M5)@27.2"
 
 jobs:
   shards:
@@ -54,37 +72,58 @@ jobs:
     outputs:
       list: ${{ steps.list.outputs.list }}
     steps:
+      # Note that a pull request's run checks out its merge with the base,
+      # whose first parent is the base, so the two commits are its change.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          sparse-checkout: apps/mobile/maestro
+          fetch-depth: 2
+          sparse-checkout: |
+            apps/mobile/maestro
+            apps/mobile/scripts
+      - id: flows
+        env:
+          FLOWS: ${{ inputs.flows }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            flows=$(git diff --name-only HEAD^1 HEAD | apps/mobile/scripts/affected-flows.sh 2> notes.txt)
+            {
+              echo "### Flows this change runs"
+              echo
+              echo "${flows:-None: it changed nothing a flow covers.}"
+              echo
+              sed 's/^/    /' notes.txt
+            } >> "$GITHUB_STEP_SUMMARY"
+            cat notes.txt
+          elif [ -n "$FLOWS" ]; then
+            flows=$FLOWS
+          else
+            flows=$(cd apps/mobile/maestro && ls -- *.yaml | sed '/^config\.yaml$/d; s/\.yaml$//' && echo notification)
+          fi
+          printf '%s\n' "$flows" | tr ',' '\n' > flows.txt
       # Each named simulator with its slug, as the screenshot script names
-      # its folder (lower case, a space a hyphen), once for each shard of
-      # the flows under test: those the run names, else every flow under
-      # maestro/ and the notification flow. Note that the flows are dealt
+      # its folder (lower case, a space a hyphen, an `@` " iOS "), once for
+      # each shard of the flows under test. Note that the flows are dealt
       # out in turn, so a shard holds flows from across the alphabet, and
       # that the shard count grows with the flows, so a run naming a few
-      # takes one runner per simulator. At 20 a shard, the longest shard
-      # would have taken some two and a half hours in light and dark
-      # together, by each flow's time on run 46376965990's three simulators.
+      # takes one runner per simulator, and a run naming none, none. At 20 a
+      # shard, the longest shard would have taken some two and a half hours
+      # in light and dark together, by each flow's time on run 46376965990's
+      # three simulators.
       - id: list
         env:
-          SIMULATORS: ${{ inputs.simulators }}
-          FLOWS: ${{ inputs.flows }}
+          SIMULATORS: ${{ inputs.simulators || env.SIMULATORS }}
           FLOWS_PER_SHARD: 20
         run: |
-          if [ -n "$FLOWS" ]; then
-            flows=$(printf '%s\n' "$FLOWS" | tr ',' '\n')
-          else
-            flows=$(cd apps/mobile/maestro && ls -- *.yaml | sed 's/\.yaml$//' && echo notification)
-          fi
-          list=$(jq -nc --arg simulators "$SIMULATORS" --arg flows "$flows" --argjson per "$FLOWS_PER_SHARD" '
+          list=$(jq -nc --arg simulators "$SIMULATORS" --rawfile flows flows.txt --argjson per "$FLOWS_PER_SHARD" '
             ($flows | split("\n") | map(gsub("^ +| +$"; "") | select(length > 0))) as $flows
             | ((($flows | length) + $per - 1) / $per | floor) as $count
             | [$simulators | split(",") | .[] | gsub("^ +| +$"; "") | select(length > 0) as $name
                 | range($count) as $shard
                 | {
                     name: $name,
-                    slug: ($name | ascii_downcase | gsub(" "; "-")),
+                    label: ($name | sub("@"; " on iOS ")),
+                    version: (if ($name | contains("@")) then ($name | split("@") | last) else "" end),
+                    slug: ($name | sub("@"; " iOS ") | ascii_downcase | gsub(" "; "-")),
                     shard: ($shard + 1),
                     count: $count,
                     flows: ([$flows | to_entries[] | select(.key % $count == $shard) | .value] | join(","))
@@ -93,6 +132,8 @@ jobs:
 
   build:
     name: Build the app for the simulator
+    needs: shards
+    if: ${{ needs.shards.outputs.list != '[]' }}
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
@@ -117,7 +158,7 @@ jobs:
           retention-days: 30
 
   mobile:
-    name: iOS app on ${{ matrix.name }} (${{ matrix.shard }}/${{ matrix.count }})
+    name: iOS app on ${{ matrix.label }} (${{ matrix.shard }}/${{ matrix.count }})
     needs: [shards, build]
     runs-on: xcode-27
     strategy:
@@ -139,6 +180,19 @@ jobs:
           path: ${{ runner.temp }}
       - name: Unpack the app
         run: tar -xzf "$RUNNER_TEMP/Vespin.app.tgz" -C "$RUNNER_TEMP"
+      # Note that the image may not carry every runtime a simulator is
+      # pinned to, so a missing one is downloaded; iOS 26.5's has not yet
+      # booted once downloaded (run 46744569912).
+      - name: Install the simulator's runtime
+        if: ${{ matrix.version != '' }}
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          xcrun simctl list runtimes available
+          if ! xcrun simctl list runtimes available --json |
+            jq -e --arg version "$VERSION" '.runtimes[] | select(.platform == "iOS" and (.version == $version or (.version | startswith($version + "."))))' >/dev/null; then
+            sudo xcodebuild -downloadPlatform iOS -buildVersion "$VERSION"
+          fi
       - name: Install Maestro
         run: |
           curl -fsSL "https://get.maestro.mobile.dev" | bash

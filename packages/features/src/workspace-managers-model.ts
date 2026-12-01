@@ -2,7 +2,7 @@
  * workspace-managers-model.ts -- the workspace's Managers as every client lists them: its unarchived agents of kind `manager` on no task, newest started first, and whether a Manager's chat said something the reader has not read.
  *
  * A Manager is an agent on no task that its workspace shares, which the live
- * task list carries beside the tasks' agents (`tasklessLiveParam`), so the
+ * task list carries beside the tasks' agents (`TASK_LIST_READ`), so the
  * list is the listed agents narrowed to the workspace's unarchived Managers.
  * The desktop's sidebar (`@repo/panel`'s `workspace-managers.ts`) and the
  * iOS app's Tasks tab and Search list them alike from here. A reader may

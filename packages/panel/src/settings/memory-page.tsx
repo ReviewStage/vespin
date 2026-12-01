@@ -1139,6 +1139,7 @@ export function MemorySection({
       <ReadFailed
         line={PAGE_LINE.WORKSPACES_FAILED}
         surface={FAILURE_SURFACE.WORKSPACES_READ}
+        error={undefined}
         onRetry={onRetryWorkspaces}
       />
     ) : (
@@ -1165,6 +1166,7 @@ export function MemorySection({
     <ReadFailed
       line={PAGE_LINE.FAILED}
       surface={FAILURE_SURFACE.MEMORIES_READ}
+      error={memories.error}
       about={{ workspaceId: workspace.id }}
       onRetry={() => retryMemories.mutate(placeOf(workspace.id, scope))}
     />

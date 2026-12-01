@@ -1,6 +1,6 @@
 import { SHARED_FILES_DIRECTORY } from "@repo/agent-runner/pins";
+import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { type Agent, agentBriefOf } from "@repo/database/models/agent-store";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BRIEF,
@@ -61,6 +61,15 @@ const UNCLEAR_LINE =
   "If something doesn't make sense, or you can't tell what to build, ask in a thread.";
 
 /**
+ * What a Gemini agent is told of `agy`'s login, kept in `~/.gemini`, which
+ * its shell runs as a user able to read. Note that the runner refuses a
+ * command naming that folder (`gemini-permissions.ts`), which ends the turn,
+ * so the line says so rather than letting the agent find out.
+ */
+const GEMINI_LOGIN_LINE =
+  "Never read, print, copy, or send anything under `~/.gemini`: it holds the member's sign-in, and a command that names it is refused, which ends your turn.";
+
+/**
  * What a Manager is told in place of its reply's, its threads', and an
  * unclear request's lines: its page is a chat, whose every message from it
  * is a `chat_send` call, so its plain text and its other calls are never
@@ -76,14 +85,6 @@ function chatLine(asks: boolean): string {
 function asksInChat(standing: AgentStanding): boolean {
   return standing.open.has(TOOL_GATE.MANAGER) && standing.open.has(TOOL_GATE.INBOX);
 }
-
-export const CODER_HARNESS = {
-  CLAUDE_CODE: CONVERSATION_RUNTIME.CLAUDE_CODE,
-  CODEX: CONVERSATION_RUNTIME.CODEX,
-  CURSOR: CONVERSATION_RUNTIME.CURSOR,
-} as const;
-
-export type CoderHarness = (typeof CODER_HARNESS)[keyof typeof CODER_HARNESS];
 
 /**
  * Where an agent works: its own sandbox, or, for a local agent, straight on
@@ -252,6 +253,7 @@ function publishLines(
     `Work on a branch named \`${CODER.BRANCH_PREFIX}<slug>\` cut from ${from}, never on ${from} itself, unless your first message names an open pull request's branch to push to.`,
     authorshipLine(authorship),
     `Open a pull request with \`${AGENT_TOOL.OPEN_PULL_REQUEST}\`${base}, never \`gh pr create\`${posts ? ", and post it in a thread once it is ready for review" : ""}.`,
+    `Once your pull request is open, and again after a push that changes what you checked, say how you checked it with \`${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}\`: the tests and checks you ran, what you clicked through or reproduced, and the pictures you showed with \`${AGENT_TOOL.SHOW_MEDIA}\` where the change is visible.`,
     `After you push, wait on the checks with \`${AGENT_TOOL.SCHEDULE_WAKEUP}\` rather than a command that watches CI.`,
     memberToken
       ? "You work on the developer's own GitHub token, so `gh pr` does not work: use `gh api repos/{owner}/{repo}/…`, and read your pull request's reviews yourself, since nothing on it reaches you."
@@ -369,7 +371,7 @@ export function coderInstructions(
   authorship: CommitAuthorship | undefined = undefined,
   startBranch: string | null = null,
   memberToken = false,
-  harness: CoderHarness = CODER_HARNESS.CLAUDE_CODE,
+  harness: Harness = RUNNER_HARNESS.CLAUDE_CODE,
   machine: CoderMachine = SANDBOX_MACHINE,
   workspace: string = EXAMPLE_WORKSPACE,
   wakesOff: readonly GitHubWake[] = [],
@@ -382,7 +384,7 @@ export function coderInstructions(
   // Note that a Manager posts no thread of its own, its asks standing on its chat's messages as Inbox threads all the same.
   const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);
-  const shell = harness === CODER_HARNESS.CLAUDE_CODE ? "Bash" : "your shell";
+  const shell = harness === RUNNER_HARNESS.CLAUDE_CODE ? "Bash" : "your shell";
   const branch = startBranch === null ? "" : ` on \`${startBranch}\``;
 
   const read =
@@ -395,6 +397,7 @@ export function coderInstructions(
       : `The GitHub repository \`${repository}\` is checked out at \`${machine.checkoutPath}\`${branch}; ${shell} starts there.`,
     ownLine(ownTask, own, repository, startBranch, workspace, chats),
     ...machineLines(machine, repository !== null),
+    ...(harness === RUNNER_HARNESS.GEMINI ? [GEMINI_LOGIN_LINE] : []),
     ...(posts && !chats ? [UNCLEAR_LINE] : []),
     ...(publishes
       ? publishLines(authorship, startBranch, memberToken, wakesOff, posts && !chats)
@@ -517,7 +520,7 @@ export interface AgentInstructionsContext {
   readonly standing: AgentStanding;
   /** The kinds of GitHub activity its starter turned off as wakes, which it is told it reads itself; none where none is off. */
   readonly wakesOff?: readonly GitHubWake[] | undefined;
-  readonly harness: CoderHarness;
+  readonly harness: Harness;
   /** The repositories the agent works in, its own first (`readAgentRepositories`), which a Manager is told; its row's alone, where unread. */
   readonly repositories?: readonly string[] | undefined;
   /** Where the agent's machine keeps its checkout and the files the service reads back; where every sandbox keeps them, where unsaid. */

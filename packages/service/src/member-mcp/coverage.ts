@@ -81,6 +81,7 @@ const {
 export const MEMBER_MCP_COVERAGE = {
   [MEMBER_MCP_TOOL.LIST_WORKSPACES]: { workspaces: ["list"] },
   [MEMBER_MCP_TOOL.CREATE_WORKSPACE]: { workspaces: ["create"] },
+  [MEMBER_MCP_TOOL.SEND_FEEDBACK]: { account: ["sendFeedback"] },
   [MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS]: { workspaces: ["members"] },
   [MEMBER_MCP_TOOL.SET_WORKSPACE_SLUG]: { workspaces: ["setSlug"] },
   [MEMBER_MCP_TOOL.RENAME_WORKSPACE]: { workspaces: ["rename"] },
@@ -289,6 +290,10 @@ export const MEMBER_MCP_EXCLUSIONS = {
     startChatGptDeviceLogin: NEEDS_BROWSER,
     pollChatGptDeviceLogin: NEEDS_BROWSER,
     cancelChatGptDeviceLogin: NEEDS_BROWSER,
+    startGeminiPlanLogin: NEEDS_BROWSER,
+    pollGeminiPlanLogin: NEEDS_BROWSER,
+    sendGeminiPlanLoginCode: NEEDS_BROWSER,
+    cancelGeminiPlanLogin: NEEDS_BROWSER,
   },
   admin: {
     billing: INTERNAL,
@@ -404,7 +409,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
     workspaceMembers: SCREEN_ONLY,
     workspaceInvitations: SCREEN_ONLY,
     hosts: SCREEN_ONLY,
-    workspaceMachines: SCREEN_ONLY,
     machines: SCREEN_ONLY,
     machineAsks: SCREEN_ONLY,
     viewChoices: SCREEN_ONLY,
@@ -490,8 +494,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
   workspaceInvitations: { offer: NEEDS_BROWSER },
   // Note that a size is a cost the workspace pays for every agent, so it is chosen in Settings until a member asks an agent to.
   workspaceSandboxSize: { read: NOT_YET_BUILT, put: NOT_YET_BUILT },
-  // A workspace owns no machine; these answer only a released build's Settings, until the floor reaches 11.
-  workspaceMachines: { list: INTERNAL, rename: INTERNAL, remove: INTERNAL },
   workspaceSentry: { install: NEEDS_BROWSER },
   // A call's session is the panel's own, which holds the microphone and the WebRTC peer.
   voice: { open: SCREEN_ONLY },

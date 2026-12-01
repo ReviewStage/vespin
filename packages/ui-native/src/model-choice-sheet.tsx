@@ -26,7 +26,7 @@ import {
   searchable,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { HARNESS_INFO } from "@repo/features/agent-credentials-model";
+import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import { FAST_WORD, SPEED_LABEL, SPEED_WORD } from "@repo/features/model-effort";
 import {
   MODELS_NO_MATCH,
@@ -357,7 +357,10 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
             </Section>
           ) : (
             groups.map((group) => (
-              <Section key={group.provider} title={HARNESS_INFO[group.provider].name}>
+              <Section
+                key={group.provider}
+                title={HARNESS_SPEC[harnessOfProvider(group.provider)].shortName}
+              >
                 <HarnessModels models={group.models} model={model} hint={hint} onModel={onModel} />
               </Section>
             ))

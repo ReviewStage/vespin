@@ -2,8 +2,7 @@
  * skills.ts -- the installed skills a session is offered: the ones its member installed into the app.
  *
  * An installed skill is read from the store
- * (`installed-skill-store.ts`'s `sessionInstalledSkills`), while the member
- * has the Skills experiment on (`EXPERIMENT.SKILLS`): the ones of the
+ * (`installed-skill-store.ts`'s `sessionInstalledSkills`): the ones of the
  * workspace the agent works in, where its member is one of it, and the
  * member's own personal ones, which follow them into every workspace, a name
  * an earlier one offers left out of a later one, since two skills of one
@@ -14,7 +13,6 @@
  * offers no skills rather than failing the start. */
 
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { accountExperimentOn } from "@repo/database/models/account-store";
 import {
   type InstalledSkillWithFiles,
   sessionInstalledSkills,
@@ -22,7 +20,6 @@ import {
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { INSTALLED_SKILL_MAIN_FILE } from "@repo/features/installed-skill-wire";
 import { readSkillFile } from "@repo/features/skill-file";
-import { EXPERIMENT } from "@repo/settings";
 import { Effect, Option } from "effect";
 
 /** One skill as a session is offered it: its name, the description it routes on, its body, and the files beside it. */
@@ -65,8 +62,7 @@ function installedAgentSkill(skill: InstalledSkillWithFiles): AgentSkill | undef
  * The skills the member installed into the app, as a session is offered them:
  * the workspace's, where the agent's workspace is one the member is still
  * in, then the member's own personal ones, each with its supporting files.
- * None while the member has the Skills experiment off, and none where the
- * store could not be read, which is logged; a skill with no `SKILL.md` is
+ * None where the store could not be read, which is logged; a skill with no `SKILL.md` is
  * left out, which is logged too.
  */
 export const installedSkills = /* @__PURE__ */ Effect.fn("web/installedSkills")(function* (
@@ -75,7 +71,6 @@ export const installedSkills = /* @__PURE__ */ Effect.fn("web/installedSkills")(
   workspaceOf: WorkspaceOf,
 ): Effect.fn.Return<readonly AgentSkill[], never, DatabaseServices> {
   const read = Effect.gen(function* () {
-    if (!(yield* accountExperimentOn(target.userId, EXPERIMENT.SKILLS))) return [];
     const workspace = yield* workspaceOf;
 
     return yield* sessionInstalledSkills(target.userId, Option.getOrNull(workspace));

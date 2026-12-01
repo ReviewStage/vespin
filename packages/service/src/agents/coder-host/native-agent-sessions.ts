@@ -15,13 +15,13 @@
  * Code's appended to its prompt, Codex's as its `developer_instructions`.
  */
 
+import type { Harness } from "@repo/agent-runner/protocol";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { githubWakesOffFrom } from "@repo/settings";
 import { Effect, Layer, Option } from "effect";
@@ -43,11 +43,13 @@ import { standingOfAgent } from "../tool-catalog/gates.js";
 import { WORKSPACE_MCP_PATH, workspaceIntegrationMcpUrl } from "../workspace-mcp/app.js";
 import { workspaceStepOf } from "../written-mentions.js";
 import { agentAuthorship } from "./checkout.js";
-import { claudeCodeSessions } from "./claude-code-sessions.js";
-import { codexSessions } from "./codex-sessions.js";
-import { cursorSessions } from "./cursor-sessions.js";
-import { agentCoderInstructions, CODER_HARNESS, type CoderHarness } from "./instructions.js";
-import type { RunnerServices, RunnerSessionsOptions } from "./runner-sessions.js";
+import { HARNESS_ADAPTERS } from "./harness-adapter.js";
+import { agentCoderInstructions } from "./instructions.js";
+import {
+  type RunnerServices,
+  type RunnerSessionsOptions,
+  runnerSessions,
+} from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 
 export interface NativeAgentSessionsOptions {
@@ -94,7 +96,7 @@ const managerRepositories = (userId: string, agent: Agent) =>
 const nativeCoderInstructions = (
   userId: string,
   agent: Agent,
-  harness: CoderHarness,
+  harness: Harness,
   place: Pick<MachineLayout, "checkoutPath" | "sharedFiles">,
 ) =>
   Effect.gen(function* () {
@@ -165,7 +167,7 @@ export function nativeAgentSessionsLayer(
       const optionsFor = (
         account: string,
         origin: string,
-        harness: CoderHarness,
+        harness: Harness,
       ): RunnerSessionsOptions => ({
         userId: account,
         eventsUrl: new URL(RUNNER_EVENTS_PATH, origin).href,
@@ -173,6 +175,7 @@ export function nativeAgentSessionsLayer(
         mcpUrl: new URL(WORKSPACE_MCP_PATH, origin).href,
         transcriptsUrl: new URL(RUNNER_TRANSCRIPTS_PATH, origin).href,
         picturesUrl: new URL(RUNNER_PICTURES_PATH, origin).href,
+        tokenUrl: new URL(RUNNER_TOKEN_PATH, origin).href,
         integrations: (agent) =>
           nativeIntegrations(account, agent, origin).pipe(
             Effect.provideContext(context),
@@ -196,26 +199,10 @@ export function nativeAgentSessionsLayer(
           const origin = originOf();
 
           if (origin === undefined) return Option.none();
-
-          if (runtime === CONVERSATION_RUNTIME.CODEX) {
-            return Option.some(
-              codexSessions({
-                ...optionsFor(account, origin, CODER_HARNESS.CODEX),
-                tokenUrl: new URL(RUNNER_TOKEN_PATH, origin).href,
-              }).pipe(Effect.provideContext(context)),
-            );
-          }
-
-          if (runtime === CONVERSATION_RUNTIME.CURSOR) {
-            return Option.some(
-              cursorSessions(optionsFor(account, origin, CODER_HARNESS.CURSOR)).pipe(
-                Effect.provideContext(context),
-              ),
-            );
-          }
+          const options = optionsFor(account, origin, runtime);
 
           return Option.some(
-            claudeCodeSessions(optionsFor(account, origin, CODER_HARNESS.CLAUDE_CODE)).pipe(
+            runnerSessions(HARNESS_ADAPTERS[runtime](options), options).pipe(
               Effect.provideContext(context),
             ),
           );

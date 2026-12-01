@@ -379,7 +379,7 @@ function press(listed: string): void {
   act(() => row.click());
 }
 
-/** The Settings pages by their names, in the order the palette lists them with no experiment on: Account's own page is Account, and the Workspace page, whose head names the listed workspace, is Workspace here. */
+/** The Settings pages by their names, in the order the palette lists them: Account's own page is Account, and the Workspace page, whose head names the listed workspace, is Workspace here. */
 const SETTINGS_PAGES = [
   "Account",
   "Preferences",
@@ -390,6 +390,7 @@ const SETTINGS_PAGES = [
   "Machines",
   "Integrations",
   "Vespin MCP & CLI",
+  "Skills",
   "Appearance",
   "This Mac",
   "About",

@@ -23,7 +23,6 @@ import {
 import { PICTURE_BOUNDS, PICTURE_MEDIA_TYPE, PICTURE_TYPE } from "@repo/features/picture-wire";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "@repo/service/http/http";
 import type { UserIdResolver } from "@repo/service/http/http-effect";
-import { hostedFetch } from "@repo/service/orpc/handler";
 import { modelCatalogOf } from "@repo/service/providers/model-catalog";
 import type { WebServices } from "@repo/service/runtime";
 import { attachmentBlobPath } from "@repo/service/storage/attachment-blob-paths";
@@ -38,6 +37,7 @@ import {
   SANDBOXED_PAGE,
 } from "@repo/service/testing/content-policy";
 import { NO_GITHUB } from "@repo/service/testing/github-app-fake";
+import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
 import {
   CONNECTOR_ASKED_NOTHING,
   integrationConnectOf,
@@ -117,7 +117,7 @@ const ask = (request: Request, blobs: MemoryBlobStore = SUITE_BLOBS) =>
       { disableLogger: true },
     );
 
-    const keep = hostedFetch({ taskFiles: taskFilesProcedures({ resolveUserId }) });
+    const keep = hostedFetchAsClient({ taskFiles: taskFilesProcedures({ resolveUserId }) });
 
     // SAFETY: the upload yields the services provided above alone, which is all a test provides of the web runtime's services.
     const webServices = (yield* Effect.scoped(
