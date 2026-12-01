@@ -773,6 +773,8 @@ export function SubTaskProgress({
 }) {
   const colors = useColors();
   const ink = useRowInk(colors.TEXT_MUTED);
+  // Note that on the sidebar's selection the ring takes the selection's one ink too, as its figures do, where the working blue stood apart on the fill.
+  const ring = useRowInk(colors.WORKING);
   const size = useScaledSize(MARK_SIZE.GLYPH - 2);
 
   return (
@@ -781,7 +783,7 @@ export function SubTaskProgress({
         value={total > 0 ? done / total : 0}
         modifiers={[
           gaugeStyle("circularCapacity"),
-          tint(colors.WORKING),
+          tint(ring),
           scaleEffect(size / GAUGE_SIDE),
           frame({ width: size, height: size }),
         ]}
