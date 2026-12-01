@@ -26,7 +26,7 @@ Every command here runs from `apps/mobile`.
 | `xcrun simctl launch booted dev.vespin.ios -fixture inbox -refuseWrites true` | Launch it on the Inbox fixture with a task's status and pin refused, as `maestro/failure-notice.yaml` does, to see the failure notice |
 | `xcrun simctl launch booted dev.vespin.ios -sentryTest js` | Send Sentry a test report from a live launch (`native` crashes the app instead, sent on the next launch), to check a build's reports arrive symbolicated (`src/crash-reports.ts`); `xcrun devicectl device process launch --device <iPhone> dev.vespin.ios -sentryTest js` does it on a connected iPhone |
 | `scripts/simulator-build.sh` | Generate `ios/` and build a Release app for the simulator, its bundle embedded, naming the `.app` on its last line |
-| `scripts/simulator-bundle.sh <base .app> <output .app>` | Copy a simulator app built before with this checkout's JavaScript as its bundle, signed ad hoc with the base's entitlements, naming the copy on its last line: a JavaScript change seen in a minute rather than a native build, over a base built from the same native sources |
+| `scripts/simulator-bundle.sh <base .app> <output .app>` | Copy a simulator app built before with this checkout's JavaScript as its bundle, and the images it requires, signed ad hoc with the base's entitlements, naming the copy on its last line: a JavaScript change seen in a minute rather than a native build, over a base built from the same native sources, which `pnpm exec fingerprint fingerprint:generate --platform ios` hashes |
 | `scripts/simulator-screenshots.sh [--flows inbox,tasks] <app> <output> <simulator>...` | Install that app on each named simulator, pinned to an iOS version by an `@` where named so (`"iPad Pro 11-inch (M5)@26.5"`), run every flow under `maestro/` on it, or only those `--flows` names (`notification` for the notification flow), in the light appearance and the dark, with the screenshots under `<output>/<simulator slug>/<appearance>/`, and shut the simulator down |
 | `git diff --name-only origin/main... \| scripts/affected-flows.sh` | Name the flows a change runs, as the pull request's device check chooses them, comma-separated, saying why on standard error |
 | `xcrun simctl io booted screenshot shot.png` | One screenshot of the booted simulator by hand |
@@ -87,7 +87,11 @@ Revyl or any other cloud device service, and never dispatch
   and the changed flows alone. A path the map gives no flows, such as a
   test or this file, runs none. By hand it runs every flow, or those its `flows` input
   names. It generates the native project and builds the Release simulator
-  app once, then runs the flows on the iPhone 18 Pro, the iPhone Duo as it
+  app once, or, where the app's native inputs hash as its base branch's do
+  (`fingerprint.config.js`), takes the app that branch built from them and
+  puts the checkout's JavaScript into it (`scripts/simulator-bundle.sh`), a
+  few minutes in place of some thirty; a push to `main` that touches those
+  inputs builds and keeps that app for a 90-day artifact. It then runs the flows on the iPhone 18 Pro, the iPhone Duo as it
   boots, and the iPad Pro 11-inch (M5), each on iOS 27.2, and the iPad again
   on iOS 26.5, a release of the iOS 26 the app's deployment target names, each simulator pinned to its
   runtime by an `@` after its name (`iPhone 18 Pro@27.2`), which

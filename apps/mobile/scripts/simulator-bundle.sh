@@ -4,13 +4,14 @@
 # Usage: scripts/simulator-bundle.sh <base .app> <output .app>
 #
 # A JavaScript change needs no native build: Metro bundles the app's
-# JavaScript as Hermes bytecode (`expo export`), and the copy of a Release
-# simulator app that `simulator-build.sh` built takes it as its
-# `main.jsbundle`. The base must have been built from the same native
-# sources, or the bundle names a native module the app lacks and the app
-# dies at launch or draws blanks. The copy is signed ad hoc again, keeping
-# the base's entitlements, since the App Group and the Keychain groups are
-# read from them.
+# JavaScript as Hermes bytecode and writes it, with the images it requires,
+# into the copy of a Release simulator app that `simulator-build.sh` built,
+# as `main.jsbundle` and `assets/`, as Xcode's own bundle phase does
+# (`expo export:embed`). The base must have been built from the same native
+# sources, which `fingerprint.config.js` hashes, or the bundle names a native
+# module the app lacks and the app dies at launch or draws blanks. The copy
+# is signed ad hoc again, keeping the base's entitlements, since the App
+# Group and the Keychain groups are read from them.
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
@@ -28,15 +29,16 @@ unset LC_ALL
 export LANG=en_US.UTF-8
 export EXPO_NO_TELEMETRY=1
 
-cd "$APP_DIRECTORY"
-rm -rf dist
-pnpm exec expo export --platform ios --output-dir dist >&2
-
 rm -rf "$output"
 cp -R "$base" "$output"
 chmod -R u+w "$output"
-cp dist/_expo/static/js/ios/*.hbc "$output/main.jsbundle"
-rm -rf dist
+output=$(realpath -- "$output")
+# Note that the base's images go first, so none the new bundle dropped is left behind.
+rm -rf "$output/assets"
+
+cd "$APP_DIRECTORY"
+pnpm exec expo export:embed --platform ios --dev false --bytecode \
+    --bundle-output "$output/main.jsbundle" --assets-dest "$output" >&2
 
 codesign --force --sign - --preserve-metadata=entitlements,identifier,flags "$output" >&2
 
