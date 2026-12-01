@@ -12,7 +12,8 @@
  * refused them, so Comment pressed again on the same words opens on them.
  * A start the service refused, or never answered, puts its field back in
  * the place of the thread it opened, where that thread still stands in
- * front, with why in the field's head, as a description's start does.
+ * front, or as it first stands where the refusal came first, with why in
+ * the field's head, as a description's start does.
  * Note that they are let go when the account signs out, as an agent's
  * composer drafts are (`composer-drafts.ts`), and a refusal answered after
  * that keeps nothing, so the next account signed in never opens on
@@ -75,6 +76,12 @@ const pageDrafts = new Map<string, Map<string, Map<string, PageDraft>>>();
 /** What puts another screen in the place of each page thread standing in front, by the thread's id, so a refused start opens its field again there. */
 const standingPageThreads = new Map<string, (to: Href) => void>();
 
+/** The page threads a send opened whose screen has not yet stood, so a refusal that comes first waits for it. */
+const openingPageThreads = new Set<string>();
+
+/** Refusals that came before their thread's screen stood, by the thread's id, each with the field it opens again as the screen first stands. */
+const earlyPageRefusals = new Map<string, Href>();
+
 /** Whether an account stood signed in when the root last looked, so a sign-out is seen as it happens. */
 let wasSignedIn = false;
 
@@ -85,6 +92,8 @@ let signOuts = 0;
 function followPageDraftsAccount(signedIn: boolean): void {
   if (wasSignedIn && !signedIn) {
     pageDrafts.clear();
+    openingPageThreads.clear();
+    earlyPageRefusals.clear();
     signOuts += 1;
   }
 
@@ -102,7 +111,15 @@ export function useStandingPageThread(threadId: string | undefined, standing: bo
 
   useEffect(() => {
     if (threadId === undefined || !standing) return;
-    standingPageThreads.set(threadId, (to) => router.replace(to));
+    const reopen = (to: Href) => router.replace(to);
+    standingPageThreads.set(threadId, reopen);
+    openingPageThreads.delete(threadId);
+    const early = earlyPageRefusals.get(threadId);
+
+    if (early !== undefined) {
+      earlyPageRefusals.delete(threadId);
+      reopen(early);
+    }
 
     return () => {
       standingPageThreads.delete(threadId);
@@ -244,6 +261,9 @@ export function usePageCommentStart(taskId: string, spot: PageSpot, field: Href)
       // Note that the draft goes as the send does, since the thread opens in the field's place; a refusal keeps it again below, for the same account alone.
       keepDraft(spot, undefined);
       const sentUnder = signOuts;
+      // Note that the thread opens before the service answers, so a refusal that comes before its screen stands waits for it; the same words sent again let go of a refusal parked for an earlier send of them.
+      earlyPageRefusals.delete(start.threadId);
+      openingPageThreads.add(start.threadId);
       const { element } = spot;
 
       void write(
@@ -283,7 +303,9 @@ export function usePageCommentStart(taskId: string, spot: PageSpot, field: Href)
               sentUnder === signOuts ? standingPageThreads.get(start.threadId) : undefined;
 
             if (reopen !== undefined) reopen(field);
-            else if (!noticed) notices.say({ kind: NOTICE_KIND.REFUSED, words: why });
+            else if (sentUnder === signOuts && openingPageThreads.delete(start.threadId)) {
+              earlyPageRefusals.set(start.threadId, field);
+            } else if (!noticed) notices.say({ kind: NOTICE_KIND.REFUSED, words: why });
           },
           went: BUZZ.SUCCESS,
         },
