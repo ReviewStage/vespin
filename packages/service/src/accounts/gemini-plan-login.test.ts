@@ -310,7 +310,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
   );
 
   it.effect(
-    "keeps several plans: a start that adds lands at the bottom, one naming a plan connects in its place, and the account orders them",
+    "keeps several plans: a start that adds lands at the bottom, one naming a plan connects in its place, the account orders them, and disconnecting one leaves another's reconnect standing",
     () =>
       Effect.gen(function* () {
         const { owner, ask } = yield* openAccounts(true);
@@ -352,6 +352,22 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
 
         assert.equal(reordered.status, 200);
         assert.deepEqual(yield* plans, [second, first]);
+
+        // Note that disconnecting one plan leaves another's reconnect standing.
+        const reconnecting = yield* ask(owner, PATH.START, { subscriptionId: first });
+        const loginId = String(reconnecting.body.loginId);
+        yield* ask(
+          owner,
+          `/api/account/provider-keys?provider=${PROVIDER_KEY_PROVIDER.GOOGLE}&kind=${PROVIDER_KEY_KIND.GEMINI_PLAN}&subscriptionId=${second}`,
+          undefined,
+          "DELETE",
+        );
+
+        assert.equal(
+          (yield* ask(owner, PATH.POLL, { loginId })).body.outcome,
+          GEMINI_PLAN_LOGIN.AWAITING_CODE,
+        );
+        assert.deepEqual(yield* plans, [first]);
       }),
   );
 

@@ -420,6 +420,8 @@ function CredentialMenu({
       {menu.drawn === undefined ? null : (
         <ActionMenu
           label={moreLabel(thing)}
+          // Note that the credential's name heads a phone's sheet as its subject, which a recording masks, since the account may have named it.
+          subject={{ name: moreLabel(thing) }}
           menu={menu.drawn}
           groups={groups}
           replayUnmasked

@@ -1,5 +1,5 @@
 import { GEMINI_PLAN_LOGIN, type GeminiPlanLoginSettled } from "@repo/features/provider-key-wire";
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull, ne, or } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
@@ -167,6 +167,26 @@ const deleteAll = SqlSchema.findAll({
     ),
 });
 
+const deleteLandingOn = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, subscriptionId: Schema.String }),
+  Result: Schema.Struct({ sandboxName: Schema.String }),
+  execute: ({ userId, subscriptionId }) =>
+    Database.use((db) =>
+      db
+        .delete(accountGeminiPlanLogin)
+        .where(
+          and(
+            eq(accountGeminiPlanLogin.userId, userId),
+            or(
+              eq(accountGeminiPlanLogin.replaces, subscriptionId),
+              and(eq(accountGeminiPlanLogin.adds, false), isNull(accountGeminiPlanLogin.replaces)),
+            ),
+          ),
+        )
+        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
+    ),
+});
+
 const deleteLogin = SqlSchema.findAll({
   Request: OwnerSchema,
   Result: Schema.Struct({ sandboxName: Schema.String }),
@@ -270,7 +290,22 @@ export function dropGeminiPlanLogin(
   );
 }
 
-/** Drops every login the account holds, answering their sandboxes for the caller to delete: what disconnecting its plan does, so no login still standing connects one again. */
-export function dropGeminiPlanLogins(userId: string): TaskStoreEffect<readonly string[]> {
-  return Effect.map(deleteAll({ userId }), (rows) => rows.map((row) => row.sandboxName));
+/**
+ * Drops the account's logins that would connect in place of the plan of
+ * this id, answering their sandboxes for the caller to delete: what
+ * disconnecting that plan does, so no login still standing connects it
+ * again. A login that names it, and one that names no plan and adds none
+ * (which replaces the first), go; one adding a plan, or reconnecting
+ * another, stands. Naming no plan drops every login the account holds.
+ */
+export function dropGeminiPlanLogins(
+  userId: string,
+  subscriptionId?: string,
+): TaskStoreEffect<readonly string[]> {
+  const deleted =
+    subscriptionId === undefined
+      ? deleteAll({ userId })
+      : deleteLandingOn({ userId, subscriptionId });
+
+  return Effect.map(deleted, (rows) => rows.map((row) => row.sandboxName));
 }

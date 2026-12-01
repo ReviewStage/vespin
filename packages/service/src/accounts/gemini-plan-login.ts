@@ -460,14 +460,17 @@ export const cancelGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function*
 });
 
 /**
- * Every login the account holds dropped with its sandbox, as disconnecting
- * its plan does first. Note that a login connecting at that moment holds
- * its row's lock, so the drop waits for it and the plan it kept is then
- * removed with the rest.
+ * The account's logins that would connect in place of the plan of this id
+ * dropped with their sandboxes, as disconnecting that plan does first;
+ * every login it holds where no plan is named. A login adding a plan or
+ * reconnecting another stands. Note that a login connecting at that moment
+ * holds its row's lock, so the drop waits for it and the plan it kept is
+ * then removed with the rest.
  */
 export const geminiPlanLoginsDropped = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  subscriptionId?: string,
 ) {
-  const dropped = yield* dropGeminiPlanLogins(userId);
+  const dropped = yield* dropGeminiPlanLogins(userId, subscriptionId);
   yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
 });

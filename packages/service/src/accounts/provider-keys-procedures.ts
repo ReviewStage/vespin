@@ -460,9 +460,9 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         return yield* keysAnswer(context, undefined, !confirmed);
       }
 
-      // Note that a Google AI plan's logins go first, so none still standing connects the plan again.
+      // Note that the logins that would connect this Google AI plan again go first, while one adding a plan or reconnecting another stands.
       if (kind === PROVIDER_KEY_KIND.GEMINI_PLAN) {
-        yield* hostedStoreOrUnavailable(geminiPlanLoginsDropped(userId));
+        yield* hostedStoreOrUnavailable(geminiPlanLoginsDropped(userId, subscriptionId));
       }
 
       yield* hostedStoreOrUnavailable(
