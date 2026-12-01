@@ -53,13 +53,7 @@ import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import {
-  selectAgentPinned,
-  selectInboxReader,
-  selectWorkspaces,
-  shareAppState,
-} from "@repo/host/app-state-reads";
+import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -87,6 +81,7 @@ import {
   glyphSymbol,
   HeadNote,
   keptMembers,
+  LatestFoot,
   ListSection,
   MentionSuggestions,
   MenuRow,
@@ -127,7 +122,7 @@ import {
   withSending,
   withWaitingLine,
 } from "@repo/ui-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
 import {
   type NativeStackHeaderItem,
@@ -290,8 +285,6 @@ const AGENT_ROUTE = "tasks/agent/[id]/index";
 type AgentBarLook = {
   readonly more: BarMenu | undefined;
   readonly overview: (() => void) | undefined;
-  readonly archive: { readonly archived: boolean; readonly onPress: () => void } | undefined;
-  readonly pin: { readonly pinned: boolean; readonly onPress: () => void } | undefined;
 };
 
 /** A bar's act as the native stack's button: its glyph alone, heard by its words. */
@@ -308,36 +301,23 @@ function barButton(label: string, glyph: Glyph, onPress: () => void): NativeStac
 
 /**
  * The items an agent's bar ends with, the one build both the stack's first
- * bar and the page's own stand, so the two never differ in what they draw.
- * Note that a right bar's first item stands at its edge, so the ⋯ leads the
- * list and Archive then Pin stand before it, as Mail stands its acts before
- * More. Each glyph is named as the ⋯'s is, since a top bar loads an
- * `xcasset` icon through React Native's image loader, which reads no symbol
- * set, and drew an empty capsule. A Manager's Overview stands as a glyph in every window,
- * nearest the ⋯, since on the desktop it is never hidden beside the chat.
+ * bar and the page's own stand, so the two never differ in what they draw:
+ * its ⋯, which holds every act of the page, Pin and Archive among them, in
+ * every window, so a narrow column's bar keeps its title, and a Manager's
+ * Overview as a glyph before it, since on the desktop it is never hidden
+ * beside the chat. Note that a right bar's first item stands at its edge,
+ * so the ⋯ leads the list. Each glyph is named as the ⋯'s is, since a top
+ * bar loads an `xcasset` icon through React Native's image loader, which
+ * reads no symbol set, and drew an empty capsule.
  */
 function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
-  const { more, overview, archive, pin } = look;
+  const { more, overview } = look;
 
   return [
     ...(more === undefined
       ? []
       : [{ type: "custom" as const, element: <StackBarMenu menu={more} /> }]),
     ...(overview === undefined ? [] : [barButton(MENU_WORDS.OVERVIEW, GLYPH.LIST, overview)]),
-    ...(archive === undefined
-      ? []
-      : [
-          archive.archived
-            ? barButton(MENU_WORDS.UNARCHIVE, GLYPH.UNARCHIVE, archive.onPress)
-            : barButton(MENU_WORDS.ARCHIVE, GLYPH.ARCHIVE, archive.onPress),
-        ]),
-    ...(pin === undefined
-      ? []
-      : [
-          pin.pinned
-            ? barButton(MENU_WORDS.UNPIN, GLYPH.UNPIN, pin.onPress)
-            : barButton(MENU_WORDS.PIN, GLYPH.PIN, pin.onPress),
-        ]),
   ];
 }
 
@@ -356,8 +336,6 @@ const FIRST_MORE: BarMenu = {
 const NO_BAR_ITEMS: AgentBarLook = {
   more: undefined,
   overview: undefined,
-  archive: undefined,
-  pin: undefined,
 };
 
 /** The agent's route's params the first bar reads: the agent, and the words a start sheet started it on, which name it until the list does. */
@@ -372,8 +350,6 @@ const readAgentRouteParams = Schema.decodeUnknownOption(agentRouteParams);
 /** What the first bar reads as the stack draws the push (`useAgentRouteBarReads`). */
 type AgentRouteBarReads = {
   readonly agentOf: (agentId: string) => ListedAgent | undefined;
-  readonly document: () => AppStateSnapshot | undefined;
-  readonly regular: boolean;
 };
 
 /**
@@ -392,7 +368,6 @@ function agentFirstBar(
 ): NativeStackNavigationOptions {
   const id = params?.id ?? "";
   const agent = id === "" ? undefined : reads.agentOf(id);
-  const state = reads.document();
   const words = agent === undefined ? (params?.brief ?? "") : agentName(agent);
 
   const look: AgentBarLook =
@@ -401,12 +376,6 @@ function agentFirstBar(
       : {
           more: FIRST_MORE,
           overview: agent.kind === AGENT_KIND.MANAGER ? NO_PRESS : undefined,
-          archive: reads.regular
-            ? { archived: agent.archivedAt !== undefined, onPress: NO_PRESS }
-            : undefined,
-          pin: reads.regular
-            ? { pinned: state !== undefined && selectAgentPinned(id)(state), onPress: NO_PRESS }
-            : undefined,
         };
 
   return { title: cardTitle(words), unstable_headerRightItems: () => agentBarItems(look) };
@@ -769,23 +738,13 @@ function suggestedSendOf(
 
 /**
  * What the stack reads an agent's first bar from as it draws a push: the
- * rows the list holds and the document, each read at that moment with
- * nothing heard (`useHeldAgentOf`), so the stack is drawn again for none of
- * it, and the window's size class.
+ * rows the list holds, read at that moment with nothing heard
+ * (`useHeldAgentOf`), so the stack is drawn again for none of it.
  */
 export function useAgentRouteBarReads(): AgentRouteBarReads {
   const agentOf = useHeldAgentOf();
-  const queryClient = useQueryClient();
-  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 
-  return useMemo(
-    () => ({
-      agentOf,
-      document: () => queryClient.getQueryData(appStateQuery.queryKey),
-      regular,
-    }),
-    [agentOf, queryClient, regular],
-  );
+  return useMemo(() => ({ agentOf }), [agentOf]);
 }
 
 /**
@@ -1310,11 +1269,19 @@ const AgentConversation = memo(function AgentConversation({
     [markOf, messages, pictures.refOf],
   );
 
-  // Note that a title with no words left once read, such as a brief of code alone, falls back to "Agent" rather than a blank bar.
+  const failed = chat
+    ? chatHeld?.failed === true
+    : held?.failed === true || transcript?.failure !== undefined;
+
+  // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
+  const read = chat ? chatPage !== undefined : messages !== undefined;
+
+  // Note that a title with no words left once read, such as a brief of code alone, falls back to "Agent" rather than a blank bar; while nothing names the agent yet the bar stands no name, as it stood through the push, rather than a stand-in it then drops.
   const barWords =
     shown === undefined ? (transcript?.word?.title ?? brief ?? "") : agentName(shown);
 
-  const title = cardTitle(barWords, useTitleLinkNames(barWords)) || UNLISTED_AGENT;
+  const title =
+    cardTitle(barWords, useTitleLinkNames(barWords)) || (read || failed ? UNLISTED_AGENT : "");
 
   // Note that the agent's turns and the lines sent to it stand as flat messages under their writers, the agent named as its bar names it.
   const writers = useTranscriptWriters({
@@ -1343,13 +1310,6 @@ const AgentConversation = memo(function AgentConversation({
       ? undefined
       : { kind: SEARCH_FOUND_KIND.AGENTS, id, workspaceId: shown.workspaceId },
   );
-
-  const failed = chat
-    ? chatHeld?.failed === true
-    : held?.failed === true || transcript?.failure !== undefined;
-
-  // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
-  const read = chat ? chatPage !== undefined : messages !== undefined;
 
   const statusWords = status === undefined ? undefined : agentStateWords(status);
 
@@ -1458,8 +1418,6 @@ const AgentConversation = memo(function AgentConversation({
   const reminders = useChatReminders({ agentId: id, chatMessages, rows: chatPage?.messages });
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
-  // Note that a regular window's bar stands Pin and Archive as glyphs before ⋯, as Mail stands its acts, and ⋯ keeps the rest; a compact window keeps them all in ⋯.
-  const barActs = regular && agent !== undefined;
 
   // Archive asks first. Note that the question is let go first, so one a dismissal swallowed never leaves Archive asking nothing.
   const askArchive = () => {
@@ -1586,37 +1544,43 @@ const AgentConversation = memo(function AgentConversation({
 
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
-  const composerBar = archived ? (
-    <ArchivedBar note={note} onUnarchive={actions.unarchive} />
-  ) : (
-    <AgentComposerArea
-      id={id}
-      apps={
-        inUse === undefined ? undefined : { inUse, source: (pictureId) => dockFiles.get(pictureId) }
-      }
-      pullRequest={pullRequests[0]}
-      onOpenPullRequest={openPullRequest}
-      agent={agent}
-      transcript={transcript}
-      status={status}
-      messageSent={approvals.messageSent}
-      suggested={suggested}
-      editMessage={editMessage}
-      undeliveredActs={undeliveredActs}
-      approvals={approvals}
-      onShowWaiting={showWaiting}
-      onOpenInbox={() =>
-        router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } })
-      }
-      submenus={box.submenus}
-      note={note}
-      call={talk.call}
-      otherCall={otherCall}
-      // Note that a Manager's chat holds no model chip, as a chat with a person holds none; its model is chosen in its Settings.
-      trailing={chat ? undefined : box.trailing}
-      ports={box.ports}
-    />
-  );
+  // Note that no composer stands until the transcript is read, or its read failed, so nothing typed goes to a conversation the reader can't yet see, and the spinner stands alone centered in the page, as Mail's and Messages' stand while a conversation opens; the foot still tells the dock its room, so the transcript lays out as it would.
+  const composerBar =
+    !read && !failed ? (
+      <LatestFoot />
+    ) : archived ? (
+      <ArchivedBar note={note} onUnarchive={actions.unarchive} />
+    ) : (
+      <AgentComposerArea
+        id={id}
+        apps={
+          inUse === undefined
+            ? undefined
+            : { inUse, source: (pictureId) => dockFiles.get(pictureId) }
+        }
+        pullRequest={pullRequests[0]}
+        onOpenPullRequest={openPullRequest}
+        agent={agent}
+        transcript={transcript}
+        status={status}
+        messageSent={approvals.messageSent}
+        suggested={suggested}
+        editMessage={editMessage}
+        undeliveredActs={undeliveredActs}
+        approvals={approvals}
+        onShowWaiting={showWaiting}
+        onOpenInbox={() =>
+          router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } })
+        }
+        submenus={box.submenus}
+        note={note}
+        call={talk.call}
+        otherCall={otherCall}
+        // Note that a Manager's chat holds no model chip, as a chat with a person holds none; its model is chosen in its Settings.
+        trailing={chat ? undefined : box.trailing}
+        ports={box.ports}
+      />
+    );
 
   const transcriptView = (
     <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
@@ -1788,15 +1752,11 @@ const AgentConversation = memo(function AgentConversation({
                           },
                         ]
                       : []),
-                    ...(barActs
-                      ? []
-                      : [
-                          {
-                            label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
-                            symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
-                            onPress: actions.pin,
-                          },
-                        ]),
+                    {
+                      label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
+                      symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
+                      onPress: actions.pin,
+                    },
                   ],
           },
           {
@@ -1843,7 +1803,7 @@ const AgentConversation = memo(function AgentConversation({
           },
           {
             items: [
-              ...(agent === undefined || barActs
+              ...(agent === undefined
                 ? []
                 : [
                     archived
@@ -1875,8 +1835,6 @@ const AgentConversation = memo(function AgentConversation({
   const barLook: AgentBarLook = {
     more: moreMenu,
     overview: openOverview,
-    archive: barActs ? { archived, onPress: archived ? actions.unarchive : askArchive } : undefined,
-    pin: barActs ? { pinned: actions.pinned, onPress: actions.pin } : undefined,
   };
 
   // Note that the page stands its bar as the stack's first bar stood it (`agentRouteBar`), from the one build of its items, so the bar the push slid in under is the bar it keeps.
