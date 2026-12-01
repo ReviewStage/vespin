@@ -232,7 +232,7 @@ env:
 - takeScreenshot: managers-settings
 # Its Face row opens the app's one icon picker on Characters, as the
 # desktop's card opens it, the face standing ringed and every character in
-# the swatch's color. The swatch opens the system's palette of the colors,
+# the swatch's color. The swatch opens the system's menu of the colors,
 # gray first, and a face tapped changes the face in that color at once and
 # puts the picker away.
 - tapOn:
