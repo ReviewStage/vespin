@@ -50,7 +50,7 @@ Each Vespin cloud agent gets its own Linux sandbox with a checkout of your repos
 
 Cursor's cloud agents start from where a team already talks: `@Cursor` in Slack or Linear, or a comment on a GitHub pull request or issue.
 
-Vespin's workspace is shared: teammates see each other's tasks and agents, can message an agent, and can fork one to carry on with their own plan. When an agent needs a decision or a review, it posts a thread to your inbox. A Manager, a long-lived agent you hand work to, starts and follows agents for you, and Memory keeps the team's settled facts for every later agent. A Slack bot starts agents from a mention, and automations start them on a schedule or a GitHub or Sentry event.
+Vespin's workspace is shared: teammates see each other's tasks and agents, can message an agent, and can fork one to carry on with their own plan. When an agent needs a decision, an answer, a to-do done by hand, or a review, it posts a thread to your inbox. A Manager, a long-lived agent you hand work to, starts and follows agents for you, and Memory keeps the team's settled facts for every later agent. A Slack bot starts agents from a mention, and automations start them on a schedule or a GitHub or Sentry event.
 
 ## When Cursor is the better choice
 
