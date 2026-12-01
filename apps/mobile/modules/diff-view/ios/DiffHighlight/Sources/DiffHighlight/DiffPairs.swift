@@ -4,8 +4,10 @@
 // the left and its new on the right, and a run of removed lines beside the
 // run of added lines that follows it, the first with the first, the shorter
 // run's half left blank past its end. A row that is no line of either side,
-// a hunk's header, git's note, or a review thread's card, stands across both
-// halves, and ends any run before it. Nothing here draws: a view lays out
+// a hunk's header or a review thread's card, stands across both halves, and
+// ends any run before it; git's note ("\ No newline at end of file") stands
+// across both halves too, but under the run it falls in, which it leaves
+// whole, since it marks the line above it rather than parting the run. Nothing here draws: a view lays out
 // and draws each display row from the diff's own rows, by their places.
 
 /// One row as it is drawn: a row of the diff across the whole width, or the old side's row beside the new side's, either half blank where none stands there.
@@ -14,22 +16,25 @@ public enum DisplayRow: Equatable, Sendable {
   case pair(old: Int?, new: Int?)
 }
 
-/// The diff's rows, each standing on the sides `sides` names, laid out unified, one display row to a row, or split.
-public func displayRows(sides: [DiffLine.Side], split: Bool) -> [DisplayRow] {
+/// The diff's rows, each standing on the sides `sides` names, laid out unified, one display row to a row, or split; the rows `notes` names are git's notes.
+public func displayRows(sides: [DiffLine.Side], notes: Set<Int> = [], split: Bool) -> [DisplayRow] {
   guard split else { return sides.indices.map { .single($0) } }
 
   var shown = [DisplayRow]()
   var removed = [Int]()
   var added = [Int]()
+  var held = [Int]()
 
-  // Pairs the runs held so far, the first removed line beside the first added, and lets them go.
+  // Pairs the runs held so far, the first removed line beside the first added, stands the notes that fell in them under them, and lets them go.
   func flush() {
     for at in 0..<max(removed.count, added.count) {
       shown.append(.pair(old: at < removed.count ? removed[at] : nil, new: at < added.count ? added[at] : nil))
     }
 
+    shown.append(contentsOf: held.map { .single($0) })
     removed.removeAll()
     added.removeAll()
+    held.removeAll()
   }
 
   for (row, side) in sides.enumerated() {
@@ -43,6 +48,8 @@ public func displayRows(sides: [DiffLine.Side], split: Bool) -> [DisplayRow] {
     case .both:
       flush()
       shown.append(.pair(old: row, new: row))
+    case .neither where notes.contains(row) && !(removed.isEmpty && added.isEmpty):
+      held.append(row)
     case .neither:
       flush()
       shown.append(.single(row))

@@ -142,7 +142,7 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { type DiffLineTarget, DiffView } from "./diff-view.js";
+export { DIFF_SPLIT_WIDTH, type DiffLineTarget, DiffView } from "./diff-view.js";
 
 export { diffLineText } from "./diff-view-model.js";
 

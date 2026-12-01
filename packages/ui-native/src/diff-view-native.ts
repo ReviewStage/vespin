@@ -12,6 +12,8 @@ export interface NativeDiffLook {
   readonly wrap: boolean;
   /** Whether the old side stands beside the new, where the view is wide enough for two halves of code. */
   readonly split: boolean;
+  /** The narrowest the view stands split at, in points. */
+  readonly splitWidth: number;
   readonly text: ColorValue;
   readonly muted: ColorValue;
   readonly ground: ColorValue;

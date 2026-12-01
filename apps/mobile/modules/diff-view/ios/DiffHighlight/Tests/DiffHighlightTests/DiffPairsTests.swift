@@ -23,6 +23,17 @@ final class DiffPairsTests: XCTestCase {
     )
   }
 
+  // Note that the regression this catches is a removed line and its replacement parted onto two rows by git's note on the removed line's missing newline.
+  func testGitsNoteKeepsARemovedLineBesideItsReplacement() {
+    // A removed line, its note, the added line, and its note.
+    let sides: [DiffLine.Side] = [.old, .neither, .new, .neither]
+
+    XCTAssertEqual(
+      displayRows(sides: sides, notes: [1, 3], split: true),
+      [.pair(old: 0, new: 2), .single(1), .single(3)]
+    )
+  }
+
   func testAUnifiedDiffDrawsARowToALine() {
     XCTAssertEqual(displayRows(sides: [.old, .new], split: false), [.single(0), .single(1)])
   }

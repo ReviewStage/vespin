@@ -27,6 +27,9 @@ export interface DiffLineTarget {
 /** No threads, the same array every draw, so the diff is not read again for want of them. */
 const NO_THREADS: readonly ReviewThread[] = [];
 
+/** The narrowest a diff stands split at, in points: two halves of about forty columns of code each beside their numbers, as the desktop's `SPLIT_MIN_WIDTH`; a screen offers Split view only on a window this wide. */
+export const DIFF_SPLIT_WIDTH = 640;
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
 });
@@ -84,6 +87,7 @@ export function DiffView({
     fontSize,
     wrap,
     split,
+    splitWidth: DIFF_SPLIT_WIDTH,
     text: colors.TEXT_BODY,
     muted: colors.TEXT_MUTED,
     ground: colors.GROUND,

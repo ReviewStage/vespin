@@ -87,6 +87,7 @@ struct LookRecord: Record {
   @Field var fontSize: Double = 13
   @Field var wrap: Bool = true
   @Field var split: Bool = false
+  @Field var splitWidth: Double = 640
   @Field var text: UIColor? = nil
   @Field var muted: UIColor? = nil
   @Field var ground: UIColor? = nil
@@ -191,6 +192,8 @@ struct DiffLook {
   let wrap: Bool
   /// Whether the old side stands beside the new where the view is wide enough.
   let split: Bool
+  /// The narrowest the view is split at, which JavaScript hands, so the screen offers Split view only where it would split (`DIFF_SPLIT_WIDTH`).
+  let splitWidth: CGFloat
   let text: UIColor
   let muted: UIColor
   let ground: UIColor
@@ -209,6 +212,7 @@ struct DiffLook {
     font = UIFont.monospacedSystemFont(ofSize: CGFloat(record.fontSize), weight: .regular)
     wrap = record.wrap
     split = record.split
+    splitWidth = CGFloat(record.splitWidth)
     text = record.text ?? .label
     muted = record.muted ?? .secondaryLabel
     ground = record.ground ?? .systemBackground
@@ -265,9 +269,6 @@ struct DiffGeometry {
   static let gutterGap: CGFloat = 6
   static let cardPadding: CGFloat = 6
   static let cardGap: CGFloat = 4
-  /// The narrowest a view is split at: two halves of about forty columns of code each beside their numbers, as the desktop's `SPLIT_MIN_WIDTH`.
-  static let splitMinWidth: CGFloat = 640
-
   let advance: CGFloat
   let lineHeight: CGFloat
   let gutterWidth: CGFloat
@@ -506,6 +507,7 @@ final class DiffLineCell: UICollectionViewCell {
       guard let row else {
         ground.backgroundColor = look.muted.withAlphaComponent(0.06)
         number.text = nil
+        number.backgroundColor = .clear
         text.text = nil
         return
       }
@@ -773,8 +775,12 @@ final class DiffView: ExpoView, UICollectionViewDataSource, UICollectionViewDele
   private func lay() {
     guard bounds.width != laidWidth, bounds.width > 0 else { return }
     laidWidth = bounds.width
-    let split = look.split && bounds.width >= DiffGeometry.splitMinWidth
-    display = displayRows(sides: rows.kinds.map(DiffView.side(of:)), split: split)
+    let split = look.split && bounds.width >= look.splitWidth
+    display = displayRows(
+      sides: rows.kinds.map(DiffView.side(of:)),
+      notes: Set(rows.kinds.indices.filter { rows.kinds[$0] == .note }),
+      split: split
+    )
     layout.geometry = DiffGeometry(rows: rows, display: display, look: look, width: bounds.width)
     layout.invalidateLayout()
     list.reloadData()
