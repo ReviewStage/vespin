@@ -24,7 +24,8 @@
  * `permissionAnswer` is the one place a rule is added, a refusal among them.
  */
 
-import { isAbsolute, relative, resolve } from "node:path";
+import { lstatSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { Predicate, Schema } from "effect";
 import { PERMISSION_MODE, type PermissionMode } from "./protocol.js";
 
@@ -104,6 +105,11 @@ export function commandLineOf(call: AgyToolCall): string | undefined {
   return Predicate.isString(line) ? line : undefined;
 }
 
+/** The call's kind, `other` where `agy` named none: the kind a rule and an Always allow read it by. */
+export function kindOf(call: AgyToolCall): string {
+  return call.kind ?? TOOL_KIND.OTHER;
+}
+
 /** What a call names, which an Always allow keeps it by: its command line, or else its title, or else its tool's name. */
 export function subjectOf(call: AgyToolCall): string {
   return commandLineOf(call) ?? call.title ?? call.name ?? call.toolCallId;
@@ -141,9 +147,38 @@ function commandAllowed(line: string, allowed: readonly (readonly string[])[]): 
   );
 }
 
-/** Whether a path is the checkout or inside it. */
+/**
+ * A path as the filesystem would follow it: its nearest part that exists,
+ * every link in it followed, and the parts past it as named; none where
+ * that part is a link that leads nowhere, whose write would land wherever
+ * it points.
+ */
+function followed(path: string): string | undefined {
+  const rest: string[] = [];
+  let existing = resolve(path);
+
+  while (lstatSync(existing, { throwIfNoEntry: false }) === undefined) {
+    const parent = dirname(existing);
+
+    if (parent === existing) break;
+    rest.unshift(basename(existing));
+    existing = parent;
+  }
+
+  try {
+    return join(realpathSync(existing), ...rest);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a path is the checkout or inside it, as the filesystem would follow each, so a link out of the checkout is not inside it. */
 function insideCheckout(path: string, cwd: string): boolean {
-  const within = relative(resolve(cwd), resolve(cwd, path));
+  const checkout = followed(cwd);
+  const target = followed(resolve(cwd, path));
+
+  if (checkout === undefined || target === undefined) return false;
+  const within = relative(checkout, target);
 
   return within === "" || (!within.startsWith("..") && !isAbsolute(within));
 }
@@ -157,7 +192,7 @@ function touchesCheckoutAlone(call: AgyToolCall, cwd: string): boolean {
 
 /** Whether a mode that asks runs the call unasked. */
 function unasked(call: AgyToolCall, rules: PermissionRules): boolean {
-  const kind = call.kind ?? TOOL_KIND.OTHER;
+  const kind = kindOf(call);
 
   if (READING_KINDS.has(kind)) return true;
 

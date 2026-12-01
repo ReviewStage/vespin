@@ -94,6 +94,7 @@ import {
 import { CheckoutSnapshots } from "./checkout-snapshot.js";
 import {
   AgyToolCallSchema,
+  kindOf,
   PERMISSION_ANSWER,
   type PermissionRules,
   permissionAnswer,
@@ -602,7 +603,7 @@ function answerPermission(
   })).pipe(
     Effect.map(({ decision, by }) => {
       if (decision === APPROVAL_DECISION.ALLOW_FOR_AGENT) {
-        const kind = toolCall.kind ?? "";
+        const kind = kindOf(toolCall);
         const kept = seen.allowedForAgent.get(kind) ?? new Set<string>();
         kept.add(subjectOf(toolCall));
         seen.allowedForAgent.set(kind, kept);
@@ -726,6 +727,8 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
   compact: boolean,
 ) {
   const outgoing = merged(messages);
+  // The model is set before any line is said taken, so a model `agy` refuses fails the launch with its lines still the service's to hand on.
+  yield* applyModel(launch);
   // The checkout is recorded before the prompt can touch it, where the prompt opens the agent's turn.
   const first = outgoing.lines[0];
 
@@ -736,7 +739,6 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
 
   if (!compact) launch.open = true;
   yield* accepted(launch, outgoing.lines, snapshot);
-  yield* applyModel(launch);
 
   const text = compact
     ? COMPACT_COMMAND

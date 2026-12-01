@@ -1305,6 +1305,7 @@ export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: Run
     RUNNER_ENV.API_KEY,
     RUNNER_ENV.OPENAI_API_KEY,
     RUNNER_ENV.CURSOR_API_KEY,
+    RUNNER_ENV.GEMINI_API_KEY,
   ].flatMap((name) => {
     const value = input.env[name];
 

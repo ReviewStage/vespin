@@ -58,6 +58,7 @@ const MessageSchema = Schema.Struct({
   method: Schema.optionalKey(Schema.String),
   params: Schema.optionalKey(Schema.Json),
   result: Schema.optionalKey(Schema.Json),
+  error: Schema.optionalKey(Schema.Json),
 });
 
 export type FakeMessage = typeof MessageSchema.Type;
@@ -266,7 +267,10 @@ export function fakeAgy(scripts: readonly FakeAgyScript[]) {
           if (method === undefined) {
             const answer = answers.get(String(id));
 
-            if (answer !== undefined) yield* Deferred.succeed(answer, message.result ?? null);
+            // Note that a refused request is read as no allow, as `agy` reads it.
+            if (answer !== undefined) {
+              yield* Deferred.succeed(answer, message.result ?? { error: message.error ?? null });
+            }
 
             return;
           }
@@ -308,8 +312,18 @@ export function fakeAgy(scripts: readonly FakeAgyScript[]) {
 
               return;
             case "session/prompt": {
-              const prompt = script.prompts[prompts] ?? {};
+              const prompt = script.prompts[prompts];
               prompts += 1;
+
+              // A prompt the script did not expect is refused, so a test sees one sent too many.
+              if (prompt === undefined) {
+                return yield* write({
+                  jsonrpc: "2.0",
+                  id: id ?? 0,
+                  error: { code: -32603, message: "the script holds no such prompt" },
+                });
+              }
+
               canceled = Deferred.makeUnsafe<void>();
               yield* Effect.forkScoped(playPrompt(id ?? 0, sessionId, prompt));
 

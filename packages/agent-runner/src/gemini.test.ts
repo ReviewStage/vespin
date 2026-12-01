@@ -479,3 +479,59 @@ it.effect("ends a prompt that hears nothing for the silence bound as failed, can
     assert.equal(receivedParams(agy.spawned[0], "session/cancel").length, 1);
   }),
 );
+
+it.effect(
+  "compacts the conversation with agy's own /compact once the prompt going is answered, a prompt of its own",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      const { agy, write, run } = yield* launch([{ prompts: [{}, {}] }], service);
+
+      yield* write(CONFIG);
+      yield* write(message("Run the tests.", LINE.FIRST));
+      yield* write({
+        type: INPUT_LINE.MESSAGE,
+        uuid: LINE.SECOND,
+        content: [{ type: "text", text: "/compact" }],
+        compact: true,
+      });
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      const prompts = receivedParams(agy.spawned[0], "session/prompt");
+      assert.deepEqual(prompts[1], {
+        sessionId: FAKE_SESSION,
+        prompt: [{ type: "text", text: "/compact" }],
+      });
+    }),
+);
+
+it.effect.each([
+  ["hands a message's picture to agy where it takes pictures", true, 1],
+  ["leaves a message's picture out where agy takes none", false, 0],
+] as const)("%s", ([_case, images, pictures]) =>
+  Effect.gen(function* () {
+    const service = fakeService();
+    const { agy, write, run } = yield* launch([{ images, prompts: [{}] }], service);
+
+    yield* write(CONFIG);
+    yield* write({
+      type: INPUT_LINE.MESSAGE,
+      uuid: LINE.FIRST,
+      content: [
+        { type: "text", text: "What is this?" },
+        {
+          type: "image",
+          source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" },
+        },
+      ],
+    });
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+    const [params] = receivedParams(agy.spawned[0], "session/prompt");
+    const sent = JSON.stringify(params);
+    assert.equal(
+      sent.includes('{"type":"image","data":"iVBORw0KGgo=","mimeType":"image/png"}'),
+      pictures === 1,
+    );
+  }),
+);
