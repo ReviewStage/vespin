@@ -510,31 +510,36 @@ it.effect("stops a prompt going by canceling it, its ask withdrawn, and ends as 
   }),
 );
 
-it.effect("ends a prompt that hears nothing for the silence bound as failed, canceling it", () =>
-  Effect.gen(function* () {
-    const service = fakeService(RUNNER_EVENT.ACCEPTED);
-    const { agy, write, run } = yield* launch([{ prompts: [{ hang: true }] }], service);
+it.effect(
+  "ends a prompt that hears nothing for Gemini's silence bound as failed, canceling it, and not a moment before",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService(RUNNER_EVENT.ACCEPTED);
+      const { agy, write, run } = yield* launch([{ prompts: [{ hang: true }] }], service);
 
-    yield* write(CONFIG);
-    yield* write(message("Run the tests.", LINE.FIRST));
-    yield* service.seen;
-    yield* TestClock.adjust(GEMINI_UNANSWERED.SILENCE_MS);
+      yield* write(CONFIG);
+      yield* write(message("Run the tests.", LINE.FIRST));
+      yield* service.seen;
+      // Note that a millisecond short of Gemini's own bound, past every other harness's, the prompt still goes.
+      yield* TestClock.adjust(GEMINI_UNANSWERED.SILENCE_MS - 1);
+      assert.deepEqual(receivedParams(agy.spawned[0], "session/cancel"), []);
+      yield* TestClock.adjust(1);
 
-    assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
-    const last = messagesOf(service.applied).at(-1);
-    assert.deepEqual(last, {
-      type: RUNNER_EVENT.END,
-      reason: RUNNER_END.FAILED,
-      detail: GEMINI_SILENT_DETAIL,
-    });
-    // The canceled prompt's answer is awaited, so it is posted before the launch's last event.
-    assert.deepEqual(messagesOf(service.applied).at(-2), {
-      type: GEMINI_EVENT.PROMPT_ENDED,
-      sessionId: FAKE_SESSION,
-      stopReason: "cancelled",
-    });
-    assert.equal(receivedParams(agy.spawned[0], "session/cancel").length, 1);
-  }),
+      assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+      const last = messagesOf(service.applied).at(-1);
+      assert.deepEqual(last, {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: GEMINI_SILENT_DETAIL,
+      });
+      // The canceled prompt's answer is awaited, so it is posted before the launch's last event.
+      assert.deepEqual(messagesOf(service.applied).at(-2), {
+        type: GEMINI_EVENT.PROMPT_ENDED,
+        sessionId: FAKE_SESSION,
+        stopReason: "cancelled",
+      });
+      assert.equal(receivedParams(agy.spawned[0], "session/cancel").length, 1);
+    }),
 );
 
 it.effect(

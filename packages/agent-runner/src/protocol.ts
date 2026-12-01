@@ -1257,10 +1257,11 @@ export const CURSOR_SILENT_DETAIL = `Cursor stopped answering for ${RUNNER_UNANS
 /**
  * How long a Gemini prompt may say nothing, while none of its tool calls
  * runs or waits on the member, before its launch gives up on the turn:
- * longer than every other harness's (`RUNNER_UNANSWERED`), since `agy`
- * says nothing while it retries a model call Google refused for the
- * moment, and Gemini 4 at its `xhigh` thinking level may think for
- * minutes before its first word. It stays well inside the turn's own
+ * longer than every other harness's (`RUNNER_UNANSWERED`), since Gemini 4
+ * at its `xhigh` thinking level may think for minutes before its first
+ * word, and `agy` is expected to say nothing while it retries a model call
+ * Google refused for the moment, as Cursor's SDK does (both unmeasured on
+ * a real key, STAG-7965). It stays well inside the turn's own
  * progress deadline (`TURN_DEADLINE.PROGRESS_MS`, fifteen minutes), so the
  * launch's words, rather than the sweep's, say why the turn ended.
  */
