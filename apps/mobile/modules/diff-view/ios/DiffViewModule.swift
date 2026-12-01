@@ -519,6 +519,8 @@ final class DiffLineCell: UICollectionViewCell {
       number.text = String(numbers[row])
       text.font = look.font
       text.textColor = look.text
+      // Note that a half's words wrap freely, because a cell reused from a hunk's header keeps that header's one line.
+      text.numberOfLines = 0
       text.lineBreakMode = look.wrap ? .byCharWrapping : .byClipping
       let colored = row < runs.count ? runs[row] : []
 
