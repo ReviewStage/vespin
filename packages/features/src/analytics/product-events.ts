@@ -79,7 +79,7 @@ export const PRODUCT_EVENT = {
   TAP_LAG: "tap:lag",
   /** A stretch of keys typed in an iOS composer, counted once the keys stop, by how many keys, on a rung of `productLoadCount`, and how long from each key landing in the field to JavaScript hearing it, its 95th percentile and its longest, each on a rung of `productLagMilliseconds`; never the words. */
   KEY_LAG: "key:lag",
-  /** A row's long press menu opened on the iOS app, counted once an open by how long from the finger landing to SwiftUI building the menu, as the system stamped both, on a rung of `productLagMilliseconds`; never which row or what the menu holds. Note that the system's own hold before a long press is recognized is in it. */
+  /** A row's long press menu opened on the iOS app, counted once an open by how long from the finger landing to SwiftUI building the menu, as the system stamped both, on a rung of `productLagMilliseconds`; never which row or what the menu holds. Note that SwiftUI builds a row's menu as the press begins to lift it, well before the long press's hold is over (about 150 ms on the rig), so it reads how long the main thread kept the finger waiting rather than the hold. */
   MENU_SHOWN: "menu:shown",
 } as const;
 
