@@ -295,8 +295,9 @@ patchedDependencies:
 # that is the tab bar controller's own child, where a stack in a tab stands
 # nested in that tab's `RNSTabsScreenViewController`. The patch adds the
 # screen's `hidesBottomBarWhenPushed` prop and has the stack move its tab's
-# bar along its push or pop, an interactive one undone where it is let go
-# (`apps/mobile/src/tab-stack.tsx`). Delete the fifth once a
+# bar along its push or pop, an interactive one undone where it is let go,
+# and the tab host's own `tabBarHidden` ending leaves the bar aside under such
+# a screen (`apps/mobile/src/tab-stack.tsx`). Delete the fifth once a
 # react-native-screens release moves a tab's bar for its stack's screens.
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 #

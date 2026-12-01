@@ -25,8 +25,24 @@ index 049fd22427b2bde17fd7ca59b8de65d0ee07b4b5..a9bd9df6f13154112d2aaebc816073a7
  #if !TARGET_OS_TV
    if (newScreenProps.statusBarHidden != oldScreenProps.statusBarHidden) {
      [self setStatusBarHidden:newScreenProps.statusBarHidden];
+diff --git a/ios/RNSScreenStack.h b/ios/RNSScreenStack.h
+index 9ae11c30f6aecae89b437d475c0d510e6b63b8c6..7c298991b19c5ac3e93008f57366569097add93e 100644
+--- a/ios/RNSScreenStack.h
++++ b/ios/RNSScreenStack.h
+@@ -10,6 +10,11 @@
+ 
+ NS_ASSUME_NONNULL_BEGIN
+ 
++/// Vespin: whether the screen in front of the selected tab's stack sets the tab's bar aside
++/// (`hidesBottomBarWhenPushed`), read by the tab host as its own `tabBarHidden` ends; NO with no tab selected,
++/// no stack in it, or below iOS 18.
++FOUNDATION_EXPORT BOOL RNSVespinSelectedTabStackHidesTabBar(UITabBarController *_Nullable tabBarController);
++
+ @interface RNSNavigationController : UINavigationController <RNSViewControllerDelegate,
+                                                              RNSTabsSpecialEffectsSupporting
+ #if !TARGET_OS_TV
 diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
-index 5da11964f5932cb44e1131c44a2480803c0a62b5..bd244b0cd6c0d8b1fe866320548099b0b4f498a3 100644
+index 5da11964f5932cb44e1131c44a2480803c0a62b5..1061d0f3a09001ae6ae3902813c2f2413942a75a 100644
 --- a/ios/RNSScreenStack.mm
 +++ b/ios/RNSScreenStack.mm
 @@ -19,6 +19,8 @@
@@ -38,10 +54,39 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..bd244b0cd6c0d8b1fe866320548099b0
  #import "RNSTabsScreenViewController.h"
  #import "UIScrollView+RNScreens.h"
  #import "UIView+RNSUtility.h"
-@@ -40,6 +42,58 @@ namespace react = facebook::react;
+@@ -39,6 +41,85 @@ namespace react = facebook::react;
+ 
  @end
  
- #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0) && !TARGET_OS_TV
++#if RNS_IPHONE_OS_VERSION_AVAILABLE(18_0) && !TARGET_OS_TV
++// Vespin: the tab bar controller's selected tab's own view controller, read through the UITab API where the tabs
++// stand as UITabs, where `selectedViewController` is not the source of truth.
++static UIViewController *_Nullable RNSVespinSelectedTabScreen(UITabBarController *tabBarController)
++    API_AVAILABLE(ios(18.0))
++{
++  return tabBarController.tabs.count > 0 ? tabBarController.selectedTab.viewController
++                                         : tabBarController.selectedViewController;
++}
++#endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0) && !TARGET_OS_TV
++
++BOOL RNSVespinSelectedTabStackHidesTabBar(UITabBarController *_Nullable tabBarController)
++{
++#if RNS_IPHONE_OS_VERSION_AVAILABLE(18_0) && !TARGET_OS_TV
++  if (@available(iOS 18.0, *)) {
++    UIViewController *tabScreen = tabBarController != nil ? RNSVespinSelectedTabScreen(tabBarController) : nil;
++    if (![tabScreen isKindOfClass:RNSTabsScreenViewController.class]) {
++      return NO;
++    }
++    for (UIViewController *child in tabScreen.childViewControllers) {
++      if ([child isKindOfClass:UINavigationController.class]) {
++        return static_cast<UINavigationController *>(child).topViewController.hidesBottomBarWhenPushed;
++      }
++    }
++  }
++#endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0) && !TARGET_OS_TV
++  return NO;
++}
++
 +// Vespin: UIKit honors a screen's `hidesBottomBarWhenPushed` only for a navigation controller that is the tab bar
 +// controller's own child, and a stack in a tab stands nested in that tab's RNSTabsScreenViewController, where UIKit
 +// ignores the flag, so the stack moves its tab's bar itself: along its push or pop, an interactive one included, and
@@ -63,9 +108,7 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..bd244b0cd6c0d8b1fe866320548099b0
 +    if (![tabBarController isKindOfClass:RNSTabBarController.class]) {
 +      return;
 +    }
-+    UIViewController *selected =
-+        tabBarController.tabs.count > 0 ? tabBarController.selectedTab.viewController : tabBarController.selectedViewController;
-+    if (selected != tabScreen) {
++    if (RNSVespinSelectedTabScreen(tabBarController) != tabScreen) {
 +      return;
 +    }
 +    RNSTabsHostComponentView *host = static_cast<RNSTabBarController *>(tabBarController).tabsHostComponentView;
@@ -94,10 +137,10 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..bd244b0cd6c0d8b1fe866320548099b0
 +#endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0) && !TARGET_OS_TV
 +}
 +
+ #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0) && !TARGET_OS_TV
  @interface RNSNavigationController () <RNSNavigationBarLayoutDelegate>
  @end
- #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(26_0) && !TARGET_OS_TV
-@@ -204,6 +258,13 @@ namespace react = facebook::react;
+@@ -204,6 +285,13 @@ namespace react = facebook::react;
  #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
  #endif // !TARGET_OS_TV
  
@@ -111,7 +154,7 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..bd244b0cd6c0d8b1fe866320548099b0
  - (void)willMoveToParentViewController:(UIViewController *)parent
  {
    [super willMoveToParentViewController:parent];
-@@ -340,6 +401,8 @@ namespace react = facebook::react;
+@@ -340,6 +428,8 @@ namespace react = facebook::react;
    [RNSScreenStackHeaderConfig willShowViewController:viewController
                                              animated:animated
                                            withConfig:screenView.findHeaderConfig];
@@ -269,6 +312,30 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..cb12337686fd0739d66ef3d3d30c8d3c
    __weak auto weakSelf = self;
    void (^notifyColumnPositioningDidChange)(void) = ^{
      auto strongSelf = weakSelf;
+diff --git a/ios/tabs/host/RNSTabsHostComponentView.mm b/ios/tabs/host/RNSTabsHostComponentView.mm
+index 84181aa79b089582453669d2382519435aeb37b0..f2435b9d781cbe235d43b73bffa06105bab2f655 100644
+--- a/ios/tabs/host/RNSTabsHostComponentView.mm
++++ b/ios/tabs/host/RNSTabsHostComponentView.mm
+@@ -15,6 +15,7 @@
+ #import "RNSConvert.h"
+ #import "RNSDefines.h"
+ #import "RNSLog.h"
++#import "RNSScreenStack.h"
+ #import "RNSTabBarController.h"
+ #import "RNSTabsBottomAccessoryComponentView.h"
+ #import "RNSTabsBottomAccessoryHelper.h"
+@@ -259,7 +260,10 @@ namespace react = facebook::react;
+     if (@available(iOS 18.0, *)) {
+       // Do not animate during the first render / when it's detached from the UI.
+       const BOOL shouldAnimate = [[_controller tabBar] window] != nil && _tabBarHiddenAnimationEnabled;
+-      [_controller setTabBarHidden:_tabBarHidden animated:shouldAnimate];
++      // Vespin: the host's own hiding ending leaves the bar aside where the selected tab's stack stands a screen
++      // in front that sets it aside, as the stack moved it (RNSScreenStack.mm).
++      const BOOL hidden = _tabBarHidden || RNSVespinSelectedTabStackHidesTabBar(_controller);
++      [_controller setTabBarHidden:hidden animated:shouldAnimate];
+     } else
+ #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0)
+     {
 diff --git a/lib/typescript/types.d.ts b/lib/typescript/types.d.ts
 index e0d252421edab7a289efc8b7287343b509c721a5..7e09c6c68c4c47abe88ab23694a30b37d385bdd7 100644
 --- a/lib/typescript/types.d.ts
