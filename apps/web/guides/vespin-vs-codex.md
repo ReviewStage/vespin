@@ -27,7 +27,7 @@ We build Vespin, so we have a stake in this. We checked every OpenAI fact below 
 | Where it runs | [CLI](https://learn.chatgpt.com/docs/cli), [IDE extension](https://learn.chatgpt.com/docs/ide), [ChatGPT desktop app](https://learn.chatgpt.com/docs/app), and [OpenAI's cloud](https://learn.chatgpt.com/docs/cloud), a workspace per task | A [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox) per agent, your Mac, or a Linux machine you add; opened from a Mac app or a web app |
 | Agents | Codex | Codex, Claude Code |
 | Model billing | [A ChatGPT plan, with credits to extend it, or an API key](https://learn.chatgpt.com/docs/pricing) outside the cloud | Your ChatGPT or Claude plan, or an OpenAI or Anthropic API key |
-| Price | [Plus at $20 a month](https://learn.chatgpt.com/docs/pricing) for the CLI, IDE, web, and cloud integrations; Free and Go get the desktop app | Free app. Cloud sandbox time past $10 a month per workspace is billed |
+| Price | [Plus at $20 a month](https://learn.chatgpt.com/docs/pricing) for the CLI, IDE, web, and cloud integrations; Free and Go get the desktop app | Free app. $10 of cloud usage a month included per workspace; more needs billing set up |
 | Start work from | Any of its surfaces, ChatGPT on your phone, [scheduled tasks](https://learn.chatgpt.com/docs/automations), Slack, and [`codex exec`](https://learn.chatgpt.com/docs/cli) in scripts and CI | Mac app, web app, Slack, and automations on a schedule or a GitHub or Sentry event |
 | Code review on GitHub | [Automatic code review](https://learn.chatgpt.com/docs/pricing) on Plus and up | Agents hear about failed checks and review comments on their own pull requests |
 | Git hosts for cloud work | [GitHub or GitLab](https://learn.chatgpt.com/docs/cloud) | GitHub |
@@ -41,13 +41,13 @@ What Vespin adds sits around the agent. A task holds its agents, sub-tasks, and 
 
 ## One agent or two
 
-Codex runs OpenAI's models. Vespin runs Codex and Claude Code, each on the plan or key you connect, so a Codex agent and a Claude Code agent can work on the same task, or one can review the other's pull request. If you never use Claude Code, this difference doesn't matter to you.
+Codex runs OpenAI's models. Vespin runs Codex and Claude Code, each on its own vendor's plan or key, so a Codex agent and a Claude Code agent can work on the same task, or one can review the other's pull request. If you never use Claude Code, this difference doesn't matter to you.
 
 ## Paying for it
 
-On Plus and up, Codex works in the CLI, the IDE, the web, and on iOS, and cloud tasks come out of the same allowance as local work. Free and Go get Codex in the desktop app. An API key works in the CLI and IDE at [API prices](https://learn.chatgpt.com/docs/pricing) but gets no cloud features.
+On Plus and up, Codex works in the CLI, the IDE, the web, and [on iOS](https://learn.chatgpt.com/docs/pricing), and cloud tasks come out of the same allowance as local work. Free and Go get Codex in the desktop app. An API key works in the CLI and IDE at [API prices](https://learn.chatgpt.com/docs/pricing) but gets no cloud features.
 
-Vespin runs Codex on your ChatGPT plan, Business plans included, or on an OpenAI API key, in the cloud or on your machines. You can add several plans and keys, and a turn starts on the first one with room. The app is free, and so are agents on your own machines. Cloud agents run in sandboxes, and each workspace gets $10 of sandbox time a month before it's billed.
+In the cloud, Vespin runs Codex on the ChatGPT plan, Business plans included, or OpenAI API key you connect. On your own machine, it uses Codex as signed in there. You can add several plans and keys, and a turn starts on the first one with room. The app is free, and so are agents on your own machines. Cloud agents run in sandboxes, and each workspace gets $10 of cloud usage a month, and more needs billing set up.
 
 ## Where the work runs
 
@@ -57,7 +57,7 @@ Vespin gives each cloud agent its own sandbox with a checkout of your repository
 
 ## Teams
 
-Codex's Business and Enterprise plans add admin controls, and a published cloud environment can be shared with your ChatGPT workspace.
+Codex's Business and Enterprise plans add [admin controls](https://learn.chatgpt.com/docs/administration), and a published cloud environment can be shared with your ChatGPT workspace.
 
 In Vespin, the workspace is shared by default. Teammates see each other's agents, can message them, and can fork one to carry on with their own plan. A Slack bot starts agents from a mention, and automations start them on a schedule or a GitHub or Sentry event.
 
