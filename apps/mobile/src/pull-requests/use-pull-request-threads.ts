@@ -4,7 +4,10 @@
  * The threads ride the conversation (`PULL_REQUEST_PART.CONVERSATION`), each
  * under the review it was opened in, held by the host while a screen showing
  * them is in focus (`usePullRequestParts`), as the pull request's page and a
- * thread's own screen hold it, so they share the one read.
+ * thread's own screen hold it, so they share the one read. The pull request's
+ * own part rides beside it for its head commit, which a thread's line is
+ * counted at, so a diff read at an older head can tell its lines no longer
+ * match.
  */
 
 import { PULL_REQUEST_PART } from "@repo/features/agent-view";
@@ -13,20 +16,30 @@ import { landedAnswer } from "@repo/host/app-state-reads";
 import { useMemo } from "react";
 import { type PullRequestKey, usePullRequestParts } from "./use-pull-request.js";
 
-/** The one part the threads are read from. */
-const THREAD_PARTS = [PULL_REQUEST_PART.CONVERSATION] as const;
+/** The parts the threads and the head they stand at are read from. */
+const THREAD_PARTS = [PULL_REQUEST_PART.PULL_REQUEST, PULL_REQUEST_PART.CONVERSATION] as const;
 
 /** No threads, the same array every draw, so a diff is not read again for want of them. */
 const NO_THREADS: readonly ReviewThread[] = [];
 
-/** The review threads of the pull request `key` names, in the conversation's order; none until the conversation is read, or where its read failed. */
-export function usePullRequestThreads(key: PullRequestKey): readonly ReviewThread[] {
-  const conversation = landedAnswer(
-    usePullRequestParts(key, THREAD_PARTS).conversation,
-  )?.pullRequest;
+/** A pull request's review threads, and the head commit their lines are counted at. */
+export interface PullRequestThreads {
+  /** The threads, in the conversation's order; none until the conversation is read, or where its read failed. */
+  readonly threads: readonly ReviewThread[];
+  /** The pull request's head commit, where its part was read and it is still open. */
+  readonly headSha: string | undefined;
+}
 
-  return useMemo(
+/** The review threads of the pull request `key` names, and the head they stand at. */
+export function usePullRequestThreads(key: PullRequestKey): PullRequestThreads {
+  const parts = usePullRequestParts(key, THREAD_PARTS);
+  const conversation = landedAnswer(parts.conversation)?.pullRequest;
+  const headSha = landedAnswer(parts.pullRequest)?.pullRequest?.merging?.headSha;
+
+  const threads = useMemo(
     () => conversation?.conversation.flatMap((entry) => entry.threads ?? []) ?? NO_THREADS,
     [conversation],
   );
+
+  return { threads, headSha };
 }

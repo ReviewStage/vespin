@@ -1,5 +1,6 @@
 // pull-request-files-screens.tsx -- the files one pull request changes, on a screen of its own pushed from the pull request's page: one list in the tree's order, each file its letter, name, lines and folder, and a search by path; each file's diff on a screen of its own, drawn natively, stepping to the file before or after it, its review threads standing under their lines, each opening on its own screen.
 
+import type { ReviewThread } from "@repo/features/agent-wire";
 import {
   CHANGES_WORDS,
   changesLine,
@@ -32,13 +33,16 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { openInSafari } from "../open-link.js";
 import type { PullRequestKey } from "../pull-requests/use-pull-request.js";
 import { usePullRequestChanges } from "../pull-requests/use-pull-request-changes.js";
 import { usePullRequestThreads } from "../pull-requests/use-pull-request-threads.js";
 import { useFileViewed, usePullRequestViewed } from "../pull-requests/use-pull-request-viewed.js";
 import { useOnOwnTab } from "../tab-route.js";
+
+/** No threads, the same array every draw, which a file's diff stands while its patch was read at an older head than its threads. */
+const NO_THREADS: readonly ReviewThread[] = [];
 
 /** What the screen says in the panel's words, beyond the changes' own (`CHANGES_WORDS`). */
 const FILES_WORDS = {
@@ -262,7 +266,7 @@ export function PullRequestFileScreen() {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const changes = usePullRequestChanges(key);
   const viewed = useFileViewed(key, path);
-  const threads = usePullRequestThreads(key);
+  const live = usePullRequestThreads(key);
   const onOwnTab = useOnOwnTab();
   const [wrap, setWrap] = useState(true);
   // The files whose folded diff was asked for by Show diff, by path, held while the screen stands.
@@ -325,6 +329,16 @@ export function PullRequestFileScreen() {
       </Stack.Toolbar>
     </>
   );
+
+  // Note that a push moves the threads' lines before the patch read at the older head is read again, so the threads stand only on a patch read at their head, and a new head reads the files again.
+  const current =
+    live.headSha === undefined || changes.headSha === undefined || live.headSha === changes.headSha;
+
+  const threads = current ? live.threads : NO_THREADS;
+
+  useEffect(() => {
+    if (!current) void changes.refresh();
+  }, [current, live.headSha]);
 
   const notice = file === undefined ? undefined : fileNotice(file);
   const folded = file !== undefined && startsCollapsed(file) && !unfolded.has(file.path);

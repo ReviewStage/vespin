@@ -81,7 +81,9 @@ export interface DrawnDiff {
 /** What a thread's row says: who started it and the first line of their words, then how many replies follow it, and whether it is resolved or outdated. */
 function threadWords(thread: ReviewThread, placed: boolean): string {
   const first = thread.comments[0];
-  const opening = first?.body.split("\n").find((line) => line.trim() !== "") ?? "";
+  // Note that a comment GitHub rendered keeps its words in `markdown`, its `body` left empty, as the thread's own screen reads it.
+  const words = first?.markdown ?? first?.body ?? "";
+  const opening = words.split("\n").find((line) => line.trim() !== "") ?? "";
   const replies = thread.comments.length - 1 + thread.more;
 
   const marks = [

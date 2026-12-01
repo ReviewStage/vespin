@@ -95,3 +95,14 @@ it("draws a tab to the next four-column stop, in a row and a hunk's header alike
     ["@@ -1 +1 @@ a   b", "ab  c", "abcd    e"].join("\n"),
   );
 });
+
+// Note that the regression this catches is a live thread's row saying no words, since GitHub's rendering leaves `body` empty and its words in `markdown`.
+it("says a thread's opening words from its markdown where GitHub rendered them", () => {
+  const patch = ["@@ -3 +3 @@", "-old", "+new"].join("\n");
+  const rendered = thread(DIFF_SIDE.RIGHT, 3, "");
+  const comment = { ...rendered.comments[0]!, html: "<p>Why this?</p>", markdown: "Why this?" };
+
+  const drawn = drawnDiff(patch, [{ ...rendered, comments: [comment] }], "src/a.ts");
+
+  expect(drawn?.columns.text.split("\n").at(-1)).toContain("Why this?");
+});
