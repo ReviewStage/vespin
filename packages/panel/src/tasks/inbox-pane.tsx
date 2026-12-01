@@ -79,7 +79,6 @@ import {
   useMenu,
   useMinute,
 } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -530,7 +529,7 @@ function Waiting({ on }: { on: InboxItem["startedBy"] }): React.JSX.Element | nu
 
   return (
     <span className="inbox-waiting-on text-muted-foreground" data-inbox-waiting="">
-      Waiting on {actorName(starter, { sentence: true })}
+      Waiting on <ActorRef actor={starter} sentence chip />
     </span>
   );
 }
@@ -787,11 +786,7 @@ function ThreadEvent({
  * end (`DraftReply`) holding its controls saying so already.
  */
 function AskMarker({ on }: { on: InboxItem["startedBy"] }): React.JSX.Element | null {
-  const starter = usePerson(on);
-
-  if (on === undefined) return null;
-
-  return <WaitingMarker on={actorName(starter, { sentence: true })} />;
+  return on === undefined ? null : <WaitingMarker on={on} />;
 }
 
 /**

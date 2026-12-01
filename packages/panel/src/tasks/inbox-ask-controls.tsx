@@ -38,6 +38,7 @@ import {
   type InboxField,
   type InboxForm,
   type InboxItem,
+  type InboxPerson,
   type InboxReadAsk,
   NONE_OF_THESE,
   optionsCarryMedia,
@@ -76,8 +77,10 @@ import {
 import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, GLYPH, Undo2Icon } from "@repo/ui/icons";
 import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
+import { ActorRef } from "../actor-ref.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { MarkdownMessage } from "../markdown-message.js";
+import { usePerson } from "../member-directory.js";
 import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { type FormTextDoors, type FormTextProps, InboxFormText } from "./inbox-form-text.js";
 import { OptionCardMedia } from "./inbox-option-media.js";
@@ -1176,11 +1179,15 @@ export function WithdrawnWhy({ reason }: { reason: string | undefined }): React.
   );
 }
 
-/** The quiet words an ask waiting on someone else ends its message with: "Waiting on" them. */
-export function WaitingMarker({ on }: { on: string }): React.JSX.Element {
+/** The quiet words an ask waiting on someone else ends its message with: "Waiting on" them, named by their chip, which hangs their card and opens their page. */
+export function WaitingMarker({ on }: { on: InboxPerson }): React.JSX.Element {
+  const person = usePerson(on);
+
   return (
     <span data-inbox-marker="">
-      <QuietWords>Waiting on {on}</QuietWords>
+      <QuietWords>
+        Waiting on <ActorRef actor={person} sentence chip />
+      </QuietWords>
     </span>
   );
 }

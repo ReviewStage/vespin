@@ -3,9 +3,10 @@
  *
  * An Inbox feed lists entries from many places, a Manager's chat and many
  * tasks, so each card's head names its place, as a channel's line heads a
- * thread in Slack's Threads: the place's name alone, small, drawn as a
- * mention's pill (`InlineRef`'s pill look) with no glyph, face, or dot, a
- * press that opens it, its name in the muted ink. While something of the
+ * thread in Slack's Threads: the place's name, small, drawn as the chip a
+ * mention of it draws (`InlineRef`'s pill look), led by its mark (`glyph`),
+ * the task's status or the Manager's face, a press that opens it, its name
+ * in the muted ink. While something of the
  * entry is new to the reader (`unread`) the name stands in the emphasis
  * weight and the foreground ink. Where the entry needs the reader, an ask
  * waiting on them or a mention of them, as the Inbox's count counts it,
@@ -77,12 +78,13 @@ function FeedCardFrame({
 
 /**
  * One entry of a feed in its card: `place` (the Manager's or the task's
- * name), which `onOpenPlace` opens, over `children`, the entry's messages;
+ * name) as its chip, led by `glyph`, which `onOpenPlace` opens, over `children`, the entry's messages;
  * what it needs of the reader (`need`) after the place, which also washes
  * the card faintly in the attention ink, and `actions` at the head's end.
  */
 export function FeedCard({
   place,
+  glyph,
   onOpenPlace,
   unread = false,
   need,
@@ -93,6 +95,8 @@ export function FeedCard({
 }: {
   /** Where the entry stands: the Manager's name, or the task's. */
   place: string;
+  /** The mark its place's chip leads with, as a mention of the place leads with it: the task's status, or the Manager's face; none for the name alone. */
+  glyph?: ReactNode;
   /** Opens where the entry stands: the Manager's chat, or the task. */
   onOpenPlace: () => void;
   /** Whether something of the entry is new to the reader, which sets its place's name in the emphasis weight. */
@@ -119,6 +123,7 @@ export function FeedCard({
               look={INLINE_REF_LOOK.PILL}
               fit={INLINE_REF_FIT.LINE}
               tone={unread ? INLINE_REF_TONE.STRONG : INLINE_REF_TONE.QUIET}
+              glyph={glyph}
               label={place}
               onPress={onOpenPlace}
               hint={false}
