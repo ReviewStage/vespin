@@ -648,13 +648,16 @@ internal struct SideMarginsModifier: ViewModifier, Record {
 /// is told of. So the last rows of the results stood behind the field, and a
 /// short list could not scroll them clear (STAG-7938). So the list carries a
 /// probe that, each time the keyboard settles or the list is laid out, finds
-/// the search field taking the keyboard's words and, where it stands on the keyboard
+/// its screen's search bar while its field takes the keyboard's words and, where it stands on the keyboard
 /// over the list's lower half, measures how far it reaches above the
 /// keyboard's top; that room is the list's extra bottom margin, so every row
 /// scrolls up to the field's top edge, as the keyboard's own inset brings
 /// them to the keyboard's. Nothing is measured by hand: the field's frame and
 /// the keyboard's are UIKit's own, so the room follows any field height,
-/// text size, or keyboard.
+/// text size, or keyboard. Note that iOS 26 publishes no guide for the
+/// floating field: the keyboard layout guide covers the keyboard alone, and
+/// the safe area leaves the field out, which is the bug itself, so its
+/// height is read from the search bar the screen's navigation item holds.
 internal struct FloatingFieldRoomModifier: ViewModifier, Record {
   func body(content: Content) -> some View {
     content.modifier(FloatingFieldRoom())
@@ -748,13 +751,12 @@ private final class FloatingFieldRoomView: UIView {
   }
 
   private func fieldRoom() -> CGFloat {
-    guard let window, let keyboard, let list = nearestScrollViews().first,
-      let field = FocusedField.find(), field.window === window, !field.isDescendant(of: list)
+    // Note that the field is the screen's own search controller's, taking the keyboard's words, so a composer docked on the keyboard, which already leaves its own room under the rows (`GlassDock`), never counts.
+    guard let window, let keyboard, let list = nearestScrollViews().first, let bar = focusedSearchBar(),
+      bar.window === window
     else { return 0 }
     let screen = window.windowScene?.screen ?? window.screen
     let keyboardTop = window.convert(keyboard, from: screen.coordinateSpace).minY
-    // Note that only a search bar's field counts, since a composer docked on the keyboard already leaves its own room under the rows (`GlassDock`).
-    guard let bar = searchBar(holding: field) else { return 0 }
     let listFrame = list.convert(list.bounds, to: nil)
     let fieldFrame = bar.convert(bar.bounds, to: nil)
     // Note that only a field standing on the keyboard over the list's lower half takes room, so a field over the list's top, such as an iPad column's, or one the keyboard covers, takes none.
@@ -764,12 +766,23 @@ private final class FloatingFieldRoomView: UIView {
     return max(0, min(keyboardTop, listFrame.maxY) - fieldFrame.minY)
   }
 
-  /// The search bar a focused field stands in, which holds its glass; none for any other field.
-  private func searchBar(holding field: UIView) -> UISearchBar? {
-    var ancestor = field.superview
-    while let current = ancestor {
-      if let bar = current as? UISearchBar { return bar }
-      ancestor = current.superview
+  /// The search bar of the search controller the probe's screen stands, while its field takes the keyboard's words; none otherwise.
+  ///
+  /// Note that the screen is found up the responder chain, as the stack's
+  /// scroll edge finds it, past the `Host`'s hosting controller to the
+  /// first view controller whose navigation item holds a search
+  /// controller, as a react-native-screens screen does for the Stack's
+  /// search bar, a search tab's included, whose field iOS 26 floats on the
+  /// keyboard. Only a field holding the focus is the one standing there,
+  /// since a search tab's field at rest stands in the tab bar's place,
+  /// which the safe area already leaves room for.
+  private func focusedSearchBar() -> UISearchBar? {
+    var responder: UIResponder? = next
+    while let current = responder {
+      if let search = (current as? UIViewController)?.navigationItem.searchController {
+        return search.searchBar.searchTextField.isFirstResponder ? search.searchBar : nil
+      }
+      responder = current.next
     }
     return nil
   }
@@ -794,28 +807,6 @@ enum SettledKeyboard {
     center.addObserver(forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main, using: settled)
     center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main, using: settled)
     center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in frame = nil }
-  }
-}
-
-/// The text field holding the keyboard's words, found by the responder chain's own first responder.
-private enum FocusedField {
-  /// The first responder the last search found, only ever touched on the main actor.
-  nonisolated(unsafe) fileprivate static weak var found: UIResponder?
-
-  /// The field taking the keyboard's words, where a text field takes them.
-  @MainActor
-  static func find() -> UITextField? {
-    found = nil
-    // Note that an action sent to no target reaches the first responder, which UIKit offers no other public way to ask for.
-    UIApplication.shared.sendAction(#selector(UIResponder.vespinTakeFocusedField), to: nil, from: nil, for: nil)
-    return found as? UITextField
-  }
-}
-
-extension UIResponder {
-  /// Answers the focused field's search with the first responder itself.
-  @objc fileprivate func vespinTakeFocusedField() {
-    FocusedField.found = self
   }
 }
 
