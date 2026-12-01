@@ -98,10 +98,11 @@ simulator_udid() {
             node -e '
               const [version, name] = process.argv.slice(1);
               const { runtimes } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-              const found = runtimes.find((runtime) =>
+              const runs = (runtime) =>
                 runtime.platform === "iOS"
-                && (runtime.version === version || runtime.version.startsWith(`${version}.`))
-                && (runtime.supportedDeviceTypes ?? []).some((type) => type.name === name));
+                && (runtime.supportedDeviceTypes ?? []).some((type) => type.name === name);
+              const found = runtimes.find((runtime) => runtime.version === version && runs(runtime))
+                ?? runtimes.find((runtime) => runtime.version.startsWith(`${version}.`) && runs(runtime));
               process.stdout.write(found ? found.identifier : "");
             ' "$version" "$name")
         [[ -n "$runtime" ]] || {
