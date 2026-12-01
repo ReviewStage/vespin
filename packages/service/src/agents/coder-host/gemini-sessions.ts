@@ -25,7 +25,11 @@
  *   the agent's own home in its sandbox before the runner reads its config
  *   (`HarnessLaunch`'s `homeFiles`), readable by the agent's user alone and
  *   never in its checkout or on its drive, with no key and no swap, and the
- *   config says so (`plan`). Google's terms let `agy` alone use the sign-in,
+ *   config says so (`plan`). A plan's launch into a running sandbox whose
+ *   run never held the sign-in stops it first (`writesSignIn`), so nothing a
+ *   teammate ran there before the plan was connected, when they could still
+ *   reach its shells, sees the sign-in; from then on its sandbox is its
+ *   starter's alone (`../agent-reach.ts`'s `reachesAgentSandbox`). Google's terms let `agy` alone use the sign-in,
  *   so the service never calls Google with it nor refreshes it: `agy`
  *   refreshes it in place, and nothing of it is read back. A launch where
  *   `agy` could not sign in on it ends in words that ask for a new sign-in,
@@ -98,7 +102,7 @@ import {
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import { experimentOnIn } from "../workspace-experiment-on.js";
-import { launchPayerOf, roomAfterLimit } from "./agent-runtime-choice.js";
+import { launchPayerOf, nextTurnPayerOf, roomAfterLimit } from "./agent-runtime-choice.js";
 import { apiKeyLaunchOn } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { geminiCommandRoute } from "./harness-commands.js";
@@ -330,9 +334,19 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     return Effect.as(Effect.andThen(experimentHeld(agent), asked), { lines: [choice] });
   };
 
+  // Whether the next launch runs on its starter's plan, whose sign-in it writes into the sandbox, chosen as the launch will choose it but recorded nowhere.
+  const writesSignIn = (agent: Agent) =>
+    agent.machine === AGENT_MACHINE.DEVICE
+      ? Effect.succeed(false)
+      : Effect.map(
+          nextTurnPayerOf(userId, MODEL_PROVIDER.GOOGLE),
+          (next) => next.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION,
+        );
+
   return {
     harness: RUNNER_HARNESS.GEMINI,
     sessionsOnDisk: true,
+    writesSignIn,
     sessionsInPlace: true,
     cutsSession: false,
     launch,

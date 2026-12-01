@@ -272,6 +272,26 @@ const PLAN_ROW: Partial<
   },
 };
 
+/**
+ * How long a Google AI plan's limit stands where Google named no reset, as
+ * its 429 names none (`gemini-moments.ts`), before a launch tries the plan
+ * again: a limit with no reset would otherwise stand until a turn found it
+ * lifted, which none would where a key pays meanwhile, since every launch
+ * passes a limited plan over. An hour, unmeasured on a real plan.
+ */
+const GEMINI_PLAN_LIMIT_RETRY = Duration.hours(1);
+
+/** When a reached limit of a payer's plan resets where its harness named none: a Google AI plan's after its retry bound; none for any other, whose limits name their resets. */
+function unnamedPlanReset(
+  payer: AgentPayer | undefined,
+  status: string,
+  now: number,
+): number | undefined {
+  return payer === AGENT_PAYER.GEMINI_SUBSCRIPTION && status === PROVIDER_KEY_STATUS.LIMIT_REACHED
+    ? now + Duration.toMillis(GEMINI_PLAN_LIMIT_RETRY)
+    : undefined;
+}
+
 /** The API key row of the agent's model's provider, which pays for an agent on its starter's key. */
 function apiKeyRowOf(
   model: string,
@@ -671,6 +691,7 @@ function landWrite(
           : PLAN_ROW[applying.payer];
 
       if (row === undefined || subscriptionId === undefined) return Effect.void;
+      const resetsAt = write.resetsAt ?? unnamedPlanReset(applying.payer, write.status, now);
 
       return setPlanStatus(
         target.userId,
@@ -679,7 +700,7 @@ function landWrite(
         ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED
           ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
           : write.status,
-        write.resetsAt === undefined ? undefined : new Date(write.resetsAt),
+        resetsAt === undefined ? undefined : new Date(resetsAt),
         new Date(write.turnOpenedAt ?? now),
         new Date(now),
         subscriptionId,

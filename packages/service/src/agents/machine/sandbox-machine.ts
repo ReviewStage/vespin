@@ -859,8 +859,34 @@ const HOME_WRITE_SCRIPT = [
   'exit "$copied"',
 ].join("\n");
 
+/**
+ * The tag a sandbox carries naming the run its home files were written in
+ * (`writeHomeFiles`), which only the service writes, through the provider's
+ * API, so nothing inside the sandbox can claim a run held them; a run
+ * resumed since is another and reads as none (`homeFilesHeld`).
+ */
+const HOME_FILES_TAG = "homeFilesRun";
+
 /** How much of a failed copy's stderr the log keeps: its paths and `install`'s words, never a file's, which no step prints. */
 const HOME_COPY_STDERR_CHARS = 500;
+
+/**
+ * The sandbox marked as holding home files for its running run
+ * (`HOME_FILES_TAG`), its tags written whole with the mark beside what it
+ * carries. A mark not written is logged and passed over: the next launch
+ * that writes them reads the run as never holding them, and stops it first.
+ */
+const homeFilesMarked = (api: SandboxService, place: MachinePlace) =>
+  Effect.gen(function* () {
+    const standing = yield* api.get(place.name);
+
+    if (standing === undefined) return;
+    yield* api.updateTags(place.name, { ...standing.tags, [HOME_FILES_TAG]: place.running });
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`The agent's home files' run was not marked: ${failure._tag}`),
+    ),
+  );
 
 /**
  * The files written under the agent's home in the sandbox given, as
@@ -902,7 +928,8 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
         ],
       });
 
-      if (ran.exitCode === 0) return;
+      if (ran.exitCode === 0) return yield* homeFilesMarked(api, place);
+
       yield* Effect.logWarning(
         `The agent's home files were not written: exit ${ran.exitCode}, stderr: ${ran.stderr.slice(-HOME_COPY_STDERR_CHARS)}`,
       );
@@ -975,6 +1002,10 @@ export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
     writeFiles: (place, files) => api.writeFiles(place, files),
 
     writeHomeFiles: (place, files) => homeFilesWritten(api, place, files),
+
+    homeFilesHeld: (found) =>
+      found.running !== undefined &&
+      keptOf(found).sandbox.tags?.[HOME_FILES_TAG] === found.running.running,
 
     // Note that a sandbox's runner reads every line past its config from us, so a line written
     // here is a caller's mistake, refused loudly rather than written where nothing reads it.

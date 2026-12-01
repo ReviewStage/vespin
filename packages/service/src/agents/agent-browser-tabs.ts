@@ -8,9 +8,10 @@
  * agent whose browser holds it and, for one on a task, that task too
  * (`agentVisibleTo`, `@repo/database/models/agent-browser-tabs`), whether the
  * place names the agent or the task; any other reads as not found. Driving a
- * tab acts in the agent's browser, so it is held to who controls the agent
- * (`controlsAgent`): its starter alone for one on the starter's own GitHub
- * token.
+ * tab acts in the agent's browser, so it is held to who reaches its sandbox
+ * (`reachesAgentSandbox`): its starter alone for one on the starter's own
+ * GitHub token, or one a plan of its starter's alone may pay for, whose
+ * sign-in a browser's `file://` page could read.
  *
  * A takeover stands for `BROWSER_TAKEOVER_HOLD_MS` past the member's last
  * take or renewal, as the Browser tab's live view writes it
@@ -58,7 +59,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { controlsAgent, reachedAgentById } from "./agent-reach.js";
+import { reachedAgentById, reachesAgentSandbox } from "./agent-reach.js";
 import { BROWSER_UNREACHABLE } from "./browser/agent-browser.js";
 import { connectRestoring } from "./browser/restore-tabs.js";
 
@@ -141,7 +142,9 @@ const openedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Option.isNone(visible)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (!(yield* hostedStoreOrUnavailable(reachesAgentSandbox(userId, agent)))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
 
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
 
@@ -246,7 +249,10 @@ export const takeOverAgentBrowserTab = /* @__PURE__ */ Effect.fnUntraced(functio
 ) {
   const { tab, agent } = yield* reachedTab(userId, place, tabId);
 
-  if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (!(yield* hostedStoreOrUnavailable(reachesAgentSandbox(userId, agent)))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
+
   const now = yield* DateTime.nowAsDate;
   const heldUntil = new Date(now.getTime() + BROWSER_TAKEOVER_HOLD_MS);
   // Note that a tab another member drives is answered as it stands, their takeover named, rather than refused.

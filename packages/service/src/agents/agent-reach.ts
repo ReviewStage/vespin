@@ -121,6 +121,28 @@ export function controlsAgent(
 }
 
 /**
+ * Whether the account may reach the agent's sandbox itself: open or use a
+ * shell or a run action in it, reach its ports, or drive or open a tab of
+ * its browser. As `controlsAgent` says, and for an agent a plan its starter
+ * alone writes to could pay for (`writesToAgent`), its starter alone, since
+ * that plan's sign-in is written into the sandbox for the harness to read
+ * (`coder-host/gemini-sessions.ts`), where a shell, as root, or a browser's
+ * `file://` page reads it too. An agent the account reads no routing of is
+ * reached by none.
+ */
+export const reachesAgentSandbox = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agent: Pick<Agent, "id" | "userId" | "githubAccess" | "machine">,
+): Effect.fn.Return<boolean, StoreFailure, DatabaseServices> {
+  if (!controlsAgent(userId, agent)) return false;
+
+  if (agent.userId === userId) return true;
+  const routing = yield* readAgentRouting(userId, agent.id);
+
+  return Option.isSome(routing) && (yield* writesToAgent(userId, agent, routing.value));
+});
+
+/**
  * Whether the account may continue or fork the agent: any member who
  * reaches it, but only its starter for one that runs on the starter's own
  * GitHub token, whose work is copied on that token. One on its starter's own

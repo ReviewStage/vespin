@@ -47,6 +47,7 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
     discard: (found) => of(found.machine).discard(found),
     writeFiles: (place, files) => of(place.machine).writeFiles(place, files),
     writeHomeFiles: (place, files) => of(place.machine).writeHomeFiles(place, files),
+    homeFilesHeld: (found) => of(found.machine).homeFilesHeld(found),
     writeLine: (handle, text) => of(handle.machine).writeLine(handle, text),
     wrote: (handle, text) => of(handle.machine).wrote(handle, text),
     runnerExit: (handle, within) => of(handle.machine).runnerExit(handle, within),

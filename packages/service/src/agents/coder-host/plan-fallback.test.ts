@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { GEMINI_EVENT, RUNNER_END, RUNNER_ENV, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import {
+  type Agent,
   createAgent,
   latestTurnsOfReached,
   readAgentRouting,
@@ -35,6 +36,7 @@ import {
   DEVICE_AGENT_LINE_KIND,
   deviceAgentLaunchSecretsSchema,
 } from "@repo/features/device-agent-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -78,6 +80,7 @@ import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
+import { nextTurnPayerOf } from "./agent-runtime-choice.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
 import { geminiSessions } from "./gemini-sessions.js";
@@ -655,6 +658,65 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         );
 
         assert.deepEqual([turn?.status, agentFailureOf(turn)], [TURN_STATUS.SETTLED, undefined]);
+      }),
+  );
+
+  it.effect(
+    "a Google AI plan's limit Google named no reset for is passed over for an hour, and a teammate's line its starter's plan no longer admits is not handed on",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const spec = HARNESS[CONVERSATION_RUNTIME.GEMINI];
+
+        // The turn the plan's 429 cuts short, and whether its line went on to a second launch.
+        const limitedTurn = (sentBy: (agent: Agent) => ReturnType<typeof writtenLine>) =>
+          Effect.gen(function* () {
+            const run = yield* accountWith(CONVERSATION_RUNTIME.GEMINI, false, FALLBACK.API_KEY);
+            const post = yield* eventsRoute(reaching(run.userId, run.sessions));
+            const sent = yield* sentBy(run.agent);
+            const opened = yield* run.sessions.open(sent);
+            assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+            yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+            const [first] = yield* run.launches;
+            assert.ok(first !== undefined);
+            const limited = numbered(first.firstSequence, spec.limited(sent.lineId, 0));
+            run.sequence.next = first.firstSequence + limited.length;
+            assert.equal(yield* post(first, limited), 200);
+
+            return { ...run, relaunched: (yield* run.launches).length === 2 };
+          });
+
+        const own = yield* limitedTurn((agent) => writtenLine(agent, "Fix the invitations."));
+        assert.equal(own.relaunched, true);
+
+        // The payer a launch would choose, read under the deployment's ring, which a plan's sign-in opens under.
+        const next = nextTurnPayerOf(own.userId, MODEL_PROVIDER.GOOGLE).pipe(
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+        );
+
+        const onKey = yield* next;
+        yield* TestClock.adjust(Duration.hours(1));
+        const onPlan = yield* next;
+
+        assert.deepEqual(
+          [onKey.payer, onPlan.payer],
+          [AGENT_PAYER.API_KEY, AGENT_PAYER.GEMINI_SUBSCRIPTION],
+        );
+
+        const teammates = yield* limitedTurn((agent) =>
+          Effect.gen(function* () {
+            const teammate = `user-${randomUUID()}`;
+            yield* Effect.flatMap(Database, (db) =>
+              db
+                .insert(user)
+                .values({ id: teammate, name: "Teammate", email: `${teammate}@app.test` }),
+            );
+
+            return yield* writtenLine(agent, "Fix the invitations.", teammate);
+          }),
+        );
+
+        assert.equal(teammates.relaunched, false);
       }),
   );
 

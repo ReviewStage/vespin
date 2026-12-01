@@ -20,6 +20,7 @@ import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { Sandbox } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
+import { reachesAgentSandbox } from "../agents/agent-reach.js";
 import { agentSandboxName } from "../agents/agent-sandbox-open.js";
 import { AgentBrowser, agentBrowserOver } from "../agents/browser/agent-browser.js";
 import { connectRestoring } from "../agents/browser/restore-tabs.js";
@@ -64,6 +65,7 @@ export const browserLiveDependencies: Effect.Effect<
           Effect.provide(context),
         ),
     },
+    drives: (userId, agent) => run(reachesAgentSandbox(userId, agent)),
     takeOver: (tabId, userId, heldUntil, now) =>
       run(takeOverBrowserTab(tabId, userId, heldUntil, now)),
     renew: (tabId, userId, heldUntil, now) =>

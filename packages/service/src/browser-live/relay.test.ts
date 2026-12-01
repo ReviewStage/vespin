@@ -18,6 +18,7 @@ import {
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { type Cause, Duration, Effect, Fiber, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { controlsAgent } from "../agents/agent-reach.js";
 import { agentBrowserOver } from "../agents/browser/agent-browser.js";
 import { SERVER_AGENT_TOOL } from "../events/server-events.js";
 import { Sync, type SyncService } from "../sync/watch.js";
@@ -196,6 +197,7 @@ function world(
     readTab: () => Effect.sync(() => Option.fromUndefinedOr(row)),
     sessionOf: () => Effect.succeed(options.session ?? Option.some(SESSION)),
     browser,
+    drives: (userId, agent) => Effect.succeed(controlsAgent(userId, agent)),
     takeOver: (_tab, userId, heldUntil, now) =>
       Effect.sync(() => {
         const driver = drivenBy(now);

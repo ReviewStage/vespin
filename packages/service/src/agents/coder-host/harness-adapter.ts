@@ -67,6 +67,15 @@ interface HarnessAdapter {
   readonly sessionsInPlace?: true;
   /** Whether a launch may cut its session before a line a rewind dropped; one that cannot (Gemini's) opens afresh on a rewind, handed the conversation as the rewind cut it. None for one that can. */
   readonly cutsSession?: false;
+  /**
+   * Whether the launch about to run writes a sign-in of its starter's alone
+   * into its place, as Gemini's on its starter's Google AI plan does, read
+   * without choosing the launch's payer, so a running place whose run never
+   * held one is stopped first and resumed fresh (`runner-sessions.ts`'s
+   * `placeStoppedFirst`), ending every shell and process a teammate may have
+   * left in it; none for a harness that writes no such sign-in.
+   */
+  readonly writesSignIn?: (agent: Agent) => Effect.Effect<boolean, AdapterFailure, RunnerServices>;
   /** The credential a launch on a machine of the layout given starts with, read afresh for every launch. */
   readonly launch: (
     agent: Agent,

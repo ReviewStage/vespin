@@ -2651,6 +2651,34 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       });
 
     /**
+     * The place a launch resumes: the one found, but stopped first where it
+     * runs and the launch writes a sign-in of its starter's alone into a run
+     * that never held one (`writesSignIn`, `homeFilesHeld`), as a run begun
+     * before the starter connected the plan, while a teammate could still
+     * reach its shells, so it comes back with none of what ran in it
+     * before, every shell and process a teammate may have left there ended;
+     * its drive, which holds the agent's checkout and the harness's sessions,
+     * outlives the stop. Read again once it reads stopped; none where it is gone.
+     */
+    const placeStoppedFirst = (found: FoundPlace, agent: Agent, sessionId: string) =>
+      Effect.gen(function* () {
+        const { running } = found;
+
+        if (running === undefined || harness.writesSignIn === undefined) return found;
+
+        if (machine.homeFilesHeld(found) || !(yield* harness.writesSignIn(agent))) return found;
+        yield* Effect.logInfo(
+          `A ${HARNESS_SPEC[harness.harness].name} launch stops its sandbox before it first writes its starter's sign-in`,
+        );
+        yield* machine.stop(running);
+        yield* recordedSandboxStopped(agentSandboxName(sessionId));
+        // Note that Vercel answers a stop before it ends, so the place is read once it reads stopped, to be resumed rather than launched into.
+        yield* settledStopped(sessionId);
+
+        return Option.getOrUndefined(yield* machine.findPlace(userId, sessionId));
+      });
+
+    /**
      * The runner launched with no message of its own where none runs, its
      * caller holding the agent's runner lease: the place resumed, made anew
      * where its disk is gone, and the runner launched on the
@@ -2664,21 +2692,24 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      */
     const launchedWithoutMessage = (sessionId: string, agent: Agent) =>
       Effect.gen(function* () {
-        const found = yield* machine.findPlace(userId, sessionId);
+        const standing = yield* machine.findPlace(userId, sessionId);
 
-        if (Option.isNone(found) || found.value.agentId !== agent.id) return undefined;
+        if (Option.isNone(standing) || standing.value.agentId !== agent.id) return undefined;
 
-        if (found.value.runner !== undefined) return undefined;
+        if (standing.value.runner !== undefined) return undefined;
         const layout = yield* machine.layout(agent);
 
         if (!layout.linesRead) return undefined;
-        const wasUp = found.value.running !== undefined;
+        const found = yield* placeStoppedFirst(standing.value, agent, sessionId);
+
+        if (found === undefined) return undefined;
+        const wasUp = found.running !== undefined;
 
         const resumed = yield* relaunched(
           agent,
           sessionId,
-          machine.resume(found.value, agent, yield* cloudSetupOf(agent, found.value.machine)),
-          found.value.machine,
+          machine.resume(found, agent, yield* cloudSetupOf(agent, found.machine)),
+          found.machine,
           wasUp,
           layout,
           undefined,

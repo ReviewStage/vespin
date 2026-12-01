@@ -361,6 +361,50 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   );
 
   it.effect(
+    "an agent that moves onto its starter's Google AI plan from the key has its running sandbox stopped first, and resumed for the plan's launch",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const { userId, agent } = yield* openAgent(true, { plan: "refused", key: true });
+        const api = runnerSandboxApi();
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const [sandbox] = api.sandboxes;
+        assert.deepEqual([api.commands.length, sandbox?.status], [1, "running"]);
+
+        // The starter reconnects the plan, which stands ahead of the key, while the sandbox still runs.
+        yield* saveProviderKey(
+          userId,
+          PROVIDER_KEY_PROVIDER.GOOGLE,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+          sealGeminiPlan(ring(), userId, { token: PLAN_TOKEN, authState: undefined }, "1.5.21"),
+          "Google AI",
+          null,
+          new Date(0),
+        );
+        yield* runnerTook(agent.id);
+        yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Go on."));
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        assert.equal(api.commands.length, 2);
+        // The run the key's launch went in was stopped, and the plan's launch went in a run of its own.
+        const [onKey, onPlan] = api.commands;
+
+        assert.deepEqual(
+          [sandbox?.status, onPlan?.sandboxSessionId !== onKey?.sandboxSessionId],
+          ["stopped", true],
+        );
+        assert.equal((yield* launchRead(api.commands[1], readGeminiConfig)).config.plan, true);
+      }),
+  );
+
+  it.effect(
     "a plan its sign-in was refused on is passed over for the key, and with no key the agent is refused as signed out and nothing is launched",
     () =>
       Effect.gen(function* () {

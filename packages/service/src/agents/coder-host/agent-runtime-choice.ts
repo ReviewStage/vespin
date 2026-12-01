@@ -568,36 +568,42 @@ function firstPayerRow(
 }
 
 /**
- * Who pays for the next turn of the account's agent on the provider's
- * harness, chosen now and written on the agent (`recordAgentPayer`), as
- * above: the first of its subscriptions and its saved API keys, in the
- * account's order, with room; else its first key; else a Preview's
- * stand-in key; else the plan on the subscription whose limit resets
- * soonest, or its first, whose own refusal the harness answers in the
- * plan's words, as it would with no subscription at all.
+ * Who would pay for the next turn of the account's agents on the provider's
+ * harness, as above, chosen now and written nowhere: the first of its
+ * subscriptions and its saved API keys, in the account's order, with room;
+ * else its first key; else a Preview's stand-in key; else the plan on the
+ * subscription whose limit resets soonest, or its first, whose own refusal
+ * the harness answers in the plan's words, as it would with no subscription
+ * at all.
  */
-export const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agentId: string,
   provider: ModelProvider,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices> {
   const { rows, plans, ordered, environment, now } = yield* payersOf(userId, provider);
   const first = firstPayerRow(ordered, now) ?? keysOf(provider, rows)[0];
 
-  let chosen: TurnPayer =
-    first?.kind === PROVIDER_KEY_KIND.API_KEY
+  if (first !== undefined) {
+    return first.kind === PROVIDER_KEY_KIND.API_KEY
       ? { payer: AGENT_PAYER.API_KEY, subscriptionId: first.id }
-      : { payer: planPayerOfHarness(harnessOfProvider(provider)), subscriptionId: first?.id };
-
-  if (first === undefined) {
-    chosen = (yield* keepsApiKey(userId, provider, rows, environment))
-      ? { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined }
-      : {
-          payer: planPayerOfHarness(harnessOfProvider(provider)),
-          subscriptionId: soonestReset(plans, now)?.id,
-        };
+      : { payer: planPayerOfHarness(harnessOfProvider(provider)), subscriptionId: first.id };
   }
 
+  return (yield* keepsApiKey(userId, provider, rows, environment))
+    ? { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined }
+    : {
+        payer: planPayerOfHarness(harnessOfProvider(provider)),
+        subscriptionId: soonestReset(plans, now)?.id,
+      };
+});
+
+/** Who pays for the next turn of the account's agent on the provider's harness, chosen now as `nextTurnPayerOf` chooses it, and written on the agent (`recordAgentPayer`). */
+export const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  provider: ModelProvider,
+): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices> {
+  const chosen = yield* nextTurnPayerOf(userId, provider);
   yield* recordAgentPayer(userId, agentId, chosen.payer, chosen.subscriptionId ?? null);
 
   return chosen;

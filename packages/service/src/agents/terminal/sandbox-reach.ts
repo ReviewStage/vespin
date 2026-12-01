@@ -18,7 +18,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
-import { controlsAgent, reachedAgentById } from "../agent-reach.js";
+import { reachedAgentById, reachesAgentSandbox } from "../agent-reach.js";
 import { AgentSandbox, SHELL_REFUSAL, type ShellRefusal } from "./agent-sandbox.js";
 
 /** The agent a sandbox route reaches: the session its sandbox is tagged with, and the machine it runs on. */
@@ -32,8 +32,9 @@ interface ReachedAgentSession {
 /**
  * The agent the path names, still standing: the session its sandbox is
  * tagged with, or none where the agent has not run yet, and its machine. An archived agent
- * is gone, as its tab is, and one on its starter's own GitHub token gives its
- * sandbox to its starter alone.
+ * is gone, as its tab is, and one on its starter's own GitHub token, or one a
+ * plan of its starter's alone may pay for, gives its sandbox to its starter
+ * alone (`reachesAgentSandbox`).
  */
 export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -41,7 +42,9 @@ export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<ReachedAgentSession, HostedRefusal, DatabaseServices> {
   const { agent } = yield* reachedAgentById(userId, id);
 
-  if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (!(yield* hostedStoreOrUnavailable(reachesAgentSandbox(userId, agent)))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
 
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
 
@@ -59,7 +62,7 @@ export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 /**
  * The agent a relay's connection reaches, the Terminal tab's and the
  * tunnel's: visible to the account, still standing, and given to the account
- * by `controlsAgent`, with a repository, since an agent with none opens no
+ * by `reachesAgentSandbox`, with a repository, since an agent with none opens no
  * sandbox to reach; and the session its sandbox is tagged with, none before
  * it ran. None where any of that is not so, as a relay closes on no agent.
  */
@@ -70,8 +73,8 @@ export function relayReachedAgent(userId: string, agentId: string) {
     if (Option.isNone(found) || found.value.archivedAt !== null) return Option.none();
     const agent = found.value;
 
-    // Note that a sandbox of an agent on its starter's own GitHub token is its starter's alone.
-    if (!controlsAgent(userId, agent) || !hasRepository(agent)) return Option.none();
+    // Note that a sandbox of an agent on its starter's own GitHub token, or one a plan of its starter's alone may pay for, is its starter's alone.
+    if (!hasRepository(agent) || !(yield* reachesAgentSandbox(userId, agent))) return Option.none();
     const [session] = yield* standingSessionsOf(agent.userId, [agent.conversationId]);
 
     return Option.some({ agent, sessionId: session?.sessionId });
