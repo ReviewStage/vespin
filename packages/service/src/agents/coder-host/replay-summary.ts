@@ -490,7 +490,7 @@ export const productionSummaryModel = (
     if (named === undefined) return undefined;
     const environment = yield* HostedEnvironment;
 
-    // Note that a Cursor or Gemini agent's summary is written on Anthropic's key, since the summary is written by Anthropic's or OpenAI's models alone.
+    // Note that a Cursor or Gemini agent's summary is written on the account's Anthropic key, else its OpenAI key, since the summary is written by Anthropic's or OpenAI's models alone.
     const preferred =
       MODEL_API_PROVIDERS.find((provider) => provider === named.provider) ??
       MODEL_PROVIDER.ANTHROPIC;

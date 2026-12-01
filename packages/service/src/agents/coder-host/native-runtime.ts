@@ -60,7 +60,8 @@ export function nativeRuntimeOfSession(sessionId: string): NativeRuntime | undef
 export function harnessOf(runtime: ConversationRuntime | undefined): NativeRuntime | undefined {
   return runtime === CONVERSATION_RUNTIME.CLAUDE_CODE ||
     runtime === CONVERSATION_RUNTIME.CODEX ||
-    runtime === CONVERSATION_RUNTIME.CURSOR
+    runtime === CONVERSATION_RUNTIME.CURSOR ||
+    runtime === CONVERSATION_RUNTIME.GEMINI
     ? runtime
     : undefined;
 }
