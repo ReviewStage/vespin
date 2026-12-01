@@ -44,6 +44,7 @@
 import {
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
+  GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
   RUNNER_END,
   RUNNER_EVENT,
@@ -629,6 +630,24 @@ function withOpenCallsSettled(moments: readonly NativeMoment[]): readonly Native
   return [{ kind: NATIVE_MOMENT.OPEN_CALLS_SETTLED, settlement }, ...moments];
 }
 
+/**
+ * The moments, with the session's loss said ahead of the launch's end where
+ * that end says `agy` no longer held the session it was to load
+ * (`GEMINI_SESSION_LOST_DETAIL`), so the turn its first message opened goes
+ * on in a fresh session handed the agent's steps so far.
+ */
+function withSessionLost(moments: readonly NativeMoment[]): readonly NativeMoment[] {
+  const end = moments.findIndex(
+    (moment) =>
+      moment.kind === NATIVE_MOMENT.ENDED &&
+      moment.detail?.includes(GEMINI_SESSION_LOST_DETAIL) === true,
+  );
+
+  if (end === -1) return moments;
+
+  return [...moments.slice(0, end), { kind: NATIVE_MOMENT.SESSION_LOST }, ...moments.slice(end)];
+}
+
 /** The moments, after the session where it is another than the one held. */
 function inSession(
   sessionId: string,
@@ -649,7 +668,10 @@ function inSession(
 export function geminiMoments(message: WireValue, held: NativeHeld): readonly NativeMoment[] {
   const own = runnerMoments(message);
 
-  if (Option.isSome(own)) return withOpenCallsSettled(withKeyRefusal(message, own.value));
+  if (Option.isSome(own)) {
+    return withOpenCallsSettled(withSessionLost(withKeyRefusal(message, own.value)));
+  }
+
   const opened = readSessionOpened(message);
 
   if (Option.isSome(opened)) return inSession(opened.value.sessionId, held, []);

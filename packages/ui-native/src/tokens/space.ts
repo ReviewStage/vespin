@@ -193,6 +193,8 @@ export const LEAD_COLUMN = {
   TASK: { gutter: 0, width: MARK_SIZE.ROW_MARK, mark: MARK_SIZE.ROW_MARK },
   /** A form's row, such as an automation's: at the layout margin, the row's 17 pt glyph filling its column. */
   FORM: { gutter: 0, width: MARK_SIZE.FORM_GLYPH, mark: MARK_SIZE.FORM_GLYPH },
+  /** Everything an iPad's own sidebar leads with, where the system's insets set the row in: a place's glyph, a task's ring, a Manager's face, a group head's glyph and the workspace's tile, each centered in the one column a task's 24 pt mark fills, as a sidebar's labels stand their icons in one column, so every title starts on one line. */
+  SIDEBAR: { gutter: 0, width: MARK_SIZE.ROW_MARK, mark: MARK_SIZE.ROW_MARK },
 } as const;
 
 export type LeadColumn = (typeof LEAD_COLUMN)[keyof typeof LEAD_COLUMN];

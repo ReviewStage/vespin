@@ -77,7 +77,8 @@
  * relaunch. Either way made anew, it says so, since the installed skills
  * and whatever else stood on the old disk went with it; the harness's own
  * session is kept in our store, not on the disk, and is resumed from there
- * (`../coder-host/runner-sessions.ts`). A legacy
+ * (`../coder-host/runner-sessions.ts`), but for `agy`'s, which stands on the
+ * drive (`LINK_AGY_SESSIONS`) and is lost only with it. A legacy
  * sandbox, opened before `getOrCreate` under a UUID, is used where it runs,
  * and otherwise moved to its session's name from its last snapshot
  * (`reopenedOf`), never resumed in place.
@@ -86,6 +87,7 @@
 import { randomUUID } from "node:crypto";
 import {
   AGENT_USER,
+  AGY_FOLDER,
   CODEX_PIN,
   CURSOR_SDK_ENTRY,
   RUNNER_DIRECTORY,
@@ -272,6 +274,31 @@ const LINK_SHARED_FILES = [
   `if [ ! -L ${SHARED_FILES_DIRECTORY} ]; then if [ -d ${SHARED_FILES_DIRECTORY} ]; then cp -a ${SHARED_FILES_DIRECTORY}/. ${DRIVE_SHARED_FILES}/ && rm -rf ${SHARED_FILES_DIRECTORY}; fi; ln -s ${DRIVE_SHARED_FILES} ${SHARED_FILES_DIRECTORY}; fi`,
 ];
 
+/** Where `agy`'s sessions stand on the agent's own drive (`AGY_FOLDER.SESSIONS`), `agent`'s alone. */
+const DRIVE_AGY_SESSIONS = `${DRIVE_STATE_FOLDER}/agy`;
+
+/** `agy`'s own folder in `agent`'s home, where it reads its sessions through the links to the drive. */
+const HOME_AGY_FOLDER = `/home/${AGENT_USER}/${AGY_FOLDER.IN_HOME}`;
+
+/**
+ * `agy`'s session folders linked from `agent`'s home to the agent's own
+ * drive on each launch, root's, so a Gemini agent's session loads again
+ * after a stop, which makes the sandbox again with a home of the image's.
+ * Its folders are made `agent`'s alone on both sides, the drive's after the
+ * state folder stands (`LINK_SHARED_FILES`), and a session folder the home
+ * holds as a folder, as one a sandbox from before the link kept, is moved
+ * onto the drive first. Note that only the session folders are linked, never
+ * `agy`'s whole folder, because the rest of it holds a plan's sign-in, which
+ * must never reach a drive a continued or forked agent's sandbox forks.
+ */
+const LINK_AGY_SESSIONS = [
+  `install -d -o ${AGENT_USER} -g ${AGENT_USER} -m 0700 $(dirname ${HOME_AGY_FOLDER}) ${HOME_AGY_FOLDER} ${DRIVE_AGY_SESSIONS} ${AGY_FOLDER.SESSIONS.map((folder) => `${DRIVE_AGY_SESSIONS}/${folder}`).join(" ")}`,
+  ...AGY_FOLDER.SESSIONS.map(
+    (folder) =>
+      `if [ ! -L ${HOME_AGY_FOLDER}/${folder} ]; then if [ -d ${HOME_AGY_FOLDER}/${folder} ]; then cp -a ${HOME_AGY_FOLDER}/${folder}/. ${DRIVE_AGY_SESSIONS}/${folder}/; rm -rf ${HOME_AGY_FOLDER}/${folder}; fi; ln -s ${DRIVE_AGY_SESSIONS}/${folder} ${HOME_AGY_FOLDER}/${folder}; chown -h ${AGENT_USER}:${AGENT_USER} ${HOME_AGY_FOLDER}/${folder}; fi`,
+  ),
+];
+
 /** Where a sandbox keeps an agent's things: the same for every agent, since each has a sandbox of its own. */
 const SANDBOX_LAYOUT: MachineLayout = {
   checkoutPath: CODER.CHECKOUT_PATH,
@@ -398,8 +425,9 @@ const READIED_MARK = "/var/lib/vespin/readied";
  * `agent`'s already (`HAND_INSTALL_TO_AGENT`), so its own install runs there,
  * and the folder an agent saves what the service reads back in made
  * `agent`'s on its own drive and readable by the default user the service
- * reads as, the shared folder a link to it (`LINK_SHARED_FILES`), and the
- * disk marked readied (`READIED_MARK`). Note that the checkout's git config is written
+ * reads as, the shared folder a link to it (`LINK_SHARED_FILES`), `agy`'s
+ * session folders linked from `agent`'s home to that drive
+ * (`LINK_AGY_SESSIONS`), and the disk marked readied (`READIED_MARK`). Note that the checkout's git config is written
  * only where it does not already say so, because a `config.lock` an agent's
  * git left behind when its runner was killed would otherwise fail every
  * relaunch after it.
@@ -416,6 +444,7 @@ function readyScript(): string {
     OPEN_DRIVE_STORE,
     HAND_INSTALL_TO_AGENT,
     ...LINK_SHARED_FILES,
+    ...LINK_AGY_SESSIONS,
     `install -d -m 0755 $(dirname ${READIED_MARK}) && : > ${READIED_MARK}`,
   ].join("\n");
 }

@@ -45,10 +45,15 @@
  *   commands its starter always allows where it asks.
  * - `agy`'s session id is its own: a relaunch names the conversation's
  *   `native_session`, which the events route records from the runner's
- *   `GEMINI_EVENT.SESSION`. `agy` keeps its sessions on the sandbox's
- *   persisted disk alone (`sessionsInPlace`), so a launch resumes one
- *   wherever the sandbox was not made anew, and a sandbox made anew opens a
- *   fresh one handed the agent's steps so far (`restartReplayOf`). `agy`
+ *   `GEMINI_EVENT.SESSION`. `agy` keeps its sessions on the agent's own
+ *   drive alone (`sessionsInPlace`), its session folders linked there from
+ *   its home (`sandbox-machine.ts`'s `LINK_AGY_SESSIONS`), so a launch
+ *   resumes one wherever a sandbox is found, after a stop too, and none
+ *   found opens a fresh one handed the agent's steps so far
+ *   (`restartReplayOf`). A session the runner finds gone, as on a sandbox
+ *   made anew on an empty drive, the runner reports lost at its first message
+ *   (`GEMINI_SESSION_LOST_DETAIL`), and the turn goes on in a fresh session
+ *   handed those steps (`gemini-moments.ts`). `agy`
  *   cannot cut its session before a line, so a rewind opens a fresh one
  *   handed the conversation as the rewind cut it (`cutsSession`).
  * - A `model` line with the agent's model and effort as they stand goes
@@ -58,6 +63,7 @@
  *   before it is written (`steer.ts`).
  */
 
+import { AGY_FOLDER } from "@repo/agent-runner/pins";
 import {
   GEMINI_EFFORT,
   type GeminiConfig,
@@ -120,8 +126,8 @@ const FALLBACK_EFFORT: GeminiEffort = GEMINI_EFFORT.HIGH;
  * launch writes there whole.
  */
 const AGY_SIGN_IN = {
-  TOKEN: ".gemini/antigravity-cli/antigravity-oauth-token",
-  AUTH_STATE: ".gemini/antigravity-cli/cache/acp-auth-state.json",
+  TOKEN: `${AGY_FOLDER.IN_HOME}/antigravity-oauth-token`,
+  AUTH_STATE: `${AGY_FOLDER.IN_HOME}/cache/acp-auth-state.json`,
 } as const;
 
 /** Why a launch of a workspace with Gemini off is refused. */

@@ -213,6 +213,9 @@ type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];
 /** The system's primary hierarchical style, which a row's title in the system's sidebar list stands in. */
 const PRIMARY_STYLE = { type: "hierarchical", style: "primary" } as const;
 
+/** The system's secondary hierarchical style, which a row's time in the system's sidebar list stands in. */
+const SECONDARY_STYLE = { type: "hierarchical", style: "secondary" } as const;
+
 /** What parts the pieces of what a row is heard as, as VoiceOver pauses between a label's phrases. */
 const HEARD_PART = ", ";
 
@@ -493,13 +496,15 @@ export function choiceContent(
 /** A row's time, in the time's style, in the muted ink and tabular figures, as the panel's rows end. Note that it keeps its whole width, so a long title is what cuts short, as Mail's date stands whole beside a sender. */
 export function RowTime({ at, now }: { readonly at: number; readonly now: number | undefined }) {
   const colors = useColors();
+  const system = useContext(RowSystemLookContext);
 
+  // Note that a time in the system's sidebar list stands in the system's secondary style, so the sidebar's selection turns it as it turns its own rows' words, where the muted ink vanished on the copper of a selected task.
   return (
     <Text
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        foregroundStyle(colors.TEXT_MUTED),
+        foregroundStyle(system ? SECONDARY_STYLE : colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
@@ -549,15 +554,17 @@ export function rowPlacement(
     /** The lead column a row with no dot starts at, past the layout margin by its gutter (`LEAD_COLUMN`), as Home's rows start their marks at the margin; a list row's, at `inset.lead`, where none is given. */
     readonly column?: LeadColumn | undefined;
     readonly reach?: number | undefined;
-    /** Whether the row keeps the system sidebar list's own ground and selection highlight, as an iPad's own sidebar's rows do, rather than clearing it for a fill of ours. */
+    /** Whether the row stands as the system sidebar list's own: its ground and selection highlight, its insets and its height, as an iPad's own sidebar's rows do, rather than clearing them for a fill and insets of ours. */
     readonly system?: boolean | undefined;
   } = {},
 ) {
+  // Note that a row of the system's sidebar list keeps its cell's ground, insets and least height, as Mail's mailboxes stand, since a row ground of ours hid the list's own selection highlight, and insets of ours, counted from the window's margin, stood each kind of row's mark at a place of its own, off the section heads' and the workspace's, which the system sets in.
+  if (system) return [];
+
   const leading = dot ? inset.dotted : inset.margin + (column ?? LEAD_COLUMN.ROW).gutter;
 
   return [
-    // Note that a row of the system's sidebar list keeps its cell's ground, since a row ground of ours hides the list's own selection highlight.
-    ...(system ? [] : [listRowBackground("clear")]),
+    listRowBackground("clear"),
     listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
     padding({
       leading: leading - ROW_INSET.FILL,
@@ -967,7 +974,8 @@ export function RowHead({
   const system = useContext(RowSystemLookContext);
   const lines = useRowLines();
   const stacked = useAccessibilitySize();
-  const leadWidth = useScaledSize(look.column.width);
+  // Note that every row of the system's sidebar list leads in the sidebar's one column, a place's glyph and a task's ring alike, so their titles start on one line under the heads' and the workspace's.
+  const leadWidth = useScaledSize((system ? LEAD_COLUMN.SIDEBAR : look.column).width);
   const weight = unread ? look.unread : "regular";
 
   const titled = (
@@ -1555,6 +1563,7 @@ export function RowDisclosure({
   readonly children: ReactNode;
 }) {
   const inset = useRowInset();
+  const system = useContext(RowSystemLookContext);
   const [menu, setMenu] = useState<DisclosedMenu | undefined>(undefined);
 
   const [hold] = useState<RowDisclosureHold>(() => {
@@ -1569,8 +1578,13 @@ export function RowDisclosure({
       isExpanded={open}
       onIsExpandedChange={onOpenChange}
       modifiers={[
-        listRowInsets({ leading: 0, trailing: inset.margin, top: 0, bottom: 0 }),
-        listRowBackground("clear"),
+        // Note that in the system's sidebar list the disclosure keeps the system's own insets and ground, as every row there does (`rowPlacement`), so a parent's ring stands in the sidebar's one column and its selection on the list's own highlight.
+        ...(system
+          ? []
+          : [
+              listRowInsets({ leading: 0, trailing: inset.margin, top: 0, bottom: 0 }),
+              listRowBackground("clear"),
+            ]),
         // Note that the system heads a disclosure's label as a heading, which stood a parent task in VoiceOver's Headings rotor beside the list's sections; a parent is a row like any other, and the rows under it are no headings either, so the trait is taken off the whole disclosure.
         accessibilityRemoveTraits(["isHeader"]),
         // Note that the label's menu stands here, on the list's row, because a long press on a disclosure's label opened no menu while the label stood it (#10090 to Nov 30); the rows nested under it, which a modifier here also falls on, stand their own menus nearer their words, which a long press on one opens instead, as `maestro/parent-row-menu.yaml` checks.
