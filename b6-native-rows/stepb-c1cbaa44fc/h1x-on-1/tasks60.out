@@ -1,0 +1,9 @@
+1796133260645 WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+1796133260676 WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+1796133260704 WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+1796133270189 Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+1796133270222  > Flow ftasks60
+1796133274206 Tap on id: tasks-tab... COMPLETED
+1796133275076 Assert that "Thread \d+: .*" is not visible... COMPLETED
+1796133275365 Assert that ".* the .* \([0-9]+\)" is visible... COMPLETED
+1796133275449 Take screenshot tasks-painted... COMPLETED
