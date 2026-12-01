@@ -248,7 +248,7 @@ function startRig(marks: RigMarks): void {
 
     // Note that a hold straddling the screens' mount counts only its part after it, so the launch's own work never stands as the longest hold after it.
     if (screensMountedAt !== undefined) {
-      const since = Math.max(0, now - Math.max(lastBeat, screensMountedAt) - RIG_BEAT_MS);
+      const since = Math.max(0, now - Math.max(lastBeat + RIG_BEAT_MS, screensMountedAt));
       marks.longest_js_hold_ms = Math.max(marks.longest_js_hold_ms, Math.round(since));
     }
 
