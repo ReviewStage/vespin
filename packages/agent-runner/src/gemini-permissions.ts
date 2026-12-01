@@ -82,7 +82,7 @@ const RUN_TITLE_PREFIX = "Run ";
 const SHELL_SYNTAX = /[;&|<>`$(){}\\\n\r]/u;
 
 /** The folder `agy` keeps its login in, under its home, and the login's file within it. */
-export const AGY_LOGIN = { FOLDER: ".gemini", FILE: "antigravity-oauth-token" } as const;
+const AGY_LOGIN = { FOLDER: ".gemini", FILE: "antigravity-oauth-token" } as const;
 
 /** The ways a command line names the home, which lead `agy`'s folder in a command that reads it; `{HOME}` is the tail of `${HOME}`. */
 const HOME_SPELLINGS = ["~", "$HOME", "{HOME}"] as const;
