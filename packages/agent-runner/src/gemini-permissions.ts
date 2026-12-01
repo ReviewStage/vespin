@@ -1,5 +1,5 @@
 /**
- * gemini-permissions.ts -- how a Gemini launch answers each tool call `agy` asks it about (ACP's `session/request_permission`), in one place: allowed at once, or asked of the member.
+ * gemini-permissions.ts -- how a Gemini launch answers each tool call `agy` asks it about (ACP's `session/request_permission`), in one place: allowed at once, asked of the member, or refused.
  *
  * `agy acp` takes no permission rules of its own (its settings' allow and
  * deny rules are ignored over ACP, as STAG-7965 found), and the runner
@@ -18,6 +18,13 @@
  * - Auto allows what Ask allows and, beside it, a write, edit, delete, or
  *   move that touches the checkout alone; it asks the member the rest.
  *
+ * Every mode, Full access among them, refuses a shell command whose words
+ * name `agy`'s folder (`~/.gemini`, `$HOME/.gemini`, its absolute path) or
+ * its login's file, since `agy`'s shell runs as the user that can read that
+ * login. `agy`'s own file tools already refuse the folder. Note that this is
+ * matching words, which a command can dodge (`cd ~ && cat .gem?ni/…`): a best
+ * effort beside the file's 0600 mode and the instructions' line, not a wall.
+ *
  * Note that `agy` offers only an answer for this call (`allow_once`,
  * `reject_once`), so an Always allow is kept by the launch itself, and that
  * a refusal ends `agy`'s whole turn, the model never reading why.
@@ -35,6 +42,8 @@ export const PERMISSION_ANSWER = {
   ALLOW: "allow",
   /** Held for the member's answer (`approvals.ts`). */
   ASK: "ask",
+  /** Refused at once, the member never asked, which ends `agy`'s turn. */
+  REFUSE: "refuse",
 } as const;
 
 export type PermissionAnswer = (typeof PERMISSION_ANSWER)[keyof typeof PERMISSION_ANSWER];
@@ -72,6 +81,12 @@ const RUN_TITLE_PREFIX = "Run ";
 /** Characters that make a command line more than one command, or more than its words, so no prefix rule allows it. */
 const SHELL_SYNTAX = /[;&|<>`$(){}\\\n\r]/u;
 
+/** The folder `agy` keeps its login in, under its home, and the login's file within it. */
+const AGY_LOGIN = { FOLDER: ".gemini", FILE: "antigravity-oauth-token" } as const;
+
+/** The ways a command line names the home, which lead `agy`'s folder in a command that reads it; `{HOME}` is the tail of `${HOME}`. */
+const HOME_SPELLINGS = ["~", "$HOME", "{HOME}"] as const;
+
 /** The call `agy` asks about, as its request names it: what a rule reads. */
 export const AgyToolCallSchema = Schema.Struct({
   toolCallId: Schema.String,
@@ -86,6 +101,7 @@ export type AgyToolCall = typeof AgyToolCallSchema.Type;
 
 /**
  * What the launch's rules read beside the call: its mode, its checkout, the
+ * home `agy` runs in, the
  * MCP servers it handed `agy` by name, the commands the member always
  * allows by their first words, and the calls the member allowed for the
  * agent in this launch, by kind then by what each names (`subjectOf`).
@@ -93,6 +109,7 @@ export type AgyToolCall = typeof AgyToolCallSchema.Type;
 export interface PermissionRules {
   readonly mode: PermissionMode;
   readonly cwd: string;
+  readonly home: string;
   readonly servers: readonly string[];
   readonly allowedCommands: readonly (readonly string[])[];
   readonly allowedForAgent: ReadonlyMap<string, ReadonlySet<string>>;
@@ -191,6 +208,13 @@ function touchesCheckoutAlone(call: AgyToolCall, cwd: string): boolean {
   return paths.length > 0 && paths.every((path) => insideCheckout(path, cwd));
 }
 
+/** Whether a command line names `agy`'s folder, however it spells the home, or its login's file. */
+function namesAgyLogin(line: string, home: string): boolean {
+  const folders = [...HOME_SPELLINGS, resolve(home)].map((root) => `${root}/${AGY_LOGIN.FOLDER}`);
+
+  return [...folders, AGY_LOGIN.FILE].some((name) => line.includes(name));
+}
+
 /** Whether a mode that asks runs the call unasked. */
 function unasked(call: AgyToolCall, rules: PermissionRules): boolean {
   const kind = kindOf(call);
@@ -213,6 +237,10 @@ function unasked(call: AgyToolCall, rules: PermissionRules): boolean {
 
 /** What the launch does with a call `agy` asked about, as its mode and rules say. */
 export function permissionAnswer(call: AgyToolCall, rules: PermissionRules): PermissionAnswer {
+  const line = commandLineOf(call);
+
+  if (line !== undefined && namesAgyLogin(line, rules.home)) return PERMISSION_ANSWER.REFUSE;
+
   if (rules.mode === PERMISSION_MODE.FULL_ACCESS) return PERMISSION_ANSWER.ALLOW;
 
   return unasked(call, rules) ? PERMISSION_ANSWER.ALLOW : PERMISSION_ANSWER.ASK;
