@@ -1068,16 +1068,17 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     tellCaret()
   }
 
-  /// The system's edit menu with Comment on the words selected and the field's Format menu after its own acts, as Notes offers one.
+  /// The system's edit menu with Comment on the words selected before its own acts and the field's Format menu after them, as Notes offers one. Note that Comment leads, because iOS 26 pages the acts after Cut, Copy, and Paste behind a chevron, and a list of eight system acts above it buried Comment out of sight on a phone.
   func textView(
     _ textView: UITextView,
     editMenuForTextIn range: NSRange,
     suggestedActions: [UIMenuElement]
   ) -> UIMenu? {
     let format: UIMenuElement? = editable ? formatMenu() : nil
-    let added = [commentAction(range), format].compactMap { $0 }
-    guard !added.isEmpty else { return nil }
-    return UIMenu(children: suggestedActions + added)
+    let leading: [UIMenuElement] = [commentAction(range)].compactMap { $0 }
+    let trailing: [UIMenuElement] = [format].compactMap { $0 }
+    guard !(leading.isEmpty && trailing.isEmpty) else { return nil }
+    return UIMenu(children: leading + suggestedActions + trailing)
   }
 
   /// Comment on the words selected, which tells JavaScript the field's words as drawn, each pill and card the object character, and where the selection stands in them; none where nothing is selected or the document takes no comments.
