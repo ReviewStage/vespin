@@ -240,24 +240,63 @@ export function AutomationsScreen() {
   return APP_SIDEBAR ? <AutomationsPageScreen /> : <AutomationsStackScreen />;
 }
 
+/** Which automation an iPad's Automations root opened on, in which workspace, and which stands in for it while it is out of the list. */
+type OpenedAutomation = {
+  readonly workspaceId: string | undefined;
+  /** The automation the root opened on, kept while the workspace's list holds it. */
+  readonly opened: string | undefined;
+  /** The one standing in while the opened one is out of the list, as while its Delete is still on its way, so it comes back if the Delete is refused. */
+  readonly standIn: string | undefined;
+};
+
+/** What the root holds in a workspace before it has opened on anything. */
+function nothingOpened(workspaceId: string | undefined): OpenedAutomation {
+  return { workspaceId, opened: undefined, standIn: undefined };
+}
+
+/** The automation of the list with this id, while the list holds it. */
+function listedAutomation(
+  rows: readonly AutomationSummary[] | undefined,
+  id: string | undefined,
+): AutomationSummary | undefined {
+  return id === undefined ? undefined : rows?.find((each) => each.id === id);
+}
+
 /**
- * The automation an iPad's Automations root stands on: the one it opened on
- * while the workspace still holds it, so a change made elsewhere, such as
- * another automation renamed from the desktop and so changed later, never
- * swaps the page, or a question asked on it, from under the reader; else,
- * as it first opens, once that one is deleted, or in another workspace,
- * whose list never holds it, the one changed latest (`latestAutomation`).
+ * The automation an iPad's Automations root stands on, in the workspace the
+ * app works in: the one it opened on while that workspace's list holds it,
+ * so a change made elsewhere, such as another automation renamed from the
+ * desktop and so changed later, never swaps the page, or a question asked
+ * on it, from under the reader; while it is out of the list, as from the
+ * moment its Delete goes out, a stand-in, the one changed latest then
+ * (`latestAutomation`), kept while it stands, so the opened one comes back
+ * if the Delete is refused; and as the root first opens in a workspace, the
+ * one changed latest. Note that what it holds belongs to one workspace, so a
+ * switch to another, even one with no automations, opens anew on the
+ * switch back.
  */
 function useOpenedAutomation(
+  workspaceId: string | undefined,
   rows: readonly AutomationSummary[] | undefined,
 ): AutomationSummary | undefined {
-  const [opened, open] = useState<string | undefined>(undefined);
-  const kept = opened === undefined ? undefined : rows?.find((each) => each.id === opened);
-  const shown = kept ?? (rows === undefined ? undefined : latestAutomation(rows));
+  const [held, hold] = useState<OpenedAutomation>(() => nothingOpened(workspaceId));
+  const own = held.workspaceId === workspaceId ? held : nothingOpened(workspaceId);
+  const opened = listedAutomation(rows, own.opened);
+
+  const shown =
+    opened ??
+    listedAutomation(rows, own.standIn) ??
+    (rows === undefined ? undefined : latestAutomation(rows));
+
+  // Note that the automation first shown in a workspace becomes the one opened on, and any shown after it while that one is out of the list only stands in for it.
+  const next: OpenedAutomation =
+    own.opened === undefined
+      ? { workspaceId, opened: shown?.id, standIn: undefined }
+      : { workspaceId, opened: own.opened, standIn: opened === undefined ? shown?.id : undefined };
 
   useEffect(() => {
-    if (shown !== undefined && shown.id !== opened) open(shown.id);
-  }, [shown, opened]);
+    hold(next);
+  }, [next.workspaceId, next.opened, next.standIn]);
 
   return shown;
 }
@@ -278,7 +317,7 @@ function AutomationsPageScreen() {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const read = useWorkspaceAutomations(chosen?.id);
-  const latest = useOpenedAutomation(read.rows);
+  const latest = useOpenedAutomation(chosen?.id, read.rows);
 
   if (chosen !== undefined && latest !== undefined) {
     // Note that the page is drawn anew for each workspace, as the list is, and for each build of the column after a turn (`useSplitBuild`).
