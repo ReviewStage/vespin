@@ -525,7 +525,7 @@ export function PullRequestLineCommentScreen() {
             onWords={setWords}
             sendable={words.trim() !== "" && headSha !== undefined && writes.pending === undefined}
             onSend={send}
-            tools={modeChip}
+            trailing={modeChip}
           />
         }
       >
