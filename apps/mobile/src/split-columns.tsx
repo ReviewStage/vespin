@@ -9,7 +9,14 @@ import {
   SplitView,
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
-import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import { Dimensions } from "react-native";
 import type { SplitHostCommands } from "react-native-screens/experimental";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
@@ -77,6 +84,9 @@ const SHOW_SIDEBAR: BarAction = {
   onPress: () => splitHost?.show("primary"),
 };
 
+/** Whether the root split view stands its list beside or over the page, which holds New task's compose (`ListComposeContext`); false wherever none stands, and while it is collapsed to one column or stands the page alone. */
+const ListStandsContext = createContext(false);
+
 /** The display mode a split view held upright or wide opens in, which no event reports: the sidebar beside a wide window's list, and folded in an upright one's. */
 function openingMode(): string {
   const { width, height } = Dimensions.get("window");
@@ -108,6 +118,8 @@ export function useSplitSidebar() {
   return {
     /** Show Sidebar while the list stands with the sidebar folded, for its bar to lead with; none otherwise. */
     showSidebar: !collapsed && LIST_ALONE_MODES.has(mode) ? SHOW_SIDEBAR : undefined,
+    /** Whether the list stands beside or over the page, rather than the page alone or the split view collapsed to one column. */
+    listStands: !collapsed && mode !== "secondaryOnly",
     /** The display mode a pick asked for, or the system's own choice. */
     preferred: preferred ?? ("automatic" as const),
     props: {
@@ -137,10 +149,17 @@ export function SplitSidebarProvider({
   readonly children: ReactNode;
 }) {
   return (
-    <ShowSidebarContext value={sidebar.showSidebar}>
-      <ListComposeContext value={compose}>{children}</ListComposeContext>
-    </ShowSidebarContext>
+    <ListStandsContext value={sidebar.listStands}>
+      <ShowSidebarContext value={sidebar.showSidebar}>
+        <ListComposeContext value={compose}>{children}</ListComposeContext>
+      </ShowSidebarContext>
+    </ListStandsContext>
   );
+}
+
+/** Whether the root split view stands its list beside or over the page, whose bar then holds New task's compose; false wherever no system split view stands. */
+export function useListStands(): boolean {
+  return useContext(ListStandsContext);
 }
 
 /** A list that keeps no say over whether it stands, such as one only an iPad draws, which always stands. */

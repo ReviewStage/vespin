@@ -1440,8 +1440,7 @@ function ThreadDetail({
         item.status === INBOX_STATUS.OPEN ? undefined : inboxSettledStanding(inboxRowOf(item))
       }
       {...(inStack
-        ? // Note that a thread pushed on an iPad's page column heads itself with its path over its title, as a thread picked beside the list does and Mail's message stands, so its bar names it nowhere a second time.
-          { pathInHead: APP_SIDEBAR }
+        ? {}
         : {
             pathInHead: true,
             // Note that an iPad's page column stands the thread's acts and ⋯ in its screen's own header (`StackColumnBar`), and the page none of its own.
@@ -1476,11 +1475,13 @@ function ThreadDetail({
 
   return withPictures(
     <>
-      {/* Note that a compact window's stack bar names the thread in the ink, as Messages names a conversation and the agent page names its agent, since the thread opens at its newest message with its heading out of sight; its path leads the ⋯ menu. An iPad's names it nowhere, its path and title heading the page instead. */}
+      {/* Note that a compact window's stack bar names the thread in the ink, as Messages names a conversation and the agent page names its agent, since the thread opens at its newest message with its heading out of sight; its path leads the ⋯ menu. An iPad's stands only its path there, small and muted, as a task's or a pull request's bar does, its title heading the page, so the page names itself once and its path stays in sight as the thread opens at its newest message. */}
       <Stack.Screen
         options={{
-          title: APP_SIDEBAR ? "" : title,
-          headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+          title: APP_SIDEBAR ? path.join(PATH_PART) : title,
+          headerTitleStyle: APP_SIDEBAR
+            ? { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED }
+            : { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
       {/* Note that the task the thread stands in, or the agent of one on no task, stands muted under its title as the bar's own subtitle, as the agent page stands its state, so the page says where it is with its heading out of sight; a thread wears no face, being no one's conversation. */}
@@ -1493,7 +1494,7 @@ function ThreadDetail({
       {threadBar({
         previous: stepOf(place.steps.previous),
         next: stepOf(place.steps.next),
-        menu: APP_SIDEBAR ? menu : compactMenu,
+        menu: compactMenu,
       })}
       <GlassDock
         bar={

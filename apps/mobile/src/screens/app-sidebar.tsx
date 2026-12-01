@@ -25,7 +25,7 @@ import { useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
-import { stepSidebarAside } from "../split-columns.js";
+import { stepSidebarAside, useListStands } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useSplitPicked } from "../split-route.js";
 import { tabGroupOf } from "../tab-route.js";
 import { useStandingCallCard } from "../voice-call.js";
@@ -257,14 +257,17 @@ export function NewTaskFloats({
 /**
  * The detail's bar beside a regular window's list column, led by New task's
  * compose on the unfolded iPhone Duo, as Mail's stands over its message.
- * Note that an iPad's leads with nothing, since New task's compose always
- * leads its list column's bar (`ListComposeContext`), so it stands in one
- * place whether the sidebar stands or not.
+ * Note that an iPad's leads with nothing while its list stands, since New
+ * task's compose leads the list column's bar (`ListComposeContext`), so it
+ * stands in one place whether the sidebar stands or not; it leads the page's
+ * bar only where no list stands, as in Slide Over or a narrow Split View,
+ * where the split view collapses to the page alone.
  */
 export function useDetailColumnBar(bar: ColumnBar | undefined): ColumnBar {
   const compose = useComposeAction();
+  const listStands = useListStands();
 
-  return { ...bar, lead: APP_SIDEBAR ? [] : [compose] };
+  return { ...bar, lead: APP_SIDEBAR && listStands ? [] : [compose] };
 }
 
 /**
