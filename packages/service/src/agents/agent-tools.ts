@@ -52,7 +52,6 @@ import {
   runtimeChoiceRefusal,
   runtimeChoiceRefusalWords,
   runtimeModels,
-  runtimeOfProvider,
 } from "@repo/features/agent-runtime-models";
 import { modesOf, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -79,6 +78,7 @@ import {
 } from "@repo/features/agent-wire";
 import { deviceAgentRegisterRequestSchema } from "@repo/features/device-agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
+import { harnessOfProvider } from "@repo/features/harness-spec";
 import { cleanMachineName } from "@repo/features/machine-name";
 import { type ManagerFace, managerFacePickSchema } from "@repo/features/manager-face";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
@@ -2435,7 +2435,7 @@ function startModeRefusal(
   const provider = model === undefined ? undefined : providerOf(model);
 
   if (provider === undefined) return undefined;
-  const runtime = runtimeOfProvider(provider);
+  const runtime = harnessOfProvider(provider);
 
   if (runtimeTakesMode(runtime, mode)) return undefined;
   const named = own ? `${mode}, your own, which a start leaving permissionMode out runs on` : mode;

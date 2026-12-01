@@ -14,8 +14,6 @@ import {
   AGENT_GOAL_STATE,
   GOAL_ASK_WAIT_MS,
   GOAL_NOTICE_LOOK,
-  GOAL_REACH,
-  type GoalReach,
   goalAsShown,
   goalConditions,
   goalControlLines,
@@ -24,6 +22,7 @@ import {
   readGoal,
 } from "./agent-goal-model.js";
 import { AGENT_SENDER, type AgentTranscriptMessage } from "./agent-wire.js";
+import { GOAL_REACH, type GoalReach } from "./harness-spec.js";
 
 const CONDITION = "every billing test passes";
 

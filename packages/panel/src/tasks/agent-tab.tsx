@@ -3,7 +3,6 @@ import { bootHolds } from "@repo/features/agent-boot";
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { type EndLineParts, endLineParts, RETRY_LINE } from "@repo/features/agent-end-line";
 import {
-  GOAL_REACH,
   goalConditions,
   goalControlLines,
   goalControlWords,
@@ -60,6 +59,7 @@ import { carryOnLineWords } from "@repo/features/carry-on-words";
 import { DEVICE_LAUNCH_UNSTARTED } from "@repo/features/device-agent-wire";
 import { ENTITY_KIND, type KnownNames } from "@repo/features/entity-kind";
 import { FAILURE_REASON, type FailureReason } from "@repo/features/failure-remedy";
+import { GOAL_REACH } from "@repo/features/harness-spec";
 import { threadLineWords } from "@repo/features/inbox-wire";
 import { INTEGRATION_NAME } from "@repo/features/integration-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";

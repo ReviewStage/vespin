@@ -28,6 +28,7 @@ import {
   type AdminTurnPipeline,
 } from "@repo/features/admin-catalog-wire";
 import { AGENT_BRIEF, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { SANDBOX_IDLE } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import { AGENT_WAKEUP } from "../agents/coder-host/agent-wakeup-bounds.js";
@@ -93,11 +94,9 @@ const QUEUED_ENVIRONMENTS: ReadonlySet<string> = new Set([
   DEPLOYMENT_ENVIRONMENT.PREVIEW,
 ]);
 
-const HARNESS_LABEL = {
-  [RUNNER_HARNESS.CLAUDE_CODE]: "Coding agent instructions, Claude Code",
-  [RUNNER_HARNESS.CODEX]: "Coding agent instructions, Codex",
-  [RUNNER_HARNESS.CURSOR]: "Coding agent instructions, Cursor",
-} as const satisfies Record<Harness, string>;
+/** A harness's coding agent instructions, as the catalog labels them. */
+const harnessLabel = (harness: Harness): string =>
+  `Coding agent instructions, ${HARNESS_SPEC[harness].name}`;
 
 const ms = (duration: Duration.Duration) => Duration.toMillis(duration);
 
@@ -238,7 +237,7 @@ function prompt(label: string, source: string, text: string): AdminCatalogPrompt
 function prompts(): AdminCatalogPrompt[] {
   const instructions = Object.values(RUNNER_HARNESS).map((harness) =>
     prompt(
-      HARNESS_LABEL[harness],
+      harnessLabel(harness),
       "coderInstructions",
       coderInstructions(
         PLACEHOLDER_REPOSITORY,
