@@ -24,10 +24,18 @@ env:
       - scrollUntilVisible:
           element: "${ROW}"
           direction: DOWN
+# Note that an iPad waits for the system's sidebar button, as Show or Hide, before it reads which, as `show-sidebar.yaml` does, so a tree drawn late never reads as a hidden sidebar and sends the swipes through a standing one.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
-      notVisible: "Hide Sidebar"
+    commands:
+      - extendedWaitUntil:
+          visible: "(Show|Hide) Sidebar"
+          timeout: 30000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      visible: "Show Sidebar"
     commands:
       - repeat:
           times: 20
