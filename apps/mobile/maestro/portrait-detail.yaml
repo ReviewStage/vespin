@@ -37,14 +37,16 @@ onFlowComplete:
       # sidebar button.
       - assertVisible: "Recorded the invite flow"
       - takeScreenshot: portrait-inbox
-      # Tasks, whose tree stands in the sidebar beside the task, opens on the
-      # most recent task, its page standing in the page column.
+      # Tasks, whose tree stands in the sidebar, opens on the most recent
+      # task in the page column; upright, the sidebar stands over it once
+      # shown to see the tree (`tab.yaml`), which keeps the page out of the
+      # tree's reach under it, so its rows are what is waited for.
       - runFlow:
           file: subflows/tab.yaml
           env:
             TAB: Tasks
       - extendedWaitUntil:
-          visible: "Created by .*"
+          visible: "Pinned"
           timeout: 20000
       - takeScreenshot: portrait-tasks
       # Note that the row stands under Launch, below the sidebar's foot, so
