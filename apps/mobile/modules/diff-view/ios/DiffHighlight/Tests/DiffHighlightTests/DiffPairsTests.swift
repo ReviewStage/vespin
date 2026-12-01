@@ -35,6 +35,11 @@ final class DiffPairsTests: XCTestCase {
       displayRows(sides: [.old, .new, .neither], notes: [2], split: true),
       [.pair(old: 0, new: 1), .pair(old: nil, new: 2)]
     )
+    // The same, with a review thread's card on the added line standing before its note.
+    XCTAssertEqual(
+      displayRows(sides: [.old, .new, .neither, .neither], notes: [3], split: true),
+      [.pair(old: 0, new: 1), .single(2), .pair(old: nil, new: 3)]
+    )
   }
 
   func testAUnifiedDiffDrawsARowToALine() {
