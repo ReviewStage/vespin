@@ -234,7 +234,7 @@ const HARNESS = {
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
     ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.GOOGLE],
-    // Note that Gemini's rows lead with Google's own mark until Gemini's own is drawn, since `HarnessMark` draws Claude's spark for it meanwhile.
+    // Note that Gemini's rows lead with Google's own mark until Gemini's own is drawn, since `HarnessMark` draws Claude's spark for it meanwhile; the card's header goes through `HarnessMark` as every Gemini mark in the panel does, and takes Gemini's mark with them.
     rowMark: <ProviderMark provider={MARK_PROVIDER.GOOGLE} size={PROVIDER_MARK_SIZE.ROW} />,
     anchor: SETTINGS_SECTION.GEMINI,
   },
