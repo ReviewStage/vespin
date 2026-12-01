@@ -2,11 +2,15 @@
 
 import {
   type BarAction,
+  type ColumnWidth,
   GLYPH,
   ListComposeContext,
+  listColumnWidth,
+  PAGE_LEAST_WIDTH,
   Screen,
   ShowSidebarContext,
   SplitView,
+  useListColumnWidth,
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import {
@@ -18,12 +22,37 @@ import {
   useState,
 } from "react";
 import { Dimensions } from "react-native";
-import type { SplitHostCommands } from "react-native-screens/experimental";
+import type { SplitColumnMetrics, SplitHostCommands } from "react-native-screens/experimental";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
 import { StackColumnBar } from "./stack-column-bar.js";
 
+/** How wide the sidebar stands up to the accessibility sizes, and how far a person drags it, as Mail's mailboxes do. */
+const SIDEBAR_WIDTH = { min: 260, ideal: 320, max: 380 } as const;
+
+/** How wide the list stands up to the accessibility sizes, and how far a person drags it, as Mail's messages do: it can't be folded away, but its edge moves. */
+const LIST_WIDTH = { min: 280, ideal: 340, max: 480 } as const;
+
 /** The system's split view at the root, once it stands, for the page to be brought forward. */
 let splitHost: SplitHostCommands | null = null;
+
+/**
+ * Whether the window stands the sidebar beside the list: one wider than
+ * tall, as the system's split view stands them; an upright one folds the
+ * sidebar over the list, as does a wide one whose list an accessibility
+ * size widened (`listColumnWidth`) past where the sidebar and the page
+ * still fit beside it, since the page holds its least width there
+ * (`columnMetrics`).
+ */
+function sidebarBeside(): boolean {
+  const { width, height, fontScale } = Dimensions.get("window");
+  const sidebar = listColumnWidth(SIDEBAR_WIDTH, fontScale, width);
+  const list = listColumnWidth(LIST_WIDTH, fontScale, width);
+  const widened = list !== LIST_WIDTH;
+
+  if (width < height) return false;
+
+  return !widened || sidebar.min + list.ideal + PAGE_LEAST_WIDTH <= width;
+}
 
 /** Keeps the root split view's commands, as its `ref`. */
 export function keepSplitHost(commands: SplitHostCommands | null): void {
@@ -33,14 +62,13 @@ export function keepSplitHost(commands: SplitHostCommands | null): void {
 /**
  * Brings the picked row's page forward on an iPad held upright, where the
  * system's split view stands the sidebar and the list over the page rather
- * than beside it, as Mail's list steps aside once a message is picked.
- * Note that a window wider than tall leaves the columns as they stand,
- * since its page already stands beside the list.
+ * than beside it, as Mail's list steps aside once a message is picked, or
+ * on a wide one whose sidebar folds for a list widened at an accessibility
+ * size. Note that a window standing the sidebar beside the list leaves the
+ * columns as they stand, since its page already stands beside the list.
  */
 export function showPickedPage(): void {
-  const { width, height } = Dimensions.get("window");
-
-  if (!APP_SIDEBAR || width >= height) return;
+  if (!APP_SIDEBAR || sidebarBeside()) return;
 
   splitHost?.show("secondary");
 }
@@ -52,18 +80,18 @@ const SIDEBAR_ASIDE_MODE = "oneBesideSecondary" as const;
 let preferMode: ((mode: typeof SIDEBAR_ASIDE_MODE) => void) | null = null;
 
 /**
- * Steps the sidebar aside on an iPad held upright, where the system's split
- * view stands it over the list, once a place or a task is picked in it.
+ * Steps the sidebar aside on an iPad held upright, or a wide one whose
+ * sidebar folds for a list widened at an accessibility size, where the
+ * system's split view stands it over the list, once a place or a task is
+ * picked in it.
  * Note that it asks for the display mode through the split view's own
  * `preferredDisplayMode`, since `show()` does nothing for a column already
  * visible under the overlay, which left the sidebar over the list after a
- * place was picked again (vjipadmain's failure-notice lane); a window wider
- * than tall leaves the sidebar standing beside the list.
+ * place was picked again (vjipadmain's failure-notice lane); a window
+ * standing the sidebar beside the list leaves it standing there.
  */
 export function stepSidebarAside(): void {
-  const { width, height } = Dimensions.get("window");
-
-  if (!APP_SIDEBAR || width >= height) return;
+  if (!APP_SIDEBAR || sidebarBeside()) return;
 
   preferMode?.(SIDEBAR_ASIDE_MODE);
 }
@@ -87,11 +115,39 @@ const SHOW_SIDEBAR: BarAction = {
 /** Whether the root split view stands its list beside or over the page, which holds New task's compose (`ListComposeContext`); false wherever none stands, and while it is collapsed to one column or stands the page alone. */
 const ListStandsContext = createContext(false);
 
-/** The display mode a split view held upright or wide opens in, which no event reports: the sidebar beside a wide window's list, and folded in an upright one's. */
-function openingMode(): string {
-  const { width, height } = Dimensions.get("window");
+/**
+ * The root split view's column widths (`columnMetrics`) with the sidebar's
+ * and the list's as the reader's text size stands them
+ * (`useListColumnWidth`), so past the accessibility sizes a place's or a
+ * group's name wraps between its words in either ("Automations",
+ * "Managers" whole). Note that a list widened there holds the page at least
+ * `PAGE_LEAST_WIDTH`, so where the sidebar, the list and the page no longer
+ * fit side by side the system folds the sidebar over the list, as it does
+ * in an upright window, rather than squeezing the page.
+ */
+function columnMetrics(sidebar: ColumnWidth, list: ColumnWidth): SplitColumnMetrics {
+  const metrics: SplitColumnMetrics = {
+    minimumPrimaryColumnWidth: sidebar.min,
+    preferredPrimaryColumnWidthOrFraction: sidebar.ideal,
+    maximumPrimaryColumnWidth: sidebar.max,
+    minimumSupplementaryColumnWidth: list.min,
+    preferredSupplementaryColumnWidthOrFraction: list.ideal,
+    maximumSupplementaryColumnWidth: list.max,
+  };
 
-  return width >= height ? "twoBesideSecondary" : "oneBesideSecondary";
+  if (list === LIST_WIDTH) return metrics;
+
+  return { ...metrics, minimumSecondaryColumnWidth: PAGE_LEAST_WIDTH };
+}
+
+/** The root split view's column widths as the window and the reader's text size stand. */
+export function useColumnWidths() {
+  return columnMetrics(useListColumnWidth(SIDEBAR_WIDTH), useListColumnWidth(LIST_WIDTH));
+}
+
+/** The display mode a split view opens in, which no event reports: the sidebar beside the list where the window stands it there (`sidebarBeside`), and folded otherwise. */
+function openingMode(): string {
+  return sidebarBeside() ? "twoBesideSecondary" : "oneBesideSecondary";
 }
 
 /**

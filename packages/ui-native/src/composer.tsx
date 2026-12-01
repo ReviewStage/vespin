@@ -1186,9 +1186,12 @@ function ComposerRow({
 function PillEnd({
   props,
   parts,
+  pickedApart,
 }: {
   readonly props: ComposerProps;
   readonly parts: ComposerParts;
+  /** Whether what is picked stands on a line of its own under the field's (`FieldLine`), so the line leaves it out. */
+  readonly pickedApart: boolean;
 }) {
   const { trailing, dictation } = props;
   const calling = parts.call !== null;
@@ -1199,7 +1202,7 @@ function PillEnd({
 
   return (
     <>
-      {trailing === undefined || calling ? null : (
+      {trailing === undefined || calling || pickedApart ? null : (
         <HStack modifiers={[layoutPriority(1), ON_PRESS_LINE]}>{trailing}</HStack>
       )}
       {/* Note that Dictate stands whether or not words are typed, as the desktop's stands, so the field never widens under the first word (Dean, Nov 29, 2026). */}
@@ -1241,10 +1244,14 @@ function useOneLine(props: ComposerProps): boolean {
 /**
  * The field's line, the one place the field stands in either look: in the
  * pill, the + before it and the pill's end after it, laid along its last
- * line; in a box, the field alone, its row standing under the line. Note that
- * the field keeps this one parent whatever stands beside it, so nothing a
- * holder gives or takes away, nor a press coming and going beside it, draws
- * it anew and lets go of its keyboard.
+ * line; in a box, the field alone, its row standing under the line. Past the
+ * accessibility sizes the pill stands what is picked, the model chip, on a
+ * line of its own under the field's, at its end, as the box's row stands it
+ * over its presses there, so neither the field's words ("Send…") nor the
+ * model's name ("Op…") is cut to a word. Note that the field keeps this one
+ * parent whatever stands beside or under it, so nothing a holder gives or
+ * takes away, nor a press or the chip's line coming and going, draws it
+ * anew and lets go of its keyboard.
  */
 function FieldLine({
   props,
@@ -1254,15 +1261,26 @@ function FieldLine({
   readonly parts: ComposerParts;
 }) {
   const pill = props.look !== COMPOSER_LOOK.BOX;
+  const large = useAccessibilitySize();
+  const calling = parts.call !== null;
+  const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
+  const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
 
   return (
-    <HStack alignment="bottom" spacing={BAR_ROW_SPACING}>
-      {pill ? (
-        <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
+    <VStack alignment="trailing" spacing={TOOL_SPACING}>
+      <HStack alignment="bottom" spacing={BAR_ROW_SPACING}>
+        {pill ? (
+          <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
+        ) : null}
+        {parts.field}
+        {pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null}
+      </HStack>
+      {pickedApart ? (
+        <HStack modifiers={[ON_PRESS_LINE, padding({ trailing: FIELD_TRAILING })]}>
+          {props.trailing}
+        </HStack>
       ) : null}
-      {parts.field}
-      {pill ? <PillEnd props={props} parts={parts} /> : null}
-    </HStack>
+    </VStack>
   );
 }
 

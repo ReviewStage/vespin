@@ -101,6 +101,8 @@ export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
 
+export { type ColumnWidth, listColumnWidth, PAGE_LEAST_WIDTH } from "./column-width-model.js";
+
 export {
   COMPOSER_LOOK,
   Composer,
@@ -569,6 +571,7 @@ export {
   SidebarColumn,
   SplitView,
   StackBarMenu,
+  useListColumnWidth,
 } from "./split-view.js";
 
 export {
