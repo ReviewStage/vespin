@@ -1549,6 +1549,17 @@ test("the owner with no admin is told to make one first and offered no handover,
   assert.equal(leaveGroup(own.page), null);
 });
 
+test("the owner of a workspace no one else is in is told to invite someone or delete it, never to promote a member there is none of", async () => {
+  stored = [OWNER];
+  const { page } = await mount({ ...ACME, role: WORKSPACE_ROLE.OWNER });
+  const group = leaveGroup(page) ?? assert.fail("no leave");
+
+  assert.equal(
+    leaveLine(group),
+    "You're its only member. Invite someone and make them the owner, or delete it.",
+  );
+});
+
 test("the leave names the automations the reader made where the service says whose they are, and leaves them out where none is the reader's", async () => {
   const UNSAID = "Automations you created stop running.";
 

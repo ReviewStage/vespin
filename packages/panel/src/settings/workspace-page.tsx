@@ -600,6 +600,9 @@ function OwnerLeave({
 
   const [chosenId, setChosenId] = useState<string>();
   const heir = admins.find((each) => each.userId === chosenId) ?? admins[0];
+  // Note that an owner alone in the workspace has no member to promote, so the way out is an invitation or Delete.
+  const alone = members !== undefined && "items" in members && members.items.length === 1;
+  const stuck = alone ? LEAVE_WORDS.OWNER_ALONE : LEAVE_WORDS.OWNER_NO_ADMIN;
 
   const transferAct = useConfirmAct(transferring, {
     send: () =>
@@ -624,7 +627,7 @@ function OwnerLeave({
             Leave <ReplayMask>{workspace.name}</ReplayMask>
           </>
         }
-        description={heir === undefined ? LEAVE_WORDS.OWNER_NO_ADMIN : LEAVE_WORDS.OWNER}
+        description={heir === undefined ? stuck : LEAVE_WORDS.OWNER}
       >
         {() =>
           heir === undefined ? null : (
