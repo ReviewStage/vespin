@@ -290,10 +290,12 @@ export function keyStanding(status: ProviderKeyStatus): boolean {
 
 /** Whether the harness can start an agent now: a plan short of its limit, or a key that stands. */
 export function harnessReady(answer: ProviderKeysAnswer, provider: CredentialProvider): boolean {
+  // Note that a Google AI plan alone starts no agent until the service launches Gemini on one (#11890), which lifts this.
+  const plans = provider === PROVIDER_KEY_PROVIDER.GOOGLE ? [] : plansOf(answer, provider);
+
   return (
-    plansOf(answer, provider).some(
-      (plan) => planStanding(plan) && plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED,
-    ) || keysOf(answer, provider).some((key) => keyStanding(key.status))
+    plans.some((plan) => planStanding(plan) && plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) ||
+    keysOf(answer, provider).some((key) => keyStanding(key.status))
   );
 }
 
