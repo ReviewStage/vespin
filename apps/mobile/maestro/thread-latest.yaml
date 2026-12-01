@@ -3,14 +3,33 @@
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture, as `undo.yaml` is, so no server is
 # reached. "What the expired invite page says" is the fixture's long thread,
 # eight messages, taller than a phone's window (`@repo/host/fixture-inbox`).
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox
+# Note that an iPad's window holds the whole thread at the default text size,
+# so nothing scrolls and no way back ever stands; there it is launched at the
+# second accessibility size (AX2), at which the thread runs taller than the
+# window.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+            UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityL
 - runFlow:
     file: subflows/open-row.yaml
     env:
