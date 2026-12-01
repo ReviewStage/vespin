@@ -81,11 +81,7 @@ import {
   automationToggleRefusal,
 } from "@repo/features/automation-words";
 import { readerZone } from "@repo/features/date-mention";
-import {
-  INTEGRATION_NAME,
-  INTEGRATION_PROVIDER,
-  integrationConnectionOf,
-} from "@repo/features/integration-wire";
+import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
@@ -102,7 +98,7 @@ import {
   TERM,
 } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { SETTINGS_VIEW } from "@repo/settings/settings-views";
+import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -185,6 +181,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, actorMarkWidth, automationActor } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { useScreenRef, useScreenSplit } from "../column-split.js";
@@ -193,7 +190,6 @@ import { copyThroughShell } from "../copy-feedback.js";
 import { useLinkItems } from "../copy-link-item.js";
 import { confirmFailure, failureShown, unreadShown } from "../failure-report.js";
 import { useCreator } from "../member-directory.js";
-import { useOpenSettings } from "../open-settings.js";
 import type { LeaveAsk, PlaceLeave } from "../places/place-leave.js";
 import { Picker, PickerRow } from "../settings/picker-row.js";
 import { SelectRow } from "../settings/select-row.js";
@@ -1557,15 +1553,22 @@ function SlackRows({
   draft: AutomationDraft;
   /** Whether the workspace's Slack bot is connected, through which its messages arrive. */
   slackBot: boolean;
-  /** The workspace whose Settings page connects its Slack bot; none while no workspace is listed. */
+  /** The workspace whose Slack bot Connect installs; none while no workspace is listed. */
   workspaceId: string | undefined;
   /** What stops a save, each said under the row of the field it is about. */
   problems: DraftProblems;
   onDraft: (patch: Partial<AutomationDraft>) => void;
 }): React.JSX.Element {
-  const openSettings = useOpenSettings();
+  const install = useMutation(actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL));
   const trigger = draft.integrationTrigger;
   const channels = integrationFiltersOf(trigger).channel;
+  const refusal = install.error?.message;
+
+  // Note that Slack's Add to Slack opens in the browser, so the draft stays open here while an owner or admin connects the bot.
+  const connect = () => {
+    if (install.isPending || workspaceId === undefined) return;
+    install.mutate({ workspaceId });
+  };
 
   return (
     <>
@@ -1573,19 +1576,28 @@ function SlackRows({
         <SettingsRow
           label={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED}</ReplayUnmask>}
           description={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED_DETAIL}</ReplayUnmask>}
+          error={
+            refusal === undefined
+              ? undefined
+              : {
+                  words: refusal,
+                  failure: failureShown({
+                    surface: FAILURE_SURFACE.WORKSPACE_SLACK_BOT,
+                    cause: FAILURE_CONDITION.REFUSED,
+                    refused: true,
+                  }),
+                }
+          }
         >
           {() => (
             <ReplayUnmask>
               <Button
-                onClick={() =>
-                  openSettings({
-                    page: SETTINGS_VIEW.WORKSPACE,
-                    sub: INTEGRATION_PROVIDER.SLACK,
-                    ...(workspaceId === undefined ? undefined : { workspaceId }),
-                  })
-                }
+                variant={BUTTON_VARIANT.PRIMARY}
+                busy={install.isPending}
+                busyLabel="Opening Slack"
+                onClick={connect}
               >
-                {SLACK_WORDS.OPEN_SETTINGS}
+                {SLACK_WORDS.CONNECT}
               </Button>
             </ReplayUnmask>
           )}
