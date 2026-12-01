@@ -1,10 +1,19 @@
 // tab-stack.tsx -- a tab's native stack: a large title in the ink on its root and inline ones on its pages, round glass back buttons, its items in the brand's copper, its bar clear over the brand's ground.
 
-import { BAR_TITLE, type BarAction, glyphSymbol, useBarScheme, useColors } from "@repo/ui-native";
+import {
+  BAR_TITLE,
+  type BarAction,
+  glyphSymbol,
+  StackSubtitle,
+  useBarScheme,
+  useColors,
+} from "@repo/ui-native";
 import { Stack } from "expo-router";
+import type { ReactElement } from "react";
 import { useFeedPagesLead } from "./place-standing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
+import { APP_SIDEBAR } from "./sidebar-shown.js";
 
 /**
  * How many screens pushed over a screen in its own tab's stack let it rest
@@ -47,6 +56,33 @@ function leadingItem(act: BarAction, tint: string) {
   if (act.symbol === undefined) return item;
 
   return { ...item, icon: { type: "sfSymbol" as const, name: glyphSymbol(act.symbol) } };
+}
+
+/**
+ * A page of an iPad's tab stack, its bar's words standing at the bar's
+ * leading edge, UIKit's own `.editor` style, as an agent's page already
+ * stands its name: a page with no heading of its own, such as an agent's or
+ * a page an agent showed, its name, and one that heads itself, such as a
+ * task, a pull request, or a thread, only its path, so every bar's words
+ * start at one edge and no page names itself twice (the iOS engineer, Dec 1,
+ * 2026). Note that a page standing a large title is left as it is, since the
+ * large title stands at the leading edge already.
+ */
+function leadingTitleLayout({
+  options,
+  children,
+}: {
+  readonly options: { readonly headerLargeTitleEnabled?: boolean | undefined };
+  readonly children: ReactElement;
+}): ReactElement {
+  if (options.headerLargeTitleEnabled === true) return children;
+
+  return (
+    <>
+      <StackSubtitle words="" leading />
+      {children}
+    </>
+  );
 }
 
 /**
@@ -94,6 +130,7 @@ export function TabStack() {
   return (
     <Stack
       activityEnabled={COVERED_SCREENS_REST}
+      {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
         headerUserInterfaceStyle: scheme,
         headerTintColor: colors.TEXT,
