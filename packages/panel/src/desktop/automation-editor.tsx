@@ -9,6 +9,7 @@ import {
   type DraftProblems,
   draftNextRuns,
   draftProblems,
+  draftTriggerChoice,
   filterAdmitted,
   filterValuesOf,
   type GitHubTriggerSettings,
@@ -21,11 +22,13 @@ import {
   type ScheduleDraft,
   sameDraft,
   scheduleOf,
+  TRIGGER_CHOICE,
   withGithubEvent,
   withIntegrationEvent,
   withIntegrationFilters,
   withRepository,
   withScheduleKind,
+  withTriggerChoice,
 } from "@repo/features/automation-draft-model";
 import {
   AUTOMATION_EDITOR_SECTION,
@@ -45,6 +48,8 @@ import {
   SENTRY_EVENTS,
   SENTRY_LEVELS,
   SENTRY_WORDS,
+  SLACK_EVENTS,
+  SLACK_WORDS,
   WEBHOOK_WORDS,
   WEEKDAYS,
   zoneLabel,
@@ -58,6 +63,7 @@ import {
   type AutomationCreateParams,
   type AutomationView,
 } from "@repo/features/automation-view";
+
 import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
@@ -81,6 +87,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { clockText, dateOfText, dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
+import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import {
   andList,
   IRREVERSIBLE_WORDS,
@@ -269,10 +276,12 @@ function sentryWithheld(
   automation: AutomationSummary | undefined,
   draft: AutomationDraft,
 ): boolean {
+  const saved = automation?.trigger;
+
   return (
     sentry.read?.configured === false &&
-    draft.triggerKind === AUTOMATION_TRIGGER.INTEGRATION &&
-    automation?.trigger.kind !== AUTOMATION_TRIGGER.INTEGRATION
+    draftTriggerChoice(draft) === TRIGGER_CHOICE.SENTRY &&
+    !(saved?.kind === AUTOMATION_TRIGGER.INTEGRATION && saved.provider === TRIGGER_PROVIDER.SENTRY)
   );
 }
 
@@ -1524,6 +1533,61 @@ function SentryRows({
   );
 }
 
+/** The parse the Slack event picker reads its event back with. */
+const slackEventOf = optionValue(SLACK_EVENTS);
+
+/**
+ * A Slack trigger's rows, in the Trigger card: its event and the channels it
+ * keeps to. Where the workspace's Slack bot is not connected, a row saying
+ * so stands above them, since only an owner or admin connects it.
+ */
+function SlackRows({
+  draft,
+  slackBot,
+  problems,
+  onDraft,
+}: {
+  draft: AutomationDraft;
+  /** Whether the workspace's Slack bot is connected, through which its messages arrive. */
+  slackBot: boolean;
+  /** What stops a save, each said under the row of the field it is about. */
+  problems: DraftProblems;
+  onDraft: (patch: Partial<AutomationDraft>) => void;
+}): React.JSX.Element {
+  const trigger = draft.integrationTrigger;
+  const channels = integrationFiltersOf(trigger).channel;
+
+  return (
+    <>
+      {slackBot ? null : (
+        <SettingsRow
+          label={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED}</ReplayUnmask>}
+          description={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED_DETAIL}</ReplayUnmask>}
+        >
+          {() => null}
+        </SettingsRow>
+      )}
+      <SelectRow
+        width={CHIP_WIDTH.MIN_FIELD}
+        label="Event"
+        labelReplayUnmasked
+        detail={SLACK_EVENTS.find((each) => each.value === trigger.event)?.detail}
+        value={trigger.event}
+        options={SLACK_EVENTS}
+        parse={slackEventOf}
+        onChange={(event) => onDraft(withIntegrationEvent(draft, event))}
+      />
+      <FilterRow
+        label={SLACK_WORDS.CHANNELS}
+        detail={SLACK_WORDS.CHANNELS_DETAIL}
+        values={channels ?? []}
+        problem={filterAdmitted(channels) ? undefined : problems[DRAFT_FIELD.FILTERS]}
+        onValues={(channel) => onDraft(withIntegrationFilters(draft, { channel }))}
+      />
+    </>
+  );
+}
+
 /**
  * A webhook's secret, shown the one time the write that minted it answers:
  * read-only, with Copy and Done, and said never to be shown again. Note that
@@ -2092,7 +2156,7 @@ function RunsGroup({
 }
 
 /** The parse the Trigger picker reads its kind back with. */
-const triggerKindOf = optionValue(AUTOMATION_TRIGGERS);
+const triggerChoiceOf = optionValue(AUTOMATION_TRIGGERS);
 
 /** The parse the event picker reads its event back with. */
 const githubEventOf = optionValue(GITHUB_EVENTS);
@@ -2142,10 +2206,12 @@ function EditorForm({
   onSave: () => void;
 }): React.JSX.Element {
   // Note that Sentry stays listed where the deployment holds no integration, unpickable and saying why, so it can be found.
+  const choice = draftTriggerChoice(draft);
+
   const triggers =
-    sentry.read?.configured === false && draft.triggerKind !== AUTOMATION_TRIGGER.INTEGRATION
+    sentry.read?.configured === false && choice !== TRIGGER_CHOICE.SENTRY
       ? AUTOMATION_TRIGGERS.map((trigger) =>
-          trigger.value === AUTOMATION_TRIGGER.INTEGRATION
+          trigger.value === TRIGGER_CHOICE.SENTRY
             ? { ...trigger, disabled: SENTRY_NOT_SET_UP }
             : trigger,
         )
@@ -2187,17 +2253,17 @@ function EditorForm({
           width={CHIP_WIDTH.MIN_FIELD}
           label="Type"
           labelReplayUnmasked
-          value={draft.triggerKind}
+          value={choice}
           options={triggers}
-          parse={triggerKindOf}
+          parse={triggerChoiceOf}
           error={
             draft.triggerKind === AUTOMATION_TRIGGER.SCHEDULE
               ? undefined
               : inputProblem(problems[DRAFT_FIELD.SCHEDULE])
           }
-          onChange={(triggerKind) => onDraft({ triggerKind })}
+          onChange={(picked) => onDraft(withTriggerChoice(draft, picked))}
         />
-        <RevealChoice value={draft.triggerKind}>
+        <RevealChoice value={choice}>
           {(kind) =>
             kind === AUTOMATION_TRIGGER.SCHEDULE ? (
               <ScheduleRows
@@ -2224,7 +2290,9 @@ function EditorForm({
                   onSettings={(githubSettings) => onDraft({ githubSettings })}
                 />
               </>
-            ) : kind === AUTOMATION_TRIGGER.INTEGRATION ? (
+            ) : kind === TRIGGER_CHOICE.SLACK ? (
+              <SlackRows draft={draft} slackBot={slackBot} problems={problems} onDraft={onDraft} />
+            ) : kind === TRIGGER_CHOICE.SENTRY ? (
               <SentryRows
                 draft={draft}
                 sentry={sentry}
