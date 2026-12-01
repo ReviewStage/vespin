@@ -1,7 +1,7 @@
 /**
  * bump-agent-pins.mjs -- move the pinned Claude Agent SDK, Codex, or Cursor's SDK to a newer npm release, every pin of it read off the release itself.
  *
- * `pnpm --filter @repo/agent-runner bump:agent-pins [claude|codex|cursor][@<version>]...`,
+ * `pnpm --filter @repo/agent-runner bump:agent-pins [claude|codex|cursor][@<version>]... [agy]`,
  * every tool where none is named. For each tool it picks the newest stable
  * release npm has held for at least `MIN_AGE_HOURS` (or the version named),
  * and where that is newer than the pin, it rewrites every place the release
@@ -28,6 +28,14 @@
  * bump it makes is printed to stdout as one line of JSON
  * (`{"tool","from","to"}`, and Claude's `claude` beside it); everything else
  * goes to stderr.
+ *
+ * `agy` (Google's Antigravity CLI, `AGY_PIN`) is moved only where it is
+ * named, never as one of every tool, since no image or host carries it: it
+ * is read off Google's own manifest of its newest release for each Linux
+ * build, which names no older one, so it takes no `@<version>`. Each build's
+ * tarball is fetched from the address the manifest names, which must be on
+ * Google's own bucket, and held to the manifest's SHA-512 before its size
+ * is read; both builds must name the same release.
  */
 
 import { execFileSync } from "node:child_process";
@@ -103,6 +111,15 @@ const TOOLS = {
     hostPins: [["CURSOR_SDK_MAC_PIN", pins.CURSOR_SDK_MAC_PIN, CURSOR_SDK, ""]],
   },
 };
+
+/** The tool `agy` is bumped as, by name alone (`bumpAgy`). */
+const AGY = "agy";
+
+/** Google's manifest name for each Linux build `AGY_PIN.BUILDS` pins, by Node's name for its architecture. */
+const AGY_PLATFORMS = { x64: "linux_amd64", arm64: "linux_arm64" };
+
+/** Where every `agy` build Google publishes stands, under its version and build id. */
+const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
 
 /** The tools whose SDK this package depends on by name, which the lockfile moves with. */
 const SDK_DEPENDENCY = { claude: SDK, cursor: CURSOR_SDK };
@@ -642,6 +659,88 @@ async function bump(tool, to) {
   return { tool, from, to, ...(claude && { claude }) };
 }
 
+/** One `agy` build as Google's manifest names its newest: its version, build id, address, size, and SHA-512, the tarball held to the digest first. */
+async function readAgyBuild(arch, platform) {
+  const answer = await fetch(`${pins.AGY_PIN.MANIFEST}/${platform}.json`);
+
+  if (!answer.ok) throw new Error(`agy's ${platform} manifest answered ${answer.status}`);
+  const { version, url, sha512 } = await answer.json();
+
+  const named = url.startsWith(AGY_BUCKET)
+    ? /^([^/]+)-(\d+)\//u.exec(url.slice(AGY_BUCKET.length))
+    : null;
+
+  if (!stable(version) || named === null || named[1] !== version) {
+    throw new Error(
+      `agy's ${platform} manifest names ${version} at ${url}, not a stable build on Google's bucket`,
+    );
+  }
+
+  const tarball = await fetch(url);
+
+  if (!tarball.ok) throw new Error(`${url} answered ${tarball.status}`);
+  const bytes = Buffer.from(await tarball.arrayBuffer());
+
+  if (createHash("sha512").update(bytes).digest("hex") !== sha512) {
+    throw new Error(`${url} is not the SHA-512 its manifest names`);
+  }
+
+  return { arch, version, build: named[2], url, sha512, size: bytes.length };
+}
+
+/** `agy` moved to the newest release Google's manifests name, where it is newer than the pin; undefined where it is not. */
+async function bumpAgy() {
+  const from = pins.AGY_PIN.VERSION;
+  const reads = [];
+
+  for (const [arch, platform] of Object.entries(AGY_PLATFORMS)) {
+    reads.push(await readAgyBuild(arch, platform));
+  }
+
+  const [{ version: to, build }] = reads;
+
+  if (reads.some((read) => read.version !== to || read.build !== build)) {
+    throw new Error(
+      `agy's manifests name different releases: ${reads.map((read) => `${read.version}-${read.build}`).join(", ")}`,
+    );
+  }
+
+  if (!newer(to, from)) {
+    say(`agy: ${from} is current (${to} is the newest release)`);
+
+    return undefined;
+  }
+
+  say(`agy: ${from} -> ${to}`);
+  rewrite(PINS_FILE, (text) =>
+    reads.reduce(
+      (next, read) => {
+        const pinned = pins.AGY_PIN.BUILDS[read.arch];
+
+        return [
+          [pinned.ARCHIVE, read.url],
+          [`BYTES: ${sizeLiteral(pinned.BYTES)},`, `BYTES: ${sizeLiteral(read.size)},`],
+          [pinned.SHA512, read.sha512],
+        ].reduce((edited, [old, now]) => replaceOnce(edited, old, now, "pins.ts"), next);
+      },
+      replaceOnce(
+        replaceOnce(
+          text,
+          `VERSION: "${from}",\n  /** The release's build id`,
+          `VERSION: "${to}",\n  /** The release's build id`,
+          "pins.ts",
+        ),
+        `BUILD: "${pins.AGY_PIN.BUILD}"`,
+        `BUILD: "${build}"`,
+        "pins.ts",
+      ),
+    ),
+  );
+  run("pnpm", ["exec", "biome", "format", "--write", PINS_FILE]);
+
+  return { tool: AGY, from, to };
+}
+
 /** The tools asked for, each with the version named or undefined for the newest settled release. */
 function requested(args) {
   const asked = args.length > 0 ? args : Object.keys(TOOLS);
@@ -659,7 +758,18 @@ function requested(args) {
 }
 
 async function main(args) {
-  for (const { tool, version } of requested(args)) {
+  // Note that `agy` is bumped where it is named alone, so a run naming no tool moves what it always moved.
+  if (args.includes(AGY)) {
+    const bumped = await bumpAgy();
+
+    if (bumped !== undefined) process.stdout.write(`${JSON.stringify(bumped)}\n`);
+  }
+
+  const others = args.filter((arg) => arg !== AGY);
+
+  if (args.length > 0 && others.length === 0) return;
+
+  for (const { tool, version } of requested(others)) {
     const spec = TOOLS[tool];
     const to = version ?? (await chooseRelease(spec.package));
 

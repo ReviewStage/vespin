@@ -16,7 +16,10 @@ import { loadModule, type RepositoryGuard, readJson, record, text } from "./guar
  * (`apps/web/agent-image/Dockerfile`) installs the Agent SDK, Claude Code,
  * Codex, Cursor's SDK, and Playwright the pins name, its `ARG`s written out
  * beside them; and the Cursor SDK the runner types itself against, and the
- * one every Mac fetches, is the one `CURSOR_SDK_PIN` has the image install.
+ * one every Mac fetches, is the one `CURSOR_SDK_PIN` has the image install;
+ * and each build of `agy` a sandbox fetches (`AGY_PIN`) is at an address
+ * naming the release and build pinned, since its size and digest are read
+ * off that address.
  * A pin moved on one side alone builds, typechecks, and fails only in a
  * hosted sandbox.
  */
@@ -59,6 +62,8 @@ export interface AgentPins {
   readonly runnerCursorSdkDependency: string | undefined;
   readonly pinnedCursorSdk: string;
   readonly pinnedPlaywright: string;
+  /** The `agy` builds a sandbox fetches, each read as a host's pin, its version the release and build `AGY_PIN` names (`1.5.21-6662629461196800`). */
+  readonly agyBuilds: readonly HostCliPin[];
   /** The Dockerfile's `ARG`s by name, as their defaults read. */
   readonly imageArgs: Readonly<Record<string, string>>;
 }
@@ -102,6 +107,11 @@ export function pinProblems(pins: AgentPins): readonly string[] {
       if (!pin.archive.includes(pin.version)) {
         problems.push(`${pin.name}.ARCHIVE names no ${pin.version}: ${pin.archive}`);
       }
+    }
+  }
+  for (const build of pins.agyBuilds) {
+    if (!build.archive.includes(`/${build.version}/`)) {
+      problems.push(`${build.name}.ARCHIVE names no ${build.version}: ${build.archive}`);
     }
   }
   const pinned: Record<keyof typeof IMAGE_ARGS, string> = {
@@ -176,6 +186,18 @@ function hostCursorPins(pins: Record<string, unknown>): HostCliPin[] {
   ];
 }
 
+/** Each `agy` build `AGY_PIN` names, its version the release and build its address must name. */
+function agyBuilds(pins: Record<string, unknown>): HostCliPin[] {
+  const pin = record(pins.AGY_PIN, "AGY_PIN");
+  const version = `${text(pin.VERSION, "AGY_PIN.VERSION")}-${text(pin.BUILD, "AGY_PIN.BUILD")}`;
+
+  return Object.entries(record(pin.BUILDS, "AGY_PIN.BUILDS")).map(([arch, build]) => {
+    const name = `AGY_PIN.BUILDS.${arch}`;
+
+    return { name, version, archive: text(record(build, name).ARCHIVE, `${name}.ARCHIVE`) };
+  });
+}
+
 async function readPins(root: string): Promise<AgentPins> {
   const pins = await loadModule(root, `${RUNNER}/src/pins.ts`);
   const claude = record(pins.CLAUDE_CODE_PIN, "CLAUDE_CODE_PIN");
@@ -203,6 +225,7 @@ async function readPins(root: string): Promise<AgentPins> {
     runnerCursorSdkDependency: typeof cursorDependency === "string" ? cursorDependency : undefined,
     pinnedCursorSdk: text(cursor.VERSION, "CURSOR_SDK_PIN.VERSION"),
     pinnedPlaywright: text(playwright.VERSION, "PLAYWRIGHT_PIN.VERSION"),
+    agyBuilds: agyBuilds(pins),
     imageArgs: dockerfileArgs(root),
   };
 }
