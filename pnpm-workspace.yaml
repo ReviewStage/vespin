@@ -281,18 +281,23 @@ patchedDependencies:
 # secondary columns each stand their own navigation bar over the bar their view
 # brings (the list's SwiftUI navigation stack, the page's native-stack header),
 # two bars stacked over an iPad's list and page columns; the patch hides both
-# while the supplementary column stands beside or over the secondary in a
-# three-column split, so each column's own bar stands on the sidebar's row,
-# and stands them again whenever the secondary stands alone or the split
-# collapses. The system's display mode button stands in the sidebar's bar,
-# which the patch never hides, while the sidebar stands; while it is folded,
-# the list's own bar leads with Show Sidebar in the hidden button's place
-# (`ShowSidebarContext` in `@repo/ui-native`). Delete
-# the first when a react-native-screens release carries #4851, the second when
-# one reads a bar item's symbol from the catalog, the third when one says a
-# dismissal, and the fourth once expo-router adopts react-native-screens'
+# in every display mode of a three-column split, the page standing alone
+# included, so each column's own bar stands on the sidebar's row, and stands
+# them again whenever the split collapses. The system's display mode button
+# stands in the sidebar's bar, which the patch never hides, while the sidebar
+# stands; while it is folded, the list's own bar leads with Show Sidebar in the
+# hidden button's place (`ShowSidebarContext` in `@repo/ui-native`), and while
+# the page stands alone, as an upright iPad's does, the page's own bar does,
+# showing the list over it (`apps/mobile/src/split-columns.tsx`). And UIKit's
+# `showColumn:` does nothing for the supplementary column while the sidebar
+# stands over it, so a place picked in an upright iPad's sidebar never
+# uncovered its list; the patch hides the sidebar instead (`hideColumn:`).
+# Delete the first when a react-native-screens release carries #4851, the
+# second when one reads a bar item's symbol from the catalog, the third when
+# one says a dismissal, the fourth once expo-router adopts react-native-screens'
 # Stack v5, whose `Stack.Host` owns its Split column's navigation controller
-# (react-native-screens#5215).
+# (react-native-screens#5215), and the fifth when its Split takes a hide
+# command.
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 #
 # `@expo/ui` 58.0.27's `Image` colors a symbol only through a `foregroundStyle`
