@@ -10,18 +10,28 @@
  * with the member's name and address, as a person's is with "Include my name
  * and email" ticked, the name marked as an agent's and by which door it came,
  * so the founders read it as an agent's. Nothing of it is logged here.
+ *
+ * Every such note leaves from the service's own address, so the endpoint's
+ * brake, keyed by address, would hold every member's agents to one count.
+ * The note names its member in a header, signed with the mail key the
+ * endpoint also holds (`FEEDBACK_MEMBER_HEADER`), and the endpoint brakes it
+ * by member instead, at the same count.
  */
 
+import { createHmac } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readAccountCredit } from "@repo/database/models/account-store";
 import {
   FEEDBACK_KIND,
   FEEDBACK_LIMITS,
+  FEEDBACK_MEMBER_HEADER,
+  FEEDBACK_MEMBER_SIGNATURE_PURPOSE,
   type FeedbackSubmission,
   feedbackDelivery,
 } from "@repo/features/feedback";
-import { Effect } from "effect";
+import { Config, Effect, Option, Redacted } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { RESEND } from "./resend.js";
 
 /** Which door an agent's note came through, as its signature names it. */
 export const AGENT_FEEDBACK_DOOR = {
@@ -54,6 +64,28 @@ function agentSignature(name: string, door: AgentFeedbackDoor): string {
   return `${oneLine.slice(0, FEEDBACK_LIMITS.NAME_MAX_LENGTH - mark.length)}${mark}`;
 }
 
+/** The headers naming the member and signing that, on the mail key; none where the deployment holds no key, whose endpoint takes no note anyway. */
+const memberHeaders = (userId: string) =>
+  Effect.map(
+    Config.option(Config.Redacted(RESEND.API_KEY_ENVIRONMENT)).pipe(
+      Effect.orElseSucceed(() => Option.none()),
+    ),
+    (key): Record<string, string> | undefined => {
+      const secret = Option.getOrUndefined(Option.map(key, Redacted.value))?.trim();
+
+      if (!secret) return undefined;
+
+      const signature = createHmac("sha256", secret)
+        .update(`${FEEDBACK_MEMBER_SIGNATURE_PURPOSE}\n${userId}`)
+        .digest("hex");
+
+      return {
+        [FEEDBACK_MEMBER_HEADER.ID]: userId,
+        [FEEDBACK_MEMBER_HEADER.SIGNATURE]: signature,
+      };
+    },
+  );
+
 /** Sends the member's agent's note to the founders, signed as the member's and marked as an agent's. */
 export function sendAgentFeedback(
   userId: string,
@@ -74,7 +106,7 @@ export function sendAgentFeedback(
 
     // Note that an address past the endpoint's bound is left off, because the endpoint refuses the whole note for it.
     if (credit.email.length <= FEEDBACK_LIMITS.EMAIL_MAX_LENGTH) submission.email = credit.email;
-    const result = yield* feedbackDelivery().deliver(submission);
+    const result = yield* feedbackDelivery().deliver(submission, yield* memberHeaders(userId));
 
     return result.delivered
       ? { kind: AGENT_FEEDBACK.SENT }
