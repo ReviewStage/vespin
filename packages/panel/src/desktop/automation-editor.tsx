@@ -23,6 +23,7 @@ import {
   sameDraft,
   scheduleOf,
   TRIGGER_CHOICE,
+  triggerChoiceMark,
   withGithubEvent,
   withIntegrationEvent,
   withIntegrationFilters,
@@ -54,7 +55,6 @@ import {
   WEEKDAYS,
   zoneLabel,
 } from "@repo/features/automation-editor-words";
-import { triggerChoiceMark } from "@repo/features/automation-firing-mark";
 import { parseAutomationClock } from "@repo/features/automation-list-model";
 import { type AutomationPresetName, automationPreset } from "@repo/features/automation-presets";
 import { readSchedule, SCHEDULE_REFUSAL } from "@repo/features/automation-schedule";
@@ -98,6 +98,7 @@ import {
   readingWords,
   TERM,
 } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -297,6 +298,9 @@ const SENTRY_WITHHELD = SENTRY_WORDS.WITHHELD;
 
 /** What the Trigger card says where the read of the workspace's Sentry did not land. */
 const SENTRY_UNREAD = readFailedWords("the workspace's Sentry");
+
+/** What the Trigger card says where the read of the workspace's Slack bot did not land. */
+const SLACK_UNREAD = readFailedWords("the workspace's Slack bot");
 
 /** The writes the editor makes, as the list's hook answers them (`use-automations.ts`). */
 export interface AutomationWrites {
@@ -1549,6 +1553,8 @@ function SlackRows({
   draft,
   slackBot,
   workspaceId,
+  canConnect,
+  unread,
   problems,
   onDraft,
 }: {
@@ -1557,6 +1563,10 @@ function SlackRows({
   slackBot: boolean | undefined;
   /** The workspace whose Slack bot Connect installs; none while no workspace is listed. */
   workspaceId: string | undefined;
+  /** Whether the reader may connect the workspace's Slack bot, an owner or an admin, as Settings offers it; anyone else is told only that it isn't connected. */
+  canConnect: boolean;
+  /** Its retry where the read of the workspace's integrations failed, so whether the bot is connected is unknown; none otherwise. */
+  unread: (() => void) | undefined;
   /** What stops a save, each said under the row of the field it is about. */
   problems: DraftProblems;
   onDraft: (patch: Partial<AutomationDraft>) => void;
@@ -1585,6 +1595,21 @@ function SlackRows({
 
   return (
     <>
+      {unread === undefined ? null : (
+        <SettingsRow
+          label={<ReplayUnmask>Slack</ReplayUnmask>}
+          below={() => (
+            <ReplayUnmask>
+              <ErrorState
+                onRetry={unread}
+                failure={unreadShown(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ)}
+              >
+                {SLACK_UNREAD}
+              </ErrorState>
+            </ReplayUnmask>
+          )}
+        />
+      )}
       {slackBot !== false ? null : (
         <SettingsRow
           label={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED}</ReplayUnmask>}
@@ -1602,19 +1627,21 @@ function SlackRows({
                 }
           }
         >
-          {() => (
-            <ReplayUnmask>
-              <Button
-                variant={BUTTON_VARIANT.PRIMARY}
-                busy={install.isPending}
-                busyLabel="Opening Slack"
-                disabled={workspaceId === undefined}
-                onClick={connect}
-              >
-                {SLACK_WORDS.CONNECT}
-              </Button>
-            </ReplayUnmask>
-          )}
+          {() =>
+            canConnect ? (
+              <ReplayUnmask>
+                <Button
+                  variant={BUTTON_VARIANT.PRIMARY}
+                  busy={install.isPending}
+                  busyLabel="Opening Slack"
+                  disabled={workspaceId === undefined}
+                  onClick={connect}
+                >
+                  {SLACK_WORDS.CONNECT}
+                </Button>
+              </ReplayUnmask>
+            ) : null
+          }
         </SettingsRow>
       )}
       <SelectRow
@@ -2356,6 +2383,8 @@ function EditorForm({
                 draft={draft}
                 slackBot={slackBot}
                 workspaceId={workspace?.id}
+                canConnect={workspace !== undefined && managesWorkspace(workspace)}
+                unread={sentry.failed ? sentry.onRetry : undefined}
                 problems={problems}
                 onDraft={onDraft}
               />

@@ -27,6 +27,7 @@ import {
   sameDraft,
   TRIGGER_CHOICE,
   type TriggerChoice,
+  triggerChoiceMark,
   withGithubEvent,
   withIntegrationEvent,
   withIntegrationFilters,
@@ -60,7 +61,7 @@ import {
   workspaceOwnerDetail,
   zoneLabel,
 } from "@repo/features/automation-editor-words";
-import { FIRING_MARK, triggerChoiceMark } from "@repo/features/automation-firing-mark";
+import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { automationTriggerText } from "@repo/features/automation-list-model";
 import {
   AUTOMATION_PRESET,
