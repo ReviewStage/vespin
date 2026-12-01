@@ -377,15 +377,18 @@ export const PAGE_PICK_SCRIPT = `(() => {
   // Note that a tint asked for anew is cleared and set on the next frame, because WebKit on a phone paints no tint set while a sheet covered the page, nor the same tint set again, until a press lands; a tint moved by a scroll is set at once, so it never flickers.
   const tint = (anew = false) => {
     if (!painted) return;
+    if (anew) {
+      CSS.highlights.delete(WORDS);
+      // Note that the words are found again on the next frame, so a page drawn anew meanwhile is tinted as it then stands.
+      return (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(() => tint());
+    }
     style();
     const ranges = told.marks.flatMap((each) => {
       const element = typeof each.words === "string" ? find(each.path) : null;
       const range = element === null ? null : wordsIn(element, each.words);
       return range === null ? [] : [range];
     });
-    if (!anew) return CSS.highlights.set(WORDS, new Highlight(...ranges));
-    CSS.highlights.delete(WORDS);
-    (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(() => CSS.highlights.set(WORDS, new Highlight(...ranges)));
+    CSS.highlights.set(WORDS, new Highlight(...ranges));
   };
 
   // The block holding the words a range takes: the nearest one around every text it takes more than spaces of, so a triple-click's selection, which runs on to the start of the next block, stands on its own block rather than the list or the section around both.
