@@ -146,7 +146,12 @@ import {
   summaryDevices,
 } from "./coder-host/status.js";
 import { continuedByOf, standingsOf, stoppedAgent, summaryOf } from "./coder-host/stop.js";
-import { harnessOfModel, harnessSwitchOn, switchedAgent } from "./coder-host/switch.js";
+import {
+  harnessOfModel,
+  harnessSwitchOn,
+  pendingSwitchLetGo,
+  switchedAgent,
+} from "./coder-host/switch.js";
 import { startedFromBefore } from "./coder-host/takeover.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { turnChangesOf } from "./coder-host/turn-changes.js";
@@ -783,13 +788,16 @@ export function agentsProcedures(
 
         if (!switching) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
         const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
-        const switched = yield* switchedAgent(writer, userId, agent, choice, yield* summaryModelOf);
+        const switched = yield* switchedAgent(userId, agent, choice, yield* summaryModelOf);
 
         return { agent: yield* summaryOf(userId, switched) };
       }
 
       const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
       const changed = yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { choice }));
+
+      // A model of the harness the agent runs on lets go of a switch that waited on its turn, read off the route already read.
+      if (route?.switchPending === true) yield* hostedStoreOrUnavailable(pendingSwitchLetGo(agent));
 
       return yield* committedAgent(userId, changed);
     }),

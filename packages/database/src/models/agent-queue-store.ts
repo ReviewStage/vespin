@@ -813,6 +813,39 @@ export function queueWhileBooting(
   );
 }
 
+/**
+ * A line sent to the agent queued instead, whatever holds it, as
+ * `queueWhileBooting` queues one while its machine boots: what a send does
+ * while a switch to another provider's harness waits on the agent's turn
+ * (the service's `coder-host/switch.ts`), so the line reaches the harness
+ * the agent switches to once that turn ends. Answers whether it was queued,
+ * repeated, or the queue was full. For a caller that already admitted the
+ * sender.
+ */
+export function queueSentLine(
+  agentId: string,
+  userId: string,
+  message: {
+    readonly id: string;
+    readonly sendKey: string;
+    readonly text: string;
+    readonly attachments?: readonly AgentAttachment[] | undefined;
+    readonly line: QueuedLine;
+  },
+): AgentQueueEffect<QueueOutcome> {
+  let inserted = false;
+
+  return underAgentQueueLock(
+    agentId,
+    Effect.map(queueLineInLock(agentId, userId, message), (queued) => {
+      inserted = queued.inserted;
+
+      return queued.outcome;
+    }),
+    () => inserted,
+  );
+}
+
 /** The pause written over the queue inside a caller's lock, naming the refusal for a hand-off refused, answering whether it wrote one; a queue already paused keeps the reason it paused for first. */
 export function pauseInLock(
   agentId: string,
