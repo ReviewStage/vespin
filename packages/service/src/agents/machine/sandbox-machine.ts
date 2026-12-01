@@ -879,12 +879,12 @@ export function runHoldsHomeFiles(
 /** Why home files were not written into a run that was up before the launch and holds none yet (`writeHomeFiles`). */
 const HOME_RUN_UNHELD = "the sandbox's run was up before the launch and holds no sign-in yet";
 
-/** The place's run as one already holding home files, read from its provider; unavailable where it holds none, so they are never written where a teammate may have been. */
+/** The place's run as one already holding home files, read from its provider; unavailable where it holds none, so they are never written where a teammate may have been, and retryable, so the turn's delivery comes again and stops the run first (`runner-sessions.ts`'s `mayTakeAgain`, `placeStoppedFirst`). */
 const runHeldFirst = (api: SandboxService, place: MachinePlace) =>
   Effect.flatMap(api.get(place.name), (standing) =>
     runHoldsHomeFiles(standing) && standing?.running === place.running
       ? Effect.void
-      : Effect.fail(new SandboxUnavailable({ detail: HOME_RUN_UNHELD })),
+      : Effect.fail(new SandboxUnavailable({ retryable: true, detail: HOME_RUN_UNHELD })),
   );
 
 /** How much of a failed copy's stderr the log keeps: its paths and `install`'s words, never a file's, which no step prints. */
