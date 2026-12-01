@@ -17,7 +17,12 @@ import { afterEach, beforeAll, test, vi } from "vitest";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { markdownHtmlParserLanded } from "../testing/markdown.js";
 import { viewerPlace } from "../testing/viewer-place.js";
-import { type AgentPictureDoor, AgentPicturesProvider, KeptFileChips } from "./agent-pictures.js";
+import {
+  type AgentPictureDoor,
+  AgentPicturesProvider,
+  KeptFileChips,
+  KeptPictureRow,
+} from "./agent-pictures.js";
 import { AGENT_LEAD, AgentMessage } from "./agent-tab.js";
 
 /**
@@ -699,6 +704,69 @@ test("a WebM the agent showed plays where it stands, above the picture shown wit
     assert.ok(root);
     await act(async () => root.unmount());
     assert.deepEqual(revoked, ["blob:video-1"], "the address is let go of as its videos go");
+  } finally {
+    URL.createObjectURL = own.create;
+    URL.revokeObjectURL = own.revoke;
+  }
+});
+
+test("a Manager's message plays its recording where it stands, at the player's size, and draws its pictures as thumbnails", async () => {
+  const own = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+  // Note that jsdom makes no object URLs, so the window's own are stood in for, and put back after.
+  URL.createObjectURL = () => "blob:video-1";
+  URL.revokeObjectURL = () => undefined;
+
+  try {
+    const video = { ...picture(1280, 800), mediaType: CONVERSATION_MEDIA_TYPE.WEBM };
+    const still = picture(1200, 720);
+
+    const door: AgentPictureDoor = {
+      owner: "manager-3",
+      read: (_owner, id) =>
+        Promise.resolve(
+          id === video.id
+            ? { contentType: CONVERSATION_MEDIA_TYPE.WEBM, base64: "GkXfow==" }
+            : { contentType: INBOX_IMAGE_TYPE.PNG, base64: "iVBORw==" },
+        ),
+    };
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    await act(async () =>
+      root.render(
+        withQueryClient(
+          createElement(
+            AgentPicturesProvider,
+            { value: door },
+            createElement(KeptPictureRow, {
+              shown: [
+                { name: "flow.webm", caption: "The invite flow", picture: video },
+                { name: "after.png", caption: "", picture: still },
+              ],
+            }),
+          ),
+        ),
+      ),
+    );
+    await landed(container);
+
+    const inline = container.querySelector(".picture-block video");
+    assert.ok(inline, "the recording plays where it stands, as the transcript's does");
+    assert.equal(inline.getAttribute("aria-label"), "Video: The invite flow");
+    assert.equal(
+      container.querySelector(`${SHOWN_TILES} video`),
+      null,
+      "and is no tile of the set",
+    );
+    assert.deepEqual(
+      [...container.querySelectorAll<HTMLImageElement>(`${SHOWN_TILES} img`)].map(
+        (image) => image.alt,
+      ),
+      ["after.png"],
+      "the picture is a thumbnail",
+    );
   } finally {
     URL.createObjectURL = own.create;
     URL.revokeObjectURL = own.revoke;

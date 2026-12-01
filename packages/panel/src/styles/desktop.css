@@ -2499,6 +2499,20 @@ body,
   height: 100%;
 }
 
+/* A run's task's tag, the chip of the pull request that fired the run,
+   stands on the row's middle with the actions across from it and the
+   sidebar's head, as a detail does, rather than on the larger title's
+   baseline. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .task-topbar
+  > .ui-toolbar
+  .ui-toolbar-heading
+  > .ui-toolbar-tag {
+  align-self: center;
+}
+
 /* The head's title row is closed by a hairline of its own, so the head
    reads title, line, tabs, line. */
 :where(:root):not([data-ui-room="narrow"])

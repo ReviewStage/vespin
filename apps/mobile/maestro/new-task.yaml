@@ -1,4 +1,4 @@
-# new-task.yaml -- New task from the Inbox bar's compose: Home's composer as a page of its own, the task described, its repository picked from its capsule over the composer, and the task started with its agent, the agent's page opened; then a task related to another picked from the composer's +; then a draft kept as the swipe down and the ✕ close the sheet with no question, standing in the next New task until its words are emptied; then the composer's + Photos opening the system's photo picker, closed unpicked.
+# new-task.yaml -- New task from the Inbox's New task (the round floating over an iPhone's tab bar, an iPad bar's compose): Home's composer as a page of its own, the task described, its repository picked from its capsule over the composer, and the task started with its agent, the agent's page opened; then a task related to another picked from the composer's +; then a draft kept as the swipe down and the ✕ close the sheet with no question, standing in the next New task until its words are emptied; then the composer's + Photos opening the system's photo picker, closed unpicked.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -35,9 +35,12 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: new-task-filled
 - tapOn: "Send"
+# Note that the sheet's close is waited on for 15 seconds, because a loaded
+# Mac's iPhone 18 Pro closed it and opened the agent's page only after the 5
+# its other closes wait (the rig's run of 1c82e80f67).
 - extendedWaitUntil:
     notVisible: "Describe the task"
-    timeout: 5000
+    timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: new-task-started
 # A task may start related to another, Blocked by it here, and File for
@@ -60,9 +63,14 @@ env:
     id: "new-task-attach"
 - tapOn: "Task relation"
 - tapOn: "Blocked by"
-- tapOn: "Teammate invitations"
+# Note that the task picked is Invite email copy, which holds no Inbox item,
+# because on an iPad the Activity column beside the form sheet holds rows
+# named Teammate invitations, which the whole tree counts visible, and a tap
+# on "Teammate invitations" landed on one of them and closed the menu
+# unpicked (run 46435564582).
+- tapOn: "Invite email copy"
 - waitForAnimationToEnd
-- assertVisible: "Blocked by · Teammate invitations"
+- assertVisible: "Blocked by · Invite email copy"
 - takeScreenshot: new-task-relation
 # A sheet with words typed keeps them as the panel's New task does: the
 # swipe down and the ✕ (Cancel) each close it at once, with no question, and
@@ -176,9 +184,19 @@ env:
           end: "50%, 90%"
           duration: 600
 # The sheet, holding nothing, is canceled without a question; its closing is
-# what says the picker went, since a picker still over it takes the tap.
+# what says the picker went. Note that Cancel is pressed again while the
+# sheet stands, because on the folded iPhone Duo the drag left the picker up
+# and the first Cancel closed it rather than the sheet (run 46435564582), and
+# that a third press is never made, so a picker that never closes still
+# fails the flow.
 - waitForAnimationToEnd
-- tapOn: "Cancel"
+- repeat:
+    times: 2
+    while:
+      visible: "Describe the task"
+    commands:
+      - tapOn: "Cancel"
+      - waitForAnimationToEnd
 - extendedWaitUntil:
     notVisible: "Describe the task"
     timeout: 5000

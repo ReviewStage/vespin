@@ -187,6 +187,12 @@ export { releaseFields } from "./field-focus.js";
 export { type FiringLook, firingLook } from "./firing-look.js";
 
 export {
+  type FloatingActionAct,
+  FloatingActionDock,
+  useFloatingRoom,
+} from "./floating-action.js";
+
+export {
   AttachRow,
   DATE_PICK_PART,
   DatePickRow,
@@ -482,6 +488,8 @@ export {
   type SearchFieldStands,
 } from "./search-field-model.js";
 
+export { SectionIconSheet } from "./section-icon-picker.js";
+
 export { sectionGlyphColor, sectionInk } from "./section-ink.js";
 
 export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
@@ -695,6 +703,7 @@ export {
 } from "./window-size-class.js";
 
 export {
+  adminAction,
   newWorkspaceAction,
   SWITCHER_LOOK,
   type SwitcherAccount,
@@ -703,6 +712,7 @@ export {
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
+  workspaceSettingsAction,
 } from "./workspace-switcher.js";
 
 export { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
