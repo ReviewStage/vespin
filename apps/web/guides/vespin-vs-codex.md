@@ -37,7 +37,7 @@ We build Vespin, so we have a stake in this. We checked every OpenAI fact below 
 
 Codex is the agent: it reads your repository, edits files, runs commands, and opens pull requests. Vespin runs the same Codex CLI, so your repository's `AGENTS.md` and skills don't change when an agent runs in Vespin.
 
-What Vespin adds sits around the agent. A task holds its agents, sub-tasks, and pull requests. When an agent needs a decision or a review it posts a thread to your inbox, so you answer the ones waiting on you rather than checking each chat. A Manager, a long-lived agent you hand work to, starts and follows agents for you, and Memory keeps a workspace's settled facts for every later agent.
+What Vespin adds sits around the agent. A task holds its agents, sub-tasks, and pull requests. When an agent needs a decision, an answer, a to-do done by hand, or a review it posts a thread to your inbox, so you answer the ones waiting on you rather than checking each chat. A Manager, a long-lived agent you hand work to, starts and follows agents for you, and Memory keeps a workspace's settled facts for every later agent.
 
 ## One agent or two
 
