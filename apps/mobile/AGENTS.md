@@ -75,7 +75,10 @@ Revyl or any other cloud device service, and never dispatch
   tasks as every workspace. It is the pull request's only gate.
 - **macOS** (`.github/workflows/ios-simulators.yml`, on GitHub's `xcode-27`
   image) runs on every pull request that touches `apps/mobile`,
-  `packages/ui-native`, or the workflow, and by hand, never from an agent. On
+  `packages/ui-native`, `packages/brand` (the icon and marks
+  `app.config.ts` builds from), `patches` (pnpm's patches to the native
+  libraries among others), or the workflow, and by hand, never from an
+  agent. On
   a pull request it runs only the flows the change affects, which
   `scripts/affected-flows.sh` reads from the changed paths: a changed flow
   runs itself, a changed subflow every flow that runs it, and any other path
