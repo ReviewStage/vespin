@@ -723,6 +723,36 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
         }),
     );
 
+    it.effect(
+      "a turn its plan's limit holds until the reset stays open once its Mac settles the launch that ended on the limit",
+      () =>
+        Effect.gen(function* () {
+          const opened = yield* openLocalAgent();
+          const { userId, deviceId, agent } = opened;
+          const launch = yield* launched(opened);
+          yield* claimedDeviceAgentLine(userId, deviceId, launch.handle.command);
+          const writer = yield* storeWriter({ tools: {} });
+          const target = { userId, conversationId: agent.conversationId };
+          const turnId = randomUUID();
+          yield* writer.enqueueTurn(target, {
+            turnId,
+            runtimeTurnId: turnId,
+            origin: TURN_ORIGIN.TYPED,
+          });
+          const reset = new Date((yield* Clock.currentTimeMillis) + 3 * 24 * 60 * 60 * 1000);
+          yield* writer.holdQueuedTurns(target, reset);
+
+          yield* settledDeviceAgentLine(userId, deviceId, launch.handle.command, 0);
+
+          const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(
+            agent.conversationId,
+          );
+
+          assert.equal(turn?.status, TURN_STATUS.QUEUED);
+          assert.equal(turn?.failure, null);
+        }),
+    );
+
     /**
      * A local agent's launch claimed, then settled unstarted by its device,
      * past the step it reported where one is: the agent, and its turn as the
