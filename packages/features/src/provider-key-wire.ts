@@ -59,6 +59,14 @@ export const PROVIDER_KEY_KIND = {
    * keeps it as the login connects, never as a pasted key.
    */
   CHATGPT_OAUTH: "chatgpt_oauth",
+  /**
+   * A Google AI plan's sign-in, as the files `agy`'s own login writes in a
+   * sandbox of the account's: its OAuth token file and its auth state,
+   * sealed whole; Google's alone. The service keeps them as the login
+   * connects and hands them back to `agy` alone, never calling Google with
+   * them and never refreshing them itself.
+   */
+  GEMINI_PLAN: "gemini_plan",
 } as const;
 
 export type ProviderKeyKind = (typeof PROVIDER_KEY_KIND)[keyof typeof PROVIDER_KEY_KIND];
@@ -67,6 +75,7 @@ export type ProviderKeyKind = (typeof PROVIDER_KEY_KIND)[keyof typeof PROVIDER_K
 export const SUBSCRIPTION_KIND_PROVIDER = {
   [PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN]: PROVIDER_KEY_PROVIDER.ANTHROPIC,
   [PROVIDER_KEY_KIND.CHATGPT_OAUTH]: PROVIDER_KEY_PROVIDER.OPENAI,
+  [PROVIDER_KEY_KIND.GEMINI_PLAN]: PROVIDER_KEY_PROVIDER.GOOGLE,
 } as const satisfies Record<
   Exclude<ProviderKeyKind, typeof PROVIDER_KEY_KIND.API_KEY>,
   ProviderKeyProvider
@@ -369,6 +378,7 @@ export const providerKeySaveRequestSchema = EffectSchema.Struct({
 const subscriptionKindSchema = EffectSchema.Literals([
   PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
   PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+  PROVIDER_KEY_KIND.GEMINI_PLAN,
 ]);
 
 /** A subscription's name as the account gives it, or none to have it shown by its default name again. */

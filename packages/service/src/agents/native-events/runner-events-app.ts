@@ -265,6 +265,10 @@ const PLAN_ROW: Partial<
     provider: PROVIDER_KEY_PROVIDER.OPENAI,
     kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
   },
+  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: {
+    provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+    kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+  },
 };
 
 /** The API key row of the agent's model's provider, which pays for an agent on its starter's key. */
