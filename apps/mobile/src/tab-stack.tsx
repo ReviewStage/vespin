@@ -73,17 +73,16 @@ function leadingItem(act: BarAction, tint: string) {
 }
 
 /**
- * A page of an iPad's tab stack, its bar's words standing at the bar's
- * leading edge, UIKit's own `.editor` style, as an agent's page already
- * stands its name: a page with no heading of its own, such as an agent's or
- * a page an agent showed, its name, and one that heads itself, such as a
- * task, a pull request, or a thread, only its path, so every bar's words
- * start at one edge and no page names itself twice (the iOS engineer, Dec 1,
- * 2026). Note that a page standing a large title stands no probe, since the
- * large title stands at the leading edge already; the page itself keeps one
- * place in the tree either way, because a tab root's options turn its large
- * title off a commit after it mounts on an iPad (`TabColumns`), and a page
- * moved in the tree mounted again, its own bar's options cleared with it.
+ * A page of an iPad's tab stack, whatever words its bar stands (its own
+ * `Stack.Screen` title, `StackColumnBar`'s path or title) standing at the
+ * bar's leading edge, UIKit's own `.editor` style, as an agent's page
+ * already stands its name, so every bar's words start at one edge (the iOS
+ * engineer, Dec 1, 2026). Note that a page standing a large title stands no
+ * probe, since the large title stands at the leading edge already; the page
+ * itself keeps one place in the tree either way, because a tab root's options
+ * turn its large title off a commit after it mounts on an iPad
+ * (`TabColumns`), and a page moved in the tree mounted again, its own bar's
+ * options cleared with it.
  */
 function leadingTitleLayout({
   options,
