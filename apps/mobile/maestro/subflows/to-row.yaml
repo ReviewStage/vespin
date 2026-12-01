@@ -3,12 +3,16 @@
 # Note that an iPad's list is a column beside the page it opens, and
 # Maestro's scroll swipes at the window's middle, on that page, which never
 # moves the list, so there the column itself is drawn up in slow steps until
-# the row shows. The swipe stands a third of the way across, inside the list
-# column whether the sidebar stands before it, as in landscape (its column
-# from 27% to 54% of an 11-inch iPad), or has stepped aside, as upright (from
-# the edge to 38%); at 15% a landscape swipe drew the sidebar up instead
-# (vjc5r4). The way is chosen by the device, `FLOATING_TABS` naming an iPad,
-# as `tab.yaml`'s is.
+# the row shows. Where the column stands depends on the sidebar, so the
+# swipe does too: with the sidebar hidden (the system's button reads Show
+# Sidebar) the column starts at the window's edge, to 28% of a landscape
+# 11-inch iPad and 38% of an upright one, so it swipes at 15%; with the
+# sidebar standing before it (the button reads Hide Sidebar), as in
+# landscape, the column runs from 27% to 54%, so it swipes at 40%, where a
+# swipe at 15% drew the sidebar up instead (vjc5r4). No one fraction holds
+# both, since a hidden sidebar's column ends where a standing one's starts.
+# The way is chosen by the device, `FLOATING_TABS` naming an iPad, as
+# `tab.yaml`'s is.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -23,6 +27,7 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
+      notVisible: "Hide Sidebar"
     commands:
       - repeat:
           times: 20
@@ -30,11 +35,30 @@ env:
             notVisible: "${ROW}"
           commands:
             - swipe:
-                start: "33%, 75%"
-                end: "33%, 45%"
+                start: "15%, 75%"
+                end: "15%, 45%"
                 duration: 1200
             # Note that the list settles after each swipe before the row is looked for, because a row seen as the list still glided stopped the loop and was carried back out before the assert (vjsplit4's answer lane).
             - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      visible: "Hide Sidebar"
+    commands:
+      - repeat:
+          times: 20
+          while:
+            notVisible: "${ROW}"
+          commands:
+            - swipe:
+                start: "40%, 75%"
+                end: "40%, 45%"
+                duration: 1200
+            - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
       - extendedWaitUntil:
           visible: "${ROW}"
           timeout: 5000
