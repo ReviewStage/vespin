@@ -1,0 +1,10 @@
+flow: 1 thread-composer-field refs (852dcd9ea3)
+p4374-iphone-light-manager-chat-dock-b: fails 1 shots 5 Assert that "Chat line 6 keeps.*" is visible... FAILED
+p4374-iphone-light-dock-bounds-b: fails 0 shots 4 
+  bounds at manager-chat-from-thread: 'Chat line 6' [64,680][386,726]; composer-field [62,795][292,817]
+p4374-iphone-light-kb-PORTRAIT-b: fails 0 shots 5 
+  p4374-iphone-light-kb-PORTRAIT-b keyboard up, orientation PORTRAIT: screen [0,0][402,874]; composer-field [62,500][292,523]; Send missing; keyboard top 489; composer-field bottom 523 > keyboard top 489
+p4374-iphone-light-kb-LANDSCAPE_LEFT-b: fails 0 shots 5 
+  p4374-iphone-light-kb-LANDSCAPE_LEFT-b keyboard up, orientation LANDSCAPE_LEFT: screen [0,0][874,402]; composer-field [139,133][687,155]; Send missing; keyboard top 122; composer-field bottom 155 > keyboard top 122
+p4374 idle trace (after, rerun): still: main 18 trackerMoved 0 UIWindow-layoutIfNeeded-under 0 any-layout-under 0
+p4374 idle trace (after, rerun): drag: main 1278 trackerMoved 0 UIWindow-layoutIfNeeded-under 0 any-layout-under 0
