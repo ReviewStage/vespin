@@ -11,7 +11,6 @@ import {
   readAgentRouting,
 } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
-import { standsBeforeSwitch } from "@repo/database/models/message-reads";
 import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
@@ -70,6 +69,7 @@ import type { SummaryModelOf } from "./replay-summary.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { switchedAgent } from "./switch.js";
+import { crossesSwitch } from "./switch-guard.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 /**
@@ -409,14 +409,28 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         const target = { userId, conversationId: agent.conversationId };
         const [opening, afterSwitch] = yield* lineIds(agent);
 
-        // A line before the switch is past any rewind or fork; the one after it is not.
-        assert.deepEqual(
-          [
-            yield* standsBeforeSwitch(target, opening ?? assert.fail()),
-            yield* standsBeforeSwitch(target, afterSwitch ?? assert.fail()),
-          ],
-          [true, false],
-        );
+        const workspace = agent.organizationId;
+
+        const crosses = (line: string | undefined) =>
+          crossesSwitch(workspace, target, line ?? assert.fail());
+
+        // A line before the switch is past any rewind or fork while the switch is on; the one after it is not.
+        const whileOn = [yield* crosses(opening), yield* crosses(afterSwitch)];
+
+        // Note that with the switch off, a rewind and a fork read no switch, as before it existed.
+        const toggled = (on: boolean) =>
+          setWorkspaceExperiment({
+            organizationId: workspace,
+            experiment: EXPERIMENT.HARNESS_SWITCH,
+            on,
+            by: userId,
+          });
+
+        yield* toggled(false);
+        const whileOff = yield* crosses(opening);
+        yield* toggled(true);
+
+        assert.deepEqual([whileOn, whileOff], [[true, false], false]);
 
         const codexConfig = stdinRead(toCodex.command ?? assert.fail(), readCodexConfig).config;
         assert.equal(codexConfig.harness, RUNNER_HARNESS.CODEX);

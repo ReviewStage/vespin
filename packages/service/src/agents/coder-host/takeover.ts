@@ -10,7 +10,6 @@ import {
 } from "@repo/database/models/agent-store";
 import { copySessionEntries, holdsSession } from "@repo/database/models/claude-session-entries";
 import { readForkCut, readNativeRewind } from "@repo/database/models/conversation-rewind";
-import { standsBeforeSwitch } from "@repo/database/models/message-reads";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { readTaskHeader, readTaskWorkspace } from "@repo/database/models/task-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
@@ -82,6 +81,7 @@ import {
 } from "./replay-summary.js";
 import { copySourceWork, SNAPSHOT_MISS, type SourceCopyServices } from "./snapshot.js";
 import { canceledTurn } from "./stop.js";
+import { crossesSwitch } from "./switch-guard.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 /**
@@ -573,7 +573,9 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   // Note that a fork at a message before the source's latest switch to another harness is refused, since no fork crosses harnesses (`switch.ts`).
   if (
     from.messageId !== undefined &&
-    (yield* hostedStoreOrUnavailable(standsBeforeSwitch(sourceTarget, from.messageId)))
+    (yield* hostedStoreOrUnavailable(
+      crossesSwitch(source.organizationId, sourceTarget, from.messageId),
+    ))
   ) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }

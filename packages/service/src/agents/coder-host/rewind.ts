@@ -8,7 +8,6 @@ import {
   readRewindSnapshot,
   rewindConversation,
 } from "@repo/database/models/conversation-rewind";
-import { standsBeforeSwitch } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { listStandingVoiceCalls } from "@repo/database/models/voice-calls";
 import type { ConversationTarget } from "@repo/database/models/writer";
@@ -31,6 +30,7 @@ import { deploymentLifecycle } from "../machine/agent-machines.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import { harnessOf } from "./native-runtime.js";
 import { runnerHalted } from "./runtime-sessions.js";
+import { crossesSwitch } from "./switch-guard.js";
 
 /**
  * rewind.ts -- a coding agent taken back to just before one of the developer's lines, as though that line and everything after it were never said.
@@ -184,7 +184,7 @@ export const rewoundAgent = /* @__PURE__ */ Effect.fn("web/rewoundAgent")(functi
   }
 
   // Note that a line before the agent's latest switch to another harness was heard by the other harness's session, which no cut reaches (`switch.ts`).
-  if (yield* hostedStoreOrUnavailable(standsBeforeSwitch(target, messageId))) {
+  if (yield* hostedStoreOrUnavailable(crossesSwitch(agent.organizationId, target, messageId))) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
