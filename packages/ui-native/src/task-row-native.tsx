@@ -2,7 +2,7 @@
 
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { NEEDS_YOU } from "@repo/features/inbox-list-model";
+import { needsYouWords } from "@repo/features/inbox-list-model";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_AGENTS_STATUS, type TaskAgentsStatus } from "@repo/features/task-agents-model";
 import { TASK_STATUS_TONE, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
@@ -29,13 +29,13 @@ import { type MenuInks, menuTree, type RowSubmenu } from "./row-menu-model.js";
 import { STATUS_MARK_SYMBOL } from "./status-mark-model.js";
 import { STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { COUNT_INSET, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 /** What a mark at the line's end is, as `TaskRowView.swift`'s `EndMarkKind` reads it. */
 const END_MARK = {
   GLYPH: "glyph",
-  DOT: "dot",
+  COUNT: "count",
   PROGRESS: "progress",
   WORKING: "working",
   FACE: "face",
@@ -67,6 +67,7 @@ type EndMarkValue = {
   readonly letter?: string;
   readonly photo?: string | undefined;
   readonly corner?: number;
+  readonly inset?: number;
 };
 
 /** The least a target answers a press across, in points, as `StatusRing`'s does. */
@@ -93,6 +94,10 @@ export type NativeTaskRowInput = {
   readonly name: string;
   readonly marked: string | undefined;
   readonly unread: boolean;
+  /** The weight its name stands in while unread, its row look's (`ROW_HEAD_LOOK`). */
+  readonly unreadWeight: "semibold" | "bold";
+  /** Its ring's side before Dynamic Type scales it, its row look's mark. */
+  readonly ringMark: number;
   readonly ink: string;
   readonly systemInk: boolean;
   readonly titleLines: number;
@@ -105,7 +110,8 @@ export type NativeTaskRowInput = {
   readonly statusMenu: RowSubmenu | undefined;
   readonly inks: MenuInks;
   readonly blocked: boolean;
-  readonly needsYou: boolean;
+  /** How many of its threads wait on the reader, counted at its end; none at 0. */
+  readonly needsYou: number;
   readonly subTasks: { readonly finished: number; readonly total: number } | undefined;
   readonly agents: TaskAgentsStatus | undefined;
   /** The order the lesser marks step aside in, the agents' first. */
@@ -157,8 +163,8 @@ function workingCells(side: number) {
 export function NativeTaskRowContent({ input }: { readonly input: NativeTaskRowInput }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
-  const glyph = useScaledSize(MARK_SIZE.GLYPH);
-  const dot = useScaledSize(MARK_SIZE.DOT);
+  const glyph = useScaledSize(input.ringMark);
+  const countSide = useScaledSize(MARK_SIZE.COUNT);
   const progress = useScaledSize(MARK_SIZE.GLYPH - 2);
   const working = useScaledSize(WORKING_SIDE);
 
@@ -214,8 +220,16 @@ export function NativeTaskRowContent({ input }: { readonly input: NativeTaskRowI
           hidden: true,
         }
       : undefined,
-    input.needsYou
-      ? { kind: END_MARK.DOT, size: dot, ink: colors.ATTENTION, label: NEEDS_YOU.LABEL }
+    input.needsYou > 0
+      ? {
+          kind: END_MARK.COUNT,
+          words: String(input.needsYou),
+          wordsInk: colors.ON_ACCENT,
+          ink: colors.ATTENTION_FILL,
+          size: countSide,
+          inset: COUNT_INSET,
+          label: needsYouWords(input.needsYou),
+        }
       : undefined,
     input.subTasks === undefined
       ? undefined
@@ -274,6 +288,7 @@ export function NativeTaskRowContent({ input }: { readonly input: NativeTaskRowI
     name: input.name,
     marked: input.marked,
     unread: input.unread,
+    weight: input.unread ? input.unreadWeight : "regular",
     ink: input.ink,
     systemInk: input.systemInk,
     titleLines: input.titleLines,

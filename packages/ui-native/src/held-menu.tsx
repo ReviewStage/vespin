@@ -629,7 +629,7 @@ export function HeldMenu({
   // Note that under the probe the views stand in one UIKit view of their own, its menu attached natively, with no SwiftUI host, so a message costs no hosting controller as it mounts (STAG-6494).
   if (NATIVE_ROWS_PROBE) {
     return (
-      <ContextMenu groups={[acts.map(heldItem)]} title={title} tinted>
+      <ContextMenu groups={[acts.map(heldItem), ...groups]} title={title} tinted>
         <View style={known === undefined ? styles.host : { width: known }}>{children}</View>
       </ContextMenu>
     );

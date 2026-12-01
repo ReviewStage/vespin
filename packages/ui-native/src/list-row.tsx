@@ -1762,14 +1762,16 @@ export function TaskRow(props: TaskRowProps) {
   const stacked = useAccessibilitySize();
   const dark = useColorScheme() === "dark";
 
-  // Note that under the probe a task's row is one native view, drawn from one value, its frame staying `RowFrame`'s; a Manager's row, which leads with its face, draws as before (STAG-6494).
+  // Note that under the probe a task's row is one native view, drawn from one value, its frame staying `RowFrame`'s; a Manager's or an agent's row, which leads with its tile and its kind's badge, draws as before (STAG-6494).
   const native: ReactElement | undefined =
-    NATIVE_ROWS_PROBE && props.manager === undefined ? (
+    NATIVE_ROWS_PROBE && props.agent === undefined ? (
       <NativeTaskRowContent
         input={{
           name,
           marked: searchedTitleMarkdown(name, searched),
           unread,
+          unreadWeight: look.unread,
+          ringMark: look.mark,
           ink: titleInk(colors, unread, finished),
           systemInk: systemLook,
           titleLines: lines.title,
@@ -1777,7 +1779,7 @@ export function TaskRow(props: TaskRowProps) {
           depthPad: depth * column,
           lead,
           endGap: END_GAP,
-          edge: inset.lead,
+          edge: inset.margin + look.column.gutter,
           status: props.status,
           statusMenu: choosing ? undefined : props.statusMenu,
           inks: {
@@ -1786,7 +1788,7 @@ export function TaskRow(props: TaskRowProps) {
             section: (color) => sectionInk(color, dark),
           },
           blocked: props.blocked === true,
-          needsYou: props.needsYou === true,
+          needsYou,
           subTasks: props.subTasks,
           agents: props.agents,
           spared: [

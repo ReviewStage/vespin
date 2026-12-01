@@ -50,7 +50,7 @@ struct WorkingCellData: Decodable {
 
 /// What a mark at the line's end is (`END_MARK` in `task-row-native.ts`).
 enum EndMarkKind: String, Decodable {
-  case glyph, dot, progress, working, face, unassigned, words
+  case glyph, count, progress, working, face, unassigned, words
 }
 
 /// One mark at the line's end, in the order the line stands them.
@@ -73,6 +73,7 @@ struct EndMarkData: Decodable {
   let letter: String?
   let photo: String?
   let corner: CGFloat?
+  let inset: CGFloat?
 }
 
 /// A task row's whole content.
@@ -81,6 +82,8 @@ struct TaskRowData: Decodable {
   /// The name with the words a search typed set in bold, as Markdown; none outside a search.
   let marked: String?
   let unread: Bool
+  /** The weight its name stands in: `bold`, `semibold`, or `regular`. */
+  let weight: String
   let ink: String
   /// Whether the name stands in the system's primary style, as a row of the system's sidebar list does.
   let systemInk: Bool
@@ -181,7 +184,7 @@ private struct TaskRowContent: View {
   private func title(fixed: Bool) -> some View {
     let text = row.marked.map { Text(LocalizedStringKey($0)) } ?? Text(row.name)
     let styled = text
-      .font(.system(.body).weight(row.unread ? .semibold : .regular))
+      .font(.system(.body).weight(titleWeight))
       .lineLimit(row.titleLines)
     Group {
       if row.systemInk {
@@ -191,6 +194,14 @@ private struct TaskRowContent: View {
       }
     }
     .fixedSize(horizontal: fixed, vertical: false)
+  }
+
+  private var titleWeight: Font.Weight {
+    switch row.weight {
+    case "bold": return .bold
+    case "semibold": return .semibold
+    default: return .regular
+    }
   }
 
   private func endMarks(dropped: Int) -> some View {
@@ -261,10 +272,17 @@ private struct EndMark: View {
       } else {
         glyph.accessibilityLabel(mark.label ?? "")
       }
-    case .dot:
-      Circle()
-        .frame(width: mark.size ?? 6, height: mark.size ?? 6)
-        .foregroundStyle(ink)
+    case .count:
+      // Note that the count stands as `NeedsYouDot`'s does: its figures in the footnote style, semibold, on a capsule of the attention fill at least a mark's side.
+      Text(mark.words ?? "")
+        .font(.system(.footnote).weight(.semibold))
+        .monospacedDigit()
+        .foregroundStyle(Color(vespinHex: mark.wordsInk ?? "#ffffff"))
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, mark.inset ?? 6)
+        .frame(minWidth: mark.size ?? 22, minHeight: mark.size ?? 22)
+        .background(ink, in: Capsule())
         .accessibilityLabel(mark.label ?? "")
     case .progress:
       let size = mark.size ?? 14
