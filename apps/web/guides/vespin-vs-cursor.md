@@ -1,6 +1,6 @@
 ---
 title: Vespin vs Cursor (now Grok Build)
-description: Cursor, which its site now calls Grok Build, is an editor, an Agents Window, a terminal app, and cloud agents, all running its own agent on models billed through your plan. Vespin runs Claude Code and Codex on your own Claude or ChatGPT plan. Here's how they differ.
+description: Cursor, which its site now calls Grok Build, is an editor, an Agents Window, a terminal app, and cloud agents, all running its own agent: its own models from your plan's usage pool, and Claude or Gemini at API list price. Vespin runs Claude Code and Codex on your own Claude or ChatGPT plan. Here's how they differ.
 published: 2026-11-30
 updated: 2026-11-30
 related: [run-coding-agents-in-parallel, where-vespin-agents-run, how-vespin-isolates-coding-agents]
@@ -15,7 +15,7 @@ faq:
     a: No. Vespin runs Claude Code and Codex.
 ---
 
-Cursor is a coding agent product, and since SpaceX acquired it, its site calls it Grok Build. It's an editor with an Agents Window, a terminal app, and cloud agents, all running Cursor's own agent on a menu of models whose usage counts against your plan. Vespin runs Anthropic's Claude Code and OpenAI's Codex on your own Claude or ChatGPT plan or API key, in a cloud sandbox for each agent or on your own machines, with one workspace and inbox for a team. The question is whether you want Cursor's agent and model menu on one bill, or the vendors' own agents on the plans you already pay for.
+Cursor is a coding agent product, and since SpaceX acquired it, its site calls it Grok Build. It's an editor with an Agents Window, a terminal app, and cloud agents, all running Cursor's own agent on a menu of models: Grok Build's own from your plan's usage pool, and third-party ones like Claude at API list price. Vespin runs Anthropic's Claude Code and OpenAI's Codex on your own Claude or ChatGPT plan or API key, in a cloud sandbox for each agent or on your own machines, with one workspace and inbox for a team. The question is whether you want Cursor's agent and model menu on one bill, or the vendors' own agents on the plans you already pay for.
 
 We build Vespin, so read this with that in mind. We checked every Cursor fact below on its own pages on November 30, 2026, and we link each one. Those pages now live on docs.grok.com and grok.com.
 
