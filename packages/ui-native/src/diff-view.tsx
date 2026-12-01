@@ -4,7 +4,7 @@ import { DIFF_SIDE, type DiffSide, type ReviewThread } from "@repo/features/agen
 import { type ReactElement, useMemo } from "react";
 import { StyleSheet, useColorScheme } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import { DRAWN_ROW, drawnDiff } from "./diff-view-model.js";
+import { drawnDiff } from "./diff-view-model.js";
 import { type NativeDiffLook, NativeDiffView } from "./diff-view-native.js";
 import { useColors } from "./tokens/colors.js";
 import { SYNTAX_COLORS } from "./tokens/syntax-colors.js";
@@ -108,13 +108,11 @@ export function DiffView({
         if (thread !== undefined) onThreadPress?.(thread);
       }}
       onLineComment={({ nativeEvent }) => {
-        const { kinds, oldLines, newLines } = drawn.columns;
-        const removed = kinds[nativeEvent.row] === DRAWN_ROW.REMOVED;
-        const line = (removed ? oldLines : newLines)[nativeEvent.row];
+        const { oldLines, newLines } = drawn.columns;
+        const { row, side } = nativeEvent;
+        const line = (side === DIFF_SIDE.LEFT ? oldLines : newLines)[row];
 
-        if (line !== undefined && line > 0) {
-          onLineComment?.({ line, side: removed ? DIFF_SIDE.LEFT : DIFF_SIDE.RIGHT });
-        }
+        if (line !== undefined && line > 0) onLineComment?.({ line, side });
       }}
       words={LINE_WORDS}
       style={styles.fill}

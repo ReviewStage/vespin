@@ -614,12 +614,10 @@ final class DiffLineCell: UICollectionViewCell {
         let x = half * CGFloat(side)
         ground.frame = CGRect(x: x, y: 0, width: half, height: bounds.height)
         number.frame = CGRect(x: x, y: 1, width: halfGutterWidth - DiffGeometry.gutterGap, height: numberHeight)
-        text.frame = CGRect(
-          x: x + halfGutterWidth + DiffGeometry.inset,
-          y: 1,
-          width: max(half - halfGutterWidth - DiffGeometry.inset * 2, 0),
-          height: textHeight
-        )
+        let width = max(half - halfGutterWidth - DiffGeometry.inset * 2, 0)
+        // Note that each half's words stand as tall as they wrap, from the row's top, because a label centers its words in its height, and the row is as tall as its taller half.
+        let wrapped = ceil(text.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        text.frame = CGRect(x: x + halfGutterWidth + DiffGeometry.inset, y: 1, width: width, height: min(wrapped, textHeight))
       }
 
       return
@@ -800,17 +798,22 @@ final class DiffView: ExpoView, UICollectionViewDataSource, UICollectionViewDele
     return rows.kinds[row] == .thread ? row : nil
   }
 
-  /// The row of the diff a press at `point` stands on: a whole-width row's own, or the half of a split row it fell on, where that half holds a line.
-  private func lineRow(at indexPath: IndexPath, point: CGPoint) -> Int? {
+  /// The side of the diff a line is commented on, in `DIFF_SIDE`'s words: the old side's or the new's.
+  enum LineSide: String {
+    case left, right
+  }
+
+  /// The row of the diff a press at `point` stands on and the side its line counts on: a whole-width row's own, a removed line's on the old side and any other's on the new, or the half of a split row it fell on, where that half holds a line, so a context line pressed on its left half counts on the old side.
+  private func pressedLine(at indexPath: IndexPath, point: CGPoint) -> (row: Int, side: LineSide)? {
     guard indexPath.item < display.count else { return nil }
 
     switch display[indexPath.item] {
     case .single(let row):
-      return row
+      return (row, row < rows.count && rows.kinds[row] == .removed ? .left : .right)
     case .pair(let old, let new):
-      guard let frame = list.layoutAttributesForItem(at: indexPath)?.frame else { return new ?? old }
+      let onLeft = list.layoutAttributesForItem(at: indexPath).map { point.x - $0.frame.minX < $0.frame.width / 2 } ?? (new == nil)
 
-      return point.x - frame.minX < frame.width / 2 ? old : new
+      return onLeft ? old.map { (row: $0, side: LineSide.left) } : new.map { (row: $0, side: LineSide.right) }
     }
   }
 
@@ -820,13 +823,14 @@ final class DiffView: ExpoView, UICollectionViewDataSource, UICollectionViewDele
     contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
     point: CGPoint
   ) -> UIContextMenuConfiguration? {
-    guard let indexPath = indexPaths.first, let row = lineRow(at: indexPath, point: point), row < rows.count else {
+    guard let indexPath = indexPaths.first, let pressed = pressedLine(at: indexPath, point: point), pressed.row < rows.count else {
       return nil
     }
+    let (row, side) = pressed
     let kind = rows.kinds[row]
 
     guard kind == .added || kind == .removed || kind == .context else { return nil }
-    let line = kind == .removed ? rows.oldLines[row] : rows.newLines[row]
+    let line = side == .left ? rows.oldLines[row] : rows.newLines[row]
     let text = String(rows.source[row])
     let comment = words.comment
     let copy = words.copy
@@ -834,7 +838,7 @@ final class DiffView: ExpoView, UICollectionViewDataSource, UICollectionViewDele
     return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
       UIMenu(children: [
         UIAction(title: "\(comment) \(line)", image: UIImage(named: "MessageSquare")) { _ in
-          self?.onLineComment(["row": row])
+          self?.onLineComment(["row": row, "side": side.rawValue])
         },
         UIAction(title: copy, image: UIImage(named: "Copy")) { _ in
           UIPasteboard.general.string = text

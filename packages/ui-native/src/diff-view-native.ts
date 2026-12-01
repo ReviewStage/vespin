@@ -1,5 +1,6 @@
 // diff-view-native.ts -- the app's native view of a changed file's diff (`apps/mobile/modules/diff-view`'s `DiffView`), as JavaScript hands it the diff's columns and how to draw them.
 
+import type { DiffSide } from "@repo/features/agent-wire";
 import { requireNativeView } from "expo";
 import type { ComponentType } from "react";
 import type { ColorValue, NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
@@ -33,9 +34,9 @@ interface NativeDiffViewProps {
   readonly onThreadPress?:
     | ((event: NativeSyntheticEvent<{ readonly row: number }>) => void)
     | undefined;
-  /** Comment on line, from a code row's long press menu, by the row. */
+  /** Comment on line, from a code row's long press menu, by the row and the side its line counts on: the half of a split row pressed, else a removed line's old side and any other's new. */
   readonly onLineComment?:
-    | ((event: NativeSyntheticEvent<{ readonly row: number }>) => void)
+    | ((event: NativeSyntheticEvent<{ readonly row: number; readonly side: DiffSide }>) => void)
     | undefined;
   /** What a code row says: its long press menu's commenting on its line, which its number follows, and copying it, and the words an added or a removed row is heard with. */
   readonly words: {
