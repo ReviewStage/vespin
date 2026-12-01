@@ -1206,7 +1206,8 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                 picturesUrl: named(options.picturesUrl),
                 ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
                 ...(layout.linesRead ? { linesUrl: named(options.linesUrl) } : undefined),
-                ...(resumed.fromDisk !== true
+                // Note that a harness whose sessions the store never keeps (`sessionsInPlace`) is handed no transcripts route.
+                ...(resumed.fromDisk !== true && harness.sessionsInPlace !== true
                   ? { transcriptsUrl: named(options.transcriptsUrl) }
                   : undefined),
                 ...(resumed.fork === true ? { fork: true } : undefined),
@@ -1866,7 +1867,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      * (`replay`); on a Mac, whose disk keeps it (`diskSessions`) for a
      * harness that keeps it there (`sessionsOnDisk`), it resumes
      * from the disk with the store left out of the launch (`fromDisk`), so
-     * the store never comes to hold a tail it would load alone. A continued or forked agent with
+     * the store never comes to hold a tail it would load alone. A harness
+     * whose sessions the store never holds (`sessionsInPlace`) resumes from
+     * its place's disk wherever the place was not made anew, a sandbox's
+     * included, and one that cannot cut its session (`cutsSession`) opens
+     * afresh, its conversation replayed, while a rewind waits. A continued or forked agent with
      * no session of its own yet forks its source's in a new place, where the
      * Start copied a transcript the store holds from its first entry, cut
      * where the Start cut it. An agent moved to another place since its last
@@ -1886,6 +1891,14 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         // A move since the last turn opens afresh, its conversation replayed, since the session's instructions name the place it left.
         if (yield* movedSinceSession(agent)) return { replay: true } satisfies ResumedSession;
+
+        // Note that a harness that cannot cut its session before a line opens afresh on a rewind, handed the conversation as the rewind cut it.
+        if (harness.cutsSession === false) {
+          const rewind = yield* readNativeRewind({ userId, conversationId });
+
+          if (Option.isSome(rewind)) return { replay: true } satisfies ResumedSession;
+        }
+
         const routing = yield* readAgentRouting(userId, agent.id);
 
         const own = Option.getOrUndefined(
@@ -1897,7 +1910,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             return { resume: own } satisfies ResumedSession;
           }
 
-          const fromDisk = harness.sessionsOnDisk && layout.diskSessions && !(yield* created);
+          // Note that a harness that keeps its sessions on its place's disk alone resumes from there in a sandbox too, wherever the sandbox was not made anew.
+          const fromDisk =
+            harness.sessionsOnDisk &&
+            (layout.diskSessions || harness.sessionsInPlace === true) &&
+            !(yield* created);
 
           return (fromDisk ? { resume: own, fromDisk } : { replay: true }) satisfies ResumedSession;
         }
@@ -1921,6 +1938,38 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     /** The session a launch resumes in a place known made anew or not (`resumedSessionWhen`). */
     const resumedSessionOf = (agent: Agent, layout: MachineLayout, created: boolean) =>
       resumedSessionWhen(agent, layout, Effect.succeed(created));
+
+    /**
+     * The session a line queued for whichever launch runs next is composed
+     * on, the place read as it stands. A machine whose runner reads its lines
+     * keeps the CLI's transcript, so the session's resume does not turn on
+     * whether the delivery's place is made anew; but a harness whose sessions
+     * stand on its place's disk alone (`sessionsInPlace`) loses them where it
+     * is, so its place counts as made anew unless it runs now. Where such a
+     * session is not resumed, it is let go before the line is queued, so the
+     * launch that takes the line opens a fresh one, as the replay the line
+     * carries expects, whatever the delivery then finds of its place.
+     */
+    const queuedSessionOf = (
+      agent: Agent,
+      layout: MachineLayout,
+      place: Pick<FoundPlace, "running"> | undefined,
+    ) =>
+      Effect.gen(function* () {
+        const inPlace = harness.sessionsInPlace === true;
+
+        const from = yield* resumedSessionOf(
+          agent,
+          layout,
+          inPlace && place?.running === undefined,
+        );
+
+        if (inPlace && from.replay === true) {
+          yield* recordAgentNativeSession(userId, agent.id, null);
+        }
+
+        return from;
+      });
 
     /**
      * A new place opened under the session given on the agent's machine, the
@@ -2241,9 +2290,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         // ACCEPTED to keep. Note that the request answers once it is queued, so a resume that waits
         // out a stop's snapshot never holds the send past the store's dispatch deadline.
         const queuedForDelivery = Effect.gen(function* () {
-          // Note that a machine whose runner reads its lines keeps the CLI's transcript, so whether
-          // the session resumes does not turn on whether the delivery's place is made anew.
-          const from = yield* resumedSessionOf(agent, layout, false);
+          const from = yield* queuedSessionOf(agent, layout, standing);
 
           const opened =
             restartLine ??
@@ -2717,7 +2764,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         // Note that a session no launch may resume is let go by the next message, whose line carries
         // the agent's steps replayed, so none is launched warm with no line to hand them.
-        if ((yield* resumedSessionOf(agent, yield* machine.layout(agent), false)).replay) return;
+        const created = harness.sessionsInPlace === true && found.value.running === undefined;
+
+        if ((yield* resumedSessionOf(agent, yield* machine.layout(agent), created)).replay) return;
         yield* launchedWithoutMessage(sessionId, agent);
       });
 
@@ -2860,7 +2909,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const ahead = yield* harness.ahead(agent);
 
         const from =
-          recorded === undefined ? yield* resumedSessionOf(agent, layout, false) : undefined;
+          recorded === undefined
+            ? yield* queuedSessionOf(agent, layout, Option.getOrUndefined(found))
+            : undefined;
 
         const opened = yield* openedLine(
           agent,

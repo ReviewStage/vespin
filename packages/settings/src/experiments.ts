@@ -140,7 +140,7 @@ export const EXPERIMENTS = [
     key: EXPERIMENT.GEMINI,
     // Note that Gemini is the workspace's choice, an exception to the rule above, since its admins decide which providers' agents run in it (Charles, Dec 1).
     scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: false,
+    listed: true,
     name: "Gemini",
     detail: "Run agents on Google's Gemini models, with your own Gemini API key.",
     owner: "Charles",

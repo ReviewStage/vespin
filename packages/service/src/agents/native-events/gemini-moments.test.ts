@@ -1,0 +1,250 @@
+import assert from "node:assert/strict";
+import {
+  GEMINI_EVENT,
+  GEMINI_SESSION_UPDATE,
+  RUNNER_END,
+  RUNNER_EVENT,
+} from "@repo/agent-runner/protocol";
+import { drawnCall } from "@repo/features/native-tool-calls";
+import { RUN_EVENT, type RunEvent } from "@repo/features/turn-run";
+import type { WireValue } from "@repo/wire";
+import { test } from "vitest";
+import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
+import { geminiMoments } from "./gemini-moments.js";
+import type { NativeContextUsage, NativeHeld } from "./native-moments.js";
+import {
+  heldProjection,
+  NATIVE_WRITE,
+  type NativeProjection,
+  projectMoments,
+} from "./native-projection.js";
+
+const SESSION = "7a8dc184-3080-4a7d-adda-3b6851dc7b50";
+const README = "/vercel/sandbox/repository/README.md";
+
+/** One `session/update` as the runner posts it, as `agy acp` wrote it. */
+const update = (value: WireValue): WireValue => ({
+  jsonrpc: "2.0",
+  method: GEMINI_SESSION_UPDATE,
+  params: { sessionId: SESSION, update: value },
+});
+
+/**
+ * One turn as `agy` 1.5.21 streams it, in the shapes STAG-7965 recorded,
+ * shortened and written by hand: the session opened, a thought in two
+ * chunks, a shell command run and answered, an edit carrying its diff, a
+ * call to our own tool with the summary `agy` adds to its arguments, the
+ * plan, a command whose permission was refused and so never answers, the
+ * words in two chunks, each model call's context, the prompt's answer with
+ * its usage, and the launch's end.
+ */
+const RECORDED: readonly WireValue[] = [
+  { type: RUNNER_EVENT.ACCEPTED, uuid: "10000000-0000-4000-8000-000000000001" },
+  { type: GEMINI_EVENT.SESSION, sessionId: SESSION, made: true, modelId: "gemini-4-neon-high" },
+  update({ sessionUpdate: "available_commands_update", availableCommands: [] }),
+  update({ sessionUpdate: "usage_update", used: 1297, size: 1048576 }),
+  update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Run" } }),
+  update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: " the tests." } }),
+  update({
+    sessionUpdate: "tool_call",
+    toolCallId: "call-test",
+    name: "run_command",
+    kind: "execute",
+    status: "pending",
+    title: "pnpm test",
+    rawInput: { CommandLine: "pnpm test", WaitMsBeforeAsync: 2000, toolSummary: "run tests" },
+  }),
+  update({ sessionUpdate: "tool_call_update", toolCallId: "call-test", status: "in_progress" }),
+  update({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "call-test",
+    status: "completed",
+    rawOutput: { output: "1 failed, 11 passed", exit_code: 1 },
+  }),
+  update({
+    sessionUpdate: "tool_call",
+    toolCallId: "call-edit",
+    name: "edit_file",
+    kind: "edit",
+    status: "pending",
+    title: "File README.md",
+    locations: [{ path: README }],
+    rawInput: { Path: README, Target: "TODO: nothing", Replacement: "TODO: spike" },
+    content: [{ type: "diff", path: README, oldText: "TODO: nothing", newText: "TODO: spike" }],
+  }),
+  update({ sessionUpdate: "tool_call_update", toolCallId: "call-edit", status: "completed" }),
+  update({
+    sessionUpdate: "tool_call",
+    toolCallId: "call-thread",
+    name: "mcp_team_inbox_post",
+    kind: "other",
+    status: "pending",
+    title: "Run mcp_team_inbox_post",
+    rawInput: { key: "readme", body: "Done.", toolSummary: "post the thread" },
+  }),
+  update({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "call-thread",
+    status: "completed",
+    content: [{ type: "content", content: { type: "text", text: '{"status":"posted"}' } }],
+  }),
+  update({
+    sessionUpdate: "plan",
+    entries: [
+      { content: "Run the tests", priority: "high", status: "completed" },
+      { content: "Push the branch", priority: "medium", status: "in_progress" },
+    ],
+  }),
+  update({
+    sessionUpdate: "tool_call",
+    toolCallId: "call-push",
+    name: "run_command",
+    kind: "execute",
+    status: "pending",
+    title: "git push --force origin main",
+    rawInput: { CommandLine: "git push --force origin main" },
+  }),
+  update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "All" } }),
+  update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: " green." } }),
+  update({ sessionUpdate: "usage_update", used: 2400, size: 1048576 }),
+  update({ sessionUpdate: "session_info_update", title: "Run the tests" }),
+  {
+    type: GEMINI_EVENT.PROMPT_ENDED,
+    sessionId: SESSION,
+    stopReason: "end_turn",
+    usage: {
+      inputTokens: 234,
+      outputTokens: 63,
+      cachedReadTokens: 1000,
+      cachedWriteTokens: 0,
+      thoughtTokens: 7,
+      totalTokens: 1297,
+    },
+  },
+  { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+];
+
+/** The recording read and folded event by event, as the events route folds a batch, and every event told the writer. */
+function folded(messages: readonly WireValue[]) {
+  let state: NativeProjection = heldProjection(null);
+  const told: RunEvent[] = [];
+  const sessions: string[] = [];
+  const contexts: NativeContextUsage[] = [];
+
+  messages.forEach((message, index) => {
+    const held: NativeHeld = {
+      callName: (callId) => state.turn?.calls[callId],
+      session: state.session,
+      sequence: index + 1,
+      planLimited: false,
+    };
+
+    const projected = projectMoments(state, geminiMoments(message, held), {
+      conversationId: "c_gemini",
+      sequence: index + 1,
+      now: 0,
+      attempt: 1,
+      queuedTurnId: undefined,
+      model: "google/gemini-4-neon",
+      ownKey: true,
+      registered: (name) => Object.hasOwn(CODER_TOOL_SET, name),
+      report: () => undefined,
+    });
+
+    state = projected.state;
+
+    for (const write of projected.writes) {
+      if (write.kind === NATIVE_WRITE.EVENT) told.push(write.event);
+
+      if (write.kind === NATIVE_WRITE.SESSION) sessions.push(write.sessionId);
+
+      if (write.kind === NATIVE_WRITE.CONTEXT) contexts.push(write.usage);
+    }
+  });
+
+  return { told, sessions, contexts };
+}
+
+test("a Gemini turn reads as one turn: its chunks joined into whole reasoning and words, each call started once and drawn by the kind of work it does, our own tool's answer read as its JSON, the plan as a to-do list, a refused call settled as the turn ends, its usage metered with the cache within the input, and the context its last model call read", () => {
+  const { told, sessions, contexts } = folded(RECORDED);
+
+  assert.deepEqual(sessions, [SESSION]);
+  assert.deepEqual(
+    told.flatMap((event) => (event.kind === RUN_EVENT.REASONING_COMPLETED ? [event.summary] : [])),
+    ["Run the tests."],
+  );
+  assert.equal(
+    told.flatMap((event) => (event.kind === RUN_EVENT.TEXT_DRAFTED ? [event.text] : [])).at(-1),
+    "All green.",
+  );
+
+  const started = told.flatMap((event) =>
+    event.kind === RUN_EVENT.TOOL_CALL_STARTED ? [event] : [],
+  );
+
+  const settled = new Map(
+    told.flatMap((event) =>
+      event.kind === RUN_EVENT.TOOL_CALL_SETTLED ? [[event.callId, event.settlement]] : [],
+    ),
+  );
+
+  // Each call as the transcript draws it, in the order started: the tool of ours that draws its kind, and its input in that tool's shape.
+  const drawn = started.map(({ callId, name, input }) => {
+    const settlement = settled.get(callId);
+    const output = settlement?.state === "output-available" ? settlement.output : undefined;
+    const call = drawnCall({ tool: name, input, output });
+
+    return [call.tool, call.input];
+  });
+
+  assert.deepEqual(drawn, [
+    ["bash", { command: "pnpm test" }],
+    ["apply_patch", { patchText: `*** Update File: ${README}\n@@\n-TODO: nothing\n+TODO: spike` }],
+    ["post_thread", { key: "readme", body: "Done." }],
+    [
+      "write_todos",
+      {
+        todos: [
+          { content: "Run the tests", status: "done" },
+          { content: "Push the branch", status: "in_progress" },
+        ],
+      },
+    ],
+    ["bash", { command: "git push --force origin main" }],
+  ]);
+
+  assert.deepEqual(settled.get("call-thread"), {
+    state: "output-available",
+    output: { status: "posted" },
+    status: "posted",
+  });
+  // A command's exit code reaches the drawn terminal, so a failing run never reads as a passing one.
+  const test = settled.get("call-test");
+  const tested = test?.state === "output-available" ? test.output : undefined;
+  assert.deepEqual(drawnCall({ tool: "geminiCommand", input: {}, output: tested }).output, {
+    stdout: "1 failed, 11 passed",
+    stderr: "",
+    exitCode: 1,
+  });
+  assert.deepEqual(settled.get("call-push"), {
+    state: "output-error",
+    output: "Gemini ended the turn before this call answered.",
+    errorText: "Gemini ended the turn before this call answered.",
+    status: "rejected",
+  });
+
+  const ended = told.find((event) => event.kind === RUN_EVENT.TURN_ENDED);
+  assert.deepEqual(ended?.kind === RUN_EVENT.TURN_ENDED ? ended.usage : undefined, {
+    inputTokens: 1234,
+    outputTokens: 63,
+    cachedInputTokens: 1000,
+    reasoningTokens: 7,
+    cacheWriteTokens: 0,
+  });
+  assert.deepEqual(contexts.at(-1), {
+    inputTokens: 2400,
+    outputTokens: 0,
+    cachedInputTokens: 0,
+    cacheWriteTokens: 0,
+  });
+});
