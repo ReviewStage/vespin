@@ -693,9 +693,17 @@ export function heldChatAsk(
   );
 }
 
-/** What an answer that did not go is named by under its card, so each Retry says what it sends: its answer as its stamp would say it ("Chose Approve", "Done 3/3"), then its words. */
-function undeliveredWords(line: UndeliveredReply, ask: InboxKnownAsk): string {
-  const answered = line.answers === undefined ? undefined : sentStamp(line.answers, ask).words;
+/** What an answer that did not go is named by under its card, so each Retry says what it sends: its answer as its stamp would say it ("Chose Approve", "Done 3/3"), read by the open ask `asking` only where it answered that ask, then its words. */
+function undeliveredWords(
+  line: UndeliveredReply,
+  asking: { readonly id: string | undefined; readonly ask: InboxKnownAsk },
+): string {
+  const answers = line.answers;
+
+  const answered =
+    answers === undefined
+      ? undefined
+      : sentStamp(answers, answers.ask === asking.id ? asking.ask : undefined).words;
 
   return [answered, line.text.trim()]
     .filter((words) => words !== undefined && words !== "")
@@ -754,7 +762,7 @@ export function InPlaceAsk({
       replies={undelivered.lines.map((line) => (
         <UndeliveredAnswer
           key={line.key}
-          words={undeliveredWords(line, ask)}
+          words={undeliveredWords(line, { id: openAskOf(item.thread ?? [])?.message.id, ask })}
           line={{
             ...undeliveredLineOf(line, answer),
             // Note that Edit takes the reply back into the thread's box and opens the thread, where its note and pictures stand to be written again, which the card holds no field for.

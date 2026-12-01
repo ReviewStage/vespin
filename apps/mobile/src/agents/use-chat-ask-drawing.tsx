@@ -35,26 +35,35 @@ import { useAskingRows, useManagerAskRows } from "./use-chat-thread-ask.js";
 
 /**
  * The open ask of the thread `itemId` that waits on the reader, as its own
- * card answered in place (`InPlaceAsk`), read whole as the thread's page
- * reads it, its options' media read under the thread's own item
- * (`files`); nothing while the thread or its messages are still read, or
- * once its ask no longer waits on the reader.
+ * card answered in place (`InPlaceAsk`), set in its place by `frame`, read
+ * whole as the thread's page reads it, its options' media read under the
+ * thread's own item (`files`); `fallback` while the thread or its messages
+ * are still read, since an answer would go nowhere until they load, or once
+ * its ask no longer waits on the reader.
  */
 function InPlaceThreadAsk({
   itemId,
   files,
   doors,
+  fallback,
+  frame,
 }: {
   readonly itemId: string;
   readonly files: RowFiles;
   readonly doors: Omit<OptionMediaDoors, "source" | "retry" | "openVideoElsewhere">;
+  readonly fallback: ReactNode;
+  readonly frame: (card: ReactNode) => ReactNode;
 }) {
   const { listed, readerId } = useInboxThread(itemId);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
 
-  // Note that an ask whose thread's messages are still read stands nowhere yet, since its answer would go nowhere until they load.
-  if (listed === undefined || listed.reading === true) return null;
+  if (
+    listed === undefined ||
+    listed.reading === true ||
+    chatAskOf(listed.item, readerId)?.kind !== CHAT_ASK.READER
+  )
+    return fallback;
 
   const card = (
     <InPlaceAsk
@@ -72,8 +81,11 @@ function InPlaceThreadAsk({
     />
   );
 
-  return files.scope === undefined ? card : files.scope(card);
+  return frame(files.scope === undefined ? card : files.scope(card));
 }
+
+/** A card set as it stands, where what holds it already frames it, as a chat message's ask slot does. */
+const AS_IT_STANDS = (card: ReactNode) => card;
 
 /** What an agent's page hands its transcript of the asks its messages and calls carry. */
 export interface ChatAskDrawing {
@@ -83,8 +95,12 @@ export interface ChatAskDrawing {
   readonly inboxReply: (reply: ChatInboxReply) => MessageParts | undefined;
   /** The ask a chat message carries, under its words, by the message's id: answered in place while it waits on the reader in the chat, and held while it waits on another member. */
   readonly chatAsk: (messageId: string) => ReactNode;
-  /** The open ask a call posted on the Inbox thread `threadId` names, by the thread's id, which the transcript draws answered in place of the call's row; none where it does not wait on the reader. */
-  readonly threadAsk: (threadId: string) => ReactNode;
+  /** What stands in the place of the call that posted the open ask of the Inbox thread `threadId`: its card answered in place, set by `frame`, while it waits on the reader, and the call's `row` otherwise. */
+  readonly threadAsk: (
+    threadId: string,
+    row: ReactNode,
+    frame: (card: ReactNode) => ReactNode,
+  ) => ReactNode;
   /** The agent's Inbox threads whose open ask waits on the reader, by id, whose posting call's fold stands open so the card stays drawn (`askingThreads`). */
   readonly askingThreads: ReadonlySet<string>;
 }
@@ -236,11 +252,13 @@ export function useChatAskDrawing({
   );
 
   const inPlace = useCallback(
-    (itemId: string) => (
+    (itemId: string, fallback: ReactNode, frame: (card: ReactNode) => ReactNode) => (
       <InPlaceThreadAsk
         itemId={itemId}
         files={rowFiles(itemId)}
         doors={{ openPage, openLink: links.openLink, repository: links.repository }}
+        fallback={fallback}
+        frame={frame}
       />
     ),
     [rowFiles, openPage, links],
@@ -256,7 +274,7 @@ export function useChatAskDrawing({
         row !== undefined &&
         chatAskOf(rowItem(row), readerId)?.kind === CHAT_ASK.READER
       )
-        return inPlace(row.id);
+        return inPlace(row.id, null, AS_IT_STANDS);
 
       return heldChatAsk(row, readerId, links, (itemId) => ({
         files: rowFiles(itemId),
@@ -267,7 +285,8 @@ export function useChatAskDrawing({
   );
 
   const threadAsk = useCallback(
-    (threadId: string) => (asking.has(threadId) ? inPlace(threadId) : undefined),
+    (threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) =>
+      asking.has(threadId) ? inPlace(threadId, row, frame) : row,
     [asking, inPlace],
   );
 

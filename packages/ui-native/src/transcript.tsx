@@ -985,6 +985,35 @@ function SentQuotes({
 }
 
 /**
+ * An ask's own card standing in the place of the call that posted it, in
+ * SwiftUI, handing the transcript its place as the call's row would, so a
+ * reader sent to the call lands on the card.
+ */
+function AskInCallPlace({
+  item,
+  drawing,
+  children,
+}: {
+  readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.CALL }>;
+  readonly drawing: RowDrawing;
+  readonly children: ReactNode;
+}) {
+  const { callId } = item;
+  const { placeCall } = drawing;
+
+  const place = useCallback(
+    (row: HostInstance | null) => placeCall?.(callId, row),
+    [callId, placeCall],
+  );
+
+  return (
+    <View ref={place} style={[styles.row, rowInset(item, drawing)]}>
+      <InlineHost matchContents={{ vertical: true }}>{children}</InlineHost>
+    </View>
+  );
+}
+
+/**
  * A call's row: its kind's glyph, or its app's icon for a call on an app
  * on the reader's Mac, its verb in the full ink, what it was done to in the
  * muted one, where it ran, and where it stands; pressed, it opens on its
@@ -1872,8 +1901,16 @@ interface RowDrawing {
   readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
   /** The ask a Manager chat message carries while it waits on another member, drawn under its words in SwiftUI (`HeldAsk`), by the message's id; none for a message carrying none. */
   readonly chatAsk?: ((messageId: string) => ReactNode) | undefined;
-  /** The open ask a call posted on an Inbox thread, by the thread's id, drawn answerable in SwiftUI in the place of the newest call that posted an ask there (`postsAsk`); none where it does not wait on the reader, when the call's row stands. */
-  readonly threadAsk?: ((threadId: string) => ReactNode) | undefined;
+  /**
+   * What stands in the place of the newest call that posted an ask on an
+   * Inbox thread (`postsAsk`), by the thread's id: the ask's own card,
+   * answerable in SwiftUI, set in its place by `frame`, while it waits on
+   * the reader and its thread is read, and the call's `row` otherwise; none
+   * where the call's row always stands.
+   */
+  readonly threadAsk?:
+    | ((threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) => ReactNode)
+    | undefined;
 }
 
 /** A message whose acts the transcript draws: a sent line, held for its menu, and a finished turn's foot. */
@@ -2493,19 +2530,7 @@ function RowBody({
     case TRANSCRIPT_ITEM.THOUGHT:
       return <ThoughtRow item={item} drawing={drawing} />;
     case TRANSCRIPT_ITEM.CALL: {
-      // Note that the newest call that posted an ask on its thread stands as that ask's own card, answered in place, while it waits on the reader, as round 4's chat stands it, and as its row otherwise.
-      const ask =
-        item.thread !== undefined && item.postsAsk ? drawing.threadAsk?.(item.thread) : undefined;
-
-      if (ask !== undefined && ask !== null) {
-        return (
-          <View style={[styles.row, rowInset(item, drawing)]}>
-            <InlineHost matchContents={{ vertical: true }}>{ask}</InlineHost>
-          </View>
-        );
-      }
-
-      return (
+      const row = (
         <CallRow
           item={item}
           held={held}
@@ -2515,6 +2540,16 @@ function RowBody({
           placeCall={drawing.placeCall}
         />
       );
+
+      // Note that the newest call that posted an ask on its thread stands as that ask's own card, answered in place, while it waits on the reader, as round 4's chat stands it, and as its row otherwise.
+      if (item.thread === undefined || !item.postsAsk || drawing.threadAsk === undefined)
+        return row;
+
+      return drawing.threadAsk(item.thread, row, (card) => (
+        <AskInCallPlace item={item} drawing={drawing}>
+          {card}
+        </AskInCallPlace>
+      ));
     }
 
     case TRANSCRIPT_ITEM.WORKER:

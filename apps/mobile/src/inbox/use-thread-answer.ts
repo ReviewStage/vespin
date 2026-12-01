@@ -275,6 +275,16 @@ function heldOf(itemId: string): HeldValue<ThreadHeld> {
   return made;
 }
 
+/** Whether an answer sent on the thread is still on its way: a reply carrying one, neither taken nor let go. */
+function answerOut(held: ThreadHeld): boolean {
+  return [...held.sending].some(
+    ([key, sending]) =>
+      sending.kind === INBOX_SENDING.REPLY &&
+      sending.answers !== undefined &&
+      held.taken?.has(key) !== true,
+  );
+}
+
 /** What the app holds of the thread now. */
 function heldNow(itemId: string): ThreadHeld {
   return threads.get(itemId)?.read() ?? NOTHING_HELD;
@@ -788,8 +798,8 @@ export function useThreadAnswer(
 
   // A reply of `sending`, the box's own draft emptied as it goes where `fromBox`, or an answer pressed in place, which leaves the box as it stands.
   const sendDraft = (sending: InboxDraft, fromBox: boolean) => {
-    // Note that a send pressed before the thread's messages load holds the box as it stands, since its ask, and what an answer to it must fill, stand among them.
-    if (reading) return false;
+    // Note that a send pressed before the thread's messages load holds the box as it stands, since its ask, and what an answer to it must fill, stand among them; and that an answer pressed in place while another is on its way is let go, so a double press sends one answer.
+    if (reading || (!fromBox && answerOut(heldNow(itemId)))) return false;
     const unreadable = unreadableNumber(thread, sending);
 
     if (unreadable !== undefined) {

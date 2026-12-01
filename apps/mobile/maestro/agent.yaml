@@ -67,6 +67,7 @@ env:
       BESIDE: ${FLOATING_TABS}
 - assertVisible: "Approve"
 - assertVisible: "Decline"
+- assertNotVisible: "Posted"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-ask-in-place

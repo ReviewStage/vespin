@@ -153,7 +153,7 @@ env:
 # Under the message that carries its ask on the audit log line, which waits
 # on the account, stands the ask's own card, answered in place: its title
 # and its options, a press on one sending it (round 4's chat).
-- assertVisible: "Ship invites without the audit log line?"
+- assertVisible: "Ship invites without the audit log line\\?"
 - assertVisible: "Ship without it"
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat
