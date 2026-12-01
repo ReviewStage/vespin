@@ -47,7 +47,7 @@ Conductor ships its own copies of Claude Code and Codex and also runs Cursor and
 
 Conductor's Team plans, which are invite-only, let people in one organization [share cloud workspaces and prompt agents together](https://www.conductor.build/docs/cloud/faq) in real time.
 
-Vespin is built around a shared workspace in every plan. Everyone sees the team's tasks and agents, an agent posts to your inbox only when it needs a decision or a review, and a teammate can fork your agent to carry on with their own plan. A Slack bot starts agents from a mention, automations start them on a schedule or a GitHub or Sentry event, and a Manager, a long-lived agent you hand work to, starts and follows other agents for you. You can open all of it from the Mac app or from a browser, a phone's included.
+Vespin is built around a shared workspace in every plan. Anyone in the workspace can open a teammate's tasks and agents, an agent posts to your inbox only when it needs a decision, an answer, a to-do done by hand, or a review, and a teammate can fork your agent to carry on with their own plan. A Slack bot starts agents from a mention, automations start them on a schedule or a GitHub or Sentry event, and a Manager, a long-lived agent you hand work to, starts and follows other agents for you. You can open all of it from the Mac app or from a browser, including on a phone.
 
 ## When Conductor is the better choice
 
