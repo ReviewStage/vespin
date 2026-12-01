@@ -11,7 +11,7 @@
  * once every place took it. Where any did not, or no token stood, the share
  * is kept as a draft naming the places it did not reach, its pictures beside
  * it, which the app opens the page on again the next time it comes forward
- * (`src/share-sheet.ts`), and the page says so and sends nothing more, since
+ * (`src/share-sheet.tsx`), and the page says so and sends nothing more, since
  * the app's own send of the draft is the one that goes. A task New task made
  * is told in a notification whose tap opens it.
  */

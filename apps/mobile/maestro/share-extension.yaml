@@ -11,8 +11,8 @@ env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture, as every flow is, so no server is
-# reached; standing, the app writes the share sheet's snapshot of the
-# fixture's places into the App Group (`src/share-sheet.ts`).
+# reached; leaving the front for Photos, the app writes the share sheet's
+# snapshot of the fixture's places into the App Group (`src/share-sheet.tsx`).
 - launchApp:
     clearState: true
     arguments:
