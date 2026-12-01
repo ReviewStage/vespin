@@ -1,0 +1,23 @@
+pinned to 8b0ae5a75f
+== bundle PJjc5r4 base 8b0ae5a75fe
+  built 8b0ae5a75fe base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+after-iphone-light-skeleton: fails 0 shots 7 
+after-iphone-light-new-task: fails 0 shots 8 
+after-iphone-light-tasks-headers: fails 1 shots 4 Scrolling UP until "Experiments" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with 
+after-iphone-light-r4-rest: fails 0 shots 2 
+after-iphone-dark-skeleton: fails 0 shots 7 
+after-iphone-dark-new-task: fails 0 shots 8 
+after-iphone-dark-tasks-headers: fails 1 shots 4 Scrolling UP until "Experiments" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with 
+after-iphone-dark-r4-rest: fails 0 shots 2 
+after-ipad27-light-landscape-skeleton: fails 4 shots 7       Assert that "${ROW}" is visible... FAILED
+after-ipad27-light-landscape-new-task: fails 1 shots 5 Assert that "Blocked by · Teammate invitations" is visible... FAILED
+after-ipad27-light-landscape-tasks-headers: fails 1 shots 4 Scrolling UP until "Experiments" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with 
+after-ipad27-light-landscape-r4-rest: fails 1 shots 2 Tap on id: tasks-tab... FAILED
+after-ipad27-dark-landscape-skeleton: fails 4 shots 7       Assert that "${ROW}" is visible... FAILED
+after-ipad27-dark-landscape-new-task: fails 1 shots 5 Assert that "Blocked by · Teammate invitations" is visible... FAILED
+after-ipad27-dark-landscape-tasks-headers: fails 1 shots 4 Scrolling UP until "Experiments" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with 
+after-ipad27-dark-landscape-r4-rest: fails 1 shots 2 Tap on id: tasks-tab... FAILED
