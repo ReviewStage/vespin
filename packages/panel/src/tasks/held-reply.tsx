@@ -21,7 +21,6 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   ChannelMessage,
-  LineClamp,
   MessageFailedMark,
   TEXT_ELEMENT,
   TEXT_TONE,
@@ -140,15 +139,13 @@ export type HeldReply =
  * One reply of the reader's the window holds, drawn as the message it
  * becomes (`ChannelMessage`): their face and name, its words, its files going
  * up while it goes, and "Sending" or "Not delivered" where its time will
- * stand; stopped at six lines with Show more where `clamp` asks, as a card's
- * messages are.
+ * stand.
  */
 export function HeldReplyMessage({
   held,
   item,
   inbox,
   author,
-  clamp = false,
 }: {
   held: HeldReply;
   item: InboxItem;
@@ -156,7 +153,6 @@ export function HeldReplyMessage({
   inbox: TaskInboxControl;
   /** The reader as their own messages head them; none where nothing names them. */
   author: MessageAuthor | undefined;
-  clamp?: boolean | undefined;
 }): React.JSX.Element {
   const { reply, sending } = held;
 
@@ -171,7 +167,7 @@ export function HeldReplyMessage({
       at={held.sending ? SENDING : <UndeliveredMark inbox={inbox} item={item} reply={held.reply} />}
       faded={!sending}
     >
-      {clamp ? <LineClamp>{words}</LineClamp> : words}
+      {words}
     </ChannelMessage>
   );
 }

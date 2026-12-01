@@ -1769,7 +1769,6 @@ export function ManagerThreadTab({
           item={row.item}
           message={row.message}
           images={asks.inbox.images}
-          clamp={false}
           onView={undefined}
         />
       );
