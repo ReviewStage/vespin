@@ -276,7 +276,23 @@ env:
     env:
       ROW: Recorded the invite flow
       ITEM: Remind me
-- tapOn: "Remind me"
+# Note that where the list stands its own search field, as a split view's
+# list column does beside the thread it opened, the menu's Remind me is
+# pressed below that field, since the thread's bar stands a Remind me of its
+# own at the window's top, which Maestro took first, and a tap there only put
+# the row's menu away (vjb2r4c).
+- runFlow:
+    when:
+      visible: "Search activity"
+    commands:
+      - tapOn:
+          text: "Remind me"
+          below: "Search activity"
+- runFlow:
+    when:
+      notVisible: "Search activity"
+    commands:
+      - tapOn: "Remind me"
 - assertVisible: "Pick a date and time…"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-remind
