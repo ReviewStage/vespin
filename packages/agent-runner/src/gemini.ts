@@ -33,8 +33,12 @@
  *
  * Conversations. A config naming `agy`'s `session` loads it
  * (`session/load`), and `agy` replays its history as it loads, which the
- * launch reads but never posts again; a session `agy` no longer holds, as
- * on a sandbox made anew, is made anew, and SESSION says so. `agy` opens a
+ * launch reads but never posts again. A session `agy` no longer holds, as
+ * on a sandbox made anew on an empty drive, is said lost: the launch takes
+ * its first message, opening the turn, and ends `FAILED` with
+ * `GEMINI_SESSION_LOST_DETAIL`, which the service goes on with in a fresh
+ * session handed the agent's steps so far. Its sessions stand on the agent's drive, linked from its home
+ * (`AGY_FOLDER`), so a stop alone loses none. `agy` opens a
  * session on a model of its own choosing, and a load resets it, so the
  * launch sets the agent's model and thinking level (`session/set_model`,
  * `gemini-4-neon-high`) after each open, and again before a prompt where a
@@ -104,6 +108,7 @@ import {
 } from "./gemini-permissions.js";
 import { type LaunchContext, type LaunchOutcome, runsOnHost, toolEnvOf } from "./launch.js";
 import { mcpServersOf } from "./mcp-servers.js";
+import { AGY_FOLDER } from "./pins.js";
 import {
   APPROVAL_BY,
   APPROVAL_DECISION,
@@ -114,6 +119,7 @@ import {
   GEMINI_CLOUD_ONLY_DETAIL,
   GEMINI_EFFORT,
   GEMINI_EVENT,
+  GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
   GEMINI_SILENT_DETAIL,
   GEMINI_UNANSWERED,
@@ -202,7 +208,7 @@ const REQUEST_TIMEOUT = {
 const INSTALL_TIMEOUT = Duration.minutes(5);
 
 /** Where `agy` keeps its settings, under the home it runs in. */
-const SETTINGS = { FOLDER: ".gemini/antigravity-cli", FILE: "settings.json" } as const;
+const SETTINGS = { FOLDER: AGY_FOLDER.IN_HOME, FILE: "settings.json" } as const;
 
 /**
  * How `agy` signs in to Gemini: on the account's API key, the provider its
@@ -379,6 +385,8 @@ interface GeminiLaunch {
   readonly agent: AcpAgent;
   readonly approvals: Approvals;
   readonly sessionId: string;
+  /** Whether `agy` no longer held the session the config named, which the launch's first message ends it on (`GEMINI_SESSION_LOST_DETAIL`). */
+  readonly lost: boolean;
   /** Whether `agy` takes pictures in a prompt. */
   readonly images: boolean;
   state: LaunchState;
@@ -823,6 +831,16 @@ const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
   // A message sent while a call waits on the member's answer denies the call, and goes on as the member's words.
   yield* denyForMessage(launch.approvals, line.content);
   const outgoing = outgoingOf(line.uuid ?? randomUUID(), line.content);
+
+  // A launch whose session `agy` no longer held takes the message, opening its turn, and ends on it as the session lost.
+  if (launch.lost) {
+    // Note that the turn it opens still records the checkout before it, as a prompt's does, for a rewind to restore.
+    const opening = line.uuid === undefined ? undefined : yield* launch.snapshot(line.uuid);
+    yield* accepted(launch, outgoing.lines, opening);
+
+    return ended(RUNNER_END.FAILED, GEMINI_SESSION_LOST_DETAIL);
+  }
+
   const { state } = launch;
 
   // A compaction waits for the prompt going to be answered, as it compacts the conversation whole.
@@ -1115,7 +1133,7 @@ const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
   const opened = (result: Schema.Json, made: boolean) =>
     Option.match(decodeSessionOpened(result), {
       onNone: () => Effect.fail(new GeminiFailed({ detail: "agy's session is unreadable" })),
-      onSome: ({ sessionId }) => Effect.succeed({ sessionId, made }),
+      onSome: ({ sessionId }) => Effect.succeed({ sessionId, made, lost: false }),
     });
 
   const made = agent
@@ -1143,15 +1161,15 @@ const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
     )
     .pipe(Effect.result);
 
-  if (Result.isSuccess(loaded)) return { sessionId: session, made: false };
+  if (Result.isSuccess(loaded)) return { sessionId: session, made: false, lost: false };
 
-  // Note that a sandbox made anew holds none of `agy`'s sessions, so the agent goes on in a new one rather than not at all.
+  // Note that a sandbox made anew on an empty drive holds none of `agy`'s sessions, so the launch
+  // opens on a new one but says the session lost at its first message, which the service goes on
+  // with in a fresh session handed the agent's steps (`GEMINI_SESSION_LOST_DETAIL`).
   if (loaded.failure.code === SESSION_NOT_FOUND) {
-    yield* Effect.logWarning(
-      "agent-runner: agy no longer holds the session, so a new one was made",
-    );
+    yield* Effect.logWarning("agent-runner: agy no longer holds the session");
 
-    return yield* made;
+    return { ...(yield* made), lost: true };
   }
 
   return yield* new GeminiFailed({
@@ -1279,6 +1297,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     agent: opened.agent,
     approvals,
     sessionId: opened.session.sessionId,
+    lost: opened.session.lost,
     images: opened.images,
     // Note that a warm launch is warm from its start, so one launched with no message waits for its first as one past an IDLE does.
     state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
@@ -1302,12 +1321,17 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
 
   yield* applyModel(launch);
   seen.posting = true;
-  yield* context.sink.emit({
-    type: GEMINI_EVENT.SESSION,
-    sessionId: launch.sessionId,
-    made: opened.session.made,
-    modelId: launch.modelId,
-  });
+
+  // Note that a session opened in place of one lost is never recorded, since the launch ends at its first message.
+  if (!launch.lost) {
+    yield* context.sink.emit({
+      type: GEMINI_EVENT.SESSION,
+      sessionId: launch.sessionId,
+      made: opened.session.made,
+      modelId: launch.modelId,
+    });
+  }
+
   yield* forwardLines(context, signals);
 
   return launch;

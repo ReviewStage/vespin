@@ -6,7 +6,6 @@ import { Database } from "@repo/database/core/query";
 import {
   type Agent,
   createAgent,
-  readAgentRouting,
   recordAgentNativeSession,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
@@ -193,7 +192,7 @@ afterEach(() => {
 
 it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   it.effect(
-    "an agent on its starter's Gemini key launches with a placeholder as GEMINI_API_KEY, the key swapped in at the firewall on Google's Gemini API, resumes agy's session from the sandbox's own disk while it stands, and none once it was made anew",
+    "an agent on its starter's Gemini key launches with a placeholder as GEMINI_API_KEY, the key swapped in at the firewall on Google's Gemini API, resumes agy's session from the sandbox's own drive, after a stop too",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -248,7 +247,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           [AGY_SESSION, PERMISSION_MODE.ASK],
         );
 
-        // A sandbox stopped as its run ends is made again from the image, which holds none of agy's sessions, so none is resumed.
+        // A sandbox stopped as its run ends is made again from the image on the drive it kept, which holds agy's sessions, so its own is resumed.
         sequence.next = 12;
         yield* runnerTook(agent.id);
 
@@ -259,11 +258,8 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         }).pipe(Effect.provide(services(api)));
 
         assert.equal(ended, RUNNER_ENDED.LEFT);
-        const remade = yield* nextLaunch;
-        assert.deepEqual([remade.session, remade.firstSequence], [undefined, 12]);
-        // Note that the message was queued once agy's session was let go, so its line carries the replay the fresh session needs.
-        const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
-        assert.equal(routing.nativeSession, null);
+        const kept = yield* nextLaunch;
+        assert.deepEqual([kept.session, kept.firstSequence], [AGY_SESSION, 12]);
       }),
   );
 

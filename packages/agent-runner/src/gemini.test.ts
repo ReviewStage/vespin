@@ -16,6 +16,7 @@ import {
   APPROVAL_BY,
   APPROVAL_DECISION,
   GEMINI_EVENT,
+  GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
   GEMINI_SILENT_DETAIL,
   GEMINI_UNANSWERED,
@@ -313,7 +314,7 @@ it.effect(
 );
 
 it.effect(
-  "makes a new session, with the instructions due, where agy no longer holds the one named",
+  "takes its first message and ends failed as the session lost, recording no session and sending no prompt, where agy no longer holds the one named",
   () =>
     Effect.gen(function* () {
       const service = fakeService();
@@ -322,16 +323,21 @@ it.effect(
       yield* write({ ...CONFIG, session: "lost-session" });
       yield* write(message("Go on.", LINE.FIRST));
 
-      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
       const [process] = agy.spawned;
-      assert.equal(receivedParams(process, "session/new").length, 1);
-      assert.ok(promptWords(receivedParams(process, "session/prompt"))[0]?.includes(INSTRUCTIONS));
-      assert.deepEqual(messagesOf(service.applied)[0], {
-        type: GEMINI_EVENT.SESSION,
-        sessionId: FAKE_SESSION,
-        made: true,
-        modelId: "gemini-4-neon-high",
-      });
+      assert.deepEqual(receivedParams(process, "session/prompt"), []);
+      assert.deepEqual(messagesOf(service.applied), [
+        {
+          type: RUNNER_EVENT.ACCEPTED,
+          uuid: LINE.FIRST,
+          snapshot: fakeSnapshotOf(CONFIG.cwd, LINE.FIRST),
+        },
+        {
+          type: RUNNER_EVENT.END,
+          reason: RUNNER_END.FAILED,
+          detail: GEMINI_SESSION_LOST_DETAIL,
+        },
+      ]);
     }),
 );
 

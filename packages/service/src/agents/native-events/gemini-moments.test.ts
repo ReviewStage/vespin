@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   GEMINI_EVENT,
+  GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
   RUNNER_END,
   RUNNER_EVENT,
@@ -132,6 +133,7 @@ function folded(messages: readonly WireValue[]) {
   const told: RunEvent[] = [];
   const sessions: string[] = [];
   const contexts: NativeContextUsage[] = [];
+  const retries: boolean[] = [];
 
   messages.forEach((message, index) => {
     const held: NativeHeld = {
@@ -161,10 +163,12 @@ function folded(messages: readonly WireValue[]) {
       if (write.kind === NATIVE_WRITE.SESSION) sessions.push(write.sessionId);
 
       if (write.kind === NATIVE_WRITE.CONTEXT) contexts.push(write.usage);
+
+      if (write.kind === NATIVE_WRITE.RETRY) retries.push(write.replay === true);
     }
   });
 
-  return { told, sessions, contexts };
+  return { told, sessions, contexts, retries };
 }
 
 test("a Gemini turn reads as one turn: its chunks joined into whole reasoning and words, each call started once and drawn by the kind of work it does, our own tool's answer read as its JSON, the plan as a to-do list, a refused call settled as the turn ends, its usage metered with the cache within the input, and the context its last model call read", () => {
@@ -249,6 +253,15 @@ test("a Gemini turn reads as one turn: its chunks joined into whole reasoning an
     cachedInputTokens: 0,
     cacheWriteTokens: 0,
   });
+});
+
+test("a launch that took its message and ended as agy's session lost keeps its turn for a launch on a fresh session handed the agent's steps", () => {
+  const { retries } = folded([
+    { type: RUNNER_EVENT.ACCEPTED, uuid: "10000000-0000-4000-8000-000000000001" },
+    { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: GEMINI_SESSION_LOST_DETAIL },
+  ]);
+
+  assert.deepEqual(retries, [true]);
 });
 
 /** A turn opened, the session said, and a model call that ran before the end given. */
