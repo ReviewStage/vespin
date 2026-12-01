@@ -16,7 +16,7 @@ import { useHostCount } from "./host/host-provider.js";
 const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
 
 /** What else is known of one picture in hand: its size in bytes, and when its source was in hand by `performance.now()`, where the loader read it from the source's address. */
-export interface PictureShownMore {
+interface PictureShownMore {
   readonly bytes?: number | undefined;
   readonly sourcedAt?: number | undefined;
 }
