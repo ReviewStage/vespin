@@ -96,10 +96,10 @@ if ((${#others[@]} > 0)); then
         $map[0] as $map
         | def covers($path): . as $pattern | if startswith("*") then ($path | endswith($pattern[1:])) else ($path | startswith($pattern)) end;
         .[] as $path
-        | [$map.areas[] | . as $area | .paths[] | select(covers($path)) | {length: length, flows: $area.flows}]
+        | [$map.areas[] | . as $area | .paths[] | select(covers($path)) | {suffix: startswith("*"), length: length, flows: $area.flows}]
         | if length == 0 then
             ("note: \($path) is in no area, so it runs the smoke flows\n" | stderr | empty), $map.smoke[]
-          else max_by(.length).flows[] end')
+          else max_by([.suffix, .length]).flows[] end')
 fi
 
 smoke=$(jq -r '.smoke[]' "$MAP")

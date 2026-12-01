@@ -82,7 +82,13 @@ bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.pl
 # image ran iOS 27.0, where 27.2 was meant, so CI pins every simulator.
 simulator_udid() {
     local name=${1%@*} version="" runtime="" udid
-    [[ "$1" == *@* ]] && version=${1##*@}
+    if [[ "$1" == *@* ]]; then
+        version=${1##*@}
+        [[ -n "$version" ]] || {
+            echo "error: \"$1\" names no iOS version after its @" >&2
+            return 1
+        }
+    fi
     if [[ -n "$version" ]]; then
         runtime=$(xcrun simctl list runtimes available --json |
             node -e '

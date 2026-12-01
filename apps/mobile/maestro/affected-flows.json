@@ -1,5 +1,5 @@
 {
-  "$comment": "The Maestro flows a pull request's change runs, read by scripts/affected-flows.sh. A changed path takes the flows of the longest pattern it matches: a pattern starting with * matches a path ending in the rest, any other a path starting with it. A path no pattern matches runs the smoke flows, and empty flows run none. A changed flow runs itself, a changed subflow every flow that runs it, and a selection past the limit the smoke flows and the changed flows alone.",
+  "$comment": "The Maestro flows a pull request's change runs, read by scripts/affected-flows.sh. A changed path takes the flows of the pattern it matches: a pattern starting with * matches a path ending in the rest, and wins over any other, which matches a path starting with it, the longest winning. A path no pattern matches runs the smoke flows, and empty flows run none. A changed flow runs itself, a changed subflow every flow that runs it, and a selection past the limit the smoke flows and the changed flows alone.",
   "smoke": ["skeleton", "navigation", "transcript-open"],
   "limit": 8,
   "areas": [
@@ -9,8 +9,6 @@
         "*.test.ts",
         "*.test.tsx",
         "apps/mobile/maestro/rig/",
-        "apps/mobile/maestro/affected-flows.json",
-        "apps/mobile/scripts/affected-flows.sh",
         "apps/mobile/scripts/busy-account.sh",
         "apps/mobile/scripts/working-manager.sh",
         "apps/mobile/scripts/budget-lane.sh",

@@ -80,13 +80,13 @@ Revyl or any other cloud device service, and never dispatch
   `scripts/affected-flows.sh` reads from the changed paths: a changed flow
   runs itself, a changed subflow every flow that runs it, and any other path
   the flows `maestro/affected-flows.json` gives it, or the map's few smoke
-  flows where it names none; past the map's limit, the smoke flows and the
-  changed flows alone. A change no flow covers, such as a test or this
-  file, runs none. By hand it runs every flow, or those its `flows` input
+  flows where the map leaves it out; past the map's limit, the smoke flows
+  and the changed flows alone. A path the map gives no flows, such as a
+  test or this file, runs none. By hand it runs every flow, or those its `flows` input
   names. It generates the native project and builds the Release simulator
   app once, then runs the flows on the iPhone 18 Pro, the iPhone Duo as it
   boots, and the iPad Pro 11-inch (M5), each on iOS 27.2, and the iPad again
-  on iOS 26.5, the oldest the app runs on, each simulator pinned to its
+  on iOS 26.5, a release of the iOS 26 the app's deployment target names, each simulator pinned to its
   runtime by an `@` after its name (`iPhone 18 Pro@27.2`), which
   `scripts/simulator-screenshots.sh` takes. Each simulator's flows are split
   into shards of at most 20, each shard a job of its own on its own runner,
