@@ -1554,7 +1554,7 @@ export function NewTaskScreen({
           <>
             <RepositoryChip repository={repository} tree={tree} />
             {/* Note that a sub-task stands under its parent in its tree rather than in a section of its own, so it offers none. */}
-            {tree === undefined ? (
+            {!inTree(relation.relation) ? (
               <SectionChip
                 sections={filed.sections}
                 section={filed.section}
