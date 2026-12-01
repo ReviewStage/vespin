@@ -13,27 +13,18 @@
  * Cursor's models, a fast version among them where the model has one,
  * which it runs as the model with Cursor's `fast` parameter on, and a choice
  * of context window where the model lists two, which it runs as Cursor's
- * `context` parameter. A runtime's
- * rule is one row of `NATIVE_MODEL_RULE`, Codex's on the plan
+ * `context` parameter. A harness's
+ * rule is read off its `HARNESS_SPEC` row, Codex's on the plan
  * (`CODEX_FAST`) and on an API key (`CODEX_ON_API_KEY`) its own; no runtime, or
- * one with no row, offers everything (`ANY_MODEL`).
+ * the retired one, offers everything (`ANY_MODEL`).
  * Start is not narrowed here: it offers every model, and what it starts on
  * decides the runtime (`agent-runtime-choice.ts`).
  */
 
-import {
-  CONNECTION_LOST_PROVIDER,
-  type ConnectionLostProvider,
-  USAGE_LIMIT_AGENT,
-  type UsageLimitAgent,
-} from "@repo/wire/ui-messages";
-import {
-  AGENT_PAYER,
-  AGENT_RUNTIME,
-  type AgentPayer,
-  type AgentRuntime,
-  type NativeAgentRuntime,
-} from "./agent-wire.js";
+import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import type { ConnectionLostProvider, UsageLimitAgent } from "@repo/wire/ui-messages";
+import { AGENT_PAYER, AGENT_RUNTIME, type AgentPayer, type AgentRuntime } from "./agent-wire.js";
+import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { MODEL_PROVIDER, MODEL_SPEED, type ModelProvider, modelSpeedOf } from "./models-wire.js";
 
 /** What a runtime lets an agent move to. */
@@ -67,105 +58,67 @@ const ANY_MODEL: RuntimeModelRule = {
   name: "any runtime",
 };
 
-/** The native harnesses' rules. */
-const NATIVE_MODEL_RULE: Partial<Record<AgentRuntime, RuntimeModelRule>> = {
-  claude_code: {
-    provider: MODEL_PROVIDER.ANTHROPIC,
-    fast: true,
-    ultrafast: false,
-    contextWindow: false,
-    name: "Claude",
-  },
-  codex: {
-    provider: MODEL_PROVIDER.OPENAI,
-    fast: false,
-    ultrafast: false,
-    contextWindow: false,
-    name: "Codex",
+/** What a refusal of an Ultrafast version says of Codex, which runs one on an OpenAI API key alone. */
+const CODEX_ULTRAFAST_REFUSAL = "which runs an Ultrafast version on an OpenAI API key alone";
+
+/**
+ * What a refusal of a version says of a harness that runs it on another of
+ * its payers: Codex's, whose plan or API key runs what its other payers do
+ * not. Every other harness's refusal says the harness runs none.
+ */
+const PAYER_REFUSALS: Partial<
+  Record<Harness, Pick<RuntimeModelRule, "fastRefusal" | "ultrafastRefusal">>
+> = {
+  [RUNNER_HARNESS.CODEX]: {
     fastRefusal: "which runs a fast version on the Codex plan or an OpenAI API key alone",
-    ultrafastRefusal: "which runs an Ultrafast version on an OpenAI API key alone",
-  },
-  cursor: {
-    provider: MODEL_PROVIDER.CURSOR,
-    fast: true,
-    ultrafast: false,
-    contextWindow: true,
-    name: "Cursor",
+    ultrafastRefusal: CODEX_ULTRAFAST_REFUSAL,
   },
 };
 
+/** A native harness's rule, read off its `HARNESS_SPEC` row. */
+function nativeModelRule(harness: Harness): RuntimeModelRule {
+  const { provider, runs, shortName } = HARNESS_SPEC[harness];
+
+  return { provider, ...runs, name: shortName, ...PAYER_REFUSALS[harness] };
+}
+
 /** Codex where the account's ChatGPT plan pays: a GPT model's fast version runs on its `fast` service tier, and no Ultrafast version. */
 const CODEX_FAST: RuntimeModelRule = {
-  provider: MODEL_PROVIDER.OPENAI,
+  provider: HARNESS_SPEC[RUNNER_HARNESS.CODEX].provider,
   fast: true,
   ultrafast: false,
   contextWindow: false,
-  name: "Codex",
-  ultrafastRefusal: "which runs an Ultrafast version on an OpenAI API key alone",
+  name: HARNESS_SPEC[RUNNER_HARNESS.CODEX].shortName,
+  ultrafastRefusal: CODEX_ULTRAFAST_REFUSAL,
 };
 
 /** Codex where the account's OpenAI API key pays: a GPT model's fast version runs on its `fast` service tier, and its Ultrafast version on its `ultrafast` one. */
 const CODEX_ON_API_KEY: RuntimeModelRule = {
-  provider: MODEL_PROVIDER.OPENAI,
+  provider: HARNESS_SPEC[RUNNER_HARNESS.CODEX].provider,
   fast: true,
   ultrafast: true,
   contextWindow: false,
-  name: "Codex",
+  name: HARNESS_SPEC[RUNNER_HARNESS.CODEX].shortName,
 };
 
-/** The harness each provider's models run on, whoever pays: a model's provider decides an agent's runtime as it starts. */
-const PROVIDER_RUNTIME = {
-  [MODEL_PROVIDER.ANTHROPIC]: AGENT_RUNTIME.CLAUDE_CODE,
-  [MODEL_PROVIDER.OPENAI]: AGENT_RUNTIME.CODEX,
-  [MODEL_PROVIDER.CURSOR]: AGENT_RUNTIME.CURSOR,
-} as const satisfies Record<ModelProvider, NativeAgentRuntime>;
-
-/** The harness a provider's models run on, which a Start's box reads before its agent has a runtime of its own. */
-export function runtimeOfProvider(provider: ModelProvider): NativeAgentRuntime {
-  return PROVIDER_RUNTIME[provider];
-}
-
-/** What a turn's notices name each provider's agents by: the provider a lost connection was to, and the harness whose usage limit was reached. */
-const NOTICE_NAMES = {
-  [MODEL_PROVIDER.ANTHROPIC]: {
-    connection: CONNECTION_LOST_PROVIDER.ANTHROPIC,
-    limit: USAGE_LIMIT_AGENT.CLAUDE,
-  },
-  [MODEL_PROVIDER.OPENAI]: {
-    connection: CONNECTION_LOST_PROVIDER.OPENAI,
-    limit: USAGE_LIMIT_AGENT.CODEX,
-  },
-  [MODEL_PROVIDER.CURSOR]: {
-    connection: CONNECTION_LOST_PROVIDER.CURSOR,
-    limit: USAGE_LIMIT_AGENT.CURSOR,
-  },
-} as const satisfies Record<
-  ModelProvider,
-  { readonly connection: ConnectionLostProvider; readonly limit: UsageLimitAgent }
->;
+/** The provider a notice names where the model is not known: Anthropic, as every turn's was before the notice named one. */
+const NOTICE_DEFAULT_PROVIDER = MODEL_PROVIDER.ANTHROPIC;
 
 /** The provider a lost connection's notice names, by the provider of the turn's model: Anthropic where the model is not known, as every turn's was before the notice named one. */
 export function connectionLostProviderOf(
   provider: ModelProvider | undefined,
 ): ConnectionLostProvider {
-  return NOTICE_NAMES[provider ?? MODEL_PROVIDER.ANTHROPIC].connection;
+  return HARNESS_SPEC[harnessOfProvider(provider ?? NOTICE_DEFAULT_PROVIDER)].notices.connection;
 }
 
 /** The harness a usage limit's notice names, by the provider of the agent's model: Claude where the model is not known. */
 export function usageLimitAgentOf(provider: ModelProvider | undefined): UsageLimitAgent {
-  return NOTICE_NAMES[provider ?? MODEL_PROVIDER.ANTHROPIC].limit;
+  return HARNESS_SPEC[harnessOfProvider(provider ?? NOTICE_DEFAULT_PROVIDER)].notices.limit;
 }
 
 /** The harness Settings › Agents names the row of the provider's credentials by: Claude for Anthropic's, Codex for OpenAI's, Cursor for Cursor's. */
 export function harnessNameOf(provider: ModelProvider): string {
-  switch (provider) {
-    case MODEL_PROVIDER.ANTHROPIC:
-      return NATIVE_MODEL_RULE.claude_code?.name ?? "Claude";
-    case MODEL_PROVIDER.OPENAI:
-      return NATIVE_MODEL_RULE.codex?.name ?? "Codex";
-    case MODEL_PROVIDER.CURSOR:
-      return NATIVE_MODEL_RULE.cursor?.name ?? "Cursor";
-  }
+  return HARNESS_SPEC[harnessOfProvider(provider)].shortName;
 }
 
 /** What separates a catalog id's provider from its model. */
@@ -193,7 +146,9 @@ export function runtimeModelRule(
     return CODEX_FAST;
   }
 
-  return (runtime === undefined ? undefined : NATIVE_MODEL_RULE[runtime]) ?? ANY_MODEL;
+  return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED
+    ? ANY_MODEL
+    : nativeModelRule(runtime);
 }
 
 /** The provider word a catalog id begins with: `anthropic` of `anthropic/claude-opus-5.5`. */

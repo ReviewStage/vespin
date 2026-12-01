@@ -52,6 +52,7 @@ import {
   remedyLabel,
 } from "@repo/features/failure-remedy";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
+import { HARNESS_SPEC, harnessOfProvider, planPayerOfHarness } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
@@ -188,11 +189,9 @@ export function planNameOf(plan: SubscriptionKeySummary | undefined): string | u
 }
 
 /** The member's own API key, named by the provider it is for. */
-export const API_KEY_WORDS = {
-  [MODEL_PROVIDER.ANTHROPIC]: "Anthropic API key",
-  [MODEL_PROVIDER.OPENAI]: "OpenAI API key",
-  [MODEL_PROVIDER.CURSOR]: "Cursor API key",
-} as const satisfies Record<ModelProvider, string>;
+export function apiKeyWords(provider: ModelProvider): string {
+  return HARNESS_SPEC[harnessOfProvider(provider)].keyName;
+}
 
 /** A key whose provider the choice does not say. */
 const ANY_API_KEY = "API key";
@@ -244,7 +243,7 @@ export function agentPayerParts(
     payer === AGENT_PAYER.API_KEY
       ? provider === undefined
         ? ANY_API_KEY
-        : API_KEY_WORDS[provider]
+        : apiKeyWords(provider)
       : PAYER_WORDS[payer];
 
   const named = planPayer(payer) && planName !== undefined ? `${plan} (${planName})` : plan;
@@ -717,14 +716,6 @@ function credentialMissingFailure(
   };
 }
 
-/** What pays for an agent on each runtime where nothing else says: its harness's plan, or for Cursor, which runs on its API key alone, that key, as the service records it (`agent-runtime-choice.ts`). */
-const PLAN_PAYER = {
-  [AGENT_RUNTIME.RETIRED]: undefined,
-  [AGENT_RUNTIME.CLAUDE_CODE]: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
-  [AGENT_RUNTIME.CODEX]: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
-  [AGENT_RUNTIME.CURSOR]: AGENT_PAYER.API_KEY,
-} as const satisfies Record<AgentRuntime, AgentPayer | undefined>;
-
 /** Who pays for the agent: the page's payer, then the settled turns', then the plan its harness runs on where neither names one. */
 export function paidByOf(
   payer: AgentPayer | undefined,
@@ -740,7 +731,9 @@ export function paidByOf(
  * none for an agent on the retired runtime, which a key paid for.
  */
 export function planPayerOf(runtime: AgentRuntime | undefined): AgentPayer | undefined {
-  return runtime === undefined ? undefined : PLAN_PAYER[runtime];
+  return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED
+    ? undefined
+    : planPayerOfHarness(runtime);
 }
 
 /** What a message refused by the Claude plan that pays for its agent says. */

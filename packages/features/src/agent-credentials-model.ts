@@ -9,13 +9,14 @@
  * sign-in) beside its API keys; Cursor keeps keys alone.
  */
 
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
 import { MODEL_PROVIDER, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   PLAN_NAME,
-  PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
   PROVIDER_KEY_STATUS,
@@ -60,7 +61,7 @@ export interface HarnessInfo {
 /** Each harness by the provider whose models it runs. */
 export const HARNESS_INFO = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
-    name: "Claude",
+    name: HARNESS_SPEC[RUNNER_HARNESS.CLAUDE_CODE].shortName,
     mark: MODEL_PROVIDER.ANTHROPIC,
     keyName: "Anthropic",
     keyNoun: "an Anthropic key",
@@ -70,7 +71,7 @@ export const HARNESS_INFO = {
     keyLoss: `Agents on Anthropic models won't start without a ${PLAN_NAME[PROVIDER_KEY_PROVIDER.ANTHROPIC]}.`,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
-    name: "Codex",
+    name: HARNESS_SPEC[RUNNER_HARNESS.CODEX].shortName,
     mark: MODEL_PROVIDER.OPENAI,
     keyName: "OpenAI",
     keyNoun: "an OpenAI key",
@@ -80,7 +81,7 @@ export const HARNESS_INFO = {
     keyLoss: `Agents on OpenAI models won't start without a ${PLAN_NAME[PROVIDER_KEY_PROVIDER.OPENAI]}. Calls and dictation will be off.`,
   },
   [PROVIDER_KEY_PROVIDER.CURSOR]: {
-    name: "Cursor",
+    name: HARNESS_SPEC[RUNNER_HARNESS.CURSOR].shortName,
     mark: MODEL_PROVIDER.CURSOR,
     keyName: "Cursor",
     keyNoun: "a Cursor key",
@@ -101,17 +102,17 @@ export interface HarnessPlan {
 export const HARNESS_PLAN = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
     planName: PLAN_NAME[PROVIDER_KEY_PROVIDER.ANTHROPIC],
-    plan: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    plan: HARNESS_SPEC[RUNNER_HARNESS.CLAUDE_CODE].plan,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
     planName: PLAN_NAME[PROVIDER_KEY_PROVIDER.OPENAI],
-    plan: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+    plan: HARNESS_SPEC[RUNNER_HARNESS.CODEX].plan,
   },
 } as const satisfies Record<PlanProvider, HarnessPlan>;
 
 /** Whether the harness keeps a plan, so a plan's rows, its Add, and its steps may stand for it. */
 export function keepsPlan(provider: CredentialProvider): provider is PlanProvider {
-  return provider !== PROVIDER_KEY_PROVIDER.CURSOR;
+  return HARNESS_SPEC[harnessOfProvider(provider)].plan !== undefined;
 }
 
 /** The harnesses every account draws, in their order. */

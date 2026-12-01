@@ -172,6 +172,7 @@
     "./agent-rewind-model": "./src/agent-rewind-model.js",
     "./refused-line-unsend": "./src/refused-line-unsend.js",
     "./agent-runtime-modes": "./src/agent-runtime-modes.js",
+    "./harness-spec": "./src/harness-spec.js",
     "./conversation-picture-wire": "./src/conversation-picture-wire.js",
     "./date-mention": "./src/date-mention.js",
     "./desktop-session-wire": "./src/desktop-session-wire.js",
