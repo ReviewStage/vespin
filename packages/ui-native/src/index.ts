@@ -556,6 +556,7 @@ export {
   isBarMenu,
   isMenuEntry,
   ListColumn,
+  ListComposeContext,
   menuOfGroups,
   menuWithout,
   PATH_PART,

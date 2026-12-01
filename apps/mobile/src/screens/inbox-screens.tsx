@@ -1440,7 +1440,8 @@ function ThreadDetail({
         item.status === INBOX_STATUS.OPEN ? undefined : inboxSettledStanding(inboxRowOf(item))
       }
       {...(inStack
-        ? {}
+        ? // Note that a thread pushed on an iPad's page column heads itself with its path over its title, as a thread picked beside the list does and Mail's message stands, so its bar names it nowhere a second time.
+          { pathInHead: APP_SIDEBAR }
         : {
             pathInHead: true,
             // Note that an iPad's page column stands the thread's acts and ⋯ in its screen's own header (`StackColumnBar`), and the page none of its own.
@@ -1475,22 +1476,24 @@ function ThreadDetail({
 
   return withPictures(
     <>
-      {/* Note that the stack's bar names the thread in the ink, as Messages names a conversation and the agent page names its agent, since the thread opens at its newest message with its heading out of sight; its path leads the ⋯ menu. */}
+      {/* Note that a compact window's stack bar names the thread in the ink, as Messages names a conversation and the agent page names its agent, since the thread opens at its newest message with its heading out of sight; its path leads the ⋯ menu. An iPad's names it nowhere, its path and title heading the page instead. */}
       <Stack.Screen
         options={{
-          title,
+          title: APP_SIDEBAR ? "" : title,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
       {/* Note that the task the thread stands in, or the agent of one on no task, stands muted under its title as the bar's own subtitle, as the agent page stands its state, so the page says where it is with its heading out of sight; a thread wears no face, being no one's conversation. */}
-      <StackSubtitle
-        words={task === undefined ? holderName(holder) : task.name}
-        leading={regular}
-      />
+      {APP_SIDEBAR ? null : (
+        <StackSubtitle
+          words={task === undefined ? holderName(holder) : task.name}
+          leading={regular}
+        />
+      )}
       {threadBar({
         previous: stepOf(place.steps.previous),
         next: stepOf(place.steps.next),
-        menu: compactMenu,
+        menu: APP_SIDEBAR ? menu : compactMenu,
       })}
       <GlassDock
         bar={
