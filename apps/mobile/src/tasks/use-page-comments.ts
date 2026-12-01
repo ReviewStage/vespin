@@ -120,25 +120,28 @@ function keepDraft(spot: PageSpot, draft: PageDraft | undefined): void {
 /**
  * The elements a page's open threads are on, as the panel marks them in
  * its frame: each once for every different run of words a thread on it
- * quotes, so each run is tinted, and once untinted where no thread on it
- * quotes words, as a thread on the element whole does.
+ * quotes, so each run is tinted, and once untinted where a thread is on it
+ * whole, so that thread opens from anywhere in it beside the words of
+ * another on the same element.
  */
 export function pageMarks(threads: readonly DescriptionCommentThread[]): readonly PageMark[] {
-  const quoted = new Map<string, Set<string>>();
+  const marked = new Map<string, { whole: boolean; words: Set<string> }>();
 
   for (const thread of threads) {
     const path = thread.page?.element;
 
     if (path === undefined || !threadOpen(thread)) continue;
-    const marked = quoted.get(path) ?? new Set<string>();
-    quoted.set(path, marked);
+    const on = marked.get(path) ?? { whole: false, words: new Set<string>() };
+    marked.set(path, on);
 
-    if (thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS) marked.add(thread.quote);
+    if (thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS) on.words.add(thread.quote);
+    else on.whole = true;
   }
 
-  return [...quoted].flatMap(([path, words]) =>
-    words.size === 0 ? [{ path }] : [...words].map((each) => ({ path, words: each })),
-  );
+  return [...marked].flatMap(([path, { whole, words }]) => [
+    ...(whole ? [{ path }] : []),
+    ...[...words].map((each) => ({ path, words: each })),
+  ]);
 }
 
 /** The open threads on the element of a page a path names, the oldest started first. */
@@ -242,8 +245,14 @@ export function usePageCommentStart(taskId: string, spot: PageSpot): PageComment
                 : COMMENT_NOTE.NOT_POSTED,
           unanswered: COMMENT_NOTE.NOT_POSTED,
           inPlace: (why, noticed) => {
-            // Note that words typed on the same spot since, in a field opened on it again, are kept over the refused ones.
-            if (sentUnder === signOuts && (draftOf(spot)?.words ?? "").trim() === "") {
+            // Note that words typed or pictures picked on the same spot since, in a field opened on it again, are kept over the refused ones.
+            const since = draftOf(spot);
+
+            if (
+              sentUnder === signOuts &&
+              (since?.words ?? "").trim() === "" &&
+              (since?.pictures.length ?? 0) === 0
+            ) {
               keepDraft(spot, { words: kept, pictures: carried, sent: start });
             }
 
