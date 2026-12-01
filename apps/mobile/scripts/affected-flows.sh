@@ -30,7 +30,7 @@ subflows_running() {
         for file in "$MAESTRO"/subflows/*.yaml; do
             grep -Fxq "$(basename "$file")" <<<"$found" && continue
             while IFS= read -r name; do
-                if grep -Eq "file: *(subflows/)?$name\$" "$file"; then
+                if grep -Eq "(file|runFlow): *(subflows/)?$name\$" "$file"; then
                     found+=$'\n'$(basename "$file")
                     added=1
                     break
@@ -50,7 +50,7 @@ flows_running() {
     ((${#names[@]} > 0)) || return 0
     for file in "$MAESTRO"/*.yaml "$MAESTRO"/notification/*.yaml; do
         for name in "${names[@]}"; do
-            if grep -q "file: *subflows/$name\$" "$file"; then
+            if grep -Eq "(file|runFlow): *subflows/$name\$" "$file"; then
                 if [[ "$file" == "$MAESTRO"/notification/* ]]; then
                     echo notification
                 else
