@@ -286,6 +286,31 @@ it.effect(
     }),
 );
 
+it.effect("a workspace's experiment turned on asks the models again as the follow answers it", () =>
+  Effect.gen(function* () {
+    const service = fakeService([]);
+    service.memberships = [PERSONAL, ACME];
+    let modelsAsked = 0;
+
+    const { act, call, settled } = yield* subject(service, {
+      modelsMoved: Effect.sync(() => {
+        modelsAsked += 1;
+      }),
+    });
+
+    yield* call("TASKS_REFRESH", undefined);
+    yield* settled;
+    assert.equal(modelsAsked, 0, "the follow's first answer moves nothing");
+    yield* act("WORKSPACE_EXPERIMENT_SET", {
+      workspaceId: ACME.id,
+      experiment: "gemini",
+      on: true,
+    });
+    yield* settled;
+    assert.equal(modelsAsked, 1);
+  }),
+);
+
 it.effect(
   "a rename's answer is drawn though the follow moved another workspace while it was out, where the follow never answered the rename itself",
   () =>
