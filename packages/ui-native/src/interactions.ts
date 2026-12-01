@@ -1,4 +1,4 @@
-// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's rows held still as rows land above them, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
+// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's rows held still as rows land above them, a list's rows scrolled clear of a search field on the keyboard, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
 
 import {
   createModifier,
@@ -16,6 +16,7 @@ const MODIFIER = {
   STACK_SCROLL_EDGE: "vespinStackScrollEdge",
   SIDE_MARGINS: "vespinSideMargins",
   HOLDS_PLACE: "vespinHoldsPlace",
+  FLOATING_FIELD_ROOM: "vespinFloatingFieldRoom",
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
   DROP_LINK: "vespinDropLink",
@@ -107,6 +108,19 @@ export function sideMargins(length: number): ModifierConfig {
  */
 export function holdsPlace(): ModifierConfig {
   return createModifier(MODIFIER.HOLDS_PLACE, {});
+}
+
+/**
+ * A list whose rows scroll clear of a search field floating on the keyboard,
+ * as Apple's own search tabs' results do: while a search bar's field takes
+ * the keyboard's words standing on it over the list's foot, such as the
+ * Search tab's or a compact bar's integrated field, the room it takes above
+ * the keyboard's top is added to the list's bottom content and indicator
+ * margins, measured from UIKit's own frames, since SwiftUI insets a hosted
+ * list for the keyboard alone.
+ */
+export function floatingFieldRoom(): ModifierConfig {
+  return createModifier(MODIFIER.FLOATING_FIELD_ROOM, {});
 }
 
 /** A view dragged out as its link: another app takes it as a URL, and a place here that takes a link reads it back. */

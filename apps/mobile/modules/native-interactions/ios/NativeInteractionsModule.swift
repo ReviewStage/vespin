@@ -1,4 +1,4 @@
-// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a list's rows held still on the screen as rows land above them, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
+// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a list's rows held still on the screen as rows land above them, a list's rows scrolled clear of a search field floating on the keyboard, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
 //
 // Each modifier is a `Record` built from the parameters JavaScript gives
 // (`packages/ui-native/src/interactions.ts`), as @expo/ui's own are, and one
@@ -21,6 +21,7 @@ private enum ModifierName {
   static let stackScrollEdge = "vespinStackScrollEdge"
   static let sideMargins = "vespinSideMargins"
   static let holdsPlace = "vespinHoldsPlace"
+  static let floatingFieldRoom = "vespinFloatingFieldRoom"
   static let dragLink = "vespinDragLink"
   static let dropPictures = "vespinDropPictures"
   static let dropLink = "vespinDropLink"
@@ -30,7 +31,7 @@ private enum ModifierName {
   static let headerMenu = HeaderMenuModifier.name
   static let all = [
     cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, holdsPlace,
-    dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
+    floatingFieldRoom, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
   ]
 }
 
@@ -48,6 +49,7 @@ public final class NativeInteractionsModule: Module {
     OnCreate {
       InputWatch.module = self
       InputWatch.start()
+      SettledKeyboard.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
         return try CellFocusRingOffModifier(from: params, appContext: appContext)
       }
@@ -65,6 +67,9 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.holdsPlace) { params, appContext, _ in
         return try HoldsPlaceModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.floatingFieldRoom) { params, appContext, _ in
+        return try FloatingFieldRoomModifier(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register(ModifierName.dragLink) { params, appContext, _ in
         return try DragLinkModifier(from: params, appContext: appContext)
@@ -629,6 +634,188 @@ internal struct SideMarginsModifier: ViewModifier, Record {
 
   func body(content: Content) -> some View {
     content.contentMargins(.horizontal, length, for: .scrollContent)
+  }
+}
+
+// MARK: - Room for a field over the keyboard
+
+/// A list whose rows scroll clear of a search field floating on the keyboard, as the rows of Apple's own search tabs do: the field's room is added to the list's bottom content and indicator margins while it stands there.
+///
+/// Note that SwiftUI insets a hosted list for the keyboard alone, its
+/// `keyboard` safe area region reaching the keyboard's top, while iOS 26
+/// stands a search tab's field, and a compact bar's integrated one, on its
+/// own glass over the keyboard, outside any safe area the hosting controller
+/// is told of. So the last rows of the results stood behind the field, and a
+/// short list could not scroll them clear (STAG-7938). So the list carries a
+/// probe that, each time the keyboard settles or the list is laid out, finds
+/// the search field taking the keyboard's words and, where it stands on the keyboard
+/// over the list's lower half, measures how far it reaches above the
+/// keyboard's top; that room is the list's extra bottom margin, so every row
+/// scrolls up to the field's top edge, as the keyboard's own inset brings
+/// them to the keyboard's. Nothing is measured by hand: the field's frame and
+/// the keyboard's are UIKit's own, so the room follows any field height,
+/// text size, or keyboard.
+internal struct FloatingFieldRoomModifier: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content.modifier(FloatingFieldRoom())
+  }
+}
+
+/// The room held for the field, and the margins it sets.
+private struct FloatingFieldRoom: ViewModifier {
+  @State private var room: CGFloat = 0
+
+  func body(content: Content) -> some View {
+    content
+      .contentMargins(.bottom, room, for: .scrollContent)
+      .contentMargins(.bottom, room, for: .scrollIndicators)
+      .background(FloatingFieldRoomProbe(room: $room))
+  }
+}
+
+/// The probe a list carries: an empty view behind it that measures the field over the keyboard each time the keyboard settles or the list is laid out.
+private struct FloatingFieldRoomProbe: UIViewRepresentable {
+  @Binding var room: CGFloat
+
+  func makeUIView(context: Context) -> FloatingFieldRoomView {
+    FloatingFieldRoomView()
+  }
+
+  func updateUIView(_ view: FloatingFieldRoomView, context: Context) {
+    view.onRoom = { next in
+      if abs(next - room) > 0.5 { room = next }
+    }
+    view.measure()
+  }
+}
+
+private final class FloatingFieldRoomView: UIView {
+  /// Where the room measured goes: the list's margins.
+  var onRoom: ((CGFloat) -> Void)?
+  /// The keyboard's last settled frame in screen coordinates, none while it stands down.
+  private var keyboard: CGRect?
+  /// The room last told, so a layout that changes nothing tells nothing.
+  private var told: CGFloat = 0
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isAccessibilityElement = false
+    // Note that a list drawn while the keyboard already stands, such as the results the first key typed swaps in for Recent, heard none of its moves, so it starts from the one the module keeps.
+    keyboard = SettledKeyboard.frame
+    let center = NotificationCenter.default
+    // Note that the room follows the keyboard once it has settled, since the field moves with it and stands where it stops only then.
+    center.addObserver(self, selector: #selector(keyboardSettled(_:)), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
+    center.addObserver(self, selector: #selector(keyboardSettled(_:)), name: UIResponder.keyboardDidShowNotification, object: nil)
+    center.addObserver(self, selector: #selector(keyboardLowering(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    measure()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    measure()
+  }
+
+  @objc private func keyboardSettled(_ notification: Notification) {
+    keyboard = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+    measure()
+  }
+
+  @objc private func keyboardLowering(_ notification: Notification) {
+    keyboard = nil
+    measure()
+  }
+
+  /// Tells the list the room the field over the keyboard takes above the keyboard's top, or none where no such field stands over it.
+  func measure() {
+    let next = fieldRoom()
+    guard abs(next - told) > 0.5 else { return }
+    told = next
+    // Note that the room is told after this pass, since the probe is measured while SwiftUI lays the list out, and state changed then is dropped.
+    DispatchQueue.main.async { [weak self] in self?.onRoom?(next) }
+  }
+
+  private func fieldRoom() -> CGFloat {
+    guard let window, let keyboard, let list = nearestScrollViews().first,
+      let field = FocusedField.find(), field.window === window, !field.isDescendant(of: list)
+    else { return 0 }
+    let screen = window.windowScene?.screen ?? window.screen
+    let keyboardTop = window.convert(keyboard, from: screen.coordinateSpace).minY
+    // Note that only a search bar's field counts, since a composer docked on the keyboard already leaves its own room under the rows (`GlassDock`).
+    guard let bar = searchBar(holding: field) else { return 0 }
+    let listFrame = list.convert(list.bounds, to: nil)
+    let fieldFrame = bar.convert(bar.bounds, to: nil)
+    // Note that only a field standing on the keyboard over the list's lower half takes room, so a field over the list's top, such as an iPad column's, or one the keyboard covers, takes none.
+    let onKeyboard = fieldFrame.maxY <= keyboardTop + 1 && fieldFrame.minY < keyboardTop
+    let overFoot = fieldFrame.midY > listFrame.midY && fieldFrame.minY < listFrame.maxY
+    guard onKeyboard, overFoot else { return 0 }
+    return max(0, min(keyboardTop, listFrame.maxY) - fieldFrame.minY)
+  }
+
+  /// The search bar a focused field stands in, which holds its glass; none for any other field.
+  private func searchBar(holding field: UIView) -> UISearchBar? {
+    var ancestor = field.superview
+    while let current = ancestor {
+      if let bar = current as? UISearchBar { return bar }
+      ancestor = current.superview
+    }
+    return nil
+  }
+}
+
+/// The keyboard's last settled frame in screen coordinates, kept from the module's start for a list drawn while it already stands.
+enum SettledKeyboard {
+  /// The frame, none while the keyboard stands down. Note that it is only read and written on the main queue, where every observer below is handed its notification.
+  nonisolated(unsafe) private(set) static var frame: CGRect?
+
+  /// Whether the watch stands, so a module made again, as a reload makes it, never stands a second.
+  nonisolated(unsafe) private static var started = false
+
+  /// Keeps the keyboard's frame as it settles and as it goes, from now on.
+  static func start() {
+    guard !started else { return }
+    started = true
+    let center = NotificationCenter.default
+    let settled: @Sendable (Notification) -> Void = { notification in
+      frame = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+    }
+    center.addObserver(forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main, using: settled)
+    center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main, using: settled)
+    center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in frame = nil }
+  }
+}
+
+/// The text field holding the keyboard's words, found by the responder chain's own first responder.
+private enum FocusedField {
+  /// The first responder the last search found, only ever touched on the main actor.
+  nonisolated(unsafe) fileprivate static weak var found: UIResponder?
+
+  /// The field taking the keyboard's words, where a text field takes them.
+  @MainActor
+  static func find() -> UITextField? {
+    found = nil
+    // Note that an action sent to no target reaches the first responder, which UIKit offers no other public way to ask for.
+    UIApplication.shared.sendAction(#selector(UIResponder.vespinTakeFocusedField), to: nil, from: nil, for: nil)
+    return found as? UITextField
+  }
+}
+
+extension UIResponder {
+  /// Answers the focused field's search with the first responder itself.
+  @objc fileprivate func vespinTakeFocusedField() {
+    FocusedField.found = self
   }
 }
 
