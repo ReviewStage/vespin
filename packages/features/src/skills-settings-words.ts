@@ -18,8 +18,6 @@ import {
   INSTALLED_SKILL_SCOPE,
   INSTALLED_SKILL_SOURCE,
   type InstalledSkillSource,
-  MAC_SKILL_APP,
-  type MacSkillApp,
 } from "./installed-skill-wire.js";
 import { fencedBlock } from "./markdown-fence.js";
 import { TASK_SKILL_SOURCE, type TaskSkillSource } from "./task-wire.js";
@@ -57,6 +55,34 @@ export const SKILLS_LINE = {
   NAME_HINT: "Lowercase words joined by hyphens, such as pr-style.",
   WHEN: "When should agents use it?",
   NO_MATCH: "No skills match.",
+  NEW_SKILL: "New skill",
+  CREATE_SKILL: "Create skill",
+  EDIT_SKILL: "Edit skill",
+  EDIT: "Edit",
+  DESCRIPTION: "Description",
+  DESCRIPTION_PLACEHOLDER: "Describe when an agent should use this skill",
+  AUTOMATIC: "Allow agents to use this skill automatically",
+  INSTRUCTIONS: "Instructions",
+  INSTRUCTIONS_PLACEHOLDER: "Write in Markdown, or paste a SKILL.md.",
+  SOURCE: "Paste an npx skills command or GitHub link to prefill",
+  /** What parts the paste from the fields, saying the fields may be filled by hand. */
+  OR_BY_HAND: "or fill it in yourself",
+  SOURCE_PLACEHOLDER: "npx skills add vercel-labs/agent-skills --skill frontend-design",
+  FILL: "Fill",
+  WRITE_TAB: "Edit",
+  PREVIEW_TAB: "Preview",
+  /** What the Instructions' Edit and Preview are heard as. */
+  INSTRUCTIONS_VIEW: "Instructions view",
+  NOTHING_TO_PREVIEW: "Nothing to preview yet.",
+  CREATE: "Create",
+  CREATING: "Creating",
+  SAVE: "Save",
+  SAVING: "Saving",
+  /** What the list of a pasted source's skills is heard as. */
+  CHOOSE: "Choose a skill",
+  SKILL_FOR: "Who can use it",
+  LEFT_OUT:
+    "This skill's scripts aren't included; commit it to your repo's .claude/skills or .agents/skills to use them",
 } as const;
 
 /** The workspace's group heading. */
@@ -69,18 +95,10 @@ export function everyoneIn(workspace: Pick<Workspace, "name">): string {
   return `Everyone in ${workspace.name}`;
 }
 
-/** Each coding agent whose skills folder a skill may be brought in from, as Settings names it. */
-export const MAC_SKILL_APP_NAME = {
-  [MAC_SKILL_APP.CLAUDE_CODE]: "Claude Code",
-  [MAC_SKILL_APP.CODEX]: "Codex",
-  [MAC_SKILL_APP.CURSOR]: "Cursor",
-  [MAC_SKILL_APP.AGENTS]: "Agents folder",
-} as const satisfies Record<MacSkillApp, string>;
-
-/** Where a skill's files came from: `owner/repo @ 3f9c2e1`, the folder on the Mac it was brought in from, or Pasted. */
-function sourceLine(source: InstalledSkillSource): string {
+/** Where a skill's files came from: `owner/repo @ 3f9c2e1`, or the folder on the Mac it was brought in from; nothing for one written in the form. */
+function sourceLine(source: InstalledSkillSource): string | undefined {
   if (source.type === INSTALLED_SKILL_SOURCE.TEXT) {
-    return source.mac === undefined ? SKILLS_LINE.PASTED : `From ${source.mac.folder} on your Mac`;
+    return source.mac === undefined ? undefined : `From ${source.mac.folder} on your Mac`;
   }
 
   return `${source.owner}/${source.repo} @ ${source.sha.slice(0, SHORT_SHA)}`;
@@ -93,8 +111,8 @@ export interface SkillRow {
   readonly skill: InstalledSkillSummary;
   /** Whose it is, which its source badge says at its end and its card's head. */
   readonly source: TaskSkillSource;
-  /** Where its files came from, and who installed it where that is someone else. */
-  readonly line: string;
+  /** Where its files came from, and who installed it where that is someone else; nothing where neither says anything. */
+  readonly line: string | undefined;
 }
 
 /** The page's two groups, the workspace's first; a group with no rows is still listed, for its heading. */
@@ -124,14 +142,20 @@ function rowOf(
 ): SkillRow {
   const workspace = skill.scope === INSTALLED_SKILL_SCOPE.WORKSPACE;
   const installer = workspace ? installerOf(skill, readerId, members) : undefined;
+  const from = sourceLine(skill.source);
+
+  // Note that a line that names no source opens on who added the skill, so it opens capitalized.
+  const line =
+    installer === undefined
+      ? from
+      : from === undefined
+        ? `Added by ${installer}`
+        : `${from}, added by ${installer}`;
 
   return {
     skill,
     source: workspace ? TASK_SKILL_SOURCE.WORKSPACE : TASK_SKILL_SOURCE.PERSONAL,
-    line:
-      installer === undefined
-        ? sourceLine(skill.source)
-        : `${sourceLine(skill.source)}, installed by ${installer}`,
+    line,
   };
 }
 
@@ -159,20 +183,22 @@ export function skillGroups(
 /** What a row's ⋯ may hold. */
 export const SKILL_ACTION = {
   VIEW: "view",
+  EDIT: "edit",
   REMOVE: "remove",
 } as const;
 
 export type SkillAction = (typeof SKILL_ACTION)[keyof typeof SKILL_ACTION];
 
 /**
- * What a row's ⋯ holds: View for every row, since anyone who sees a skill
- * may read it; then, a rule apart, Remove. A row the account may not
- * remove holds View alone.
+ * What a row's ⋯ holds: Edit, which opens the skill in the form it was
+ * made in, then, a rule apart, Remove, for a row the account manages; a row
+ * it may not change holds View alone, since anyone who sees a skill may
+ * read it.
  */
 export function skillActions(row: SkillRow): readonly (readonly SkillAction[])[] {
   if (!row.skill.manageable) return [[SKILL_ACTION.VIEW]];
 
-  return [[SKILL_ACTION.VIEW], [SKILL_ACTION.REMOVE]];
+  return [[SKILL_ACTION.EDIT], [SKILL_ACTION.REMOVE]];
 }
 
 type RemoveQuestionResult = {
@@ -193,7 +219,7 @@ export function removeSkillQuestion(
     title: `Delete ${skill.name}?`,
     body: shared
       ? `${everyoneIn(workspace)} loses ${skill.name}: agents they start afterwards no longer load it, and its files are deleted.`
-      : "Its files are deleted, and agents started afterwards no longer load it. Installing it again takes the paste again.",
+      : "Its files are deleted, and agents started afterwards no longer load it.",
     verb: "Delete skill",
     running: "Deleting",
   };
@@ -218,11 +244,11 @@ const FAILURE_WORDS = {
   [INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND]: () =>
     "You no longer have access to that skill or workspace.",
   [INSTALLED_SKILL_CALL_FAILURE.NOT_PERMITTED]: () =>
-    "Only whoever installed this skill, or the workspace's owners and admins, can remove it.",
+    "Only whoever added this skill, or the workspace's owners and admins, can change or remove it.",
   [INSTALLED_SKILL_CALL_FAILURE.INVALID]: () =>
     "The skill could not be installed. Check what you pasted.",
-  [INSTALLED_SKILL_CALL_FAILURE.NAME_TAKEN]: (skill: string) =>
-    `${skill} is already installed there. Remove it first, or install for the other scope.`,
+  [INSTALLED_SKILL_CALL_FAILURE.NAME_TAKEN]: () =>
+    "That name is already taken there. Choose another.",
   [INSTALLED_SKILL_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]: () =>
     "That repository or branch could not be reached on GitHub. A private repository needs the workspace's GitHub connected.",
   [INSTALLED_SKILL_CALL_FAILURE.GITHUB_UNANSWERED]: () =>

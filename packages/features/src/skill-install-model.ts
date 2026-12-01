@@ -30,7 +30,7 @@ import type { Workspace } from "./workspace-wire.js";
 const SEARCHED_FROM = 8;
 
 /** How the line under the box reads: plain while it waits, or a problem that wants the reader. */
-export const SKILL_LINE_TONE = {
+const SKILL_LINE_TONE = {
   NEUTRAL: "neutral",
   ATTENTION: "attention",
 } as const;

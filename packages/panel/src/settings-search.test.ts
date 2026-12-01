@@ -300,7 +300,7 @@ function labelsFound(query: string, input: SettingsSearchInput = FULL_INPUT): re
 }
 
 test("skills and rename each find the row the page draws", () => {
-  assert.ok(labelsFound("skills").includes("Add skill"));
+  assert.ok(labelsFound("skills").includes("New skill"));
   assert.deepEqual(labelsFound("rename"), ["Rename workspace"]);
 });
 
@@ -326,9 +326,9 @@ test("cli sign-in and set up the cli each find the CLI section's row", () => {
 
 test("renaming needs a workspace the reader manages that is not their own first", () => {
   assert.equal(
-    labelsFound("add skill", { ...FULL_INPUT, workspace: undefined }).includes("Add skill"),
+    labelsFound("new skill", { ...FULL_INPUT, workspace: undefined }).includes("New skill"),
     false,
-    "the Skills page draws no Add skill while its workspace is unread or failed",
+    "the Skills page draws no New skill while its workspace is unread or failed",
   );
   assert.deepEqual(labelsFound("rename", { ...FULL_INPUT, workspace: TEAM }), []);
   assert.deepEqual(

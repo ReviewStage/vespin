@@ -1,6 +1,6 @@
-import { SKILL_PASTE_KIND } from "@repo/features/installed-skill-route-wire";
 import type { WireRecord } from "@repo/wire";
 import { expect, it } from "vitest";
+import { SKILL_PASTE_KIND } from "./installed-skill-route-wire.js";
 import { parseSkillPaste } from "./skill-paste.js";
 
 /** What Add skill's one box reads a paste as: a GitHub source, a skill's text, or nothing we install from. */

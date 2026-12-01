@@ -345,6 +345,8 @@
     "./mcp-client-view": "./src/mcp-client-view.js",
     "./skill-file": "./src/skill-file.js",
     "./skill-form": "./src/skill-form.js",
+    "./skill-form-model": "./src/skill-form-model.js",
+    "./skill-paste": "./src/skill-paste.js",
     "./slash-command": "./src/slash-command.js",
     "./connect-github-step": "./src/connect-github-step.js",
     "./feedback": "./src/feedback/index.js",
