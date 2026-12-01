@@ -523,7 +523,12 @@ export function PullRequestLineCommentScreen() {
             autoFocus
             words={words}
             onWords={setWords}
-            sendable={words.trim() !== "" && headSha !== undefined && writes.pending === undefined}
+            sendable={
+              words.trim() !== "" &&
+              quoted !== undefined &&
+              headSha !== undefined &&
+              writes.pending === undefined
+            }
             onSend={send}
             trailing={modeChip}
           />

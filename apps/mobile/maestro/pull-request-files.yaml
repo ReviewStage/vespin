@@ -169,6 +169,11 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-comment
 - tapOn: "Send"
+# The field closes once the comment went, back on the file's diff; a refused
+# send would keep it open with its words.
+- extendedWaitUntil:
+    notVisible: "Add to review"
+    timeout: 10000
 - extendedWaitUntil:
     visible: ".*fresh expiry.*"
     timeout: 10000

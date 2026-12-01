@@ -3,7 +3,8 @@
 // `@repo/ui-native`'s `DiffView` hands this view the diff as columns
 // (`diff-view-model.ts`): the rows' kinds as one letter each, their line
 // numbers on each side (0 where a row stands on none), and their words, a
-// row to a line, every tab already spelled as spaces. Columns cross the
+// row to a line, as the patch wrote them, each tab drawn as the spaces to its
+// next stop (`DiffRows.expandingTabs`). Columns cross the
 // bridge as four values whatever the diff's length, where an object per row
 // would cross as thousands.
 //

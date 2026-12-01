@@ -180,7 +180,7 @@ export function diffLineText(patch: string, line: number, side: DiffSide): strin
         at === line &&
         (side === DIFF_SIDE.LEFT ? row.kind !== DIFF_ROW.ADDED : row.kind !== DIFF_ROW.REMOVED)
       ) {
-        return row.text;
+        return withoutReturn(row.text);
       }
     }
   }
