@@ -3,6 +3,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { archiveAgent, createAgent, readAgent } from "@repo/database/models/agent-store";
+import { createAutomation, listAutomationRuns } from "@repo/database/models/automation-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
   linkSlackInstallation,
@@ -26,6 +27,12 @@ import {
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import {
+  AUTOMATION_ACTION,
+  AUTOMATION_DEFAULT_GUARDS,
+  AUTOMATION_FIRING,
+  AUTOMATION_TRIGGER,
+} from "@repo/features/automation-wire";
+import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
@@ -33,6 +40,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
+import { SLACK_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { ACTION_RESULT_STATUS, type WireRecord } from "@repo/wire";
 import { eq } from "drizzle-orm";
@@ -121,8 +129,12 @@ function fakeSlack(calls: SlackCall[], postedTs = "1700000000.000100"): SlackWeb
         });
       }
 
+      case "conversations.info":
+        return Effect.succeed({ ok: true, channel: { name: "feedback" } });
       case "chat.getPermalink":
         return Effect.succeed({ ok: true, permalink: "https://team.slack.com/archives/C0001/p1" });
+      case "conversations.open":
+        return Effect.succeed({ ok: true, channel: { id: "D0001" } });
       case "chat.postMessage":
         return Effect.succeed({ ok: true, channel: "D0001", ts: postedTs });
       default:
@@ -440,6 +452,52 @@ function channelMessage(
 
   return slackEvent(payload);
 }
+
+/** An app's post at the top level of the channel C0001, as a survey app posts one, from the app given; our own app's is `AOURS`. */
+function appPost(
+  eventId: string,
+  appId: string,
+  text = "New survey response — Feedback\nThe chat is too narrow on mobile.",
+): Request {
+  return slackEvent({
+    type: "event_callback",
+    team_id: "T0001",
+    event_id: eventId,
+    api_app_id: "AOURS",
+    authorizations: [{ user_id: "UBOT" }],
+    event: {
+      type: "message",
+      channel_type: "channel",
+      bot_id: "B0001",
+      app_id: appId,
+      username: "Surveys",
+      text,
+      ts: "1700000005.000500",
+      channel: "C0001",
+    },
+  });
+}
+
+/** A Slack trigger of the workspace's on a new post, keeping to the channels named. */
+const slackAutomation = (owner: string, organizationId: string, channel: readonly string[]) =>
+  Effect.map(
+    createAutomation(owner, {
+      organizationId,
+      repositories: [],
+      name: "Triage feedback",
+      trigger: {
+        kind: AUTOMATION_TRIGGER.INTEGRATION,
+        provider: TRIGGER_PROVIDER.SLACK,
+        event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+        filters: { channel },
+      },
+      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage the report." },
+      guards: AUTOMATION_DEFAULT_GUARDS,
+      nextRunAt: null,
+      webhookSecretHash: null,
+    }),
+    Option.getOrThrow,
+  );
 
 /** Slack's direct message to the bot by the Slack user given, sharing a PNG screenshot, a Mac's HEIC one, and a PDF with no words, as Slack sends it. */
 function directShare(slackUserId: string, eventId: string): Request {
@@ -897,7 +955,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           false,
         );
 
-        const caller = { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: false } as const;
+        const caller = { kind: AGENT_CALLER.AGENT, agent } as const;
         const noSandbox = () => Promise.reject(new Error("the sandbox was opened"));
 
         const sent = yield* runSendSlackMessage(
@@ -1202,6 +1260,68 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.deepEqual(uninstalled, { status: HOSTED_HTTP_STATUS.OK, body: {} });
         assert.ok(Option.isNone(yield* workspaceSlackInstallation(organizationId)));
         assert.ok(Option.isNone(yield* slackMemberLookup(organizationId, owner)));
+      });
+    },
+  );
+  it.effect(
+    "a new top-level post in a channel, an app's among them, queues a run of each automation keeping to that channel by its name or its id; a thread's reply and our own app's post queue none",
+    () => {
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
+
+      return Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const task = yield* startTask(owner, { name: "Feedback triage" });
+        const organizationId = task.workspaceId;
+        yield* linkSlackInstallation({
+          organizationId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+
+        const feedback = yield* slackAutomation(owner, organizationId, ["#feedback"]);
+        const byId = yield* slackAutomation(owner, organizationId, ["C0001"]);
+        const general = yield* slackAutomation(owner, organizationId, ["general"]);
+        const eventId = `Ev${randomUUID()}`;
+
+        yield* answer(bot, appPost(eventId, "ASURVEYS"));
+        // Slack's second delivery of the same event, as a retry without its header would come.
+        yield* answer(bot, appPost(eventId, "ASURVEYS"));
+        yield* answer(bot, appPost(`Ev${randomUUID()}`, "AOURS"));
+        yield* answer(
+          bot,
+          channelMessage("U0002", `Ev${randomUUID()}`, "same here", "1700000005.000500"),
+        );
+
+        // A first line long enough to be cut at its 119th character, an emoji, which the run's title must keep whole.
+        yield* answer(
+          bot,
+          appPost(`Ev${randomUUID()}`, "ASURVEYS", `${"a".repeat(118)}🙂 and more`),
+        );
+
+        // Note that both runs fire at the one instant the test clock stands at, so they are found by their titles rather than their order.
+        const firings = (yield* listAutomationRuns(owner, feedback.id)).map((run) => run.firing);
+
+        const titled = (title: string) =>
+          firings.find(
+            (firing) =>
+              firing.kind === AUTOMATION_FIRING.INTEGRATION && firing.subject.title === title,
+          );
+
+        assert.equal(firings.length, 2);
+        assert.ok(titled(`${"a".repeat(118)}🙂…`), "the cut title keeps its emoji whole");
+        assert.deepEqual(titled("New survey response — Feedback"), {
+          kind: AUTOMATION_FIRING.INTEGRATION,
+          provider: TRIGGER_PROVIDER.SLACK,
+          event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+          subject: {
+            id: "1700000005.000500",
+            title: "New survey response — Feedback",
+            url: "https://team.slack.com/archives/C0001/p1",
+          },
+        });
+        assert.equal((yield* listAutomationRuns(owner, byId.id)).length, 2);
+        assert.equal((yield* listAutomationRuns(owner, general.id)).length, 0);
       });
     },
   );

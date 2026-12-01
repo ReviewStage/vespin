@@ -1,4 +1,4 @@
-// workspace-switcher.tsx -- the switcher a tab's root bar names the workspace with: its tile, opening the system's menu of every workspace by its photo or tile, then New workspace, the chosen workspace's Manage under its name, and the account by its photo opening Settings, each on one line.
+// workspace-switcher.tsx -- the switcher a tab's root bar names the workspace with: its tile, opening the system's menu of every workspace by its photo or tile, then New workspace and Workspace settings, and the account by its photo opening Settings, each on one line.
 
 import {
   Circle,
@@ -23,33 +23,35 @@ import {
   labelStyle,
   lineLimit,
   listRowBackground,
-  listRowInsets,
   listRowSeparator,
   menuIndicator,
   menuStyle,
   offset,
+  tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { identityLetter, WORKSPACE_SWITCHER_WORDS } from "@repo/features/workspace-tile";
 import { memo } from "react";
 import { useColorScheme } from "react-native";
-import { useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, letterTileGlyph } from "./glyph.js";
 import { actContent, menuActContent } from "./glyph-label.js";
-import { useRowInset } from "./layout-margin.js";
 import type { MenuPhotoFile } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 import { tileHue } from "./workspace-tile-model.js";
 
-/** The tile in a bar, beside the workspace's name. */
-const BAR_TILE_SIZE = 22;
+/** The tile heading an iPad's sidebar, beside the workspace's name: in the sidebar's one lead column, as large as the marks of the rows under it. */
+const SIDEBAR_TILE = LEAD_COLUMN.SIDEBAR;
 
 /** The widest the name stands in a bar, so a long one is cut short rather than pushing the bar's other buttons off it. */
 const NAME_MAX_WIDTH = 180;
+
+/** The lines the sidebar's workspace name takes: one, cut short, but at an accessibility size, where it wraps. */
+const NAME_LINES = { STANDARD: 1, ACCESSIBILITY: 2 } as const;
 
 /** The chevron after the name, which says the name opens a list, in the body's ink, since the muted ink faded into a dark bar's glass. */
 const CHEVRON_SIZE = 10;
@@ -71,13 +73,12 @@ const WAITING_OUT = 3;
 /** What a flow finds the switcher by. */
 const SWITCHER_ID = "workspace-switcher";
 
-/** What a flow finds the account's Settings row by, since Manage wears the same glyph and "Settings" matches both by words. */
-const SETTINGS_ID = "switcher-settings";
-
 /** The signed-in account as the list's row that opens Settings. */
 export type SwitcherAccount = {
   /** The account's name, or its address where it has none. */
   readonly name: string;
+  /** Who is signed in, as their row's section heads it, such as "Ada Lovelace · ada@example.com", as the panel's account menu names them; none where it is not read. */
+  readonly signedInAs?: string | undefined;
   /** The account's sign-in picture, which the landscape iPad's sidebar draws; its letters where it has none. */
   readonly picture?: string | undefined;
   /** That picture as a file on this device, which its row in the menu leads with; the gear while it has none. */
@@ -85,11 +86,8 @@ export type SwitcherAccount = {
   readonly onPress: () => void;
 };
 
-/** What the account's row is named: where it goes, ahead of whose it is, so it never reads as a third workspace; one line, with no address under it. */
+/** What the account's row is named: where it goes, ahead of whose it is, so it never reads as a third workspace; one line, its address heading its section. */
 const SETTINGS = "Settings";
-
-/** What the chosen workspace's settings row is named under the section the workspace's name heads, so it fits one line and never stands as a second Settings beside the account's. */
-const MANAGE = "Manage";
 
 /** An act under the list's workspaces, such as New workspace. */
 export type SwitcherAction = {
@@ -106,10 +104,8 @@ type WorkspaceSwitcherProps = {
   readonly onChoose: (id: string) => void;
   /** The signed-in account, whose row last in the list opens Settings; none while nobody is signed in, or where the window leads to Settings itself, as a landscape iPad's sidebar does at its foot. */
   readonly account?: SwitcherAccount | undefined;
-  /** The acts after the workspaces, such as New workspace. */
+  /** The acts after the workspaces, in the panel's order: New workspace, Workspace settings, then Admin for an admin. */
   readonly actions: readonly SwitcherAction[];
-  /** Opens the chosen workspace's settings, Manage standing after the acts in a section the workspace's name heads; none where it has no settings page. */
-  readonly onWorkspaceSettings?: (() => void) | undefined;
   /** How its button stands; the tile and the name where none is given. */
   readonly look?: SwitcherLook | undefined;
   /** How large the tile stands where the look is the tile alone; the bar's face where none is given. */
@@ -204,31 +200,38 @@ function SwitcherFace({
   readonly marked: boolean;
 }) {
   const colors = useColors();
-  const tile = useScaledSize(BAR_TILE_SIZE);
+  const tile = useScaledSize(SIDEBAR_TILE.mark);
+  const column = useScaledSize(SIDEBAR_TILE.width);
   const chevron = useScaledSize(CHEVRON_SIZE);
   const nameWidth = useScaledSize(NAME_MAX_WIDTH);
+  const stacked = useAccessibilitySize();
 
   if (look === SWITCHER_LOOK.TILE) {
     return <MarkedTile workspace={chosen} size={tileSize} marked={marked} />;
   }
 
-  // Note that the named face heads the sidebar's list rather than a bar, so it grows with Dynamic Type as the rows under it do.
+  // Note that the named face heads the sidebar's list rather than a bar, so it grows with Dynamic Type as the rows under it do, its tile centered in the sidebar's one lead column and its name past it where the rows' names start, as their marks and titles stand (`RowHead`).
   return (
     <HStack
       spacing={GLYPH_GAP.REGULAR}
       modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
     >
-      <MarkedTile workspace={chosen} size={tile} marked={marked} />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.SIDEBAR_TITLE, weight: "semibold" }),
-          foregroundStyle(colors.TEXT),
-          lineLimit(1),
-          frame({ maxWidth: nameWidth, alignment: "leading" }),
-        ]}
-      >
-        {chosen.name}
-      </Text>
+      <HStack spacing={SPACE.ROW}>
+        <HStack modifiers={[frame({ width: column })]}>
+          <MarkedTile workspace={chosen} size={tile} marked={marked} />
+        </HStack>
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.SIDEBAR_TITLE, weight: "semibold" }),
+            foregroundStyle(colors.TEXT),
+            // Note that at an accessibility size the name wraps to a second line rather than cut to a letter or two beside its tile and New task, as the rows under it wrap.
+            lineLimit(stacked ? NAME_LINES.ACCESSIBILITY : NAME_LINES.STANDARD),
+            frame({ maxWidth: nameWidth, alignment: "leading" }),
+          ]}
+        >
+          {chosen.name}
+        </Text>
+      </HStack>
       <Image
         {...glyphImage(GLYPH.UNFOLDED)}
         size={chevron}
@@ -244,12 +247,12 @@ function SwitcherFace({
  * column bar: the chosen workspace's tile and name and a chevron, or its tile
  * alone, opening the system's menu, as Notion's one workspace button does:
  * every workspace by its photo or tile, its name and who shares it, the
- * chosen one checked; then the acts, such as New workspace; then the chosen
- * workspace's settings as Manage in a section its name heads, so the row
- * fits one line and never reads as a second Settings; and last, where a
- * caller hands one, the row into Settings, led by the account's photo, with
- * no line under it, so every row stands on one line at the default text
- * size. A menu runs a
+ * chosen one checked; then the acts, New workspace and Workspace settings,
+ * in the panel's words and order; and last, where a
+ * caller hands one, the row into Settings, led by the account's photo, in
+ * a section who is signed in heads, their name and address on one line, as the panel's account menu names
+ * who is signed in over its items, so every row stands on one line at the
+ * default text size. A menu runs a
  * row's act once it has closed, so a screen it opens is never presented
  * over it as it leaves.
  */
@@ -262,7 +265,6 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
     onChoose,
     account,
     actions,
-    onWorkspaceSettings,
     look = SWITCHER_LOOK.NAMED,
     tileSize = MARK_SIZE.BAR_FACE,
     waitingElsewhere = false,
@@ -304,17 +306,11 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
           ))}
         </Section>
       )}
-      {onWorkspaceSettings === undefined ? null : (
-        <Section title={chosen.name}>
-          <SwiftUIButton {...actContent(MANAGE, GLYPH.SETTINGS)} onPress={onWorkspaceSettings} />
-        </Section>
-      )}
       {account === undefined ? null : (
-        <Section>
+        <Section {...(account.signedInAs === undefined ? {} : { title: account.signedInAs })}>
           <SwiftUIButton
             {...menuActContent(SETTINGS, GLYPH.SETTINGS, undefined, undefined, account.menuPhoto)}
             onPress={account.onPress}
-            modifiers={[accessibilityIdentifier(SETTINGS_ID)]}
           />
         </Section>
       )}
@@ -355,28 +351,19 @@ export const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow({
   /** New task at the row's end, as the panel's sidebar ends its workspace's row with it. */
   readonly compose?: SwitcherAction | undefined;
 }) {
-  const inset = useRowInset();
+  const colors = useColors();
 
+  // Note that the row keeps the system sidebar list's own insets, as the rows under it do (`rowPlacement`), so its tile stands in their marks' column and New task's glyph ends on their counts' edge.
   return (
-    <HStack
-      modifiers={[
-        listRowBackground("clear"),
-        listRowSeparator("hidden"),
-        listRowInsets({
-          leading: inset.lead,
-          trailing: inset.margin,
-          top: SPACE.ROW,
-          bottom: SPACE.ROW,
-        }),
-      ]}
-    >
+    <HStack modifiers={[listRowBackground("clear"), listRowSeparator("hidden")]}>
       <WorkspaceSwitcherItem {...props} look={SWITCHER_LOOK.NAMED} />
       <Spacer />
+      {/* Note that New task's glyph keeps the brand's accent, since the sidebar's tint is its selection's fill, darker in dark (`SidebarColumn`). */}
       {compose === undefined ? null : (
         <SwiftUIButton
           {...actContent(compose.label, compose.symbol)}
           onPress={compose.onPress}
-          modifiers={[labelStyle("iconOnly"), buttonStyle("borderless")]}
+          modifiers={[labelStyle("iconOnly"), buttonStyle("borderless"), tint(colors.ACCENT)]}
         />
       )}
     </HStack>
@@ -386,4 +373,14 @@ export const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow({
 /** The menu's act that makes a workspace, as the panel words it. */
 export function newWorkspaceAction(onPress: () => void): SwitcherAction {
   return { label: WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE, symbol: GLYPH.ADD, onPress };
+}
+
+/** The menu's act that opens the chosen workspace's settings, as the panel words it. */
+export function workspaceSettingsAction(onPress: () => void): SwitcherAction {
+  return { label: WORKSPACE_SWITCHER_WORDS.WORKSPACE_SETTINGS, symbol: GLYPH.SETTINGS, onPress };
+}
+
+/** The menu's act, for an admin alone, that opens Admin, as the panel words it and marks it. */
+export function adminAction(onPress: () => void): SwitcherAction {
+  return { label: WORKSPACE_SWITCHER_WORDS.ADMIN, symbol: GLYPH.ADMIN, onPress };
 }

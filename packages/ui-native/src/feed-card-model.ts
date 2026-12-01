@@ -22,7 +22,7 @@ export interface FeedCardBody<Message> {
   readonly root: Message | undefined;
   /** How many replies stand folded between the root and the latest, said as "N earlier replies"; 0 where every reply is drawn, and none where some are folded but the read does not say how many. */
   readonly earlier: number | undefined;
-  /** The latest replies, the oldest first, at most `FEED_REPLIES_SHOWN`. */
+  /** The latest replies, the oldest first: at most `FEED_REPLIES_SHOWN`, and those landing after them while the feed holds them. */
   readonly replies: readonly Message[];
   /** The place among `replies` New stands before; none where nothing drawn is new, or the whole thread is. */
   readonly newAt: number | undefined;
@@ -33,14 +33,16 @@ export interface FeedCardBody<Message> {
  * those before the latest `FEED_REPLIES_SHOWN`, then those latest, with New
  * where `line` stands among them (`newLineAt`): the line the feed holds for
  * the card, which stands where it stood as the card was first drawn while
- * the feed stays open (`@repo/features/new-line-model`).
+ * the feed stays open (`@repo/features/new-line-model`). A feed that holds
+ * the replies a card drew while it stays open hands them in (`shown`,
+ * `@repo/features/shown-replies-model`), so a reply landing adds under them
+ * rather than folding the oldest away.
  */
 export function feedCardBody<Message extends NewLineMessage>(
   thread: FeedThread<Message>,
   line: NewLine,
+  shown: readonly Message[] = thread.replies.slice(-FEED_REPLIES_SHOWN),
 ): FeedCardBody<Message> {
-  const shown = thread.replies.slice(-FEED_REPLIES_SHOWN);
-
   return {
     root: thread.root,
     earlier:

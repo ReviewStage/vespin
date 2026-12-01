@@ -17,6 +17,7 @@ import {
   SHARED_FAILURE_NOTE,
   startFailureWords,
 } from "@repo/features/agent-refusal-words";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
@@ -52,6 +53,7 @@ import {
   remedyLabel,
 } from "@repo/features/failure-remedy";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
+import { HARNESS_SPEC, harnessOfProvider, planPayerOfHarness } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
@@ -122,6 +124,7 @@ const LINE_SEPARATOR = " · ";
 const PAYER_WORDS = {
   [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: "Claude plan",
   [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: "Codex plan",
+  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: "Google AI plan",
   [AGENT_PAYER.APP]: `${PRODUCT_NAME}'s API key`,
   [AGENT_PAYER.MAC_SIGN_IN]: "Mac's sign-in",
 } as const satisfies Record<Exclude<AgentPayer, typeof AGENT_PAYER.API_KEY>, string>;
@@ -130,6 +133,7 @@ const PAYER_WORDS = {
 const PLAN_PAYER_KIND = {
   [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
   [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: PROVIDER_KEY_KIND.GEMINI_PLAN,
 } as const satisfies Partial<Record<AgentPayer, ProviderKeyKind>>;
 
 type PlanPayer = keyof typeof PLAN_PAYER_KIND;
@@ -188,11 +192,9 @@ export function planNameOf(plan: SubscriptionKeySummary | undefined): string | u
 }
 
 /** The member's own API key, named by the provider it is for. */
-export const API_KEY_WORDS = {
-  [MODEL_PROVIDER.ANTHROPIC]: "Anthropic API key",
-  [MODEL_PROVIDER.OPENAI]: "OpenAI API key",
-  [MODEL_PROVIDER.CURSOR]: "Cursor API key",
-} as const satisfies Record<ModelProvider, string>;
+export function apiKeyWords(provider: ModelProvider): string {
+  return HARNESS_SPEC[harnessOfProvider(provider)].keyName;
+}
 
 /** A key whose provider the choice does not say. */
 const ANY_API_KEY = "API key";
@@ -244,7 +246,7 @@ export function agentPayerParts(
     payer === AGENT_PAYER.API_KEY
       ? provider === undefined
         ? ANY_API_KEY
-        : API_KEY_WORDS[provider]
+        : apiKeyWords(provider)
       : PAYER_WORDS[payer];
 
   const named = planPayer(payer) && planName !== undefined ? `${plan} (${planName})` : plan;
@@ -594,6 +596,7 @@ const CONNECT_CREDENTIALS = {
   [MODEL_PROVIDER.ANTHROPIC]: "a Claude plan or an Anthropic API key",
   [MODEL_PROVIDER.OPENAI]: "a Codex plan or an OpenAI API key",
   [MODEL_PROVIDER.CURSOR]: "a Cursor API key",
+  [MODEL_PROVIDER.GOOGLE]: "a Gemini API key",
 } as const satisfies Record<ModelProvider, string>;
 
 /**
@@ -620,19 +623,23 @@ export function modelConnectWords(model: CatalogModel): string | undefined {
 }
 
 /**
- * The catalog as a Start on `device` meets it: a model no credential of the
- * account's pays for (`credentialMissing`) runs there all the same where the
- * Mac lists its provider (`MacOffer.providers`, the service's
- * `macRunsProvider`), since a local agent runs on the Mac's own sign-in to
- * its harness (`AGENT_PAYER.MAC_SIGN_IN`) and needs none; in the cloud, and
- * for a provider the Mac runs no harness of, the catalog as read, the same
- * array where nothing changes. Every surface that offers a Start reads its
+ * The catalog as a Start on `device` in a workspace meets it. Gemini's
+ * models stand only where the workspace has Gemini on (`modelsInWorkspace`).
+ * A model no credential of the account's pays for (`credentialMissing`) runs
+ * there all the same where the Mac lists its provider (`MacOffer.providers`,
+ * the service's `macRunsProvider`), since a local agent runs on the Mac's own
+ * sign-in to its harness (`AGENT_PAYER.MAC_SIGN_IN`) and needs none; in the
+ * cloud, and for a provider the Mac runs no harness of, it stands as read.
+ * The same array where nothing changes. Every surface that offers a Start reads its
  * catalog through this, so its menu, its banner, and its hold agree.
  */
 export function modelsRunOn(
-  models: readonly CatalogModel[] | undefined,
+  read: readonly CatalogModel[] | undefined,
   device: Pick<MacOffer, "providers"> | undefined,
+  geminiOn: boolean,
 ): readonly CatalogModel[] | undefined {
+  const models = read === undefined ? undefined : modelsInWorkspace(read, geminiOn);
+
   if (models === undefined || device === undefined) return models;
 
   const runsThere = (model: CatalogModel) =>
@@ -717,14 +724,6 @@ function credentialMissingFailure(
   };
 }
 
-/** What pays for an agent on each runtime where nothing else says: its harness's plan, or for Cursor, which runs on its API key alone, that key, as the service records it (`agent-runtime-choice.ts`). */
-const PLAN_PAYER = {
-  [AGENT_RUNTIME.RETIRED]: undefined,
-  [AGENT_RUNTIME.CLAUDE_CODE]: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
-  [AGENT_RUNTIME.CODEX]: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
-  [AGENT_RUNTIME.CURSOR]: AGENT_PAYER.API_KEY,
-} as const satisfies Record<AgentRuntime, AgentPayer | undefined>;
-
 /** Who pays for the agent: the page's payer, then the settled turns', then the plan its harness runs on where neither names one. */
 export function paidByOf(
   payer: AgentPayer | undefined,
@@ -740,7 +739,9 @@ export function paidByOf(
  * none for an agent on the retired runtime, which a key paid for.
  */
 export function planPayerOf(runtime: AgentRuntime | undefined): AgentPayer | undefined {
-  return runtime === undefined ? undefined : PLAN_PAYER[runtime];
+  return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED
+    ? undefined
+    : planPayerOfHarness(runtime);
 }
 
 /** What a message refused by the Claude plan that pays for its agent says. */
@@ -988,9 +989,11 @@ export function messageFailureNote(
   if (refused.failure === AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED) {
     const refusal = refused.localAgentRefusal ?? LOCAL_AGENT_REFUSAL.MAC_AWAY;
 
-    return refusal === LOCAL_AGENT_REFUSAL.MAC_AWAY
-      ? { reason: FAILURE_REASON.CONTINUE_IN_CLOUD, text: deviceAwayWords(refused.refusedDevice) }
-      : callFailure(localAgentRefusalWords(refusal, refused.refusedDevice));
+    return callFailure(
+      refusal === LOCAL_AGENT_REFUSAL.MAC_AWAY
+        ? deviceAwayWords(refused.refusedDevice)
+        : localAgentRefusalWords(refusal, refused.refusedDevice),
+    );
   }
 
   const theirs = starter === undefined ? undefined : starterKeyWords(refused.failure, starter);

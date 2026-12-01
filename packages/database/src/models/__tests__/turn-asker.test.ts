@@ -22,14 +22,16 @@ import {
 } from "../../testing/index.js";
 import { createAgent } from "../agent-store.js";
 import { createAutomation } from "../automation-store.js";
-import { startAsker, turnAsker } from "../turn-asker.js";
+import { askAddressee, startAsker, turnAsker } from "../turn-asker.js";
 
 /**
  * Who asked for an agent's turn under way, read through `turnAsker` over a
  * real dialect: the member whose line opened the newest turn, never one who
  * steered it after; the creator of the automation whose run opened it, and
- * the starter of the agent whose report did; the starter where an automation
- * no longer standing opened it or its opener has since left the workspace;
+ * the starter of the agent whose report did, though an ask naming no one
+ * waits on the starter where another Manager's line did; the starter where
+ * an automation no longer standing opened it or its opener has since left
+ * the workspace;
  * and nothing of the conversation for another account. A Manager's start in
  * a turn no member opened is for the member who last wrote to it.
  *
@@ -122,6 +124,19 @@ it.layer(getTestDB())("who asked for an agent's turn", (it) => {
 
       assert.equal(yield* turnAsker(target), dean);
     }),
+  );
+
+  it.effect(
+    "an ask that names no one in a turn another Manager's line opened waits on the starter, though the turn still answers that Manager's starter",
+    () =>
+      Effect.gen(function* () {
+        const { charles, dean, workspace, target } = yield* openManager;
+        const peer = yield* openAgent(dean, workspace, AGENT_KIND.MANAGER);
+        yield* openRunningTurn(target, [{ agent: peer.id }]);
+
+        assert.equal(yield* askAddressee(target), charles);
+        assert.equal(yield* turnAsker(target), dean);
+      }),
   );
 
   it.effect(

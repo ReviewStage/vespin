@@ -276,11 +276,13 @@ env:
 # who created it,
 # its relations, its agents with their pull request, its pages, and its
 # description.
-- scrollUntilVisible:
-    element: "Teammate invitations"
-    direction: UP
-- waitForAnimationToEnd
-- tapOn: "Teammate invitations"
+# Note that the row is reached through `open-row.yaml`, because the
+# fixture's sections stand it below the window's foot, under Launch, past
+# the tab bar on an iPhone.
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
 - assertVisible: "Agents"
 - waitForAnimationToEnd
@@ -302,22 +304,32 @@ env:
     file: subflows/dismiss.yaml
     env:
       POINT: 50%, 30%
+- assertNotVisible: "Stop"
+- assertVisible: "Created by .*"
 - runFlow:
     when:
-      notVisible: "No task selected"
+      true: ${FLOATING_TABS != 'true'}
     commands:
-      # Note that the swipe runs partway across the agent's row, where the
-      # Overview opened at its top stands it, as the leading swipe above
-      # does, because a swipe from the row's name either holds long enough
-      # to lift its preview or runs far enough to press Open; a tap on the
-      # page's plain line, inside the same list, then closes it. It starts
-      # a fifth of the window in from the edge, clear of a wide window's
-      # rail of tabs.
+      # Note that the agent's row is swiped from the row itself, found by its
+      # name, as the resting agent's row is below, because a point a share
+      # of the window down stood on the agent's row on an iPhone but on the
+      # Pages row under it on an iPad, which it opened. An iPad is left out,
+      # as the list's swipes above leave a regular window out, because under
+      # Maestro's driver a swipe in its split view never reveals the row's
+      # acts (vj11188), so the iPad's trailing swipe goes unchecked here;
+      # "No task selected" could not tell it apart, since the Overview
+      # always stands a task picked. The swipe must only
+      # reveal Stop, a working agent's one act, which a full swipe would
+      # run, so Stop is read standing before a tap on the page's plain line,
+      # inside the same list, closes it. It keeps Maestro's own duration, as
+      # the resting agent's swipe below does, since a 900 ms swipe on an
+      # agent's row held long enough on the iPhone to lift its preview.
       - swipe:
-          start: "80%, 66%"
-          end: "45%, 66%"
-          duration: 900
+          from:
+            text: "Build teammate invitations"
+          direction: LEFT
       - waitForAnimationToEnd
+      - assertVisible: "Stop"
       - takeScreenshot: task-agent-swipe
       - tapOn: "Created by .*"
       - waitForAnimationToEnd
@@ -330,6 +342,16 @@ env:
       ELEMENT: "Goal"
       BESIDE: ${FLOATING_TABS}
 - takeScreenshot: task-description
+# Once the task's heading has scrolled under a pushed page's bar, the bar
+# names the task rather than its path, as the web's bar takes the task's
+# name. Note that an iPad's detail column keeps its path.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible:
+          id: "Teammate invitations"
+      - takeScreenshot: task-bar-named
 # A page in its Pages opens whole on the app's own page screen, its ⋯
 # offering Open in browser, and back leads to the Overview. A tap off the
 # menu closes it.
@@ -349,7 +371,7 @@ env:
           file: subflows/scroll-to.yaml
           env:
             ELEMENT: "Invite funnel"
-            BELOW: "relay › AL-42"
+            BELOW: ".*/relay › AL-42|Teammate invitations"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -376,8 +398,15 @@ env:
 - tapOn: "More"
 - assertVisible: "Open in browser"
 - takeScreenshot: task-page-menu
+# Note that a menu or popover is put away by a tap off it at a point, through
+# `dismiss.yaml`, because iOS takes everything under it out of the
+# accessibility tree, so no named control behind it can be pressed (#10757's
+# rig run); the flow then asserts it gone and the page as it stood, so a tap
+# that ever lands on a live control fails here.
 - runFlow:
     file: subflows/dismiss.yaml
+- assertNotVisible: "Open in browser"
+- assertVisible: "Invites sent in the staging workspace.*"
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
@@ -409,15 +438,17 @@ env:
 - tapOn: "Priority, .*"
 - assertVisible: "Urgent"
 - takeScreenshot: task-priority-menu
-- tapOn:
-    point: "50%, 90%"
-- waitForAnimationToEnd
+- runFlow:
+    file: subflows/dismiss.yaml
+- assertNotVisible: "Urgent"
+- assertVisible: "Priority, .*"
 - tapOn: "Assignee, .*"
 - assertVisible: "No assignee"
 - takeScreenshot: task-assignee-menu
-- tapOn:
-    point: "50%, 90%"
-- waitForAnimationToEnd
+- runFlow:
+    file: subflows/dismiss.yaml
+- assertNotVisible: "No assignee"
+- assertVisible: "Assignee, .*"
 # Its ⋯ holds the panel's acts: Copy, holding Copy description, as the
 # panel's open task's menu leads with it, and Copy link; Open in browser,
 # Rename, New sub-task, and Permanently delete, red and last, which asks
@@ -484,7 +515,15 @@ env:
 - tapOn: "Add sub-task"
 - assertVisible: "Link existing task"
 - takeScreenshot: task-sub-task-add
-- tapOn: "New sub-task"
+# Note that the bar behind the menu holds New sub-task too, and the menu's
+# is the one just above its Link existing task; Maestro reads the whole
+# tree, the page behind the menu included (`config.yaml`), and takes the
+# first match in the tree's order, the bar's, so the lowest above that item
+# is taken (`index: -1`).
+- tapOn:
+    text: "New sub-task"
+    above: "Link existing task"
+    index: -1
 - assertVisible: "Describe the task"
 # The parent stands over the words as the relation's capsule (since #8903),
 # "Sub-task of · its name".

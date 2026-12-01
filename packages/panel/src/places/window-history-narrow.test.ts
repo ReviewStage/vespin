@@ -4,10 +4,9 @@ import assert from "node:assert/strict";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import type { AppStateDelivery, AppStateSnapshot } from "@repo/host/app-state";
-import { EXPERIMENT } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { experimentsOn } from "@repo/settings/testing";
 import { pageTab } from "@repo/ui/tab-strip-model";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, createElement, useEffect, useState } from "react";
@@ -192,7 +191,7 @@ let documentPatch: Parameters<typeof stateWith>[1] = {};
 
 /** `element` on the test's Query client, its document holding Task descriptions on and `documentPatch` from the first frame. */
 function documented(element: React.ReactNode): React.ReactElement {
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS), documentPatch);
+  writeExperiments(NO_EXPERIMENTS, documentPatch);
 
   return withQueryClient(element);
 }
@@ -455,7 +454,7 @@ test("on a narrow stage the window has no Home: standing there, it stands on the
 });
 
 test("on a narrow stage an account that turned its Inbox off stands on Home, since the Inbox's route would only send it back", () => {
-  const settings = stateWith(experimentsOn(EXPERIMENT.DESCRIPTIONS), {}).settings;
+  const settings = stateWith(NO_EXPERIMENTS, {}).settings;
   const held = settings ?? assert.fail("the document holds settings");
   const off = { settings: { ...held, stored: { ...held.stored, inbox: false } } };
 

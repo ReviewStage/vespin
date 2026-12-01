@@ -1,3 +1,4 @@
+import { glyphKey, recentIcons } from "@repo/features/section-icon-model";
 import {
   TASK_SECTION_ICON_COLOR,
   TASK_SECTION_ICON_KIND,
@@ -38,7 +39,6 @@ import {
 } from "@repo/ui";
 import { drawnDark } from "@repo/ui/appearance";
 import { SmilePlusIcon } from "@repo/ui/icons";
-import { glyphKey, recentIcons } from "@repo/ui/section-icon-model";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Schema } from "effect";
 import { memo, type RefObject, useCallback, useId, useMemo, useRef, useState } from "react";

@@ -363,7 +363,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const sent = yield* runSendToUser(
           {
-            caller: { kind: AGENT_CALLER.AGENT, agent: manager, descriptionsOn: true },
+            caller: { kind: AGENT_CALLER.AGENT, agent: manager },
             agentSessions: sessions,
             agentSessionsAs: () => sessions,
             writer: storeWriter({ tools: CODER_TOOL_SET }),
@@ -490,7 +490,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const sent = yield* runSendToUser(
           {
-            caller: { kind: AGENT_CALLER.AGENT, agent: manager, descriptionsOn: true },
+            caller: { kind: AGENT_CALLER.AGENT, agent: manager },
             agentSessions: sessions,
             agentSessionsAs: () => sessions,
             writer: storeWriter({ tools: CODER_TOOL_SET }),

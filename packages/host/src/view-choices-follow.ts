@@ -16,7 +16,7 @@ import {
 import { Effect, Equal, Predicate, type Scope } from "effect";
 import { type AppViewChoices, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
-import { followLiveRead } from "./live-read-follow.js";
+import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
 /**
  * view-choices-follow.ts -- the account's view choices (a sort, a filter, a fold), followed over the service's held poll into the sync engine's pool by their ids, told whole on their app-state slice, and each one kept or forgotten drawn over them the moment it is asked.
@@ -48,18 +48,13 @@ const VIEW_CHOICE_ROW: RowKind<ViewChoiceLiveRow, FieldChange<ViewChoiceLiveRow>
   },
 };
 
-/** A read the service did not answer, as the client and the gate tell it. */
-interface ViewChoicesUnanswered {
-  readonly failure: string;
-}
-
 export interface ViewChoicesFollowDependencies {
   /** The account's view choices sealed for `userId`, their rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<ViewChoicesLiveAnswer | ViewChoicesUnanswered>;
+  ) => Effect.Effect<ViewChoicesLiveAnswer | LiveReadUnanswered>;
   /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
   /** Whether the account gate stands open, so a follow may read. */

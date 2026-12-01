@@ -2,7 +2,7 @@
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
-import { type DescriptionBlock, descriptionBlocks } from "@repo/features/description-blocks";
+import { descriptionBlocks } from "@repo/features/description-blocks";
 import {
   COMMENT_ACT,
   COMMENT_ACT_WORDS,
@@ -10,7 +10,11 @@ import {
   commentActs,
 } from "@repo/features/description-comment-model";
 import { COMMENT_NOTE } from "@repo/features/description-comment-notes";
-import type { DescriptionCommentEntry } from "@repo/features/description-comment-wire";
+import {
+  DESCRIPTION_COMMENT_SCOPE,
+  type DescriptionCommentEntry,
+  type DescriptionCommentThread,
+} from "@repo/features/description-comment-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { readFailedWords, readingWords } from "@repo/features/words";
@@ -43,6 +47,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
+import { randomUUID } from "expo-crypto";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -53,6 +58,8 @@ import { useSheetAtHalf } from "../sheet-stack.js";
 import {
   type CommentReply,
   commentAgents,
+  forgetStartDrafts,
+  type StartSpan,
   threadMessages,
   threadOpen,
   useCommentActs,
@@ -64,6 +71,7 @@ import {
   useTaskCommentsHeld,
   useTaskCommentsRetry,
 } from "../tasks/use-comments.js";
+import { useStandingPageThread } from "../tasks/use-page-comments.js";
 import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider } from "../use-pictures.js";
@@ -80,34 +88,63 @@ const WORDS = {
   REOPEN: "Reopen",
   CLOSE: "Close",
   COPY_LINK: "Copy link",
+  ON_PAGE: "The whole page",
 } as const;
 
 /** The comment sheet's routes: a thread, by its id and its task, and a new thread on words of the task's description. */
-const COMMENT_ROUTE = {
+export const COMMENT_ROUTE = {
   THREAD: "/task-comment",
   NEW: "/task-comment/new",
 } as const;
 
-/** Opens a thread of a task's description in the comment sheet over the screen in front. */
-export function useOpenCommentThread(): (taskId: string, threadId: string) => void {
-  const router = useRouter();
-
-  return (taskId, threadId) =>
-    router.push({ pathname: COMMENT_ROUTE.THREAD, params: { id: threadId, task: taskId } });
-}
-
-/** Opens a new thread on a span of a task's description, its Markdown offsets and the words it quotes, in the comment sheet over the screen in front. */
-export function useOpenNewComment(): (
+/** Opens a thread of a task's description, or of one of its pages where `pageId` names one, in the comment sheet over the screen in front. */
+export function useOpenCommentThread(): (
   taskId: string,
-  span: { readonly from: number; readonly to: number; readonly quote: string },
+  threadId: string,
+  pageId?: string,
 ) => void {
   const router = useRouter();
 
-  return (taskId, { from, to, quote }) =>
+  return (taskId, threadId, pageId) =>
     router.push({
-      pathname: COMMENT_ROUTE.NEW,
-      params: { task: taskId, from: `${from}`, to: `${to}`, quote },
+      pathname: COMMENT_ROUTE.THREAD,
+      params: {
+        id: threadId,
+        task: taskId,
+        ...(pageId === undefined ? undefined : { page: pageId }),
+      },
     });
+}
+
+/** A new thread's span: a block's, by its Markdown offsets and the words it quotes, or words selected, with the Markdown they were measured in. */
+type NewCommentSpan =
+  | { readonly from: number; readonly to: number; readonly quote: string }
+  | {
+      readonly from: number;
+      readonly to: number;
+      readonly quote: string;
+      readonly text: string;
+    };
+
+/** Opens a new thread on a span of a task's description in the comment sheet over the screen in front: a block's, found again in the description, or words selected, kept with the Markdown they were measured in. */
+export function useOpenNewComment(): (taskId: string, span: NewCommentSpan) => void {
+  const router = useRouter();
+
+  return (taskId, span) => {
+    const { from, to, quote } = span;
+    const params = { task: taskId, from: `${from}`, to: `${to}`, quote };
+
+    if (!("text" in span)) {
+      router.push({ pathname: COMMENT_ROUTE.NEW, params });
+
+      return;
+    }
+
+    const held = randomUUID();
+    const block = { from, to, quote, scope: DESCRIPTION_COMMENT_SCOPE.WORDS };
+    selectedSpans.set(held, { text: span.text, block });
+    router.push({ pathname: COMMENT_ROUTE.NEW, params: { ...params, held } });
+  };
 }
 
 /**
@@ -116,7 +153,7 @@ export function useOpenNewComment(): (
  * Note that at half height the sheet stands on its own glass, so its page
  * paints no ground there (`useSheetAtHalf`).
  */
-function CommentSheetBar({
+export function CommentSheetBar({
   path,
   half,
 }: {
@@ -165,7 +202,7 @@ function copyThreadLink(link: string): void {
 }
 
 /** A comment field's head: the pictures it carries, each taken off on a press, and what its last send or a picture's bound said; none while it holds neither. */
-function fieldHead(pictures: CommentReply["pictures"], note: string | undefined) {
+export function fieldHead(pictures: CommentReply["pictures"], note: string | undefined) {
   if (pictures.attached.length === 0 && note === undefined) return undefined;
 
   return (
@@ -215,11 +252,20 @@ const openingThreads = new Set<string>();
 /** Refusals that came before their thread's page stood, by the thread's id, which the page reopens as it first stands. */
 const earlyRefusals = new Map<string, Reopening>();
 
-/** The block a refused start was measured on, with the description's text it was measured in, kept for the field it reopens. */
+/** The block or words a start is measured on, with the description's text it was measured in, kept for the field that sends it. */
 interface MeasuredBlock {
   readonly text: string;
-  readonly block: DescriptionBlock;
+  readonly block: StartSpan;
 }
+
+/**
+ * Words selected in the description for a new thread, by the key the new
+ * thread's route names, with the Markdown they were measured in, which is
+ * too large for a route to carry. Note that the field's Markdown may hold
+ * words not saved yet, so the span is never found again in the description
+ * as read, as a block's is.
+ */
+const selectedSpans = new Map<string, MeasuredBlock>();
 
 /**
  * The blocks refused starts were measured on, by the thread id each went
@@ -230,6 +276,27 @@ interface MeasuredBlock {
  * their key and why are kept with the block's draft (`useCommentStart`).
  */
 const refusedBlocks = new Map<string, MeasuredBlock>();
+
+/**
+ * Lets go of what the comment sheet holds of a description as the account
+ * signs out: new threads' drafts, the words selected and the blocks refused
+ * starts were measured on, each with the description's text, so the next
+ * account on the phone never opens on another's words.
+ */
+export function useCommentDraftsSignOut(signedIn: boolean): void {
+  const wasSignedIn = useRef(signedIn);
+
+  useEffect(() => {
+    if (wasSignedIn.current && !signedIn) {
+      forgetStartDrafts();
+      selectedSpans.clear();
+      refusedBlocks.clear();
+      earlyRefusals.clear();
+    }
+
+    wasSignedIn.current = signedIn;
+  }, [signedIn]);
+}
 
 /**
  * What a new comment's page shows where it has no block to answer: the
@@ -266,13 +333,15 @@ function BlockState({ overview }: { readonly overview: TaskOverview | undefined 
  */
 function ThreadMissing({
   taskId,
+  pageId,
   overview,
 }: {
   readonly taskId: string;
+  readonly pageId: string | undefined;
   readonly overview: TaskOverview | undefined;
 }) {
-  const held = useTaskCommentsHeld(overview?.task.id);
-  const retry = useTaskCommentsRetry(overview?.task.id);
+  const held = useTaskCommentsHeld(overview?.task.id, pageId);
+  const retry = useTaskCommentsRetry(overview?.task.id, pageId);
 
   if (overview === undefined) return <TaskMissing taskId={taskId} notFound={WORDS.NOT_FOUND} />;
 
@@ -293,7 +362,7 @@ function ThreadMissing({
 }
 
 /** A comment screen's path, as the bar names it: the task's name and its key. */
-function commentPath(overview: TaskOverview | undefined): readonly string[] {
+export function commentPath(overview: TaskOverview | undefined): readonly string[] {
   const task = overview?.task;
 
   const key =
@@ -305,13 +374,20 @@ function commentPath(overview: TaskOverview | undefined): readonly string[] {
 }
 
 /** The words a thread stands on, as its heading quotes them, or that they are gone where it kept none of them. */
-function quoteOf(quote: string): string {
+export function quoteOf(quote: string): string {
   return quote.trim() === "" ? WORDS.GONE : `“${quote.trim()}”`;
 }
 
 /** That the words a thread stands on were deleted since, said over the quote it keeps of them, as the panel's thread says it; none while they stand, or where it kept no quote, which its heading says alone. */
 function goneOf(quote: string, anchored: boolean): string | undefined {
   return anchored || quote.trim() === "" ? undefined : WORDS.GONE;
+}
+
+/** What a thread's heading says: the words it stands on, a thread on a page's element its element's words, and one on a page whole the page's title, or that it is on the page before the service names it. */
+function threadHeading(thread: DescriptionCommentThread): string {
+  if (thread.scope === DESCRIPTION_COMMENT_SCOPE.PAGE) return thread.quote.trim() || WORDS.ON_PAGE;
+
+  return quoteOf(thread.quote);
 }
 
 /**
@@ -333,24 +409,30 @@ function goneOf(quote: string, anchored: boolean): string | undefined {
  * pushes it.
  */
 export function CommentThreadScreen() {
-  const { id = "", task: taskId = "" } = useLocalSearchParams<{ id: string; task: string }>();
+  const {
+    id = "",
+    task: taskId = "",
+    page,
+  } = useLocalSearchParams<{ id: string; task: string; page?: string }>();
 
-  return <CommentThread threadId={id} taskId={taskId} />;
+  return <CommentThread threadId={id} taskId={taskId} pageId={page} />;
 }
 
-/** One thread of a task's description, as `CommentThreadScreen` describes it. */
+/** One thread of a task's description, or of the page `pageId` names, as `CommentThreadScreen` describes it. */
 function CommentThread({
   threadId: id,
   taskId,
+  pageId,
 }: {
   readonly threadId: string;
   readonly taskId: string;
+  readonly pageId: string | undefined;
 }) {
   const half = useSheetAtHalf();
   const overview = useTaskOverview(taskId);
   // Note that a link opens on the tabs under the sheet, closing it, since a push from inside the sheet would stand the tabs again inside it.
   const openLink = useOpenLink(overview?.task.workspaceId, LINK_OPENS.OUT_OF_SHEET);
-  const threads = useTaskComments(overview?.task.id);
+  const threads = useTaskComments(overview?.task.id, pageId);
   const thread = threads.find((each) => each.id === id);
   const reply = useCommentReply(taskId, id);
   const media = useCommentMedia(overview?.task.id, thread);
@@ -392,6 +474,9 @@ function CommentThread({
       standingThreads.delete(id);
     };
   }, [standing, id, router]);
+
+  // Note that a page's thread stands for its own field too, which a refused start opens again in its place.
+  useStandingPageThread(pageId === undefined ? undefined : id, standing);
 
   const agents = commentAgents([...(overview?.agents ?? []), ...(overview?.archived ?? [])]);
 
@@ -511,8 +596,8 @@ function CommentThread({
           quoted
           path={path}
           status={task.status}
-          title={quoteOf(thread.quote)}
-          gone={goneOf(thread.quote, thread.anchor !== undefined)}
+          title={threadHeading(thread)}
+          gone={goneOf(thread.quote, thread.anchor !== undefined || thread.page !== undefined)}
           opening={drawn.opening}
           messages={drawn.messages}
           repository={task.repository}
@@ -538,7 +623,7 @@ function CommentThread({
       )}
       {thread === undefined ? (
         <Screen clear={half}>
-          <ThreadMissing taskId={taskId} overview={overview} />
+          <ThreadMissing taskId={taskId} pageId={pageId} overview={overview} />
         </Screen>
       ) : threadOpen(thread) || editing !== undefined ? (
         <GlassDock bar={<Composer {...composer} />}>
@@ -581,15 +666,17 @@ export function NewCommentScreen() {
     to = "",
     quote = "",
     again,
+    held,
   } = useLocalSearchParams<{
     task: string;
     from: string;
     to: string;
     quote: string;
     again?: string;
+    held?: string;
   }>();
 
-  return <NewComment taskId={taskId} from={from} to={to} quote={quote} again={again} />;
+  return <NewComment taskId={taskId} from={from} to={to} quote={quote} again={again} held={held} />;
 }
 
 /** A new thread on one block of a task's description, as `NewCommentScreen` describes it. */
@@ -599,6 +686,7 @@ function NewComment({
   to,
   quote,
   again,
+  held: selected,
 }: {
   readonly taskId: string;
   readonly from: string;
@@ -606,6 +694,8 @@ function NewComment({
   readonly quote: string;
   /** The thread id a refused start went under, whose field this opens again on the block it was measured on. */
   readonly again?: string | undefined;
+  /** The key words selected in the description were kept under (`selectedSpans`). */
+  readonly held?: string | undefined;
 }) {
   const router = useRouter();
   const half = useSheetAtHalf();
@@ -625,11 +715,23 @@ function NewComment({
 
   // Note that the block is kept as it stood when first found, with the text it was measured in, because an edit elsewhere moves its offsets while it is being commented on, and the service carries a span measured in that text over to the text as it stands.
   const [held, setHeld] = useState<MeasuredBlock | undefined>(() =>
-    again === undefined ? undefined : refusedBlocks.get(again),
+    again !== undefined
+      ? refusedBlocks.get(again)
+      : selected === undefined
+        ? undefined
+        : selectedSpans.get(selected),
   );
 
   if (held === undefined && found !== undefined) setHeld({ text: body, block: found });
   const block = held?.block;
+
+  // Note that the words selected are let go of as this screen goes, sent, closed, or replaced by their thread, since it took them into its own state as it stood; a refused send reopens on `refusedBlocks` instead.
+  useEffect(
+    () => () => {
+      if (selected !== undefined) selectedSpans.delete(selected);
+    },
+    [selected],
+  );
   const notices = useFailureNotices();
   const start = useCommentStart(overview?.task.id ?? taskId, held?.text ?? body, block);
   const path = commentPath(overview);

@@ -1,29 +1,18 @@
 /**
- * new-above-model.test.ts -- a feed counts the entries that came to stand above the one the reader holds: a new one and one moved up past them, kept across changes, and none for an entry that moved below or was there already.
+ * new-above-model.test.ts -- a list tells the rows that moved up past others while the reader stood away from its top, and none that only shifted as rows landed or left, or moved down.
  */
 
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { landedAbove } from "./new-above-model.js";
+import { movedUp } from "./new-above-model.js";
 
-test("counts what came to stand above the held entry, new or moved up, across changes, and lets an entry gone from the feed go", () => {
-  // The reader holds "c"; "new" lands first and "e" moves up past them, while "b" moves below them.
-  const first = landedAbove(
-    new Set(),
-    ["a", "b", "c", "d", "e"],
-    ["new", "e", "a", "c", "b", "d"],
-    "c",
-  );
+test("tells the rows moved up past others, not those shifted by a landing or a leaving, nor one moved down", () => {
+  // "new" lands at the top and "c" leaves, which moves no row past another; "e" comes alive and moves to the top; "a" sinks to the foot.
+  const moved = movedUp(["a", "b", "c", "d", "e"], ["new", "e", "b", "d", "a"]);
 
-  assert.deepEqual([...first].toSorted(), ["e", "new"]);
+  assert.deepEqual([...moved], ["e"]);
+});
 
-  // Another lands, and "new" leaves the feed.
-  const second = landedAbove(
-    first,
-    ["new", "e", "a", "c", "b", "d"],
-    ["later", "e", "a", "c", "b", "d"],
-    "c",
-  );
-
-  assert.deepEqual([...second].toSorted(), ["e", "later"]);
+test("reads two rows swapped as the lower one moved up, as a list read from its top moves a row only there", () => {
+  assert.deepEqual([...movedUp(["a", "b", "c"], ["b", "a", "c"])], ["b"]);
 });

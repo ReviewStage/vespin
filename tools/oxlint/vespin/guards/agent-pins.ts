@@ -16,7 +16,10 @@ import { loadModule, type RepositoryGuard, readJson, record, text } from "./guar
  * (`apps/web/agent-image/Dockerfile`) installs the Agent SDK, Claude Code,
  * Codex, Cursor's SDK, and Playwright the pins name, its `ARG`s written out
  * beside them; and the Cursor SDK the runner types itself against, and the
- * one every Mac fetches, is the one `CURSOR_SDK_PIN` has the image install.
+ * one every Mac fetches, is the one `CURSOR_SDK_PIN` has the image install;
+ * and each build of `agy` a sandbox fetches (`AGY_PIN`) is on Google's own
+ * bucket, under the release and build pinned, since its size and digest
+ * are read off that address and the install fetches it as it stands.
  * A pin moved on one side alone builds, typechecks, and fails only in a
  * hosted sandbox.
  */
@@ -25,6 +28,15 @@ const SDK = "@anthropic-ai/claude-agent-sdk";
 const CURSOR_SDK = "@cursor/sdk";
 const RUNNER = "packages/agent-runner";
 const DOCKERFILE = "apps/web/agent-image/Dockerfile";
+
+/** Where every `agy` build Google publishes stands, under its release and build id: the one place a pinned build may be fetched from. */
+const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
+
+/** The archive Google publishes for each `agy` build `AGY_PIN.BUILDS` names, under its release and build id. */
+const AGY_ARCHIVES: ReadonlyMap<string, string> = new Map([
+  ["AGY_PIN.BUILDS.x64", "linux-x64/cli_linux_x64.tar.gz"],
+  ["AGY_PIN.BUILDS.arm64", "linux-arm/cli_linux_arm64.tar.gz"],
+]);
 
 /** Each of the Dockerfile's `ARG`s that installs a pinned release, and the pin it is held to. */
 const IMAGE_ARGS = {
@@ -59,6 +71,8 @@ export interface AgentPins {
   readonly runnerCursorSdkDependency: string | undefined;
   readonly pinnedCursorSdk: string;
   readonly pinnedPlaywright: string;
+  /** The `agy` builds a sandbox fetches, each read as a host's pin, its version the release and build `AGY_PIN` names (`1.5.21-6662629461196800`). */
+  readonly agyBuilds: readonly HostCliPin[];
   /** The Dockerfile's `ARG`s by name, as their defaults read. */
   readonly imageArgs: Readonly<Record<string, string>>;
 }
@@ -102,6 +116,16 @@ export function pinProblems(pins: AgentPins): readonly string[] {
       if (!pin.archive.includes(pin.version)) {
         problems.push(`${pin.name}.ARCHIVE names no ${pin.version}: ${pin.archive}`);
       }
+    }
+  }
+  for (const build of pins.agyBuilds) {
+    const file = AGY_ARCHIVES.get(build.name);
+
+    // Note that each build is held to its own architecture's archive, since the install picks a build by the machine's.
+    if (file === undefined || build.archive !== `${AGY_BUCKET}${build.version}/${file}`) {
+      problems.push(
+        `${build.name}.ARCHIVE is not Google's build of ${build.version}: ${build.archive}`,
+      );
     }
   }
   const pinned: Record<keyof typeof IMAGE_ARGS, string> = {
@@ -176,6 +200,18 @@ function hostCursorPins(pins: Record<string, unknown>): HostCliPin[] {
   ];
 }
 
+/** Each `agy` build `AGY_PIN` names, its version the release and build its address must name. */
+function agyBuilds(pins: Record<string, unknown>): HostCliPin[] {
+  const pin = record(pins.AGY_PIN, "AGY_PIN");
+  const version = `${text(pin.VERSION, "AGY_PIN.VERSION")}-${text(pin.BUILD, "AGY_PIN.BUILD")}`;
+
+  return Object.entries(record(pin.BUILDS, "AGY_PIN.BUILDS")).map(([arch, build]) => {
+    const name = `AGY_PIN.BUILDS.${arch}`;
+
+    return { name, version, archive: text(record(build, name).ARCHIVE, `${name}.ARCHIVE`) };
+  });
+}
+
 async function readPins(root: string): Promise<AgentPins> {
   const pins = await loadModule(root, `${RUNNER}/src/pins.ts`);
   const claude = record(pins.CLAUDE_CODE_PIN, "CLAUDE_CODE_PIN");
@@ -203,6 +239,7 @@ async function readPins(root: string): Promise<AgentPins> {
     runnerCursorSdkDependency: typeof cursorDependency === "string" ? cursorDependency : undefined,
     pinnedCursorSdk: text(cursor.VERSION, "CURSOR_SDK_PIN.VERSION"),
     pinnedPlaywright: text(playwright.VERSION, "PLAYWRIGHT_PIN.VERSION"),
+    agyBuilds: agyBuilds(pins),
     imageArgs: dockerfileArgs(root),
   };
 }

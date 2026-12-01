@@ -785,12 +785,6 @@ function fakeService() {
 
         return { agent: AGENT };
       }),
-    move: (agentId) =>
-      Effect.sync(() => {
-        asked.push(`move:${agentId}`);
-
-        return { agent: AGENT };
-      }),
     warm: () => Effect.succeed({ warm: true as const }),
     runAction: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     stopRunAction: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
@@ -901,6 +895,10 @@ function fakeService() {
     startChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     pollChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     cancelChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    startGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    pollGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    sendGeminiPlanLoginCode: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    cancelGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     readGitHubToken: () =>
       Effect.sync(() => {
         asked.push("token");

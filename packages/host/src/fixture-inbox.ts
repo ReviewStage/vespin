@@ -50,10 +50,10 @@ import {
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_KIND,
-  AGENT_MACHINE,
   AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentQueueChange,
+  type AgentStatus,
   type AgentSummary,
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
@@ -113,8 +113,10 @@ import {
 } from "@repo/features/inbox-writes";
 import {
   type InstalledSkillCandidate,
+  type InstalledSkillDraft,
   type InstalledSkillPreview,
   type InstalledSkillSummary,
+  SKILL_DRAFT_KIND,
   SKILL_PASTE_KIND,
   UNSUPPORTED_PREVIEW,
 } from "@repo/features/installed-skill-route-wire";
@@ -151,11 +153,6 @@ import type {
 } from "@repo/features/manager-threads-live";
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
-import {
-  MERGE_QUEUE_ENTRY_STATE,
-  type MergeQueueAnswer,
-  type MergeQueueEntry,
-} from "@repo/features/merge-queue-wire";
 import {
   MODEL_PROVIDER,
   MODEL_SPEED,
@@ -204,7 +201,6 @@ import {
   type Workspace,
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { Schema } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
@@ -229,6 +225,7 @@ import {
   fixtureDigestTranscript,
   fixtureLongTranscript,
   fixtureManagerTranscript,
+  fixtureStreamedManager,
 } from "./fixture-agent-transcript.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
@@ -263,11 +260,7 @@ import {
   fixtureOrchestratorAgent,
   fixtureOrchestratorTranscript,
 } from "./fixture-orchestrator-agent.js";
-import {
-  FIXTURE_PULL_REQUEST,
-  fixtureChanges,
-  fixtureGeneratedChapters,
-} from "./fixture-pull-requests.js";
+import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
 import { FIXTURE_IDS, FIXTURE_PAGE, FIXTURE_TASK_NAME } from "./fixture-stage.js";
 import {
   FIXTURE_STEERED_AGENT_ID,
@@ -360,20 +353,6 @@ const ACCOUNT: AccountSnapshot = {
   pictureUrl: PICTURE.ADA,
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
-
-/** The account's own experiments its screens stand behind: Skills', which a `/` typed in a composer offers skills by, Move agents', which an agent's Move to › stands behind, Merge queue's, whose page reads the fixture's queues ({@link MERGE_QUEUES}), and Goals', which the notices agent's goal moves stand behind (`fixture-notices-agent.ts`). Task descriptions' is its workspace's ({@link FIXTURE_WORKSPACE}). */
-const STAGED_EXPERIMENTS = {
-  [EXPERIMENT.SKILLS]: true,
-  [EXPERIMENT.MOVE_AGENTS]: true,
-  [EXPERIMENT.MERGE_QUEUE]: true,
-  [EXPERIMENT.GOALS]: true,
-} as const;
-
-/** Main's settings with the staged experiments on, one object for each of main's, so a staging that moves nothing of them hands nothing new. */
-const STAGED_SETTINGS = new WeakMap<
-  NonNullable<AppStateSnapshot["settings"]>,
-  NonNullable<AppStateSnapshot["settings"]>
->();
 
 /** The tasks holding items: the reference journey's, and two of the account's own beside it. */
 const TASK = {
@@ -1500,7 +1479,7 @@ const TODOS_AGENT = fixtureTodosAgent(
 
 /**
  * The workspace's one Manager, an agent on no task, which the Tasks list
- * stands above Pinned and Search finds: at rest, its chat having said
+ * stands under Pinned and Search finds: at rest, its chat having said
  * something since the account last read it, so its row stands unread. It
  * started the invitations and digest agents, which its overview lists with
  * the invitations agent's pull request.
@@ -1788,7 +1767,7 @@ const INVITES_PULL_REQUEST = {
   deletions: 37,
 } as const;
 
-/** The fixture's workspace where a list names none, as the panel's tasks fixture names it, with Task descriptions and Managers on. */
+/** The fixture's workspace where a list names none, as the panel's tasks fixture names it, with Managers on. */
 const FIXTURE_WORKSPACE: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
   name: ADA.name,
@@ -1798,27 +1777,7 @@ const FIXTURE_WORKSPACE: Workspace = {
   personal: true,
   memberCount: 1,
   pictureUrl: PICTURE.ADA,
-  experiments: [
-    {
-      experiment: EXPERIMENT.DESCRIPTIONS,
-      on: true,
-      changedBy: { id: ADA.userId, name: ADA.name },
-      changedAt: LANDED - 30 * DAY,
-    },
-    {
-      experiment: EXPERIMENT.MANAGERS,
-      on: true,
-      changedBy: { id: ADA.userId, name: ADA.name },
-      changedAt: LANDED - 30 * DAY,
-    },
-    // Note that the app's Settings lists Memory only while the workspace has it on, as the panel's sidebar does, and the Memory flows open it there.
-    {
-      experiment: EXPERIMENT.MEMORY,
-      on: true,
-      changedBy: { id: ADA.userId, name: ADA.name },
-      changedAt: LANDED - 30 * DAY,
-    },
-  ],
+  experiments: [],
 };
 
 /** The fixture workspace's people, as Settings › Workspace lists them: the account, its owner, an admin, and a member. */
@@ -2052,6 +2011,36 @@ function skillPreviewOf(text: string): InstalledSkillPreview {
     description: frontmatterValue(pasted, "description") ?? "",
     bytes: pasted.length,
     problems: [],
+  };
+}
+
+/** What a fixture run's Create skill drafts of a pasted source: the skill chosen, or the one the line names, filled in with its script left out; else its skills to choose from. */
+function skillDraftOf(text: string, chosen: string | undefined): InstalledSkillDraft {
+  const named = chosen ?? /--skill\s+(\S+)/u.exec(text)?.[1];
+  const found = SOURCE_SKILLS.find((each) => each.name === named);
+
+  if (found === undefined) {
+    return {
+      kind: SKILL_DRAFT_KIND.CHOOSE,
+      owner: "acme",
+      repo: "agent-skills",
+      skills: SOURCE_SKILLS.map(({ name, description, path }) => ({
+        name,
+        path,
+        ...(description === undefined ? undefined : { description }),
+      })),
+    };
+  }
+
+  return {
+    kind: SKILL_DRAFT_KIND.DRAFT,
+    form: {
+      name: found.name,
+      description: found.description ?? "",
+      modelInvocable: true,
+      instructions: `# ${found.name}\n\n${found.description ?? ""}`,
+    },
+    leftOut: found.fileCount - 1,
   };
 }
 
@@ -2661,6 +2650,39 @@ const INVITES_THREADS: readonly DescriptionCommentThread[] = [
   },
 ];
 
+/** The path the funnel page's Expired step stands at, as the page's pick writes an element's path. */
+const EXPIRED_STEP =
+  "body > table:nth-of-type(1) > tbody:nth-of-type(1) > tr:nth-of-type(5) > td:nth-of-type(1)";
+
+/** The threads on the funnel page the agent showed: Grace's question on the words of its Expired step, so the page opens with one tinted and its comments counted. */
+const PAGE_THREADS: readonly DescriptionCommentThread[] = [
+  {
+    id: fixtureId(310),
+    scope: DESCRIPTION_COMMENT_SCOPE.WORDS,
+    quote: "Expired",
+    page: { id: FIXTURE_PAGE.id, version: FIXTURE_PAGE.version, element: EXPIRED_STEP },
+    section: "Invite funnel",
+    status: DESCRIPTION_COMMENT_STATUS.OPEN,
+    entries: [
+      {
+        id: fixtureId(311),
+        kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: GRACE },
+        words: "Do expired invites count once each, or again after a resend?",
+        at: LANDED - HOUR,
+      },
+    ],
+    createdAt: LANDED - HOUR,
+    updatedAt: LANDED - HOUR,
+    revision: 1,
+  },
+];
+
+/** Whether a thread is the funnel page's, rather than the description's. */
+function onFixturePage(thread: DescriptionCommentThread): boolean {
+  return thread.page?.id === FIXTURE_PAGE.id;
+}
+
 /**
  * The threads a fixture run wrote on the invites task's description, by id,
  * each as the run last left it: one it started, or a staged one it replied
@@ -2714,23 +2736,38 @@ function stagedComments(
 
   if (staged?.writes === runThreadWrites) return staged.laid;
 
-  // Note that each staged thread stands as the run last left it, then each thread the run started, in the order it started them, then any other the host drew.
-  const standing = INVITES_THREADS.map((thread) => RUN_THREADS.get(thread.id) ?? thread);
-
-  const started = [...RUN_THREADS.values()].filter(
-    (thread) => !INVITES_THREADS.some((each) => each.id === thread.id),
-  );
-
-  const drawn = (held[COMMENT_SUBJECT.DESCRIPTION][TASK.INVITES]?.rows ?? []).filter(
-    (thread) =>
-      !RUN_THREADS.has(thread.id) && !INVITES_THREADS.some((each) => each.id === thread.id),
-  );
+  // Note that each staged thread stands as the run last left it, then each thread the run started, in the order it started them, then any other the host drew, the description's and the funnel page's apart.
+  const laidOver = (
+    staged: readonly DescriptionCommentThread[],
+    page: boolean,
+    drawn: readonly DescriptionCommentThread[] | undefined,
+  ) => [
+    ...staged.map((thread) => RUN_THREADS.get(thread.id) ?? thread),
+    ...[...RUN_THREADS.values()].filter(
+      (thread) => onFixturePage(thread) === page && !staged.some((each) => each.id === thread.id),
+    ),
+    ...(drawn ?? []).filter(
+      (thread) => !RUN_THREADS.has(thread.id) && !staged.some((each) => each.id === thread.id),
+    ),
+  ];
 
   const laid = {
     ...held,
     [COMMENT_SUBJECT.DESCRIPTION]: {
       ...held[COMMENT_SUBJECT.DESCRIPTION],
-      [TASK.INVITES]: { rows: [...standing, ...started, ...drawn] },
+      [TASK.INVITES]: {
+        rows: laidOver(
+          INVITES_THREADS,
+          false,
+          held[COMMENT_SUBJECT.DESCRIPTION][TASK.INVITES]?.rows,
+        ),
+      },
+    },
+    [COMMENT_SUBJECT.PAGE]: {
+      ...held[COMMENT_SUBJECT.PAGE],
+      [FIXTURE_PAGE.id]: {
+        rows: laidOver(PAGE_THREADS, true, held[COMMENT_SUBJECT.PAGE][FIXTURE_PAGE.id]?.rows),
+      },
     },
   };
 
@@ -2932,9 +2969,9 @@ const MANAGER_CHAT: AppManagerChat = {
       createdAt: MANAGER_STARTED + 2 * MINUTE,
       editedAt: null,
       reactions: [
-        { kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 2, reacted: true },
-        { kind: "tada", count: 1, reacted: false, emoji: "🎉" },
-        { kind: "eyes", count: 1, reacted: false, emoji: "👀" },
+        { kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 2, reacted: true, by: [GRACE.name] },
+        { kind: "tada", count: 1, reacted: false, emoji: "🎉", by: ["Release manager"] },
+        { kind: "eyes", count: 1, reacted: false, emoji: "👀", by: [GRACE.name] },
       ],
     },
     {
@@ -2952,7 +2989,14 @@ const MANAGER_CHAT: AppManagerChat = {
       lineId: "fixture-manager-ask",
       createdAt: MANAGER_STARTED,
       editedAt: MANAGER_STARTED + MINUTE,
-      reactions: [{ kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 1, reacted: false }],
+      reactions: [
+        {
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          count: 1,
+          reacted: false,
+          by: ["Release manager"],
+        },
+      ],
     },
     {
       id: "9a41c6d2",
@@ -3162,6 +3206,62 @@ function stagedTranscripts(
   return staged;
 }
 
+/** The agent a fixture run streams a turn of: the release Manager, whose page a working Manager's is measured on (`-streamTurn`). */
+export const STREAMED_AGENT_ID = AGENT.MANAGER;
+
+/** The change that holds the streamed agent at work while its turn streams, laid over its row as a run's choices are (`chosenTasksView`). */
+export const STREAMED_AGENT_CHANGE: AgentChange = { status: AGENT_STATUS.RUNNING };
+
+/** The streamed turn last built, by how many changes it stands after. */
+let lastStreamed:
+  | { readonly changes: number; readonly streamed: ReturnType<typeof fixtureStreamedManager> }
+  | undefined;
+
+/**
+ * The document with the release Manager at work after `changes` changes of
+ * its streamed turn (`fixtureStreamedManager`): its transcript a chat's
+ * first page of exchanges long and its newest turn still running, and the
+ * messages that turn sent standing newest in its chat; the document itself
+ * before the first change.
+ */
+export function streamedTurnAppState(state: AppStateSnapshot, changes: number): AppStateSnapshot {
+  if (changes === 0) return state;
+  const transcripts = state[LIVE_READ.TRANSCRIPT];
+  const held = transcripts[AGENT.MANAGER]?.[OWN_TRANSCRIPT]?.rows;
+  const chat = state[LIVE_READ.MANAGER_CHAT][AGENT.MANAGER]?.rows;
+
+  if (held === undefined || chat === undefined) return state;
+
+  // Note that the turn is built once a change, since the run stages the document again on every change the host writes, and a turn built afresh each time would be walked whole to be found the same.
+  const streamed =
+    lastStreamed?.changes === changes
+      ? lastStreamed.streamed
+      : fixtureStreamedManager(
+          MANAGER_TRANSCRIPT,
+          MANAGER_STARTED,
+          ADA,
+          "Release manager",
+          changes,
+        );
+
+  lastStreamed = { changes, streamed };
+
+  return {
+    ...state,
+    [LIVE_READ.TRANSCRIPT]: {
+      ...transcripts,
+      [AGENT.MANAGER]: {
+        ...transcripts[AGENT.MANAGER],
+        [OWN_TRANSCRIPT]: { rows: streamed.transcript },
+      },
+    },
+    [LIVE_READ.MANAGER_CHAT]: {
+      ...state[LIVE_READ.MANAGER_CHAT],
+      [AGENT.MANAGER]: { rows: { ...chat, messages: [...streamed.chat, ...chat.messages] } },
+    },
+  };
+}
+
 /** Where the page older than the invitations agent's transcript is read below, which a phone's fixture run offers. */
 const INVITES_OLDER_CURSOR = "0:0";
 
@@ -3338,7 +3438,7 @@ export function queuedAppState(state: AppStateSnapshot, queues: KeptQueues): App
   return { ...state, [LIVE_READ.TRANSCRIPT]: laid };
 }
 
-/** The models the account may start an agent on, as the service's catalog lists them (Opus 5.5 with a fast version, Sonnet 5.5 with none, and GPT-6.1 Sol with a fast and an Ultrafast one, so the pickers stand Fast, Fast resting, and Speed), and the account's machines an agent may run or be moved to, as Settings › Machines lists them. */
+/** The models the account may start an agent on, as the service's catalog lists them (Opus 5.5 with a fast version, Sonnet 5.5 with none, and GPT-6.1 Sol with a fast and an Ultrafast one, so the pickers stand Fast, Fast resting, and Speed), and the account's machines an agent may run on, as Settings › Machines lists them. */
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -3499,123 +3599,8 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
-/** One pull request of the fixture's merge queues, at `position`, joined `ago` before the run landed. */
-function queuedEntry(
-  position: number,
-  repository: string,
-  pullRequest: { readonly number: number; readonly title: string; readonly author: string | null },
-  standing: Pick<MergeQueueEntry, "state" | "checks" | "estimatedMergeAt">,
-  ago: number,
-): MergeQueueEntry {
-  return {
-    position,
-    ...standing,
-    enqueuedAt: LANDED - ago,
-    pullRequest: {
-      number: pullRequest.number,
-      title: pullRequest.title,
-      url: `https://github.com/${repository}/pull/${pullRequest.number}`,
-      // Note that an author's picture is left empty, so a run reads nothing from GitHub and draws their letter.
-      author: pullRequest.author === null ? null : { login: pullRequest.author, avatarUrl: "" },
-    },
-    task: null,
-  };
-}
-
-/** The fixture workspace's merge queues, as the Merge queue page reads them: relay's front merging, one checking, one failing, one waiting its turn by a deleted account, and ledger's one checking. */
-const MERGE_QUEUES: MergeQueueAnswer = {
-  repositories: [
-    {
-      repository: "ada/relay",
-      url: "https://github.com/ada/relay/queue/main",
-      entries: [
-        queuedEntry(
-          1,
-          "ada/relay",
-          { number: INVITES_PULL_REQUEST.number, title: INVITES_PULL_REQUEST.title, author: "ada" },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.MERGEABLE,
-            checks: { total: 12, passed: 12, failedCount: 0, failed: [] },
-            estimatedMergeAt: LANDED + 4 * MINUTE,
-          },
-          40 * MINUTE,
-        ),
-        // Note that second in the queue is the pull request whose own page says Queued #2 (`fixture-pull-requests.ts`), so its state chip's View merge queue opens on its row.
-        queuedEntry(
-          2,
-          "ada/relay",
-          {
-            number: FIXTURE_PULL_REQUEST.QUEUED,
-            title: "Send the invite email from the workspace",
-            author: "ada",
-          },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.AWAITING_CHECKS,
-            checks: { total: 12, passed: 7, failedCount: 0, failed: [] },
-            estimatedMergeAt: LANDED + 18 * MINUTE,
-          },
-          25 * MINUTE,
-        ),
-        queuedEntry(
-          3,
-          "ada/relay",
-          { number: 133, title: "Retry the billing webhook on a 502", author: "linus-t" },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.UNMERGEABLE,
-            checks: { total: 12, passed: 10, failedCount: 2, failed: ["End-to-end"] },
-            estimatedMergeAt: null,
-          },
-          20 * MINUTE,
-        ),
-        queuedEntry(
-          4,
-          "ada/relay",
-          { number: 134, title: "Rename the audit job", author: null },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.QUEUED,
-            checks: null,
-            estimatedMergeAt: LANDED + 40 * MINUTE,
-          },
-          5 * MINUTE,
-        ),
-      ],
-    },
-    {
-      repository: "ada/ledger",
-      url: "https://github.com/ada/ledger/queue/main",
-      entries: [
-        queuedEntry(
-          1,
-          "ada/ledger",
-          { number: 57, title: "Close the books at month end", author: "ada" },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.AWAITING_CHECKS,
-            checks: null,
-            estimatedMergeAt: LANDED + 9 * MINUTE,
-          },
-          12 * MINUTE,
-        ),
-      ],
-    },
-  ],
-};
-
-/** Main's settings with the account's staged experiments on, the same object for the same settings. */
-function stagedSettings(
-  settings: NonNullable<AppStateSnapshot["settings"]>,
-): NonNullable<AppStateSnapshot["settings"]> {
-  const held = STAGED_SETTINGS.get(settings);
-
-  if (held !== undefined) return held;
-  const staged = { ...settings, experiments: { ...settings.experiments, ...STAGED_EXPERIMENTS } };
-  STAGED_SETTINGS.set(settings, staged);
-
-  return staged;
-}
-
 /**
- * Main's document as these profiles draw it: the account signed in with
- * its staged experiments on, its read of what waits naming the tasks
+ * Main's document as these profiles draw it: the account signed in, an admin, its read of what waits naming the tasks
  * holding items, and each of
  * `workspaceIds` held with no automation, so the person page and the
  * sidebar list none rather than reading for good. The same document, the
@@ -3633,7 +3618,8 @@ export function inboxAppState(
   return {
     ...state,
     account: ACCOUNT,
-    ...(state.settings === undefined ? undefined : { settings: stagedSettings(state.settings) }),
+    // Note that the account is an admin, so the workspace switcher offers Admin, as it does an admin's.
+    access: { admin: true },
     inbox: stagedInbox(state.inbox),
     [LIVE_READ.INBOX_ITEMS]: {
       rows: {
@@ -4100,6 +4086,8 @@ export interface AgentChange {
   readonly face?: ManagerFace;
   /** Whether the run archived the agent or brought it back. */
   readonly archived?: boolean;
+  /** Where the agent stands, as a run that streams its turn holds it at work. */
+  readonly status?: AgentStatus;
 }
 
 /** What a fixture run changed of its agents, by agent. */
@@ -4178,6 +4166,7 @@ const CHANGED_FIELDS = [
   "permissionMode",
   "disabledServers",
   "title",
+  "status",
 ] as const satisfies readonly Exclude<keyof AgentChange, "pinned" | "face" | "archived">[];
 
 /** Whether every field of the change already stands on the agent, a face by its character, color, and emoji. */
@@ -4646,7 +4635,6 @@ function fixturePictureSource(picture: PictureSourceParams): PictureSourceView {
 }
 
 const ANSWERS: StagedAnswers = {
-  [ACT_KIND.WORKSPACE_MERGE_QUEUE_READ]: () => MERGE_QUEUES,
   // Note that an automation's switch is taken as the service takes one, the automation answered turned, though nothing here moves; the iOS run lays it over the list itself (`inboxAutomationsAppState`).
   [ACT_KIND.AUTOMATIONS_CHANGE]: ({ automationId, change }) => {
     const automation = AUTOMATIONS.find((each) => each.id === automationId);
@@ -4686,6 +4674,18 @@ const ANSWERS: StagedAnswers = {
   }),
   // Note that Add skill's paste is read as the service reads one, though no repository is reached, and its install is taken and answered, though nothing here moves.
   [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: ({ text }) => skillPreviewOf(text),
+  // Note that Create skill's paste is drafted as the service drafts one, though no repository is reached, and its writes are taken and answered, though nothing here moves.
+  [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraftOf(text, skill),
+  [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope, workspaceId }) => ({
+    skill: {
+      ...installedSkill(form.name, form.description),
+      scope,
+      ...(scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? { workspaceId } : undefined),
+    },
+  }),
+  [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId, form }) => ({
+    skill: { ...installedSkill(form.name, form.description), id: skillId },
+  }),
   [ACT_KIND.INSTALLED_SKILLS_INSTALL]: (request) => ({
     skills:
       request.skills === undefined
@@ -4963,24 +4963,6 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, status: AGENT_STATUS.CANCELED } };
   },
-  // Note that a move is taken as the service takes one, answered with the agent where it now runs, on the device named or in the cloud.
-  [ACT_KIND.AGENTS_MOVE]: ({ agentId, runsOn }) => {
-    const held = stagedAgent(agentId);
-
-    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-    const { machine: _machine, mac: _mac, ...cloud } = held;
-
-    if (runsOn.machine === AGENT_MACHINE.VERCEL) return { agent: cloud };
-    const host = HOSTS.find((each) => each.id === runsOn.deviceId);
-
-    return {
-      agent: {
-        ...cloud,
-        machine: AGENT_MACHINE.DEVICE,
-        mac: { name: host?.name ?? "", deviceId: runsOn.deviceId },
-      },
-    };
-  },
   // Note that a change of model, of permission mode, of servers, of name, or of pin is taken as the service takes one, answered with the agent as it then stands; the iOS run lays it over the list itself (`chosenTasksView`).
   [ACT_KIND.AGENTS_CHOOSE]: ({ agentId, model, effort }) => {
     const held = stagedAgent(agentId);
@@ -5120,13 +5102,49 @@ const ANSWERS: StagedAnswers = {
   // Note that a description's edit is taken as the service takes one, though nothing here moves, so the page draws the description it held.
   [ACT_KIND.TASKS_EDIT]: () => ({ saved: true }),
   [ACT_KIND.TASKS_DELETE]: () => true,
-  // Note that a new comment on the invites task's description is taken as the service takes one, answered with its thread under the id the window chose and kept on the comments slice, so a flow sees the thread open with the words as its first comment.
+  // Note that a new comment on the invites task's description, or on its funnel page, is taken as the service takes one, answered with its thread under the id the window chose and kept on the comments slice, so a flow sees the thread open with the words as its first comment.
   [ACT_KIND.TASKS_COMMENT_START]: ({ taskId, start }) => {
-    if (taskId !== TASK.INVITES || !("scope" in start)) {
-      return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
-    }
+    if (taskId !== TASK.INVITES) return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
 
     const at = Date.now();
+
+    const first = {
+      id: fixtureId(308),
+      kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+      writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: ADA },
+      words: start.words,
+      at,
+    };
+
+    // Note that a thread on the page takes its element's words, or the page's title where it is on the page whole, as the service quotes one.
+    if ("page" in start) {
+      if (start.page.id !== FIXTURE_PAGE.id) {
+        return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
+      }
+
+      const { element } = start;
+      const page = { id: start.page.id, version: start.page.version };
+
+      return {
+        thread: keepRunThread({
+          id: start.id ?? fixtureId(312),
+          scope:
+            element === undefined
+              ? DESCRIPTION_COMMENT_SCOPE.PAGE
+              : element.words === true
+                ? DESCRIPTION_COMMENT_SCOPE.WORDS
+                : DESCRIPTION_COMMENT_SCOPE.ELEMENT,
+          quote: element?.quote ?? FIXTURE_PAGE.title,
+          page: element === undefined ? page : { ...page, element: element.path },
+          section: element?.section ?? "",
+          status: DESCRIPTION_COMMENT_STATUS.OPEN,
+          entries: [first],
+          createdAt: at,
+          updatedAt: at,
+          revision: 1,
+        }),
+      };
+    }
 
     const thread: DescriptionCommentThread = {
       id: start.id ?? fixtureId(307),
@@ -5135,15 +5153,7 @@ const ANSWERS: StagedAnswers = {
       anchor: start.anchor,
       section: "Goal",
       status: DESCRIPTION_COMMENT_STATUS.OPEN,
-      entries: [
-        {
-          id: fixtureId(308),
-          kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
-          writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: ADA },
-          words: start.words,
-          at,
-        },
-      ],
+      entries: [first],
       createdAt: at,
       updatedAt: at,
       revision: 1,
@@ -5154,7 +5164,8 @@ const ANSWERS: StagedAnswers = {
   // Note that a reply, a resolve, or a reopen is taken as the service takes one, on a staged thread or one the run started, answered with its thread as it then stands and kept on the comments slice, so the thread's page and its task's Comments draw it moved.
   [ACT_KIND.TASKS_COMMENT_ACT]: ({ taskId, threadId, action }) => {
     const thread =
-      RUN_THREADS.get(threadId) ?? INVITES_THREADS.find((each) => each.id === threadId);
+      RUN_THREADS.get(threadId) ??
+      [...INVITES_THREADS, ...PAGE_THREADS].find((each) => each.id === threadId);
 
     if (taskId !== TASK.INVITES || thread === undefined) {
       return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };

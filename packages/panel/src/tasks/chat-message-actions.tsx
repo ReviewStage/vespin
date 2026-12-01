@@ -24,7 +24,12 @@ import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
-import { type MessageRemind, messageRemindEntries, messageRemindGroups } from "./inbox-remind.js";
+import {
+  type MessageRemind,
+  messageRemindEntries,
+  messageRemindGroups,
+  removeDueEntries,
+} from "./inbox-remind.js";
 import {
   type ChatReact,
   ReactMessageActions,
@@ -97,6 +102,8 @@ export interface MessageOffers {
   readonly resolve?: MenuAction | undefined;
   /** Sets the thread's one reminder on the message, or changes or removes it where it stands there; none where no reminder is set from here. */
   readonly remind?: MessageRemind | undefined;
+  /** Removes the reminders that came due of the card the message stands in, where it sets no reminder of its own (`remind`), such as a member's answer to an ask; none where none came due. */
+  readonly removeDue?: (() => void) | undefined;
 }
 
 /** What a chat message offers: what any message does, and its reactions where `react` is given. */
@@ -140,6 +147,7 @@ export function useMessageActions({
   work,
   resolve,
   remind,
+  removeDue,
 }: MessageOffers): ChatMessageActions {
   const menuCopy = useMenuCopy();
   const copyMessage = useMessageCopy(files);
@@ -191,20 +199,31 @@ export function useMessageActions({
   const present = (...given: (MenuAction | undefined)[]): MenuAction[] =>
     given.filter((item): item is MenuAction => item !== undefined);
 
-  const groups = [
+  const leading = [
     reactions?.items ?? [],
     [...present(threadItem, copyItem), ...linkItems],
     present(editItem),
     present(readItem),
     resolve === undefined ? [] : [resolve],
-    remind === undefined ? [] : messageRemindEntries(remind),
-    present(workItem),
-  ].filter((group) => group.length > 0);
+  ];
+
+  // Note that the reminder's entries are built only as the menu opens, because each says its times in a date chip's words, which cost every message's every draw too much to build unseen.
+  const groups = () =>
+    [
+      ...leading,
+      remind === undefined ? removeDueEntries(removeDue) : messageRemindEntries(remind),
+      present(workItem),
+    ].filter((group) => group.length > 0);
 
   // Note that Open in new tab goes with Copy link (`linkItems`), so the keyboard reaches it from the ⋯ as the pointer does from a right-click.
   const moreItems = [...linkItems, ...present(readItem)];
 
-  const offered = groups.length > 0;
+  const offered =
+    leading.some((group) => group.length > 0) ||
+    remind !== undefined ||
+    removeDue !== undefined ||
+    workItem !== undefined;
+
   const moreOffered = moreItems.length > 0;
 
   // Note that each bar item is keyed by its act, never its words, because Show work turns to Hide work under the focus that pressed it.
@@ -280,7 +299,7 @@ export function useMessageActions({
           <ActionMenu
             label={moreLabel(ACTION_WORDS.THING)}
             menu={menu.drawn}
-            groups={groups}
+            groups={groups()}
             replayUnmasked
             onClose={menu.close}
           />

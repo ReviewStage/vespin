@@ -1,3 +1,4 @@
+import type { Harness } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { settledTurnAgent } from "@repo/database/models/agent-store";
 import { readWorkspaceFace, type WorkspaceFace } from "@repo/database/models/workspace-store";
@@ -126,6 +127,7 @@ export const SERVER_EVENT = {
   WORKSPACE_MEMBER_CHANGE: "workspace:member_change",
   AUTOMATION_CHANGE: "automation:change",
   AGENT_TOOL_OPEN: "agent:tool_open",
+  AGENT_HARNESS_SWITCH: "agent:harness_switch",
 } as const;
 
 type ServerEventName = (typeof SERVER_EVENT)[keyof typeof SERVER_EVENT];
@@ -162,13 +164,6 @@ export const SERVER_AGENT_START_KIND = {
   CONTINUE: "continue",
 } as const;
 
-/** Which harness a coding agent runs, as `conversations.runtime` spells it. */
-export const SERVER_AGENT_HARNESS = {
-  CLAUDE_CODE: "claude_code",
-  CODEX: "codex",
-  CURSOR: "cursor",
-} as const;
-
 /**
  * How a message reached a Claude Code or Codex agent's runner: written to
  * the runner already up (`warm`), the runner launched again in a sandbox
@@ -181,6 +176,28 @@ export const SERVER_HANDOFF_PATH = {
   RELAUNCHED: "relaunched",
   RESUMED: "resumed",
   FRESH: "fresh",
+} as const;
+
+/**
+ * How a switch of an agent to another provider's harness handed it its
+ * history: all of it verbatim, its oldest steps summarized on the account's
+ * API key, or those left to a file the agent reads, where no key wrote a
+ * summary (`switch.ts`).
+ */
+export const SERVER_SWITCH_HISTORY = {
+  VERBATIM: "verbatim",
+  SUMMARIZED: "summarized",
+  FILE: "file",
+} as const;
+
+/** Why a switch to another provider's harness was refused, as `switch.ts` refuses it. */
+export const SERVER_SWITCH_REFUSAL = {
+  NOT_PERMITTED: "not_permitted",
+  TURN_RUNNING: "turn_running",
+  GOAL_RUNNING: "goal_running",
+  MODE: "mode",
+  MAC: "mac",
+  NO_PAYER: "no_payer",
 } as const;
 
 /** How an agent's turn ended: answered, failed, stopped by a Stop, or settled by the sweep with no end heard. */
@@ -285,6 +302,7 @@ export const SERVER_AGENT_SETTING = {
 /** What a member did to an installed skill. */
 export const SERVER_SKILL_ACTION = {
   INSTALL: "install",
+  UPDATE: "update",
   REMOVE: "remove",
 } as const;
 
@@ -416,7 +434,7 @@ export interface ServerEventProperties {
   [SERVER_EVENT.WORKSPACE_CREATE]: Record<string, never>;
   /** Counts alone: how the message reached the runner, whether a turn was under way, and how long since the agent's last turn ended. */
   [SERVER_EVENT.AGENT_HANDOFF]: {
-    harness: Values<typeof SERVER_AGENT_HARNESS>;
+    harness: Harness;
     path: Values<typeof SERVER_HANDOFF_PATH>;
     turn_running: boolean;
     idle_seconds?: number;
@@ -482,7 +500,7 @@ export interface ServerEventProperties {
   /** One finished voice call, by how long it ran and the harness of the agent it spoke for; nothing it said is ever counted. */
   [SERVER_EVENT.VOICE_CALL]: {
     duration: Values<typeof SERVER_VOICE_CALL_DURATION>;
-    harness: Values<typeof SERVER_AGENT_HARNESS>;
+    harness: Harness;
   };
   /** A member's forget of one of the workspace's memories; what it held is never counted. */
   [SERVER_EVENT.MEMORY_FORGET]: Record<string, never>;
@@ -490,6 +508,8 @@ export interface ServerEventProperties {
   [SERVER_EVENT.MEMORY_SAVE]: {
     outcome: Values<typeof MEMORY_SAVED>;
     by: Values<typeof SERVER_MEMORY_KEEPER>;
+    /** How many least recently used memories a keep at the bound deleted to make room; which ones and their words are never counted. */
+    evicted: number;
   };
   /** Memories handed to a coding agent once, by how many; which ones and their words are never counted. */
   [SERVER_EVENT.MEMORY_RECALL]: { memories: number };
@@ -501,6 +521,16 @@ export interface ServerEventProperties {
     source: Values<typeof SERVER_AUTOMATION_SOURCE>;
   };
   [SERVER_EVENT.AGENT_TOOL_OPEN]: { tool: Values<typeof SERVER_AGENT_TOOL> };
+  /** A switch of an agent to another provider's harness, or its refusal: the harnesses, what the agent is, where it runs, and how its history went, or why it was refused; counts alone, never a word of the transcript or the summary. */
+  [SERVER_EVENT.AGENT_HARNESS_SWITCH]: {
+    from: Harness;
+    to: Harness;
+    agent_kind: AgentKind;
+    machine: AgentMachineKind;
+    history?: Values<typeof SERVER_SWITCH_HISTORY>;
+    older_steps?: number;
+    refused?: Values<typeof SERVER_SWITCH_REFUSAL>;
+  };
 }
 
 /**

@@ -74,6 +74,7 @@ import {
   TURN_STATUS,
 } from "../../core.js";
 import { heldUntil } from "../../http/held-read.js";
+import { withGeminiModels } from "../../providers/gemini-models.js";
 import { ModelCatalog, type OfferedModel } from "../../providers/model-catalog.js";
 import { queueOnPage } from "./agent-queue.js";
 import { CODER } from "./bounds.js";
@@ -641,7 +642,8 @@ const withUsage = (
     const priced = usageOfTurns(rows, offered);
     // Note that the payer rides on the usage, because the one line that draws a price is the one that says who paid.
     const usage = priced === undefined || payer === null ? priced : { ...priced, payer };
-    const context = contextOf(held, routing, offered);
+    // Note that Gemini's windows are read from its pinned list, which the catalog leaves Google out of, whoever is offered its models.
+    const context = contextOf(held, routing, withGeminiModels(offered, true));
 
     return {
       ...page,

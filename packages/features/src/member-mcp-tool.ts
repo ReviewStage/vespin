@@ -124,6 +124,7 @@ export const MEMBER_MCP_TOOL = {
   DISCONNECT_SLACK_BOT: "disconnect_slack_bot",
   LIST_REPOSITORY_PINS: "list_repository_pins",
   PIN_REPOSITORY: "pin_repository",
+  SEND_FEEDBACK: "send_feedback",
 } as const;
 
 export type MemberMcpToolName = (typeof MEMBER_MCP_TOOL)[keyof typeof MEMBER_MCP_TOOL];

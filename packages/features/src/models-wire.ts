@@ -47,6 +47,7 @@ export const MODEL_PROVIDER = {
   ANTHROPIC: "anthropic",
   OPENAI: "openai",
   CURSOR: "cursor",
+  GOOGLE: "google",
 } as const;
 
 export type ModelProvider = (typeof MODEL_PROVIDER)[keyof typeof MODEL_PROVIDER];
@@ -72,6 +73,7 @@ export const AGENT_FALLBACK_CHOICE = {
   [MODEL_PROVIDER.ANTHROPIC]: { model: "anthropic/claude-opus-5.5", effort: "high" },
   [MODEL_PROVIDER.OPENAI]: { model: "openai/gpt-6.1-sol", effort: "high" },
   [MODEL_PROVIDER.CURSOR]: { model: "cursor/composer-2.5", effort: NO_EFFORT },
+  [MODEL_PROVIDER.GOOGLE]: { model: "google/gemini-4-neon", effort: "high" },
 } as const satisfies Record<ModelProvider, ModelChoice>;
 
 /** What a first-time account starts an agent on, until it chooses, where a Claude credential pays or none does. */

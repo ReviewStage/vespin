@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { FEEDBACK_MEMBER_HEADER, FEEDBACK_MEMBER_SIGNATURE_PURPOSE } from "@repo/features/feedback";
 import { afterEach, test, vi } from "vitest";
 import { POST } from "../server/feedback.mjs";
 
@@ -8,6 +10,8 @@ import { POST } from "../server/feedback.mjs";
  * naming that experiment, an experiment that is not a key's shape is
  * refused before anything is mailed, and a delivered note is recorded as a
  * response to the feedback survey where the deployment holds a PostHog key.
+ * A note the service signs for a member is braked by that member rather
+ * than by the address every such note shares.
  *
  * A synthetic note and inbox throughout.
  */
@@ -129,4 +133,45 @@ test("a delivered note is recorded as a feedback survey response, its screenshot
       person: false,
     },
   );
+});
+
+/** A note sent from one address, signed for a member on the given key in the service's own header names and purpose, so the endpoint's copy of them is held to the service's, or unsigned. */
+function noteFrom(address: string, member?: string, key = "re_test"): Request {
+  const signed =
+    member === undefined
+      ? {}
+      : {
+          [FEEDBACK_MEMBER_HEADER.ID]: member,
+          [FEEDBACK_MEMBER_HEADER.SIGNATURE]: createHmac("sha256", key)
+            .update(`${FEEDBACK_MEMBER_SIGNATURE_PURPOSE}\n${member}`)
+            .digest("hex"),
+        };
+
+  return new Request("https://app.test/api/feedback", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-real-ip": address, ...signed },
+    body: JSON.stringify({ kind: "feedback", message: "The board missed a plan.", images: [] }),
+  });
+}
+
+test("a note signed for a member is braked by member, not by the address it shares", async () => {
+  mailService();
+  const service = "203.0.113.40";
+
+  const statuses = async (requests: readonly Request[]) => {
+    const answers = [];
+
+    for (const request of requests) answers.push((await POST(request)).status);
+
+    return answers;
+  };
+
+  // Six a window, then refused: one member's seventh note, while another member's from the same address is taken.
+  const first = await statuses(Array.from({ length: 7 }, () => noteFrom(service, "user-ada")));
+  assert.deepEqual(first, [200, 200, 200, 200, 200, 200, 429]);
+  assert.deepEqual(await statuses([noteFrom(service, "user-grace")]), [200]);
+
+  // A signature on another key is no member's, so the note counts against its address.
+  const forged = Array.from({ length: 7 }, () => noteFrom("203.0.113.41", "user-ada", "re_other"));
+  assert.deepEqual(await statuses(forged), [200, 200, 200, 200, 200, 200, 429]);
 });

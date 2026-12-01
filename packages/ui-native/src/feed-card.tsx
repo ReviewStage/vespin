@@ -1,10 +1,11 @@
 // feed-card.tsx -- the Inbox as one feed: each thread the reader is in as one block, headed by its place's name with Remind me and Mark as read, its root, a fold of its earlier replies, New, its latest replies, and its foot; and the list that scrolls them.
 
-import { Button, Divider, HStack, LazyVStack, Overlay, Spacer, VStack } from "@expo/ui/swift-ui";
+import { Button, Divider, HStack, List, Overlay, Spacer, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
   accessibilityElement,
+  accessibilityHidden,
   accessibilityHint,
   accessibilityLabel,
   background,
@@ -13,12 +14,16 @@ import {
   frame,
   labelStyle,
   lineLimit,
+  listRowBackground,
+  listRowInsets,
+  listRowSeparator,
+  listStyle,
   onAppear,
   onDisappear,
   onGeometryChange,
   padding,
   refreshable,
-  scrollTargetLayout,
+  scrollContentBackground,
 } from "@expo/ui/swift-ui/modifiers";
 import { standsInView } from "@repo/features/feed-view-dwell";
 import { earlierRepliesWords } from "@repo/features/inbox-feed-model";
@@ -35,14 +40,19 @@ import {
 } from "react";
 import { useWindowDimensions } from "react-native";
 import { CHIP_LOOK, Chip, type ListScopes, ScopeControl } from "./button.js";
+import { FloatingRoomRow } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
+import { holdsPlace, stackScrollEdge } from "./interactions.js";
+import { useRowSwipes } from "./list-row.js";
 import { FailedMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
-import { NewAbovePill, NewAboveTop, useNewAbove } from "./new-above.js";
-import { InsidePageScroll, SCROLL_BAR, Scroll } from "./scroll.js";
+import { NewAbovePill, useListNewAbove } from "./new-above.js";
+import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
+import type { RowSwipe } from "./row-menu-model.js";
+import { InsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
 import {
   MessageView,
@@ -74,31 +84,71 @@ const FOOT_HEIGHT = 36;
 /** A card's acts at its head's end, each its glyph alone in the system's plain button, a little under the place's words. */
 const _HEAD_ACT = [buttonStyle("borderless"), labelStyle("iconOnly")];
 
-/** How tall a card is taken to stand before it is measured: a head, a root, a fold, two replies, and a foot. */
-const CARD_ESTIMATE = 280;
+/** What a swipe across a feed's card reveals from either edge, as a list's row reveals its acts: from the trailing edge, such as Resolve, and from the leading, such as Mark as read; the first of each on a full swipe. */
+export interface FeedSwipes {
+  readonly trailing: readonly RowSwipe[];
+  readonly leading: readonly RowSwipe[];
+}
 
-/** How many cards are mounted past each end of those on screen, so a quick scroll finds them built. */
-const CARD_OVERSCAN = 4;
+/** No swipe from either edge. */
+const NO_SWIPES: FeedSwipes = { trailing: [], leading: [] };
+
+/** A row's edges, which a feed's rows draw none of, its cards standing plain on the ground, parted by their own hairline. */
+const PLAIN_ROW = [
+  listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+  listRowSeparator("hidden"),
+  listRowBackground("clear"),
+];
+
+/** One card as the feed's row: in the reading column of a wide window, the gap to the next under it, and its swipes. */
+function FeedRow({
+  swipes,
+  children,
+}: {
+  readonly swipes: FeedSwipes;
+  readonly children: ReactNode;
+}) {
+  const swiped = useRowSwipes(swipes.trailing, swipes.leading);
+
+  return (
+    <HStack
+      modifiers={[
+        ...(swiped === undefined ? [] : [swiped]),
+        ...PLAIN_ROW,
+        padding({ bottom: CARD_GAP }),
+        frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
+        frame({ maxWidth: Number.POSITIVE_INFINITY }),
+      ]}
+    >
+      {children}
+    </HStack>
+  );
+}
 
 /**
  * The feed's list: every card, one under the next, parted by a hairline, in
  * the reading column of a wide window, as a thread's page centers its
- * messages; read again on a pull. Note that only the cards near the screen
- * are mounted, React's tree included, each slot reused for another entry as
- * the list scrolls (`LazyVStack.ForEach`'s recycling), as `RowForEach` mounts
- * a list's rows, because a feed of six hundred threads mounting every card
- * at once blocks the main thread for seconds; `card` keys what it draws by
- * its entry, so nothing one card held carries over to the next. Where it
- * holds no entry it stands `empty` in their place, so a pull still reads it
+ * messages, each card a row of SwiftUI's own plain list so it carries its
+ * acts behind a swipe from either edge (`swipesOf`), as a list's rows do;
+ * read again on a pull. Note that only the cards near the screen are
+ * mounted, React's tree included, each slot reused for another entry as the
+ * list scrolls (`List.ForEach`'s recycling), as `RowForEach` mounts a list's
+ * rows, because a feed of six hundred threads mounting every card at once
+ * blocks the main thread for seconds; `card` keys what it draws by its
+ * entry, so nothing one card held carries over to the next. Where it holds
+ * no entry it stands `empty` in their place, so a pull still reads it
  * again. A card landing above a reader scrolled down leaves the card they
  * read where it stood, and "↑ N new" stands over the list's top until they
- * go up (`useNewAbove`); a reader at the top sees it land there. Its pictures are one set the viewer swipes through, every card's
+ * go up (`useListNewAbove`, over the list's own hold, on iOS 27 only); a
+ * reader at the top sees it land there.
+ * Its pictures are one set the viewer swipes through, every card's
  * together.
  */
 export function FeedList<Entry>({
   entries,
   keyOf,
   card,
+  swipesOf,
   onRefresh,
   empty,
   narrowing,
@@ -114,73 +164,88 @@ export function FeedList<Entry>({
   readonly keyOf: (entry: Entry) => string;
   /** Draws one entry's card, keyed by the entry; the same function until what it draws from changes, since a new one draws every card again. */
   readonly card: (entry: Entry) => ReactElement;
+  /** What a swipe across an entry's card reveals; none where the feed's cards offer no swipe. */
+  readonly swipesOf?: ((entry: Entry) => FeedSwipes) | undefined;
   readonly onRefresh?: (() => Promise<void>) | undefined;
   /** What stands where no card is, such as the feed's empty state; none where cards stand. */
   readonly empty?: ReactNode | undefined;
 }) {
-  const keyExtractor = useCallback((entry: Entry) => keyOf(entry), [keyOf]);
-  const draw = useCallback(({ item }: { readonly item: Entry }) => card(item), [card]);
+  const colors = useColors();
   const keys = useMemo(() => entries.map(keyOf), [entries, keyOf]);
-  const { scroll, ...newAbove } = useNewAbove(keys, narrowing === true);
+  const narrowed = useMemo(() => [narrowing === true], [narrowing]);
+  const landed = useListNewAbove(keys, narrowed, undefined);
+
+  const draw = useCallback(
+    ({ item }: { readonly item: Entry }) => (
+      <FeedRow swipes={swipesOf?.(item) ?? NO_SWIPES}>{card(item)}</FeedRow>
+    ),
+    [card, swipesOf],
+  );
 
   return (
     <PictureSetProvider>
-      {/* Note that the pill stands over the scroll rather than in it, so it moves no card as it comes and goes. */}
+      {/* Note that the pill stands over the list rather than in it, so it moves no card as it comes and goes. */}
       <Overlay alignment="top">
         {/* Note that the feed is its page's own scroll, so the stack's bar follows it and the Activity tab's large title collapses as its cards scroll (STAG-6580). */}
-        <Scroll
-          bar={SCROLL_BAR.FOLLOWS}
-          modifiers={onRefresh === undefined ? [scroll] : [scroll, refreshable(onRefresh)]}
+        {/* Note that the list is drawn anew as the way up to cards landed above is pressed (`useListNewAbove`'s `drawn`), since a `List` takes no scroll of ours and stands at its top as it is drawn. */}
+        <List
+          key={landed.drawn}
+          modifiers={[
+            listStyle("plain"),
+            scrollContentBackground("hidden"),
+            background(colors.GROUND),
+            stackScrollEdge(),
+            holdsPlace(),
+            landed.scroll,
+            ...(onRefresh === undefined ? [] : [refreshable(onRefresh)]),
+          ]}
         >
-          <LazyVStack
-            alignment="leading"
-            spacing={CARD_GAP}
-            modifiers={[
-              // Note that the cards are the scroll's targets, so its position holds the card the reader reads by its key as cards land above it (`useNewAbove`).
-              scrollTargetLayout(),
-              frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
-              frame({ maxWidth: Number.POSITIVE_INFINITY }),
-              padding({ bottom: SPACE.PAGE }),
-            ]}
-          >
-            {/* Note that the top's target stands first, so the scroll's position says when the reader stands at the very top. */}
-            <NewAboveTop />
-            {scopes === undefined ? null : <ScopeControl {...scopes} />}
-            {empty !== undefined && empty !== null ? (
+          {scopes === undefined ? null : (
+            <HStack modifiers={[...PLAIN_ROW, padding({ bottom: CARD_GAP })]}>
+              <ScopeControl {...scopes} />
+            </HStack>
+          )}
+          {empty !== undefined && empty !== null ? (
+            <HStack modifiers={PLAIN_ROW}>
               <InsidePageScroll>{empty}</InsidePageScroll>
-            ) : (
-              <LazyVStack.ForEach
-                data={entries}
-                keyExtractor={keyExtractor}
-                estimatedItemSize={CARD_ESTIMATE}
-                overscanCount={CARD_OVERSCAN}
-              >
-                {draw}
-              </LazyVStack.ForEach>
-            )}
-          </LazyVStack>
-        </Scroll>
+            </HStack>
+          ) : (
+            <List.ForEach data={entries} keyExtractor={keyOf}>
+              {draw}
+            </List.ForEach>
+          )}
+          {/* Note that the page's foot stands under the last card, and a round floating over the feed leaves its room under that, so the card's Send scrolls clear of it. */}
+          <Spacer
+            modifiers={[frame({ height: SPACE.PAGE }), ...PLAIN_ROW, accessibilityHidden()]}
+          />
+          <FloatingRoomRow />
+        </List>
         <Overlay.Content>
-          <NewAbovePill {...newAbove} />
+          <NewAbovePill count={landed.count} onShow={landed.onShow} />
         </Overlay.Content>
       </Overlay>
     </PictureSetProvider>
   );
 }
 
-/** A card's head: its place's name as its chip, with no glyph, a press that opens it, muted at rest and semibold in the ink while something of it is new (`CHIP_LOOK.PLACE`), then why it needs the reader in copper (`need`), as the panel's card says it, and no acts, as the panel's card stands its head. */
+/** A card's head: its place's name as its chip, with no glyph, a press that opens it, muted at rest and semibold in the ink while something of it is new (`CHIP_LOOK.PLACE`), then why it needs the reader in copper (`need`), a reminder come due said with when it was for (`reminder`), as the panel's card says it, and no acts, as the panel's card stands its head. */
 function FeedHead({
   place,
   onOpenPlace,
   unread,
   need,
+  reminder,
 }: {
   readonly place: string;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
   /** Why the thread needs the reader ("Asked you", "Mentioned you", "Reminder"); none where it needs nothing. */
   readonly need?: string | undefined;
+  /** The reader's reminder come due, where it is why the thread needs them, said in `need`'s place with when it was for. */
+  readonly reminder?: MessageReminded | undefined;
 }) {
+  const colors = useColors();
+
   return (
     <HStack spacing={SPACE.ROW} modifiers={[padding({ horizontal: SPACE.EDGE })]}>
       <Chip
@@ -190,7 +255,23 @@ function FeedHead({
         hint={PLACE_HINT}
         onPress={onOpenPlace}
       />
-      {need === undefined ? null : <MetaReasonText reason={{ words: need, needsReader: true }} />}
+      {reminder === undefined ? null : (
+        <HStack spacing={GLYPH_GAP.COMPACT}>
+          <Text
+            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
+          >
+            ·
+          </Text>
+          <ReminderMark
+            at={reminder.at}
+            tone={REMINDER_MARK_TONE.ATTENTION}
+            onRemove={reminder.onRemove}
+          />
+        </HStack>
+      )}
+      {need === undefined || reminder !== undefined ? null : (
+        <MetaReasonText reason={{ words: need, needsReader: true }} />
+      )}
       <Spacer />
     </HStack>
   );
@@ -261,6 +342,7 @@ export function FeedCard({
   onOpenPlace,
   unread,
   need,
+  reminder,
   thread,
   onOpenThread,
   foot,
@@ -273,6 +355,8 @@ export function FeedCard({
   readonly unread: boolean;
   /** Why the thread needs the reader, which its head says after its place in copper, the card standing on the attention wash; none where it needs nothing. */
   readonly need?: string | undefined;
+  /** The reader's reminder come due, where it is why the thread needs them, which its head says with when it was for in `need`'s place. */
+  readonly reminder?: MessageReminded | undefined;
   readonly thread: FeedCardThread;
   /** Opens the whole thread, as its fold of earlier replies does. */
   readonly onOpenThread: () => void;
@@ -292,7 +376,13 @@ export function FeedCard({
   return (
     <VStack alignment="leading" spacing={SPACE.ROW} modifiers={washed}>
       <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
-      <FeedHead place={place} onOpenPlace={onOpenPlace} unread={unread} need={need} />
+      <FeedHead
+        place={place}
+        onOpenPlace={onOpenPlace}
+        unread={unread}
+        need={need}
+        reminder={reminder}
+      />
       {root === undefined ? null : <MessageView message={root} head {...drawing} />}
       {earlier === 0 ? null : (
         <WordsLine>
@@ -338,9 +428,21 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
   });
 
   // Note that the card is told only as whether it stands in view changes, since its geometry moves with every scroll.
+  const told = useRef(false);
+
   useEffect(() => {
-    if (inView !== undefined) heard.current?.(inView);
+    if (inView === undefined) return;
+    told.current = inView;
+    heard.current?.(inView);
   }, [inView]);
+
+  // Note that a card the list lets go of with its tree, as the list is drawn anew at its top, hears no disappearance of its own, so it says it left view as it goes.
+  useEffect(
+    () => () => {
+      if (told.current) heard.current?.(false);
+    },
+    [],
+  );
 
   return useMemo(
     () =>

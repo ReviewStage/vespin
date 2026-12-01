@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
 import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -25,8 +23,7 @@ beforeEach(() => {
   installScrollIntoView();
   installEditorLayout();
   fakeAppBridge({});
-  // The `/` list stands only while the account has the Skills experiment on.
-  handState(experimentsOn(EXPERIMENT.SKILLS));
+  handState({});
   fakeActPort({});
 });
 

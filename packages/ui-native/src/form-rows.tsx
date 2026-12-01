@@ -32,6 +32,7 @@ import { forgetField, noteFieldFocus } from "./field-focus.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { PickOption as PickedOption } from "./glyph-label.js";
+import { useHeldSelection } from "./held-selection.js";
 import { dropPictures } from "./interactions.js";
 import { MENU_ICON, markLook } from "./row-menu-model.js";
 import type { PickOption } from "./settings-form.js";
@@ -255,13 +256,16 @@ type PickRowProps = {
 export function MenuPickRow({ label, options, picked, onPick }: PickRowProps) {
   const colors = useColors();
 
+  const picker = useHeldSelection<string | null>(picked ?? null, (id) => {
+    if (id === null) return;
+
+    onPick(id);
+  });
+
   return (
     <Picker<string | null>
       label={label}
-      selection={picked ?? null}
-      onSelectionChange={(id) => {
-        if (id !== null) onPick(id);
-      }}
+      {...picker}
       modifiers={[pickerStyle("menu"), tint(colors.TEXT_MUTED), listRowBackground(colors.RAISED)]}
     >
       {options.map((option) => (

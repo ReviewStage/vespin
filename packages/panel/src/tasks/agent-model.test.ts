@@ -839,7 +839,7 @@ test("a choice nothing of the account's pays for is held in the cloud and on a d
   const claudeOnly = { providers: [MODEL_PROVIDER.ANTHROPIC] };
 
   const heldFor = (device: typeof claudeOnly | undefined, model: string) =>
-    unrunnableChoice(modelsRunOn(unpaid, device) ?? [], { model, effort: "high" })?.provider;
+    unrunnableChoice(modelsRunOn(unpaid, device, false) ?? [], { model, effort: "high" })?.provider;
 
   assert.deepEqual(
     [
@@ -851,7 +851,32 @@ test("a choice nothing of the account's pays for is held in the cloud and on a d
   );
 });
 
-test("a message to an agent whose device is away offers to continue it in the cloud under the composer, and says it in a Start's words in the Inbox, which offers no move", () => {
+test("a Start offers Gemini's models only in a workspace with Gemini on, though the account's models list them", () => {
+  const listed: readonly CatalogModel[] = [
+    {
+      id: "anthropic/claude-opus-5.5",
+      name: "Claude Opus 5.5",
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      efforts: ["high"],
+    },
+    {
+      id: "google/gemini-4-neon",
+      name: "Gemini 4 Neon",
+      provider: MODEL_PROVIDER.GOOGLE,
+      efforts: ["high"],
+    },
+  ];
+
+  const offeredIn = (geminiOn: boolean) =>
+    modelsRunOn(listed, undefined, geminiOn)?.map((model) => model.id);
+
+  assert.deepEqual(
+    [offeredIn(true), offeredIn(false)],
+    [["anthropic/claude-opus-5.5", "google/gemini-4-neon"], ["anthropic/claude-opus-5.5"]],
+  );
+});
+
+test("a message to an agent whose device is away says it is offline under the composer, offering no remedy, and says it in a Start's words in the Inbox", () => {
   const refused = {
     failure: AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED,
     localAgentRefusal: LOCAL_AGENT_REFUSAL.MAC_AWAY,
@@ -864,10 +889,10 @@ test("a message to an agent whose device is away offers to continue it in the cl
     [note, remedyLabel(note), messageFailureWords(AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED)],
     [
       {
-        reason: FAILURE_REASON.CONTINUE_IN_CLOUD,
+        reason: FAILURE_REASON.OTHER,
         text: "Studio is offline. Unpushed changes stay on it.",
       },
-      "Continue in the cloud",
+      undefined,
       "Your device is offline, so this agent can't start there. Wake it and log in on it, or start it in the cloud.",
     ],
   );

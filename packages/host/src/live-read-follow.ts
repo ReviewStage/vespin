@@ -1,3 +1,4 @@
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type { EntityPool, FieldChange, HeldRows, RowKind } from "@repo/sync";
 import { Effect, type Schema } from "effect";
@@ -24,22 +25,24 @@ import {
  * `drawnAtEdges`). Nothing is told before the read first answers, since a
  * write drawn on no rows shows nothing.
  *
- * A read the service did not answer is told unanswered and asked for again
+ * A read the service did not answer is told unanswered, with what failed
+ * beneath it where the call said, and asked for again
  * after `LIVE_RESTART`, as a follow that stops is. One refused for good
  * (`endsFollow`) is told unanswered and ends; one refused because the
  * session is no longer the account the follow started for ends unsaid, and
  * the next sign-in follows it again.
  */
 
-/** A read the service did not answer, as the client and the gate tell it. */
-interface Unanswered {
+/** A read the service did not answer, as the client and the gate tell it, with what failed beneath it where the call said. */
+export interface LiveReadUnanswered {
   readonly failure: string;
+  readonly cause?: FailureFacts;
 }
 
 /** One live read as `followLiveRead` follows it. */
 export interface LiveReadFollow<Part extends string, Row extends object, Answer, Drawn> {
   /** The read sealed, its rows inline at the poll address where it polls, held past `after` where it names one; signed out (`LIVE_SIGNED_OUT`) where the session is not the account it is followed for. */
-  readonly seal: (poll: boolean, after?: string) => Effect.Effect<Answer | Unanswered>;
+  readonly seal: (poll: boolean, after?: string) => Effect.Effect<Answer | LiveReadUnanswered>;
   /** Every part's rows, as the read declares them (`READ.rows`). */
   readonly rows: Schema.Decoder<{ readonly [Name in Part]: readonly Row[] }>;
   /** The part whose rows stand in the pool. */
@@ -75,7 +78,7 @@ export function followLiveRead<
 
       if ("failure" in first) {
         if (first.failure === LIVE_SIGNED_OUT.failure) return false;
-        answers.unanswered();
+        answers.unanswered(first.cause);
 
         return !read.endsFollow(first.failure);
       }

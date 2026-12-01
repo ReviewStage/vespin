@@ -20,6 +20,7 @@ import {
   readTask,
   type StoredTask,
 } from "@repo/database/models/task-store";
+import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type AwaitingLineMetadata,
@@ -27,7 +28,7 @@ import {
   type LineSender,
 } from "@repo/database/models/writer";
 import type { StoredAutomationOrigin, StoredStartedFrom } from "@repo/database/schemas/agent";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import {
   firstMessageText,
@@ -49,7 +50,6 @@ import {
   type AgentSummary,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
-import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { GitHubAccess } from "@repo/features/github-repositories-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -94,11 +94,8 @@ import {
 } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
-import {
-  CursorModelCatalog,
-  offersCursor,
-  withCursorModels,
-} from "../../providers/cursor-models.js";
+import { CursorModelCatalog, withCursorModels } from "../../providers/cursor-models.js";
+import { geminiInAnyWorkspace, withGeminiModels } from "../../providers/gemini-models.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
@@ -115,7 +112,6 @@ import {
   SESSION_SEND_OUTCOME,
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
-import { experimentOnIn } from "../workspace-experiment-on.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -372,10 +368,11 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const catalog = yield* ModelCatalog;
 
-  const { preferences, keys, read } = yield* Effect.all(
+  const { preferences, keys, read, gemini } = yield* Effect.all(
     {
       preferences: hostedStoreOrUnavailable(readAccountPreferences(userId)),
       keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId)),
+      gemini: geminiInAnyWorkspace(userId),
       read: catalog.read.pipe(
         Effect.catchTag("ModelCatalogUnavailable", (unavailable) =>
           Effect.logWarning(
@@ -389,23 +386,21 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, keys));
 
-  // Note that this build's own version is the client here, since these choices are checked and listed in the service and never cross the wire whole.
-  const cursor = {
-    experimentOn:
-      preferences !== undefined && experimentOn(preferences.experiments, EXPERIMENT.CURSOR),
-    apiVersion: HOSTED_API_VERSION,
-  };
+  const cursor =
+    preferences !== undefined && experimentOn(preferences.experiments, EXPERIMENT.CURSOR);
 
   // Cursor's own list is read with the account's key only where it is offered at all and the caller wants it.
-  const offersCursorModels = offersCursor(cursor);
-  const cursorRead = offersCursorModels && cursorWanted(preferences?.agent);
+  const cursorRead = cursor && cursorWanted(preferences?.agent);
 
   const cursorModels = cursorRead ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
   const offered = yield* hostedStoreOrUnavailable(
     markedUnconnected(
       userId,
-      withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels),
+      withGeminiModels(
+        withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels),
+        gemini,
+      ),
       keys,
     ),
   );
@@ -414,7 +409,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return {
     choices: { offered, defaultChoice: stored ?? agentFallbackChoice(offered) },
-    complete: cursorRead || !offersCursorModels,
+    complete: cursorRead || !cursor,
     keys,
     permissionMode: preferences?.preferences.agentPermissionMode,
     newAgentServersOff: newAgentServersOffFrom(preferences?.preferences.newAgentServersOff),
@@ -616,7 +611,7 @@ const tasklessLandingOf = Effect.fnUntraced(function* (
   };
 });
 
-/** The task read as the account, refused as naming nothing where it reaches none, or the workspace a Start on no task names (`tasklessLandingOf`). The agent is handed the task's document or the prompt, its brief or name in place of its document where its workspace has Task descriptions off, with the replay of the agent it takes over from after either where there is one, whose brief stands for the prompt, or nothing for a blank Start on a task. */
+/** The task read as the account, refused as naming nothing where it reaches none, or the workspace a Start on no task names (`tasklessLandingOf`). The agent is handed the task's document or the prompt, with the replay of the agent it takes over from after either where there is one, whose brief stands for the prompt, or nothing for a blank Start on a task. */
 const landingOf = Effect.fnUntraced(function* (
   userId: string,
   place: StartPlace,
@@ -649,11 +644,9 @@ const landingOf = Effect.fnUntraced(function* (
     };
   }
 
-  // A workspace with Task descriptions off hands no description: the task's brief in its place, or else its name.
-  const words =
-    brief === undefined && !(yield* experimentOnIn(task.workspaceId, EXPERIMENT.DESCRIPTIONS))
-      ? (read.value.brief ?? task.name)
-      : brief;
+  // Note that a task whose description was never written hands its saved brief in its place, so a start that names no prompt still hands the assignment; one someone cleared does not bring the brief back.
+  const unwritten = task.description.body.trim() === "" && task.lastEdit === undefined;
+  const words = brief ?? (unwritten ? (read.value.brief ?? undefined) : undefined);
 
   const handed = yield* handedOf(words ?? descriptionMarkdown(task), place, fitter, noteFiles);
 
@@ -911,11 +904,11 @@ const machineOfStart = Effect.fnUntraced(function* (
 
 /**
  * The account's own Mac an agent of its is asked to run on, as a Start's
- * place and a move's (`move.ts`) admit it: refused as away where its row is
+ * place admits it: refused as away where its row is
  * gone, as `not-owner` where it is another member's, naming it and whose it
  * is, and by name where its owner removed its host.
  */
-export const ownDeviceOf = Effect.fnUntraced(function* (
+const ownDeviceOf = Effect.fnUntraced(function* (
   userId: string,
   deviceId: string | null | undefined,
 ): Effect.fn.Return<
@@ -1098,6 +1091,16 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   // Where it runs, the runtime, and the payer are decided as the agent is made, by the place it names or else its source or its starter's default, and its model, and never change.
   const where = yield* machineOfStart(userId, ask, rules.source, landing.task);
   const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked.machine);
+
+  // Note that a Gemini agent starts only in a workspace with Gemini on, since its launches run there alone (`gemini-sessions.ts`).
+  if (
+    runtime.runtime === CONVERSATION_RUNTIME.GEMINI &&
+    !(yield* hostedStoreOrUnavailable(
+      workspaceExperimentOn(landing.workspaceId, EXPERIMENT.GEMINI),
+    ))
+  ) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
 
   const placed = yield* startMachineOf(
     userId,

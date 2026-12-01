@@ -1108,6 +1108,20 @@ export function selectWorkspaceExperiment(
   return (state) => workspaceExperimentOnIn(state, workspaceId, experiment);
 }
 
+/**
+ * Whether any workspace the account is in has `experiment` on, as a
+ * `select`: for what is the member's own rather than a workspace's, as a
+ * Gemini API key is, offered where any of its workspaces may run it.
+ */
+export function selectExperimentInAnyWorkspace(
+  experiment: WorkspaceExperiment,
+): (state: AppStateSnapshot) => boolean {
+  return (state) =>
+    state.tasks.workspaces.some((workspace) =>
+      experimentOn(workspaceExperimentChoicesFrom(workspace.experiments), experiment),
+    );
+}
+
 /** One agent as the task list follows it. */
 export type FollowedAgent = ListedAgent;
 

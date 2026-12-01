@@ -20,7 +20,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { ChannelMessage, LineClamp, TIME_LOOK, Time } from "@repo/ui";
+import { ChannelMessage, TIME_LOOK, Time } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
@@ -136,6 +136,8 @@ export function FeedMessage({
   at,
   edited = false,
   reminded = false,
+  remindedAt,
+  onRemoveReminder,
   actions,
   under,
   children,
@@ -148,6 +150,10 @@ export function FeedMessage({
   edited?: boolean | undefined;
   /** Whether the reader's reminder on its thread stands on it and came due. */
   reminded?: boolean | undefined;
+  /** When that reminder was for, where known. */
+  remindedAt?: number | undefined;
+  /** Removes that reminder, which its mark's × presses; none draws no ×. */
+  onRemoveReminder?: (() => void) | undefined;
   actions: ChatMessageActions;
   under?: ReactNode;
   children: ReactNode;
@@ -167,6 +173,8 @@ export function FeedMessage({
         under={under}
         edited={edited}
         reminded={reminded}
+        remindedAt={remindedAt}
+        onRemoveReminder={onRemoveReminder}
       >
         {children}
       </ChannelMessage>
@@ -211,14 +219,14 @@ export function AskAnswerMessage({
   item,
   message,
   images,
-  clamp,
   onView,
+  onRemoveDue,
 }: {
   item: InboxItem;
   message: InboxMessage;
   images: InboxImageReads;
-  /** Whether its words stop at six lines with Show more, as a feed card's messages do. */
-  clamp: boolean;
+  /** Removes the reminders of the card it stands in that came due, which its right-click's Remove reminder presses; none where none came due. */
+  onRemoveDue?: (() => void) | undefined;
   /** Opens the thread it stands in, which Reply in thread presses; none where it stands in that thread already. */
   onView: (() => void) | undefined;
 }): React.JSX.Element {
@@ -230,6 +238,7 @@ export function AskAnswerMessage({
     files: filesByName(chips),
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
+    removeDue: onRemoveDue,
   });
 
   const words = <MessageWords itemId={item.id} message={message} images={images} />;
@@ -243,15 +252,10 @@ export function AskAnswerMessage({
         actions={actions}
       >
         <AnswerHead item={item} message={message} />
-        <Clamped clamp={clamp}>{words}</Clamped>
+        {words}
       </FeedMessage>
     </InboxPictures>
   );
-}
-
-/** A message's words, stopped at six lines with Show more where `clamp` asks, as Slack's Threads stops a long message. */
-function Clamped({ clamp, children }: { clamp: boolean; children: ReactNode }): ReactNode {
-  return clamp ? <LineClamp>{children}</LineClamp> : children;
 }
 
 /** The item's agent as its messages name it: listed, its card hung from its name, which opens it; else by the holder's name alone. */
@@ -269,18 +273,18 @@ export function HeldItemMessage({
   item,
   message,
   agent,
-  clamp,
   images,
   under,
   onView,
   onMarkUnread,
   remind,
   reminded = false,
+  remindedAt,
+  onRemoveReminder,
 }: {
   item: InboxItem;
   message: InboxMessage;
   agent: ItemWriter;
-  clamp: boolean;
   images: InboxImageReads;
   under?: ReactNode;
   onView: (() => void) | undefined;
@@ -288,6 +292,10 @@ export function HeldItemMessage({
   remind?: MessageRemind | undefined;
   /** Whether the item's reminder stands on this message and came due. */
   reminded?: boolean | undefined;
+  /** When that reminder was for, where known. */
+  remindedAt?: number | undefined;
+  /** Removes that reminder, which its mark's × presses; none draws no ×. */
+  onRemoveReminder?: (() => void) | undefined;
 }): React.JSX.Element {
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
@@ -314,13 +322,13 @@ export function HeldItemMessage({
       writer={writer}
       at={message.createdAt}
       reminded={reminded}
+      remindedAt={remindedAt}
+      onRemoveReminder={onRemoveReminder}
       actions={actions}
       under={under}
     >
       <AnswerHead item={item} message={message} />
-      <Clamped clamp={clamp}>
-        <MessageWords itemId={item.id} message={message} images={images} />
-      </Clamped>
+      <MessageWords itemId={item.id} message={message} images={images} />
     </FeedMessage>
   );
 }
@@ -329,13 +337,15 @@ export function HeldItemMessage({
  * One message of a Manager's chat thread in a feed card: its writer, and
  * its files and words as the chat draws them (`ChatMessageBody`), so a
  * picture a member's words name stands where its marker does; its words
- * stopped at six lines with Show more, and quoted into the card's box by
- * Reply over them, as the thread's tab offers.
+ * whole, and quoted into the card's box by Reply over them, as the
+ * thread's tab offers.
  */
 export function ChatThreadMessage({
   message,
   writer,
   reminded = false,
+  remindedAt,
+  onRemoveReminder,
   actions,
   under,
 }: {
@@ -343,6 +353,10 @@ export function ChatThreadMessage({
   writer: FeedWriter;
   /** Whether the reader's reminder on the thread stands on this message and came due. */
   reminded?: boolean | undefined;
+  /** When that reminder was for, where known. */
+  remindedAt?: number | undefined;
+  /** Removes that reminder, which its mark's × presses; none draws no ×. */
+  onRemoveReminder?: (() => void) | undefined;
   actions: ChatMessageActions;
   under: ReactNode;
 }): React.JSX.Element {
@@ -355,16 +369,16 @@ export function ChatThreadMessage({
           at={message.createdAt}
           edited={message.editedAt !== null}
           reminded={reminded}
+          remindedAt={remindedAt}
+          onRemoveReminder={onRemoveReminder}
           actions={actions}
           under={under}
         >
           {body.files}
           {body.words === null ? null : (
-            <LineClamp>
-              <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
-                {body.words}
-              </div>
-            </LineClamp>
+            <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+              {body.words}
+            </div>
           )}
         </FeedMessage>
       )}

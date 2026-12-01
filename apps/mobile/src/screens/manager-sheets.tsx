@@ -3,10 +3,12 @@
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
+import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { ACT_UNREACHED_WORDS, readingWords } from "@repo/features/words";
 import {
   BAR_TITLE,
   CHOICE_MARK,
+  FailedReadRow,
   FOOTER_TONE,
   GLYPH,
   glyphSymbol,
@@ -20,6 +22,7 @@ import {
   PushRow,
   Screen,
   SettingsForm,
+  TRY_AGAIN_WORDS,
   useAsyncAction,
   useColors,
   ValueRow,
@@ -29,7 +32,7 @@ import {
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { FaceSheet } from "../agents/face-ask.js";
-import { useAgentRepositories, useFollowedAgent } from "../agents/use-agent.js";
+import { useAgentRepositories, useAgentTranscript, useFollowedAgent } from "../agents/use-agent.js";
 import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useCreateManager } from "../agents/use-managers.js";
@@ -48,7 +51,7 @@ const WORDS = {
   FACE_UNPICKED: "Picked for you",
   FACE_PICKED_FOR_YOU: "One no other Manager here wears is picked for you, unless you choose one.",
   REPOSITORIES: "Repositories",
-  REPOSITORIES_HINT: "The first picked is its checkout.",
+  REPOSITORIES_HINT: "The first picked is its checkout. Pick none for a Manager in no repository.",
   MACHINE: "Machine",
   MODEL: "Model",
   EFFORT: "Effort",
@@ -60,6 +63,10 @@ const WORDS = {
   NO_REPOSITORIES: "This workspace reaches no repositories yet.",
   CLOUD: "Cloud",
 } as const;
+
+/** The repository row New Manager lets every pick go by, standing under the list. */
+const NO_REPOSITORY_ID = "no-repository";
+const NO_REPOSITORY_OPTION = { id: NO_REPOSITORY_ID, label: NO_REPOSITORY } as const;
 
 /** The page a Manager's repositories are listed on, pushed in its Settings sheet. */
 const REPOSITORIES_ROUTE = "/manager-settings/repositories";
@@ -193,12 +200,12 @@ function FaceRow({
 
 /**
  * New Manager, as a sheet over the tabs, as the desktop's card makes one:
- * its name, kept as typed; the repositories it works in, one or more, the
+ * its name, kept as typed; the repositories it works in, none or more, the
  * first picked its checkout, starting on New task's own repository until a
- * pick; where it runs, the cloud until a device is picked; its model and
+ * pick, all let go for a Manager in none, as a task may start in none; where it runs, the cloud until a device is picked; its model and
  * effort, on the account's default until a pick; and its face, none until a
  * pick, so the service picks one no other Manager of the workspace wears,
- * as the desktop's card leaves it. Create, lit once a name and a repository stand,
+ * as the desktop's card leaves it. Create, lit once a name and a repository or No repository stand,
  * makes it in the workspace the phone works in (`useCreateManager`) and,
  * once made, closes the sheet and opens the Manager's chat; a refusal says
  * why under the name and keeps the sheet, with what was picked kept for
@@ -211,7 +218,7 @@ export function NewManagerScreen() {
   const leaveThen = useCloseSheetThen();
   const workspace = useTasksWorkspace();
   const repositories = useRepositoryPick(workspace);
-  const model = useModelPick();
+  const model = useModelPick(workspace?.id);
   const create = useCreateManager(workspace?.id);
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [name, setName] = useState("");
@@ -222,37 +229,39 @@ export function NewManagerScreen() {
 
   const chosen = picks ?? (repositories.picked === undefined ? [] : [repositories.picked]);
 
-  const [first, ...rest] = chosen;
   const choice = model.shown;
   const trimmed = name.trim();
-  const ready = trimmed !== "" && first !== undefined && choice !== undefined;
+
+  // Note that a Manager in no repository is made only on No repository picked, never on a default that names none, as the desktop's card makes it.
+  const ready =
+    trimmed !== "" && (picks !== undefined || chosen.length > 0) && choice !== undefined;
 
   // A change lets the last refusal go, since it spoke of what was picked before.
   const changed = () => making.clear();
 
   const toggle = (repository: string) => {
-    setPicks(
-      chosen.includes(repository)
-        ? chosen.filter((each) => each !== repository)
-        : [...chosen, repository],
-    );
+    if (repository === NO_REPOSITORY_ID) setPicks([]);
+    else
+      setPicks(
+        chosen.includes(repository)
+          ? chosen.filter((each) => each !== repository)
+          : [...chosen, repository],
+      );
     changed();
   };
 
   const make = () => {
-    if (first === undefined || choice === undefined || trimmed === "") return;
+    if (!ready || choice === undefined) return;
 
     void making.run(() =>
-      create({ name: trimmed, repositories: [first, ...rest], runsOn, choice, face }).then(
-        (made) => {
-          if ("refused" in made) return made.refused;
+      create({ name: trimmed, repositories: chosen, runsOn, choice, face }).then((made) => {
+        if ("refused" in made) return made.refused;
 
-          // Note that the Manager's chat opens once the sheet has gone, on its own tab, as a task New task made opens.
-          leaveThen(() => router.push(onTab(iosAgentRoute(made.agentId))));
+        // Note that the Manager's chat opens once the sheet has gone, on its own tab, as a task New task made opens.
+        leaveThen(() => router.push(onTab(iosAgentRoute(made.agentId))));
 
-          return undefined;
-        },
-      ),
+        return undefined;
+      }),
     );
   };
 
@@ -294,11 +303,22 @@ export function NewManagerScreen() {
             }
             footerTone={repositories.failed === undefined ? undefined : FOOTER_TONE.FAILURE}
           >
-            {repositories.read || repositories.options.length > 0 ? (
-              <PickRows options={repositories.options} picked={chosen} onPick={toggle} />
-            ) : (
+            {repositories.read || repositories.options.length > 0 ? null : repositories.failed ===
+              undefined ? (
               <LoadingRow words={readingWords("the repositories")} />
+            ) : (
+              <FailedReadRow
+                label={repositories.failed}
+                act={TRY_AGAIN_WORDS}
+                onPress={repositories.retry}
+              />
             )}
+            {/* Note that No repository stands under the list however its read went, so a workspace with no GitHub, or one whose read failed, still makes a Manager. */}
+            <PickRows
+              options={[...repositories.options, NO_REPOSITORY_OPTION]}
+              picked={chosen.length === 0 && picks !== undefined ? [NO_REPOSITORY_ID] : chosen}
+              onPick={toggle}
+            />
           </ListSection>
           <ListSection title={WORDS.MACHINE}>
             <MenuPickRow
@@ -370,6 +390,8 @@ export function ManagerSettingsScreen() {
   const agent = useFollowedAgent(agentId);
   const repositories = useAgentRepositories(agentId, agent?.repository);
   const actions = useAgentActions(agentId, undefined);
+  // Note that the transcript is followed while Settings stands, so the model's choices move as the Manager's goal does.
+  useAgentTranscript(agentId);
   const model = useAgentModelPick(agentId);
   const [name, setName] = useState<string | undefined>(undefined);
   const [facePicking, setFacePicking] = useState(false);

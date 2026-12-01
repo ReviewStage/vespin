@@ -10,6 +10,7 @@ import {
   ChipNamesProvider,
   FailureNoticeProvider,
   KeepingProvider,
+  KeyHeardContext,
   RowPickContext,
   useColors,
 } from "@repo/ui-native";
@@ -23,6 +24,7 @@ import { withTapTraces } from "../crash-reports.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { HostProvider } from "../host/host-provider.js";
 import { InboxAttentionProvider } from "../inbox/inbox-groups.js";
+import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
@@ -173,7 +175,7 @@ const COLUMN_WIDTHS = {
   maximumSupplementaryColumnWidth: 480,
 } as const;
 
-/** The screens, under what their pictures', recordings', files', and messages' menus do, which says its failures in the notice above them, each row pick kept for the open it leads to (`row-picks.ts`), an iPad's sidebar and list columns' rows as much as its pages', and the one source every composer's `@` offers from (`MentionSourceProvider`). */
+/** The screens, under what their pictures', recordings', files', and messages' menus do, which says its failures in the notice above them, each row pick kept for the open it leads to (`row-picks.ts`) and each key a composer heard for its lag (`input-lag.ts`), an iPad's sidebar and list columns' rows as much as its pages', and the one source every composer's `@` offers from (`MentionSourceProvider`). */
 function KeptScreens() {
   return (
     <KeepingProvider keeping={useKeeping()}>
@@ -181,9 +183,11 @@ function KeptScreens() {
         <AppIconAskProvider useAsked={useAskedAppIcon}>
           <ChipNamesProvider useNames={useChipNames}>
             <RowPickContext value={notePick}>
-              <MentionSourceProvider>
-                <AppFrame />
-              </MentionSourceProvider>
+              <KeyHeardContext value={noteKey}>
+                <MentionSourceProvider>
+                  <AppFrame />
+                </MentionSourceProvider>
+              </KeyHeardContext>
             </RowPickContext>
           </ChipNamesProvider>
         </AppIconAskProvider>

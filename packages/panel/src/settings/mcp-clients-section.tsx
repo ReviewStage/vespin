@@ -552,6 +552,7 @@ export function McpSection(): React.JSX.Element {
         <ReadFailed
           line={PAGE_LINE.READ_FAILED}
           surface={FAILURE_SURFACE.MCP_CLIENTS_READ}
+          error={read.error}
           onRetry={() => retry.mutate()}
         />
       ) : (

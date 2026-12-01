@@ -591,7 +591,8 @@ async function agentMediaSource(
   const kept = keptMedia(AGENT_MEDIA_PREFIX, pictureId);
 
   if (kept !== undefined) {
-    if (kept.kind === KEPT_MEDIA.PICTURE) shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, kept.bytes);
+    if (kept.kind === KEPT_MEDIA.PICTURE)
+      shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, { bytes: kept.bytes });
 
     return kept.uri;
   }
@@ -608,7 +609,7 @@ async function agentMediaSource(
   // Note that a picture is written to the app's caches and drawn from its file, so the page holds its address rather than its bytes, and the system's image cache holds what it decodes; a type no file can be named for keeps its `data:` address.
   const written = await cachedPicture(AGENT_MEDIA_PREFIX, pictureId, read.contentType, read.base64);
 
-  shown(PRODUCT_PICTURE_FROM.READ, askedAt, base64Bytes(read.base64));
+  shown(PRODUCT_PICTURE_FROM.READ, askedAt, { bytes: base64Bytes(read.base64) });
 
   return written ?? `data:${read.contentType};base64,${read.base64}`;
 }
@@ -767,7 +768,7 @@ export function useSentFiles(files: readonly ShownFile[]): SentFileSources {
     // Note that `round` is read so a retry, which forgets the file's ask, writes it again.
   }, [files, round]);
 
-  const retry = (message: string, key: string) => {
+  const retry = useCallback((message: string, key: string) => {
     asked.current.get(message)?.delete(key);
     setWritten((held) => {
       const next = new Map(held);
@@ -778,9 +779,15 @@ export function useSentFiles(files: readonly ShownFile[]): SentFileSources {
       return next;
     });
     setRound((at) => at + 1);
-  };
+  }, []);
 
-  return { source: (message, key) => written.get(message)?.get(key), retry };
+  // Note that the sources are read through one function a writing, so the rows that draw a file's chip are drawn again only as a file lands.
+  const source = useCallback(
+    (message: string, key: string) => written.get(message)?.get(key),
+    [written],
+  );
+
+  return useMemo(() => ({ source, retry }), [source, retry]);
 }
 
 /** A cut part's whole read as held: the size it was asked at, and how it stands. */
@@ -888,7 +895,7 @@ export function useWholeParts(agentId: string, callId?: string): WholeParts {
 /** How a page's read stands: on its way, read with its HTML, or not answered. */
 type PageRead =
   | { readonly reading: true }
-  | { readonly html: string; readonly title: string }
+  | { readonly html: string; readonly title: string; readonly version: number }
   | { readonly failed: true };
 
 /** The version a page is read at where its opener named none, as a link opens it: the newest the service holds. */
@@ -937,7 +944,7 @@ export function usePageHtml(
         if ("page" in answer) standing.current = answer.page.version;
         setRead(
           "page" in answer
-            ? { html: answer.page.html, title: answer.page.title }
+            ? { html: answer.page.html, title: answer.page.title, version: answer.page.version }
             : { failed: true },
         );
       },

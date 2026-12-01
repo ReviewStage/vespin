@@ -11,7 +11,6 @@ import {
   FeedCard,
   FeedCardSkeleton,
   IconButton,
-  LineClamp,
   NewMessagesRule,
   SKELETON_KIND,
   Skeleton,
@@ -99,12 +98,10 @@ function FeedCards(): React.JSX.Element {
               name="Release manager"
               at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
             >
-              <LineClamp>
-                <Text>
-                  Every check on the release branch passed. Cut the release tonight, or wait for the
-                  invitations fix to land first?
-                </Text>
-              </LineClamp>
+              <Text>
+                Every check on the release branch passed. Cut the release tonight, or wait for the
+                invitations fix to land first?
+              </Text>
             </ChannelMessage>
             <div className="ps-channel-text text-caption">
               <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => {}}>
@@ -144,6 +141,31 @@ function FeedCards(): React.JSX.Element {
                 Show fewer replies
               </TextButton>
             </div>
+          </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="feed-card-reminder"
+        title="A card a reminder brought back: the clock, Reminder, and when it was for after its place in the attention ink, and the message it was set on tinted and marked with the same time"
+      >
+        <div className="catalog-frame">
+          <FeedCard
+            place="Expire invitations after a week"
+            onOpenPlace={() => {}}
+            unread
+            need="Reminder"
+            reminder={{ at: SENT_AT }}
+            actions={<Actions unread />}
+          >
+            <ChannelMessage
+              avatar={ADA_AVATAR}
+              name="Ada Lovelace"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+              reminded
+              remindedAt={SENT_AT}
+            >
+              <Text>Should an invitation expire after a week, or a month?</Text>
+            </ChannelMessage>
           </FeedCard>
         </div>
       </CatalogSection>

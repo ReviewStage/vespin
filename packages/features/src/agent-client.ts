@@ -72,6 +72,10 @@ import {
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
+  type GeminiPlanCodeParams,
+  type GeminiPlanLoginParams,
+  type GeminiPlanPollAnswerView,
+  type GeminiPlanStartAnswerView,
   type GitHubTokenAnswerView,
   type GitHubTokenSaveParams,
   type HostDoneAnswerView,
@@ -135,7 +139,6 @@ import {
   type AgentPinRequest,
   type AgentQueueChange,
   type AgentRenameRequest,
-  type AgentRunsOnRequest,
   type AgentServersRequest,
   type AgentStartRequest,
   agentChatSendRequestSchema,
@@ -221,6 +224,8 @@ import {
 } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
+  geminiPlanLoginCodeRequestSchema,
+  geminiPlanLoginRequestSchema,
   type ModelApiProvider,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
@@ -754,6 +759,44 @@ export class HostedAgentClient {
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
     return hostedCall(this.#hosted.account.cancelChatGptDeviceLogin, admitted);
+  }
+
+  /** A Google AI plan's login through `agy`'s own login begun in a sandbox of the account's: the login to wait on. */
+  startGeminiPlanLogin(): Effect.Effect<GeminiPlanStartAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.account.startGeminiPlanLogin, undefined);
+  }
+
+  /** How a Google AI plan's login stands, the address to sign in at while it waits for the code, and the keys once it connected; a login id the service would refuse by shape never travels. */
+  pollGeminiPlanLogin(
+    params: GeminiPlanLoginParams,
+  ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.pollGeminiPlanLogin, admitted);
+  }
+
+  /** The code Google showed handed to the login's `agy`, answering how the login then stands; a code the service would refuse by shape never travels. */
+  sendGeminiPlanLoginCode(
+    params: GeminiPlanCodeParams,
+  ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginCodeRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.sendGeminiPlanLoginCode, admitted);
+  }
+
+  /** A Google AI plan's login withdrawn with its sandbox, answering how it then stands; a login id the service would refuse by shape never travels. */
+  cancelGeminiPlanLogin(
+    params: GeminiPlanLoginParams,
+  ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.cancelGeminiPlanLogin, admitted);
   }
 
   /**
@@ -1549,21 +1592,6 @@ export class HostedAgentClient {
     actionId: string,
   ): Effect.Effect<AgentRunActionStopAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.agents.stopRunAction, { id: agentId, action: actionId });
-  }
-
-  /** Moves one agent to another place in the same agent, answering it as it then stands. */
-  move(
-    agentId: string,
-    runsOn: AgentRunsOnRequest,
-  ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    return Effect.map(
-      hostedCall(
-        this.#hosted.agents.move,
-        { params: { id: agentId }, body: { runsOn } },
-        { as: AGENT_NOT_FOUND_RENAMES },
-      ),
-      unansweredBare,
-    );
   }
 
   /** Starts one agent's harness on a fresh session in the same agent, answering it as it then stands. */

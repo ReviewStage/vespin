@@ -11,8 +11,8 @@ import { Clock, type Context, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { repositoryPinsProcedures } from "./repository-pins-procedures.js";
 
 /**
@@ -62,7 +62,7 @@ const answer = (bearers: ReadonlyMap<string, string>, request: Request) =>
       Effect.provide(ANALYTICS.layer),
     )) as Context.Context<WebServices>;
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       repositoryPins: repositoryPinsProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(

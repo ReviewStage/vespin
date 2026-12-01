@@ -3,7 +3,7 @@
  *
  * A Manager is an agent of kind `manager` on no task, standing in one
  * workspace and working in the repositories it names, the first of them its
- * checkout. Its name is its title from the start, which no generated title
+ * checkout, or in none, as a task may start in none. Its name is its title from the start, which no generated title
  * replaces. It runs where `runsOn` says, on the model and effort named, and
  * the account that makes it is its owner. It wears the face the request
  * picks, or else one the service picks for it. The answer is a Start's
@@ -24,7 +24,7 @@ export const MANAGER_BOUNDS = {
 
 /**
  * A Manager to make: the key a retry carries again, the workspace it stands
- * in, its name, its repositories (one or more, each once, the first its
+ * in, its name, its repositories (none or more, each once, the first its
  * checkout), where it runs, its model and effort, and the face it wears,
  * the service's pick where none is named.
  */
@@ -32,7 +32,7 @@ export const managerCreateRequestSchema = EffectSchema.Struct({
   idempotencyKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
   workspaceId: workspaceIdSchema,
   name: trimmedText(AGENT_BOUNDS.MAX_TITLE_CHARS),
-  repositories: EffectSchema.NonEmptyArray(githubRepositoryFullNameSchema).check(
+  repositories: EffectSchema.Array(githubRepositoryFullNameSchema).check(
     EffectSchema.isMaxLength(MANAGER_BOUNDS.MAX_REPOSITORIES),
     EffectSchema.isUnique(),
   ),

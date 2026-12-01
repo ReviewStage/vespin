@@ -13,9 +13,9 @@ import {
   SERVER_EVENT,
 } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { taskFilesProcedures } from "./task-files-procedures.js";
 
 /**
@@ -53,7 +53,7 @@ const handleAs = (userId: string, path: string, init: RequestInit = {}) =>
       Effect.provide(ANALYTICS.layer),
     )) as Context.Context<WebServices>;
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       taskFiles: taskFilesProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(

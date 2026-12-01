@@ -2,8 +2,7 @@
 
 import assert from "node:assert/strict";
 import { DESCRIPTION_ACTOR, type Task } from "@repo/features/task-wire";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import {
   DIAGRAM_APPEARANCE,
   DIAGRAM_DRAWING,
@@ -115,11 +114,7 @@ async function drawn(node: ReactElement): Promise<HTMLElement> {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
-  act(() =>
-    root.render(
-      withExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS), onSideBundles(bundles, node)),
-    ),
-  );
+  act(() => root.render(withExperiments(NO_EXPERIMENTS, onSideBundles(bundles, node))));
   await settle();
 
   return container;
@@ -260,7 +255,7 @@ test("a diagram bundle that failed to load says so with Retry, which imports it 
   act(() =>
     root.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         onSideBundles(
           unloaded,
           createElement(DescriptionBody, { task: taskWith(mermaidFence(code)) }),

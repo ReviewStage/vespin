@@ -346,6 +346,7 @@ export function useAppReadyCount(shown: boolean): void {
           started_ms: started,
           screens_ms: screens,
           inbox_ms: inbox,
+          kept_rows_ms: phase(LAUNCH_PHASE.KEPT_ROWS),
           active_ms: activeAt,
           first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
         }),

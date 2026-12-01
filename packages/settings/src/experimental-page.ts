@@ -29,29 +29,23 @@ export const EXPERIMENTAL_WORDS = {
 
 /** What turning each workspace experiment on or off changes for everyone in `workspace`, as its question says it. */
 const FLIP_WORDS = {
-  [EXPERIMENT.MANAGERS]: {
-    on: (workspace: string) =>
-      `Lets everyone in ${workspace} start Managers, long-lived agents that delegate work across the workspace to agents they start and follow.`,
-    off: (workspace: string) =>
-      `Hides Managers for everyone in ${workspace} and stops anyone from starting a new one.`,
-  },
   [EXPERIMENT.REPLY_BUTTONS]: {
     on: (workspace: string) =>
       `Lets agents in ${workspace} put suggestions in their replies, each of a new agent or a message to a running one, which someone opens filled in, edits, and sends.`,
     off: (workspace: string) =>
       `Stops agents in ${workspace} from making suggestions, draws the ones already in replies as plain links, and stops any from being sent.`,
   },
-  [EXPERIMENT.DESCRIPTIONS]: {
+  [EXPERIMENT.HARNESS_SWITCH]: {
     on: (workspace: string) =>
-      `Shows each task's description, its comments and version history to everyone in ${workspace}, and has agents keep descriptions current as they work.`,
+      `Lets members in ${workspace} move an agent to another provider's model mid-chat, where it goes on in a fresh session with the chat so far as history.`,
     off: (workspace: string) =>
-      `Hides task descriptions, their comments and version history for everyone in ${workspace}, and stops agents from reading or writing them.`,
+      `Stops agents in ${workspace} from moving to another provider's model; an agent already moved stays on the one it moved to.`,
   },
-  [EXPERIMENT.MEMORY]: {
+  [EXPERIMENT.GEMINI]: {
     on: (workspace: string) =>
-      `Lets agents in ${workspace} keep settled facts about how your team works and recall them in later work, reviewed in Settings › Memory.`,
+      `Lets members in ${workspace} start agents on Gemini's models, each on their own Gemini API key.`,
     off: (workspace: string) =>
-      `Stops agents in ${workspace} from keeping or recalling memories, and hides Settings › Memory for everyone.`,
+      `Stops members in ${workspace} from starting agents on Gemini's models; a Gemini agent already there finishes the turn it is on, then takes no message until it is on again.`,
   },
 } as const satisfies Record<
   WorkspaceExperiment,

@@ -1,4 +1,4 @@
-// agent-screens.tsx -- one agent's page, its transcript live under the system's header naming it, its held calls answered, its composer, or Unarchive in its place while it is archived, the line its transcript ends on once its turn was stopped or failed with the press that goes on from it, with its + of Photos and MCP servers and its model chip, whose sheet holds its model, effort, Fast and permission mode, its ⋯ menu, its run actions, its Move to › and its Permanently delete among it, a page it showed, opened whole, and the sheet of its listening ports.
+// agent-screens.tsx -- one agent's page, its transcript live under the system's header naming it, its held calls answered, its composer, or Unarchive in its place while it is archived, the line its transcript ends on once its turn was stopped or failed with the press that goes on from it, with its + of Photos and MCP servers and its model chip, whose sheet holds its model, effort, Fast and permission mode, its ⋯ menu, its run actions and its Permanently delete among it, a page it showed, opened whole, and the sheet of its listening ports.
 
 import { DENIES_WAITING } from "@repo/features/agent-approval-model";
 import { computerAppsOf, TRANSCRIPT_EMPTY_LINE } from "@repo/features/agent-parts";
@@ -10,6 +10,7 @@ import {
 } from "@repo/features/agent-ports-model";
 import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import {
+  AGENT_BRIEF,
   AGENT_KIND,
   type AgentOverviewPullRequest,
   type AgentPullRequest,
@@ -50,16 +51,15 @@ import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { MESSAGE_SUGGESTION_REFUSAL, sentOf } from "@repo/features/suggestion-model";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
+import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
   selectAgentPinned,
-  selectExperiment,
   selectInboxReader,
   selectWorkspaces,
-  workspaceExperimentOnIn,
+  shareAppState,
 } from "@repo/host/app-state-reads";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -86,6 +86,7 @@ import {
   type Glyph,
   glyphSymbol,
   HeadNote,
+  keptMembers,
   ListSection,
   MentionSuggestions,
   MenuRow,
@@ -118,6 +119,7 @@ import {
   useAnnounced,
   useChipMarkOf,
   useColors,
+  useKept,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   withEndLine,
@@ -180,7 +182,6 @@ import {
   useAgentComposer,
 } from "../agents/use-agent-composer.js";
 import { useAgentEndLine } from "../agents/use-agent-end-line.js";
-import { useAgentMove } from "../agents/use-agent-move.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { useAgentRun } from "../agents/use-agent-run.js";
@@ -189,7 +190,7 @@ import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
-import { useChatFaces, useManagerChatLooks, useManagersListed } from "../agents/use-managers.js";
+import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
 import {
@@ -200,11 +201,13 @@ import {
   useSuggestionSender,
 } from "../agents/use-suggestions.js";
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
+import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
+import { useMemberFaces } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
@@ -213,6 +216,7 @@ import {
   usePullRequestsRead,
   usePullRequestWrites,
 } from "../pull-requests/use-pull-request.js";
+import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
@@ -250,7 +254,6 @@ const MENU_WORDS = {
   UNPIN: "Unpin",
   ARCHIVE: "Archive",
   UNARCHIVE: "Unarchive",
-  MOVE_TO: "Move to",
   DELETE: "Permanently delete",
   OVERVIEW: "Overview",
   SETTINGS: "Settings…",
@@ -407,11 +410,7 @@ function agentFirstBar(
       : {
           more: FIRST_MORE,
           hideThread: undefined,
-          overview:
-            agent.kind === AGENT_KIND.MANAGER &&
-            workspaceExperimentOnIn(state, agent.workspaceId, EXPERIMENT.MANAGERS)
-              ? NO_PRESS
-              : undefined,
+          overview: agent.kind === AGENT_KIND.MANAGER ? NO_PRESS : undefined,
           archive: reads.regular
             ? { archived: agent.archivedAt !== undefined, onPress: NO_PRESS }
             : undefined,
@@ -693,6 +692,7 @@ function AgentComposerArea({
   /** The apps the agent uses on the reader's Mac this turn; none where its turn used none. */
   readonly apps: AppsDock | undefined;
 }) {
+  rigAgentDrawn("composer");
   const threadsLine = useAgentThreadsLine(id);
   const composer = useAgentComposer(id, agent, transcript, status, messageSent, suggested);
   rigBusyRender(composer.words !== "");
@@ -909,6 +909,8 @@ const AgentConversation = memo(function AgentConversation({
   /** The message a link names, which the page lands on once it holds it. */
   readonly message?: string | undefined;
 }) {
+  rigAgentDrawn("page");
+  useRigAgentLoad();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const onTab = useOnTab();
@@ -980,10 +982,6 @@ const AgentConversation = memo(function AgentConversation({
   const held = useAgentTranscript(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
-  // A goal's notices stand behind the Goals experiment, as the panel's do.
-  const goalsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.GOALS) }).data === true;
-
   const address = useAgentAddress(id, shown?.workspaceId, shown?.taskId ?? undefined);
   const messageLink = useMessageLink(id, shown?.workspaceId);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
@@ -997,6 +995,9 @@ const AgentConversation = memo(function AgentConversation({
   const run = useAgentOrigin(id, automated);
   const automationAddress = useAutomationAddress(shown?.automationId, shown?.workspaceId);
   const placeAddress = usePlaceAddress(shown?.workspaceId);
+  // Note that a teammate whose call no line of theirs names yet is named from the agent's workspace's members, as the panel's call mark names them.
+  const memberFace = useMemberFaces(shown?.workspaceId);
+  const memberName = useCallback((userId: string) => memberFace(userId)?.name, [memberFace]);
 
   // Note that the run's card stands on the transcript's first line, so it waits until no older page is left to read.
   const origin = useMemo(
@@ -1033,7 +1034,7 @@ const AgentConversation = memo(function AgentConversation({
     [agent?.repository, openLink],
   );
 
-  // Note that the chat stands an ask waiting on another member held under its message, and draws no answer, which its thread's page lays in.
+  // Note that the chat stands an ask waiting on another member held under its message, and draws no answer, which its thread's page lays in, though each thread's summary counts and faces it.
   const askDrawing = useChatAskDrawing({
     agentId: chat ? id : undefined,
     thread: undefined,
@@ -1091,6 +1092,7 @@ const AgentConversation = memo(function AgentConversation({
             newAfter: chatMark.newAfter,
             newOverOwn: chatMark.newOverOwn,
             threadReasons,
+            asks: askDrawing.asks,
             // Note that the greeting stands over the chat's first message, so it waits until no older page is left to read, as the panel draws it above its first message.
             greeting:
               shown !== undefined && chatPage.before === undefined
@@ -1114,6 +1116,7 @@ const AgentConversation = memo(function AgentConversation({
       chatMark.newAfter,
       chatMark.newOverOwn,
       threadReasons,
+      askDrawing.asks,
     ],
   );
 
@@ -1123,6 +1126,8 @@ const AgentConversation = memo(function AgentConversation({
   // Where each of the agent's workers stands as its own session reads, and when each its newest turn waits on began, by the call that started it, which its row says over the call's own state.
   const subagents = transcript?.word?.subagents;
   const workerStarts = transcript?.word?.delegations;
+  // The voice calls standing on the agent, each marking its start from the moment it opens, as the panel's do.
+  const calls = transcript?.word?.calls;
 
   const workers = useMemo(
     () =>
@@ -1157,13 +1162,13 @@ const AgentConversation = memo(function AgentConversation({
             brief: fromStart ? shown?.brief : undefined,
             placeAddress,
             waitingCalls,
-            goalsOn,
             workers,
             delegations,
+            calls,
+            memberName,
           }),
     [
       chat,
-      goalsOn,
       waitingCalls,
       messages,
       sending,
@@ -1178,10 +1183,13 @@ const AgentConversation = memo(function AgentConversation({
       placeAddress,
       workers,
       delegations,
+      calls,
+      memberName,
     ],
   );
 
-  const items = chatItems ?? transcriptRows ?? NONE_SHOWN;
+  // Note that the rows are built afresh on each move of the document, a working agent's several times a second, so each is kept as the row it stood as where it is built the same, and every read of the rows, and every row the list draws, moves only where the turn moved.
+  const items = useKept(chatItems ?? transcriptRows ?? NONE_SHOWN, shareAppState);
 
   // A call opened on an answer its page carried cut reads it whole.
   const cuts = useMemo(() => openCuts(items), [items]);
@@ -1206,9 +1214,13 @@ const AgentConversation = memo(function AgentConversation({
   const dockIds = useMemo(() => appsDockMediaIds(inUse), [inUse]);
 
   // Note that every picture and recording of the transcript is handed to its row by its id, which it reads where it is drawn, so one landing draws that piece alone and never this page, whose rows may hold an open long-press menu; a sound clip alone is read here, as the file it plays from.
-  const addressed = useMemo(
-    () => new Set([...shownPictureIds(items), ...shownRecordingIds(items)]),
-    [items],
+  // Note that the ids, and the calls drawn below, are kept while they stand the same, since the rows move on each change of a working turn while these seldom do, and the rows read both through what they key.
+  const addressed = useKept(
+    useMemo(
+      (): ReadonlySet<string> => new Set([...shownPictureIds(items), ...shownRecordingIds(items)]),
+      [items],
+    ),
+    keptMembers,
   );
 
   const mediaIds = useMemo(
@@ -1217,7 +1229,12 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const sentFiles = useSentFiles(useMemo(() => shownFiles(items), [items]));
-  const drawn = useMemo(() => drawnCallIds(items), [items]);
+
+  const drawn = useKept(
+    useMemo(() => drawnCallIds(items), [items]),
+    keptMembers,
+  );
+
   const approvals = useAgentApprovals(agent, id, drawn);
   const waitingWords = approvals.waiting?.words;
   // The rows as the list draws them, the working line saying the agent waits on the member while a call does.
@@ -1311,6 +1328,15 @@ const AgentConversation = memo(function AgentConversation({
 
   const title = cardTitle(barWords, useTitleLinkNames(barWords)) || UNLISTED_AGENT;
 
+  // Note that the agent's turns and the lines sent to it stand as flat messages under their writers, the agent named as its bar names it.
+  const writers = useTranscriptWriters({
+    name: title,
+    harness: agent === undefined ? undefined : providerOf(agent.model),
+    face: shown?.face,
+    readerId,
+    workspaceId: shown?.workspaceId,
+  });
+
   useScreenActivity((workspaces) =>
     shown === undefined || shown.taskId === null
       ? undefined
@@ -1385,9 +1411,8 @@ const AgentConversation = memo(function AgentConversation({
   const box = useAgentBox(id, agent);
 
   // Note that the newest refusal of the page's own acts stands over the field, so a server's switch refused after a Pin says its own words rather than the older one's.
-  const move = useAgentMove(agent);
 
-  const note = useNewestNote([actions.note, move.note, transcriptCopy.note, ...box.notes]);
+  const note = useNewestNote([actions.note, transcriptCopy.note, ...box.notes]);
 
   // Note that Copy transcript waits only for the transcript's first answer, failed or not, since the copy reads the whole transcript itself.
   const copiable = held !== undefined;
@@ -1401,8 +1426,8 @@ const AgentConversation = memo(function AgentConversation({
       ? undefined
       : () => router.push(onTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId })));
 
-  // Note that a Manager's overview stands beside its chat on the desktop; here it is pushed from the bar, where the workspace lists its Managers.
-  const overviewShown = useManagersListed(shown?.workspaceId) && chat;
+  // Note that a Manager's overview stands beside its chat on the desktop; here it is pushed from the bar.
+  const overviewShown = shown !== undefined && chat;
 
   const openSettings = () => router.push({ pathname: "/manager-settings", params: { agent: id } });
 
@@ -1413,7 +1438,12 @@ const AgentConversation = memo(function AgentConversation({
   // Note that ⋯ stands only once it holds something to do, so a page still reading its agent never offers a copy of nothing.
   const copyable = address !== undefined || copiable;
   const openable = address !== undefined || agent !== undefined;
-  const talk = useAgentTalk(id, taskId);
+  // Note that Talk is handed the agent's task as it stands, null for a Manager on no task, as the panel's box is, so a Manager's chat takes calls too.
+  const talk = useAgentTalk(id, shown?.taskId);
+  // Note that an agent started blank says what it waits on rather than that it holds nothing, as the panel's does: the reader's call into it connecting, a call listening for its first words, or its first message.
+  const blank = shown?.brief === AGENT_BRIEF.BLANK && origin === undefined;
+  const callStands = (calls?.length ?? 0) > 0;
+  const emptyLine = blank ? blankAgentLine(callStands, talk.stage) : TRANSCRIPT_WORDS.EMPTY;
   const otherCall = useStandingCallCard(id);
 
   // Note that only a message the chat holds is edited in place, never one still on its way or refused, which goes by its send's key.
@@ -1534,6 +1564,24 @@ const AgentConversation = memo(function AgentConversation({
   const continueAgent = () =>
     router.push({ pathname: "/start-agent", params: { task: taskId, continueOf: id } });
 
+  // Note that what a row reads is made once for as long as what it reads stands, so a move of the turn draws only the rows it moved (`AgentTranscript`).
+  const mediaSource = useCallback(
+    (mediaId: string) =>
+      addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId),
+    [addressed, pictures.refOf, media.sources],
+  );
+
+  const pullRequestActs = useCallback(
+    (item: { readonly url: string }) => {
+      const key = keyOf(item.url);
+
+      return key === undefined || cardMergeOf(offers(key)) === undefined
+        ? []
+        : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
+    },
+    [keyOf, offers],
+  );
+
   // Note that the transcript ends on the line its stopped or failed turn ends on, with the press that goes on from it, as the panel's does, so Continue stands there rather than over the composer.
   const endLine = useAgentEndLine({
     agentId: id,
@@ -1591,11 +1639,7 @@ const AgentConversation = memo(function AgentConversation({
           reveal={reveal}
           head={null}
           empty={{
-            title: failed
-              ? TRANSCRIPT_WORDS.FAILED
-              : read
-                ? TRANSCRIPT_WORDS.EMPTY
-                : TRANSCRIPT_WORDS.READING,
+            title: failed ? TRANSCRIPT_WORDS.FAILED : read ? emptyLine : TRANSCRIPT_WORDS.READING,
             symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
             loading: !failed && !read,
             readFailed: failed,
@@ -1610,9 +1654,7 @@ const AgentConversation = memo(function AgentConversation({
           onOpenLink={openLink}
           onToggle={(item) => setToggles((held) => toggledAt(held, item))}
           onOpenPage={openPage}
-          mediaSource={(mediaId) =>
-            addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
-          }
+          mediaSource={mediaSource}
           fileSource={sentFiles.source}
           onRetryFile={sentFiles.retry}
           onRetryMedia={(mediaId) =>
@@ -1625,6 +1667,8 @@ const AgentConversation = memo(function AgentConversation({
           messageGroups={reminders.groups}
           messageReminded={reminders.reminded}
           channel={chatFaces?.faces}
+          // Note that a Manager's chat names its writers by its own faces (`channel`).
+          writers={chat ? undefined : writers}
           onOpenChatThread={chat ? openChatThread : undefined}
           onReact={chat ? reacting.react : undefined}
           chatAsk={chat ? askDrawing.chatAsk : undefined}
@@ -1634,13 +1678,7 @@ const AgentConversation = memo(function AgentConversation({
           onEndPress={endLine.onPress}
           undelivered={undelivered}
           onOpenPullRequest={(item) => openPullRequest(item.url)}
-          pullRequestActs={(item) => {
-            const key = keyOf(item.url);
-
-            return key === undefined || cardMergeOf(offers(key)) === undefined
-              ? []
-              : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
-          }}
+          pullRequestActs={pullRequestActs}
           usageLimitReset={resetCredit.reset}
         />
       </ChipMarkProvider>
@@ -1816,23 +1854,7 @@ const AgentConversation = memo(function AgentConversation({
                   ],
           },
           {
-            // Note that Move to stands before Archive, as the panel's menu stands them.
             items: [
-              ...(agent === undefined || move.places === undefined
-                ? []
-                : [
-                    {
-                      label: MENU_WORDS.MOVE_TO,
-                      symbol: GLYPH.MOVE,
-                      choices: [],
-                      actions: move.places.map((place) => ({
-                        label: place.label,
-                        symbol: place.glyph,
-                        detail: place.detail,
-                        onPress: place.onPress,
-                      })),
-                    },
-                  ]),
               ...(agent === undefined || barActs
                 ? []
                 : [

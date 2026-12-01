@@ -25,6 +25,7 @@ import {
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
+import { sameFailureFacts } from "@repo/features/failure-facts";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { issueAddressOf, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
@@ -164,7 +165,7 @@ import { droppedRowsCount } from "./dropped-rows.js";
 import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
 import type { HostMethodTable } from "./gateway-door.js";
-import { heldFetch } from "./held-fetch.js";
+import { heldFetch, unfetched } from "./held-fetch.js";
 import { heldTaskReads } from "./held-task-reads.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -938,9 +939,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     focus: dependencies.focus,
     fetch: (workspace) =>
-      Effect.map(
+      Effect.flatMap(
         served(client.repositories(workspace === EVERY_WORKSPACE ? undefined : workspace)),
-        (listed) => (listed.ok ? Option.some(listed.answer) : Option.none()),
+        (listed) =>
+          listed.ok ? Effect.succeed(Option.some(listed.answer)) : unfetched(listed.cause),
       ),
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
   });
@@ -1790,14 +1792,21 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
               ),
               (sealed) =>
                 "failure" in sealed
-                  ? { failure: sealed.failure, gone: sealed.failure === LIVE_SIGNED_OUT.failure }
+                  ? {
+                      failure: sealed.failure,
+                      ...("cause" in sealed && sealed.cause !== undefined
+                        ? { cause: sealed.cause }
+                        : undefined),
+                      gone: sealed.failure === LIVE_SIGNED_OUT.failure,
+                    }
                   : sealed,
             ),
       // Note that an answer's read standing rides the list it draws, so a window is told both at once.
       take: (rows, standing, { taskWorkspaces, liveSince } = {}) =>
         Effect.gen(function* () {
+          const { listFailure: _answered, ...held } = view;
           view = {
-            ...view,
+            ...held,
             listStatus: TASKS_READ.READY,
             live: HOST_LIVE.LIVE,
             ...(taskWorkspaces === undefined ? undefined : { taskWorkspaces }),
@@ -1835,7 +1844,20 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           yield* resendQueued;
         }),
       // A list that could not be read says so beside the tasks it already drew rather than emptying them. Note that it says nothing of the service's reach, which the network watch hears from every call, because a read the service refused was still answered.
-      failed: () => write({ listStatus: TASKS_READ.FAILED }),
+      failed: (cause) => {
+        // Note that a failure the list already stands failed with leaves it as it is, so a window reports a run of the same failure once, and another failure, as the service's own after a read the network cut off, anew.
+        if (view.listStatus === TASKS_READ.FAILED && sameFailureFacts(view.listFailure, cause)) {
+          return;
+        }
+
+        const { listFailure: _earlier, ...held } = view;
+        view = {
+          ...held,
+          listStatus: TASKS_READ.FAILED,
+          ...(cause === undefined ? undefined : { listFailure: cause }),
+        };
+        publish();
+      },
       // A list that may be behind keeps drawing what it had, and says it is catching up until the next lands.
       behind: () => write({ live: HOST_LIVE.CATCHING_UP }),
       onTxWait: (wait) => {

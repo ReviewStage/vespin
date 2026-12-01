@@ -23,8 +23,8 @@ import { type Context, Effect, Layer, Option, Redacted } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { eventsProcedures } from "./events-procedures.js";
 
 const EVENTS = "https://app.test/api/events";
@@ -121,7 +121,7 @@ function bytes(
       ),
     );
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       events: eventsProcedures({
         resolveUserId: (asked) =>
           Effect.sync(() => {

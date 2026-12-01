@@ -102,7 +102,8 @@ function CompactRow(): React.JSX.Element {
       <ReactionChip
         emoji="🚀"
         count={1}
-        label="1 reacted with rocket"
+        label="Ada Lovelace reacted with :rocket:"
+        card={{ who: "Ada Lovelace", what: "reacted with :rocket:" }}
         reacted={false}
         onPress={() => undefined}
       />

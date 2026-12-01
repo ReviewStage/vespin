@@ -61,7 +61,7 @@ import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve, useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
-import { useChatFaces, useManagerThreadLooks } from "../agents/use-managers.js";
+import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -325,6 +325,9 @@ export function ManagerThread({
     return Math.max(...held.map((each) => each.createdAt));
   }, [chatPage?.messages, root]);
 
+  // Note that New is taken before the looks below move the reader's mark, as the page comes to the front.
+  const newLine = useThreadNewLine(id, root, chatView, readerId);
+
   useManagerThreadLooks(
     newestAt === undefined || shown?.kind !== AGENT_KIND.MANAGER ? undefined : id,
     root,
@@ -363,6 +366,7 @@ export function ManagerThread({
             placeAddress,
             threadReasons,
             asks: askDrawing.asks,
+            newLine,
           }),
     [
       chatPage,
@@ -376,6 +380,7 @@ export function ManagerThread({
       placeAddress,
       threadReasons,
       askDrawing.asks,
+      newLine,
     ],
   );
 

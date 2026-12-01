@@ -153,12 +153,10 @@ import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
 import { LinkWorkspaceProvider, openInTabOf } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { unreadShown } from "../failure-report.js";
+import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
-import { MERGE_QUEUE_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
-import { useMergeQueueOn } from "../merge-queue-route.js";
 import {
   endWindowSpan,
   leaveWindowSpan,
@@ -171,12 +169,10 @@ import {
   type AutomationsDoor,
   type BoardDoor,
   type InboxDoor,
-  type MergeQueueDoor,
   useAdminDoor,
   useAutomationsDoor,
   useBoardDoor,
   useInboxDoor,
-  useMergeQueueDoor,
 } from "../places/routed-doors.js";
 import { ROUTED_PLACE, useWindowPlaceOf } from "../places/routed-places.js";
 import type { NavigationHistory } from "../places/window-history.js";
@@ -2075,32 +2071,6 @@ function SidebarAutomationsRow({
   );
 }
 
-/**
- * The Merge queue page's row, after the Automations page's. It draws no
- * count, since counting would read every repository's queue as the window
- * opens.
- */
-function SidebarMergeQueueRow({
-  current,
-  disabled,
-  onOpen,
-}: {
-  current: boolean;
-  disabled: boolean;
-  onOpen: () => void;
-}): React.JSX.Element {
-  return (
-    <NavItem
-      icon={<GLYPH.QUEUED />}
-      current={current ? NAV_CURRENT.PAGE : undefined}
-      disabled={disabled}
-      onClick={onOpen}
-    >
-      {MERGE_QUEUE_WORDS}
-    </NavItem>
-  );
-}
-
 // Note that the places' rows and the foot are drawn again only as what they show moves,
 // handed steady doors (`placeDoors`), because the column is drawn again on
 // every step between tasks, which moves none of them.
@@ -2108,7 +2078,6 @@ const HeldHomeRow = memo(SidebarHomeRow);
 const HeldInboxRow = memo(SidebarInboxRow);
 const HeldTasksRow = memo(SidebarTasksRow);
 const HeldAutomationsRow = memo(SidebarAutomationsRow);
-const HeldMergeQueueRow = memo(SidebarMergeQueueRow);
 const HeldSidebarFoot = memo(SidebarFoot);
 
 /** The doors of the places the column's rows open, as the window stands now. */
@@ -2116,7 +2085,6 @@ interface PlaceDoors {
   readonly board: BoardDoor;
   readonly admin: AdminDoor;
   readonly automations: AutomationsDoor;
-  readonly mergeQueue: MergeQueueDoor;
   readonly inbox: InboxDoor;
 }
 
@@ -2137,7 +2105,6 @@ function SidebarDoors({
     board: useBoardDoor(tasks),
     admin: useAdminDoor(tasks),
     automations: useAutomationsDoor(tasks),
-    mergeQueue: useMergeQueueDoor(tasks),
     inbox: useInboxDoor(tasks),
   };
 
@@ -2321,7 +2288,7 @@ function useFirstUsableSpan(tasks: SidebarTasksControl): void {
  * On a phone the column is the Tasks page (`mobile-bar.tsx`). The bar
  * already holds New task, Search, the Inbox, Tasks, and Automations, and the
  * phone opens on the Inbox rather than Home, so the column leaves those rows
- * to the bar, and the Merge queue to Search's Go to, drawing no page rows.
+ * to the bar, drawing no page rows.
  * Its workspaces and account sit behind the workspace's tile
  * (`phone-account.tsx`), as on every phone place.
  *
@@ -2407,7 +2374,6 @@ function SidebarColumn({
     doors.current = kept;
   }, []);
 
-  const mergeQueueOn = useMergeQueueOn();
   const automationsOpen = useAutomationsPlaceOf((standing) => standing.open);
 
   // Opening an automation sees its failed run, which the Automations row is marked for until then.
@@ -2420,7 +2386,6 @@ function SidebarColumn({
   const inAutomations = onTasks && automationsOpen;
   const inBoard = onTasks && !inAdmin && place === ROUTED_PLACE.BOARD;
   const inPerson = onTasks && !inAdmin && place === ROUTED_PLACE.PERSON;
-  const inMergeQueue = onTasks && !inAdmin && place === ROUTED_PLACE.MERGE_QUEUE;
 
   // The workspace's runs, followed while the sidebar stands, as the Runs tab follows them, for the row to count the ones still at work.
   const { read: workspaceRuns } = useWorkspaceRuns(
@@ -2442,7 +2407,6 @@ function SidebarColumn({
   const standingIn =
     inInbox ||
     inAutomations ||
-    inMergeQueue ||
     inBoard ||
     inPerson ||
     inAdmin ||
@@ -2471,7 +2435,6 @@ function SidebarColumn({
   const openInbox = () => doors.current?.inbox.open();
   const openBoard = () => doors.current?.board.open();
   const openAutomations = () => doors.current?.automations.open();
-  const openMergeQueue = () => doors.current?.mergeQueue.open();
   const openAdmin = () => doors.current?.admin.open();
   const preloadBoard = () => doors.current?.board.preload();
   const preloadAdmin = () => doors.current?.admin.preload();
@@ -3003,7 +2966,6 @@ function SidebarColumn({
     onBoardPreload: preloadBoard,
     onAutomations: chosen(openAutomations),
     onAutomationsInTab: inTab({ kind: LINK_DESTINATION.AUTOMATIONS }),
-    onMergeQueue: chosen(openMergeQueue),
     onSettings: chosen(() => onTabChange(PANEL_TAB.SETTINGS)),
     onSignOut,
   });
@@ -3042,13 +3004,6 @@ function SidebarColumn({
           onOpen={placeDoors.onAutomations}
           onOpenInTab={placeDoors.onAutomationsInTab}
         />
-        {mergeQueueOn ? (
-          <HeldMergeQueueRow
-            current={inMergeQueue}
-            disabled={!tasks.signedIn}
-            onOpen={placeDoors.onMergeQueue}
-          />
-        ) : null}
       </SidebarPlaces>
       <SidebarRule />
     </>
@@ -3057,7 +3012,7 @@ function SidebarColumn({
   // Note that a list that could not be read is said under My tasks while it is folded too, since Home leaves the failure to the pinned sidebar and its Retry must never be folded away.
   const listUnread = tasks.listFailed ? (
     <ErrorState
-      failure={unreadShown(FAILURE_SURFACE.TASKS_READ)}
+      failure={readFailedShown(FAILURE_SURFACE.TASKS_READ, tasks.listFailure)}
       onRetry={tasks.onRetryList}
       placement={ERROR_STATE_PLACEMENT.ROWS}
     >
@@ -3158,18 +3113,6 @@ function SidebarColumn({
                   className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
                 >
                   {places}
-                  {/* Managers stands above everything the workspace's tasks fill, where the workspace has them on. */}
-                  <SidebarManagers
-                    tasks={tasks}
-                    taskAgentPins={tasks.taskAgentPins}
-                    sectioned={sectioned.agentIds}
-                    drops={
-                      sectionsShown ? { onDropOut: dropManager, onCarried: setCarrying } : undefined
-                    }
-                    folds={folds}
-                    inSight={overlay.inSight}
-                    onOpen={chosen(openManager)}
-                  />
                   {/* Pinned stands once something is pinned, or, while the account keeps sections, as the place a carried row drops in, and goes once neither holds. */}
                   {tasks.signedIn && (pinnedSection.length > 0 || (sectionsShown && carrying)) ? (
                     <PinnedSection
@@ -3183,6 +3126,18 @@ function SidebarColumn({
                       carried={carrying}
                     />
                   ) : null}
+                  {/* Managers stands under Pinned and above everything else the workspace's tasks fill, where the workspace has them on. */}
+                  <SidebarManagers
+                    tasks={tasks}
+                    taskAgentPins={tasks.taskAgentPins}
+                    sectioned={sectioned.agentIds}
+                    drops={
+                      sectionsShown ? { onDropOut: dropManager, onCarried: setCarrying } : undefined
+                    }
+                    folds={folds}
+                    inSight={overlay.inSight}
+                    onOpen={chosen(openManager)}
+                  />
                   {tasks.signedIn && homedFollowing.length > 0 ? (
                     <FollowingSection tasks={homedFollowing} folds={folds} context={context} />
                   ) : null}

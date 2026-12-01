@@ -42,8 +42,8 @@ import { accountProcedures } from "./account-procedures.js";
 /**
  * The parts of the account's preferences snapshot that stand beside the
  * shared one, answered by the account procedures the way the hosted oRPC route answers
- * it, over a real dialect. The experiments: none until the account chooses,
- * a write that merges its keys over what stood and leaves the other parts as
+ * it, over a real dialect. The experiments: none until the account chooses
+ * but Skills on for a build from before it left Experimental, a write that merges its keys over what stood and leaves the other parts as
  * they were, a key this deployment does not list passed over rather than
  * refused, and only a value that is not a record of choices refused. The
  * link choice: none until the account chooses, written on its own without
@@ -176,49 +176,83 @@ function partOf(answered: Answer, part: string): UnparsedWireValue {
   return body[part];
 }
 
+/** Skills' old key, on in every answer: a build from before Skills left Experimental shows it only while its key reads on. */
+const RELEASED_SKILLS = { skills: true } as const;
+
 it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
-  it.effect("is empty until the account chooses, and merges each write over what stood", () =>
-    Effect.gen(function* () {
-      const { owner, ask } = yield* openAccounts;
-      assert.deepEqual(partOf(yield* ask(request(owner)), "experiments"), {});
+  it.effect(
+    "holds none of the account's until it chooses, and merges each write over what stood",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask } = yield* openAccounts;
+        assert.deepEqual(partOf(yield* ask(request(owner)), "experiments"), RELEASED_SKILLS);
 
-      const turnedOn = yield* ask(request(owner, { experiments: { [EXPERIMENT.MEMORY]: true } }));
-      assert.deepEqual(partOf(turnedOn, "experiments"), { [EXPERIMENT.MEMORY]: true });
+        const turnedOn = yield* ask(
+          request(owner, { experiments: { [EXPERIMENT.TURN_CHANGES]: true } }),
+        );
 
-      // The shared part's own write leaves the experiments standing.
-      const shared = yield* ask(request(owner, { preferences: {} }));
-      assert.deepEqual(partOf(shared, "experiments"), { [EXPERIMENT.MEMORY]: true });
-      const turnedOff = yield* ask(request(owner, { experiments: { [EXPERIMENT.MEMORY]: false } }));
-      assert.deepEqual(partOf(turnedOff, "experiments"), { [EXPERIMENT.MEMORY]: false });
-    }),
+        assert.deepEqual(partOf(turnedOn, "experiments"), {
+          [EXPERIMENT.TURN_CHANGES]: true,
+          ...RELEASED_SKILLS,
+        });
+
+        // The shared part's own write leaves the experiments standing.
+        const shared = yield* ask(request(owner, { preferences: {} }));
+        assert.deepEqual(partOf(shared, "experiments"), {
+          [EXPERIMENT.TURN_CHANGES]: true,
+          ...RELEASED_SKILLS,
+        });
+
+        const turnedOff = yield* ask(
+          request(owner, { experiments: { [EXPERIMENT.TURN_CHANGES]: false } }),
+        );
+
+        assert.deepEqual(partOf(turnedOff, "experiments"), {
+          [EXPERIMENT.TURN_CHANGES]: false,
+          ...RELEASED_SKILLS,
+        });
+      }),
   );
 
-  it.effect("passes over a key this deployment does not list, and refuses what is no record", () =>
-    Effect.gen(function* () {
-      const { owner, ask } = yield* openAccounts;
+  it.effect(
+    "passes over a key this deployment does not list, Skills' old switch among them, and refuses what is no record",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask } = yield* openAccounts;
 
-      const newer = yield* ask(
-        request(owner, { experiments: { [EXPERIMENT.MEMORY]: true, newer: true } }),
-      );
+        const newer = yield* ask(
+          request(owner, { experiments: { [EXPERIMENT.TURN_CHANGES]: true, newer: true } }),
+        );
 
-      assert.deepEqual(partOf(newer, "experiments"), { [EXPERIMENT.MEMORY]: true });
+        assert.deepEqual(partOf(newer, "experiments"), {
+          [EXPERIMENT.TURN_CHANGES]: true,
+          ...RELEASED_SKILLS,
+        });
 
-      const refused = yield* ask(request(owner, { experiments: [EXPERIMENT.MEMORY] }));
-      assert.deepEqual(refused, {
-        status: HOSTED_HTTP_STATUS.BAD_REQUEST,
-        body: { error: HOSTED_API_ERROR.INVALID_REQUEST },
-      });
-      assert.deepEqual(partOf(yield* ask(request(owner)), "experiments"), {
-        [EXPERIMENT.MEMORY]: true,
-      });
-    }),
+        // Note that a released build's Skills switch turned off is answered on, so the switch settles back.
+        const releasedOff = yield* ask(request(owner, { experiments: { skills: false } }));
+        assert.deepEqual(partOf(releasedOff, "experiments"), {
+          [EXPERIMENT.TURN_CHANGES]: true,
+          ...RELEASED_SKILLS,
+        });
+
+        const refused = yield* ask(request(owner, { experiments: [EXPERIMENT.TURN_CHANGES] }));
+        assert.deepEqual(refused, {
+          status: HOSTED_HTTP_STATUS.BAD_REQUEST,
+          body: { error: HOSTED_API_ERROR.INVALID_REQUEST },
+        });
+        assert.deepEqual(partOf(yield* ask(request(owner)), "experiments"), {
+          [EXPERIMENT.TURN_CHANGES]: true,
+          ...RELEASED_SKILLS,
+        });
+      }),
   );
 
   it.effect("answers the bearer's own account's choices and no other's", () =>
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openAccounts;
-      yield* ask(request(owner, { experiments: { [EXPERIMENT.MEMORY]: true } }));
-      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), {});
+      yield* ask(request(owner, { experiments: { [EXPERIMENT.TURN_CHANGES]: true } }));
+      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), RELEASED_SKILLS);
     }),
   );
 });

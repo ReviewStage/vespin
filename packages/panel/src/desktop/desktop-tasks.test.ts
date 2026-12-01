@@ -45,9 +45,8 @@ import {
   UNREAD,
 } from "@repo/host/app-state";
 import { TASKS_ACT_KIND } from "@repo/host/contract";
-import { EXPERIMENT, type ExperimentChoices } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { experimentsOn } from "@repo/settings/testing";
 import { agentTab, changesTab, draftTab, fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { relayout } from "@repo/ui/testing/resize-observer";
 import { Effect } from "effect";
@@ -188,7 +187,7 @@ test("a task's comments are held from its open, so its first ready frame marks t
 
   const held: TasksCommentsFollow[] = [];
   fakeAppBridge({});
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
   const reads = handHostReads({});
   fakeActPort({
     [TASKS_ACT_KIND.TASKS_COMMENTS_FOLLOW]: (subject) => {
@@ -227,7 +226,7 @@ test("a task's comments are held from its open, so its first ready frame marks t
       }),
     );
 
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
 
@@ -267,7 +266,7 @@ function markupOf(element: ReactElement): string {
   return markup;
 }
 
-test("a listed task draws its name, its status, and the column's tab from its row while its description is still read, which alone waits, renames from it, and stands nowhere with Descriptions off", () => {
+test("a listed task draws its name, its status, and the column's tab from its row while its description is still read, which alone waits, and renames from it", () => {
   const listed = { ...TASK, status: TASK_STATUS.IN_PROGRESS, priority: TASK_PRIORITY.HIGH };
   /** The rename door the page offers ⌘K, as it stood at the last draw. */
   let renameOffer: ReturnType<typeof useTaskRenameOffer>;
@@ -281,12 +280,12 @@ test("a listed task draws its name, its status, and the column's tab from its ro
   const page = document.body.appendChild(document.createElement("div"));
   const root = createRoot(page);
 
-  const draw = (experiments: ExperimentChoices) => {
+  const draw = () => {
     act(() =>
       root.render(
         windowRouter().provide(
           withExperiments(
-            experiments,
+            NO_EXPERIMENTS,
             createElement(
               Fragment,
               null,
@@ -320,7 +319,7 @@ test("a listed task draws its name, its status, and the column's tab from its ro
     return [...page.querySelectorAll('[role="status"]')].map((each) => each.textContent);
   };
 
-  const reading = draw(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  const reading = draw();
   assert.ok(
     [...page.querySelectorAll("h1, h2")].some((each) => each.textContent === TASK.name),
     "the task's title is drawn from its row",
@@ -342,11 +341,6 @@ test("a listed task draws its name, its status, and the column's tab from its ro
     page.querySelector<HTMLInputElement>('input[aria-label="Task name"]')?.value,
     TASK.name,
     "the rename opens over the listed name",
-  );
-  assert.deepEqual(
-    draw({}).filter((words) => words?.includes("description")),
-    [],
-    "with Descriptions off no description is said to be read",
   );
   act(() => root.unmount());
   page.remove();
@@ -466,7 +460,7 @@ test("a wide task's details with no agent offer New agent on its Agents group's 
     root.render(
       windowRouter().provide(
         withExperiments(
-          experimentsOn(EXPERIMENT.DESCRIPTIONS),
+          NO_EXPERIMENTS,
           createElement(DesktopTasks, {
             looks: NO_LOOKS,
             tasks: tasksControl({
@@ -642,7 +636,7 @@ async function _narrowTaskInbox(
     root.render(
       windowRouter().provide(
         withExperiments(
-          experimentsOn(EXPERIMENT.DESCRIPTIONS),
+          NO_EXPERIMENTS,
           createElement(DesktopTasks, {
             looks: NO_LOOKS,
             tasks: tasksControl({
@@ -778,19 +772,19 @@ test("a plan's document, its way back to the agents pinned in its card, opens on
     lastEdit: {
       actor: DESCRIPTION_ACTOR.DEVELOPER,
       by: { userId: "user-lee", name: "Lee Park" },
-      at: 2,
+      at: Date.now(),
       duringCall: false,
     },
   };
 
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   act(() =>
     root.render(
       windowRouter().provide(
         withExperiments(
-          experimentsOn(EXPERIMENT.DESCRIPTIONS),
+          NO_EXPERIMENTS,
           createElement(DesktopTasks, {
             looks: NO_LOOKS,
             tasks: tasksControl({
@@ -864,7 +858,7 @@ test("a sub-task's row opens the task as a sidebar row does, never a link to its
     root.render(
       windowRouter().provide(
         withExperiments(
-          experimentsOn(EXPERIMENT.DESCRIPTIONS),
+          NO_EXPERIMENTS,
           createElement(
             OpenLinkProvider,
             { value: (link: ReadLink) => linked.push(link) },
@@ -925,7 +919,7 @@ test("opening another task draws only its own title and sub-tasks, none of the t
   const listed = [subTask("t-2", 2, TASK.id), subTask("t-3", 3, other.id)];
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
 
   const open = (task: Task) =>
     act(() =>
@@ -1014,14 +1008,14 @@ test("a chip in the plan naming a pull request opens a Pull request tab of exact
     },
   };
 
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   act(() =>
     root.render(
       windowRouter().provide(
         withExperiments(
-          experimentsOn(EXPERIMENT.DESCRIPTIONS),
+          NO_EXPERIMENTS,
           createElement(DesktopTasks, {
             looks: NO_LOOKS,
             tasks: tasksControl({
@@ -1120,7 +1114,7 @@ function panelPage(tab: SidePanelTab, overrides: Partial<TasksControl> = {}) {
       root.render(
         windowRouter().provide(
           withExperiments(
-            experimentsOn(EXPERIMENT.DESCRIPTIONS),
+            NO_EXPERIMENTS,
             createElement(DesktopTasks, {
               looks: NO_LOOKS,
               tasks: tasksControl({
@@ -1271,7 +1265,7 @@ function standingPageMounted(keeps: boolean) {
     root.render(
       windowRouter().provide(
         withExperiments(
-          experimentsOn(EXPERIMENT.DESCRIPTIONS),
+          NO_EXPERIMENTS,
           createElement(
             Fragment,
             null,

@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "properties": {
+    "feedback": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000,
+      "description": "What to tell the people who make Vespin, in plain words: what you were doing, which tool it was about, what got in the way, and what would have worked better."
+    }
+  },
+  "required": [
+    "feedback"
+  ],
+  "additionalProperties": false
+}

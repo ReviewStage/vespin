@@ -13,7 +13,11 @@ the word.
 The colors are the brand's: `scripts/brand-palette.mjs` is the one table
 both generators read, so `@repo/ui`'s palette (`tokens/brand.css`) and the
 artwork here are cut from the same values. A rebrand, or a second theme, is a
-change of that table.
+change of that table. One accent means the same everywhere it is drawn, with
+one exception for contrast: a fill the system draws white words on, an iPad
+sidebar's selected row (`SELECTION_FILL`), is the light theme's darker accent
+in both themes, since white reads on the dark theme's accent at about 2:1.
+Copper's attention fill took the light copper for the same reason.
 
 Everything here is generated. Do not hand-edit the SVGs; change the constants in
 `scripts/generate-brand-assets.mjs` (the mark, the wordmark, the layouts) or

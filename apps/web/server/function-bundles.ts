@@ -101,7 +101,10 @@ export interface FunctionBundlePlan {
   /** The declared runtime dependencies left external, by package name. */
   readonly externalPackages: ReadonlySet<string>;
   /** The esbuild options the bundles are built with; `write` is the caller's, and the metafile is always asked for since the checks read it. */
-  readonly options: BuildOptions & { readonly metafile: true };
+  readonly options: BuildOptions & {
+    readonly metafile: true;
+    readonly entryPoints: { in: string; out: string }[];
+  };
 }
 
 /** The name of the package a specifier reaches: the scope and name of a scoped one, the first segment otherwise. */
