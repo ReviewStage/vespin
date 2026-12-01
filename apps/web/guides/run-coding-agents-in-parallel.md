@@ -15,7 +15,7 @@ faq:
     a: Yes. Claude Squad, Vibe Kanban, Sculptor, Nimbalyst, Paradev, and Emdash's classic app are open source and run on your machine. Vespin is open source too, runs agents in the cloud or on your machines, and charges only for cloud usage past the $10 a month each workspace gets. You still pay for the model.
 ---
 
-There are three kinds of tool for running coding agents in parallel: local worktree apps, the agent vendors' own products, and agent-neutral workspaces. Local apps run agents on your machine, so they stop when it sleeps. The vendors' own products run their agent on your machine and in their cloud, where it keeps going with your laptop closed, but each runs only its vendor's agent. Agent-neutral workspaces run Claude Code, Codex, and others in the cloud, side by side.
+There are three kinds of tool for running coding agents in parallel: local worktree apps, the agent vendors' own products, and agent-neutral workspaces. Local apps run agents on your machine, so they stop when it sleeps. The vendors' own products center on their own agent. Most run it on your machine as well as in their cloud, where it keeps going with your laptop closed, and a few of them can hand work to other vendors' agents. Agent-neutral workspaces run Claude Code, Codex, and others in the cloud, side by side.
 
 We build Vespin, one of the tools on this list, so we have a stake in it. We list it with the rest and say where others fit better. We checked every fact on this page against each vendor's own site on November 30, 2026.
 
