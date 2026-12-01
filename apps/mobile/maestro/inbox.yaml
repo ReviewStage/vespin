@@ -183,9 +183,10 @@ env:
     env:
       TAB: Activity
 # A swipe from the leading edge reveals Mark as read or unread, which a full
-# swipe would press at once, so the flow swipes partway across "Recorded the
-# invite flow", the second row, which a compact window stands at about a
-# quarter of its height whatever the list holds below it, and presses it; a
+# swipe would press at once, so the flow swipes partway across the list's
+# first row, which a compact window stands at about three eighths of its
+# height, under the title and the scopes, whatever the list holds below it,
+# and presses it; a
 # long press offers the same in the row's menu. A swipe from the trailing
 # edge reveals Resolve, which a full swipe would press at once, and Remind
 # me, so the flow swipes partway back across the same row, and a tap on the
@@ -203,16 +204,16 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - swipe:
-          start: "8%, 27%"
-          end: "38%, 27%"
+          start: "8%, 37%"
+          end: "38%, 37%"
           duration: 900
       - waitForAnimationToEnd
       - takeScreenshot: inbox-swipe
       - tapOn: "Mark as .*"
       - waitForAnimationToEnd
       - swipe:
-          start: "80%, 27%"
-          end: "48%, 27%"
+          start: "80%, 37%"
+          end: "48%, 37%"
           duration: 900
       - waitForAnimationToEnd
       - assertVisible: "Resolve"
@@ -255,6 +256,21 @@ env:
 # the thread away, out of Open and under Reminders, its time in the row's
 # time's place. The long press is used, since a regular window's sidebar
 # stands its rows elsewhere. Open is chosen again for the search below.
+# Note that the list is first drawn back up to its scopes, at the window's
+# leading edge where an iPad's list column stands, because the press above
+# left an iPad's column scrolled with this row half under the pinned
+# Everything else header, where a long press lifted no menu, and Remind me
+# then matched the detail bar's own clock instead (vjb2r4b).
+- repeat:
+    times: 20
+    while:
+      notVisible: "Open"
+    commands:
+      - swipe:
+          start: "15%, 40%"
+          end: "15%, 80%"
+          duration: 600
+      - waitForAnimationToEnd
 - runFlow:
     file: subflows/row-menu.yaml
     env:
