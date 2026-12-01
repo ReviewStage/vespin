@@ -2442,6 +2442,17 @@ body,
   --ui-toolbar-end-at: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
 }
 
+/* While the panel stands beside the column, its hairline runs up through the
+   title's row, so the row's words end a column's inset short of that line
+   (`TaskTopbarRow` carries the panel's width), its toggles standing over the
+   panel past it. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room][data-side-panel]
+  > .desktop-main
+  .task-topbar[data-panel-beside="true"] {
+  --ui-toolbar-end-at: calc(var(--task-panel-beside) + var(--column-inset));
+}
+
 /* The foot's boxes: on the composer's edges, a block's gap apart and from
    the panel's foot. */
 :where(:root):not([data-ui-room="narrow"])
@@ -2639,8 +2650,21 @@ body,
   box-shadow: inset 0 1px 0 var(--ui-color-border);
 }
 
+/* The agents' row ends a column's inset short of the panel's hairline, as
+   the panel's tabs start a column's inset past it, rather than short of the
+   toggles the row once held at its end, which stand on the title's row now. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .task-tabs {
+  --ui-toolbar-end-at: var(--column-inset);
+}
+
 /* Note that the hairline down its start is drawn over its tab, as its own
-   box, because a tab paints its ground over the sheet's. */
+   box, because a tab paints its ground over the sheet's. It runs the sheet's
+   whole height, up through the title's row over the panel, which stands
+   outside the panel's box, so it starts that row's height above the box. */
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .desktop-main
@@ -2648,7 +2672,7 @@ body,
   > .side-panel::after {
   position: absolute;
   z-index: 1;
-  top: var(--frame-head-tabs-height);
+  top: calc(-1 * var(--frame-row-height));
   bottom: 0;
   left: 0;
   width: 1px;
