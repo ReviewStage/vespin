@@ -707,10 +707,10 @@ private final class FloatingFieldRoomView: UIView {
     // Note that a list drawn while the keyboard already stands, such as the results the first key typed swaps in for Recent, heard none of its moves, so it starts from the one the module keeps.
     keyboard = SettledKeyboard.frame
     let center = NotificationCenter.default
-    // Note that the room follows the keyboard once it has settled, since the field moves with it and stands where it stops only then.
+    // Note that the room follows the keyboard once it has settled, since the field moves with it and stands where it stops only then, and goes only once the keyboard has gone, so a drag that lowers it partway, or lets it back up, never leaves rows under the field.
     center.addObserver(self, selector: #selector(keyboardSettled(_:)), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
     center.addObserver(self, selector: #selector(keyboardSettled(_:)), name: UIResponder.keyboardDidShowNotification, object: nil)
-    center.addObserver(self, selector: #selector(keyboardLowering(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
+    center.addObserver(self, selector: #selector(keyboardLowered(_:)), name: UIResponder.keyboardDidHideNotification, object: nil)
   }
 
   required init?(coder: NSCoder) {
@@ -736,7 +736,7 @@ private final class FloatingFieldRoomView: UIView {
     measure()
   }
 
-  @objc private func keyboardLowering(_ notification: Notification) {
+  @objc private func keyboardLowered(_ notification: Notification) {
     keyboard = nil
     measure()
   }
@@ -806,7 +806,7 @@ enum SettledKeyboard {
     }
     center.addObserver(forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main, using: settled)
     center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main, using: settled)
-    center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in frame = nil }
+    center.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { _ in frame = nil }
   }
 }
 
