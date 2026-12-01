@@ -11,11 +11,13 @@ export {
   type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
+  ASK_GLYPH,
   type AskAct,
   AskActs,
   AskNote,
   type AskResolve,
   type AskStep,
+  OpenAskCard,
   ResolvableAsk,
   StepList,
 } from "./ask-card.js";

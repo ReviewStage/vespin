@@ -1531,6 +1531,99 @@ describe("a call about another agent", () => {
   });
 });
 
+describe("a call that posted an ask", () => {
+  const ASK = { type: "decide", options: [{ label: "7 days" }, { label: "14 days" }] };
+
+  /** A post on the thread `key`, item `item`, asking `ask` where given. */
+  const post = (callId: string, key: string, item: string, ask?: typeof ASK) => ({
+    type: "tool-post_thread",
+    toolCallId: callId,
+    state: "output-available",
+    input:
+      ask === undefined ? { key, body: "Invite expiry?" } : { key, body: "Invite expiry?", ask },
+    output: { status: "accepted", thread: { key, id: item }, open: [] },
+  });
+
+  /** A finished turn of `parts`, which folds its run of calls. */
+  const turn = (id: string, parts: readonly ReturnType<typeof post>[]) => ({
+    id,
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts,
+    finishedAt: 1,
+  });
+
+  const LATER = {
+    id: "later",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [{ type: "text", text: "Posted." }],
+  };
+
+  /** The items of `messages` read with `item-1` and `item-2` asking the reader and `toggles`. */
+  const itemsOf = (
+    messages: Parameters<typeof transcriptItems>[0],
+    toggles: TranscriptToggles = NO_TOGGLES,
+  ) =>
+    transcriptItems(messages, {
+      writing: false,
+      readerId: undefined,
+      toggles,
+      now: 2,
+      pullRequests: [],
+      placeAddress: (place) => JSON.stringify(place),
+      askingThreads: new Set(["item-1", "item-2"]),
+    });
+
+  /** The calls the items draw as the ask they posted. */
+  const askCards = (items: readonly TranscriptItem[]) =>
+    items.flatMap((item) =>
+      item.kind === TRANSCRIPT_ITEM.CALL && item.postsAsk ? [item.callId] : [],
+    );
+
+  it("draws, for each thread, the newest call that posted an ask on it as the ask, never a post asking nothing", () => {
+    const items = itemsOf([
+      turn("work", [
+        post("first-ask", "invite-ttl", "item-1", ASK),
+        post("second-ask", "invite-ttl", "item-1", ASK),
+        post("note", "invite-ttl", "item-1"),
+        post("other-ask", "limits", "item-2", ASK),
+        post("plain", "copy", "item-3"),
+      ]),
+      LATER,
+    ]);
+
+    expect(askCards(items).toSorted()).toEqual(["other-ask", "second-ask"]);
+  });
+
+  it("stands a finished turn's fold open where a call in it posted an ask still waiting on the reader", () => {
+    const items = itemsOf([
+      turn("work", [post("note", "copy", "item-3"), post("ask", "invite-ttl", "item-1", ASK)]),
+      LATER,
+    ]);
+
+    expect(askCards(items)).toEqual(["ask"]);
+  });
+
+  it("never hands an ask to an older call where the reader folded away the newer one", () => {
+    const messages = [
+      turn("first", [
+        post("note-1", "copy", "item-3"),
+        post("old-ask", "invite-ttl", "item-1", ASK),
+      ]),
+      turn("second", [
+        post("note-2", "copy", "item-3"),
+        post("new-ask", "invite-ttl", "item-1", ASK),
+      ]),
+      LATER,
+    ];
+
+    const opened = itemsOf(messages);
+    const folded = itemsOf(messages, pressed(NO_TOGGLES, opened, TRANSCRIPT_ITEM.FOLD, 1));
+
+    expect(askCards(opened)).toEqual(["new-ask"]);
+    expect(askCards(folded)).toEqual([]);
+  });
+});
+
 describe("a call whose answer its page carried cut", () => {
   const CUT = { messageId: "work", index: 0, bytes: 2048, head: "first lines", tail: "last lines" };
 

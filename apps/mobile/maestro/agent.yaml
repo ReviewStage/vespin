@@ -1,4 +1,4 @@
-# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it, the working line saying it waits on you and the composer that a message denies it, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
+# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it, the working line saying it waits on you and the composer that a message denies it, the thread it posted whose ask waits on you as the ask's own card in the call's place, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -56,6 +56,20 @@ env:
 - assertVisible: "Always allow won.t ask again for pnpm test \\* in any of your agents\\."
 - assertVisible: "Waiting on you · 1 approval"
 - takeScreenshot: agent-held
+# The thread its last turn posted, asking whether to run the migration on
+# preview, waits on the account, so it stands as the ask's own card in the
+# call's place, answered there by its presses (round 4's chat).
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Run the memberships migration on preview\\?"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+- assertVisible: "Approve"
+- assertVisible: "Decline"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-ask-in-place
 # The file the account sent with that line stands as its chip over the
 # line's bubble, its kind and its count of lines under its name. Note that it
 # is scrolled to, since the page opens at its newest row's end, which a short

@@ -61,7 +61,8 @@ function sameStand(one: ThreadBoxStands | undefined, other: ThreadBoxStands): bo
  * they move in and out of the field itself; elsewhere the chat's are read
  * where its box keeps them. Note that nothing typed is dropped or written
  * over: words find their way into a box only while it holds none
- * (`carryDraft`), and stay where they were otherwise.
+ * (`carryDraft`), and stay where they were otherwise; and that one ask's
+ * box taking another ask's place carries nothing, each keeping its own.
  */
 export function useThreadBoxCarry(
   agentId: string,
@@ -78,7 +79,10 @@ export function useThreadBoxCarry(
     const last = threads.get(root);
     lastStood.set(agentId, threads.set(root, stands));
 
+    // Note that a box that takes the place of another ask's Inbox box carries nothing over, since each ask's draft is its own Inbox thread's, which its own box takes back up when it stands again.
     if (last === undefined || sameStand(last, stands)) return;
+
+    if (last.box === THREAD_BOX.INBOX && stands.box === THREAD_BOX.INBOX) return;
     const chatEnd = chat ?? keptReplyEnd(agentId, root);
     const from = last.box === THREAD_BOX.CHAT ? chatEnd : threadDraftEnd(last.itemId);
     const to = stands.box === THREAD_BOX.CHAT ? chatEnd : threadDraftEnd(stands.itemId);
