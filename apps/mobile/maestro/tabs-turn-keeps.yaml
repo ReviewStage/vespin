@@ -30,6 +30,7 @@ onFlowComplete:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - scrollUntilVisible:
     element: "Build teammate invitations"
     direction: DOWN

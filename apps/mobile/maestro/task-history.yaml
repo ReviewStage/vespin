@@ -18,6 +18,7 @@ appId: dev.vespin.ios
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - assertVisible: "Created by .*"
 - tapOn: "More"
 - tapOn: "Version history"

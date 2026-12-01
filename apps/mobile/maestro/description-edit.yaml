@@ -24,6 +24,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - assertVisible: "Created by .*"
 # A press on the description's words puts them in its field where the page
 # read them, the caret where the press landed, the sections around it
