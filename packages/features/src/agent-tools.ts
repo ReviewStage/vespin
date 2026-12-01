@@ -445,7 +445,7 @@ export const CURSOR_TOOL = {
 /**
  * Gemini's own tools, by the names its transcript stores their calls under:
  * by the kind of work ACP says each call does (`kind`), behind `gemini`,
- * since `agy`'s own names (`read_file`, `run_command`) are the names of
+ * since `agy`'s own names (`read_file`, `write_file`) are the names of
  * tools of ours a stored call of another kind already holds, and ACP
  * promises the kinds where `agy`'s names may change. A shell command, a
  * read, a change to files, a deletion, a move, and the turn's plan each

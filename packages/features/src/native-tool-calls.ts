@@ -619,6 +619,17 @@ const CURSOR_CALLS: Record<(typeof CURSOR_TOOL)[keyof typeof CURSOR_TOOL], Nativ
   [CURSOR_TOOL.CREATE_PLAN]: (call) => call,
 };
 
+/** A Gemini command's answer as the retired runtime's shell answered one: its output, and its exit code where `agy` gave one. */
+function geminiTerminalAnswer(output: WireValue | undefined): WireValue | undefined {
+  if (!isRecord(output)) return terminalAnswer(output);
+
+  return {
+    stdout: inputString(output, "output") ?? "",
+    stderr: "",
+    exitCode: isWireNumber(output.exitCode) ? output.exitCode : 0,
+  };
+}
+
 /** One file's change in a Gemini edit's input, as ACP's diff names it: its path, its words before where it stood, and its words after. */
 function geminiDiffPatch(diff: WireValue): string {
   const path = inputString(diff, "path") ?? "";
@@ -650,15 +661,15 @@ function geminiEditInput(input: WireValue | undefined): WireValue | undefined {
  * Gemini's tools, each read as the call that does what it does: a command
  * as `bash`, a read as `read_file`, a change to files as an `apply_patch`
  * of the diffs `agy` reported, a file deleted as an `apply_patch` deleting
- * it, and the turn's plan as `write_todos`. A move and any other call keep
- * their names, any other under `agy`'s own name for its tool, and draw as
- * plain calls.
+ * it, and the turn's plan as `write_todos`. A move keeps its stored name,
+ * and any other call draws under `agy`'s own name for its tool; both draw
+ * as plain calls.
  */
 const GEMINI_CALLS: Record<(typeof GEMINI_TOOL)[keyof typeof GEMINI_TOOL], NativeCallReading> = {
   [GEMINI_TOOL.COMMAND]: ({ input, output }) => ({
     tool: AGENT_TOOL.BASH,
     input: { command: inputString(input, "command") ?? "" },
-    output: terminalAnswer(output),
+    output: geminiTerminalAnswer(output),
   }),
   [GEMINI_TOOL.READ]: ({ input, output }) => ({
     tool: AGENT_TOOL.READ_FILE,

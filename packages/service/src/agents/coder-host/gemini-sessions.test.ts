@@ -271,10 +271,10 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
       const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
       const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
 
-      if (opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED) {
-        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-      }
-
+      assert.deepEqual(
+        opened.outcome === SESSION_SEND_OUTCOME.FAILED ? [opened.outcome, opened.status] : opened,
+        [SESSION_SEND_OUTCOME.FAILED, 422],
+      );
       assert.deepEqual([api.commands.length, api.sandboxes.length], [0, 0]);
     }),
   );

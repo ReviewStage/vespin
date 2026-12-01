@@ -59,7 +59,7 @@ const RECORDED: readonly WireValue[] = [
     sessionUpdate: "tool_call_update",
     toolCallId: "call-test",
     status: "completed",
-    rawOutput: { output: "12 passed", exit_code: 0 },
+    rawOutput: { output: "1 failed, 11 passed", exit_code: 1 },
   }),
   update({
     sessionUpdate: "tool_call",
@@ -218,7 +218,14 @@ test("a Gemini turn reads as one turn: its chunks joined into whole reasoning an
     output: { status: "posted" },
     status: "posted",
   });
-  assert.equal(settled.get("call-test")?.state, "output-available");
+  // A command's exit code reaches the drawn terminal, so a failing run never reads as a passing one.
+  const test = settled.get("call-test");
+  const tested = test?.state === "output-available" ? test.output : undefined;
+  assert.deepEqual(drawnCall({ tool: "geminiCommand", input: {}, output: tested }).output, {
+    stdout: "1 failed, 11 passed",
+    stderr: "",
+    exitCode: 1,
+  });
   assert.equal(settled.get("call-push")?.state, "output-error");
 
   const ended = told.find((event) => event.kind === RUN_EVENT.TURN_ENDED);

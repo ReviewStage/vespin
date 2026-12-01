@@ -45,11 +45,11 @@ import { Option, Schema } from "effect";
 import { storedServerCall } from "../../integrations/connection-tools.js";
 import { NATIVE_MOMENT, type NativeHeld, type NativeMoment } from "./native-moments.js";
 import {
-  type BlocksAnswer,
   blocksAnswer,
   FAILURE_CHARS,
   runnerMoments,
   toolAnswerSettlement,
+  workspaceAnswerText,
 } from "./runner-moments.js";
 
 /** The session updates read here, as ACP spells them; `agy`'s others (its commands, modes, config, and title) are nothing on purpose. */
@@ -293,30 +293,49 @@ function storedCall(call: ToolCall): StoredCall {
   }
 }
 
-/** The words a call answered, a command's output or its content's text blocks joined, and the pictures among them its runner kept. */
-function answerOf(call: ToolCall): BlocksAnswer {
-  const command = readCommandOutput(call.rawOutput);
-
-  if (Option.isSome(command)) return { text: command.value.output, pictures: [] };
-
-  const blocks = (call.content ?? []).flatMap((block) =>
+/** The blocks of a call's content, as the model read them. */
+function contentBlocks(call: ToolCall): readonly WireValue[] {
+  return (call.content ?? []).flatMap((block) =>
     Option.match(readContentBlock(block), { onSome: ({ content }) => [content], onNone: () => [] }),
   );
-
-  return blocksAnswer(blocks);
 }
 
-/** A call's answer as the transcript settles it: our own tool's as its JSON, any other's as the words the model read, failed where `agy` says so. */
+/**
+ * A call's answer as the transcript settles it: our own tool's as the JSON
+ * its first text block holds (`workspaceAnswerText`); a command's as its
+ * output and exit code, which the drawing reads as the terminal's; any
+ * other's as the words its content's text blocks join to, with the pictures
+ * among them its runner kept; failed where `agy` says so.
+ */
 function settlementOf(stored: StoredCall, call: ToolCall, failed: boolean): ToolCallSettlement {
-  const answer = answerOf(call);
-
   if (stored.workspaceTool !== undefined) {
     return toolAnswerSettlement(
-      { workspaceTool: true, name: stored.workspaceTool, text: answer.text },
+      {
+        workspaceTool: true,
+        name: stored.workspaceTool,
+        text: workspaceAnswerText(contentBlocks(call)),
+      },
       failed,
     );
   }
 
+  const command = Option.getOrUndefined(readCommandOutput(call.rawOutput));
+
+  if (command !== undefined) {
+    const { output, exit_code: exitCode } = command;
+    const text = failed && output === "" ? CALL_FAILED : output;
+
+    return toolAnswerSettlement(
+      {
+        workspaceTool: false,
+        text,
+        output: exitCode === undefined ? text : { output: text, exitCode },
+      },
+      failed,
+    );
+  }
+
+  const answer = blocksAnswer(contentBlocks(call));
   const text = failed && answer.text === "" ? CALL_FAILED : answer.text;
 
   return toolAnswerSettlement(

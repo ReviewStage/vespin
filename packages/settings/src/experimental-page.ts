@@ -45,7 +45,7 @@ const FLIP_WORDS = {
     on: (workspace: string) =>
       `Lets members in ${workspace} start agents on Gemini's models, each on their own Gemini API key.`,
     off: (workspace: string) =>
-      `Stops members in ${workspace} from starting agents on Gemini's models; the Gemini agents already there stop running until it is on again.`,
+      `Stops members in ${workspace} from starting agents on Gemini's models; a Gemini agent already there finishes the turn it is on, then takes no message until it is on again.`,
   },
 } as const satisfies Record<
   WorkspaceExperiment,

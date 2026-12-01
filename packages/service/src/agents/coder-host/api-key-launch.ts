@@ -7,7 +7,8 @@
  * credential (`RunnerCredential`), a placeholder in the runner's
  * environment and the key swapped in at the sandbox's firewall. Which
  * variable, host, header, and slot carry it is the harness's own (`wire`).
- * A key gone or unreadable refuses the launch, saying which. A local agent
+ * A key gone or unreadable refuses the launch, saying which, but on a
+ * Preview whose admin set a stand-in key (`accounts/own-api-key.ts`). A local agent
  * runs on its Mac's own sign-in (`AGENT_PAYER.MAC_SIGN_IN`), so its launch
  * declares none.
  */

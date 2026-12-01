@@ -204,6 +204,7 @@ const ONE_FILE_EDITS: ReadonlySet<string> = new Set([
   CURSOR_TOOL.EDIT,
   CURSOR_TOOL.DELETE,
   GEMINI_TOOL.DELETE,
+  // Note that a Gemini move is kept by the path it moved from alone, as ACP's first location names it.
   GEMINI_TOOL.MOVE,
 ]);
 
