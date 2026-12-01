@@ -111,15 +111,15 @@ let threadParts: Character = "\u{1F}"
 
 /// The diff's rows: each one's kind, its line numbers (0 for none), its words as the patch wrote them and as they are drawn, and their count of columns.
 struct DiffRows {
-  /// How many spaces a tab is drawn as, so every character the view draws stands one column wide in the monospaced face.
-  static let tabSpaces = "    "
+  /// How many columns apart a tab's stops stand, so every character the view draws stands one column wide in the monospaced face.
+  static let tabColumns = 4
 
   let kinds: [RowKind]
   let oldLines: [Int]
   let newLines: [Int]
   /// Each row's words as the patch wrote them, which Copy line hands over, so a tab stays a tab.
   let source: [Substring]
-  /// Each row's words as they are drawn, colored, and measured, a tab spelled as spaces.
+  /// Each row's words as they are drawn, colored, and measured, a tab spelled as the spaces to its next stop.
   let lines: [Substring]
   let columns: [Int]
   /// The longest row, in columns, which an unwrapped diff is as wide as.
@@ -135,7 +135,7 @@ struct DiffRows {
     // Note that the columns are taken at their shortest, so a record whose columns disagree never reads past one.
     let count = min(kinds.count, lines.count, record.oldLines.count, record.newLines.count)
     let source = Array(lines.prefix(count))
-    let drawn = source.map { $0.contains("\t") ? Substring($0.replacingOccurrences(of: "\t", with: DiffRows.tabSpaces)) : $0 }
+    let drawn = source.map(DiffRows.expandingTabs)
     let columns = drawn.map { $0.count }
     let highest = max(record.oldLines.prefix(count).max() ?? 0, record.newLines.prefix(count).max() ?? 0)
 
@@ -150,6 +150,27 @@ struct DiffRows {
   }
 
   var count: Int { kinds.count }
+
+  /// A line's words with each tab spelled as the spaces that reach the next `tabColumns` stop, as an editor draws it, so the code after it stands in line with the rows around it.
+  static func expandingTabs(_ line: Substring) -> Substring {
+    guard line.contains("\t") else { return line }
+
+    var drawn = ""
+    var column = 0
+
+    for character in line {
+      if character == "\t" {
+        let spaces = tabColumns - column % tabColumns
+        drawn += String(repeating: " ", count: spaces)
+        column += spaces
+      } else {
+        drawn.append(character)
+        column += 1
+      }
+    }
+
+    return Substring(drawn)
+  }
 }
 
 /// How the diff is drawn, with the theme's inks, or the system's where none was handed.
