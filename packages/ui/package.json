@@ -103,7 +103,7 @@
     "recharts": "catalog:",
     "remark-gfm": "4.0.1",
     "streamdown": "2.7.1",
-    "tailwind-merge": "3.7.1"
+    "tailwind-merge": "3.7.2"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "catalog:",

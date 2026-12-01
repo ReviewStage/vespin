@@ -58,6 +58,7 @@ import {
   isStoredToolPart,
   readStoredUIMessages,
   SESSION_CLEARED_PART,
+  type SessionClearedMark,
   type StoredToolPart,
   type StoredUIMessage,
   TOOL_PART_STATE,
@@ -744,10 +745,13 @@ export interface StoreWriter {
    * Writes the mark where a coding agent's harness was let go of its
    * session, the next message opening a fresh one (`/clear`): one finished
    * row of no turn's, after every row written before it, so the transcript
-   * draws it between the messages the old session held and the new one's.
+   * draws it between the messages the old session held and the new one's;
+   * with the harnesses it moved between where a switch to another
+   * provider's model let the session go (`SessionClearedMark`'s `switched`).
    */
   markSessionCleared(
     target: ConversationTarget,
+    switched?: SessionClearedMark["switched"],
   ): Write<Result.Result<void, typeof NO_CONVERSATION>>;
 }
 
@@ -2149,7 +2153,13 @@ const connectionRestored = /* @__PURE__ */ Effect.fnUntraced(function* (
 /** The mark of a session let go, as `markSessionCleared` says. */
 const sessionCleared = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
+  switched: SessionClearedMark["switched"],
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
+  const data: SessionClearedMark = {
+    at: context.now.getTime(),
+    ...(switched === undefined ? undefined : { switched }),
+  };
+
   const id = randomUUID();
   yield* insertMessage(context, {
     clientId: id,
@@ -2158,7 +2168,7 @@ const sessionCleared = /* @__PURE__ */ Effect.fnUntraced(function* (
       id,
       role: MESSAGE_ROLE.ASSISTANT,
       metadata: MODEL_AUTHORED,
-      parts: [{ type: SESSION_CLEARED_PART, data: { at: context.now.getTime() } }],
+      parts: [{ type: SESSION_CLEARED_PART, data }],
     },
     finishedAt: context.now,
   });
@@ -3745,8 +3755,10 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       underConversation(target, (context) =>
         Effect.map(holdQueuedTurns(context.target, until), Result.succeed),
       ),
-    markSessionCleared: (target) =>
-      underConversation(target, (context) => Effect.map(sessionCleared(context), Result.succeed)),
+    markSessionCleared: (target, switched) =>
+      underConversation(target, (context) =>
+        Effect.map(sessionCleared(context, switched), Result.succeed),
+      ),
   };
 
   return Effect.flatMap(toolsRefusingUnknownOutcome(tools), (refusing) =>

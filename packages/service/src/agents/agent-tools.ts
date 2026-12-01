@@ -52,7 +52,6 @@ import {
   runtimeChoiceRefusal,
   runtimeChoiceRefusalWords,
   runtimeModels,
-  runtimeOfProvider,
 } from "@repo/features/agent-runtime-models";
 import { modesOf, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -79,6 +78,7 @@ import {
 } from "@repo/features/agent-wire";
 import { deviceAgentRegisterRequestSchema } from "@repo/features/device-agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
+import { harnessOfProvider } from "@repo/features/harness-spec";
 import { cleanMachineName } from "@repo/features/machine-name";
 import { type ManagerFace, managerFacePickSchema } from "@repo/features/manager-face";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
@@ -151,6 +151,7 @@ import {
 } from "./coder-host/start.js";
 import { agentFailureOf, agentStatusOf, startedBlank } from "./coder-host/status.js";
 import { stoppedAgent, standingsOf as turnStandingsOf } from "./coder-host/stop.js";
+import { harnessOfModel, harnessSwitchOn, switchedAgent } from "./coder-host/switch.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
@@ -1219,6 +1220,18 @@ export const UPDATE_AGENT_REFUSAL = {
   UNAVAILABLE: "Not changed: the models could not be read just now. The call may be made again.",
   NOT_A_MANAGER:
     "Not changed: only a Manager wears a face, and that agent is a coding agent; leave face out.",
+  SWITCH_NOT_PERMITTED:
+    "Not changed: only its starter and their agents can move that agent to another provider's model.",
+  SWITCH_BUSY:
+    "Not changed: that agent is working, or its goal runs, so it cannot move to another provider's model now; try again once it is idle.",
+  SWITCH_MODE:
+    "Not changed: that model's harness does not take the agent's permission mode; change its mode first.",
+  SWITCH_MAC:
+    "Not changed: the device that agent runs on has no harness for that model's provider set up.",
+  SWITCH_NO_PAYER:
+    "Not changed: no subscription or API key of its starter's pays for that model's provider.",
+  SWITCH_UNAVAILABLE:
+    "Not changed: the agent could not be moved just now. The call may be made again.",
 } as const;
 
 /** Why an archive or a bring-back changed nothing, in words the model can act on; one refused for its starter's subscription names the starter (`archiveRefusalWords`). */
@@ -2435,7 +2448,7 @@ function startModeRefusal(
   const provider = model === undefined ? undefined : providerOf(model);
 
   if (provider === undefined) return undefined;
-  const runtime = runtimeOfProvider(provider);
+  const runtime = harnessOfProvider(provider);
 
   if (runtimeTakesMode(runtime, mode)) return undefined;
   const named = own ? `${mode}, your own, which a start leaving permissionMode out runs on` : mode;
@@ -2977,6 +2990,26 @@ export function repositoryRefusalWords(refusal: HostedRefusal): string {
     : AGENT_TOOL_REFUSAL.STORE;
 }
 
+/** A switch's refusal in the model's words (`coder-host/switch.ts`): the caller not the starter, the agent at work, a mode or a Mac the new harness lacks, or no payer for its provider. */
+function switchRefusalWords(refusal: HostedRefusal): string {
+  switch (refusal.error) {
+    case HOSTED_API_ERROR.LOCAL_AGENT_REFUSED:
+      return UPDATE_AGENT_REFUSAL.SWITCH_MAC;
+    case HOSTED_API_ERROR.NOT_FOUND:
+      return AGENT_TOOL_REFUSAL.NO_AGENT;
+    case HOSTED_API_ERROR.NOT_PERMITTED:
+      return UPDATE_AGENT_REFUSAL.SWITCH_NOT_PERMITTED;
+    case HOSTED_API_ERROR.AGENT_NOT_READY:
+      return UPDATE_AGENT_REFUSAL.SWITCH_BUSY;
+    case HOSTED_API_ERROR.PERMISSION_MODE_REFUSED:
+      return UPDATE_AGENT_REFUSAL.SWITCH_MODE;
+    case HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING:
+      return withReset(UPDATE_AGENT_REFUSAL.SWITCH_NO_PAYER, refusal);
+    default:
+      return UPDATE_AGENT_REFUSAL.SWITCH_UNAVAILABLE;
+  }
+}
+
 /** A change's refusal in the model's words (`taskChangeAsked`, `taskChangeWritten`): a task gone, an assignee who is no member, a repository its tree holds, or the repository's own. */
 function changeRefusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
@@ -3478,16 +3511,31 @@ export function runUpdateAgent(
 
       // A provider's own harness takes only what it runs (`agent-runtime-models.ts`).
       const route = asked === undefined ? undefined : yield* agentRouteOf(found.value.agent);
-      const runtime = route?.runtime;
+      const standing = route?.runtime;
 
       const refused =
-        asked === undefined ? undefined : runtimeChoiceRefusal(runtime, asked, route?.payer);
+        asked === undefined ? undefined : runtimeChoiceRefusal(standing, asked, route?.payer);
 
-      if (refused !== undefined) {
+      // Another provider's model moves the agent to that provider's harness where its workspace has the
+      // switch on (`coder-host/switch.ts`), if that harness takes the choice; refused as always otherwise.
+      const switchTo = asked === undefined ? undefined : harnessOfModel(asked.model);
+
+      const switching =
+        refused !== undefined &&
+        asked !== undefined &&
+        standing !== undefined &&
+        switchTo !== undefined &&
+        switchTo !== standing &&
+        runtimeChoiceRefusal(switchTo, asked) === undefined &&
+        (yield* harnessSwitchOn(found.value.agent));
+
+      if (refused !== undefined && !switching) {
         return agentToolRejected(
-          `${UPDATE_CHOICE_LEAD}: ${runtimeChoiceRefusalWords(runtime, refused)}`,
+          `${UPDATE_CHOICE_LEAD}: ${runtimeChoiceRefusalWords(standing, refused)}`,
         );
       }
+
+      const runtime = switching ? switchTo : standing;
 
       const accepted = asked === undefined ? undefined : validateModelChoice(offered, asked);
 
@@ -3498,7 +3546,10 @@ export function runUpdateAgent(
       const windowRefused =
         asked === undefined
           ? undefined
-          : contextWindowRefusal(asked, runtimeModels(offered, runtime, route?.payer));
+          : contextWindowRefusal(
+              asked,
+              runtimeModels(offered, runtime, switching ? undefined : route?.payer),
+            );
 
       if (windowRefused !== undefined) {
         return agentToolRejected(`${UPDATE_CHOICE_LEAD}: ${windowRefused}`);
@@ -3506,10 +3557,24 @@ export function runUpdateAgent(
 
       // The catalog's own reading of the choice is written, a window the model does not offer apart dropped.
       const choice = accepted === undefined ? undefined : Result.getOrUndefined(accepted);
+      const member = yield* askingMember(caller);
 
-      const written = yield* changedAgent(yield* askingMember(caller), found.value.agent, {
+      // Note that a switch is written on its own, before the rest, so one refused changes nothing, and the
+      // rest is written on the agent as it moved, which the answer names.
+      let standingAgent = found.value.agent;
+
+      if (switching && choice !== undefined) {
+        const moved = yield* Effect.result(
+          switchedAgent(call.writer, member, standingAgent, choice, call.summaryModel),
+        );
+
+        if (Result.isFailure(moved)) return agentToolRejected(switchRefusalWords(moved.failure));
+        standingAgent = moved.success;
+      }
+
+      const written = yield* changedAgent(member, standingAgent, {
         title,
-        choice,
+        choice: switching ? undefined : choice,
         pinned,
         disabledServers,
         face,

@@ -1008,7 +1008,25 @@ test("a recording a finished browser call kept plays under its row, out of the t
   }
 });
 
-test("an image a line's row names by the picture it was kept as is read through the door and drawn as its chip, and one an older row keeps the bytes of is drawn from them with no read", async () => {
+/** The picture chips a line's words draw, outside its files' row, by what each is heard as and the bytes it shows. */
+function wordChips(
+  container: HTMLElement,
+): readonly (readonly [string | null, string | null | undefined])[] {
+  return [...container.querySelectorAll('[aria-label^="Open "]')].flatMap((chip) =>
+    chip.closest('ul[aria-label="Attached files"]') === null
+      ? [[chip.getAttribute("aria-label"), chip.querySelector("img")?.getAttribute("src")] as const]
+      : [],
+  );
+}
+
+/** The files' row of a line, by each chip's picture's words. */
+function rowChips(container: HTMLElement): readonly (string | null | undefined)[] {
+  return [...container.querySelectorAll('ul[aria-label="Attached files"] > li')].map((chip) =>
+    chip.querySelector("img")?.getAttribute("alt"),
+  );
+}
+
+test("an image a line's row names by the picture it was kept as is read through the door and drawn as its chip at the start of the words, and one an older row keeps the bytes of is drawn from them with no read", async () => {
   const kept = picture(2, 1);
 
   const { container, read } = await drawn({
@@ -1032,38 +1050,28 @@ test("an image a line's row names by the picture it was kept as is read through 
     ],
   });
 
-  const chips = () => [...container.querySelectorAll('ul[aria-label="Attached files"] > li')];
   await vi.waitFor(() =>
-    assert.deepEqual(
-      chips().map((chip) => chip.querySelector("img")?.getAttribute("src")),
-      ["data:image/png;base64,iVBORw==", "data:image/png;base64,AAAA"],
-    ),
+    assert.deepEqual(wordChips(container), [
+      ["Open flow.png", "data:image/png;base64,iVBORw=="],
+      ["Open old.png", "data:image/png;base64,AAAA"],
+    ]),
   );
+  assert.deepEqual(rowChips(container), []);
   assert.deepEqual(read, [kept.id]);
 });
 
 test.each([
-  {
-    words: "Make this [Picture 1] bigger.",
-    name: "Picture 1",
-    inWords: [["Open Picture 1", "data:image/png;base64,AAAA"]],
-    inRow: [],
-  },
+  { words: "Make this [Picture 1] bigger.", name: "Picture 1", chip: "Open Picture 1" },
   {
     words: "Make this [File: IMG_1234.png] bigger.",
     name: "IMG_1234.png",
-    inWords: [["Open IMG_1234.png", "data:image/png;base64,AAAA"]],
-    inRow: [],
+    chip: "Open IMG_1234.png",
   },
-  {
-    words: "Name it `[Picture 1]` in the code.",
-    name: "Picture 1",
-    inWords: [],
-    inRow: ["Picture 1"],
-  },
+  { words: "Name it `[Picture 1]` in the code.", name: "Picture 1", chip: "Open Picture 1" },
+  { words: "", name: "image.png", chip: "Open Picture 1" },
 ])(
-  "a line's picture is its thumbnail chip where its words name it, by its own name or a picture's, and stays among its files where only code names it: $words",
-  async ({ words, name, inWords, inRow }) => {
+  "a person's picture is its chip in their words wherever they name it, by its own name or a picture's, at their start where only code names it, or alone on a line of no words: $words",
+  async ({ words, name, chip }) => {
     const { container } = await drawn({
       id: "line",
       role: MESSAGE_ROLE.USER,
@@ -1078,24 +1086,12 @@ test.each([
       ],
     });
 
-    assert.deepEqual(
-      [...container.querySelectorAll(`[aria-label="Open ${name}"]`)].flatMap((chip) =>
-        chip.closest('ul[aria-label="Attached files"]') === null
-          ? [[chip.getAttribute("aria-label"), chip.querySelector("img")?.getAttribute("src")]]
-          : [],
-      ),
-      inWords,
-    );
-    assert.deepEqual(
-      [...container.querySelectorAll('ul[aria-label="Attached files"] > li')].map((chip) =>
-        chip.querySelector("img")?.getAttribute("alt"),
-      ),
-      inRow,
-    );
+    assert.deepEqual(wordChips(container), [[chip, "data:image/png;base64,AAAA"]]);
+    assert.deepEqual(rowChips(container), []);
   },
 );
 
-test("a line carrying two pictures of one name, as queued messages joined do, draws the first where its words name it and the second among its files", async () => {
+test("a line carrying two pictures of one name, as queued messages joined do, draws the first where its words name it and the second as a chip of its own at their start", async () => {
   const shot = (url: string) => ({
     type: "file" as const,
     mediaType: INBOX_IMAGE_TYPE.PNG,
@@ -1113,11 +1109,11 @@ test("a line carrying two pictures of one name, as queued messages joined do, dr
     ],
   });
 
-  const row = [...container.querySelectorAll('ul[aria-label="Attached files"] > li')];
-  assert.deepEqual(
-    row.map((chip) => chip.querySelector("img")?.getAttribute("src")),
-    ["data:image/png;base64,BBBB"],
-  );
+  assert.deepEqual(wordChips(container), [
+    ["Open Picture 2", "data:image/png;base64,BBBB"],
+    ["Open Picture 1", "data:image/png;base64,AAAA"],
+  ]);
+  assert.deepEqual(rowChips(container), []);
 });
 
 test("a line still on its way draws its files going up with no share, each taking its check as the line lands", () => {

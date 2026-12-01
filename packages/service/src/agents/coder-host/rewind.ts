@@ -30,6 +30,7 @@ import { deploymentLifecycle } from "../machine/agent-machines.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import { harnessOf } from "./native-runtime.js";
 import { runnerHalted } from "./runtime-sessions.js";
+import { crossesSwitch } from "./switch-guard.js";
 
 /**
  * rewind.ts -- a coding agent taken back to just before one of the developer's lines, as though that line and everything after it were never said.
@@ -140,8 +141,10 @@ const restoredForRewind = /* @__PURE__ */ Effect.fnUntraced(function* (
  * above, its files put back too where `restoreFiles` asks. Refused where
  * the caller may not write to the agent, where no such line stands, where
  * the line sits inside a turn's work, where a voice call stands on the
- * agent, where it runs on Cursor, whose session no cut resumes yet, or
- * where the files are asked back and no snapshot of them stands.
+ * agent, where it runs on Cursor, whose session no cut resumes yet, where
+ * the line stands before the agent's latest switch to another harness
+ * (`switch.ts`), or where the files are asked back and no snapshot of them
+ * stands.
  */
 export const rewoundAgent = /* @__PURE__ */ Effect.fn("web/rewoundAgent")(function* (
   account: string,
@@ -178,6 +181,11 @@ export const rewoundAgent = /* @__PURE__ */ Effect.fn("web/rewoundAgent")(functi
 
   if (Result.isFailure(rewindable)) {
     return yield* Effect.fail(REFUSAL_OF_REWIND[rewindable.failure]);
+  }
+
+  // Note that a line before the agent's latest switch to another harness was heard by the other harness's session, which no cut reaches (`switch.ts`).
+  if (yield* hostedStoreOrUnavailable(crossesSwitch(agent.organizationId, target, messageId))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
   const snapshot = restoreFiles ? yield* restorePointOf(target, messageId) : undefined;

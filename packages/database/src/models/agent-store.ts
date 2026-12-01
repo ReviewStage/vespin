@@ -1254,6 +1254,23 @@ const updateAgentNativeSession = SqlSchema.findAll({
     ),
 });
 
+const updateConversationRuntime = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    runtime: RuntimeColumnSchema,
+  }),
+  Result: IdRowSchema,
+  execute: ({ userId, agentId, runtime }) =>
+    Database.use((db) =>
+      db
+        .update(conversations)
+        .set({ runtime })
+        .where(reachableAgentConversation(userId, agentId))
+        .returning({ id: conversations.id }),
+    ),
+});
+
 const findNativeHanded = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
   Result: Schema.Struct({ handed: Schema.NullOr(WireValueSchema) }),
@@ -3697,6 +3714,18 @@ export function recordAgentNativeSession(
 ): AgentStoreEffect<boolean> {
   return Effect.map(
     updateAgentNativeSession({ userId, agentId, nativeSession }),
+    (rows) => rows.length > 0,
+  );
+}
+
+/** The runtime the agent's conversation runs on, written over the one it stood on, as a switch to another provider's harness writes it (`switch.ts`); answers whether the account reached the agent. */
+export function recordConversationRuntime(
+  userId: string,
+  agentId: string,
+  runtime: ConversationRuntime,
+): AgentStoreEffect<boolean> {
+  return Effect.map(
+    updateConversationRuntime({ userId, agentId, runtime }),
     (rows) => rows.length > 0,
   );
 }

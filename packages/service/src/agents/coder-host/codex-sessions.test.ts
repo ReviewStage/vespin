@@ -93,8 +93,8 @@ import {
 } from "../sessions/agent-sessions.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
-import { type CodexSessionsOptions, codexSessions } from "./codex-sessions.js";
-import { RUNNER_ENDED, runnerEnded } from "./runner-sessions.js";
+import { codexSessions } from "./codex-sessions.js";
+import { RUNNER_ENDED, type RunnerSessionsOptions, runnerEnded } from "./runner-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 /** What every case runs over: the store, and sandboxes kept in memory. */
@@ -271,7 +271,7 @@ const signIn = (userId: string, minutesLeft: number) =>
   });
 
 function sessionsFor(userId: string, sequence: { next: number } = { next: 0 }) {
-  const options: CodexSessionsOptions = {
+  const options: RunnerSessionsOptions = {
     userId,
     eventsUrl: EVENTS_URL,
     linesUrl: LINES_URL,

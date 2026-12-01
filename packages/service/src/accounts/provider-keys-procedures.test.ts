@@ -14,7 +14,7 @@ import {
 } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
-import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import {
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDevicePollAnswer,
@@ -306,8 +306,8 @@ function request(
 const save = (userId: string, provider: ProviderKeyProvider, key: string, apiVersion?: number) =>
   request(userId, { method: "PUT", body: { provider, key }, apiVersion });
 
-/** The first hosted API version whose builds read a Cursor key. */
-const CURSOR_READ = 4;
+/** A build that reads a Cursor key: every build the floor serves. */
+const CURSOR_READ = HOSTED_API_VERSION;
 
 /** The account with its Cursor experiment on, as a builder of Cursor turns it on. */
 const turnCursorOn = (userId: string) =>
@@ -718,7 +718,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a build that cannot read a Cursor key, one below Cursor's API version or one naming none, is answered the account's other keys without it",
+    "a build that names no API version, so cannot be known to read a Cursor key, is answered the account's other keys without it",
     () =>
       Effect.gen(function* () {
         const { owner, ask } = yield* openAccounts({ ring: KEK.ONE });
@@ -731,7 +731,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             keysOf(answered).keys.map((key) => key.provider),
           );
 
-        assert.deepEqual(yield* providersFor(CURSOR_READ - 1), [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
         assert.deepEqual(yield* providersFor(undefined), [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
         assert.deepEqual(yield* providersFor(CURSOR_READ), [
           PROVIDER_KEY_PROVIDER.ANTHROPIC,

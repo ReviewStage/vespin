@@ -19,7 +19,7 @@ import { registerDevice } from "@repo/database/models/device-store";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
 import { DEVICE_LAYOUT, getTestDB } from "@repo/database/testing";
-import { CLIENT_HEADER, CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
+import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   FAST_ACCESS,
@@ -306,13 +306,11 @@ it.layer(getTestDB())("the models route", (it) => {
   );
 
   it.effect(
-    "Cursor's models follow the catalog's, each marked unconnected while no Cursor key pays, and a Mac that keeps Cursor's SDK lists Cursor, for an account with Cursor agents on and a client built to read Cursor, and never for an older client, one that names no version, or an account with it off",
+    "Cursor's models follow the catalog's, each marked unconnected while no Cursor key pays, and a Mac that keeps Cursor's SDK lists Cursor, for an account with Cursor agents on and a client built to read Cursor, and never for one that names no version, or an account with it off",
     () =>
       Effect.gen(function* () {
         const catalog = modelCatalogOf(CATALOG);
         const desktop = clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" });
-        // A build from before Cursor, which would refuse the whole answer over one Cursor entry.
-        const older = { ...desktop, [CLIENT_HEADER.API_VERSION]: "3" };
 
         const cursorOf = (userId: string, client: Readonly<Record<string, string>> | undefined) =>
           Effect.map(answer(catalog, request(MODELS, { userId, client })), (answered) => {
@@ -362,8 +360,6 @@ it.layer(getTestDB())("the models route", (it) => {
         assert.deepEqual(yield* macProvidersOf(desktop), [
           [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.CURSOR],
         ]);
-        assert.deepEqual(yield* cursorOf("user-cursor", older), []);
-        assert.deepEqual(yield* macProvidersOf(older), [[MODEL_PROVIDER.ANTHROPIC]]);
         assert.deepEqual(yield* cursorOf("user-cursor", undefined), []);
         assert.deepEqual(yield* cursorOf("user-without-cursor", desktop), []);
       }),

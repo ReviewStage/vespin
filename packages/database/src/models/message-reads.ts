@@ -1156,6 +1156,60 @@ export function holdsSessionClearedMark(target: {
   return Effect.map(findSessionClearedMark(target), (rows) => rows.length > 0);
 }
 
+/** The rows of a conversation that mark a switch of its agent to another harness: a session let go with the harnesses it moved between (`SessionClearedMark`'s `switched`). */
+const SWITCH_MARK = JSON.stringify([{ type: SESSION_CLEARED_PART, data: { switched: {} } }]);
+
+const findMessageBeforeSwitch = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    messageId: Schema.String,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, conversationId, messageId }) =>
+    Database.use((db) => {
+      const marks = alias(messages, "switch_marks");
+
+      const latest = db
+        // Note that the sequence is selected bare, because Drizzle's `max` casts it to text, which no bigint compares with.
+        .select({ seq: sql<number | null>`max(${marks.seq})` })
+        .from(marks)
+        .where(
+          and(
+            eq(marks.userId, userId),
+            eq(marks.conversationId, conversationId),
+            sql`${marks.parts} @> ${SWITCH_MARK}::jsonb`,
+          ),
+        );
+
+      return db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.userId, userId),
+            eq(messages.conversationId, conversationId),
+            eq(messages.id, messageId),
+            lt(messages.seq, sql`(${latest})`),
+          ),
+        )
+        .limit(1);
+    }),
+});
+
+/**
+ * Whether the message named stands before the conversation's latest switch
+ * to another harness (`switch.ts`), which no rewind or fork reaches past,
+ * since the session that heard it was another harness's; false where the
+ * conversation never switched, or the message is none of its own.
+ */
+export function standsBeforeSwitch(
+  target: { readonly userId: string; readonly conversationId: string },
+  messageId: string,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+  return Effect.map(findMessageBeforeSwitch({ ...target, messageId }), (rows) => rows.length > 0);
+}
+
 /**
  * When the newest turn to end in the conversation `conversationId` names
  * ended, or null where none has: what a live statement selects beside the

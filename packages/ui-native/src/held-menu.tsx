@@ -73,6 +73,8 @@ export interface ViewedPicture {
   readonly title: string;
   /** When it was shown, under the title; none where nothing says. */
   readonly subtitle: string | undefined;
+  /** The words under it where it is drawn, standing over the viewer's foot; none where it has none. */
+  readonly caption: string | undefined;
   readonly place: PicturePlace;
 }
 
@@ -242,6 +244,7 @@ export function usePictureView(
   source: string | null | undefined,
   name: string,
   drawn: ThumbnailRef,
+  caption?: string | undefined,
 ): (() => void) | undefined {
   const keeping = useContext(KeepingDoor);
   const origin = useContext(OriginDoor);
@@ -252,13 +255,13 @@ export function usePictureView(
   // Note that each picture stands in its set while it is drawn, as it is drawn now, so a press reads the set as the page stands.
   useEffect(() => {
     if (set === undefined || source == null) return;
-    const standing: SetMember = { picture: { source, title, subtitle }, drawn };
+    const standing: SetMember = { picture: { source, title, subtitle, caption }, drawn };
     set.add(standing);
 
     return () => {
       set.delete(standing);
     };
-  }, [set, source, title, subtitle, drawn]);
+  }, [set, source, title, subtitle, caption, drawn]);
 
   if (keeping === undefined || source == null) return undefined;
 
@@ -266,7 +269,7 @@ export function usePictureView(
     const members = set === undefined ? [] : [...set];
 
     const pressed = members.find((each) => each.drawn === drawn) ?? {
-      picture: { source, title, subtitle },
+      picture: { source, title, subtitle, caption },
       drawn,
     };
 
@@ -302,17 +305,17 @@ export function useCopyWords(): ((words: string) => void) | undefined {
   return useContext(KeepingDoor)?.copyWords;
 }
 
-/** The acts a kept thing's menu offers, in their order, led by any its holder hands it (`HeldLeadProvider`); none where nothing is kept yet. */
 /** The acts a thing's holder hands it to lead its long press with (`HeldLeadProvider`), such as its message's Reply in thread, standing alone where the thing itself offers nothing to keep, as a picture that could not be read. */
 export function useLeadActs(): readonly HeldAct[] {
   return useContext(LeadDoor);
 }
 
+/** The acts a kept thing's menu offers, in their order, led by any its holder hands it (`HeldLeadProvider`); the lead alone where nothing is kept yet, such as a file whose bytes are not read, so it still opens its message's thread. */
 export function useKeptActs(kept: Kept | undefined): readonly HeldAct[] {
   const keeping = useContext(KeepingDoor);
   const lead = useContext(LeadDoor);
 
-  if (kept === undefined) return [];
+  if (kept === undefined) return lead;
 
   const own =
     keeping === undefined

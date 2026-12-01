@@ -15,7 +15,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { CLIENT_HEADER, CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
+import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   SANDBOX_STATE,
@@ -649,7 +649,7 @@ it.layer(SUITE)("the agent terminals procedures", (it) => {
 
 it.layer(SUITE)("an agent on no task", (it) => {
   it.effect(
-    "is answered, its task null, to a build that reads one, and is left out of the workspace's list and not found by its id for a build before it",
+    "is answered, its task null, to a build that reads one, and is left out of the workspace's list and not found by its id for a build that names no version",
     () =>
       Effect.gen(function* () {
         const { userId, agent } = yield* openAgent;
@@ -663,8 +663,8 @@ it.layer(SUITE)("an agent on no task", (it) => {
         );
 
         const desktop = clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" });
-        // A build from before an agent on no task, which would refuse a whole answer over one null task.
-        const older = { ...desktop, [CLIENT_HEADER.API_VERSION]: "5" };
+        // A build from before the client headers, which would refuse a whole answer over one null task.
+        const unversioned: Record<string, string> = {};
 
         const seenBy = (headers: Record<string, string>) =>
           Effect.gen(function* () {
@@ -691,7 +691,7 @@ it.layer(SUITE)("an agent on no task", (it) => {
           listed: [{ id: agent.id, taskId: null }],
           read: 200,
         });
-        assert.deepEqual(yield* seenBy(older), { listed: [], read: 404 });
+        assert.deepEqual(yield* seenBy(unversioned), { listed: [], read: 404 });
       }),
   );
 });

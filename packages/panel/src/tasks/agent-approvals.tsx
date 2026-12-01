@@ -18,11 +18,11 @@ import {
   type ApprovalAnswerRequest,
 } from "@repo/features/agent-approval-wire";
 import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
-import { runtimeOfProvider } from "@repo/features/agent-runtime-models";
 import { modesOf, modeTakenOn } from "@repo/features/agent-runtime-modes";
 import type { AgentApprovalAnswerView } from "@repo/features/agent-view";
 import { AGENT_STATUS, type AgentRuntime, type AgentSummary } from "@repo/features/agent-wire";
 import { allowedCommandWords } from "@repo/features/allowed-command-model";
+import { harnessOfProvider } from "@repo/features/harness-spec";
 import { providerOf } from "@repo/features/model-label";
 import { drawnCall } from "@repo/features/native-tool-calls";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -261,7 +261,7 @@ export function useNewAgentPermissionMode(input: {
     AGENT_PERMISSION_MODE.FULL_ACCESS;
 
   const provider = input.model === undefined ? undefined : providerOf(input.model);
-  const runtime = provider === undefined ? undefined : runtimeOfProvider(provider);
+  const runtime = provider === undefined ? undefined : harnessOfProvider(provider);
 
   if (!choosesMode(runtime)) return undefined;
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { claimVoiceCallLease, readVoiceCall } from "@repo/database/models/voice-calls";
 import { hostedUsage } from "@repo/database/schemas/usage";
@@ -11,7 +12,6 @@ import { TestClock } from "effect/testing";
 import { HostedEnvironment } from "../environment.js";
 import {
   recordingProductAnalytics,
-  SERVER_AGENT_HARNESS,
   SERVER_EVENT,
   SERVER_VOICE_CALL_DURATION,
 } from "../events/server-events.js";
@@ -174,7 +174,7 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           {
             workspaceId,
             duration: SERVER_VOICE_CALL_DURATION.UNDER_15M,
-            harness: SERVER_AGENT_HARNESS.CLAUDE_CODE,
+            harness: RUNNER_HARNESS.CLAUDE_CODE,
           },
         ]);
         assert.deepEqual(session.sent, []);

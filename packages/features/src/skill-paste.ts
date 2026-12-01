@@ -10,8 +10,8 @@
  * install from.
  */
 
-import { SKILL_PASTE_KIND } from "@repo/features/installed-skill-route-wire";
-import { INSTALLED_SKILL_MAIN_FILE } from "@repo/features/installed-skill-wire";
+import { SKILL_PASTE_KIND } from "./installed-skill-route-wire.js";
+import { INSTALLED_SKILL_MAIN_FILE } from "./installed-skill-wire.js";
 
 /** A GitHub repository as pasted: the folder and ref it names, and the skills a `skills add` line asks for. */
 export interface SkillPasteSource {

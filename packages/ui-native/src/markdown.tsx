@@ -95,7 +95,7 @@ import {
 } from "./suggestion-look.js";
 import { type BrandColors, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { RADIUS, SPACE } from "./tokens/space.js";
-import { MONOSPACE_FONT, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
+import { MONOSPACE_FONT, PROSE_LEADING, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
 import { Video } from "./video.js";
 
 /** Each heading level's size and weight, a step above the body's words, never past a page's own heading. */
@@ -782,7 +782,17 @@ function collectOpenings(
             const source = peekPicture(ref);
 
             if (source != null) {
-              view([{ source: pictureUri(source), title: run.name, subtitle: undefined }], 0);
+              view(
+                [
+                  {
+                    source: pictureUri(source),
+                    title: run.name,
+                    subtitle: undefined,
+                    caption: undefined,
+                  },
+                ],
+                0,
+              );
             }
           },
         });
@@ -872,6 +882,7 @@ function Line({
   const openings = lineOpenings(runs, drawing);
   const heard = lineHeard(runs, drawing);
   const lined = { ...drawing, lineSize: style?.fontSize ?? drawing.lineSize };
+  const leading = lineLeading(drawing.prose, style);
 
   const actions =
     openings.length === 0
@@ -889,7 +900,7 @@ function Line({
       {...(heading === true ? { accessibilityRole: "header" as const } : {})}
       {...actions}
       {...(onFirstLine === undefined ? {} : { onTextLayout: firstLineOf(onFirstLine) })}
-      style={[drawing.prose, style]}
+      style={[drawing.prose, style, leading]}
     >
       <Runs runs={runs} drawing={lined} />
       {after === undefined ? null : (
@@ -1411,6 +1422,8 @@ type PictureProps = {
   readonly source: PictureRef | null | undefined;
   /** What the picture shows, heard in its place. */
   readonly alt: string;
+  /** The words drawn under it, which its viewer stands over its foot; none where it has none. */
+  readonly caption?: string | undefined;
   /** A tile's fixed shape, width over height, the picture standing whole inside it, as wide as its tile; the picture's own shape and size, held to `MEDIA_BOUNDS`, where none is given. */
   readonly tileAspect?: number | undefined;
   /** Reads the picture again where it could not be read; none offers nothing. */
@@ -1444,6 +1457,7 @@ export function Quote({ children }: { readonly children: ReactNode }) {
 export function Picture({
   source: ref,
   alt,
+  caption,
   tileAspect,
   onRetry,
   fill = false,
@@ -1465,7 +1479,7 @@ export function Picture({
   const acts = useKeptActs(kept);
   const lead = useLeadActs();
   const drawn = useRef<ComponentRef<typeof View>>(null);
-  const show = usePictureView(uri, heard, drawn);
+  const show = usePictureView(uri, heard, drawn, caption === "" ? undefined : caption);
 
   // Note that a tile fills its tile at the tile's shape, and any other picture stands at its own shape and size, held to the one rule every message's media keeps (`mediaFrame`) in its box (`MediaBox`).
   const frame = tileAspect === undefined ? mediaFrame(size ?? natural, bounds) : undefined;
@@ -1544,10 +1558,13 @@ const UNNAMED_FILE = "Attachment";
 function PictureBlock({
   source,
   alt,
+  caption,
   drawing,
 }: {
   readonly source: string;
   readonly alt: string;
+  /** The words under it, which a picture's viewer stands over its foot too. */
+  readonly caption: string | undefined;
   readonly drawing: Drawing;
 }) {
   const file = drawing.fileAt(source);
@@ -1573,6 +1590,7 @@ function PictureBlock({
       <Picture
         source={drawing.pictureSource(source)}
         alt={alt}
+        caption={caption}
         size={drawing.pictureSize(source)}
         onRetry={retry === undefined ? undefined : () => retry(source)}
       />
@@ -1785,7 +1803,12 @@ function BlockView({
     case MARKDOWN_BLOCK.PICTURE:
       return (
         <CaptionedMedia caption={block.caption}>
-          <PictureBlock source={block.source} alt={block.alt} drawing={drawing} />
+          <PictureBlock
+            source={block.source}
+            alt={block.alt}
+            caption={block.caption}
+            drawing={drawing}
+          />
         </CaptionedMedia>
       );
     case MARKDOWN_BLOCK.DETAILS:
@@ -1838,11 +1861,28 @@ function Blocks({
 /** How a run of words is set: as a message's, in the body's size and ink, as a row's muted line under its title, an option's detail say, or in the body's size in the muted ink, as an ask asked no longer stands stepped back (`SteppedBack`). */
 export const MARKDOWN_LOOK = {
   MESSAGE: "message",
+  /** A conversation's words, a flat message's (`MessageRow`) and an agent's under its name: a message's, its lines at the prose's leading (`PROSE_LEADING`). */
+  CONVERSATION: "conversation",
   LINE: "line",
   STEPPED_BACK: "stepped-back",
 } as const;
 
 export type MarkdownLook = (typeof MARKDOWN_LOOK)[keyof typeof MARKDOWN_LOOK];
+
+/**
+ * How tall a line of its own size stands (`style`) where the look sets its
+ * words' leading, such as a conversation's (`PROSE_LEADING`): the look's
+ * share of the line's size, so a heading keeps its words' room rather than
+ * the body's height; none where the look sets none or the line keeps the
+ * look's size.
+ */
+function lineLeading(prose: TextStyle, style: TextStyle | undefined): TextStyle | undefined {
+  const size = style?.fontSize;
+
+  if (prose.lineHeight === undefined || size === undefined) return undefined;
+
+  return { lineHeight: (size * prose.lineHeight) / (prose.fontSize ?? PROSE_SIZE) };
+}
 
 /** What a line's words are set in, by the look and the window's colors. */
 function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {
@@ -1853,6 +1893,12 @@ function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {
       return { fontSize: PROSE_SIZE, color: colors.TEXT_MUTED };
     case MARKDOWN_LOOK.MESSAGE:
       return { fontSize: PROSE_SIZE, color: colors.TEXT_BODY };
+    case MARKDOWN_LOOK.CONVERSATION:
+      return {
+        fontSize: PROSE_SIZE,
+        lineHeight: PROSE_SIZE * PROSE_LEADING,
+        color: colors.TEXT_BODY,
+      };
   }
 }
 

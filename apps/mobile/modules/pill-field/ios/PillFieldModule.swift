@@ -854,7 +854,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   func textViewDidChange(_ textView: UITextView) {
     guard !quiet else { return }
-    changed()
+    // Note that a change the keyboard typed carries when it landed, on the clock React Native's performance clock counts, so JavaScript times how long it stood behind the key (`key:lag`).
+    changed(typedAt: ProcessInfo.processInfo.systemUptime)
   }
 
   func textViewDidChangeSelection(_ textView: UITextView) {
@@ -993,17 +994,17 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     setNeedsLayout()
   }
 
-  /// What a change typed does: counts it, keeps typing in the plain face, and tells JavaScript.
-  private func changed() {
+  /// What a change typed does: counts it, keeps typing in the plain face, and tells JavaScript, with when the keyboard typed it where it did.
+  private func changed(typedAt: TimeInterval? = nil) {
     changes += 1
     textView.typingAttributes = baseAttributes()
     placeholderLabel.isHidden = textView.textStorage.length > 0
     setNeedsLayout()
-    tell()
+    tell(typedAt: typedAt)
   }
 
-  /// Tells JavaScript the runs, so it writes the Markdown with a marker typed as words escaped, and the caret's line before and after it with each pill as the object character.
-  private func tell() {
+  /// Tells JavaScript the runs, and when a key typed them in milliseconds of uptime where one did, so it writes the Markdown with a marker typed as words escaped, and the caret's line before and after it with each pill as the object character.
+  private func tell(typedAt: TimeInterval? = nil) {
     let string = textView.textStorage.string as NSString
     let selected = textView.selectedRange
     let caret = min(selected.location, string.length)
@@ -1014,14 +1015,16 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let nextBreak = string.range(of: "\n", options: [], range: rest)
     let lineEnd = nextBreak.location == NSNotFound ? string.length : nextBreak.location
 
-    onWords([
+    var words: [String: Any] = [
       "runs": heldRuns().map(\.told),
       "before": string.substring(with: NSRange(location: lineStart, length: caret - lineStart)),
       "after": string.substring(with: NSRange(location: selectionEnd, length: lineEnd - selectionEnd)),
       "caret": caret,
       "selected": selected.length > 0,
       "changes": changes,
-    ])
+    ]
+    if let typedAt { words["typedAt"] = typedAt * 1000 }
+    onWords(words)
   }
 
   /// Puts the selection's Markdown on the pasteboard as plain words, as the desktop's box copies.
