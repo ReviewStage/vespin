@@ -304,10 +304,11 @@ function barButton(label: string, glyph: Glyph, onPress: () => void): NativeStac
 /**
  * The items an agent's bar ends with, the one build both the stack's first
  * bar and the page's own stand, so the two never differ in what they draw:
- * its ⋯, which holds every act of the page, Pin and Archive among them, in
- * every window, so a narrow column's bar keeps its title, and a Manager's
- * Overview as a glyph before it, since on the desktop it is never hidden
- * beside the chat. Note that a right bar's first item stands at its edge,
+ * its ⋯, which holds the page's menu acts, Pin and Archive among them, in
+ * every window, so a narrow column's bar keeps its title; Hide thread while
+ * a thread stands open beside a Manager's chat, since the system draws no
+ * close of its own on the inspector; and a Manager's Overview as a glyph,
+ * since on the desktop it is never hidden beside the chat. Note that a right bar's first item stands at its edge,
  * so the ⋯ leads the list. Each glyph is named as the ⋯'s is, since a top
  * bar loads an `xcasset` icon through React Native's image loader, which
  * reads no symbol set, and drew an empty capsule.
