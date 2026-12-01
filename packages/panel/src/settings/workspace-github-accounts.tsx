@@ -243,6 +243,7 @@ function ListedAccountRows({
         <ReadFailed
           line={WORDS.NOT_READ}
           surface={FAILURE_SURFACE.WORKSPACE_REPOSITORIES_READ}
+          error={list.error}
           onRetry={() => retry.mutate(repositoryScope(workspaceId))}
         />
       ) : null}

@@ -18,6 +18,7 @@ import type {
   SoundStateView,
 } from "@repo/features/agent-view";
 import { CHAPTERS_MODEL, chaptersModelOn } from "@repo/features/chapters-model-choice";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import type {
@@ -84,6 +85,7 @@ type PreferencesChange = FieldChange<AccountPreferencesPoolRow>;
 /** A read the service did not answer, as the client and the gate tell it. */
 interface PreferencesUnanswered {
   readonly failure: string;
+  readonly cause?: FailureFacts;
 }
 
 export interface AccountPreferencesFollowDependencies {
@@ -144,7 +146,7 @@ function followPreferences(
 
       if ("failure" in first) {
         if (first.failure === LIVE_SIGNED_OUT.failure) return false;
-        answers.unanswered();
+        answers.unanswered(first.cause);
 
         return true;
       }

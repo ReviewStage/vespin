@@ -16,7 +16,7 @@ import {
 import { Effect, type Scope } from "effect";
 import { type AppMachines, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
-import { followLiveRead } from "./live-read-follow.js";
+import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
 /**
  * machines-follow.ts -- the account's machines the windows hold, followed over the service's held poll into the sync engine's pool by their ids, told whole on their app-state slice, and a change or a removal drawn over them the moment it is asked.
@@ -39,18 +39,13 @@ import { followLiveRead } from "./live-read-follow.js";
 /** A machine as the pool holds it, by its id, the key its part declares, every write to it a change of its fields or its removal. */
 const MACHINE = fieldKind((row: MachineLiveRow) => row.id);
 
-/** A read the service did not answer, as the client and the gate tell it. */
-interface MachinesUnanswered {
-  readonly failure: string;
-}
-
 export interface MachinesFollowDependencies {
   /** The account's machines sealed for `userId`, their rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<MachinesLiveAnswer | MachinesUnanswered>;
+  ) => Effect.Effect<MachinesLiveAnswer | LiveReadUnanswered>;
   /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
   /** Whether the account gate stands open, so a follow may read. */
