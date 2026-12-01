@@ -26,6 +26,7 @@ import {
   type ScheduleDraft,
   sameDraft,
   TRIGGER_CHOICE,
+  type TriggerChoice,
   withGithubEvent,
   withIntegrationEvent,
   withIntegrationFilters,
@@ -59,6 +60,7 @@ import {
   workspaceOwnerDetail,
   zoneLabel,
 } from "@repo/features/automation-editor-words";
+import { FIRING_MARK, triggerChoiceMark } from "@repo/features/automation-firing-mark";
 import { automationTriggerText } from "@repo/features/automation-list-model";
 import {
   AUTOMATION_PRESET,
@@ -107,6 +109,7 @@ import {
   BAR_TITLE,
   BUZZ,
   buzz,
+  CHOICE_MARK,
   ConfirmAsk,
   DATE_PICK_PART,
   DatePickRow,
@@ -114,6 +117,7 @@ import {
   DocumentPage,
   EmptyState,
   FOOTER_TONE,
+  firingLook,
   footerToneOf,
   GLYPH,
   glyphSymbol,
@@ -688,6 +692,15 @@ function SentrySections({
   );
 }
 
+/** What a Type choice leads with in the menu, as an automation it fires leads its row: a provider's own mark, else its glyph. */
+function choiceLead(choice: TriggerChoice) {
+  const mark = triggerChoiceMark(choice);
+
+  return mark.kind === FIRING_MARK.PROVIDER
+    ? { lead: { kind: CHOICE_MARK.INTEGRATION, provider: mark.provider } }
+    : { symbol: firingLook(mark).symbol };
+}
+
 /**
  * A Slack trigger's section after its Trigger section, as the desktop's
  * rows: the channels it keeps to, and above them, where the workspace's
@@ -1228,7 +1241,11 @@ function EditorForm({
             {triggers.length > 1 ? (
               <MenuPickRow
                 label={AUTOMATION_EDITOR_WORDS.TYPE}
-                options={triggers.map((trigger) => ({ id: trigger.value, label: trigger.label }))}
+                options={triggers.map((trigger) => ({
+                  id: trigger.value,
+                  label: trigger.label,
+                  ...choiceLead(trigger.value),
+                }))}
                 picked={choice}
                 onPick={(id) => {
                   const picked = triggers.find((trigger) => trigger.value === id)?.value;

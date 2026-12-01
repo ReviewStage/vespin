@@ -51,7 +51,7 @@ export const SCHEDULE_KINDS: readonly EditorChoice<ScheduleKind>[] = [
 /** What may fire an automation, as the Type picker names them, an integration by its provider. */
 export const AUTOMATION_TRIGGERS: readonly EditorChoice<TriggerChoice>[] = [
   { value: TRIGGER_CHOICE.SCHEDULE, label: "Schedule" },
-  { value: TRIGGER_CHOICE.GITHUB, label: "GitHub event" },
+  { value: TRIGGER_CHOICE.GITHUB, label: "GitHub" },
   { value: TRIGGER_CHOICE.WEBHOOK, label: "Webhook" },
   { value: TRIGGER_CHOICE.SENTRY, label: "Sentry" },
   { value: TRIGGER_CHOICE.SLACK, label: "Slack" },

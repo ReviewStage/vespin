@@ -54,6 +54,7 @@ import {
   WEEKDAYS,
   zoneLabel,
 } from "@repo/features/automation-editor-words";
+import { triggerChoiceMark } from "@repo/features/automation-firing-mark";
 import { parseAutomationClock } from "@repo/features/automation-list-model";
 import { type AutomationPresetName, automationPreset } from "@repo/features/automation-presets";
 import { readSchedule, SCHEDULE_REFUSAL } from "@repo/features/automation-schedule";
@@ -119,6 +120,7 @@ import {
   ErrorState,
   FailureNote,
   Fill,
+  FiringMarkGlyph,
   FoldingButton,
   GAP,
   IconButton,
@@ -2256,6 +2258,12 @@ function EditorForm({
   // Note that Sentry stays listed where the deployment holds no integration, unpickable and saying why, so it can be found.
   const choice = draftTriggerChoice(draft);
 
+  // Each choice leads with the mark an automation it fires wears in the list.
+  const typeChoices = AUTOMATION_TRIGGERS.map((trigger) => ({
+    ...trigger,
+    icon: <FiringMarkGlyph mark={triggerChoiceMark(trigger.value)} />,
+  }));
+
   const triggers =
     sentry.read?.configured === false &&
     choice !== TRIGGER_CHOICE.SENTRY &&
@@ -2263,12 +2271,12 @@ function EditorForm({
       automation?.trigger.kind === AUTOMATION_TRIGGER.INTEGRATION &&
       automation.trigger.provider === TRIGGER_PROVIDER.SENTRY
     )
-      ? AUTOMATION_TRIGGERS.map((trigger) =>
+      ? typeChoices.map((trigger) =>
           trigger.value === TRIGGER_CHOICE.SENTRY
             ? { ...trigger, disabled: SENTRY_NOT_SET_UP }
             : trigger,
         )
-      : AUTOMATION_TRIGGERS;
+      : typeChoices;
 
   // The form is the area its reveals move, so the groups under a trigger's rows glide as they unroll.
   const workspaceName = workspace?.name ?? "Workspace";
