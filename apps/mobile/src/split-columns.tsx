@@ -185,6 +185,12 @@ const LIST_BESIDE_MODES: ReadonlySet<string> = new Set<SplitDisplayMode>([
   DISPLAY_MODE.TWO_DISPLACE,
 ]);
 
+/** The system split view's display modes that stand its list over the page, under the sidebar or not, as an upright window stands it. */
+const LIST_OVER_MODES: ReadonlySet<string> = new Set<SplitDisplayMode>([
+  DISPLAY_MODE.ONE_OVER,
+  DISPLAY_MODE.TWO_OVER,
+]);
+
 /** The system split view's display modes that stand its sidebar beside the page, or pushing it aside, holding the system's own sidebar button in its bar. */
 const SIDEBAR_BESIDE_MODES: ReadonlySet<string> = new Set<SplitDisplayMode>([
   DISPLAY_MODE.TWO_BESIDE,
@@ -247,8 +253,26 @@ function pageButton(mode: string, listAside: boolean): BarAction | undefined {
 /** The system's sidebar button as a page column's pages lead with it (`pageButton`); none wherever no system split view stands, or it is collapsed. */
 const PageButtonContext = createContext<BarAction | undefined>(undefined);
 
-/** Whether the root split view stands its list beside the page, holding New task's compose (`ListComposeContext`); false wherever none stands, while it is collapsed to one column, and while the list stands over the page, aside, or folded away. */
-const ListStandsContext = createContext(false);
+/** Where the root split view stands its list for the page: beside it or over it, its bar holding New task's compose (`ListComposeContext`), or away, aside at no width, folded away, or with no list column at all. */
+export const LIST_PLACE = {
+  BESIDE: "beside",
+  OVER: "over",
+  AWAY: "away",
+} as const;
+
+type ListPlace = (typeof LIST_PLACE)[keyof typeof LIST_PLACE];
+
+/** Where the list column stands for the page (`LIST_PLACE`); away wherever no system split view stands, or it is collapsed to one column. */
+const ListPlaceContext = createContext<ListPlace>(LIST_PLACE.AWAY);
+
+/** Where the list stands for the page in a display mode: away while collapsed or aside at no width, else beside or over the page as the mode stands it, or away while the page stands alone. */
+function listPlace(mode: string, listAside: boolean, collapsed: boolean): ListPlace {
+  if (collapsed || listAside) return LIST_PLACE.AWAY;
+
+  if (LIST_BESIDE_MODES.has(mode)) return LIST_PLACE.BESIDE;
+
+  return LIST_OVER_MODES.has(mode) ? LIST_PLACE.OVER : LIST_PLACE.AWAY;
+}
 
 /** The display mode a split view held upright or wide opens in, which no event reports: the page alone in an upright window, under the overlay split behavior, and the sidebar beside a wide window's list. */
 function openingMode(): string {
@@ -290,8 +314,8 @@ export function useSplitSidebar(listAside: boolean) {
     showSidebar: !collapsed && listAlone(mode, upright) ? SHOW_SIDEBAR : undefined,
     /** The system's sidebar button as the page column's bar would hold it, for its pages to lead with; none while collapsed. */
     pageButton: collapsed ? undefined : pageButton(mode, listAside),
-    /** Whether the list stands beside the page with New task in its bar, rather than over it, aside, folded away, or the split view collapsed to one column. */
-    listStands: !collapsed && !listAside && LIST_BESIDE_MODES.has(mode),
+    /** Where the list stands for the page, its bar holding New task while it stands beside or over it. */
+    listPlace: listPlace(mode, listAside, collapsed),
     /** How the split view stands its sidebar and list beside the page, by the window's shape. */
     behavior: upright ? SPLIT_BEHAVIOR.UPRIGHT : SPLIT_BEHAVIOR.WIDE,
     /** The display mode the window's shape asks for: the page alone upright, the system's own choice wide. */
@@ -325,7 +349,7 @@ export function listStandsAside(place: IosTab | undefined, feedOn: boolean): boo
  * (`ShowSidebarContext`), then New task's `compose` (`ListComposeContext`);
  * and what the page column's pages lead with, the system's sidebar button
  * where its bar would hold it (`useShowSidebarAct`), and New task's compose
- * where no list stands beside them (`useListStands`).
+ * where no list stands beside or over them (`useListPlace`).
  */
 export function SplitSidebarProvider({
   sidebar,
@@ -337,19 +361,19 @@ export function SplitSidebarProvider({
   readonly children: ReactNode;
 }) {
   return (
-    <ListStandsContext value={sidebar.listStands}>
+    <ListPlaceContext value={sidebar.listPlace}>
       <PageButtonContext value={sidebar.pageButton}>
         <ShowSidebarContext value={sidebar.showSidebar}>
           <ListComposeContext value={compose}>{children}</ListComposeContext>
         </ShowSidebarContext>
       </PageButtonContext>
-    </ListStandsContext>
+    </ListPlaceContext>
   );
 }
 
-/** Whether the root split view stands its list beside the page, whose bar then holds New task's compose; false wherever no system split view stands. */
-export function useListStands(): boolean {
-  return useContext(ListStandsContext);
+/** Where the root split view stands its list for the page, whose bar holds New task's compose while it stands beside or over it; away wherever no system split view stands. */
+export function useListPlace(): ListPlace {
+  return useContext(ListPlaceContext);
 }
 
 /** The system's sidebar button as the page column's bar would hold it, for a page to lead with where the system's own can't stand: Show Sidebar, showing the list over a page standing alone, or the sidebar beside a list standing aside; none while the list stands beside the page, while the split view is collapsed, and wherever none stands. */

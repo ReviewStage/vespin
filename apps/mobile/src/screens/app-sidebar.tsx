@@ -26,11 +26,12 @@ import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
 import {
+  LIST_PLACE,
   listStandsAside,
   SIDEBAR_STEP,
   type SidebarStep,
   stepSidebarAside,
-  useListStands,
+  useListPlace,
   useShowSidebarAct,
 } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useSplitPicked } from "../split-route.js";
@@ -325,20 +326,26 @@ export function NewTaskFloats({
  * Note that an iPad's leads with nothing while its list stands beside it,
  * since New task's compose leads the list column's bar
  * (`ListComposeContext`), so it stands in one place whether the sidebar
- * stands or not; it leads the page's bar where no list stands beside it, as
- * an upright iPad stands the page alone, or in Slide Over or a narrow Split
- * View, where the split view collapses to the page alone, after the
- * system's sidebar button where the page's bar would hold it
- * (`useShowSidebarAct`), showing the list over an upright page.
+ * stands or not, and only the sidebar button while the list stands over the
+ * page, as an upright iPad stands it, so New task stands once; it leads the
+ * page's bar where no list stands beside or over it, as an upright iPad
+ * stands the page alone, or in Slide Over or a narrow Split View, where the
+ * split view collapses to the page alone, after the system's sidebar button
+ * where the page's bar would hold it (`useShowSidebarAct`), showing the list
+ * over an upright page.
  */
 export function useDetailColumnBar(bar: ColumnBar | undefined): ColumnBar {
   const compose = useComposeAction();
-  const listStands = useListStands();
+  const listPlace = useListPlace();
   const showSidebar = useShowSidebarAct();
+  const lead = showSidebar === undefined ? [] : [showSidebar];
 
-  if (APP_SIDEBAR && listStands) return { ...bar, lead: [] };
+  if (APP_SIDEBAR && listPlace === LIST_PLACE.BESIDE) return { ...bar, lead: [] };
 
-  return { ...bar, lead: showSidebar === undefined ? [compose] : [showSidebar, compose] };
+  // Note that while the list stands over the page its bar is the first content column's, which holds New task, so the page's leads with the sidebar button alone, never a second New task under the overlay.
+  if (APP_SIDEBAR && listPlace === LIST_PLACE.OVER) return { ...bar, lead };
+
+  return { ...bar, lead: [...lead, compose] };
 }
 
 /**
