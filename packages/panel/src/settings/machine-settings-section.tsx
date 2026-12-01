@@ -362,6 +362,8 @@ export interface MachineSettingsRead {
   readonly appsOf: (id: string) => ReadonlyMap<string, AllowedApp> | undefined;
   /** Whether the read failed, which the list says under its rows. */
   readonly failed: boolean;
+  /** The error the read failed with, which its report reads; none while it stands. */
+  readonly error: unknown;
   /** Reads the machines again after a failure. */
   readonly retry: () => void;
 }
@@ -394,6 +396,7 @@ export function useMachineSettings(signedIn: boolean): MachineSettingsRead {
     machines: read.data,
     appsOf: (id) => (computerUse ? (looks.get(id) ?? new Map()) : undefined),
     failed: read.isError,
+    error: read.error,
     retry: () => retry.mutate(),
   };
 }

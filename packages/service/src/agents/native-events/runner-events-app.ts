@@ -38,6 +38,7 @@ import {
 } from "@repo/database/models/writer";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -821,6 +822,16 @@ function roomAfterLimitOf(applying: Applying) {
     if (provider === undefined || applying.payer === undefined) return {};
 
     if (applying.payer !== AGENT_PAYER.API_KEY && PLAN_ROW[applying.payer] === undefined) {
+      return {};
+    }
+
+    // Note that a Gemini launch on a key no row names ran on a Preview's stand-in, the one key a move would
+    // offer again, so its turn ends with the limit's notice rather than relaunching on the key just refused.
+    if (
+      provider === MODEL_PROVIDER.GOOGLE &&
+      applying.payer === AGENT_PAYER.API_KEY &&
+      applying.subscriptionId === undefined
+    ) {
       return {};
     }
 

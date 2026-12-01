@@ -12,6 +12,7 @@ import {
   filterAdmitted,
   filterValuesOf,
   type GitHubTriggerSettings,
+  integrationFiltersOf,
   onceDateOf,
   onceDateText,
   presetDraft,
@@ -1458,9 +1459,9 @@ function SentryRows({
   }
 
   const trigger = draft.integrationTrigger;
+  const filters = integrationFiltersOf(trigger);
 
-  const filter = (filters: IntegrationTriggerFilters) =>
-    onDraft(withIntegrationFilters(draft, filters));
+  const filter = (next: IntegrationTriggerFilters) => onDraft(withIntegrationFilters(draft, next));
 
   return (
     <>
@@ -1492,19 +1493,15 @@ function SentryRows({
       <FilterRow
         label={SENTRY_WORDS.PROJECTS}
         detail={SENTRY_WORDS.PROJECTS_DETAIL}
-        values={trigger.filters?.project ?? []}
-        problem={
-          filterAdmitted(trigger.filters?.project) ? undefined : problems[DRAFT_FIELD.FILTERS]
-        }
+        values={filters.project ?? []}
+        problem={filterAdmitted(filters.project) ? undefined : problems[DRAFT_FIELD.FILTERS]}
         onValues={(project) => filter({ project })}
       />
       <FilterRow
         label={SENTRY_WORDS.ENVIRONMENTS}
         detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
-        values={trigger.filters?.environment ?? []}
-        problem={
-          filterAdmitted(trigger.filters?.environment) ? undefined : problems[DRAFT_FIELD.FILTERS]
-        }
+        values={filters.environment ?? []}
+        problem={filterAdmitted(filters.environment) ? undefined : problems[DRAFT_FIELD.FILTERS]}
         onValues={(environment) => filter({ environment })}
       />
       <SettingsRow
@@ -1517,7 +1514,7 @@ function SentryRows({
               select={CHOICE_SELECT.MANY}
               look={CHOICE_LOOK.PILL}
               options={SENTRY_LEVELS}
-              value={trigger.filters?.level ?? []}
+              value={filters.level ?? []}
               onChange={(level) => filter({ level })}
             />
           </ReplayUnmask>

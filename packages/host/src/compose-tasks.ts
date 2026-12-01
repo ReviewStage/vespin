@@ -165,7 +165,7 @@ import { droppedRowsCount } from "./dropped-rows.js";
 import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
 import type { HostMethodTable } from "./gateway-door.js";
-import { heldFetch } from "./held-fetch.js";
+import { heldFetch, unfetched } from "./held-fetch.js";
 import { heldTaskReads } from "./held-task-reads.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -939,9 +939,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     focus: dependencies.focus,
     fetch: (workspace) =>
-      Effect.map(
+      Effect.flatMap(
         served(client.repositories(workspace === EVERY_WORKSPACE ? undefined : workspace)),
-        (listed) => (listed.ok ? Option.some(listed.answer) : Option.none()),
+        (listed) =>
+          listed.ok ? Effect.succeed(Option.some(listed.answer)) : unfetched(listed.cause),
       ),
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
   });

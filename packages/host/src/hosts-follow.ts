@@ -17,7 +17,7 @@ import {
 import { Effect, type Scope } from "effect";
 import { type AppHosts, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
-import { followLiveRead } from "./live-read-follow.js";
+import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
 /**
  * hosts-follow.ts -- the account's hosts the windows hold, followed over the service's held poll into the sync engine's pool by their ids, told whole on their app-state slice, and a removal drawn gone over them the moment it is asked.
@@ -41,18 +41,13 @@ import { followLiveRead } from "./live-read-follow.js";
 /** A host as the pool holds it, by its id, the key its part declares, every write to it a change of its fields or its removal. */
 const HOST = fieldKind((row: HostLiveRow) => row.id);
 
-/** A read the service did not answer, as the client and the gate tell it. */
-interface HostsUnanswered {
-  readonly failure: string;
-}
-
 export interface HostsFollowDependencies {
   /** The account's hosts sealed for `userId`, their rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<HostsLiveAnswer | HostsUnanswered>;
+  ) => Effect.Effect<HostsLiveAnswer | LiveReadUnanswered>;
   /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
   /** Whether the account gate stands open, so a follow may read. */
@@ -81,7 +76,7 @@ export function heldHosts(
           seal: (poll, after) =>
             userId === dependencies.accountId()
               ? dependencies.seal(userId, poll, after)
-              : Effect.succeed(LIVE_SIGNED_OUT),
+              : Effect.succeed<LiveReadUnanswered>(LIVE_SIGNED_OUT),
           rows: HOSTS_READ.rows,
           part: "hosts",
           pool: dependencies.pool,

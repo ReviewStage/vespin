@@ -21,7 +21,14 @@
  * says it. Each prompt's usage meters the turn, and each model call's
  * `usage_update` says the context it read, which the ring reads. A refusal
  * fails the model turn; a prompt cut short at the model's output or its
- * request limit fails it with why. A call still running as the turn ends,
+ * request limit fails it with why. A prompt that ran says the key pays,
+ * which lifts a quota marked on it before. A launch that ends failed on
+ * Google's quota or rate refusal (a 429, `RESOURCE_EXHAUSTED`) is the key's
+ * limit, so the turn goes on with the account's next key, or fails with the
+ * usage-limit notice where there is none; one that ends on Google's refusal
+ * of the key itself is the key refused, so it reads as a key to replace. A
+ * compaction prompt's answer, which the runner marks `compact`, says the
+ * conversation was compacted. A call still running as the turn ends,
  * as one whose permission was refused, which ends `agy`'s whole turn, is
  * settled as unanswered. `agy`'s word of its commands, its modes, its
  * config, and its session's title is read on purpose as nothing, as is a
@@ -35,6 +42,8 @@ import {
   GEMINI_EVENT,
   GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
+  RUNNER_END,
+  RUNNER_EVENT,
 } from "@repo/agent-runner/protocol";
 import {
   AGENT_TOOL,
@@ -47,7 +56,13 @@ import type { RunUsage, ToolCallSettlement } from "@repo/features/turn-run";
 import { isRecord, type UnparsedWireValue, type WireValue, WireValueSchema } from "@repo/wire";
 import { Option, Schema } from "effect";
 import { storedServerCall } from "../../integrations/connection-tools.js";
-import { NATIVE_MOMENT, type NativeHeld, type NativeMoment } from "./native-moments.js";
+import {
+  NATIVE_MOMENT,
+  type NativeHeld,
+  type NativeMoment,
+  PLAN_STATUS,
+  type PlanStatus,
+} from "./native-moments.js";
 import {
   blocksAnswer,
   FAILURE_CHARS,
@@ -94,6 +109,30 @@ const STOP_FAILED: ReadonlyMap<string, string> = new Map([
 /** The stop reason that says the model refused. */
 const STOP_REFUSAL = "refusal";
 
+/** The stop reasons that say the model ran to an end of its own, which a compaction prompt ends with once it compacted. */
+const STOP_DONE: ReadonlySet<string> = new Set(["end_turn"]);
+
+/**
+ * What a launch's failure says where Google refused the key, by what the
+ * refusal means for the key: its quota or rate spent, which the next key
+ * may pay past, or the key itself refused, which only a new key mends.
+ * Read from `agy`'s error as the runner ends with it, which carries the
+ * Gemini API's own: the Go SDK `agy` is built on words a refusal
+ * `Error 429, Message: …, Status: RESOURCE_EXHAUSTED`, and the API answers
+ * a key it does not take `400 INVALID_ARGUMENT` with the reason
+ * `API_KEY_INVALID` ("API key not valid"). Note that these are read from
+ * Google's documentation of the Gemini API's errors, not yet from `agy`
+ * on a real key (STAG-7965 deferred its 429s), so each is matched as a
+ * word the error holds anywhere, whatever wraps it.
+ */
+const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly status: PlanStatus }> = [
+  {
+    said: /RESOURCE_EXHAUSTED|\bError 429\b|"code":\s*429\b|exceeded your current quota/i,
+    status: PLAN_STATUS.LIMIT_REACHED,
+  },
+  { said: /API_KEY_INVALID|API key not valid|API key expired/i, status: PLAN_STATUS.INVALID },
+];
+
 /** What leads the name `agy` gives an MCP server's tool, before `<server>_<tool>`. */
 const MCP_TOOL_PREFIX = "mcp_";
 
@@ -129,6 +168,15 @@ const readPromptEnded = Schema.decodeUnknownOption(
     sessionId: Schema.String,
     stopReason: Schema.String,
     usage: Schema.optionalKey(WireValueSchema),
+    compact: Schema.optionalKey(Schema.Boolean),
+  }),
+);
+
+const readFailedEnd = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal(RUNNER_EVENT.END),
+    reason: Schema.Literal(RUNNER_END.FAILED),
+    detail: Schema.String,
   }),
 );
 
@@ -487,15 +535,26 @@ function usageOf(value: WireValue | undefined): RunUsage | undefined {
   };
 }
 
-/** A prompt answered: what it cost, and how its model turn ended, refused or failed where its stop reason says so. */
+/**
+ * A prompt answered: what it cost, that the key paid for it where the model
+ * ran, the conversation compacted where it was a compaction that ran to
+ * its end, and how its model turn ended, refused or failed where its stop
+ * reason says so.
+ */
 function promptEndedMoments(
   stopReason: string,
   value: WireValue | undefined,
+  compact: boolean,
 ): readonly NativeMoment[] {
   const usage = usageOf(value);
 
   const metered: readonly NativeMoment[] =
-    usage === undefined ? [] : [{ kind: NATIVE_MOMENT.USAGE, usage }];
+    usage === undefined
+      ? []
+      : [
+          { kind: NATIVE_MOMENT.USAGE, usage },
+          { kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.VERIFIED },
+        ];
 
   if (stopReason === STOP_REFUSAL) {
     return [
@@ -507,12 +566,43 @@ function promptEndedMoments(
 
   const failure = STOP_FAILED.get(stopReason);
 
+  const compacted: readonly NativeMoment[] =
+    compact && STOP_DONE.has(stopReason)
+      ? [{ kind: NATIVE_MOMENT.COMPACTED, notice: { tokensBefore: null } }]
+      : [];
+
   return [
     ...metered,
+    ...compacted,
     failure === undefined
       ? { kind: NATIVE_MOMENT.RESULT }
       : { kind: NATIVE_MOMENT.RESULT, failure: failure.slice(0, FAILURE_CHARS) },
   ];
+}
+
+/** What Google's refusal of the key, where the launch ended failed on one, says of the key (`KEY_REFUSALS`); none for any other end. */
+function keyRefusalOf(message: WireValue): PlanStatus | undefined {
+  const detail = Option.getOrUndefined(readFailedEnd(message))?.detail;
+
+  if (detail === undefined) return undefined;
+
+  return KEY_REFUSALS.find(({ said }) => said.test(detail))?.status;
+}
+
+/** The runner's own moments, the key's standing ahead of the end where the launch ended on Google's refusal of it. */
+function withKeyRefusal(
+  message: WireValue,
+  moments: readonly NativeMoment[],
+): readonly NativeMoment[] {
+  const status = keyRefusalOf(message);
+
+  if (status === undefined) return moments;
+  const at = moments.findIndex((moment) => moment.kind === NATIVE_MOMENT.ENDED);
+
+  // Note that the standing goes ahead of the end, so the turn ends as the key's limit or refusal rather than as a model call failed.
+  return at < 0
+    ? moments
+    : [...moments.slice(0, at), { kind: NATIVE_MOMENT.PLAN, status }, ...moments.slice(at)];
 }
 
 /** The calls still running as a turn ends, settled as unanswered, ahead of the end. */
@@ -565,16 +655,18 @@ function inSession(
 export function geminiMoments(message: WireValue, held: NativeHeld): readonly NativeMoment[] {
   const own = runnerMoments(message);
 
-  if (Option.isSome(own)) return withOpenCallsSettled(withSessionLost(own.value));
+  if (Option.isSome(own)) {
+    return withOpenCallsSettled(withSessionLost(withKeyRefusal(message, own.value)));
+  }
   const opened = readSessionOpened(message);
 
   if (Option.isSome(opened)) return inSession(opened.value.sessionId, held, []);
   const ended = readPromptEnded(message);
 
   if (Option.isSome(ended)) {
-    const { sessionId, stopReason, usage } = ended.value;
+    const { sessionId, stopReason, usage, compact } = ended.value;
 
-    return inSession(sessionId, held, promptEndedMoments(stopReason, usage));
+    return inSession(sessionId, held, promptEndedMoments(stopReason, usage, compact === true));
   }
 
   return Option.match(readNotification(message), {

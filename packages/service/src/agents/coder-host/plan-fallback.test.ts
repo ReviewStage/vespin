@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { RUNNER_END, RUNNER_ENV, RUNNER_EVENT } from "@repo/agent-runner/protocol";
+import { GEMINI_EVENT, RUNNER_END, RUNNER_ENV, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import {
   createAgent,
@@ -19,7 +19,12 @@ import {
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  experimentInTestWorkspace,
+  getTestDB,
+  startTask,
+} from "@repo/database/testing";
 import {
   AGENT_FAILURE,
   AGENT_MACHINE,
@@ -38,6 +43,7 @@ import {
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken } from "@repo/sandbox/vercel/testing";
+import { EXPERIMENT } from "@repo/settings";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
@@ -73,6 +79,7 @@ import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
+import { geminiSessions } from "./gemini-sessions.js";
 import { reconcileAgent } from "./reconcile.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
@@ -113,6 +120,18 @@ const FALLBACK = {
 type Fallback = (typeof FALLBACK)[keyof typeof FALLBACK];
 
 const CLAUDE_TOP = { parent_tool_use_id: null, session_id: SESSION };
+
+/** A Gemini turn its key's quota cut short: `agy`'s session opened, and the launch ended on Google's 429. */
+const geminiOutOfQuota = (lineId: string): readonly unknown[] => [
+  { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
+  { type: GEMINI_EVENT.SESSION, sessionId: SESSION, made: true, modelId: "gemini-4-neon-high" },
+  {
+    type: RUNNER_EVENT.END,
+    reason: RUNNER_END.FAILED,
+    detail:
+      "Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: []",
+  },
+];
 
 /** One notification app-server sends on the session's thread, as the runner posts it. */
 const codexNotification = (method: string, params: WireRecord) => ({
@@ -285,6 +304,27 @@ const HARNESS = {
       { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
     ],
   },
+  // Note that Gemini has no plan yet, so only its keys' fallback is a case of it.
+  [CONVERSATION_RUNTIME.GEMINI]: {
+    model: "google/gemini-4-neon",
+    planPayer: AGENT_PAYER.API_KEY,
+    savePlan: (_userId: string, _add: boolean) => Effect.die("Gemini has no plan"),
+    keyProvider: PROVIDER_KEY_PROVIDER.GOOGLE,
+    limited: (lineId: string, _resetsAt: number) => geminiOutOfQuota(lineId),
+    /** Google's 429 on the key, which `agy` fails the prompt with and the runner ends on, as the Gemini API's Go SDK words it. */
+    outOfQuota: (lineId: string) => geminiOutOfQuota(lineId),
+    finished: (lineId: string): readonly unknown[] => [
+      { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
+      {
+        type: GEMINI_EVENT.SESSION,
+        sessionId: SESSION,
+        made: false,
+        modelId: "gemini-4-neon-high",
+      },
+      { type: GEMINI_EVENT.PROMPT_ENDED, sessionId: SESSION, stopReason: "end_turn" },
+      { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+    ],
+  },
 } as const;
 
 type Harness = keyof typeof HARNESS;
@@ -351,6 +391,12 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     if (fallback === FALLBACK.NEXT_KEY) {
       yield* saveKey();
+
+      // Note that a Gemini account keeping a ChatGPT plan between its keys still moves to its next key, since the plan is OpenAI's alone.
+      if (harness === CONVERSATION_RUNTIME.GEMINI) {
+        yield* HARNESS[CONVERSATION_RUNTIME.CODEX].savePlan(userId, false);
+      }
+
       yield* saveKey();
     }
 
@@ -366,6 +412,10 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
     }
 
     const task = yield* startTask(userId, { name: "Teammate invitations" });
+
+    if (harness === CONVERSATION_RUNTIME.GEMINI) {
+      yield* experimentInTestWorkspace(userId, EXPERIMENT.GEMINI);
+    }
 
     const started = yield* createAgent(userId, {
       taskId: task.id,
@@ -398,7 +448,11 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
     };
 
     const built =
-      harness === CONVERSATION_RUNTIME.CODEX ? codexSessions(options) : claudeCodeSessions(options);
+      harness === CONVERSATION_RUNTIME.CODEX
+        ? codexSessions(options)
+        : harness === CONVERSATION_RUNTIME.GEMINI
+          ? geminiSessions(options)
+          : claudeCodeSessions(options);
 
     const environment = Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT);
 
@@ -500,12 +554,21 @@ const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].fla
   ],
 );
 
+/** Gemini, paid by its keys alone and in the cloud alone, past the first of two keys out of quota, with a ChatGPT plan saved between them. */
+const GEMINI_CASE: FallbackCase = {
+  name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${FALLBACK.NEXT_KEY}`,
+  harness: CONVERSATION_RUNTIME.GEMINI,
+  onMac: false,
+  fallback: FALLBACK.NEXT_KEY,
+  payer: AGENT_PAYER.API_KEY,
+};
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
-  it.effect.each(CASES)(
+  it.effect.each([...CASES, GEMINI_CASE])(
     "goes on with the next payer, or at the reset, its relaunch handed the turn's line, and finishes: $name",
     ({ harness, onMac, fallback, payer }) =>
       Effect.gen(function* () {

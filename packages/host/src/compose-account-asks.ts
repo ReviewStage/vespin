@@ -58,7 +58,13 @@ import {
   type AGENT_ACTS,
   AGENT_FOLLOWS,
 } from "./contract/index.js";
-import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
+import {
+  type AccountHeld,
+  accountHeld,
+  type HeldFetch,
+  heldFetch,
+  unfetched,
+} from "./held-fetch.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
@@ -379,7 +385,7 @@ function fetchedReads(
       fetch: (userId, held) =>
         userId === accountId()
           ? Effect.flatMap(asked(client.readProviderKeys()), (answer) => {
-              if ("failure" in answer) return Effect.succeed(Option.none());
+              if ("failure" in answer) return unfetched(answer.cause);
               const list = keyListOf(answer);
               // Note that the first answer asks nothing of the models, which are asked as a window holds them.
               const moved = held !== undefined && JSON.stringify(held) !== JSON.stringify(list);
@@ -411,8 +417,10 @@ function fetchedReads(
       focus,
       fetch: (userId) =>
         userId === accountId()
-          ? Effect.map(asked(client.readAllowedCommands()), (answer) =>
-              "failure" in answer ? Option.none() : Option.some({ commands: answer.commands }),
+          ? Effect.flatMap(asked(client.readAllowedCommands()), (answer) =>
+              "failure" in answer
+                ? unfetched(answer.cause)
+                : Effect.succeed(Option.some({ commands: answer.commands })),
             )
           : Effect.succeed(Option.none()),
       tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.ALLOWED_COMMANDS_FOLLOW),

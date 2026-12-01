@@ -418,7 +418,9 @@ const admittedRuntime = /* @__PURE__ */ Effect.fnUntraced(function* (
     harness: runtime,
   });
 
-  if (!writesToAgent(userId, agent, payer)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (!(yield* hostedStoreOrUnavailable(writesToAgent(userId, agent, routing.value)))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
 
   const missing =
     harnessOf(runtime) === undefined
