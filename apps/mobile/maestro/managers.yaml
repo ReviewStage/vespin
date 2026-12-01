@@ -196,6 +196,23 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat-reacted
+# The quick row's 👍, which the account gave, takes it back on a press and
+# gives it again on the next, its chip saying so each time, and a long press
+# between them shows the row with 👍 no longer chosen.
+- longPressOn: "On it. The invitations agent has its pull request open.*"
+- tapOn: "Thumbs up"
+- extendedWaitUntil:
+    visible: "1 reacted with thumbs up"
+    timeout: 10000
+- longPressOn: "On it. The invitations agent has its pull request open.*"
+- assertVisible: "Thumbs up"
+- waitForAnimationToEnd
+- takeScreenshot: managers-chat-quick-row-unreacted
+- tapOn: "Thumbs up"
+- extendedWaitUntil:
+    visible: "You and 1 other reacted with thumbs up"
+    timeout: 10000
+- waitForAnimationToEnd
 # Its ⋯ offers Change face… beside Settings…, opening the same picker over
 # the page, with the face picked from the row standing alone under Recent.
 # Note that the lone recent face is tapped by its name with no index, at
