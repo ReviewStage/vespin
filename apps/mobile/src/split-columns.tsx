@@ -190,6 +190,17 @@ const SIDEBAR_BESIDE_MODES: ReadonlySet<string> = new Set<SplitDisplayMode>([
 ]);
 
 /**
+ * Whether the list stands with the sidebar folded, its bar holding Show
+ * Sidebar: in an upright window, whose list only ever stands over the page,
+ * whenever the sidebar does not stand over it, so the list brought over the
+ * page leads with it from its first frame rather than once the display mode
+ * it went to is heard; in a wide one, while the display mode stands it alone.
+ */
+function listAlone(mode: string, upright: boolean): boolean {
+  return upright ? mode !== DISPLAY_MODE.TWO_OVER : LIST_ALONE_MODES.has(mode);
+}
+
+/**
  * Show Sidebar, in the system's own words and symbol, asking the root split
  * view to show its sidebar as the system's own button does. Note that it
  * stands only where that button can't (`ShowSidebarContext`): the list's
@@ -363,7 +374,7 @@ export function useSplitSidebar(listAside: boolean) {
 
   return {
     /** Show Sidebar while the list stands with the sidebar folded, for its bar to lead with; none otherwise. */
-    showSidebar: !collapsed && LIST_ALONE_MODES.has(mode) ? SHOW_SIDEBAR : undefined,
+    showSidebar: !collapsed && listAlone(mode, upright) ? SHOW_SIDEBAR : undefined,
     /** The system's sidebar button as the page column's bar would hold it, for its pages to lead with; none while collapsed. */
     pageButton: collapsed ? undefined : pageButton(mode, listAside),
     /** Whether the list stands beside the page with New task in its bar, rather than over it, aside, folded away, or the split view collapsed to one column. */

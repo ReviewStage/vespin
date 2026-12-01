@@ -288,7 +288,11 @@ patchedDependencies:
 # stands; while it is folded, the list's own bar leads with Show Sidebar in the
 # hidden button's place (`ShowSidebarContext` in `@repo/ui-native`), and while
 # the page stands alone, as an upright iPad's does, the page's own bar does,
-# showing the list over it (`apps/mobile/src/split-columns.tsx`). And UIKit's
+# showing the list over it (`apps/mobile/src/split-columns.tsx`); it lays each
+# column out again with every display mode, so none keeps the size it had
+# before (a page laid out at the whole window inside its column after an
+# upright iPad turned wide), and keeps a column under an overlay out of the
+# accessibility tree while the overlay stands. And UIKit's
 # `showColumn:` does nothing for the supplementary column while the sidebar
 # stands over it, so a place picked in an upright iPad's sidebar never
 # uncovered its list; the patch hides the sidebar instead (`hideColumn:`).
