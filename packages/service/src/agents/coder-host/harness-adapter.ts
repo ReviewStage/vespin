@@ -89,26 +89,34 @@ export interface HarnessAdapterOf {
 }
 
 /**
- * The builder of a harness's adapter: its launch's, and the reader given.
+ * The builder of a harness's adapter: its launch's, under the registry's id
+ * for it, with the reader given.
  * Note that the launch's build is called through, never held, because the
  * sessions modules import this one's importers, so their bindings may not
  * stand yet as this module loads.
  */
 function adapterOf(
+  harness: Harness,
   reader: NativeReader,
   build: (options: RunnerSessionsOptions) => LaunchAdapter,
 ): HarnessAdapterOf {
   return Object.assign(
-    (options: RunnerSessionsOptions): HarnessAdapter => ({ ...build(options), reader }),
+    (options: RunnerSessionsOptions): HarnessAdapter => ({ ...build(options), harness, reader }),
     { reader },
   );
 }
 
 /** Every native harness's adapter: the one place the service switches on `Harness`. */
 export const HARNESS_ADAPTERS = {
-  [RUNNER_HARNESS.CLAUDE_CODE]: adapterOf(claudeCodeMoments, (options) =>
-    claudeCodeAdapter(options),
+  [RUNNER_HARNESS.CLAUDE_CODE]: adapterOf(
+    RUNNER_HARNESS.CLAUDE_CODE,
+    claudeCodeMoments,
+    (options) => claudeCodeAdapter(options),
   ),
-  [RUNNER_HARNESS.CODEX]: adapterOf(codexMoments, (options) => codexAdapter(options)),
-  [RUNNER_HARNESS.CURSOR]: adapterOf(cursorMoments, (options) => cursorAdapter(options)),
+  [RUNNER_HARNESS.CODEX]: adapterOf(RUNNER_HARNESS.CODEX, codexMoments, (options) =>
+    codexAdapter(options),
+  ),
+  [RUNNER_HARNESS.CURSOR]: adapterOf(RUNNER_HARNESS.CURSOR, cursorMoments, (options) =>
+    cursorAdapter(options),
+  ),
 } as const satisfies Record<Harness, HarnessAdapterOf>;
