@@ -7,7 +7,7 @@
  * reads its own, never a teammate.
  */
 
-import { Option, Schema } from "effect";
+import { Equal, Option, Schema } from "effect";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -97,9 +97,10 @@ export function viewChoiceWrite<Key extends ViewChoiceKey>(
   return { id: standing?.id ?? made, key, workspaceId, value };
 }
 
-/** A choice this device made that the service has not answered yet: the write sent for it. */
+/** A choice this device made that the account's read does not carry yet: the write sent for it, and, once the service kept it, the account's rows as read then. */
 export interface PendingViewChoice {
   readonly write: ViewChoiceWrite;
+  readonly keptOver?: readonly ViewChoiceLiveRow[] | undefined;
 }
 
 /** The choices this device made that the service has not answered, by key, then by the workspace each is kept for (null for the account's own). */
@@ -148,7 +149,14 @@ export function viewChoiceSent<Key extends ViewChoiceKey>(
   return { pending: new Map(pending).set(key, places), sent };
 }
 
-/** `pending` once the service answered `settled`, kept or refused: let go where it is still its place's newest, and as it was where a newer choice was made since. */
+/** Whether `rows` carry `write`: its place holding its value, or holding none where it forgets the choice. */
+function carries(rows: readonly ViewChoiceLiveRow[], write: ViewChoiceWrite): boolean {
+  const row = rows.find((each) => each.key === write.key && each.workspaceId === write.workspaceId);
+
+  return row === undefined ? write.value === null : Equal.equals(row.value, write.value);
+}
+
+/** `pending` once the service refused `settled`, or it never reached the service: let go where it is still its place's newest, and as it was where a newer choice was made since. */
 export function viewChoiceSettled(
   pending: PendingViewChoices,
   settled: PendingViewChoice,
@@ -168,8 +176,54 @@ export function viewChoiceSettled(
 }
 
 /**
+ * `pending` once a choice kept stands no longer: one the service kept is
+ * let go once the account's read, `rows`, carries it, or holds anything
+ * other than it held when the service kept it. Note that a kept choice is
+ * not let go at its answer, because the read reaches a reader only on the
+ * host's next delivery, which can land after the answer, and a draw between
+ * the two drew the choice before it (an iOS segment snapping back, Dec 1,
+ * 2026); and that a read moved elsewhere lets it go too, since a choice made
+ * on another device since then is the account's now.
+ */
+export function viewChoicesRead(
+  pending: PendingViewChoices,
+  rows: readonly ViewChoiceLiveRow[],
+): PendingViewChoices {
+  const standing = (each: PendingViewChoice) =>
+    each.keptOver === undefined ||
+    (!carries(rows, each.write) && Equal.equals(rows, each.keptOver));
+
+  const choices = [...pending.values()].flatMap((places) => [...places.values()]);
+
+  if (choices.every(standing)) return pending;
+
+  return new Map(
+    [...pending].flatMap(([key, places]) => {
+      const left = new Map([...places].filter(([, choice]) => standing(choice)));
+
+      return left.size === 0 ? [] : [[key, left] as const];
+    }),
+  );
+}
+
+/** `pending` once the service kept `settled`, over the account's read `rows`: standing until the read carries it or moves (`viewChoicesRead`) where it is still its place's newest, and as it was where a newer choice was made since. */
+export function viewChoiceKept(
+  pending: PendingViewChoices,
+  settled: PendingViewChoice,
+  rows: readonly ViewChoiceLiveRow[],
+): PendingViewChoices {
+  const { key, workspaceId } = settled.write;
+  const places = pending.get(key);
+
+  if (places?.get(workspaceId) !== settled) return pending;
+  const kept = new Map(places).set(workspaceId, { ...settled, keptOver: rows });
+
+  return viewChoicesRead(new Map(pending).set(key, kept), rows);
+}
+
+/**
  * The choice of `key` as a reader draws it: the one this device made while
- * the service has not answered it (none where it forgets the choice), else
+ * the account's read does not carry it (none where it forgets the choice), else
  * `stored`, the account's as read (`viewChoiceOf`). Note that a choice
  * made is drawn here at once, before the host's read carries it, since that
  * read reaches the screen only on the host's next delivery.

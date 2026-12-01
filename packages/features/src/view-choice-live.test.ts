@@ -1,4 +1,4 @@
-// view-choice-live.test.ts -- a choice made is drawn before the account's read carries it, and let go only by its own answer.
+// view-choice-live.test.ts -- a choice made is drawn before the account's read carries it, let go once the read carries it or moves elsewhere, or once refused.
 
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
@@ -7,9 +7,11 @@ import {
   pendingViewChoice,
   type ViewChoiceLiveRow,
   viewChoiceDrawn,
+  viewChoiceKept,
   viewChoiceOf,
   viewChoiceSent,
   viewChoiceSettled,
+  viewChoicesRead,
 } from "./view-choice-live.js";
 import { VIEW_CHOICE_KEY } from "./view-choice-wire.js";
 import { MANAGER_SORT } from "./workspace-managers-model.js";
@@ -38,7 +40,7 @@ function drawn(rows: readonly ViewChoiceLiveRow[], pending: typeof NO_PENDING_VI
 }
 
 describe("a view choice made on this device", () => {
-  it("is drawn while the account's read still holds the one before, and the read again once answered", () => {
+  it("is drawn while the account's read still holds the one before, kept or not, and the read again once refused", () => {
     const made = viewChoiceSent(
       NO_PENDING_VIEW_CHOICES,
       BY_NAME,
@@ -49,9 +51,49 @@ describe("a view choice made on this device", () => {
     );
 
     expect(drawn(BY_NAME, made.pending)).toEqual(Option.some(MANAGER_SORT.CREATED));
+    expect(drawn(BY_NAME, viewChoiceKept(made.pending, made.sent, BY_NAME))).toEqual(
+      Option.some(MANAGER_SORT.CREATED),
+    );
     expect(drawn(BY_NAME, viewChoiceSettled(made.pending, made.sent))).toEqual(
       Option.some(MANAGER_SORT.NAME),
     );
+  });
+
+  it("once kept, stands until the account's read moves, then draws the read", () => {
+    const made = viewChoiceSent(
+      NO_PENDING_VIEW_CHOICES,
+      BY_NAME,
+      KEY,
+      WORKSPACE,
+      MANAGER_SORT.CREATED,
+      MINTED[0] ?? "",
+    );
+
+    const elsewhere = BY_NAME.map((row) => ({ ...row, value: MANAGER_SORT.RECENT_ACTIVITY }));
+    const kept = viewChoiceKept(made.pending, made.sent, BY_NAME);
+
+    expect(drawn(BY_NAME, viewChoicesRead(kept, BY_NAME))).toEqual(
+      Option.some(MANAGER_SORT.CREATED),
+    );
+    expect(drawn(elsewhere, viewChoicesRead(kept, elsewhere))).toEqual(
+      Option.some(MANAGER_SORT.RECENT_ACTIVITY),
+    );
+  });
+
+  it("once the account's read carried it, draws the read even back at the one before", () => {
+    const made = viewChoiceSent(
+      NO_PENDING_VIEW_CHOICES,
+      BY_NAME,
+      KEY,
+      WORKSPACE,
+      MANAGER_SORT.CREATED,
+      MINTED[0] ?? "",
+    );
+
+    const carried = BY_NAME.map((row) => ({ ...row, value: MANAGER_SORT.CREATED }));
+    const read = viewChoicesRead(viewChoiceKept(made.pending, made.sent, BY_NAME), carried);
+
+    expect(drawn(BY_NAME, viewChoicesRead(read, BY_NAME))).toEqual(Option.some(MANAGER_SORT.NAME));
   });
 
   it("stands over an earlier choice's answer, and writes the row the earlier one minted", () => {
