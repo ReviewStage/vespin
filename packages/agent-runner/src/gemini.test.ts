@@ -116,9 +116,10 @@ function launch(
   scripts: readonly FakeAgyScript[],
   service: ReturnType<typeof fakeService>,
   env: Record<string, string> = sandboxEnv(),
+  install: { readonly stalls?: boolean } = {},
 ) {
   return Effect.gen(function* () {
-    const agy = fakeAgy(scripts);
+    const agy = fakeAgy(scripts, install);
     const cli = yield* fakeClaudeCode([]);
     const stdin = yield* Queue.unbounded<string, Cause.Done>();
     const write = (line: GeminiConfig | InputLine) => Queue.offer(stdin, JSON.stringify(line));
@@ -543,4 +544,27 @@ it.effect.each([
       pictures === 1,
     );
   }),
+);
+
+it.effect(
+  "ends a launch whose install of agy stalls as failed, saying why, rather than holding it",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      const { agy, write, run } = yield* launch([], service, sandboxEnv(), { stalls: true });
+
+      yield* write(CONFIG);
+      yield* write(message("Run the tests.", LINE.FIRST));
+      yield* agy.installing;
+      yield* TestClock.adjust("5 minutes");
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+      assert.equal(agy.spawned.length, 0);
+      const last = messagesOf(service.applied).at(-1);
+      assert.ok(
+        last !== undefined &&
+          "detail" in last &&
+          last.detail?.startsWith("agy could not be installed"),
+      );
+    }),
 );

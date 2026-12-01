@@ -191,6 +191,14 @@ const REQUEST_TIMEOUT = {
   DEFAULT: Duration.seconds(30),
 } as const;
 
+/**
+ * How long the launch waits on `agy`'s install before it ends the launch,
+ * the install's process killed: a first launch fetches about 100 MB from
+ * Google, and a stalled fetch must not hold the launch past the service's
+ * progress deadline without its last event.
+ */
+const INSTALL_TIMEOUT = Duration.minutes(5);
+
 /** Where `agy` keeps its settings, under the home it runs in. */
 const SETTINGS = { FOLDER: ".gemini/antigravity-cli", FILE: "settings.json" } as const;
 
@@ -1074,7 +1082,14 @@ const installAgy = Effect.fn("agent-runner/gemini/installAgy")(function* (
       if (code !== 0 || path === "") return yield* failed(stderr.trim() || `exit ${code}`);
 
       return path;
-    }),
+    }).pipe(
+      // Note that the timeout interrupts inside the scope, so the install's process is killed as it closes.
+      Effect.timeoutOrElse({
+        duration: INSTALL_TIMEOUT,
+        orElse: () =>
+          Effect.fail(failed(`it did not finish within ${Duration.format(INSTALL_TIMEOUT)}`)),
+      }),
+    ),
   ).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(failed(error.message))));
 });
 

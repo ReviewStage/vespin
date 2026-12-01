@@ -129,15 +129,15 @@ function handleOf(
   });
 }
 
-/** The install script's run, answered as the pinned binary already kept. */
-function installRun() {
+/** The install script's run, answered as the pinned binary already kept, or, where it `stalls`, never answered, as a fetch that hangs. */
+function installRun(stalls: boolean) {
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
-    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-    isRunning: Effect.succeed(false),
+    exitCode: stalls ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+    isRunning: Effect.succeed(stalls),
     kill: () => Effect.void,
     stdin: Sink.drain,
-    stdout: Stream.make(encoder.encode(`${agyPath()}\n`)),
+    stdout: stalls ? Stream.never : Stream.make(encoder.encode(`${agyPath()}\n`)),
     stderr: Stream.empty,
     all: Stream.empty,
     getInputFd: () => Sink.drain,
@@ -146,10 +146,14 @@ function installRun() {
   });
 }
 
-/** A spawner that answers the install's run and plays `scripts[n]` for the n-th `agy` spawned; one past the scripts fails to start. */
-export function fakeAgy(scripts: readonly FakeAgyScript[]) {
+/** A spawner that answers the install's run, or stalls it where asked, and plays `scripts[n]` for the n-th `agy` spawned; one past the scripts fails to start. */
+export function fakeAgy(
+  scripts: readonly FakeAgyScript[],
+  install: { readonly stalls?: boolean } = {},
+) {
   const spawned: SpawnedAgy[] = [];
   const installs: string[][] = [];
+  const installing = Deferred.makeUnsafe<void>();
 
   const spawn = (command: ChildProcess.Command) =>
     Effect.gen(function* () {
@@ -158,8 +162,9 @@ export function fakeAgy(scripts: readonly FakeAgyScript[]) {
 
       if (command.command === "sudo") {
         installs.push([...command.args]);
+        yield* Deferred.succeed(installing, undefined);
 
-        return installRun();
+        return installRun(install.stalls === true);
       }
 
       const script = scripts[spawned.length];
@@ -364,5 +369,7 @@ export function fakeAgy(scripts: readonly FakeAgyScript[]) {
     layer: Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, ChildProcessSpawner.make(spawn)),
     spawned,
     installs,
+    /** Settles once the install's run is spawned. */
+    installing: Deferred.await(installing),
   };
 }
