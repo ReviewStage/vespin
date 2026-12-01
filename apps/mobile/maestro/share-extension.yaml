@@ -1,5 +1,7 @@
-# share-extension.yaml -- the share sheet itself: a page shared from Safari into Vespin's share extension, which stands the app's share page under the system's bar, the link as a pill in its field and the places the app left in its snapshot; New task ticked, the "To" capsule naming it; then closed with nothing sent.
+# share-extension.yaml -- the share sheet itself: a picture shared from Photos into Vespin's share extension, which stands the app's share page under the system's bar, the picture as a pill in its field and the places the app left in its snapshot; New task ticked, the "To" capsule naming it; then closed with nothing sent.
 #
+# The share comes from Photos, whose share reaches the extension on the rig's
+# simulators, where Safari's share of a link has never launched it (STAG-5860).
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
@@ -17,26 +19,35 @@ env:
     visible: "Recorded the invite flow"
     timeout: 30000
 - waitForAnimationToEnd
-# Safari opens a page, as a person would share one; its first page load is
-# the simulator's own cold start, so it is waited on.
-- openLink:
-    link: "https://example.com"
-    browser: true
+# Photos picks one of the simulator's sample pictures, as a person would
+# share one; its first launch is the simulator's own cold start, so it is
+# waited on.
+- launchApp:
+    appId: com.apple.mobileslideshow
 - extendedWaitUntil:
-    visible: "Example Domain"
-    timeout: 30000
-# Note that an iPad's Safari stands Share in its bar, and an iPhone's narrow Safari under its Page Menu (iOS 27.2), found by its label, since its id's button opened Reader on the rig.
+    visible: "Select"
+    timeout: 20000
+# Note that Photos may stand its What's New sheet over the grid after any tap, which Continue puts away.
 - runFlow:
     when:
-      notVisible: "Share"
+      visible: "Continue"
     commands:
-      - tapOn: "Page Menu.*"
+      - tapOn: "Continue"
+      - waitForAnimationToEnd
+- tapOn: "Select"
+- tapOn:
+    text: "Photo.*"
+    index: 0
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+      - waitForAnimationToEnd
 - tapOn: "Share"
-# The share sheet's row of apps holds Vespin, past the first few on a phone.
-- scrollUntilVisible:
-    element: "Vespin"
-    direction: RIGHT
-    timeout: 20000
+- extendedWaitUntil:
+    visible: "Vespin"
+    timeout: 10000
 - tapOn: "Vespin"
 # The extension's cold start runs React Native's first frame; the gate holds it under a second, but a loaded runner's is slower.
 - extendedWaitUntil:

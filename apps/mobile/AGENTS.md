@@ -403,7 +403,7 @@ numbers and nothing else (`share-extension/ShareGate.swift`); read them with
 so a change to what the page loads is measured there before it ships.
 `scripts/simulator-bundle.sh` rebundles the extension with the app, so a
 change to its JavaScript needs no native build over a base that already has
-it, and `maestro/share-extension.yaml` shares a page from Safari into it.
+it, and `maestro/share-extension.yaml` shares a picture from Photos into it.
 
 ## Tests
 
