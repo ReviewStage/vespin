@@ -286,7 +286,7 @@ const YOU = "You";
 /**
  * Who gave a reaction, in words: the reader first as "You" where they gave
  * it, then each giver the read names, the rest counted. A service before
- * names counts every giver but the reader. "You, Ada Lovelace, and Release
+ * names counts every giver, the reader among them, and names none. "You, Ada Lovelace, and Release
  * manager", "Ada Lovelace and 2 others", "You and 1 other", "2".
  */
 function chatReactionGivers({ count, reacted, by }: ManagerChatReactionCount): string {
