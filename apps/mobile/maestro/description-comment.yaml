@@ -207,6 +207,8 @@ env:
 - takeScreenshot: description-words-menu
 - tapOn: "Comment"
 - assertVisible: "Add a comment"
+# The sheet heads the new thread with the word selected, quoted.
+- assertVisible: "“Context”"
 - inputText: "Is this the right heading?"
 - waitForAnimationToEnd
 - takeScreenshot: description-words-comment
