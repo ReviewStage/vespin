@@ -1239,8 +1239,8 @@ export const RUNNER_CONTROL = {
 
 /**
  * How long a launch lets its harness say nothing before it gives up on the
- * turn, the one bound every harness shares: five minutes, past the model
- * call's own retries, which put out nothing. Claude Code's launch holds a
+ * turn, the bound every harness but Gemini (`GEMINI_UNANSWERED`) shares:
+ * five minutes, past the model call's own retries, which put out nothing. Claude Code's launch holds a
  * message a `result` naming no prompt left unanswered this long
  * (`runner.ts`'s `watchUnheard`); Cursor's lets a run stream nothing this
  * long while none of its tool calls runs (`cursor.ts`'s `watchSilence`),
@@ -1254,8 +1254,23 @@ export const RUNNER_UNANSWERED = {
 /** What a Cursor launch whose run went silent past `RUNNER_UNANSWERED.SILENCE_MS` ends `FAILED` with: words the member reads. */
 export const CURSOR_SILENT_DETAIL = `Cursor stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 
-/** What a Gemini launch whose turn went silent past `RUNNER_UNANSWERED.SILENCE_MS` ends `FAILED` with: words the member reads. */
-export const GEMINI_SILENT_DETAIL = `Gemini stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
+/**
+ * How long a Gemini prompt may say nothing, while none of its tool calls
+ * runs or waits on the member, before its launch gives up on the turn:
+ * longer than every other harness's (`RUNNER_UNANSWERED`), since Gemini 4
+ * at its `xhigh` thinking level may think for minutes before its first
+ * word, and `agy` is expected to say nothing while it retries a model call
+ * Google refused for the moment, as Cursor's SDK does (both unmeasured on
+ * a real key, STAG-7965). It stays well inside the turn's own
+ * progress deadline (`TURN_DEADLINE.PROGRESS_MS`, fifteen minutes), so the
+ * launch's words, rather than the sweep's, say why the turn ended.
+ */
+export const GEMINI_UNANSWERED = {
+  SILENCE_MS: 10 * 60 * 1_000,
+} as const;
+
+/** What a Gemini launch whose turn went silent past `GEMINI_UNANSWERED.SILENCE_MS` ends `FAILED` with: words the member reads. */
+export const GEMINI_SILENT_DETAIL = `Gemini stopped answering for ${GEMINI_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 
 /** What a Gemini launch anywhere but the cloud's sandbox ends `FAILED` with, since no Mac or host is handed one. */
 export const GEMINI_CLOUD_ONLY_DETAIL = "Gemini agents run only in the cloud.";
@@ -1410,12 +1425,13 @@ export interface GeminiSessionOpened {
   readonly modelId: string;
 }
 
-/** The PROMPT_ENDED message: a prompt's `stopReason` and `usage` as `agy` answered them, `usage` absent where it gave none. */
+/** The PROMPT_ENDED message: a prompt's `stopReason` and `usage` as `agy` answered them, `usage` absent where it gave none, and `compact` where the prompt was `agy`'s `/compact` the service asked for. */
 export interface GeminiPromptEnded {
   readonly type: typeof GEMINI_EVENT.PROMPT_ENDED;
   readonly sessionId: string;
   readonly stopReason: string;
   readonly usage?: WireValue;
+  readonly compact?: true;
 }
 
 /** The one notification an ACP agent writes its client, a session's update, by its method. */

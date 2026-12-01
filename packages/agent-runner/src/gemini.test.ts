@@ -18,6 +18,7 @@ import {
   GEMINI_EVENT,
   GEMINI_SESSION_UPDATE,
   GEMINI_SILENT_DETAIL,
+  GEMINI_UNANSWERED,
   type GeminiConfig,
   INPUT_LINE,
   type InputLine,
@@ -26,7 +27,6 @@ import {
   RUNNER_ENV,
   RUNNER_EVENT,
   RUNNER_HARNESS,
-  RUNNER_UNANSWERED,
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
@@ -105,6 +105,18 @@ const RECORDED_TURN: readonly Schema.Json[] = [
   { sessionUpdate: "tool_call_update", toolCallId: RUN_COMMAND.toolCallId, status: "completed" },
   { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "All green." } },
 ];
+
+/**
+ * Google's 429 as `agy` would fail a prompt on it: the Gemini API's
+ * `RESOURCE_EXHAUSTED` in the words its Go SDK gives an API error, under
+ * JSON-RPC's internal error. Unverified against `agy` on a real key
+ * (STAG-7965 deferred its 429s); read from Google's documentation.
+ */
+const QUOTA_REFUSAL = {
+  code: -32603,
+  message:
+    "Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: []",
+} as const;
 
 /** The fake events route these launches post to, which settles `seen` once a message applied holds `watchFor`. */
 function fakeService(watchFor?: string) {
@@ -498,35 +510,59 @@ it.effect("stops a prompt going by canceling it, its ask withdrawn, and ends as 
   }),
 );
 
-it.effect("ends a prompt that hears nothing for the silence bound as failed, canceling it", () =>
-  Effect.gen(function* () {
-    const service = fakeService(RUNNER_EVENT.ACCEPTED);
-    const { agy, write, run } = yield* launch([{ prompts: [{ hang: true }] }], service);
+it.effect(
+  "ends a prompt that hears nothing for Gemini's silence bound as failed, canceling it, and not a moment before",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService(RUNNER_EVENT.ACCEPTED);
+      const { agy, write, run } = yield* launch([{ prompts: [{ hang: true }] }], service);
 
-    yield* write(CONFIG);
-    yield* write(message("Run the tests.", LINE.FIRST));
-    yield* service.seen;
-    yield* TestClock.adjust(RUNNER_UNANSWERED.SILENCE_MS);
+      yield* write(CONFIG);
+      yield* write(message("Run the tests.", LINE.FIRST));
+      yield* service.seen;
+      // Note that a millisecond short of Gemini's own bound, past every other harness's, the prompt still goes.
+      yield* TestClock.adjust(GEMINI_UNANSWERED.SILENCE_MS - 1);
+      assert.deepEqual(receivedParams(agy.spawned[0], "session/cancel"), []);
+      yield* TestClock.adjust(1);
 
-    assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
-    const last = messagesOf(service.applied).at(-1);
-    assert.deepEqual(last, {
-      type: RUNNER_EVENT.END,
-      reason: RUNNER_END.FAILED,
-      detail: GEMINI_SILENT_DETAIL,
-    });
-    // The canceled prompt's answer is awaited, so it is posted before the launch's last event.
-    assert.deepEqual(messagesOf(service.applied).at(-2), {
-      type: GEMINI_EVENT.PROMPT_ENDED,
-      sessionId: FAKE_SESSION,
-      stopReason: "cancelled",
-    });
-    assert.equal(receivedParams(agy.spawned[0], "session/cancel").length, 1);
-  }),
+      assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+      const last = messagesOf(service.applied).at(-1);
+      assert.deepEqual(last, {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: GEMINI_SILENT_DETAIL,
+      });
+      // The canceled prompt's answer is awaited, so it is posted before the launch's last event.
+      assert.deepEqual(messagesOf(service.applied).at(-2), {
+        type: GEMINI_EVENT.PROMPT_ENDED,
+        sessionId: FAKE_SESSION,
+        stopReason: "cancelled",
+      });
+      assert.equal(receivedParams(agy.spawned[0], "session/cancel").length, 1);
+    }),
 );
 
 it.effect(
-  "compacts the conversation with agy's own /compact once the prompt going is answered, a prompt of its own",
+  "ends a prompt agy fails on Google's quota refusal as failed, with agy's words whole, which the service reads as the key's limit",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      const { write, run } = yield* launch([{ prompts: [{ error: QUOTA_REFUSAL }] }], service);
+
+      yield* write(CONFIG);
+      yield* write(message("Run the tests.", LINE.FIRST));
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+      assert.deepEqual(messagesOf(service.applied).at(-1), {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: QUOTA_REFUSAL.message,
+      });
+    }),
+);
+
+it.effect(
+  "compacts the conversation with agy's own /compact once the prompt going is answered, a prompt of its own, whose answer is marked a compaction",
   () =>
     Effect.gen(function* () {
       const service = fakeService();
@@ -547,6 +583,14 @@ it.effect(
         sessionId: FAKE_SESSION,
         prompt: [{ type: "text", text: "/compact" }],
       });
+
+      const marks = messagesOf(service.applied).flatMap((each) =>
+        "type" in each && each.type === GEMINI_EVENT.PROMPT_ENDED
+          ? ["compact" in each && each.compact === true]
+          : [],
+      );
+
+      assert.deepEqual(marks, [false, true]);
     }),
 );
 

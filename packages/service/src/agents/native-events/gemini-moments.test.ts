@@ -6,9 +6,11 @@ import {
   RUNNER_EVENT,
 } from "@repo/agent-runner/protocol";
 import { drawnCall } from "@repo/features/native-tool-calls";
-import { RUN_EVENT, type RunEvent } from "@repo/features/turn-run";
-import type { WireValue } from "@repo/wire";
+import { RUN_EVENT, type RunEvent, TURN_FAILURE } from "@repo/features/turn-run";
+import { TURN_STATUS, type WireValue } from "@repo/wire";
+import { USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
 import { test } from "vitest";
+import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { geminiMoments } from "./gemini-moments.js";
 import type { NativeContextUsage, NativeHeld } from "./native-moments.js";
@@ -247,4 +249,85 @@ test("a Gemini turn reads as one turn: its chunks joined into whole reasoning an
     cachedInputTokens: 0,
     cacheWriteTokens: 0,
   });
+});
+
+/** A turn opened, the session said, and a model call that ran before the end given. */
+const turnEndingWith = (end: readonly WireValue[]): readonly WireValue[] => [
+  { type: RUNNER_EVENT.ACCEPTED, uuid: "10000000-0000-4000-8000-000000000001" },
+  { type: GEMINI_EVENT.SESSION, sessionId: SESSION, made: true, modelId: "gemini-4-neon-high" },
+  update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Run it." } }),
+  ...end,
+];
+
+/** The launch's end on a prompt `agy` failed with Google's words, as the runner posts it. */
+const failedOn = (said: string): WireValue => ({
+  type: RUNNER_EVENT.END,
+  reason: RUNNER_END.FAILED,
+  detail: said,
+});
+
+test.each([
+  {
+    name: "Google's quota refusal ends the turn on the key's limit, with the usage-limit notice",
+    end: [
+      failedOn(
+        "Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: []",
+      ),
+    ],
+    failure: TURN_FAILURE.PLAN_LIMIT,
+    notices: [{ agent: USAGE_LIMIT_AGENT.GEMINI, resetsAt: null }],
+    leads: undefined,
+  },
+  {
+    name: "Google's refusal of the key ends the turn as the key refused, a key to replace",
+    end: [
+      failedOn(
+        "Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT, Details: [{reason: API_KEY_INVALID}]",
+      ),
+    ],
+    failure: TURN_FAILURE.MODEL,
+    notices: [],
+    leads: CODER_REFUSAL.ACCOUNT_KEY_REFUSED,
+  },
+  {
+    name: "any other failure ends the turn as a model call failed, with agy's words",
+    end: [failedOn("agy exited: panic: runtime error")],
+    failure: TURN_FAILURE.MODEL,
+    notices: [],
+    leads: "failed agy exited",
+  },
+])("a Gemini launch that ends failed: $name", ({ end, failure, notices, leads }) => {
+  const { told } = folded(turnEndingWith(end));
+
+  const ended = told.find((event) => event.kind === RUN_EVENT.TURN_ENDED);
+  assert.ok(ended?.kind === RUN_EVENT.TURN_ENDED);
+  assert.deepEqual([ended.status, ended.failure], [TURN_STATUS.FAILED, failure]);
+  assert.deepEqual(
+    told.flatMap((event) => (event.kind === RUN_EVENT.USAGE_LIMIT_REACHED ? [event.notice] : [])),
+    notices,
+  );
+
+  if (leads !== undefined) assert.ok(ended.failureDetail?.startsWith(leads), ended.failureDetail);
+});
+
+test("a compaction's answer tells the conversation compacted, and a message's answer tells nothing of the kind", () => {
+  const answered = (compact: boolean): WireValue => ({
+    type: GEMINI_EVENT.PROMPT_ENDED,
+    sessionId: SESSION,
+    stopReason: "end_turn",
+    ...(compact ? { compact: true } : undefined),
+  });
+
+  const { told } = folded(
+    turnEndingWith([
+      answered(false),
+      answered(true),
+      { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+    ]),
+  );
+
+  assert.deepEqual(
+    told.flatMap((event) => (event.kind === RUN_EVENT.COMPACTED ? [event.notice] : [])),
+    [{ tokensBefore: null }],
+  );
 });
