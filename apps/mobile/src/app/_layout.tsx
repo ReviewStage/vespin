@@ -17,7 +17,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
@@ -40,7 +40,12 @@ import { SidebarTasksProvider } from "../screens/task-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
-import { keepSplitHost, SplitSidebarProvider, useSplitSidebar } from "../split-columns.js";
+import {
+  keepSplitHost,
+  SplitSidebarProvider,
+  showPickedPage,
+  useSplitSidebar,
+} from "../split-columns.js";
 import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
 import { useChipNames } from "../tasks/chip-names.js";
 import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
@@ -127,6 +132,11 @@ function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
   const sidebar = useSplitSidebar(feedAlone);
   const compose = useComposeAction();
   const inspector = useInspectorProps();
+
+  // Note that a sign-out puts away the list or the sidebar an upright window stood over the page, since the page alone is asked for before it and after it alike, so the split view applies nothing new and an empty overlay stood over sign-in.
+  useEffect(() => {
+    if (!signedIn) showPickedPage();
+  }, [signedIn]);
 
   // Note that the split view's collapse and expand are heard by both the sidebar's standing and the inspector's thread, so each event calls both.
   const onCollapse = () => {

@@ -13,7 +13,7 @@ import type { ReactElement } from "react";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
-import { useShowSidebarAct } from "./split-columns.js";
+import { showPickedPage, useShowSidebarAct } from "./split-columns.js";
 
 /**
  * How many screens pushed over a screen in its own tab's stack let it rest
@@ -130,6 +130,12 @@ export function TabStack() {
   return (
     <Stack
       activityEnabled={COVERED_SCREENS_REST}
+      // Note that a page pushed in an iPad's page column comes forward, as Mail's message does once picked, because an upright window may stand the list or the sidebar over the column, and a pick there, such as an automation's or a search result's, pushes rather than picks beside the list; a page closing leaves the columns as they stand.
+      screenListeners={{
+        transitionStart: (event) => {
+          if (!event.data.closing) showPickedPage();
+        },
+      }}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
         headerUserInterfaceStyle: scheme,

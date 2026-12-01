@@ -112,6 +112,16 @@ export function stepSidebarAside(step: SidebarStep): void {
   splitHost?.show(step === SIDEBAR_STEP.LIST ? SPLIT_COLUMN.LIST : SPLIT_COLUMN.PAGE);
 }
 
+/**
+ * Brings the place's list over an upright iPad's page, as a pick of the
+ * place in its sidebar does (`stepSidebarAside`), for a way into a place
+ * that is its list, such as ⌘F into Search's field; a window wider than tall
+ * already stands the list beside the page.
+ */
+export function showPlaceList(): void {
+  stepSidebarAside(SIDEBAR_STEP.LIST);
+}
+
 /** The system split view's display modes that stand its list with the sidebar folded, beside the page or over it, where the system would stand its own sidebar button in the list's bar. */
 const LIST_ALONE_MODES: ReadonlySet<string> = new Set<SplitDisplayMode>([
   DISPLAY_MODE.ONE_BESIDE,
