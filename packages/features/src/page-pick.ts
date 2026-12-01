@@ -374,7 +374,8 @@ export const PAGE_PICK_SCRIPT = `(() => {
     return range;
   };
 
-  const tint = () => {
+  // Note that a tint asked for anew is cleared and set on the next frame, because WebKit on a phone paints no tint set while a sheet covered the page, nor the same tint set again, until a press lands; a tint moved by a scroll is set at once, so it never flickers.
+  const tint = (anew = false) => {
     if (!painted) return;
     style();
     const ranges = told.marks.flatMap((each) => {
@@ -382,7 +383,9 @@ export const PAGE_PICK_SCRIPT = `(() => {
       const range = element === null ? null : wordsIn(element, each.words);
       return range === null ? [] : [range];
     });
-    CSS.highlights.set(WORDS, new Highlight(...ranges));
+    if (!anew) return CSS.highlights.set(WORDS, new Highlight(...ranges));
+    CSS.highlights.delete(WORDS);
+    (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(() => CSS.highlights.set(WORDS, new Highlight(...ranges)));
   };
 
   // The block holding the words a range takes: the nearest one around every text it takes more than spaces of, so a triple-click's selection, which runs on to the start of the next block, stands on its own block rather than the list or the section around both.
@@ -567,7 +570,7 @@ export const PAGE_PICK_SCRIPT = `(() => {
       told.marks = ask.marks.filter((each) => each !== null && typeof each === "object" && typeof each.path === "string");
       told.said = "";
       tell();
-      tint();
+      tint(true);
       // Note that an element newly marked under a pointer resting on it is told, as one the pointer arrives on is.
       tellOver(told.at);
     } else if (ask.act === ${JSON.stringify(PAGE_PICK_ACT.SHOW)} && typeof ask.path === "string") {

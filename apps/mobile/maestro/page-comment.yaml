@@ -52,9 +52,25 @@ env:
 - assertVisible: "Comments"
 - waitForAnimationToEnd
 - takeScreenshot: page-comment-tinted
-# A long press on the page's words selects one, and the menu over it offers
-# Copy and Comment.
-- longPressOn: "Invites sent in the staging workspace.*"
+# A long press on the paragraph's first word, "Invites", selects it, and the
+# menu over it offers Copy and Comment.
+# Note that the paragraph's words are pressed at points, each the device's,
+# where its word stands on the page (an iPad's beside its list, landscape),
+# since the web view hands the paragraph to accessibility as one run of
+# words, and its center can fall between its lines, far from the word a
+# press there selects. Maestro takes a point's percentages as whole numbers.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - longPressOn:
+          point: "10%,28%"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - longPressOn:
+          point: "57%,32%"
 - extendedWaitUntil:
     visible: "Comment"
     timeout: 5000
@@ -74,32 +90,38 @@ env:
 - tapOn: "Close"
 - waitForAnimationToEnd
 # The words commented on now stand tinted in the page. A tap elsewhere in
-# the same paragraph, on its first word, opens nothing, since a thread on
-# words opens from those words alone.
-# Note that the first word is tapped at a point, since the web view hands
-# the paragraph to accessibility as one run of words; the point is the
-# device's, where the paragraph stands on its page (an iPad's beside its
-# list, landscape).
+# the same paragraph, on the first word of its second line, opens nothing,
+# since a thread on words opens from those words alone.
 - takeScreenshot: page-comment-marked
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - tapOn:
-          point: "10%,27.7%"
+          point: "8%,31%"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn:
-          point: "58%,32%"
+          point: "57%,35%"
 - waitForAnimationToEnd
 - assertNotVisible: "Reply"
 - takeScreenshot: page-comment-elsewhere
-# A tap on the words commented on opens their thread in the sheet again.
-# Note that the tap lands on the paragraph's center, where the long press
-# above selected them.
-- tapOn: "Invites sent in the staging workspace.*"
+# A tap on the words commented on, "Invites", opens their thread in the
+# sheet again.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn:
+          point: "10%,28%"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn:
+          point: "57%,32%"
 - assertVisible: "Is seven days the right window?"
 - assertVisible: "Resolve"
 - waitForAnimationToEnd
