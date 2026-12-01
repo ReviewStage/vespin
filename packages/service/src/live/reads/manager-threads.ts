@@ -21,8 +21,8 @@
  * Manager's first among them, so the next request looks the Managers up
  * again. Note that it is not woken on the workspace's own topic, which
  * every task, agent, turn, and sandbox write names: a task or a teammate's
- * membership moving who an ask waits on shows with the next write it wakes
- * on, as the account's inbox shows it.
+ * membership moving who an ask waits on shows at the hold's end, within
+ * 25 s, or sooner with the next write it wakes on.
  */
 
 import { queryBuilder } from "@repo/database/core/query";
