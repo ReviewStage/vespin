@@ -242,17 +242,28 @@ public final class DiffHighlighter: @unchecked Sendable {
 
     // Note that the library resolves the query's predicates and sorts its ranges less specific first, so painting them in order leaves the most specific standing.
     let highlights = query.execute(in: tree).resolve(with: Predicate.Context(string: source)).highlights()
-    // Note that a capture drawn plain is painted too, as plain, because one nested in a colored one, such as a template string's interpolation, must clear the color painted under it.
-    let painted = highlights.map { named in (range: named.range, style: SyntaxStyle(capture: named.name)?.rawValue ?? UInt8.max) }
-
     var styles = [UInt8](repeating: UInt8.max, count: max(source.utf16.count, 0))
+    // How long the capture each unit's color was painted by is, so a capture drawn plain clears only a color painted by one that holds it, such as a template string around its interpolation, and never one on its own words, as Go's query names a function's name a variable too.
+    var paintedBy = [Int](repeating: Int.max, count: styles.count)
 
-    for paint in painted {
-      let lower = max(paint.range.location, 0)
-      let upper = min(paint.range.location + paint.range.length, styles.count)
+    for named in highlights {
+      let lower = max(named.range.location, 0)
+      let upper = min(named.range.location + named.range.length, styles.count)
 
       guard lower < upper else { continue }
-      for unit in lower..<upper { styles[unit] = paint.style }
+      let length = upper - lower
+
+      if let style = SyntaxStyle(capture: named.name) {
+        for unit in lower..<upper {
+          styles[unit] = style.rawValue
+          paintedBy[unit] = length
+        }
+      } else {
+        for unit in lower..<upper where paintedBy[unit] > length {
+          styles[unit] = UInt8.max
+          paintedBy[unit] = length
+        }
+      }
     }
 
     return texts.indices.map { row in (row, runsOf(styles, from: starts[row], length: texts[row].utf16.count)) }

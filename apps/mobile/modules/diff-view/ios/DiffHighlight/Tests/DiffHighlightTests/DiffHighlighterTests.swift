@@ -100,4 +100,12 @@ final class DiffHighlighterTests: XCTestCase {
     XCTAssertFalse(words(runs[0], of: .string, in: text).joined().contains("user"))
     XCTAssertTrue(words(runs[0], of: .string, in: text).joined().contains("hello"))
   }
+
+  // Note that the regression this catches is an uncolored capture on the same words as a colored one clearing its color, as Go's query names a function's name both a function and a variable.
+  func testAnUncoloredCaptureOnTheSameWordsKeepsTheirColor() {
+    let text = "func greet() { greet() }"
+    let runs = highlighter.runs(for: [DiffLine(text: text, side: .new)], in: .go)
+
+    XCTAssertEqual(words(runs[0], of: .function, in: text), ["greet", "greet"])
+  }
 }
