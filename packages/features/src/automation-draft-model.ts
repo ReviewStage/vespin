@@ -862,7 +862,7 @@ function keptFilters<Filters extends IntegrationTriggerFilters>(
  * where it delivers no such event, keeping of the filters given only the
  * fields its provider reads, each one left empty dropped.
  */
-export function integrationTriggerOf(
+function integrationTriggerOf(
   provider: TriggerProvider,
   event: TriggerEvent,
   filters: IntegrationTriggerFilters,

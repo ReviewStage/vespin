@@ -90,7 +90,7 @@ const RUN_REASON_WORDS = {
 } as const satisfies Record<AutomationRunReason, string>;
 
 /** A Slack channel's id as Slack spells one: a public channel's `C`, a private one's `G`, then capitals and digits. */
-const SLACK_CHANNEL_ID = /^[CG][A-Z0-9]{8,}$/u;
+const SLACK_CHANNEL_ID = /^[CG][A-Z0-9]+$/u;
 
 /** A Slack trigger's channel as its sentence names it: with its `#`, unless it is named by its id. */
 function channelWords(channel: string): string {

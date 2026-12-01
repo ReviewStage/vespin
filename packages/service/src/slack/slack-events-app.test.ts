@@ -454,7 +454,7 @@ function channelMessage(
 }
 
 /** An app's post at the top level of the channel C0001, as a survey app posts one, from the app given; our own app's is `AOURS`. */
-function appPost(eventId: string, appId: string, user?: string): Request {
+function appPost(eventId: string, appId: string): Request {
   return slackEvent({
     type: "event_callback",
     team_id: "T0001",
@@ -467,7 +467,6 @@ function appPost(eventId: string, appId: string, user?: string): Request {
       bot_id: "B0001",
       app_id: appId,
       username: "Surveys",
-      ...(user === undefined ? undefined : { user }),
       text: "New survey response — Feedback\nThe chat is too narrow on mobile.",
       ts: "1700000005.000500",
       channel: "C0001",
@@ -1261,7 +1260,7 @@ it.layer(SUITE)("our Slack route", (it) => {
     },
   );
   it.effect(
-    "a new top-level post in a channel, an app's among them, queues a run of each automation keeping to that channel by name; a thread's reply and our own app's post queue none",
+    "a new top-level post in a channel, an app's among them, queues a run of each automation keeping to that channel by its name or its id; a thread's reply and our own app's post queue none",
     () => {
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
 
@@ -1277,13 +1276,14 @@ it.layer(SUITE)("our Slack route", (it) => {
         });
 
         const feedback = yield* slackAutomation(owner, organizationId, ["#feedback"]);
+        const byId = yield* slackAutomation(owner, organizationId, ["C0001"]);
         const general = yield* slackAutomation(owner, organizationId, ["general"]);
         const eventId = `Ev${randomUUID()}`;
 
         yield* answer(bot, appPost(eventId, "ASURVEYS"));
         // Slack's second delivery of the same event, as a retry without its header would come.
         yield* answer(bot, appPost(eventId, "ASURVEYS"));
-        yield* answer(bot, appPost(`Ev${randomUUID()}`, "AOURS", "UBOT"));
+        yield* answer(bot, appPost(`Ev${randomUUID()}`, "AOURS"));
         yield* answer(
           bot,
           channelMessage("U0002", `Ev${randomUUID()}`, "same here", "1700000005.000500"),
@@ -1306,6 +1306,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             },
           ],
         );
+        assert.equal((yield* listAutomationRuns(owner, byId.id)).length, 1);
         assert.equal((yield* listAutomationRuns(owner, general.id)).length, 0);
       });
     },

@@ -343,7 +343,12 @@ function automationStart(
   ];
 
   // Note that the body takes what room the rest leaves under the prompt's bound, less its own fence and lead line.
-  const room = PROMPT_BOUND - lines.join("\n\n").length - WEBHOOK_FRAME_CHARS;
+  const more =
+    run.firing.kind === AUTOMATION_FIRING.INTEGRATION
+      ? INTEGRATION_MORE[run.firing.provider].length
+      : 0;
+
+  const room = PROMPT_BOUND - lines.join("\n\n").length - WEBHOOK_FRAME_CHARS - more;
   const body = run.firing.kind === AUTOMATION_FIRING.WEBHOOK ? run.payload : null;
 
   return {

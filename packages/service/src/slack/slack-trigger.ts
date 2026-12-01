@@ -7,7 +7,10 @@
  * survey's or a form's post among them), is a post. A thread's reply, an
  * edit, a join, and every other subtype but a file share and another app's
  * post are not, and nor is a message our own app wrote, so an automation's
- * agent posting in its channel never fires it again. A mention of the bot
+ * agent posting in its channel never fires it again: an app's post counts
+ * only where Slack names its app and it is not ours, and a person's only
+ * where Slack names our bot's user and it is not them, so a post Slack
+ * names too little of is passed by rather than risk a loop. A mention of the bot
  * in a post is a post too, beside the agent the mention starts.
  *
  * Every workspace connected to the event's team with its bot's token is
@@ -38,7 +41,7 @@ import { cadenceOrUnavailable } from "../automations/automation-cadence.js";
 import { afterResponse } from "../http/after-response.js";
 import { integrationEventHeard, queueIntegrationEvent } from "../triggers/trigger-queue.js";
 import { boundedSummary, type NormalizedEvent } from "../triggers/trigger-source.js";
-import { SlackBot, type SlackWorkspaceBot } from "./slack-bot.js";
+import { SlackBot, type SlackBotService, type SlackWorkspaceBot } from "./slack-bot.js";
 
 /** The event type a channel's message arrives as. */
 const SLACK_MESSAGE = "message";
@@ -100,15 +103,18 @@ function postOf(callback: SlackPostCallback): SlackPost | undefined {
 
   if (event.subtype !== undefined && !POST_SUBTYPES.has(event.subtype)) return undefined;
 
-  // Note that our own app's message is never a post, because an automation's agent posting in its channel would fire it again.
-  const ours =
-    (botUserId !== undefined && event.user === botUserId) ||
-    (callback.api_app_id !== undefined && event.app_id === callback.api_app_id);
+  // Note that an app's post fires only where it names an app other than ours, and a person's only where they are not our bot, because an automation's agent posting in its channel would fire it again; an app's post that names no app is passed by, unsure.
+  if (event.bot_id !== undefined) {
+    const ourApp = callback.api_app_id;
 
-  if (ours) return undefined;
+    if (ourApp === undefined || event.app_id === undefined || event.app_id === ourApp) {
+      return undefined;
+    }
+  } else if (event.user === undefined || botUserId === undefined || event.user === botUserId) {
+    return undefined;
+  }
+
   const app = event.bot_id !== undefined;
-
-  if (!app && event.user === undefined) return undefined;
 
   return {
     teamId: callback.team_id,
@@ -181,6 +187,31 @@ const postEvent = Effect.fnUntraced(function* (bot: SlackWorkspaceBot, post: Sla
   return event;
 });
 
+/** The post queued as the runs of one workspace's automations listening for one, where any does and its bot's token is held. */
+const fireInWorkspace = Effect.fnUntraced(function* (
+  slack: SlackBotService,
+  organizationId: string,
+  post: SlackPost,
+  firedAt: number,
+) {
+  const heard = yield* integrationEventHeard(
+    TRIGGER_PROVIDER.SLACK,
+    organizationId,
+    SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+  );
+
+  if (!heard) return;
+  const bot = yield* slack.forWorkspace(organizationId);
+
+  // Note that a workspace holding no token is passed by, because its agents could neither read the message nor answer it.
+  if (!bot.connected) return;
+  const event = yield* postEvent(bot, post);
+
+  yield* cadenceOrUnavailable(
+    queueIntegrationEvent(TRIGGER_PROVIDER.SLACK, organizationId, event, firedAt),
+  );
+});
+
 /** The post queued as the runs of every connected workspace whose automations listen for one. */
 const firePost = Effect.fnUntraced(function* (post: SlackPost) {
   const slack = yield* SlackBot;
@@ -189,21 +220,13 @@ const firePost = Effect.fnUntraced(function* (post: SlackPost) {
   const firedAt = yield* Clock.currentTimeMillis;
 
   for (const organizationId of yield* slackTeamWorkspaces(post.teamId)) {
-    const heard = yield* integrationEventHeard(
-      TRIGGER_PROVIDER.SLACK,
-      organizationId,
-      SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
-    );
-
-    if (!heard) continue;
-    const bot = yield* slack.forWorkspace(organizationId);
-
-    // Note that a workspace holding no token is passed by, because its agents could neither read the message nor answer it.
-    if (!bot.connected) continue;
-    const event = yield* postEvent(bot, post);
-
-    yield* cadenceOrUnavailable(
-      queueIntegrationEvent(TRIGGER_PROVIDER.SLACK, organizationId, event, firedAt),
+    // Note that one workspace's failure is logged and the rest still hear the post, since Slack was answered already.
+    yield* fireInWorkspace(slack, organizationId, post, firedAt).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("a Slack channel post fired no automation in a workspace", {
+          failure: causeKind(cause),
+        }),
+      ),
     );
   }
 });
