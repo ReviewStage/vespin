@@ -5,6 +5,9 @@ describes what the window shows and does for one, section by section: the
 list, the description and how it is edited and kept, the agents, and Copy. Code
 comments cite it by section heading.
 
+[Representing the orchestrator](ORCHESTRATION.md) describes how a workspace
+Manager plans and delegates work across these tasks and their coding agents.
+
 ## The Tasks tab
 
 Tasks are the window's first place, `Tasks`, beside `Settings`, and the
