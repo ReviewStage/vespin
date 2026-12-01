@@ -688,8 +688,11 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   /// What is typed after the `@` the caret ends, as the field reads it on each change; none while the caret ends no `@` word.
   private var offerWord: String?
 
-  /// Whether the list was let go while the `@` word still stands, by the system or by JavaScript finding nothing; it stays closed until the word does.
+  /// Whether the system let the list go while the `@` word still stands, as VoiceOver's escape does; it stays closed until the word does.
   private var offerLetGo = false
+
+  /// Whether JavaScript found nothing for the `@` word as it stands, which closes the list and keeps a keystroke from opening it on what a bare `@` offers; a tree it hands later, such as the workspace's archived agents a search finds, opens it again.
+  private var offerFoundNothing = false
 
   /// A press made while the list's tree was older than the words, held until a tree answering them lands.
   private enum OfferAct {
@@ -1138,11 +1141,12 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     if let held = offerHeld, held.word != word { offerHeld = nil }
     guard word != nil else {
       offerLetGo = false
+      offerFoundNothing = false
       offerHeld = nil
       offerList.hide()
       return
     }
-    guard textView.isFirstResponder, !offerLetGo, !offerList.shown, let tree = offerNewest ?? offerBare else { return }
+    guard textView.isFirstResponder, !offerLetGo, !offerFoundNothing, !offerList.shown, let tree = offerNewest ?? offerBare else { return }
     offerList.model.tree = tree
     offerList.model.chosen = nil
     offerList.show(over: self)
@@ -1154,7 +1158,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     offerNewest = tree
     guard offerBare != nil else { return }
     guard let tree else {
-      if offerWord != nil, offerList.shown { offerLetGo = true }
+      // Note that nothing found closes the list without letting it go, so a tree that lands later for the same words, as a search of the workspace's agents does, stands it again.
+      if offerWord != nil { offerFoundNothing = true }
       offerHeld = nil
       offerList.hide()
       return
@@ -1163,6 +1168,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       offerList.model.tree = tree
       offerList.model.chosen = nil
     }
+    offerFoundNothing = false
     if textView.isFirstResponder, !offerList.shown, offerWord != nil, !offerLetGo { offerList.show(over: self) }
     releaseHeld()
   }
