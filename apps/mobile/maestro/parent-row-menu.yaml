@@ -26,6 +26,7 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
       ITEM: "Show sub-tasks"
 - takeScreenshot: parent-row-menu
 - tapOn: "Show sub-tasks"
@@ -36,6 +37,7 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: "Invite email copy"
+      SIDEBAR: "true"
       ITEM: "Status"
 - assertNotVisible: "Hide sub-tasks"
 - takeScreenshot: parent-row-menu-sub-task

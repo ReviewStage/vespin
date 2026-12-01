@@ -1,4 +1,4 @@
-# tab.yaml -- opens the place `TAB` names (Activity, Tasks, Automations, or Search): by its tab's id, which the iPhone's tab bar carries, or on an iPad by its row in the sidebar, as a reader picks it, the sidebar shown first where it is hidden.
+# tab.yaml -- opens the place `TAB` names (Activity, Tasks, Automations, or Search): by its tab's id, which the iPhone's tab bar carries, or on an iPad by its row in the sidebar, as a reader picks it, the sidebar shown first where it is hidden, and for Tasks, whose tree it holds, after.
 #
 # Note that a tab is never tapped by its name alone where an id stands,
 # because a list's title and a back button share the name and come first in
@@ -103,3 +103,12 @@ env:
           id: "place-row"
           text: "${TAB}"
 - waitForAnimationToEnd
+# Note that Tasks' tree stands in an iPad's sidebar beside the task, with no
+# list column of its own, and an upright window steps the sidebar aside for
+# the task once Tasks is picked, so the sidebar is shown after it, as a
+# reader shows it to see their tasks; Tasks then stands its tree in front,
+# as an iPhone's tab does.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true' && TAB == 'Tasks'}
+    file: show-sidebar.yaml

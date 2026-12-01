@@ -40,14 +40,18 @@ env:
       text: "Weekly digest email"
 - waitForAnimationToEnd
 - takeScreenshot: managers-pinned-order
-- scrollUntilVisible:
-    element: "Triage manager"
-    direction: DOWN
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Triage manager"
+      DIRECTION: DOWN
 - waitForAnimationToEnd
 - takeScreenshot: managers-placed
-- scrollUntilVisible:
-    element: "Release manager"
-    direction: UP
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Release manager"
+      DIRECTION: UP
 - waitForAnimationToEnd
 # Its row's leading swipe reveals Pin, as a task row's does, which stands it
 # under Pinned and leaves the Managers group empty; the same swipe there
@@ -55,7 +59,7 @@ env:
 # swipes read as taps under Maestro's driver, is left out.
 - runFlow:
     when:
-      notVisible: "No task selected"
+      true: ${FLOATING_TABS != 'true'}
     commands:
       - runFlow:
           file: subflows/to-row.yaml
@@ -113,10 +117,13 @@ env:
 # drawn natively from the row's tree and its words reach no accessibility
 # element Maestro reads (the preview stands as one element named "Preview").
 # Note that the row is scrolled into view first, because the pinned and
-# placed Managers above can stand it off screen in a regular window and dark.
-- scrollUntilVisible:
-    element: "Release manager"
-    direction: UP
+# placed Managers above can stand it off screen in a regular window and dark;
+# on an iPad, in the sidebar that holds the tree (`tree-row.yaml`).
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Release manager"
+      DIRECTION: UP
 - waitForAnimationToEnd
 - longPressOn: "Release manager"
 - extendedWaitUntil:

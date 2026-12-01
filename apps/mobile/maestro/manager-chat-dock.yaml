@@ -97,20 +97,26 @@ env:
     timeout: 10000
 - runFlow:
     when:
-      notVisible: "Search tasks"
       true: ${FLOATING_TABS != 'true'}
     commands:
       - runFlow:
-          file: subflows/list-search.yaml
+          when:
+            notVisible: "Search tasks"
+          commands:
+            - runFlow:
+                file: subflows/list-search.yaml
+      - tapOn: "Search tasks"
+      - assertVisible: "space"
+# Note that an iPad's tree stands in its sidebar, with no field of its own,
+# as the desktop's sidebar does, so there the Manager is opened from its row
+# with no keyboard raised.
 - runFlow:
     when:
-      notVisible: "Search tasks"
       true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Show Sidebar"
-      - waitForAnimationToEnd
-- tapOn: "Search tasks"
-- assertVisible: "space"
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Release manager"
+      DIRECTION: UP
 - assertVisible: "Release manager"
 - tapOn: "Release manager"
 - extendedWaitUntil:

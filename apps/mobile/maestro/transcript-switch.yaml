@@ -30,23 +30,13 @@ env:
       BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd
 - assertNotVisible: "Rounding is settled: every total now rounds half-cents to even.*"
-# Then goes to the digest agent, through the Tasks tab's search as a reader
-# does (`transcript-open.yaml`), whose transcript stands at its newest row.
+# Then goes to the digest agent, found as a reader finds its task
+# (`task-open.yaml`), whose transcript stands at its newest row.
 - runFlow:
-    file: subflows/tab.yaml
+    file: subflows/task-open.yaml
     env:
-      TAB: Tasks
-- runFlow:
-    when:
-      notVisible: "Search tasks"
-    commands:
-      - runFlow:
-          file: subflows/list-search.yaml
-- tapOn: "Search tasks"
-- eraseText
-- inputText: "digest"
-- assertVisible: "Weekly digest email"
-- tapOn: "Weekly digest email"
+      WORDS: digest
+      TASK: Weekly digest email
 - extendedWaitUntil:
     visible: "Created by .*"
     timeout: 20000
@@ -64,20 +54,10 @@ env:
 # And comes back to the rounding agent the same way: its transcript opens at
 # its newest row again, not where the reader left it.
 - runFlow:
-    file: subflows/tab.yaml
+    file: subflows/task-open.yaml
     env:
-      TAB: Tasks
-- runFlow:
-    when:
-      notVisible: "Search tasks"
-    commands:
-      - runFlow:
-          file: subflows/list-search.yaml
-- tapOn: "Search tasks"
-- eraseText
-- inputText: "rounding"
-- assertVisible: "Ledger rounding"
-- tapOn: "Ledger rounding"
+      WORDS: rounding
+      TASK: Ledger rounding
 - extendedWaitUntil:
     visible: "Created by .*"
     timeout: 20000

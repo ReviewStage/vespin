@@ -4,7 +4,9 @@
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 #
 # Note that the rows hold through the list's own hold (`holdsPlace`), which
-# iOS 27 alone has.
+# iOS 27 alone has. An iPad's tree stands in its sidebar, which holds and
+# counts as the Tasks list does, so the reading down is done there
+# (`to-row.yaml`'s `SIDEBAR`).
 appId: dev.vespin.ios
 ---
 # Launched on the host's Inbox fixture with `-landRows true`, which lands a
@@ -28,6 +30,7 @@ appId: dev.vespin.ios
     file: subflows/to-row.yaml
     env:
       ROW: "Launch checklist"
+      SIDEBAR: "true"
 - extendedWaitUntil:
     visible: "\\d+ new"
     timeout: 20000

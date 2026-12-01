@@ -21,17 +21,20 @@ env:
       TAB: Tasks
 # Note that the repositories' groups stand under Managers, Pinned and the
 # sections, so the list is scrolled to the ledger group below the fold,
-# through `subflows/to-row.yaml`, since an iPad's list is a column that a
-# scroll at the window's middle never moves.
+# through `subflows/to-row.yaml`, which on an iPad draws the sidebar that
+# holds the tree (`SIDEBAR`); and that View options is opened where the
+# device holds it (`subflows/view-options.yaml`): the list's bar, or My
+# tasks' menu in an iPad's sidebar.
 - extendedWaitUntil:
-    visible: "View options"
+    visible: "Pinned"
     timeout: 30000
-- assertVisible: "Pinned"
 - runFlow:
     file: subflows/to-row.yaml
     env:
       ROW: "ledger"
-- tapOn: "View options"
+      SIDEBAR: "true"
+- runFlow:
+    file: subflows/view-options.yaml
 - assertVisible: "Group by"
 - assertVisible: "Show completed sub-tasks"
 - waitForAnimationToEnd
@@ -45,15 +48,18 @@ env:
 - assertNotVisible: "ledger"
 - takeScreenshot: tasks-view-none
 # Show completed sub-tasks is a switch, as the sidebar's is: on, then off.
-- tapOn: "View options"
+- runFlow:
+    file: subflows/view-options.yaml
 - tapOn: "Show completed sub-tasks"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-view-completed-sub-tasks
-- tapOn: "View options"
+- runFlow:
+    file: subflows/view-options.yaml
 - tapOn: "Show completed sub-tasks"
 - waitForAnimationToEnd
 # Repository puts the repositories' groups back, as the sidebar first stands them.
-- tapOn: "View options"
+- runFlow:
+    file: subflows/view-options.yaml
 - tapOn: "Group by"
 - waitForAnimationToEnd
 - tapOn: "Repository"
@@ -62,4 +68,5 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "ledger"
+      SIDEBAR: "true"
 - takeScreenshot: tasks-view-repository

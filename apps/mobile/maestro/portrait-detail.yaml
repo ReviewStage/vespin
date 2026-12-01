@@ -3,6 +3,8 @@
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 # Note that each wait for the screen to settle is capped at five seconds,
 # because the agent's page draws its turn still running, whose mark never
 # stops moving, so an uncapped wait always ran to Maestro's fifteen.
@@ -30,24 +32,28 @@ onFlowComplete:
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd:
           timeout: 5000
-      # Each tab opens on its list beside "No item selected" or "No task
-      # selected" while nothing is picked, the Inbox's and Tasks' alike, never on the detail alone with
-      # its list folded behind the sidebar button.
+      # The Inbox opens on its list beside "No item selected" while nothing
+      # is picked, never on the detail alone with its list folded behind the
+      # sidebar button.
       - assertVisible: "Recorded the invite flow"
       - takeScreenshot: portrait-inbox
+      # Tasks, whose tree stands in the sidebar beside the task, opens on the
+      # most recent task, its page standing in the page column.
       - runFlow:
           file: subflows/tab.yaml
           env:
             TAB: Tasks
-      - assertVisible: "Pinned"
-      - assertVisible: "No task selected"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
       - takeScreenshot: portrait-tasks
-      # Note that the row stands under Launch, below the column's foot, so
-      # the column is scrolled to it (`open-row.yaml`).
+      # Note that the row stands under Launch, below the sidebar's foot, so
+      # the sidebar is shown and scrolled to it (`open-row.yaml`'s `SIDEBAR`).
       - runFlow:
           file: subflows/open-row.yaml
           env:
             ROW: "Teammate invitations"
+            SIDEBAR: "true"
       - assertVisible: "Agents"
       - waitForAnimationToEnd:
           timeout: 5000

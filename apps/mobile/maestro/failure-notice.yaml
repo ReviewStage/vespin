@@ -3,6 +3,8 @@
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture with `-refuseWrites true`, so the
 # fixture refuses a task's status, its pin, its start, a follower added and a
@@ -31,6 +33,7 @@ appId: dev.vespin.ios
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
+      SIDEBAR: "true"
       ITEM: Unpin
 - tapOn: "Unpin"
 - extendedWaitUntil:
@@ -58,7 +61,7 @@ appId: dev.vespin.ios
 # one), to 1%, some 70 pt up, well past the 24 pt that lets it go.
 - runFlow:
     when:
-      notVisible: "Select a task"
+      true: ${FLOATING_TABS != 'true'}
     commands:
       - swipe:
           from:
@@ -66,7 +69,7 @@ appId: dev.vespin.ios
           direction: UP
 - runFlow:
     when:
-      visible: "Select a task"
+      true: ${FLOATING_TABS == 'true'}
     commands:
       - swipe:
           start: "50%, 10%"
@@ -86,6 +89,7 @@ appId: dev.vespin.ios
     file: subflows/to-row.yaml
     env:
       ROW: Weekly digest email
+      SIDEBAR: "true"
 - tapOn:
     text: "Status"
     childOf:
@@ -109,6 +113,7 @@ appId: dev.vespin.ios
     file: subflows/open-row.yaml
     env:
       ROW: Billing export
+      SIDEBAR: "true"
 - tapOn:
     id: "following-chip"
 - tapOn: "Add a follower"

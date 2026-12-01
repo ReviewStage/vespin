@@ -1,0 +1,49 @@
+# task-open.yaml -- opens the task `TASK` names as a reader finds it: on an iPhone through the Tasks list's search for `WORDS` over whatever its field holds; on an iPad by its row in the sidebar, which holds the tree beside the task with no field of its own, as the desktop's sidebar does, or where the row stands nowhere in sight, as a settled task, which the tree leaves out, through Search for `WORDS`.
+#
+# Note that the Tasks list's field is reached by a compact window's Search
+# button (`list-search.yaml`), as `tasks.yaml` reaches it, and Search's is
+# pressed to type, as `search.yaml` presses it; and that the words before are
+# erased a key at a time, as a reader clears them, so the list stands its
+# whole tree again before the new words narrow it.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    file: tab.yaml
+    env:
+      TAB: Tasks
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          when:
+            notVisible: "Search tasks"
+          commands:
+            - runFlow:
+                file: list-search.yaml
+      - tapOn: "Search tasks"
+      - eraseText
+      - inputText: "${WORDS}"
+      - assertVisible: "${TASK}"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    file: show-sidebar.yaml
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      notVisible: "${TASK}"
+    commands:
+      - runFlow:
+          file: tab.yaml
+          env:
+            TAB: Search
+      - tapOn: "Search Vespin"
+      - eraseText
+      - inputText: "${WORDS}"
+      - extendedWaitUntil:
+          visible: "${TASK}"
+          timeout: 10000
+- tapOn: "${TASK}"
