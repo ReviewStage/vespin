@@ -123,7 +123,11 @@ export const HARNESS_PLAN = {
 
 /** Whether the harness keeps a plan, so a plan's rows, its Add, and its steps may stand for it. */
 export function keepsPlan(provider: CredentialProvider): provider is PlanProvider {
-  return HARNESS_SPEC[harnessOfProvider(provider)].plan !== undefined;
+  // Note that Google's plan is connected through a row of its own (`@repo/panel`'s `gemini-plan.tsx`), through `agy`'s login, never through the plans' shared rows.
+  return (
+    provider !== PROVIDER_KEY_PROVIDER.GOOGLE &&
+    HARNESS_SPEC[harnessOfProvider(provider)].plan !== undefined
+  );
 }
 
 /** The harnesses every account draws, in their order. */

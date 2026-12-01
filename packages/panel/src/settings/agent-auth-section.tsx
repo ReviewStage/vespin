@@ -1,4 +1,3 @@
-import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   CREDENTIAL_WORDS,
@@ -23,7 +22,6 @@ import {
   tokenRejectionWords,
   tokenWords,
 } from "@repo/features/agent-credentials-model";
-import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   apiKeyName,
@@ -187,7 +185,9 @@ import { ReadFailed } from "./marks.js";
  * Add opening a key's paste at once, with no plan to choose. Gemini's card
  * is drawn alike where any workspace the account is in has Gemini on
  * (`EXPERIMENT.GEMINI`), since a key is the member's own and launching on
- * it is each workspace's to allow.
+ * it is each workspace's to allow. Under its keys stands its Google AI
+ * plan's row (`gemini-plan.tsx`), connected through `agy`'s own login rather
+ * than the plans' shared rows, its login one more of the page's open steps.
  *
  * Disconnecting a plan or removing a key asks first, over the window
  * (`ConfirmDialog`).
@@ -1382,6 +1382,14 @@ function HarnessCredentials({
           })}
         />
       )}
+      {provider === PROVIDER_KEY_PROVIDER.GOOGLE ? (
+        <GeminiPlanRow
+          answer={answer}
+          open={open?.steps === STEPS.ADD}
+          onOpen={() => onOpen({ steps: STEPS.ADD })}
+          onClose={onClose}
+        />
+      ) : null}
       {order.refused === undefined ? null : (
         <SettingsLine>
           <State ok={false}>{order.refused}</State>
@@ -1392,26 +1400,6 @@ function HarnessCredentials({
           <State ok={false}>{WORDS.RENAME_FAILED}</State>
         </SettingsLine>
       ) : null}
-    </SettingsSection>
-  );
-}
-
-/** Gemini's card while it is built behind `EXPERIMENT.GEMINI`: its plan's row (`gemini-plan.tsx`), its login opened under the page's one open credential. */
-function GeminiCredentials({
-  answer,
-  open,
-  onOpen,
-  onClose,
-}: {
-  answer: ProviderKeysAnswer;
-  open: boolean;
-  onOpen: () => void;
-  onClose: () => void;
-}): React.JSX.Element {
-  return (
-    <SettingsSection>
-      <SettingsRow label={HARNESS_SPEC[RUNNER_HARNESS.GEMINI].shortName} />
-      <GeminiPlanRow answer={answer} open={open} onOpen={onOpen} onClose={onClose} />
     </SettingsSection>
   );
 }
@@ -1498,11 +1486,8 @@ function CredentialLists({
   gap,
   onKeys,
   onConnected,
-  withGemini = false,
 }: {
   signedIn: boolean;
-  /** Whether Gemini's card may stand, as Settings draws it; setup leaves it out, since whether an agent can start reads no Gemini credential yet. */
-  withGemini?: boolean;
   /** How far apart the harnesses' sections stand: a page's sections apart in Settings, a form's groups apart in setup. */
   gap: Gap;
   onKeys?: ((keys: readonly ProviderKeySummary[]) => void) | undefined;
@@ -1510,8 +1495,8 @@ function CredentialLists({
 }): React.JSX.Element {
   // Note that Cursor's card stands only for an account trying Cursor, as nothing else of Cursor stands for one that is not.
   const cursorOn = useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.CURSOR) });
-  // Note that Gemini's card stands where any workspace the account is in has Gemini on, since its key is the member's own.
 
+  // Note that Gemini's card stands where any workspace the account is in has Gemini on, since its key is the member's own.
   const geminiOn = useQuery({
     ...appStateQuery,
     select: selectExperimentInAnyWorkspace(EXPERIMENT.GEMINI),
@@ -1530,14 +1515,12 @@ function CredentialLists({
   });
 
   const [open, setOpen] = useState<OpenSteps | undefined>(undefined);
-  // Note that Gemini's login is one more open credential, so opening it puts the harnesses' steps away and the reverse.
-  const [geminiOpen, setGeminiOpen] = useState(false);
-  const geminiShown = signedIn && withGemini && geminiOn.data === true;
+  const geminiShown = signedIn && geminiOn.data === true;
 
-  // Note that the login is put away whenever its card goes, signed out or Gemini turned off, so it never starts again unasked as the card comes back.
+  // Note that Gemini's plan login is put away whenever its card goes, signed out or Gemini turned off, so it never starts again unasked as the card comes back.
   useEffect(() => {
-    if (!geminiShown) setGeminiOpen(false);
-  }, [geminiShown]);
+    if (!geminiShown && open?.provider === PROVIDER_KEY_PROVIDER.GOOGLE) setOpen(undefined);
+  }, [geminiShown, open?.provider]);
 
   if (!signedIn) {
     return (
@@ -1578,25 +1561,11 @@ function CredentialLists({
             provider={provider}
             answer={answer}
             open={open?.provider === provider ? open : undefined}
-            onOpen={(steps) => {
-              setGeminiOpen(false);
-              setOpen({ ...steps, provider });
-            }}
+            onOpen={(steps) => setOpen({ ...steps, provider })}
             onClose={() => setOpen(undefined)}
             aligned={aligned}
           />
         ))}
-        {geminiShown ? (
-          <GeminiCredentials
-            answer={answer}
-            open={geminiOpen}
-            onOpen={() => {
-              setOpen(undefined);
-              setGeminiOpen(true);
-            }}
-            onClose={() => setGeminiOpen(false)}
-          />
-        ) : null}
       </Stack>
     </ReplayMask>
   );
@@ -1611,7 +1580,7 @@ export function AgentAuthSection({
   /** The API keys as last read or changed, none where they could not be read; not called while the read is out. */
   onKeys: (keys: readonly ProviderKeySummary[]) => void;
 }): React.JSX.Element {
-  return <CredentialLists signedIn={signedIn} gap={GAP.PAGE} onKeys={onKeys} withGemini />;
+  return <CredentialLists signedIn={signedIn} gap={GAP.PAGE} onKeys={onKeys} />;
 }
 
 /**
