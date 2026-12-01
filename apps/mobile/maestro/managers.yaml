@@ -162,7 +162,12 @@ env:
     timeout: 5000
 - takeScreenshot: managers-new
 - tapOn: "Cancel"
-- assertVisible: "Release manager"
+# Note that the row is reached in the tree, an iPad's sidebar shown first where an upright window put it away (`tree-row.yaml`).
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Release manager"
+      DIRECTION: UP
 # Its press opens its page on its chat: the two messages it sent the account,
 # and the account's ask, but never the words it wrote to itself.
 - tapOn: "Release manager"

@@ -44,9 +44,21 @@ env:
 
 # Back with the keyboard up, then the chat opened again from its row.
 - tapOn: "Back"
-- extendedWaitUntil:
-    visible: "Release manager"
-    timeout: 10000
+# Note that an upright iPad put its sidebar away for the Manager's page, as Mail puts its mailboxes away for a message, so there the sidebar is shown and drawn to the row instead (`tree-row.yaml`).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Release manager"
+          timeout: 10000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Release manager"
+      DIRECTION: UP
 - tapOn: "Release manager"
 - extendedWaitUntil:
     visible: "Chat line 6 keeps.*"
@@ -92,9 +104,13 @@ env:
 # floating over the keyboard, under the Manager's Inbox threads, where no tap
 # reaches it.
 - tapOn: "Back"
-- extendedWaitUntil:
-    visible: "Release manager"
-    timeout: 10000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Release manager"
+          timeout: 10000
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
