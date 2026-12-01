@@ -1,0 +1,28 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+ > Flow zcap11391
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5})... COMPLETED
+Run flow when ".*Would Like to Send You Notifications.*" is visible...
+Run flow when ".*Would Like to Send You Notifications.*" is visible... SKIPPED
+Scrolling UP until "The invite dialog" is visible with speed 40, visibility percentage 100%, timeout 30000 ms, with centering enabled... COMPLETED
+Wait for animation to end within 3000 ms... COMPLETED
+Take screenshot cap-0-transcript... COMPLETED
+Tap on "The invite dialog"... COMPLETED
+Assert that id: picture-viewer-close is visible... COMPLETED
+Wait for animation to end within 3000 ms... COMPLETED
+Take screenshot cap-a-open... COMPLETED
+Tap on point (50%, 45%)... COMPLETED
+Wait for animation to end within 3000 ms... COMPLETED
+Take screenshot cap-b-hidden... COMPLETED
+Tap on point (50%, 45%)... COMPLETED
+Wait for animation to end within 3000 ms... COMPLETED
+Take screenshot cap-c-shown... COMPLETED
+Swiping in LEFT direction in 400 ms... COMPLETED
+Wait for animation to end within 3000 ms... COMPLETED
+Assert that (Optional) "The email it sends" is visible... COMPLETED
+Take screenshot cap-d-next... COMPLETED
+Swipe from (50%, 40%) to (50%, 52%) in 2500 ms... COMPLETED
+Wait for animation to end within 3000 ms... COMPLETED
+Take screenshot cap-e-after-drag... COMPLETED

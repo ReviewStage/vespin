@@ -1,0 +1,66 @@
+#11391 head at job start: 2544e20411
+built main bba246bd43 + #11391 head (on its own base, main fe1dc0694c) #cap 2544e20411 as 2544e20411
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 00:57:59 26563 MB
+curve 00:58:29 26458 MB
+curve 00:58:59 24421 MB
+curve 00:59:29 24055 MB
+curve 00:59:59 24049 MB
+curve 01:00:30 24038 MB
+curve 01:01:00 23967 MB
+curve 01:01:30 23239 MB
+curve 01:02:00 22994 MB
+curve 01:02:30 22955 MB
+curve 01:03:00 22746 MB
+curve 01:03:30 22651 MB
+curve 01:04:00 22611 MB
+curve 01:04:31 22513 MB
+curve 01:05:01 22492 MB
+curve 01:05:31 22474 MB
+curve 01:06:01 22449 MB
+curve 01:06:31 22428 MB
+curve 01:07:01 22400 MB
+curve 01:07:32 22354 MB
+curve 01:08:02 22207 MB
+curve 01:08:32 22171 MB
+curve 01:09:02 22272 MB
+curve 01:09:32 22185 MB
+curve 01:10:02 22156 MB
+curve 01:10:32 22112 MB
+curve 01:11:03 22033 MB
+curve 01:11:33 21911 MB
+curve 01:12:03 21787 MB
+curve 01:12:33 21354 MB
+curve 01:13:03 21170 MB
+curve 01:13:33 21018 MB
+curve 01:14:04 20926 MB
+curve 01:14:34 20839 MB
+curve 01:15:04 28533 MB
+curve 01:15:34 28560 MB
+curve 01:16:04 28525 MB
+curve 01:16:34 28445 MB
+curve 01:17:04 28408 MB
+curve 01:17:34 28302 MB
+curve 01:18:04 28266 MB
+curve 01:18:35 28259 MB
+curve 01:19:05 28228 MB
+curve 01:19:35 28235 MB
+curve 01:20:05 28215 MB
+curve 01:20:35 28174 MB
+curve 01:21:05 28133 MB
+curve 01:21:36 27993 MB
+curve 01:22:06 27994 MB
+curve 01:22:36 27993 MB
+curve 01:23:06 27991 MB
+curve 01:23:36 27956 MB
+BUILD EXIT 0 01:24:06
+sizes: Assets.car 25460712 bytes (main Vmain26.app 25460712), .app 129212 KB (main 130124 KB), zipped .app 48841259 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnat11391.app: replacing existing signature
+p11391-iphone-light-caption: fails 0 shots 6 
+p11391-iphone-dark-caption: fails 0 shots 6 
+p11331: the #11391 head does not carry #11331 321e401179; its lanes not run
