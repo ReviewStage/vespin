@@ -19,7 +19,6 @@
  */
 
 import { accountExperimentOn } from "@repo/database/models/account-store";
-import { presentedClient } from "@repo/features/client-identity";
 import { failureKind } from "@repo/runtime/effect";
 import { EXPERIMENT } from "@repo/settings";
 import { Effect } from "effect";
@@ -37,7 +36,6 @@ import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   CursorModelCatalog,
   macsWithCursor,
-  offersCursor,
   withCursorModels,
 } from "../providers/cursor-models.js";
 import { ModelCatalog, offeredToAccount } from "../providers/model-catalog.js";
@@ -69,25 +67,16 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
         accountExperimentOn(context.userId, EXPERIMENT.CURSOR),
       );
 
-      const cursorOffer = {
-        experimentOn: cursorOn,
-        apiVersion: presentedClient(context.request.headers)?.apiVersion,
-      };
-
       // Cursor's own list is read with the account's key only where it is offered at all.
-      const cursorModels = offersCursor(cursorOffer)
+      const cursorModels = cursorOn
         ? yield* (yield* CursorModelCatalog).forAccount(context.userId)
         : [];
 
-      const offered = withCursorModels(
-        offeredToAccount(models, fastOffer),
-        cursorOffer,
-        cursorModels,
-      );
+      const offered = withCursorModels(offeredToAccount(models, fastOffer), cursorOn, cursorModels);
 
       const macs = macsWithCursor(
         yield* hostedStoreOrUnavailable(macOffers(context.userId)),
-        cursorOffer,
+        cursorOn,
       );
 
       return {

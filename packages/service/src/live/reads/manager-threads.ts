@@ -46,7 +46,6 @@ import {
 import { and, desc, eq, exists, isNull, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
-import { REACTIONS_LIVE } from "../../agents/reaction-emoji.js";
 import {
   reachedManagerIds,
   THREAD_COLUMNS,
@@ -150,8 +149,7 @@ const ASK_KEYED = exists(
 
 /** The roots, latest replies, and asks' replies of the page's threads, each with its reactions, the account's own marked. */
 function messagesStatement(userId: string, before: string) {
-  // Note that every build that asks for a member's threads came after a reaction of any kind was read, so it is given every kind.
-  const { columns, instants } = managerChatMessageColumns(userId, REACTIONS_LIVE.EVERY);
+  const { columns, instants } = managerChatMessageColumns(userId);
   // Note that a message stands in its thread by its own id where it is a root, else by the root it replies in.
   const inPage = sql`(${managerChatMessage.agentId}, coalesce(${managerChatMessage.threadRoot}, ${managerChatMessage.id})) in (${pageOf(userId, before)})`;
 

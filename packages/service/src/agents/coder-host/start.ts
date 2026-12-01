@@ -49,7 +49,6 @@ import {
   type AgentSummary,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
-import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { GitHubAccess } from "@repo/features/github-repositories-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -94,11 +93,7 @@ import {
 } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
-import {
-  CursorModelCatalog,
-  offersCursor,
-  withCursorModels,
-} from "../../providers/cursor-models.js";
+import { CursorModelCatalog, withCursorModels } from "../../providers/cursor-models.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
@@ -388,16 +383,11 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, keys));
 
-  // Note that this build's own version is the client here, since these choices are checked and listed in the service and never cross the wire whole.
-  const cursor = {
-    experimentOn:
-      preferences !== undefined && experimentOn(preferences.experiments, EXPERIMENT.CURSOR),
-    apiVersion: HOSTED_API_VERSION,
-  };
+  const cursor =
+    preferences !== undefined && experimentOn(preferences.experiments, EXPERIMENT.CURSOR);
 
   // Cursor's own list is read with the account's key only where it is offered at all and the caller wants it.
-  const offersCursorModels = offersCursor(cursor);
-  const cursorRead = offersCursorModels && cursorWanted(preferences?.agent);
+  const cursorRead = cursor && cursorWanted(preferences?.agent);
 
   const cursorModels = cursorRead ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
@@ -413,7 +403,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return {
     choices: { offered, defaultChoice: stored ?? agentFallbackChoice(offered) },
-    complete: cursorRead || !offersCursorModels,
+    complete: cursorRead || !cursor,
     keys,
     permissionMode: preferences?.preferences.agentPermissionMode,
     newAgentServersOff: newAgentServersOffFrom(preferences?.preferences.newAgentServersOff),
