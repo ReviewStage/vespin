@@ -1039,7 +1039,7 @@ export function ThreadPage(props: ThreadPageProps) {
       <Toolbar>
         <VStack spacing={0}>
           <Scroll
-            bar={SCROLL_BAR.APART}
+            bar={SCROLL_BAR.FOLLOWS}
             modifiers={[
               scrollDismissesKeyboard("interactively"),
               defaultScrollAnchorForRole("bottom", "initialOffset"),
