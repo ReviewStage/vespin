@@ -12,7 +12,6 @@ import { Stack } from "expo-router";
 import type { ReactElement } from "react";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
-import { useFeedStandsAlone } from "./screens/place-columns.js";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
 import { useShowSidebarAct } from "./split-columns.js";
 
@@ -43,19 +42,6 @@ const TAB_ROOT = {
 } as const;
 
 const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
-
-/**
- * Show Sidebar for every page pushed over an iPad's Activity feed while the
- * sidebar is folded, as the feed's own bar leads with it
- * (`InboxFeedPage`), since the list column, whose bar holds it beside any
- * other place's pages, stands at no width beside the feed; none elsewhere.
- */
-function useFeedPagesLead(): BarAction | undefined {
-  const showSidebar = useShowSidebarAct();
-  const feedAlone = useFeedStandsAlone();
-
-  return feedAlone ? showSidebar : undefined;
-}
 
 /** An act as a header's own leading item, its glyph heard by its words, in the bar's ink. */
 function leadingItem(act: BarAction, tint: string) {
@@ -139,7 +125,7 @@ export function TabStack() {
   const colors = useColors();
   const scheme = useBarScheme();
   const agentBarReads = useAgentRouteBarReads();
-  const feedLead = useFeedPagesLead();
+  const pagesLead = useShowSidebarAct();
 
   return (
     <Stack
@@ -158,11 +144,11 @@ export function TabStack() {
           headerLargeTitleShadowVisible: false,
         }),
         ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
-        // Note that a page pushed over the iPad's Activity feed leads with Show Sidebar beside its back button while the sidebar is folded, as UIKit stands its own button beside a pushed page's Back, since the list column holding it elsewhere stands at no width; a page's own leading items replace it.
-        ...(feedLead !== undefined &&
+        // Note that a page pushed in an iPad's page column leads with the system's sidebar button beside its back button where the column's bar would hold it, as UIKit stands its own beside a pushed page's Back, since the UIKit bar holding it is hidden; a page's own leading items replace it.
+        ...(pagesLead !== undefined &&
           !TAB_ROOTS.has(route.name) && {
             headerBackVisible: true,
-            unstable_headerLeftItems: () => [leadingItem(feedLead, colors.TEXT)],
+            unstable_headerLeftItems: () => [leadingItem(pagesLead, colors.TEXT)],
           }),
       })}
     >

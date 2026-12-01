@@ -21,11 +21,17 @@ import { useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useInboxShown } from "../inbox/inbox-shown.js";
-import { useInboxTabBadge } from "../inbox/use-inbox-feed.js";
+import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
-import { stepSidebarAside, useListStands } from "../split-columns.js";
+import {
+  SIDEBAR_STEP,
+  type SidebarStep,
+  stepSidebarAside,
+  useListStands,
+  useShowSidebarAct,
+} from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useSplitPicked } from "../split-route.js";
 import { tabGroupOf } from "../tab-route.js";
 import { useStandingCallCard } from "../voice-call.js";
@@ -45,6 +51,26 @@ const SIDEBAR_PLACE = {
 } as const;
 
 type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
+
+/**
+ * Where a pick in an upright iPad's sidebar steps it aside to, by the row
+ * picked: a place's list, over its page, as Mail's mailboxes give way to a
+ * mailbox's messages; or the page alone, for the call, a task, or an agent,
+ * and for the Inbox while its feed stands alone in the page column, its list
+ * column aside at no width.
+ */
+function sidebarStep(id: string, feedOn: boolean): SidebarStep {
+  switch (id) {
+    case SIDEBAR_PLACE.SEARCH:
+    case SIDEBAR_PLACE.TASKS:
+    case SIDEBAR_PLACE.AUTOMATIONS:
+      return SIDEBAR_STEP.LIST;
+    case SIDEBAR_PLACE.INBOX:
+      return feedOn ? SIDEBAR_STEP.PAGE : SIDEBAR_STEP.LIST;
+    default:
+      return SIDEBAR_STEP.PAGE;
+  }
+}
 
 /** Each place's name, as the panel's sidebar names it. */
 const PLACE_WORDS = {
@@ -131,10 +157,11 @@ export function AppSidebarPane() {
   const here = useSidebarHere();
   const call = useStandingCallCard();
   const pickTask = usePickInPlace(SPLIT_TAB.TASKS);
+  const feedOn = useInboxFeedOn();
 
   const go = (id: string) => {
-    // Note that a pick, a place's or a task's, steps the sidebar aside in an upright window, where it stands over the list, as Mail's mailboxes do.
-    stepSidebarAside();
+    // Note that a pick, a place's or a task's, steps the sidebar aside in an upright window, where it stands over the page, as Mail's mailboxes do.
+    stepSidebarAside(sidebarStep(id, feedOn));
 
     switch (id) {
       case SIDEBAR_PLACE.CALL:
@@ -257,17 +284,23 @@ export function NewTaskFloats({
 /**
  * The detail's bar beside a regular window's list column, led by New task's
  * compose on the unfolded iPhone Duo, as Mail's stands over its message.
- * Note that an iPad's leads with nothing while its list stands, since New
- * task's compose leads the list column's bar (`ListComposeContext`), so it
- * stands in one place whether the sidebar stands or not; it leads the page's
- * bar only where no list stands, as in Slide Over or a narrow Split View,
- * where the split view collapses to the page alone.
+ * Note that an iPad's leads with nothing while its list stands beside it,
+ * since New task's compose leads the list column's bar
+ * (`ListComposeContext`), so it stands in one place whether the sidebar
+ * stands or not; it leads the page's bar where no list stands beside it, as
+ * an upright iPad stands the page alone, or in Slide Over or a narrow Split
+ * View, where the split view collapses to the page alone, after the
+ * system's sidebar button where the page's bar would hold it
+ * (`useShowSidebarAct`), showing the list over an upright page.
  */
 export function useDetailColumnBar(bar: ColumnBar | undefined): ColumnBar {
   const compose = useComposeAction();
   const listStands = useListStands();
+  const showSidebar = useShowSidebarAct();
 
-  return { ...bar, lead: APP_SIDEBAR && listStands ? [] : [compose] };
+  if (APP_SIDEBAR && listStands) return { ...bar, lead: [] };
+
+  return { ...bar, lead: showSidebar === undefined ? [compose] : [showSidebar, compose] };
 }
 
 /**
