@@ -37,7 +37,7 @@ We build Vespin, so we have a stake in this. We checked every Anthropic fact bel
 
 Claude Code is the agent: it reads your repository, edits files, runs commands, and opens pull requests. Each of its surfaces connects to [the same engine](https://code.claude.com/docs/en/overview), so a repository's `CLAUDE.md`, settings, and MCP servers carry across. Vespin runs that same CLI, so none of it changes when an agent runs in Vespin.
 
-What Vespin adds sits around the agent. A task holds its agents, sub-tasks, and pull requests. When an agent needs a decision, an answer, a to-do done by hand, or a review it posts a thread to your inbox, so you answer the ones waiting on you rather than checking each session. A Manager, a long-lived agent you hand work to, starts and follows agents for you, and Memory keeps a workspace's settled facts for every later agent.
+What Vespin adds sits around the agent. A task holds its agents, sub-tasks, and pull requests. When an agent needs a decision, an answer, a to-do done by hand, or a review, it posts a thread to your inbox, so you answer the ones waiting on you rather than checking each session. A Manager, a long-lived agent you hand work to, starts and follows agents for you, and Memory keeps a workspace's settled facts for every later agent.
 
 ## One agent or two
 
