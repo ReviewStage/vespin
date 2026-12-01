@@ -182,21 +182,26 @@ export const accountChatGptDeviceLogin = pgTable("account_chatgpt_device_login",
  * pending, so a poll after the one that settled it answers the same. The
  * row leaves with its account.
  */
-export const accountGeminiPlanLogin = pgTable("account_gemini_plan_login", {
-  /** The opaque id the panel waits on, sends the code to, and cancels the login by, minted afresh at every start. */
-  loginId: text("login_id").primaryKey(),
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  /** The sandbox the login runs in, named for the login alone. */
-  sandboxName: text("sandbox_name").notNull(),
-  /** `agy`'s login command in the sandbox, its stdin held open for the code; null until it started. */
-  commandId: text("command_id"),
-  /** When the code Google showed was handed to `agy`; null until it was. */
-  codeSentAt: timestamptz("code_sent_at"),
-  /** How the login settled; null while it is pending. */
-  outcome: text("outcome").$type<GeminiPlanLoginSettled>(),
-  /** When the login lapses, its sandbox with it. */
-  expiresAt: timestamptz("expires_at").notNull(),
-  createdAt: timestamptz("created_at").notNull(),
-});
+export const accountGeminiPlanLogin = pgTable(
+  "account_gemini_plan_login",
+  {
+    /** The opaque id the panel waits on, sends the code to, and cancels the login by, minted afresh at every start. */
+    loginId: text("login_id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** The sandbox the login runs in, named for the login alone. */
+    sandboxName: text("sandbox_name").notNull(),
+    /** `agy`'s login command in the sandbox, its stdin held open for the code; null until it started. */
+    commandId: text("command_id"),
+    /** When the code Google showed was handed to `agy`; null until it was. */
+    codeSentAt: timestamptz("code_sent_at"),
+    /** How the login settled; null while it is pending. */
+    outcome: text("outcome").$type<GeminiPlanLoginSettled>(),
+    /** When the login lapses, its sandbox with it. */
+    expiresAt: timestamptz("expires_at").notNull(),
+    createdAt: timestamptz("created_at").notNull(),
+  },
+  // A start drops the account's other logins, and the account's delete cascades to them, each by the account.
+  (table) => [index("account_gemini_plan_login_user").on(table.userId)],
+);

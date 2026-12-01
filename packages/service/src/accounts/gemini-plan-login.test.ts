@@ -199,6 +199,8 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         const theirs = yield* ask(other, PATH.POLL, { loginId });
         assert.equal(theirs.body.outcome, GEMINI_PLAN_LOGIN.CANCELED);
         yield* ask(other, PATH.CODE, { loginId, code: "4/someone-else" });
+        yield* ask(other, PATH.CANCEL, { loginId });
+        assert.equal(sandbox.state.deleted.length, 0, "another account's cancel drops nothing");
 
         const coded = yield* ask(owner, PATH.CODE, { loginId, code: ` ${CODE}\n` });
         assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.SIGNING_IN);
@@ -243,6 +245,21 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.equal(removed.status, 200);
         assert.deepEqual(yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.GEMINI_PLAN), []);
       }),
+  );
+
+  it.effect("a cancel drops the login with its sandbox, and the login reads canceled after", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask } = yield* openAccounts(true);
+      const started = yield* ask(owner, PATH.START);
+      const loginId = String(started.body.loginId);
+
+      const canceled = yield* ask(owner, PATH.CANCEL, { loginId });
+      assert.equal(canceled.body.outcome, GEMINI_PLAN_LOGIN.CANCELED);
+      assert.equal(sandbox.state.sandboxes.size, 0);
+
+      const after = yield* ask(owner, PATH.POLL, { loginId });
+      assert.equal(after.body.outcome, GEMINI_PLAN_LOGIN.CANCELED);
+    }),
   );
 
   it.effect("with Gemini off in every workspace of the account, no login starts", () =>

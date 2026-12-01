@@ -28,6 +28,9 @@ export interface GeminiPlanLoginOwner {
   readonly loginId: string;
 }
 
+/** The key an account's login lock is taken under beside its id, apart from every other lock an id is hashed for. */
+const LOGIN_LOCK = 53;
+
 const SettledSchema = Schema.Literals([
   GEMINI_PLAN_LOGIN.CONNECTED,
   GEMINI_PLAN_LOGIN.EXPIRED,
@@ -112,11 +115,16 @@ const lockLogin = SqlSchema.findAll({
     ),
 });
 
-const writeCommand = SqlSchema.void({
+const writeCommand = SqlSchema.findAll({
   Request: Schema.Struct({ ...OwnerSchema.fields, commandId: Schema.String }),
+  Result: Schema.Struct({ loginId: Schema.String }),
   execute: ({ commandId, ...owner }) =>
     Database.use((db) =>
-      db.update(accountGeminiPlanLogin).set({ commandId }).where(ownLogin(owner)),
+      db
+        .update(accountGeminiPlanLogin)
+        .set({ commandId })
+        .where(ownLogin(owner))
+        .returning({ loginId: accountGeminiPlanLogin.loginId }),
     ),
 });
 
@@ -149,7 +157,9 @@ const deleteLogin = SqlSchema.findAll({
 /**
  * Keeps the account's new pending login, run in the sandbox named, and
  * drops every other login the account held, answering their sandboxes for
- * the caller to delete.
+ * the caller to delete. Note that the two run in one transaction under the
+ * account's own lock, because two starts at once would each drop the
+ * other's row and leave neither login standing.
  */
 export function beginGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
@@ -157,9 +167,16 @@ export function beginGeminiPlanLogin(
   expiresAt: Date,
   now: Date,
 ): TaskStoreEffect<readonly string[]> {
-  return Effect.andThen(
-    insertLogin({ ...owner, sandboxName, expiresAt, now }),
-    Effect.map(deleteOthers(owner), (rows) => rows.map((row) => row.sandboxName)),
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${owner.userId}, ${LOGIN_LOCK}))`;
+        yield* insertLogin({ ...owner, sandboxName, expiresAt, now });
+        const dropped = yield* deleteOthers(owner);
+
+        return dropped.map((row) => row.sandboxName);
+      }),
+    ),
   );
 }
 
@@ -180,12 +197,12 @@ export function withGeminiPlanLoginLocked<A, E, R>(
   );
 }
 
-/** Records `agy`'s login command for the account's login of this id, once it started in its sandbox. */
+/** Records `agy`'s login command for the account's login of this id, once it started in its sandbox; false where the login no longer stands, as a later start or a cancel dropped it. */
 export function recordGeminiPlanLoginCommand(
   owner: GeminiPlanLoginOwner,
   commandId: string,
-): TaskStoreEffect<void> {
-  return writeCommand({ ...owner, commandId });
+): TaskStoreEffect<boolean> {
+  return Effect.map(writeCommand({ ...owner, commandId }), (rows) => rows.length > 0);
 }
 
 /** Records that the code went to `agy` for the account's login of this id. */

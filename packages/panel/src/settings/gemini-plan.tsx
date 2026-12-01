@@ -303,12 +303,13 @@ function GeminiPlanLogin({ onDone }: { onDone: () => void }): React.JSX.Element 
     );
   }
 
-  if (standing.kind === STANDING.STARTING || standing.loginUrl === undefined) {
-    return <WaitingLine>{WORDS.STARTING}</WaitingLine>;
+  // Note that signing in is asked first, since `agy`'s address is answered only while it waits for the code.
+  if (standing.kind === STANDING.STANDING && standing.outcome === GEMINI_PLAN_LOGIN.SIGNING_IN) {
+    return <WaitingLine>{WORDS.SIGNING_IN}</WaitingLine>;
   }
 
-  if (standing.outcome === GEMINI_PLAN_LOGIN.SIGNING_IN) {
-    return <WaitingLine>{WORDS.SIGNING_IN}</WaitingLine>;
+  if (standing.kind === STANDING.STARTING || standing.loginUrl === undefined) {
+    return <WaitingLine>{WORDS.STARTING}</WaitingLine>;
   }
 
   const loginUrl = standing.loginUrl;

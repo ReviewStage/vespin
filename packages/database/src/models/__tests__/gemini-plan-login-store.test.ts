@@ -59,7 +59,7 @@ it.layer(getTestDB())("a pending Google AI plan login", (it) => {
         assert.equal(yield* readLogin(userId, first), undefined);
 
         const owner = { userId, loginId: second };
-        yield* recordGeminiPlanLoginCommand(owner, "cmd-1");
+        assert.equal(yield* recordGeminiPlanLoginCommand(owner, "cmd-1"), true);
         yield* recordGeminiPlanLoginCodeSent(owner, AT);
         yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.CONNECTED);
 
@@ -85,7 +85,7 @@ it.layer(getTestDB())("a pending Google AI plan login", (it) => {
 
       const theirs = { userId: other, loginId };
       assert.equal(yield* readLogin(other, loginId), undefined);
-      yield* recordGeminiPlanLoginCommand(theirs, "cmd-other");
+      assert.equal(yield* recordGeminiPlanLoginCommand(theirs, "cmd-other"), false);
       yield* recordGeminiPlanLoginCodeSent(theirs, AT);
       yield* settleGeminiPlanLogin(theirs, GEMINI_PLAN_LOGIN.REFUSED);
       assert.deepEqual(yield* dropGeminiPlanLogin(theirs), Option.none());

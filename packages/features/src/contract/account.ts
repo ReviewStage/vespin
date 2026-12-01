@@ -142,8 +142,8 @@ const VIEW_CHOICE_BODY_BYTES = VIEW_CHOICE_BOUNDS.MAX_VALUE_CHARS + 1_024;
 /** A device-code login's poll or cancel is one login id of at most 64 characters, so a body past this is not one. */
 const CHATGPT_DEVICE_LOGIN_BODY_BYTES = 512;
 
-/** A Google AI plan login's poll or cancel is one login id, and its code one code of at most 4096 characters beside it, so a body past this is neither. */
-const GEMINI_PLAN_LOGIN_BODY_BYTES = 8_192;
+/** A Google AI plan login's poll or cancel is one login id, and its code one code of at most 4096 characters beside it, each at JSON's widest escape of six bytes, so a body past this is neither. */
+const GEMINI_PLAN_LOGIN_BODY_BYTES = 4_096 * 6 + 1_024;
 
 export const accountContract = {
   preferences: declaredProcedure

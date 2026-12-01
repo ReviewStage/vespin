@@ -211,7 +211,16 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
     return Option.none();
   }
 
-  yield* recordGeminiPlanLoginCommand(owner, commandId.value);
+  // Note that the sandbox goes where its login was dropped meanwhile, by a later start or a cancel, or could not be recorded, since nothing would ask after it again.
+  const recorded = yield* recordGeminiPlanLoginCommand(owner, commandId.value).pipe(
+    Effect.tapError(() => sandboxDeleted(sandboxName)),
+  );
+
+  if (!recorded) {
+    yield* sandboxDeleted(sandboxName);
+
+    return Option.none();
+  }
 
   const start: GeminiPlanLoginStartAnswer = {
     loginId: owner.loginId,
@@ -361,6 +370,16 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
       if (row.commandId === null) return GEMINI_PLAN_LOGIN.STARTING;
 
       if (row.codeSentAt !== null) return GEMINI_PLAN_LOGIN.SIGNING_IN;
+      const now = yield* DateTime.nowAsDate;
+
+      // Note that a lapsed login takes no code: it settles expired, its sandbox with it, as its next poll would.
+      if (now.getTime() >= row.expiresAt.getTime()) {
+        yield* sandboxDeleted(row.sandboxName);
+        yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.EXPIRED);
+
+        return GEMINI_PLAN_LOGIN.EXPIRED;
+      }
+
       const typed = Redacted.value(code).replace(/\s/gu, "");
 
       if (typed === "") return GEMINI_PLAN_LOGIN.AWAITING_CODE;
@@ -377,7 +396,7 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
         return GEMINI_PLAN_LOGIN.REFUSED;
       }
 
-      yield* recordGeminiPlanLoginCodeSent(owner, yield* DateTime.nowAsDate);
+      yield* recordGeminiPlanLoginCodeSent(owner, now);
 
       return GEMINI_PLAN_LOGIN.SIGNING_IN;
     }),

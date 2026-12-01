@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "c0b7cfc7-fe55-48c7-86b9-fc88282068ec",
+  "id": "200efd5a-10e7-4073-babb-4abe7f3f48ee",
   "prevIds": ["2579ac2c-55c5-42e0-85e2-a524442d0311", "d09aa2a3-09af-4ac1-aecc-373b235c584c"],
   "ddl": [
     {
@@ -16640,6 +16640,27 @@
       "entityType": "columns",
       "schema": "public",
       "table": "write_receipt"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "account_gemini_plan_login_user",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "account_gemini_plan_login"
     },
     {
       "nameExplicit": true,

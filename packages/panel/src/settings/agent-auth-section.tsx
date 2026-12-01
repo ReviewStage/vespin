@@ -1488,8 +1488,11 @@ function CredentialLists({
   gap,
   onKeys,
   onConnected,
+  withGemini = false,
 }: {
   signedIn: boolean;
+  /** Whether Gemini's card may stand, as Settings draws it; setup leaves it out, since whether an agent can start reads no Gemini credential yet. */
+  withGemini?: boolean;
   /** How far apart the harnesses' sections stand: a page's sections apart in Settings, a form's groups apart in setup. */
   gap: Gap;
   onKeys?: ((keys: readonly ProviderKeySummary[]) => void) | undefined;
@@ -1562,7 +1565,7 @@ function CredentialLists({
             aligned={aligned}
           />
         ))}
-        {geminiOn.data === true ? <GeminiCredentials answer={answer} /> : null}
+        {withGemini && geminiOn.data === true ? <GeminiCredentials answer={answer} /> : null}
       </Stack>
     </ReplayMask>
   );
@@ -1577,7 +1580,7 @@ export function AgentAuthSection({
   /** The API keys as last read or changed, none where they could not be read; not called while the read is out. */
   onKeys: (keys: readonly ProviderKeySummary[]) => void;
 }): React.JSX.Element {
-  return <CredentialLists signedIn={signedIn} gap={GAP.PAGE} onKeys={onKeys} />;
+  return <CredentialLists signedIn={signedIn} gap={GAP.PAGE} onKeys={onKeys} withGemini />;
 }
 
 /**
