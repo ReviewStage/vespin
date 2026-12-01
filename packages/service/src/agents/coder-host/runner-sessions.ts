@@ -2583,7 +2583,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      * down is taken, and the place's record cleared of it. Note that the
      * record is what says a runner runs, so a message sent next would
      * otherwise be written to a runner on its way down and lost. A session
-     * no runner runs in has nothing to end.
+     * no runner runs in has nothing to end. A sandbox whose run holds a
+     * sign-in of its starter's alone (`homeFilesHeld`), as a Gemini plan's,
+     * is stopped too, its drive kept, since a switch to another harness halts
+     * it and teammates are kept only from the harness that wrote it
+     * (`../agent-reach.ts`'s `mayHoldStarterSignIn`).
      */
     const haltHolding = (sessionId: string, conversationId: string) =>
       Effect.gen(function* () {
@@ -2595,22 +2599,36 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         if (found.value.agentId !== agent.id) return;
         const live = found.value.runner;
 
-        if (live === undefined) return;
-        const { handle } = live;
-        yield* delivered(agent, live, [stopLine(live.mark.firstSequence)]);
-        // Note that the read is handed the bound, because it answers null for a command still running once its own wait is up.
-        const exited = machine.runnerExit(handle, CODER.RUNNER_HALT);
-        const stopped = yield* exited;
+        if (live !== undefined) {
+          const { handle } = live;
+          yield* delivered(agent, live, [stopLine(live.mark.firstSequence)]);
+          // Note that the read is handed the bound, because it answers null for a command still running once its own wait is up.
+          const exited = machine.runnerExit(handle, CODER.RUNNER_HALT);
+          const stopped = yield* exited;
 
-        if (stopped === null) {
-          yield* machine.kill(handle);
-          yield* exited;
+          if (stopped === null) {
+            yield* machine.kill(handle);
+            yield* exited;
+          }
+
+          yield* recordAgentRunnerToken(userId, agent.id, null);
+          yield* machine.recordRunner(recordOf(found.value, userId, agent.id), {
+            kind: RUNNER_RECORD.NONE,
+          });
         }
 
-        yield* recordAgentRunnerToken(userId, agent.id, null);
-        yield* machine.recordRunner(recordOf(found.value, userId, agent.id), {
-          kind: RUNNER_RECORD.NONE,
-        });
+        // Note that a run holding a sign-in of its starter's alone goes with the halt, as a switch to another harness halts it,
+        // so no run that holds one outlives the harness that wrote it, whose agents alone are kept from teammates.
+        const { running } = found.value;
+
+        if (
+          harness.writesSignIn !== undefined &&
+          running !== undefined &&
+          machine.homeFilesHeld(found.value)
+        ) {
+          yield* machine.stop(running);
+          yield* recordedSandboxStopped(agentSandboxName(sessionId));
+        }
       });
 
     /** A change of model or effort, under the agent's runner lease. */

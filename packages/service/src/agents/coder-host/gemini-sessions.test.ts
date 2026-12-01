@@ -366,6 +366,10 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           [runAdmits(userId, agent, listed), runAdmits(`teammate-${randomUUID()}`, agent, listed)],
           [true, false],
         );
+
+        // A halt, as a switch to another harness makes, takes the run holding the sign-in with it.
+        assert.equal(yield* sessions.halt(opened.sessionId, agent.conversationId), true);
+        assert.equal(api.sandboxes[0]?.status, "stopped");
         assert.equal(
           JSON.stringify([api.commands, api.runs, api.policies, api.sandboxes]).includes(
             "fixture-plan",

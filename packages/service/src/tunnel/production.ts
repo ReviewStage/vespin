@@ -12,7 +12,7 @@ import type { HttpClient } from "effect/http";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { connectPty } from "../agents/sandbox-pty.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
-import { relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
+import { relayReachedAgent, teammateRunAdmits } from "../agents/terminal/sandbox-reach.js";
 import type { TunnelDependencies } from "./relay.js";
 
 /** What the tunnel's dependencies answer over: the agents' image among it, which a sandbox is made again from. */
@@ -35,12 +35,17 @@ export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, Tunnel
     );
 
     return {
-      // Note that a tunnel reaches an agent by its Terminal's rule.
+      // Note that a tunnel reaches an agent by its Terminal's rule, and opens no run holding a sign-in of another's (`teammateRunAdmits`), as it takes no attach that would ask.
       reach: (userId, agentId) =>
         run(
-          Effect.map(
-            relayReachedAgent(userId, agentId),
-            Option.map(({ sessionId }) => ({ sessionId })),
+          Effect.flatMap(relayReachedAgent(userId, agentId), (reached) =>
+            Option.match(reached, {
+              onNone: () => Effect.succeed(Option.none()),
+              onSome: ({ agent, sessionId }) =>
+                Effect.map(teammateRunAdmits(userId, agent, sessionId), (admitted) =>
+                  admitted ? Option.some({ sessionId }) : Option.none(),
+                ),
+            }),
           ),
         ),
       open: (sessionId) => sandbox.open(sessionId),
