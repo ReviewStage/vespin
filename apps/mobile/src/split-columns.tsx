@@ -1,8 +1,15 @@
 // split-columns.tsx -- a tab's list and its page in a regular window: beside each other in the tab's own split view, or on an iPad the page alone in the last column of the system's split view at the root, whose middle column draws the list itself.
 
-import { Screen, SplitView } from "@repo/ui-native";
+import { type BarAction, GLYPH, Screen, ShowSidebarContext, SplitView } from "@repo/ui-native";
 import { Stack } from "expo-router";
-import { type ComponentProps, createContext, useContext, useEffect, useState } from "react";
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import { Dimensions } from "react-native";
 import type { SplitHostCommands } from "react-native-screens/experimental";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
@@ -61,8 +68,24 @@ const SIDEBAR_MODES: ReadonlySet<string> = new Set([
   "twoDisplaceSecondary",
 ]);
 
+/** The system split view's display modes that stand its list with the sidebar folded, beside the page or over it, where the system would stand its own sidebar button in the list's bar. */
+const LIST_ALONE_MODES: ReadonlySet<string> = new Set(["oneBesideSecondary", "oneOverSecondary"]);
+
+/**
+ * Show Sidebar, in the system's own words and symbol, asking the root split
+ * view to show its sidebar as the system's own button does. Note that it
+ * stands only where that button can't (`ShowSidebarContext`): the list's
+ * own bar, since the UIKit bar that would hold the system's is hidden, or a
+ * page's bar where the list column stands no wider than nothing.
+ */
+const SHOW_SIDEBAR: BarAction = {
+  label: "Show Sidebar",
+  symbol: GLYPH.SHOW_SIDEBAR,
+  onPress: () => splitHost?.show("primary"),
+};
+
 /** Whether the root split view's sidebar stands, for a page column's bar to leave out what the sidebar already holds (`useSplitSidebar`). */
-export const SidebarStandsContext = createContext(false);
+const SidebarStandsContext = createContext(false);
 
 /** The display mode a split view held upright or wide opens in, which no event reports: the sidebar beside a wide window's list, and folded in an upright one's. */
 function openingMode(): string {
@@ -93,6 +116,8 @@ export function useSplitSidebar() {
 
   return {
     stands: !collapsed && SIDEBAR_MODES.has(mode),
+    /** Show Sidebar while the list stands with the sidebar folded, for its bar to lead with; none otherwise. */
+    showSidebar: !collapsed && LIST_ALONE_MODES.has(mode) ? SHOW_SIDEBAR : undefined,
     /** The display mode a pick asked for, or the system's own choice. */
     preferred: preferred ?? ("automatic" as const),
     props: {
@@ -104,6 +129,27 @@ export function useSplitSidebar() {
       onExpand: () => setCollapsed(false),
     },
   };
+}
+
+/**
+ * What the root split view tells the columns under it, from its display
+ * mode as `useSplitSidebar` reads it: whether its sidebar stands
+ * (`useSidebarStands`), and Show Sidebar while the list stands with the
+ * sidebar folded (`ShowSidebarContext`), which a list column's bar leads
+ * with.
+ */
+export function SplitSidebarProvider({
+  sidebar,
+  children,
+}: {
+  readonly sidebar: ReturnType<typeof useSplitSidebar>;
+  readonly children: ReactNode;
+}) {
+  return (
+    <SidebarStandsContext value={sidebar.stands}>
+      <ShowSidebarContext value={sidebar.showSidebar}>{children}</ShowSidebarContext>
+    </SidebarStandsContext>
+  );
 }
 
 /** Whether the root split view's sidebar stands beside the page; false wherever no system split view stands. */
