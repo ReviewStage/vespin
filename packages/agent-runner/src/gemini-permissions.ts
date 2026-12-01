@@ -40,7 +40,7 @@ export const PERMISSION_ANSWER = {
 export type PermissionAnswer = (typeof PERMISSION_ANSWER)[keyof typeof PERMISSION_ANSWER];
 
 /** ACP's kinds of tool call, as `agy` names a call's `kind`. */
-export const TOOL_KIND = {
+const TOOL_KIND = {
   READ: "read",
   EDIT: "edit",
   DELETE: "delete",
@@ -99,7 +99,7 @@ export interface PermissionRules {
 }
 
 /** The command line a shell call runs, where it names one. */
-export function commandLineOf(call: AgyToolCall): string | undefined {
+function commandLineOf(call: AgyToolCall): string | undefined {
   const line = call.rawInput?.CommandLine;
 
   return Predicate.isString(line) ? line : undefined;
