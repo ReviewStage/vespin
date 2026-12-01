@@ -785,7 +785,10 @@ test("the description, a comment, a review, and a thread comment wear their reac
             body: "",
             at: 2_000,
             url: `${PAGE}#discussion_r1`,
-            reactions: [{ content: REACTION.THUMBS_DOWN, count: 3 }],
+            reactions: [
+              { content: REACTION.THUMBS_DOWN, count: 3 },
+              { content: REACTION.ROCKET, count: 1, mine: true },
+            ],
           },
         ],
       }),
@@ -843,8 +846,11 @@ test("the description, a comment, a review, and a thread comment wear their reac
   );
   assert.deepEqual(
     pills(reviewed?.querySelector(".pull-request-thread-comment") ?? null),
-    [["👎3", "3 reacted with thumbs down", "false"]],
-    "a reaction the read only counted is never lit",
+    [
+      ["👎3", "3 reacted with thumbs down", "false"],
+      ["🚀1", "You reacted with rocket", "true"],
+    ],
+    "a reaction the read only counted is never lit, and the reader's own names them though the read named no one",
   );
   assert.deepEqual(pills(commented ?? null), [
     ["👀2", "You and Charles Pan reacted with eyes", "true"],
@@ -962,8 +968,8 @@ test("a reaction pressed again before the conversation is read again takes back 
   );
   assert.equal(
     eyes.getAttribute("aria-label"),
-    "Charles Pan and 1 more reacted with eyes",
-    "who else gave it is still named",
+    "You and Charles Pan reacted with eyes",
+    "the reader is named first, and who else gave it is still named",
   );
   act(() => eyes.click());
   await vi.waitFor(() =>

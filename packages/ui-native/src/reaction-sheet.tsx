@@ -11,6 +11,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { useReduceTransparency } from "./accessibility.js";
 import { font } from "./font.js";
+import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
@@ -30,7 +31,8 @@ export interface ReactionSheetLook {
 /**
  * Who gave a reaction, as the panel's card hangs it over a reaction's chip:
  * a short sheet from the screen's foot with its grabber, who gave it in the
- * ink, and what they did muted under it, from the sheet's leading edge.
+ * ink, and what they did muted under it, from the sheet's leading edge,
+ * scrolling where the names outrun it, as at the largest text sizes.
  * As a short sheet it stands on the system's glass alone, or on the raised
  * fill where the reader reduces transparency. Note that it stands in a host
  * of its own, the size of nothing, as `ReviewSheet` does, so it opens over
@@ -61,32 +63,30 @@ export function ReactionSheet({
             ...(solid ? [presentationBackground(colors.RAISED)] : []),
           ]}
         >
-          <VStack
-            alignment="leading"
-            spacing={SPACE.TIGHT}
-            modifiers={[
-              padding({ horizontal: SPACE.PAGE, top: SPACE.PAGE + SPACE.ROW, bottom: SPACE.ROW }),
-              frame({
-                maxWidth: Number.POSITIVE_INFINITY,
-                maxHeight: Number.POSITIVE_INFINITY,
-                alignment: "topLeading",
-              }),
-            ]}
-          >
-            <Text
-              modifiers={[font({ textStyle: TYPE_ROLE.ROW_LEAD }), foregroundStyle(colors.TEXT)]}
-            >
-              {look?.who ?? ""}
-            </Text>
-            <Text
+          <Scroll bar={SCROLL_BAR.APART}>
+            <VStack
+              alignment="leading"
+              spacing={SPACE.TIGHT}
               modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                foregroundStyle(colors.TEXT_MUTED),
+                padding({ horizontal: SPACE.PAGE, top: SPACE.PAGE + SPACE.ROW, bottom: SPACE.ROW }),
+                frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "topLeading" }),
               ]}
             >
-              {look?.what ?? ""}
-            </Text>
-          </VStack>
+              <Text
+                modifiers={[font({ textStyle: TYPE_ROLE.ROW_LEAD }), foregroundStyle(colors.TEXT)]}
+              >
+                {look?.who ?? ""}
+              </Text>
+              <Text
+                modifiers={[
+                  font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                  foregroundStyle(colors.TEXT_MUTED),
+                ]}
+              >
+                {look?.what ?? ""}
+              </Text>
+            </VStack>
+          </Scroll>
         </Group>
       </BottomSheet>
     </Host>
