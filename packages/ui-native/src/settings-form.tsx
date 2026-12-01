@@ -55,7 +55,13 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon } from "./glyph-label.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
-import { actionButton, LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
+import {
+  actionButton,
+  LongPressMenu,
+  ROW_ACTION_TONE,
+  type RowAction,
+  useKeptInsetSelection,
+} from "./list-row.js";
 import {
   Avatar,
   FailedMark,
@@ -238,6 +244,7 @@ function PressedRow({
   children,
   testId,
   clear = false,
+  selected = false,
 }: {
   readonly label: string;
   /** The row's other words, read after its name. */
@@ -247,6 +254,8 @@ function PressedRow({
   readonly testId?: string | undefined;
   /** Whether it stands clear on a plain list's ground rather than raised on a form's card. */
   readonly clear?: boolean | undefined;
+  /** Whether its list stands it selected, as the page open beside the list, which VoiceOver hears. */
+  readonly selected?: boolean | undefined;
 }) {
   const colors = useColors();
 
@@ -256,6 +265,7 @@ function PressedRow({
       modifiers={[
         accessibilityLabel(label),
         ...spokenValue(...(value ?? [])),
+        ...(selected ? [accessibilityAddTraits(["isSelected"])] : []),
         listRowBackground(clear ? "clear" : colors.RAISED),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
@@ -1166,6 +1176,8 @@ export type MemberRowLook = (typeof MEMBER_ROW_LOOK)[keyof typeof MEMBER_ROW_LOO
 
 type MemberRowProps = {
   readonly look?: MemberRowLook | undefined;
+  /** The row's id in its list, by which it stands selected while its page is open beside the list (`RowList`'s `selected`); none where it never does. */
+  readonly id?: string | undefined;
   readonly name: string;
   /** The line under their name: their address, or You on the reader's own row. */
   readonly line: string;
@@ -1185,6 +1197,7 @@ type MemberRowProps = {
  */
 export function MemberRow({
   look = MEMBER_ROW_LOOK.FORM,
+  id,
   name,
   line,
   picture,
@@ -1193,6 +1206,7 @@ export function MemberRow({
 }: MemberRowProps) {
   const colors = useColors();
   const faceSize = useScaledSize(ROW_FACE_SIZE);
+  const selection = useKeptInsetSelection(id);
 
   return (
     <PressedRow
@@ -1200,10 +1214,14 @@ export function MemberRow({
       value={[line, role]}
       onPress={onOpen}
       clear={look !== MEMBER_ROW_LOOK.FORM}
+      selected={selection.selected}
     >
       <HStack
         spacing={SPACE.ROW}
-        modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
+        modifiers={[
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+          ...selection.fill,
+        ]}
       >
         <Avatar name={name} picture={picture} size={faceSize} />
         <WordsAndEnd
@@ -1743,6 +1761,8 @@ function ProviderLead({
 type AutomationRowProps = {
   /** Where it stands: a form's card, or a plain list's ground; a form's where none is given. */
   readonly look?: AutomationRowLook | undefined;
+  /** The row's id in its list, by which it stands selected while its page is open beside the list (`RowList`'s `selected`); none where it never does. */
+  readonly id?: string | undefined;
   /** Its name, or a run's title. */
   readonly title: string;
   /** What fires it and when it runs next, or why a run stands as it does. */
@@ -1790,6 +1810,7 @@ type AutomationRowProps = {
  */
 export function AutomationRow({
   look = AUTOMATION_ROW_LOOK.FORM,
+  id,
   title,
   line,
   standing,
@@ -1810,6 +1831,7 @@ export function AutomationRow({
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
   const leadWidth = useScaledSize(LEAD_COLUMN.FORM.width);
   const faceSize = useScaledSize(MARK_SIZE.FACE);
+  const selection = useKeptInsetSelection(id);
   const ink = faded ? colors.TEXT_MUTED : colors.TEXT;
 
   // Note that the Manager leads the last line, before how the newest run went, so the row grows no taller for it.
@@ -1832,7 +1854,10 @@ export function AutomationRow({
   const content = (
     <HStack
       spacing={SPACE.ROW}
-      modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
+      modifiers={[
+        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ...selection.fill,
+      ]}
     >
       {/* Note that the lead stands in the form's lead column, the one its section's header stands its own mark in (`ListSection`'s `leadColumn`), so the two line up. */}
       <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
@@ -1888,6 +1913,7 @@ export function AutomationRow({
     listRowBackground(look === AUTOMATION_ROW_LOOK.LIST ? "clear" : colors.RAISED),
     accessibilityElement("combine"),
     accessibilityLabel(title),
+    ...selection.heard,
     ...spokenValue(line, lastLine, when),
     ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
   ];

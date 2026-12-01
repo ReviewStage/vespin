@@ -467,14 +467,18 @@ function scopeUnread(
  */
 function FoundAutomationRow({
   automation,
+  beside,
   onOpen,
 }: {
   readonly automation: AutomationSummary;
+  /** Whether its page opens beside the list, where it stands selected while open. */
+  readonly beside: boolean;
   readonly onOpen: () => void;
 }) {
   return (
     <AutomationRow
       look={AUTOMATION_ROW_LOOK.LIST}
+      id={beside ? automation.id : undefined}
       title={automation.name}
       line={automationTriggerText(automation.trigger, automation.repositories ?? [])}
       standing={automationRunStanding(automation.lastRun)}
@@ -502,6 +506,7 @@ function FoundPersonRow({
   return (
     <MemberRow
       look={look}
+      id={look === MEMBER_ROW_LOOK.BESIDE ? member.userId : undefined}
       name={member.name}
       line={member.userId === readerId ? MEMBER_WORDS.YOU : member.email}
       picture={member.pictureUrl}
@@ -668,6 +673,7 @@ function FoundList({
             <FoundAutomationRow
               key={automation.id}
               automation={automation}
+              beside={picked !== undefined}
               onOpen={() => onOpen(automation.id)}
             />
           ))}
