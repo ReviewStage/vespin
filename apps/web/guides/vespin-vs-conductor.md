@@ -60,5 +60,5 @@ Vespin is built around a shared workspace in every plan. Anyone in the workspace
 
 - You want one inbox that tells you which agent needs you, across a team.
 - You want agents started from a Slack mention or a Sentry issue, as well as a schedule or a GitHub event.
-- You want to run agents on a Linux server of your own, or open your work from a browser or phone.
+- You want to run agents on a Linux server of your own, or open your work from any browser.
 - You want the code to be open source.
