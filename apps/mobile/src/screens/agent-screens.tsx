@@ -257,7 +257,6 @@ const MENU_WORDS = {
   DELETE: "Permanently delete",
   OVERVIEW: "Overview",
   SETTINGS: "Settings…",
-  HIDE_THREAD: "Hide thread",
 } as const;
 
 /** What Copy transcript offers, in the panel's words: the transcript concise or whole, copied, and the same words handed to the share sheet. */
@@ -290,7 +289,6 @@ const AGENT_ROUTE = "tasks/agent/[id]/index";
 /** What an agent's bar ends with: its ⋯, then the acts standing as glyphs before it, each where it stands, with its press. */
 type AgentBarLook = {
   readonly more: BarMenu | undefined;
-  readonly hideThread: (() => void) | undefined;
   readonly overview: (() => void) | undefined;
   readonly archive: { readonly archived: boolean; readonly onPress: () => void } | undefined;
   readonly pin: { readonly pinned: boolean; readonly onPress: () => void } | undefined;
@@ -315,22 +313,16 @@ function barButton(label: string, glyph: Glyph, onPress: () => void): NativeStac
  * list and Archive then Pin stand before it, as Mail stands its acts before
  * More. Each glyph is named as the ⋯'s is, since a top bar loads an
  * `xcasset` icon through React Native's image loader, which reads no symbol
- * set, and drew an empty capsule. A thread open beside the chat is hidden
- * from the chat's own bar, as an iPad's apps stand the inspector's toggle in
- * the content's toolbar, since the system draws no close of its own on the
- * inspector; and a Manager's Overview stands as a glyph in every window,
+ * set, and drew an empty capsule. A Manager's Overview stands as a glyph in every window,
  * nearest the ⋯, since on the desktop it is never hidden beside the chat.
  */
 function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
-  const { more, hideThread, overview, archive, pin } = look;
+  const { more, overview, archive, pin } = look;
 
   return [
     ...(more === undefined
       ? []
       : [{ type: "custom" as const, element: <StackBarMenu menu={more} /> }]),
-    ...(hideThread === undefined
-      ? []
-      : [barButton(MENU_WORDS.HIDE_THREAD, GLYPH.INSPECTOR, hideThread)]),
     ...(overview === undefined ? [] : [barButton(MENU_WORDS.OVERVIEW, GLYPH.LIST, overview)]),
     ...(archive === undefined
       ? []
@@ -363,7 +355,6 @@ const FIRST_MORE: BarMenu = {
 /** A bar that ends with nothing, as an agent the list doesn't hold stands until its page reads it. */
 const NO_BAR_ITEMS: AgentBarLook = {
   more: undefined,
-  hideThread: undefined,
   overview: undefined,
   archive: undefined,
   pin: undefined,
@@ -409,7 +400,6 @@ function agentFirstBar(
       ? NO_BAR_ITEMS
       : {
           more: FIRST_MORE,
-          hideThread: undefined,
           overview: agent.kind === AGENT_KIND.MANAGER ? NO_PRESS : undefined,
           archive: reads.regular
             ? { archived: agent.archivedAt !== undefined, onPress: NO_PRESS }
@@ -1492,7 +1482,7 @@ const AgentConversation = memo(function AgentConversation({
 
   // Note that a chat message's thread opens beside the chat in an iPad's inspector, as Slack's iPad app stands a thread, and pushed over the chat in a compact window, as Slack's phone app does.
   const openChatThread = useOpenChatThread(id);
-  const threadPanel = useChatThreadPanel(id);
+  useChatThreadPanel(id);
 
   // Note that a worker opens on its own page pushed over the agent's, on its own stack in every window, as the panel opens its tab beside the agent's.
   const openWorker = ({ callId }: { readonly callId: string }) =>
@@ -1884,7 +1874,6 @@ const AgentConversation = memo(function AgentConversation({
 
   const barLook: AgentBarLook = {
     more: moreMenu,
-    hideThread: threadPanel.open ? threadPanel.close : undefined,
     overview: openOverview,
     archive: barActs ? { archived, onPress: archived ? actions.unarchive : askArchive } : undefined,
     pin: barActs ? { pinned: actions.pinned, onPress: actions.pin } : undefined,
