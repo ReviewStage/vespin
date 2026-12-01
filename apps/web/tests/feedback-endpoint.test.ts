@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { FEEDBACK_MEMBER_HEADER, FEEDBACK_MEMBER_SIGNATURE_PURPOSE } from "@repo/features/feedback";
 import { afterEach, test, vi } from "vitest";
 import { POST } from "../server/feedback.mjs";
 
@@ -134,15 +135,15 @@ test("a delivered note is recorded as a feedback survey response, its screenshot
   );
 });
 
-/** A note sent from one address, signed for a member on the given key as the service signs one, or unsigned. */
+/** A note sent from one address, signed for a member on the given key in the service's own header names and purpose, so the endpoint's copy of them is held to the service's, or unsigned. */
 function noteFrom(address: string, member?: string, key = "re_test"): Request {
   const signed =
     member === undefined
       ? {}
       : {
-          "vespin-feedback-member": member,
-          "vespin-feedback-member-signature": createHmac("sha256", key)
-            .update(`agent-feedback-member-v1\n${member}`)
+          [FEEDBACK_MEMBER_HEADER.ID]: member,
+          [FEEDBACK_MEMBER_HEADER.SIGNATURE]: createHmac("sha256", key)
+            .update(`${FEEDBACK_MEMBER_SIGNATURE_PURPOSE}\n${member}`)
             .digest("hex"),
         };
 
