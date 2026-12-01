@@ -264,10 +264,13 @@ const TOO_LONG = CREATE_WITH_AGENT_WORDS.TOO_LONG;
 /** Why the chip is held on a tree's card, whose tasks share the other's repository. */
 const REPOSITORY_HELD = "A sub-task and its parent share one repository";
 
-/** What the card says where the member's devices could not be read, with Retry, rather than starting the task in the cloud. */
+/**
+ * What the card says where the models' read, which lists the member's devices beside them, failed, with Retry, rather than starting the task in the cloud.
+ * Note that it names that read rather than the devices alone, because the catalog is what failed, and a member new to devices would not know what theirs are.
+ */
 const DEVICES_UNREAD: Failure = {
   reason: FAILURE_REASON.OTHER,
-  text: `Couldn't read your devices, so ${PRODUCT_NAME} can't tell where this task should run.`,
+  text: "Couldn't load the models and devices this task can run on.",
 };
 
 /** What the card says where the account's last Runs on pick could not be read, with Retry, rather than starting the task in the cloud. */
