@@ -1,4 +1,11 @@
 import {
+  findGlyphs,
+  type GlyphChoice,
+  glyphChoices,
+  glyphKey,
+  isSuggestedGlyph,
+} from "@repo/features/section-icon-model";
+import {
   TASK_SECTION_GLYPH,
   TASK_SECTION_ICON_COLOR,
   type TaskSectionGlyph,
@@ -28,13 +35,6 @@ import {
   StarIcon,
   ZapIcon,
 } from "../../icons/icons.js";
-import {
-  findGlyphs,
-  type GlyphChoice,
-  glyphChoices,
-  glyphKey,
-  isSuggestedGlyph,
-} from "../../section-icon-model.js";
 import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
 import { IconPickerChoice, IconPickerGroup } from "./icon-picker.js";
 
