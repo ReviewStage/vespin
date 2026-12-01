@@ -80,7 +80,7 @@ If you use one agent and already pay for its plan, use that vendor's own product
 
 ## What Vespin does, and what it doesn't
 
-Vespin runs Claude Code and Codex in cloud sandboxes, on your Mac, or on a Linux machine you add. The center of it is an inbox: an agent posts there only when it needs a decision or a review, so you aren't checking terminals to find out. Agents can split a task into sub-tasks and start other agents on them, and a Manager, a long-lived agent you hand work to, starts and follows agents for you. Your team shares a workspace and a memory of its settled facts, our Slack bot starts agents from a mention, and automations start them on a schedule or a GitHub or Sentry event.
+Vespin runs Claude Code and Codex in cloud sandboxes, on your Mac, or on a Linux machine you add. The center of it is an inbox: an agent posts there only when it needs a decision, an answer, a to-do done by hand, or a review, so you aren't checking terminals to find out. Agents can split a task into sub-tasks and start other agents on them, and a Manager, a long-lived agent you hand work to, starts and follows agents for you. Your team shares a workspace and a memory of its settled facts, our Slack bot starts agents from a mention, and automations start them on a schedule or a GitHub or Sentry event.
 
 The app is free and open source under Apache-2.0. Agents run on your own Claude or ChatGPT plan or API key, so we never bill you for model usage. Agents on your own machines cost nothing from us, and each workspace gets $10 of cloud sandbox time a month before it's billed. There's a Mac app for Apple silicon and a [web app](https://vespin.dev/app) you can open on your phone.
 
