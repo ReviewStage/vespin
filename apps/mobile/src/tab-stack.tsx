@@ -79,8 +79,11 @@ function leadingItem(act: BarAction, tint: string) {
  * a page an agent showed, its name, and one that heads itself, such as a
  * task, a pull request, or a thread, only its path, so every bar's words
  * start at one edge and no page names itself twice (the iOS engineer, Dec 1,
- * 2026). Note that a page standing a large title is left as it is, since the
- * large title stands at the leading edge already.
+ * 2026). Note that a page standing a large title stands no probe, since the
+ * large title stands at the leading edge already; the page itself keeps one
+ * place in the tree either way, because a tab root's options turn its large
+ * title off a commit after it mounts on an iPad (`TabColumns`), and a page
+ * moved in the tree mounted again, its own bar's options cleared with it.
  */
 function leadingTitleLayout({
   options,
@@ -89,11 +92,9 @@ function leadingTitleLayout({
   readonly options: { readonly headerLargeTitleEnabled?: boolean | undefined };
   readonly children: ReactElement;
 }): ReactElement {
-  if (options.headerLargeTitleEnabled === true) return children;
-
   return (
     <>
-      <StackSubtitle words="" leading />
+      {options.headerLargeTitleEnabled === true ? null : <StackSubtitle words="" leading />}
       {children}
     </>
   );
