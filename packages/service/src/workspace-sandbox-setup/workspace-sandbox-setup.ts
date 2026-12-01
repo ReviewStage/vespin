@@ -1,9 +1,10 @@
 /**
  * workspace-sandbox-setup.ts -- a workspace's cloud sandbox setup, as every door reads and saves it: read it as a member, and save its install script, a repository's setup script, or a repository's run actions, whole or one action at a time, as an owner or admin.
  *
- * The hosted procedures (`workspace-sandbox-setup-procedures.ts`) and the
+ * The hosted procedures (`workspace-sandbox-setup-procedures.ts`), the
  * member MCP tools (`read_sandbox_setup`, `edit_sandbox_setup`,
- * `edit_run_action`) go through
+ * `edit_run_action`), and a cloud agent's tools of the same names, as its
+ * starter (`../agents/sandbox-setup-tools.ts`), go through
  * these, so one rule holds for each: a workspace the account is not a
  * member of is not found, a save by a member who is no owner or admin is
  * not permitted, and a save whose script is empty, or only whitespace,

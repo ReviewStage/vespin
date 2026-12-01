@@ -51,7 +51,7 @@ import {
   type WireBoundaryInput,
 } from "@repo/wire";
 import { webmBytes } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import { Base64 } from "effect/encoding";
 import { type HttpClient, HttpRouter } from "effect/http";
@@ -560,6 +560,9 @@ const SERVED_TOOLS = [
   "browser",
   "list_ports",
   "share_port",
+  "read_sandbox_setup",
+  "edit_sandbox_setup",
+  "edit_run_action",
 ] as const;
 
 type ServedTool = (typeof SERVED_TOOLS)[number];
@@ -587,7 +590,14 @@ const DOOR_OF: Readonly<
   Record<
     Exclude<
       ServedTool,
-      "run_on_mac" | "browser" | "list_ports" | "share_port" | (typeof AGENT_TOOLS)[number]
+      | "run_on_mac"
+      | "browser"
+      | "list_ports"
+      | "share_port"
+      | "read_sandbox_setup"
+      | "edit_sandbox_setup"
+      | "edit_run_action"
+      | (typeof AGENT_TOOLS)[number]
     >,
     DirectCall
   >
@@ -627,6 +637,12 @@ const HARNESS_TOOLS = [
   "web_search",
   "read_web_page",
 ] as const;
+
+/** A repository's setup script as the cloud setup tools answer it. */
+interface Setup {
+  readonly repository: string;
+  readonly script: string;
+}
 
 /** A tool's result as the server answers it, its first block's JSON. */
 function firstJson<Called extends object>(called: Called) {
@@ -857,12 +873,17 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
   it.effect.each([
     {
-      why: "in no repository, the checkout's",
+      why: "in no repository, the checkout's and the cloud setup's",
       agent: agentInNoRepositoryWithBearer,
-      withheld: ["open_pull_request"],
+      withheld: [
+        "open_pull_request",
+        "read_sandbox_setup",
+        "edit_sandbox_setup",
+        "edit_run_action",
+      ],
     },
     {
-      why: "on a device, the browser and the sandbox's ports",
+      why: "on a device, the browser, the sandbox's ports, and the cloud setup",
       agent: Effect.gen(function* () {
         const agent = yield* agentWithBearer;
         yield* Database.use((db) =>
@@ -874,7 +895,14 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         return agent;
       }),
-      withheld: ["browser", "list_ports", "share_port"],
+      withheld: [
+        "browser",
+        "list_ports",
+        "share_port",
+        "read_sandbox_setup",
+        "edit_sandbox_setup",
+        "edit_run_action",
+      ],
     },
     {
       why: "whose starter turned the Inbox off, the threads it posts",
@@ -952,6 +980,53 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             SLACK_TOOLS.some((slack) => tool.description?.includes(slack)),
           ),
           [],
+        );
+      }),
+  );
+
+  it.effect(
+    "edit_sandbox_setup saves the agent's own repository's setup script for a starter who manages its workspace, and refuses one who is only a member",
+    () =>
+      Effect.gen(function* () {
+        const fetch = yield* standing;
+        const agent = yield* agentWithBearer;
+        const client = yield* connected(fetch, agent.bearer);
+
+        const save = (script: string) =>
+          Effect.promise(() =>
+            client.callTool({ name: "edit_sandbox_setup", arguments: { target: "setup", script } }),
+          );
+
+        const saved = yield* save("pnpm install");
+        yield* Database.use((db) =>
+          db
+            .update(member)
+            .set({ role: "member" })
+            .where(
+              and(eq(member.organizationId, agent.organizationId), eq(member.userId, agent.userId)),
+            ),
+        );
+
+        const refused = yield* save("rm -rf node_modules");
+
+        const read = yield* Effect.promise(() =>
+          client.callTool({ name: "read_sandbox_setup", arguments: {} }),
+        );
+
+        yield* Effect.promise(() => client.close());
+
+        assert.deepEqual(
+          firstJson(saved).setups.map((each: Setup) => ({
+            repository: each.repository,
+            script: each.script,
+          })),
+          [{ repository: "acme/relay", script: "pnpm install" }],
+        );
+        assert.equal(refused.isError, true);
+        assert.match(firstJson(refused).reason, /neither/u);
+        assert.deepEqual(
+          firstJson(read).setups.map((each: Setup) => each.script),
+          ["pnpm install"],
         );
       }),
   );

@@ -1606,6 +1606,12 @@ const AGENT_TOOL_VIEWS = {
   [AGENT_TOOL.LIST_PORTS]: ({ input, output }) =>
     namedCall(CALL_KIND.LIST_PORTS, input, output, undefined),
   [AGENT_TOOL.SHARE_PORT]: ({ input, output }) => sharePortView(input, output),
+  [AGENT_TOOL.READ_SANDBOX_SETUP]: ({ input, output }) =>
+    namedCall(CALL_KIND.READ_SANDBOX_SETUP, input, output, undefined),
+  [AGENT_TOOL.EDIT_SANDBOX_SETUP]: ({ input, output }) =>
+    namedCall(CALL_KIND.EDIT_SANDBOX_SETUP, input, output, undefined),
+  [AGENT_TOOL.EDIT_RUN_ACTION]: ({ input, output }) =>
+    namedCall(CALL_KIND.EDIT_RUN_ACTION, input, output, undefined),
   [AGENT_TOOL.BASH]: ({ input, output }) => {
     const command = stringAt(input, "command") ?? "";
     const description = commandDescription(stringAt(input, "description"));
