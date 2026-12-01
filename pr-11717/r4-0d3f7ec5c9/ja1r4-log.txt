@@ -1,0 +1,23 @@
+pinned to 0d3f7ec5c9
+== bundle PJja1r4 base 0d3f7ec5c99
+  built 0d3f7ec5c99 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+after-iphone-light-managers: fails 1 shots 19 Assert that "Teal" is visible... FAILED
+after-iphone-light-agent: fails 0 shots 34 
+after-iphone-light-agent-steered: fails 0 shots 3 
+after-iphone-light-agent-calls: fails 1 shots 2 Tap on "Started Send the weekly digest.*"... FAILED
+after-iphone-dark-managers: fails 1 shots 19 Assert that "Teal" is visible... FAILED
+after-iphone-dark-agent: fails 0 shots 34 
+after-iphone-dark-agent-steered: fails 0 shots 3 
+after-iphone-dark-agent-calls: fails 1 shots 2 Tap on "Started Send the weekly digest.*"... FAILED
+after-ipad27-light-landscape-managers: fails 1 shots 16 Assert that "Teal" is visible... FAILED
+after-ipad27-light-landscape-agent: fails TIMEOUT (watchdog; steps 217, shots 30) 
+after-ipad27-light-landscape-agent-steered: fails 1 shots 3 Assert that "Answered" is visible... FAILED
+after-ipad27-light-landscape-agent-calls: fails 0 shots 3 
+after-ipad27-dark-landscape-managers: fails 1 shots 16 Assert that "Teal" is visible... FAILED
+after-ipad27-dark-landscape-agent: fails TIMEOUT (watchdog; steps 222, shots 31) 
+after-ipad27-dark-landscape-agent-steered: fails 1 shots 3 Assert that "Answered" is visible... FAILED
+after-ipad27-dark-landscape-agent-calls: fails 0 shots 3 
