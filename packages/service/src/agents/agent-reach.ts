@@ -39,7 +39,7 @@ import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { HARNESS_SPEC, planPayerOfHarness } from "@repo/features/harness-spec";
+import { HARNESS_SPEC, harnessOfProvider, planPayerOfHarness } from "@repo/features/harness-spec";
 import { Effect, Option, type Scope } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -50,6 +50,7 @@ import {
   type UserIdResolver,
   uuidOf,
 } from "../http/http-effect.js";
+import { providerModelOf } from "../providers/model-catalog.js";
 
 /** What resolves a request's bearer to the account it answers for. */
 export interface AccountResolving {
@@ -121,6 +122,23 @@ export function controlsAgent(
 }
 
 /**
+ * Whether the agent's model runs on a harness whose plan its starter alone
+ * writes to (`PLAN_AGENT_WRITER_POLICY`), as Gemini's Google AI plan, whose
+ * sign-in a launch writes into the sandbox; read off the model alone, so
+ * every other agent is decided with nothing read.
+ */
+export function mayHoldStarterSignIn(agent: Pick<Agent, "model">): boolean {
+  const provider = providerModelOf(agent.model)?.provider;
+
+  if (provider === undefined) return false;
+
+  return (
+    PLAN_AGENT_WRITER_POLICY.get(planPayerOfHarness(harnessOfProvider(provider))) ===
+    PLAN_AGENT_WRITERS.STARTER
+  );
+}
+
+/**
  * Whether the account may reach the agent's sandbox itself: open or use a
  * shell or a run action in it, reach its ports, or drive or open a tab of
  * its browser. As `controlsAgent` says, and for an agent a plan its starter
@@ -132,11 +150,12 @@ export function controlsAgent(
  */
 export const reachesAgentSandbox = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agent: Pick<Agent, "id" | "userId" | "githubAccess" | "machine">,
+  agent: Pick<Agent, "id" | "userId" | "githubAccess" | "machine" | "model">,
 ): Effect.fn.Return<boolean, StoreFailure, DatabaseServices> {
   if (!controlsAgent(userId, agent)) return false;
 
-  if (agent.userId === userId) return true;
+  // Note that an agent whose harness writes no sign-in of its starter's alone is decided as before, with nothing read.
+  if (agent.userId === userId || !mayHoldStarterSignIn(agent)) return true;
   const routing = yield* readAgentRouting(userId, agent.id);
 
   return Option.isSome(routing) && (yield* writesToAgent(userId, agent, routing.value));

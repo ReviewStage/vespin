@@ -81,6 +81,8 @@ interface BrowserTabAgent {
   /** The member who started the agent. */
   readonly userId: string;
   readonly githubAccess: GitHubAccess;
+  /** The model the agent runs on, which names the harness that may hold a sign-in of its starter's in its sandbox. */
+  readonly model: string;
 }
 
 /** A tab a member reached: its row, and the coding agent whose browser holds it. */
@@ -128,6 +130,7 @@ const ReachedTabSchema = Schema.Struct({
   agentId: Schema.String,
   agentUserId: Schema.String,
   agentGithubAccess: Schema.Literals(GITHUB_ACCESSES),
+  agentModel: Schema.String,
 });
 
 /** An address or a title cut where the Browser tab cuts one, since it is only drawn. */
@@ -168,6 +171,7 @@ function reachedTabs(userId: string, place: BrowserTabsPlace, tabId?: string) {
         agentId: agentTable.id,
         agentUserId: agentTable.userId,
         agentGithubAccess: agentTable.githubAccess,
+        agentModel: agentTable.model,
       })
       .from(agentBrowserTab)
       .innerJoin(agentTable, eq(agentTable.conversationId, agentBrowserTab.conversationId))
@@ -443,9 +447,12 @@ const releaseTab = SqlSchema.findAll({
 
 /** A reached row split into its tab and its agent. */
 function reachedOf(row: typeof ReachedTabSchema.Type): ReachedBrowserTab {
-  const { agentId, agentUserId, agentGithubAccess, ...tab } = row;
+  const { agentId, agentUserId, agentGithubAccess, agentModel, ...tab } = row;
 
-  return { tab, agent: { id: agentId, userId: agentUserId, githubAccess: agentGithubAccess } };
+  return {
+    tab,
+    agent: { id: agentId, userId: agentUserId, githubAccess: agentGithubAccess, model: agentModel },
+  };
 }
 
 /** The member driving the tab at the instant given; null where none does or their takeover lapsed. */

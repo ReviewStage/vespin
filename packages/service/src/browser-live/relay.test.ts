@@ -87,7 +87,12 @@ function reachedTab(agent: ReachedBrowserTab["agent"] | undefined): ReachedBrows
     },
     agent:
       agent === undefined
-        ? { id: "agent-1", userId: "starter-1", githubAccess: GITHUB_ACCESS.APP }
+        ? {
+            id: "agent-1",
+            userId: "starter-1",
+            githubAccess: GITHUB_ACCESS.APP,
+            model: "anthropic/claude-opus-5.5",
+          }
         : agent,
   };
 }
@@ -788,6 +793,7 @@ it.effect("a member who does not control the agent cannot take its tab over", ()
       id: "agent-1",
       userId: "starter-1",
       githubAccess: GITHUB_ACCESS.TOKEN,
+      model: "anthropic/claude-opus-5.5",
     });
 
     const store = world(browser, { reached: ownToken });
@@ -1433,7 +1439,14 @@ it.effect(
     Effect.gen(function* () {
       const { peer, browser, commands } = yield* liveBrowser();
       const panel = yield* scriptedViewer;
-      const ownToken = { id: "agent-1", userId: "starter-1", githubAccess: GITHUB_ACCESS.TOKEN };
+
+      const ownToken = {
+        id: "agent-1",
+        userId: "starter-1",
+        githubAccess: GITHUB_ACCESS.TOKEN,
+        model: "anthropic/claude-opus-5.5",
+      };
+
       const driven = drivenTab(MEMBER, AN_HOUR_IN, ownToken);
       const store = world(browser, { reached: driven });
 

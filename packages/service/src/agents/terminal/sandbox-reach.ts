@@ -18,7 +18,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
-import { reachedAgentById, reachesAgentSandbox } from "../agent-reach.js";
+import { mayHoldStarterSignIn, reachedAgentById, reachesAgentSandbox } from "../agent-reach.js";
 import { agentSandboxName } from "../agent-sandbox-open.js";
 import { runHoldsHomeFiles } from "../machine/sandbox-machine.js";
 import { AgentSandbox, SHELL_REFUSAL, type ShellRefusal } from "./agent-sandbox.js";
@@ -38,13 +38,19 @@ export function runAdmits(
   return agent.userId === userId || !runHoldsHomeFiles(sandbox);
 }
 
-/** Whether the account may reach the run the session's sandbox stands in now (`runAdmits`), read from the sandbox's provider for a teammate alone; any where the agent has not run yet. */
+/**
+ * Whether the account may reach the run the session's sandbox stands in now
+ * (`runAdmits`), read from the sandbox's provider for a teammate of an agent
+ * whose harness may write a sign-in of its starter's alone
+ * (`mayHoldStarterSignIn`) alone, so every other agent is decided with
+ * nothing read; any where the agent has not run yet.
+ */
 export const teammateRunAdmits = (
   userId: string,
-  agent: Pick<Agent, "userId">,
+  agent: Pick<Agent, "userId" | "model">,
   sessionId: string | undefined,
 ): Effect.Effect<boolean, SandboxError, Sandbox> =>
-  agent.userId === userId || sessionId === undefined
+  agent.userId === userId || sessionId === undefined || !mayHoldStarterSignIn(agent)
     ? Effect.succeed(true)
     : Effect.map(
         Effect.flatMap(Sandbox, (api) => api.get(agentSandboxName(sessionId))),
@@ -107,6 +113,9 @@ export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
  * by `reachesAgentSandbox`, with a repository, since an agent with none opens no
  * sandbox to reach; and the session its sandbox is tagged with, none before
  * it ran. None where any of that is not so, as a relay closes on no agent.
+ * Note that the run it reaches is asked of where a Terminal's attach chooses
+ * it (`attachAdmits`), from the sandbox's listing the attach reads anyway,
+ * so no read of the provider's is made here.
  */
 export function relayReachedAgent(userId: string, agentId: string) {
   return Effect.gen(function* () {
@@ -118,8 +127,6 @@ export function relayReachedAgent(userId: string, agentId: string) {
     // Note that a sandbox of an agent on its starter's own GitHub token, or one a plan of its starter's alone may pay for, is its starter's alone.
     if (!hasRepository(agent) || !(yield* reachesAgentSandbox(userId, agent))) return Option.none();
     const [session] = yield* standingSessionsOf(agent.userId, [agent.conversationId]);
-
-    if (!(yield* teammateRunAdmits(userId, agent, session?.sessionId))) return Option.none();
 
     return Option.some({ agent, sessionId: session?.sessionId });
   });

@@ -166,6 +166,7 @@ it.layer(getTestDB())("an agent's Browser tabs", (it) => {
           id: agent.id,
           userId: starter,
           githubAccess: GITHUB_ACCESS.APP,
+          model: agent.model,
         });
       }),
   );
