@@ -59,4 +59,11 @@ test("words selected in the drawn field stand over the same words in the Markdow
     to: markdown.indexOf("link") + "link".length,
     quote: "email or link",
   });
+
+  // A short word between two marks stands over its own letters, not nothing.
+  assert.deepEqual(drawnSpan("Status: OK", "Status: **OK**", 8, 10), {
+    from: 10,
+    to: 12,
+    quote: "OK",
+  });
 });
