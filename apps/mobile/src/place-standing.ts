@@ -1,11 +1,9 @@
-// place-standing.ts -- the place an iPad's sidebar has standing, and whether the Inbox feed stands alone in its page column, for the root split view and the bars over that column.
+// place-standing.ts -- the place an iPad's sidebar has standing, and whether the Inbox feed stands alone in its page column, for the root split view.
 
 import { IOS_TAB, type IosTab, iosTabOfGroup } from "@repo/features/ios-app-links";
-import type { BarAction } from "@repo/ui-native";
 import { useSegments } from "expo-router";
 import { useEffect, useState } from "react";
 import { useInboxFeedOn } from "./inbox/use-inbox-feed.js";
-import { useShowSidebarAct } from "./split-columns.js";
 import { tabGroupOf } from "./tab-route.js";
 
 /**
@@ -36,19 +34,4 @@ export function useFeedStandsAlone(): boolean {
   const feedOn = useInboxFeedOn();
 
   return place === IOS_TAB.INBOX && feedOn;
-}
-
-/**
- * Show Sidebar for every page pushed over an iPad's Activity feed while the
- * sidebar is folded, as the feed's own bar leads with it (`InboxFeedPage`),
- * since the list column, whose bar holds it beside any other place's pages,
- * stands at no width beside the feed; none elsewhere. A page whose own
- * leading items replace the stack's, such as Select mode's Select all,
- * leads with it itself.
- */
-export function useFeedPagesLead(): BarAction | undefined {
-  const showSidebar = useShowSidebarAct();
-  const feedAlone = useFeedStandsAlone();
-
-  return feedAlone ? showSidebar : undefined;
 }

@@ -206,7 +206,6 @@ import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pic
 import { NotificationAsk } from "../notification-ask.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
-import { useFeedPagesLead } from "../place-standing.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
@@ -1817,7 +1816,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
   const compose = useComposeAction();
-  const feedLead = useFeedPagesLead();
+  const pageLead = useShowSidebarAct();
 
   const {
     show,
@@ -1877,17 +1876,17 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
           }}
         />
       )}
-      {/* Note that Select mode's leading items replace the stack's, so over an iPad's Activity feed with the sidebar folded it leads with Show Sidebar itself (`useFeedPagesLead`). */}
+      {/* Note that Select mode's leading items replace the stack's, so in an iPad's page column it leads with the system's sidebar button itself where the column's bar would hold it (`useShowSidebarAct`). */}
       {choosing !== undefined ? (
         <Stack.Toolbar placement="left">
-          {feedLead === undefined ? null : (
+          {pageLead === undefined ? null : (
             <Stack.Toolbar.Button
-              {...(feedLead.symbol === undefined ? {} : { icon: glyphSymbol(feedLead.symbol) })}
+              {...(pageLead.symbol === undefined ? {} : { icon: glyphSymbol(pageLead.symbol) })}
               tintColor={colors.TEXT}
-              accessibilityLabel={feedLead.label}
-              onPress={feedLead.onPress}
+              accessibilityLabel={pageLead.label}
+              onPress={pageLead.onPress}
             >
-              {feedLead.label}
+              {pageLead.label}
             </Stack.Toolbar.Button>
           )}
           <Stack.Toolbar.Button
