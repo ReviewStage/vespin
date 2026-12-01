@@ -466,7 +466,8 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   short, the system's menu picker naming the scope chosen
   (`SCOPE_LOOK.MENU`); and where they outrun a segmented control, as
   Search's five do on an iPhone, a row of the system's glass buttons
-  scrolling sideways, the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
+  scrolling sideways and fading out at an edge while more lies past it
+  (`FadingScroll`), the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
   developer's pick, Nov 30, 2026). A list with rows stands them as its first row
   (`RowList`'s `scopes`), so they scroll away with the rows as Mail's
   categories do; one listing nothing stands them over its empty state

@@ -1155,13 +1155,14 @@ export interface MenuRowAct {
 /** One thing a connection's menu does, such as an integration's Disconnect. */
 export type MemberRowAct = MenuRowAct;
 
-/** Where a member's row stands: on a settings form's card, or clear in a plain list, such as Search's People. */
+/** Where a member's row stands: on a settings form's card, clear in a plain list, such as an iPhone's Search's People, or clear in a list whose pick opens beside it, as an iPad's Search opens a person in its detail, with no chevron, since nothing is pushed over the list. */
 export const MEMBER_ROW_LOOK = {
   FORM: "form",
   LIST: "list",
+  BESIDE: "beside",
 } as const;
 
-type MemberRowLook = (typeof MEMBER_ROW_LOOK)[keyof typeof MEMBER_ROW_LOOK];
+export type MemberRowLook = (typeof MEMBER_ROW_LOOK)[keyof typeof MEMBER_ROW_LOOK];
 
 type MemberRowProps = {
   readonly look?: MemberRowLook | undefined;
@@ -1178,9 +1179,9 @@ type MemberRowProps = {
 /**
  * A member of a workspace, as iOS Settings lists a family member: their
  * photo or letters, their name over a line in the muted ink, their role at
- * the end as the row's value where it says one, and the chevron, the whole
- * row one press that opens their page, where what the reader may do to them
- * stands as rows.
+ * the end as the row's value where it says one, and the chevron but where
+ * their page opens beside the list, the whole row one press that opens
+ * their page, where what the reader may do to them stands as rows.
  */
 export function MemberRow({
   look = MEMBER_ROW_LOOK.FORM,
@@ -1198,7 +1199,7 @@ export function MemberRow({
       label={name}
       value={[line, role]}
       onPress={onOpen}
-      clear={look === MEMBER_ROW_LOOK.LIST}
+      clear={look !== MEMBER_ROW_LOOK.FORM}
     >
       <HStack
         spacing={SPACE.ROW}
@@ -1231,7 +1232,7 @@ export function MemberRow({
             role === undefined ? null : <Text modifiers={[foregroundStyle(VALUE_INK)]}>{role}</Text>
           }
         />
-        <GoesMark goes={PUSH_ROW_GOES.PAGE} />
+        {look === MEMBER_ROW_LOOK.BESIDE ? null : <GoesMark goes={PUSH_ROW_GOES.PAGE} />}
       </HStack>
     </PressedRow>
   );
