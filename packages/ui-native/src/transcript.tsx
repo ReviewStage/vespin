@@ -2078,6 +2078,13 @@ function saidAt(
   return undefined;
 }
 
+/** When a card's line was sent, over its card, in the time's muted ink, since a card stands under no writer's name to stand it beside. */
+function SaidTime({ stamp }: { readonly stamp: string }) {
+  const colors = useColors();
+
+  return <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{stamp}</Text>;
+}
+
 /** No faces, where a page names none: each person stands by their letters. */
 const NO_FACES: MessageFaces = { manager: undefined };
 
@@ -2137,8 +2144,10 @@ function LineSaid({
         {item.from === undefined ? null : (
           <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
         )}
+        {item.stamp === undefined ? null : <SaidTime stamp={item.stamp} />}
         {carried}
         <OpeningCard item={item} card={item.card} drawing={drawing} />
+        <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
       </View>
     );
   }

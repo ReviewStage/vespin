@@ -872,6 +872,7 @@ function Line({
   const openings = lineOpenings(runs, drawing);
   const heard = lineHeard(runs, drawing);
   const lined = { ...drawing, lineSize: style?.fontSize ?? drawing.lineSize };
+  const leading = lineLeading(drawing.prose, style);
 
   const actions =
     openings.length === 0
@@ -889,7 +890,7 @@ function Line({
       {...(heading === true ? { accessibilityRole: "header" as const } : {})}
       {...actions}
       {...(onFirstLine === undefined ? {} : { onTextLayout: firstLineOf(onFirstLine) })}
-      style={[drawing.prose, style]}
+      style={[drawing.prose, style, leading]}
     >
       <Runs runs={runs} drawing={lined} />
       {after === undefined ? null : (
@@ -1845,6 +1846,21 @@ export const MARKDOWN_LOOK = {
 } as const;
 
 export type MarkdownLook = (typeof MARKDOWN_LOOK)[keyof typeof MARKDOWN_LOOK];
+
+/**
+ * How tall a line of its own size stands (`style`) where the look sets its
+ * words' leading, such as a conversation's (`PROSE_LEADING`): the look's
+ * share of the line's size, so a heading keeps its words' room rather than
+ * the body's height; none where the look sets none or the line keeps the
+ * look's size.
+ */
+function lineLeading(prose: TextStyle, style: TextStyle | undefined): TextStyle | undefined {
+  const size = style?.fontSize;
+
+  if (prose.lineHeight === undefined || size === undefined) return undefined;
+
+  return { lineHeight: (size * prose.lineHeight) / (prose.fontSize ?? PROSE_SIZE) };
+}
 
 /** What a line's words are set in, by the look and the window's colors. */
 function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {

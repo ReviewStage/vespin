@@ -556,7 +556,7 @@ export type TranscriptItem = {
       readonly by: string | undefined;
       /** When it was sent; none where the row kept no time. */
       readonly at: number | undefined;
-      /** The day and time standing centered over it, as Messages heads talk that picks up again: on the first line with a time, and on one sent after a pause; none on the rest. */
+      /** The day and time beside its sender's name, on the first line of a run that has a time; none on the lines that go on the run. */
       readonly stamp: string | undefined;
       /** Whether it follows a line of the same sender's run closely, so it stands tight under it and names no sender. */
       readonly joinsAbove: boolean;
@@ -2542,7 +2542,8 @@ export function transcriptItems(
               place: { ...linePlace(message.id, message.id), piece: TRANSCRIPT_PIECE.FOOT },
               depth: 0,
               kind: TRANSCRIPT_ITEM.FOOT,
-              underWriter: own,
+              // Note that the foot stands past the seat only under a head the turn opened, so a turn of a notice alone ends at the margin with it.
+              underWriter: turn.some(standsUnderWriter),
               words: workedForText(startedAt, finishedAt, reading.now),
               // Note that the copy is the turn's words whole, as the panel's foot copies them (`messageWords`), so words a closed fold holds are copied too.
               copy: messageWords(message),

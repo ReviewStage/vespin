@@ -400,7 +400,7 @@ describe("transcriptItems", () => {
     expect(shownMediaIds(items)).toEqual(["picture-9"]);
   });
 
-  it("opens an agent's turn under its head on its first row, saying when it began, again with no time where its words pick up after a line that reached it, and never over what the voice said on a call", () => {
+  it("opens an agent's turn under its head on its first row, saying when it began, again with no time where its words pick up after a line that reached it, and never over what the voice said on a call or a notice alone", () => {
     const items = transcriptItems(
       [
         { id: "ask", role: MESSAGE_ROLE.USER, parts: [{ type: "text", text: "Go." }] },
@@ -458,6 +458,24 @@ describe("transcriptItems", () => {
       [TRANSCRIPT_ITEM.WORDS, false, false, undefined],
       [TRANSCRIPT_ITEM.FOOT, false, false, undefined],
     ]);
+
+    // A turn of a notice alone opens under no head, so its foot stands at the margin with it.
+    const noticed = transcriptItems(
+      [
+        {
+          id: "paused",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            { type: USAGE_LIMIT_PART, data: { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: null } },
+          ],
+          startedAt: 0,
+          finishedAt: 1,
+        },
+      ],
+      { writing: false, readerId: undefined, toggles: NO_TOGGLES, now: 1, pullRequests: [] },
+    );
+
+    expect(noticed.filter(standsUnderWriter)).toEqual([]);
   });
 
   it("keeps each line's files apart where two lines reach one turn while it runs", () => {

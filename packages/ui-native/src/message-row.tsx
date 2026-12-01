@@ -5,13 +5,14 @@
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
+import { useAccessibilitySize } from "./accessibility.js";
 import { InlineHost } from "./inline-host.js";
 import { Avatar, ManagerFace } from "./marks.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { type MessageReminded, NativeReminderMark } from "./reminder-mark.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender } from "./transcript-model.js";
 
@@ -25,6 +26,9 @@ export const MESSAGE_SEAT = MARK_SIZE.MESSAGE_FACE + GLYPH_GAP.MESSAGE;
 
 /** How far a writer's name takes a press past its line, above and below, so a name of one short line takes a press across the system's least target. */
 const NAME_REACH = { top: 10, bottom: 10 } as const;
+
+/** How far a writer's face takes a press past its edges, on every side, so the face takes a press across the system's least target. */
+const FACE_REACH = (PRESS_SIZE - MARK_SIZE.MESSAGE_FACE) / 2;
 
 /** What a press on a writer's face or name is heard to do. */
 const SENDER_HINT = "Opens their page";
@@ -45,6 +49,8 @@ const styles = StyleSheet.create({
   seat: { width: MESSAGE_SEAT },
   body: { flex: 1, minWidth: 0, gap: SPACE.TIGHT },
   head: { flexDirection: "row", alignItems: "baseline", gap: GLYPH_GAP.ROW },
+  // Note that past the accessibility sizes the time stands under the name rather than beside it, so the name is never cut to a few letters.
+  stackedHead: { alignItems: "flex-start" },
   name: { flexShrink: 1, fontWeight: "700" },
   // Note that a name's press gives way as its words do, so a long name is cut rather than pushing its time out.
   sender: { flexShrink: 1 },
@@ -142,6 +148,7 @@ export function SenderPress({
       accessible={false}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
+      hitSlop={FACE_REACH}
       onPress={open}
       onLongPress={HOLD_OPENS_NOTHING}
     >
@@ -198,6 +205,7 @@ export function MessageRow({
   readonly children: ReactNode;
 }) {
   const colors = useColors();
+  const stacked = useAccessibilitySize();
 
   const seated = (
     <View style={styles.seated}>
@@ -210,12 +218,12 @@ export function MessageRow({
       </View>
       <View style={styles.body}>
         {opens ? (
-          <View style={styles.head}>
+          <View style={stacked ? styles.stackedHead : styles.head}>
             <SenderPress name={name} address={address} onOpenLink={onOpenLink}>
               {/* Note that the name is heard as a heading itself where no press around it is one, as a writer no page names stands, since iOS hears no heading on the view around it. */}
               <Text
                 accessibilityRole="header"
-                numberOfLines={1}
+                numberOfLines={stacked ? undefined : 1}
                 style={[styles.name, { fontSize: ROLE_SIZE.WRITER, color: colors.TEXT }]}
               >
                 {name}
