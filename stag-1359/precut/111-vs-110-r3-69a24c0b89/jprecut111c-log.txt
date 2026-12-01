@@ -1,0 +1,46 @@
+pinned to 69d6d0a8a4
+== bundle PJjprecut111c base 69d6d0a8a42
+  built 69d6d0a8a42 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJprecutA base 69d6d0a8a42
+  built 69d6d0a8a42 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== precutA bundle 69d6d0a8a4 built ()
+== bundle PJprecutB base 69a24c0b899
+  built 69a24c0b899 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== precutB bundle 69a24c0b89 built ()
+TF110-1x-3 (1x, 69d6d0a8a422c2d117756d325d8e5065084da0b6): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 1483 ms (Maestro line stamps)
+  TF110-1x-3 holds 0-60 s: JS thread: 2402 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 7, total 802 ms, longest 133 ms holds over 50 ms (start s after first JS sample, ms): 24.62s 133, 58.55s 131, 41.56s 125, 47.25s 117, 7.77s 102, 13.40s 101, 30.32s 93 
+  TF110-1x-3 holds 60-180 s: JS thread: 6942 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 19, total 3420 ms, longest 228 ms holds over 50 ms (start s after first JS sample, ms): 178.69s 228, 127.18s 222, 150.18s 222, 81.64s 221, 161.55s 218, 75.87s 212, 144.35s 210, 167.34s 210, 92.98s 202, 74.37s 201, 115.82s 200, 98.72s 198 
+  TF110-1x-3 holds per minute 60-180 s:   60-120 s: 10 holds, median 198 ms, p95 221 ms, total 1737 ms;  120-180 s: 9 holds, median 210 ms, p95 228 ms, total 1683 ms;
+  TF110-1x-3 launch:load: {"long_tasks":30,"long_task_ms":5000,"cold_reads":0,"cold_read_ms":250,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":2620.8805409986526,"process_ms":5536.531908186153,"local_ms":1056.4970409986563,"started_ms":593.2844999986701,"screens_ms":2150.8957499987446,"inbox_ms":627.9778749989346,"active_ms":326.9804579988122,"first_rows":"kept"}
+  TF110-1x-3 coldReads: missing from launch-load.json
+main-1x-3 (1x, 69a24c0b89951c54e8f6f000a2c095fa2cd2de0b): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 1216 ms (Maestro line stamps)
+  main-1x-3 holds 0-60 s: JS thread: 4803 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 13, total 2504 ms, longest 681 ms holds over 50 ms (start s after first JS sample, ms): 1.51s 681, 2.35s 439, 1.05s 396, 0.87s 177, 44.70s 128, 50.38s 118, 33.47s 112, 16.57s 104, 10.92s 100, 27.79s 74, 0.66s 68, 0.50s 55 
+  main-1x-3 holds 60-180 s: JS thread: 6211 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 18, total 3055 ms, longest 329 ms holds over 50 ms (start s after first JS sample, ms): 77.81s 329, 84.39s 234, 164.04s 200, 101.48s 191, 78.64s 190, 135.59s 186, 118.53s 186, 129.84s 184, 169.78s 183, 112.80s 181, 146.88s 180, 152.71s 167 
+  main-1x-3 holds per minute 60-180 s:   60-120 s: 10 holds, median 181 ms, p95 329 ms, total 1816 ms;  120-180 s: 8 holds, median 183 ms, p95 200 ms, total 1239 ms;
+  main-1x-3 launch:load: {"long_tasks":30,"long_task_ms":5000,"cold_reads":0,"cold_read_ms":250,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":2563.063041332178,"process_ms":5298.895316722803,"local_ms":452.4072913322598,"started_ms":456.9172083325684,"screens_ms":1926.0957493325695,"inbox_ms":485.54366633249447,"active_ms":264.9697913322598,"first_rows":"kept"}
+  main-1x-3 coldReads: missing from launch-load.json
+TF110-3x-3 (3x, 69d6d0a8a422c2d117756d325d8e5065084da0b6): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 2368 ms (Maestro line stamps)
+  TF110-3x-3 holds 0-60 s: JS thread: 11657 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 26, total 8772 ms, longest 4114 ms holds over 50 ms (start s after first JS sample, ms): 4.02s 4114, 8.93s 1034, 2.87s 561, 3.45s 437, 8.61s 247, 0.64s 227, 58.56s 189, 52.81s 162, 41.43s 154, 35.61s 151, 24.24s 143, 1.89s 140 
+  TF110-3x-3 holds 60-180 s: JS thread: 8367 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 23, total 4251 ms, longest 460 ms holds over 50 ms (start s after first JS sample, ms): 76.71s 460, 173.81s 255, 179.67s 249, 162.31s 246, 156.45s 243, 110.30s 241, 127.58s 232, 121.74s 231, 93.01s 227, 104.47s 225, 144.98s 210, 75.74s 191 
+  TF110-3x-3 holds per minute 60-180 s:   60-120 s: 12 holds, median 184 ms, p95 241 ms, total 2102 ms;  120-180 s: 11 holds, median 231 ms, p95 255 ms, total 2149 ms;
+  TF110-3x-3 launch:load: {"long_tasks":30,"long_task_ms":10000,"cold_reads":0,"cold_read_ms":2000,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":4626.762082666159,"process_ms":7232.290647119284,"local_ms":928.4485826659948,"started_ms":424.7282076654956,"screens_ms":1966.5645416658372,"inbox_ms":450.8412076663226,"active_ms":259.06904166564345,"first_rows":"kept"}
+  TF110-3x-3 coldReads: missing from launch-load.json
+main-3x-3 (3x, 69a24c0b89951c54e8f6f000a2c095fa2cd2de0b): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 2289 ms (Maestro line stamps)
+  main-3x-3 holds 0-60 s: JS thread: 11551 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 25, total 8785 ms, longest 4078 ms holds over 50 ms (start s after first JS sample, ms): 3.47s 4078, 8.33s 1071, 2.33s 575, 2.95s 503, 8.00s 252, 58.09s 168, 40.91s 159, 35.09s 151, 52.29s 151, 23.73s 144, 1.33s 143, 0.00s 140 
+  main-3x-3 holds 60-180 s: JS thread: 8473 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 22, total 4068 ms, longest 464 ms holds over 50 ms (start s after first JS sample, ms): 76.50s 464, 162.03s 262, 179.38s 260, 173.51s 250, 156.19s 240, 138.69s 227, 109.97s 219, 121.42s 218, 127.25s 216, 104.14s 210, 92.68s 210, 144.51s 207 
+  main-3x-3 holds per minute 60-180 s:   60-120 s: 10 holds, median 167 ms, p95 464 ms, total 1855 ms;  120-180 s: 12 holds, median 218 ms, p95 260 ms, total 2213 ms;
+  main-3x-3 launch:load: {"long_tasks":30,"long_task_ms":10000,"cold_reads":0,"cold_read_ms":2000,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":4378.608499999158,"process_ms":7021.987650389783,"local_ms":831.6950409989804,"started_ms":433.80795799940825,"screens_ms":1953.0348329991102,"inbox_ms":459.86320799961686,"active_ms":263.97820799890906,"first_rows":"kept"}
+  main-3x-3 coldReads: missing from launch-load.json
+profiled runs skipped: Vprof-main.app not kept
