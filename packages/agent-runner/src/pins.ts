@@ -156,6 +156,62 @@ export const CURSOR_SDK_PIN = {
 /** The SDK's entry's whole path, which the service names in a Cursor launch's config (`sdk`). */
 export const CURSOR_SDK_ENTRY = `${CURSOR_SDK_PIN.DIRECTORY}/${CURSOR_SDK_PIN.ENTRY}`;
 
+/** One Linux build of Google's Antigravity CLI as Google's own bucket keeps it: the tarball's address, its exact size, and its SHA-512, read off Google's release manifest. */
+export interface AgyBuild {
+  readonly ARCHIVE: string;
+  readonly BYTES: number;
+  readonly SHA512: string;
+}
+
+/**
+ * Google's Antigravity CLI (`agy`), which a Gemini agent runs over ACP
+ * (`gemini.ts`), pinned exactly. Its terms grant no right to redistribute
+ * it, so it is never in our image: a sandbox fetches the pinned build from
+ * Google's own address the first time it needs it, checks its size and
+ * SHA-512 before anything of it is kept, and keeps the one binary the
+ * tarball holds (`MEMBER`) as root under `DIRECTORY`, one folder per
+ * version, on the sandbox's persisted disk, linked as `agy`
+ * (`agy-install.ts`), where `agy`'s own updater cannot replace it. Each
+ * build's address names the version
+ * (`tools/oxlint/vespin/guards/agent-pins.ts`), and a bump reads every
+ * field off Google's manifest (`bump-agent-pins.mjs`). `HOME` is where
+ * `agy` keeps its settings, sessions, and sign-in (`antigravity-cli/`
+ * under it), in `agent`'s home on the same disk, so a session outlives a
+ * stop.
+ */
+export const AGY_PIN = {
+  VERSION: "1.5.21",
+  /** The release's build id, which its address names beside the version. */
+  BUILD: "6662629461196800",
+  /** Google's manifests of the newest release, one per platform (`<MANIFEST>/linux_amd64.json`), which a bump reads. */
+  MANIFEST: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests",
+  /** The tarball's one file: the binary. */
+  MEMBER: "antigravity",
+  /** Where a sandbox keeps each version it fetched, as `<DIRECTORY>/<VERSION>/<BINARY>`, only root writing it. */
+  DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/agy`,
+  BINARY: "agy",
+  /** Where the kept binary is linked as `agy`. */
+  LINK: "/usr/local/bin/agy",
+  HOME: `/home/${AGENT_USER}/.gemini`,
+  /** Each Linux build, by Node's name for its architecture (`process.arch`). */
+  BUILDS: {
+    x64: {
+      ARCHIVE:
+        "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.21-6662629461196800/linux-x64/cli_linux_x64.tar.gz",
+      BYTES: 104_333_765,
+      SHA512:
+        "bc704c0539f15dcf6f9b0661a68a2a5c18d63ef5e87061b677200e0c2f44cb93ab8920fd3db609cd54b061559620734955112fdc64900ddaa7c48ad621dc06ae",
+    },
+    arm64: {
+      ARCHIVE:
+        "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.21-6662629461196800/linux-arm/cli_linux_arm64.tar.gz",
+      BYTES: 95_026_676,
+      SHA512:
+        "1a8bba2c2a1397b614be1df2101c5dad3f238a56332831ff464079ddafa1e893f6b5a68fb05a0f316e50ae4b5297acba93c1ddef230bcfe1192d23c14c49623d",
+    },
+  } satisfies Record<string, AgyBuild>,
+} as const;
+
 /**
  * A binary a local agent's Mac or host fetches once and keeps (`@repo/host`'s
  * `localAgentTool`), checked before anything in it is kept: an archive at a
