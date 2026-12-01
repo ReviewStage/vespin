@@ -576,7 +576,12 @@ export type GeminiPlanLoginSettled =
   | typeof GEMINI_PLAN_LOGIN.REFUSED;
 
 /** Whether a login still stands: starting, waiting for its code, or signing in. */
-export function geminiPlanLoginPending(outcome: GeminiPlanLoginOutcome): boolean {
+export function geminiPlanLoginPending(
+  outcome: GeminiPlanLoginOutcome,
+): outcome is
+  | typeof GEMINI_PLAN_LOGIN.STARTING
+  | typeof GEMINI_PLAN_LOGIN.AWAITING_CODE
+  | typeof GEMINI_PLAN_LOGIN.SIGNING_IN {
   return (
     outcome === GEMINI_PLAN_LOGIN.STARTING ||
     outcome === GEMINI_PLAN_LOGIN.AWAITING_CODE ||

@@ -62,6 +62,9 @@ const SIGN_IN_WAIT = Duration.minutes(1);
 /** How often the panel asks after the login. */
 const POLL_INTERVAL_SECONDS = 3;
 
+/** How long a poll waits on `agy`'s exit before reading it as still running, so a poll holds its login's lock briefly. */
+const EXIT_READ = Duration.millis(500);
+
 /** What a login's sandbox is named: for the login alone, so no other sandbox stands under it. */
 const SANDBOX_NAME = "gemini-login-";
 
@@ -247,6 +250,7 @@ const signInKept = (owner: GeminiPlanLoginOwner, ring: KeyRing, printed: string,
       },
       Redacted.make(json),
     );
+
     yield* saveProviderKey(
       owner.userId,
       PROVIDER_KEY_PROVIDER.GOOGLE,
@@ -299,13 +303,14 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
 
       if (row.commandId === null) return answer(GEMINI_PLAN_LOGIN.STARTING);
       yield* Effect.ignore(api.touch(row.sandboxName));
-      const exit = yield* Effect.option(api.commandExit(row.sandboxName, row.commandId));
+      const exit = yield* Effect.option(api.commandExit(row.sandboxName, row.commandId, EXIT_READ));
       const ended = Option.isSome(exit) && exit.value !== null;
 
       if (row.codeSentAt === null) {
         const printed = yield* Effect.option(
           asRoot(row.sandboxName, `cat ${quoted(LOGIN_OUTPUT)}`),
         );
+
         const address = Option.flatMap(printed, (text) =>
           Option.fromNullishOr(SIGN_IN_ADDRESS.exec(text)?.[0]),
         );
@@ -360,6 +365,7 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
 
       if (typed === "") return GEMINI_PLAN_LOGIN.AWAITING_CODE;
       const api = yield* Sandbox;
+
       const sent = yield* Effect.option(
         api.writeStdin(row.sandboxName, row.commandId, `${typed}\n`),
       );

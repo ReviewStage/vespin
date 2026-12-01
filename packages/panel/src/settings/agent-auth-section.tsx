@@ -1,3 +1,4 @@
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   CREDENTIAL_WORDS,
@@ -22,6 +23,7 @@ import {
   tokenRejectionWords,
   tokenWords,
 } from "@repo/features/agent-credentials-model";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   apiKeyName,
@@ -124,6 +126,7 @@ import {
   useAppStateSlice,
 } from "../use-app-state.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
+import { GeminiPlanRow } from "./gemini-plan.js";
 import { ReadFailed } from "./marks.js";
 
 /**
@@ -1393,6 +1396,16 @@ function HarnessCredentials({
   );
 }
 
+/** Gemini's card while it is built behind `EXPERIMENT.GEMINI`: its plan's row (`gemini-plan.tsx`). */
+function GeminiCredentials({ answer }: { answer: ProviderKeysAnswer }): React.JSX.Element {
+  return (
+    <SettingsSection>
+      <SettingsRow label={HARNESS_SPEC[RUNNER_HARNESS.GEMINI].shortName} />
+      <GeminiPlanRow answer={answer} />
+    </SettingsSection>
+  );
+}
+
 type UseCredentialsResult = {
   answer: ProviderKeysAnswer | undefined;
   readFailed: boolean;
@@ -1549,6 +1562,7 @@ function CredentialLists({
             aligned={aligned}
           />
         ))}
+        {geminiOn.data === true ? <GeminiCredentials answer={answer} /> : null}
       </Stack>
     </ReplayMask>
   );
