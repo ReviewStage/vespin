@@ -170,6 +170,7 @@ export {
   FeedList,
   FeedNotice,
   FeedReplyPress,
+  type FeedSwipes,
 } from "./feed-card.js";
 
 export {
