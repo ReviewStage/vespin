@@ -91,7 +91,8 @@ Revyl or any other cloud device service, and never dispatch
   (`fingerprint.config.js`), takes the app that branch built from them and
   puts the checkout's JavaScript into it (`scripts/simulator-bundle.sh`), a
   few minutes in place of some thirty; a push to `main` that touches those
-  inputs builds and keeps that app for a 90-day artifact. It then runs the flows on the iPhone 18 Pro, the iPhone Duo as it
+  inputs builds and keeps that app for a 90-day artifact where none of that
+  hash is kept yet. It then runs the flows on the iPhone 18 Pro, the iPhone Duo as it
   boots, and the iPad Pro 11-inch (M5), each on iOS 27.2, each simulator
   pinned to its runtime by an `@` after its name (`iPhone 18 Pro@27.2`),
   which `scripts/simulator-screenshots.sh` takes. No iOS 26 lane runs
