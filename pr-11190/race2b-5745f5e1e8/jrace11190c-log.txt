@@ -1,0 +1,17 @@
+pinned to 5dd2948fe0
+== bundle PJjrace11190c base 5dd2948fe00
+  built 5dd2948fe00 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+p11190-race2b-plain-1 1-open: fails 1 shots 2 Scrolling DOWN until "Agents" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+  p11190-race2b-plain-1: part 1 FAIL
+  p11190-race2b-plain-1: FAIL
+p11190-race2b-plain-2 1-open: fails 1 shots 2 Scrolling DOWN until "Agents" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+  p11190-race2b-plain-2: part 1 FAIL
+  p11190-race2b-plain-2: FAIL
+p11190-race2b-plain-3 1-open: fails 1 shots 2 Scrolling DOWN until "Agents" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+  p11190-race2b-plain-3: part 1 FAIL
+  p11190-race2b-plain-3: FAIL
+SUMMARY: plain-1=FAIL plain-2=FAIL plain-3=FAIL
