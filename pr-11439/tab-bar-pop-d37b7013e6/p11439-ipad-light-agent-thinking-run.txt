@@ -1,0 +1,61 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPad Pro 11-inch (M5) - iOS 27.2 - BAD5C9D5-2CB3-466D-8272-09ADD64A74E8
+ > Flow agent-thinking
+  > On Flow Complete
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=2b7e4c91-5d3a-4f86-9c1e-7a8b9c0d1e2f})... COMPLETED
+Run flow when ${FLOATING_TABS == 'true'} is true...
+  Set orientation LANDSCAPE_LEFT... COMPLETED
+Run flow when true is true... COMPLETED
+Assert that "A resend keeps the pending membership.*" is visible... COMPLETED
+Assert that "Thought Weighing a resend against a new invite" is visible... COMPLETED
+Assert that ".*A new row would leave the old one behind.*" is not visible... COMPLETED
+Assert that "Thought Checking why invites expire" is not visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-thinking-closed... COMPLETED
+Tap on "2 tool calls"... COMPLETED
+Assert that "Thought Checking why invites expire" is visible... COMPLETED
+Tap on "Thought Checking why invites expire"... COMPLETED
+Assert that ".*Nine invites expired, and the funnel counts.*" is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-thinking-open... COMPLETED
+Run subflows/scroll-in.yaml...
+  Run flow when ${BESIDE != 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE != 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE == 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE == 'true' && DIRECTION != 'UP'} is true...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)... SKIPPED
+    Assert that "${ELEMENT}" is visible... COMPLETED
+  Run flow when true is true... COMPLETED
+Run subflows/scroll-in.yaml... COMPLETED
+Tap on "Thought Weighing a resend against a new invite"... COMPLETED
+Run subflows/scroll-in.yaml...
+  Run flow when ${BESIDE != 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE != 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE == 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE == 'true' && DIRECTION != 'UP'} is true...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)... SKIPPED
+    Assert that "${ELEMENT}" is visible... COMPLETED
+  Run flow when true is true... COMPLETED
+Run subflows/scroll-in.yaml... COMPLETED
+Assert that "Reading the whole thought…" is not visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-thinking-cut-open... COMPLETED
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=00000000-0000-4000-8000-000000000000})... COMPLETED
+Assert that "Reading the transcript|No messages yet|The transcript could not be read\." is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-thinking-empty... COMPLETED
+Set orientation PORTRAIT... COMPLETED

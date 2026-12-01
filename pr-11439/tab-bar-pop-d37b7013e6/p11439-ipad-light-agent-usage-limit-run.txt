@@ -1,0 +1,67 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPad Pro 11-inch (M5) - iOS 27.2 - BAD5C9D5-2CB3-466D-8272-09ADD64A74E8
+ > Flow agent-usage-limit
+  > On Flow Complete
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=3b1f9c2e-6a4d-4e8b-9f17-2c5d8e0a7b43, resetCredits=true})... COMPLETED
+Run flow when ${FLOATING_TABS == 'true'} is true...
+  Set orientation LANDSCAPE_LEFT... COMPLETED
+Run flow when true is true... COMPLETED
+Assert that "Try again on the plan." is visible... COMPLETED
+Assert that "Codex usage limit reached. Resumes at.*" is visible... COMPLETED
+Assert that "Use 1 of 2 resets" is visible... COMPLETED
+Assert that "Codex usage limit reached. Send a message to continue" is visible... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot agent-usage-limit-paused... COMPLETED
+Tap on "Use 1 of 2 resets"... COMPLETED
+Assert that "Use 1 of 2 resets\?" is visible... COMPLETED
+Assert that "Resets the 5-hour and weekly limits on ChatGPT Pro." is visible... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot agent-usage-limit-reset-ask... COMPLETED
+Run subflows/dismiss-ask.yaml...
+  Run flow when "Cancel" is not visible...
+  Run flow when "Cancel" is not visible... SKIPPED
+  Run flow when "Cancel" is visible...
+    Tap on "Cancel"... COMPLETED
+  Run flow when "Cancel" is visible... COMPLETED
+  Wait for animation to end... COMPLETED
+  Assert that "${QUESTION}" is not visible... COMPLETED
+Run subflows/dismiss-ask.yaml... COMPLETED
+Run subflows/scroll-in.yaml...
+  Run flow when ${BESIDE != 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE != 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE == 'true' && DIRECTION == 'UP'} is true...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)... SKIPPED
+    Assert that "${ELEMENT}" is visible... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${BESIDE == 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+Run subflows/scroll-in.yaml... COMPLETED
+Assert that "Codex usage limit reached" is visible... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot agent-usage-limit-worker... COMPLETED
+Run subflows/scroll-in.yaml...
+  Run flow when ${BESIDE != 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE != 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE == 'true' && DIRECTION == 'UP'} is true...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)...
+      Swipe from (85%, 40%) to (85%, 65%) in 1200 ms... COMPLETED
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)... COMPLETED
+    Assert that "${ELEMENT}" is visible... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${BESIDE == 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+Run subflows/scroll-in.yaml... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot agent-usage-limit-moved... COMPLETED
+Set orientation PORTRAIT... COMPLETED

@@ -1,0 +1,23 @@
+p11439-ipad-light-agent-ports: fails 0 shots 4 
+p11439-ipad-light-agent-steered: fails 0 shots 3 
+p11439-ipad-light-agent-thinking: fails 0 shots 4 
+p11439-ipad-light-agent-todos: fails 0 shots 3 
+p11439-ipad-light-agent-usage-limit: fails 0 shots 4 
+p11439-ipad-light-agent-workers: fails 0 shots 3 
+p11439-ipad-light-agent: fails 0 shots 34 
+p11439-ipad-light-inbox-feed-large: fails 1 shots 2 Scrolling DOWN until "Round to even, as the ledger does.*" is visible with speed 40, visibility percentage 100%, timeout
+p11439-ipad-light-inbox-feed: fails 1 shots 4 Scrolling DOWN until "#128, Invite a teammate by email.*" is visible with speed 40, visibility percentage 100%, timeout 
+p11439-ipad-light-inbox-off: fails 1 shots 4 Scrolling DOWN until "Agents" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering dis
+p11439-ipad-light-inbox: fails 0 shots 14 
+p11439-ipad-light-keep: fails 0 shots 5 
+p11439-ipad-light-large-titles: fails 0 shots 0 (the flow takes no screenshots; 2 steps passed) 
+p11439-ipad-light-navigation: fails 2 shots 10   Assert that "Ada Lovelace" is not visible... FAILED
+p11439-ipad-light-search: fails 2 shots 10   Tap on "Search", Right of "Tasks"... FAILED
+p11439-ipad-light-tabs-turn-keeps: fails 0 shots 0 (the flow takes no screenshots; 38 steps passed) 
+p11439-ipad-light-tasks-headers: fails 0 shots 11 
+p11439-ipad-light-tasks-search-open: fails 0 shots 1 
+p11439-ipad-light-tasks-search-rested: fails 0 shots 0 (the flow takes no screenshots; 2 steps passed) 
+p11439-ipad-light-tasks-view: fails 1 shots 1 Scrolling DOWN until "ledger" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering dis
+p11439-ipad-light-tasks: fails 0 shots 36 
+p11439-ipad-light-thread-latest: fails 1 shots 1 Assert that "Jump to latest" is visible... FAILED
+p11439-ipad-light-thread-run-event: fails 0 shots 1 

@@ -1,0 +1,105 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPad Pro 11-inch (M5) - iOS 27.2 - BAD5C9D5-2CB3-466D-8272-09ADD64A74E8
+ > Flow .kbd-inbox-off
+  > On Flow Complete
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, inboxOff=true})... COMPLETED
+Run flow when ${FLOATING_TABS == 'true'} is true...
+  Set orientation LANDSCAPE_LEFT... COMPLETED
+Run flow when true is true... COMPLETED
+Assert that "Weekly digest email" is visible... COMPLETED
+Run flow when ${FLOATING_TABS != 'true'} is true...
+Run flow when false is true... SKIPPED
+Run flow when ${FLOATING_TABS == 'true'} is true...
+  Assert that "Activity" is not visible... COMPLETED
+Run flow when true is true... COMPLETED
+Assert that "Recorded the invite flow" is not visible... COMPLETED
+Take screenshot inbox-off-tasks... COMPLETED
+Run flow when ${FLOATING_TABS == 'true'} is true...
+  Set orientation PORTRAIT... COMPLETED
+Run flow when true is true... COMPLETED
+Run subflows/open-link.yaml...
+  Open ${LINK}... COMPLETED
+  Assert that (Optional) "Open in .Vespin.\?" is visible... COMPLETED
+  Run flow when "Open in .Vespin.\?" is visible...
+    Tap on "Open"... COMPLETED
+  Run flow when "Open in .Vespin.\?" is visible... COMPLETED
+  Assert that "Open in .Vespin.\?" is not visible... COMPLETED
+Run subflows/open-link.yaml... COMPLETED
+Assert that ".*withdrawing one deletes it.*" is visible... COMPLETED
+Take screenshot inbox-off-thread... COMPLETED
+Stop dev.vespin.ios... COMPLETED
+Launch app "dev.vespin.ios" (launch arguments: {fixture=inbox, inboxOff=true})... COMPLETED
+Assert that "Weekly digest email" is visible... COMPLETED
+Run subflows/tab.yaml...
+  Run flow when ${FLOATING_TABS != 'true'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${FLOATING_TABS == 'true'} is true...
+    Assert that "(Show|Hide) Sidebar" is visible... COMPLETED
+    Wait for animation to end... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when id: ${TAB} is not visible and ${FLOATING_TABS == 'true'} is true...
+    Run show-sidebar.yaml...
+      Run flow when ${FLOATING_TABS == 'true'} is true...
+        Assert that "(Show|Hide) Sidebar" is visible... COMPLETED
+      Run flow when true is true... COMPLETED
+      Run flow when "Show Sidebar" is visible...
+        Tap on "Show Sidebar"... COMPLETED
+        Wait for animation to end... COMPLETED
+      Run flow when "Show Sidebar" is visible... COMPLETED
+    Run show-sidebar.yaml... COMPLETED
+    Assert that "${TAB}", id: place-row is visible... COMPLETED
+    Tap on "${TAB}", id: place-row... COMPLETED
+  Run flow when id: Search is not visible and true is true... COMPLETED
+  Run flow when "${TAB}", id: place-row is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true'} is true...
+  Run flow when "Search", id: place-row is visible and id: Search is not visible and true is true... SKIPPED
+  Wait for animation to end... COMPLETED
+Run subflows/tab.yaml... COMPLETED
+Tap on "Search Vespin"... COMPLETED
+Run flow when "Speed up your typing.*" is visible...
+Run flow when "Speed up your typing.*" is visible... SKIPPED
+RIG: the software keyboard stands before the first inputText... COMPLETED
+Input text invite... COMPLETED
+Assert that "Invite email copy" is visible... COMPLETED
+Assert that "Inbox" is not visible... COMPLETED
+Assert that "Recorded the invite flow" is not visible... COMPLETED
+Take screenshot inbox-off-search... COMPLETED
+Stop dev.vespin.ios... COMPLETED
+Launch app "dev.vespin.ios" (launch arguments: {fixture=inbox, inboxOff=true})... COMPLETED
+Assert that "Weekly digest email" is visible... COMPLETED
+Run subflows/switcher.yaml...
+  Run show-sidebar.yaml...
+    Run flow when ${FLOATING_TABS == 'true'} is true...
+      Assert that "(Show|Hide) Sidebar" is visible... COMPLETED
+    Run flow when true is true... COMPLETED
+    Run flow when "Show Sidebar" is visible...
+      Tap on "Show Sidebar"... COMPLETED
+      Wait for animation to end... COMPLETED
+    Run flow when "Show Sidebar" is visible... COMPLETED
+  Run show-sidebar.yaml... COMPLETED
+  Tap on id: workspace-switcher... COMPLETED
+Run subflows/switcher.yaml... COMPLETED
+Tap on "Settings(, .*)?"... COMPLETED
+Wait for animation to end... COMPLETED
+Scrolling DOWN until "Agents" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+Set orientation PORTRAIT... COMPLETED
+
+No visible element found: "Agents"
+
+Could not find a visible element matching selector: "Agents"
+Tip: Try adjusting the following settings to improve detection:
+- `timeout`: current = 20000ms → Increase if you need more time to find the element
+- `speed`: current = 40 (0-100 scale) → Increase for faster scrolling if element is far away
+- `waitToSettleTimeoutMs`: current = Not defined → Set this value (e.g., 500ms) if your UI updates frequently between scrolls
+- `visibilityPercentage`: current = 100% → Lower this value if you want to detect partially visible elements
+- `centerElement`: current = false → Enable if you want the element to be centered after finding it
+
+
+==== Debug output (logs & screenshots) ====
+
+/Users/deanstratakos/vespin-ipad-agent/out/sjnat11439/p11439-ipad-light-inbox-off/2026-12-01_025915

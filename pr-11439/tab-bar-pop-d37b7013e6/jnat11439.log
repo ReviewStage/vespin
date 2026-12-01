@@ -1,0 +1,74 @@
+built main bba246bd43 + #11439 head (on its own base, main dc05c639b4) #tbp d37b7013e6 as d37b7013e6
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 01:33:47 31418 MB
+curve 01:34:17 31197 MB
+curve 01:34:47 29236 MB
+curve 01:35:17 28917 MB
+curve 01:35:47 28919 MB
+curve 01:36:17 28910 MB
+curve 01:36:48 28844 MB
+curve 01:37:18 28841 MB
+curve 01:37:48 28319 MB
+curve 01:38:18 28893 MB
+curve 01:38:48 28859 MB
+curve 01:39:18 28849 MB
+curve 01:39:48 28692 MB
+curve 01:40:19 28561 MB
+curve 01:40:49 28526 MB
+curve 01:41:19 28475 MB
+curve 01:41:49 28466 MB
+curve 01:42:19 28436 MB
+curve 01:42:49 28420 MB
+curve 01:43:20 28393 MB
+curve 01:43:50 28351 MB
+curve 01:44:20 28325 MB
+curve 01:44:50 28307 MB
+curve 01:45:20 28217 MB
+curve 01:45:50 28099 MB
+curve 01:46:21 28065 MB
+curve 01:46:51 28029 MB
+curve 01:47:21 28002 MB
+curve 01:47:51 27967 MB
+curve 01:48:21 27941 MB
+curve 01:48:51 27885 MB
+curve 01:49:22 27708 MB
+curve 01:49:52 27204 MB
+curve 01:50:22 27011 MB
+curve 01:50:52 26849 MB
+curve 01:51:22 26704 MB
+curve 01:51:52 26612 MB
+curve 01:52:23 26494 MB
+curve 01:52:53 26375 MB
+curve 01:53:23 26369 MB
+curve 01:53:53 26335 MB
+curve 01:54:23 26273 MB
+curve 01:54:53 26272 MB
+curve 01:55:23 26166 MB
+curve 01:55:53 26127 MB
+curve 01:56:23 26122 MB
+curve 01:56:53 26099 MB
+curve 01:57:24 26066 MB
+curve 01:57:54 26085 MB
+curve 01:58:24 26034 MB
+curve 01:58:54 26008 MB
+curve 01:59:24 25901 MB
+curve 01:59:54 25899 MB
+curve 02:00:24 25896 MB
+curve 02:00:55 25852 MB
+BUILD EXIT 0 02:01:25
+sizes: Assets.car 25460712 bytes (main Vmain26.app 25460712), .app 130532 KB (main 130124 KB), zipped .app 49667031 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnat11439.app: replacing existing signature
+RNSScreen/hidesBottomBarWhenPushed warnings or errors: 26
+p11439 glitch: j05-agent cfr60 ok frames 3; j05b-swipe-cancel cfr60 ok frames 3; 
+p11439-ipad-light-accessibility-ax3: fails 1 shots 2 Assert that "Mark done" is visible... FAILED
+p11439-ipad-light-accessibility: fails STALL (watchdog; steps 17, shots 4) 
+p11439-ipad-light-agent-calls: fails 0 shots 3 
+p11439-ipad-light-agent-description: fails 0 shots 2 
+p11439-ipad-light-agent-end-line: fails 0 shots 4 
+p11439-ipad-light-agent-not-delivered: fails 0 shots 3 
+p11439-ipad-light-agent-notices: fails 0 shots 4 

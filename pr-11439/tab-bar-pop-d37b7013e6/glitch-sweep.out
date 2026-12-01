@@ -1,0 +1,5 @@
+recording j05-agent
+j05-agent: maestro exit 0
+recording j05b-swipe-cancel
+j05b-swipe-cancel: maestro exit 0
+done: /Users/deanstratakos/vespin-ipad-agent/out/sjnat11439/g11439

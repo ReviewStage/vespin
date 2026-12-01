@@ -1,0 +1,32 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPad Pro 11-inch (M5) - iOS 27.2 - BAD5C9D5-2CB3-466D-8272-09ADD64A74E8
+ > Flow agent-workers
+  > On Flow Complete
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=e3b7a9d1-58c2-4f06-b1d4-6a9c2e7f3b18})... COMPLETED
+Run flow when ${FLOATING_TABS == 'true'} is true...
+  Set orientation LANDSCAPE_LEFT... COMPLETED
+Run flow when true is true... COMPLETED
+Assert that "I'll split the audit between workers.*" is visible... COMPLETED
+Assert that "Read every CSV writer under src/export.*Sonnet 5.5 Medium" is visible... COMPLETED
+Assert that "Check that the export's tests cover half-cent totals.*Sonnet 5.5 Medium" is visible... COMPLETED
+Assert that "Compare the ledger's rounding with the export's.*" is visible... COMPLETED
+Assert that "The worker could not start: its sandbox ran out of disk space." is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-workers... COMPLETED
+Tap on "Find the export's callers"... COMPLETED
+Assert that "List every caller of exportCsv in the repository." is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-workers-native-open... COMPLETED
+Tap on "Find the export's callers"... COMPLETED
+Tap on "Check that the export's tests cover half-cent totals.*Sonnet 5.5 Medium"... COMPLETED
+Assert that "The suite covers half-cent totals for USD and EUR.*" is visible... COMPLETED
+Assert that "2 tool calls" is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-worker-opened... COMPLETED
+Set orientation PORTRAIT... COMPLETED

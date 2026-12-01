@@ -1,0 +1,98 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPad Pro 11-inch (M5) - iOS 27.2 - BAD5C9D5-2CB3-466D-8272-09ADD64A74E8
+ > Flow .kbd-search
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox})... COMPLETED
+Assert that "Activity" is visible... COMPLETED
+Run flow when id: search-tab is visible...
+Run flow when id: search-tab is visible... SKIPPED
+Run flow when ${FLOATING_TABS == 'true'} is true...
+  Run subflows/tab.yaml...
+    Run flow when ${FLOATING_TABS != 'true'} is true...
+    Run flow when false is true... SKIPPED
+    Run flow when ${FLOATING_TABS == 'true'} is true...
+      Assert that "(Show|Hide) Sidebar" is visible... COMPLETED
+      Wait for animation to end... COMPLETED
+    Run flow when true is true... COMPLETED
+    Run flow when id: ${TAB} is not visible and ${FLOATING_TABS == 'true'} is true...
+      Run show-sidebar.yaml...
+        Run flow when ${FLOATING_TABS == 'true'} is true...
+          Assert that "(Show|Hide) Sidebar" is visible... COMPLETED
+        Run flow when true is true... COMPLETED
+        Run flow when "Show Sidebar" is visible...
+          Tap on "Show Sidebar"... COMPLETED
+          Wait for animation to end... COMPLETED
+        Run flow when "Show Sidebar" is visible... COMPLETED
+      Run show-sidebar.yaml... COMPLETED
+      Assert that "${TAB}", id: place-row is visible... COMPLETED
+      Tap on "${TAB}", id: place-row... COMPLETED
+    Run flow when id: Search is not visible and true is true... COMPLETED
+    Run flow when "${TAB}", id: place-row is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true'} is true...
+    Run flow when "Search", id: place-row is visible and id: Search is not visible and true is true... SKIPPED
+    Wait for animation to end... COMPLETED
+  Run subflows/tab.yaml... COMPLETED
+Run flow when true is true... COMPLETED
+Assert that "Search Vespin" is visible... COMPLETED
+Take screenshot search-empty... COMPLETED
+Tap on "Search Vespin"... COMPLETED
+Run flow when "Speed up your typing.*" is visible...
+Run flow when "Speed up your typing.*" is visible... SKIPPED
+RIG: the software keyboard stands before the first inputText... COMPLETED
+Input text zzqx... COMPLETED
+Assert that "No results for “zzqx”" is visible... COMPLETED
+Take screenshot search-no-results... COMPLETED
+Erase text... COMPLETED
+Input text settings... COMPLETED
+Assert that "Commands" is visible... COMPLETED
+Assert that "Go to settings" is visible... COMPLETED
+Take screenshot search-go-to... COMPLETED
+Erase text... COMPLETED
+Input text rounding... COMPLETED
+Assert that "Ledger rounding" is visible... COMPLETED
+Assert that "Weekly digest email" is not visible... COMPLETED
+Scrolling DOWN until "Fix ledger rounding" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Take screenshot search-results... COMPLETED
+Erase text... COMPLETED
+Input text grace... COMPLETED
+Assert that "People" is visible... COMPLETED
+Assert that "Grace Hopper" is visible... COMPLETED
+Take screenshot search-people... COMPLETED
+Erase text... COMPLETED
+Input text deploy... COMPLETED
+Assert that "Check each deploy" is visible... COMPLETED
+Take screenshot search-automations... COMPLETED
+Erase text... COMPLETED
+Input text quarter close... COMPLETED
+Assert that "Quarter close: why the ledger rounds to even" is visible... COMPLETED
+Take screenshot search-older-found... COMPLETED
+Erase text... COMPLETED
+Input text rounding... COMPLETED
+Assert that "Ledger rounding" is visible... COMPLETED
+Scrolling UP until "Ledger rounding", Above "Fix ledger rounding" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Wait for animation to end... COMPLETED
+Tap on "Ledger rounding", Above "Fix ledger rounding"... COMPLETED
+Assert that "Created by .*" is visible... COMPLETED
+Take screenshot search-opened... COMPLETED
+Run flow when id: search-tab is visible...
+Run flow when id: search-tab is visible... SKIPPED
+Run flow when "rounding" is not visible...
+  Tap on "Search", Right of "Tasks"... FAILED
+Run flow when "rounding" is not visible... FAILED
+
+Element not found: Text matching regex: Search, Right of: "Tasks"
+
+Element with Text matching regex: Search, Right of: "Tasks" not found. Check the UI hierarchy in debug artifacts to verify if the element exists.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state.
+- This could be a real regression that needs to be addressed.
+
+==== Debug output (logs & screenshots) ====
+
+/Users/deanstratakos/vespin-ipad-agent/out/sjnat11439/p11439-ipad-light-search/2026-12-01_031223
