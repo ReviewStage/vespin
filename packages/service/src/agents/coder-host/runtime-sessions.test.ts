@@ -26,8 +26,8 @@ import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pi
 import { createTask } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
-import { messages } from "@repo/database/schemas/storage";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { conversations, messages } from "@repo/database/schemas/storage";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import {
   AGENT_MACHINE,
@@ -797,6 +797,37 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             rows.flatMap((row) => (row.parts as { type: string }[]).map((part) => part.type)),
             ["data-session-cleared"],
           );
+        }),
+    );
+
+    it.effect(
+      "a Stop and a retire of a session reach the harness its conversation now runs on, not the one its id was minted by, and an account that reaches no conversation recording it goes by the id",
+      () =>
+        Effect.gen(function* () {
+          const { owner, teammate, taskId } = yield* openTeam;
+          const stranger = yield* openGithubUser();
+          const onClaudeCode = yield* agentOn(owner, taskId, "claude_code");
+          const { claudeCode, codex, native } = runtimes();
+          const session = `${NATIVE_SESSION_PREFIX.claude_code}000000000001-${randomUUID()}`;
+          yield* claimRuntimeSession(
+            { userId: owner, conversationId: onClaudeCode.conversationId },
+            session,
+            new Date(0),
+          );
+          // The conversation moves to Codex while its session keeps the id Claude Code minted.
+          yield* (yield* Database)
+            .update(conversations)
+            .set({ runtime: CONVERSATION_RUNTIME.CODEX })
+            .where(eq(conversations.id, onClaudeCode.conversationId));
+
+          const sessions = yield* routedSessions(teammate).pipe(Effect.provide(native));
+          yield* sessions.cancel(session, "turn-1");
+          yield* sessions.reset(session);
+          assert.deepEqual([heard(codex), heard(claudeCode)], [["cancel", "reset"], []]);
+
+          const strangers = yield* routedSessions(stranger).pipe(Effect.provide(native));
+          yield* strangers.cancel(session, "turn-1");
+          assert.deepEqual([heard(codex), heard(claudeCode)], [["cancel", "reset"], ["cancel"]]);
         }),
     );
 

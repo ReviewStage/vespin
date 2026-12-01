@@ -30,7 +30,11 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { conversations } from "../schemas/storage.js";
-import { CONVERSATION_KIND } from "../storage-vocabulary.js";
+import {
+  CONVERSATION_KIND,
+  CONVERSATION_RUNTIME,
+  type ConversationRuntime,
+} from "../storage-vocabulary.js";
 import { agentReachableBy } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
 
@@ -142,6 +146,23 @@ const findReachableConversation = SqlSchema.findOneOption({
     ),
 });
 
+const findSessionRuntime = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, runtimeSessionId: Schema.String }),
+  Result: Schema.Struct({
+    runtime: Schema.NullOr(Schema.Literals(Object.values(CONVERSATION_RUNTIME))),
+  }),
+  execute: ({ userId, runtimeSessionId }) =>
+    Database.use((db) =>
+      db
+        .select({ runtime: conversations.runtime })
+        .from(conversations)
+        .where(
+          and(eq(conversations.runtimeSessionId, runtimeSessionId), reachableConversation(userId)),
+        )
+        .limit(1),
+    ),
+});
+
 const claimSession = SqlSchema.void({
   Request: ClaimSchema,
   execute: (claim) =>
@@ -243,6 +264,20 @@ export function recordedRuntimeSession(
 ): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
   return Effect.map(findStandingSession(target), (row) =>
     Option.isSome(row) ? (row.value.runtimeSessionId ?? undefined) : undefined,
+  );
+}
+
+/**
+ * The runtime of the conversation the account reaches that records this
+ * session, where one does and names a runtime: none for a session no such
+ * conversation records, and for a conversation from before the column.
+ */
+export function recordedSessionRuntime(
+  userId: string,
+  runtimeSessionId: string,
+): Effect.Effect<ConversationRuntime | undefined, StoreFailure, DatabaseServices> {
+  return Effect.map(findSessionRuntime({ userId, runtimeSessionId }), (row) =>
+    Option.isSome(row) ? (row.value.runtime ?? undefined) : undefined,
   );
 }
 
