@@ -124,6 +124,7 @@ const LINE_SEPARATOR = " · ";
 const PAYER_WORDS = {
   [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: "Claude plan",
   [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: "Codex plan",
+  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: "Google AI plan",
   [AGENT_PAYER.APP]: `${PRODUCT_NAME}'s API key`,
   [AGENT_PAYER.MAC_SIGN_IN]: "Mac's sign-in",
 } as const satisfies Record<Exclude<AgentPayer, typeof AGENT_PAYER.API_KEY>, string>;
@@ -132,6 +133,7 @@ const PAYER_WORDS = {
 const PLAN_PAYER_KIND = {
   [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
   [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: PROVIDER_KEY_KIND.GEMINI_PLAN,
 } as const satisfies Partial<Record<AgentPayer, ProviderKeyKind>>;
 
 type PlanPayer = keyof typeof PLAN_PAYER_KIND;

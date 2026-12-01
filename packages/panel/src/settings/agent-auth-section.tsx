@@ -124,6 +124,7 @@ import {
   useAppStateSlice,
 } from "../use-app-state.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
+import { GeminiPlanRow } from "./gemini-plan.js";
 import { ReadFailed } from "./marks.js";
 
 /**
@@ -184,7 +185,9 @@ import { ReadFailed } from "./marks.js";
  * Add opening a key's paste at once, with no plan to choose. Gemini's card
  * is drawn alike where any workspace the account is in has Gemini on
  * (`EXPERIMENT.GEMINI`), since a key is the member's own and launching on
- * it is each workspace's to allow.
+ * it is each workspace's to allow. Under its keys stands its Google AI
+ * plan's row (`gemini-plan.tsx`), connected through `agy`'s own login rather
+ * than the plans' shared rows, its login one more of the page's open steps.
  *
  * Disconnecting a plan or removing a key asks first, over the window
  * (`ConfirmDialog`).
@@ -1379,6 +1382,14 @@ function HarnessCredentials({
           })}
         />
       )}
+      {provider === PROVIDER_KEY_PROVIDER.GOOGLE ? (
+        <GeminiPlanRow
+          answer={answer}
+          open={open?.steps === STEPS.ADD}
+          onOpen={() => onOpen({ steps: STEPS.ADD })}
+          onClose={onClose}
+        />
+      ) : null}
       {order.refused === undefined ? null : (
         <SettingsLine>
           <State ok={false}>{order.refused}</State>
@@ -1484,8 +1495,8 @@ function CredentialLists({
 }): React.JSX.Element {
   // Note that Cursor's card stands only for an account trying Cursor, as nothing else of Cursor stands for one that is not.
   const cursorOn = useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.CURSOR) });
-  // Note that Gemini's card stands where any workspace the account is in has Gemini on, since its key is the member's own.
 
+  // Note that Gemini's card stands where any workspace the account is in has Gemini on, since its key is the member's own.
   const geminiOn = useQuery({
     ...appStateQuery,
     select: selectExperimentInAnyWorkspace(EXPERIMENT.GEMINI),
@@ -1504,6 +1515,12 @@ function CredentialLists({
   });
 
   const [open, setOpen] = useState<OpenSteps | undefined>(undefined);
+  const geminiShown = signedIn && geminiOn.data === true;
+
+  // Note that Gemini's plan login is put away whenever its card goes, signed out or Gemini turned off, so it never starts again unasked as the card comes back.
+  useEffect(() => {
+    if (!geminiShown && open?.provider === PROVIDER_KEY_PROVIDER.GOOGLE) setOpen(undefined);
+  }, [geminiShown, open?.provider]);
 
   if (!signedIn) {
     return (

@@ -31,10 +31,11 @@ export const GOAL_REACH = {
 
 export type GoalReach = (typeof GOAL_REACH)[keyof typeof GOAL_REACH];
 
-/** The subscription a harness may run on beside API keys: Claude's setup-token or Codex's ChatGPT sign-in. */
+/** The subscription a harness may run on beside API keys: Claude's setup-token, Codex's ChatGPT sign-in, or `agy`'s Google sign-in. */
 type PlanKind =
   | typeof PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
-  | typeof PROVIDER_KEY_KIND.CHATGPT_OAUTH;
+  | typeof PROVIDER_KEY_KIND.CHATGPT_OAUTH
+  | typeof PROVIDER_KEY_KIND.GEMINI_PLAN;
 
 /** What every client and the service know of a harness. */
 export interface HarnessSpec {
@@ -129,7 +130,7 @@ export const HARNESS_SPEC = {
       limit: USAGE_LIMIT_AGENT.CURSOR,
     },
   },
-  // Note that Gemini stands behind `EXPERIMENT.GEMINI` while it is built: its plan comes with its plans' sign-in, and its Mac with the Mac's runner.
+  // Note that Gemini stands behind `EXPERIMENT.GEMINI` while it is built, and its Mac comes with the Mac's runner.
   [RUNNER_HARNESS.GEMINI]: {
     name: "Gemini",
     shortName: "Gemini",
@@ -137,7 +138,7 @@ export const HARNESS_SPEC = {
     modes: EVERY_MODE,
     goal: GOAL_REACH.NONE,
     runs: { fast: false, ultrafast: false, contextWindow: false },
-    plan: undefined,
+    plan: PROVIDER_KEY_KIND.GEMINI_PLAN,
     keyName: "Gemini API key",
     onMac: false,
     notices: {
@@ -159,6 +160,7 @@ const PROVIDER_HARNESS: ReadonlyMap<ModelProvider, Harness> = new Map(
 const PLAN_PAYER = {
   [PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN]: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
   [PROVIDER_KEY_KIND.CHATGPT_OAUTH]: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+  [PROVIDER_KEY_KIND.GEMINI_PLAN]: AGENT_PAYER.GEMINI_SUBSCRIPTION,
 } as const satisfies Record<PlanKind, AgentPayer>;
 
 /** The harness a provider's models run on, whoever pays: a model's provider decides an agent's harness. */

@@ -154,6 +154,9 @@ const IOS = {
   AGENT_KEYS: notYet(
     "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
   ),
+  GEMINI_PLAN: notYet(
+    "Gemini's plan connects from the desktop's and the web's Settings while Gemini is built behind its experiment",
+  ),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
   SOUNDS: byDesign("The phone plays only its push sound, never the account's chosen sounds"),
   TASKS: notYet("iOS v1's Tasks tab and task page don't offer this yet"),
@@ -236,6 +239,10 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.CHATGPT_DEVICE_START]: EVERYWHERE,
   [PORT_ACT_KIND.CHATGPT_DEVICE_WAIT]: EVERYWHERE,
   [PORT_ACT_KIND.CHATGPT_DEVICE_CANCEL]: EVERYWHERE,
+  [PORT_ACT_KIND.GEMINI_PLAN_START]: panel(IOS.GEMINI_PLAN),
+  [PORT_ACT_KIND.GEMINI_PLAN_WAIT]: panel(IOS.GEMINI_PLAN),
+  [PORT_ACT_KIND.GEMINI_PLAN_CODE]: panel(IOS.GEMINI_PLAN),
+  [PORT_ACT_KIND.GEMINI_PLAN_CANCEL]: panel(IOS.GEMINI_PLAN),
   [PORT_ACT_KIND.GITHUB_TOKEN_FOLLOW]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.GITHUB_TOKEN_RETRY]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.GITHUB_TOKEN_SAVE]: panel(IOS.SETTINGS),
