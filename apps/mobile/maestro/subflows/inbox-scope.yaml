@@ -1,23 +1,62 @@
 # inbox-scope.yaml -- shows Activity's scope `SCOPE` names (Questions, Open, All, or Reminders), from the scope `SHOWN` names: by its segment where the scopes stand as the segmented control under the title, as in a compact window, or else by the menu picker a split view's narrow list column stands them in, opened first by its button, which names the scope shown.
 #
 # Note that the scopes stand as the list's first row, so a list scrolled
-# down is drawn back up until they show, at the window's leading edge, where
-# an iPad's list column stands and a scroll at the window's middle would
-# move the page beside it (`to-row.yaml`). Then the way is chosen by what
-# the screen shows rather than by the device, since an iPad and an unfolded
-# iPhone Duo alike stand the picker: where `SCOPE` stands, it is a segment.
+# down is drawn back up until they show, in the list itself: an iPad's list
+# column starts at the window's edge with the sidebar hidden (the system's
+# button reads Show Sidebar), so the swipe stands at 15%, and runs from 27%
+# to 54% of a landscape window with the sidebar standing before it (Hide
+# Sidebar), so the swipe stands at 40%, as `to-row.yaml` places its swipes.
+# Then it is drawn down twice more, because a row under the bar's own
+# controls still reads as visible, and a tap on the picker there pressed
+# Show Sidebar instead (vjb2r4d). Then the way is chosen by what the screen
+# shows rather than by the device, since an iPad and an unfolded iPhone Duo
+# alike stand the picker: where `SCOPE` stands, it is a segment.
 appId: dev.vespin.ios
 ---
-- repeat:
-    times: 20
-    while:
-      notVisible: ${SHOWN}
+- runFlow:
+    when:
+      notVisible: "Hide Sidebar"
     commands:
-      - swipe:
-          start: "15%, 40%"
-          end: "15%, 80%"
-          duration: 600
-      - waitForAnimationToEnd
+      - repeat:
+          times: 20
+          while:
+            notVisible: ${SHOWN}
+          commands:
+            - swipe:
+                start: "15%, 40%"
+                end: "15%, 80%"
+                duration: 600
+            - waitForAnimationToEnd
+      - repeat:
+          times: 2
+          commands:
+            - swipe:
+                start: "15%, 40%"
+                end: "15%, 80%"
+                duration: 600
+            - waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "Hide Sidebar"
+    commands:
+      - repeat:
+          times: 20
+          while:
+            notVisible: ${SHOWN}
+          commands:
+            - swipe:
+                start: "40%, 40%"
+                end: "40%, 80%"
+                duration: 600
+            - waitForAnimationToEnd
+      - repeat:
+          times: 2
+          commands:
+            - swipe:
+                start: "40%, 40%"
+                end: "40%, 80%"
+                duration: 600
+            - waitForAnimationToEnd
 - runFlow:
     when:
       notVisible: ${SCOPE}
