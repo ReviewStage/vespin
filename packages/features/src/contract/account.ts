@@ -27,8 +27,9 @@
  * write refuses a value its key does not hold, or a workspace named for a
  * choice of the account's or none for a workspace's, as invalid, and a
  * workspace the account is not in as not found. A memory's keep
- * and search are refused as off while the member has Memory off, and a
- * workspace the account is not in as not found; a keep also refuses a
+ * and search refuse a workspace the account is not in as not found, and a
+ * service from before Memory left Experimental refused them as off while
+ * the workspace had it off; a keep also refuses a
  * correction of a memory gone as not found, words that look like a
  * credential, and one past the workspace's bound, and is refused under its
  * method by a service from before it, which served the path's read and

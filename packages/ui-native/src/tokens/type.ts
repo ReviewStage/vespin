@@ -22,6 +22,10 @@ export const TYPE_ROLE = {
   TIME: "footnote",
   /** A list's group header: the footnote style, 13 pt. */
   GROUP_HEADER: "footnote",
+  /** A row's end count of what needs you (`NeedsYouDot`'s count): the footnote style, 13 pt, set in semibold in its capsule. */
+  COUNT: "footnote",
+  /** A kind's badge after a name (`KindBadge`), MANAGER or AGENT: the second caption style, 11 pt, in capitals set in semibold, as Slack's APP badge stands. */
+  BADGE: "caption2",
   /** A group's head over rows on the lead column (`SECTION_LOOK.GROUP`), as Home's sections: the body style, 17 pt, set in bold. */
   SECTION_HEAD: "body",
   /** A screen's own title, inline in its bar. */

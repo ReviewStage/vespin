@@ -1,0 +1,6 @@
+-- Expand step of dropping "slack_agent_thread"."working_ts": the module no longer declares it, and nothing
+-- has written or read it since the bot stopped marking a thread's working message 👀 (#10182). Note that the
+-- column itself stays one deployment longer, because a build migrates while the deployment before it still
+-- serves and Drizzle names every declared column in an insert; a later release's migration drops it
+-- (apps/web/server/README.md, "Dropping a column ... takes two deployments"). It is nullable, so this
+-- deployment's inserts, which name it no longer, still succeed while it stands. No trigger or view names it.

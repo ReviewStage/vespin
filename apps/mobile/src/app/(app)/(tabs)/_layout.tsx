@@ -86,8 +86,11 @@ function useInboxListStands(segments: readonly string[]): boolean {
 // takes no `prominent`). Note that the bar holds no round + for New task, which
 // held that round slot on iOS 27 and pushed Search in among the tabs, where
 // four labeled tabs left the Inbox's count under the selected tab's glass
-// (the developer, Nov 24, 2026); New task is the compose button on every tab
-// root's bar instead (`useComposeAction`), as Mail and Messages stand it.
+// (the developer, Nov 24, 2026); New task floats over the bar instead, as a
+// round of the system's glass at the trailing foot of Home's, DMs' and
+// Activity's own lists (`NewTaskFloatingAction`, round 4), as Slack stands
+// its compose over its tabs, and stays the compose on Search's and
+// Automations' bars (`useComposeAction`).
 //
 // The bar is `sidebarAdaptable` on an iPhone, as Apple's tab sidebar
 // guidance has it: folded, iOS 27 stands the Duo's tabs as a glass rail on
@@ -159,9 +162,9 @@ function PlacesSlot() {
   const router = useRouter();
   const onInbox = iosTabOfGroup(tabGroupOf(segments)) === IOS_TAB.INBOX;
 
-  // Note that the Inbox turned off while it stands gives way to Tasks, as the iPhone's tab bar moves off a tab it hides, since the sidebar no longer offers it; it is heard once a sheet over it, such as Settings, has gone, as the route under the sheet comes back to stand.
+  // Note that the Inbox turned off while it stands gives way to Tasks, as the iPhone's tab bar moves off a tab it hides, since the sidebar no longer offers it: by the same navigation the sidebar's Tasks row makes, heard only while a place's own route is focused, so never under a sheet such as Settings, only once it has gone.
   useEffect(() => {
-    if (!inboxShown && onInbox) router.replace(SPLIT_TAB.TASKS);
+    if (!inboxShown && onInbox) router.navigate(SPLIT_TAB.TASKS);
   }, [inboxShown, onInbox, router]);
 
   return <Slot />;

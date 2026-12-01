@@ -14,7 +14,7 @@ import { keepAwakeChoices } from "../keep-awake-record.js";
  * goes with the host however it ends, and the hold is the process's life:
  * started where the Mac should stay awake, and stopped where it no longer
  * should. Note that a runner stays up between an agent's turns while it is
- * warm (`@repo/service`'s `RUNNER_WARM`), so "while agents work" spans those
+ * warm (`@repo/agent-runner`'s `RUNNER_WARM`), so "while agents work" spans those
  * waits, and a message sent from a phone in them still finds the Mac awake.
  * Whether the Mac is plugged in is read from `pmset` every `POWER_EVERY`,
  * and only while the choice asks it.

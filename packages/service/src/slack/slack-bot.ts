@@ -100,6 +100,7 @@ const SLACK_METHOD = {
   CONVERSATIONS_LIST: "conversations.list",
   CONVERSATIONS_JOIN: "conversations.join",
   CONVERSATIONS_LEAVE: "conversations.leave",
+  CONVERSATIONS_OPEN: "conversations.open",
   REACTIONS_ADD: "reactions.add",
   REACTIONS_REMOVE: "reactions.remove",
   FILES_GET_UPLOAD_URL_EXTERNAL: "files.getUploadURLExternal",
@@ -219,11 +220,11 @@ export interface SlackWorkspaceBot {
   readonly connected: boolean;
   /** The team the workspace's bot token answers for, as `auth.test` says. */
   readonly team: Effect.Effect<SlackTeam, SlackBotFailure>;
-  /** Writes to the member directly, in the thread under the DM `thread` names where given, where the workspace's bot is connected and their email matches someone in its team; nothing otherwise, or where anything failed. */
+  /** Writes to the member in the bot's own DM with them, under the message `threadTs` names there where given, where the workspace's bot is connected and their email matches someone in its team; nothing otherwise, or where anything failed. */
   readonly dm: (
     userId: string,
     content: SlackMessageContent,
-    thread?: SlackMessage,
+    threadTs?: string,
   ) => Effect.Effect<Option.Option<SlackMessage>, never, DatabaseServices>;
   /** The member of the workspace a Slack user of its connected team is, by the id kept for them or through a Slack account a member connected themselves; nothing where neither finds one. */
   readonly memberOf: (
@@ -325,6 +326,9 @@ const LookupSchema = Schema.Struct({ user: Schema.Struct({ id: Schema.String }) 
 
 /** `chat.postMessage`'s answer, as far as it is read. */
 const PostedSchema = Schema.Struct({ channel: Schema.String, ts: Schema.String });
+
+/** `conversations.open`'s answer, as far as it is read. */
+const OpenedSchema = Schema.Struct({ channel: Schema.Struct({ id: Schema.String }) });
 
 /** `conversations.replies`' answer, as far as it is read. */
 const RepliesSchema = Schema.Struct({
@@ -748,7 +752,7 @@ function slackWorkspaceBotOver(
         }),
       ),
     ),
-    dm: (userId, content, thread) =>
+    dm: (userId, content, threadTs) =>
       Effect.gen(function* () {
         const installation = yield* workspaceSlackInstallation(organizationId);
 
@@ -763,11 +767,15 @@ function slackWorkspaceBotOver(
 
         if (Option.isNone(slackId)) return Option.none<SlackMessage>();
 
-        // Note that a user id as the channel writes to the bot's own conversation with them.
+        // Note that we open the DM rather than posting to the user id, because Slack posts a message
+        // to a user id that carries its own name and picture in their Slackbot conversation.
+        const opened = yield* api(SLACK_METHOD.CONVERSATIONS_OPEN, { users: slackId.value }).pipe(
+          Effect.flatMap(readAnswer(SLACK_METHOD.CONVERSATIONS_OPEN, OpenedSchema)),
+        );
+
         const posted = yield* api(SLACK_METHOD.CHAT_POST_MESSAGE, {
-          ...(thread === undefined
-            ? { channel: slackId.value }
-            : { channel: thread.channel, thread_ts: thread.ts }),
+          channel: opened.channel.id,
+          ...(threadTs === undefined ? undefined : { thread_ts: threadTs }),
           ...postArgs(content, customizes),
         });
 

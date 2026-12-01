@@ -3,18 +3,16 @@
 // Note that it is drawn of React Native views, the faces alone SwiftUI's in a host of their own, because the transcript it stands in is React Native's own list (`AgentTranscript`) and no system piece draws a chat's row.
 
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
-import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import { SymbolView } from "expo-symbols";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import { GLYPH, glyphSymbol } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { Avatar, ManagerFace } from "./marks.js";
 import { MetaReason } from "./meta-reason.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
+import { type MessageReminded, NativeReminderMark } from "./reminder-mark.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -47,7 +45,6 @@ const styles = StyleSheet.create({
     paddingVertical: SPACE.TIGHT,
     borderRadius: RADIUS.BLOCK,
   },
-  reminder: { flexDirection: "row", alignItems: "center", gap: 4 },
   seat: { width: CHANNEL_SEAT },
   body: { flex: 1, minWidth: 0, gap: SPACE.TIGHT },
   head: { flexDirection: "row", alignItems: "baseline", gap: SPACE.TIGHT + 2 },
@@ -171,7 +168,7 @@ export function ChannelMessage({
   opens,
   stamp,
   onOpenLink,
-  reminded = false,
+  reminded,
   children,
 }: {
   readonly sender: ChatSender;
@@ -181,8 +178,8 @@ export function ChannelMessage({
   readonly onOpenLink?: ((address: string) => void) | undefined;
   /** When it was sent, as its head says it; none where it is not known. */
   readonly stamp?: string | undefined;
-  /** Whether the reader's reminder on its thread stands on it and came due. */
-  readonly reminded?: boolean | undefined;
+  /** The reader's reminder on its thread, where it stands on it and came due; none otherwise. */
+  readonly reminded?: MessageReminded | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
@@ -222,30 +219,21 @@ export function ChannelMessage({
     </View>
   );
 
-  if (!reminded) return seated;
+  if (reminded === undefined) return seated;
 
   return (
     <View style={[styles.reminded, { backgroundColor: colors.ATTENTION_TINT }]}>
-      <ReminderLine />
+      <ReminderLine reminded={reminded} />
       {seated}
     </View>
   );
 }
 
-/** The quiet line over a message the reader's reminder came due on: the clock and Reminder, in the muted ink, past the seat where the words start. */
-function ReminderLine() {
-  const colors = useColors();
-  const size = useScaledSize(ROLE_SIZE.TIME);
-
+/** The quiet line over a message the reader's reminder came due on: the clock, Reminder, and when it was for, in the muted ink, past the seat where the words start. */
+function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
-    <View style={[styles.reminder, { paddingStart: CHANNEL_SEAT }]}>
-      <SymbolView
-        name={glyphSymbol(GLYPH.TIME)}
-        size={size}
-        tintColor={colors.TEXT_MUTED}
-        accessibilityElementsHidden
-      />
-      <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{REMIND_WORDS.DUE}</Text>
+    <View style={{ paddingStart: CHANNEL_SEAT }}>
+      <NativeReminderMark at={reminded.at} onRemove={reminded.onRemove} />
     </View>
   );
 }

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import type {
-  GitHubRepositoryIssueAnswer,
-  GitHubRepositoryPullRequestAnswer,
+import {
+  CALL_FAULT,
+  type GitHubRepositoryIssueAnswer,
+  type GitHubRepositoryPullRequestAnswer,
 } from "@repo/features";
 import { BROWSER_TABS_PLACE } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
@@ -17,6 +18,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { ISSUE_STATE } from "@repo/features/github-repositories-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
@@ -3392,19 +3394,30 @@ it.effect(
 );
 
 it.effect(
-  "a list that could not be read says so beside what it drew and is read again, and a read refused as signed out ends the follow",
+  "a list that could not be read says so beside what it drew, with what failed beneath it, and is read again, and a read refused as signed out ends the follow",
   () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(LIVE_NOW);
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      service.live.list.refuse({ failure: TASK_CALL_FAILURE.UNANSWERED });
+      // A read the network cut off, as a Mac waking from sleep sends before its network is back.
+      const unanswered = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK };
+      service.live.list.refuse({ failure: TASK_CALL_FAILURE.UNANSWERED, cause: unanswered });
       const { call, last, settled } = yield* subject(service);
 
       yield* call("TASKS_REFRESH", undefined);
       yield* settled;
       assert.equal(last()?.listStatus, TASKS_READ.FAILED);
+      // The window reports the failure under what failed beneath it, so a read that got no answer opens no issue.
+      assert.deepEqual(last()?.listFailure, unanswered);
       // A read that failed leaves whether the service answers to the network watch, since a refused read was still answered.
       assert.equal(last()?.live, undefined);
+
+      // The service's own failure on the retry takes its place, so the window reports it as the app's.
+      const errored = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 503 };
+      service.live.list.refuse({ failure: TASK_CALL_FAILURE.UNANSWERED, cause: errored });
+      yield* TestClock.adjust(Duration.seconds(5));
+      yield* settled;
+      assert.deepEqual(last()?.listFailure, errored);
 
       service.live.list.refuse(undefined);
       yield* TestClock.adjust(Duration.seconds(5));
@@ -3414,6 +3427,7 @@ it.effect(
         issues: [],
       });
       assert.equal(last()?.listStatus, TASKS_READ.READY);
+      assert.equal(last()?.listFailure, undefined);
       assert.equal(last()?.live, HOST_LIVE.LIVE);
       assert.equal(last()?.tasks[0]?.name, "Teammate invitations, live");
 

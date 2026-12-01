@@ -89,7 +89,7 @@ export type HostPairingCode = Omit<HostPairingStartAnswer, "pollSecret">;
 export interface HostConnectInput {
   readonly stateRoot: string;
   readonly serviceOrigin: string;
-  /** The box's own name, as the approve screen and the Hosts list show it. */
+  /** The box's own name, as the approve screen and Settings › Machines show it. */
   readonly name: string;
   readonly platform: DevicePlatform;
   readonly arch: DeviceArch;

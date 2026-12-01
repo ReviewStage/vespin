@@ -1,11 +1,11 @@
 import { FILE_ICON_INK, MANAGER_FACE_FILL } from "@repo/brand/palette";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
+import { glyphKey } from "@repo/features/section-icon-model";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { icons, type LucideIcon } from "../../icons/icons.js";
-import { glyphKey } from "../../section-icon-model.js";
 import { MANAGER_FACE_CHARACTER_DRAWING } from "./manager-face-characters.js";
 
 /**
@@ -24,8 +24,8 @@ import { MANAGER_FACE_CHARACTER_DRAWING } from "./manager-face-characters.js";
  * Lucide does not know, is drawn as its character, which every face keeps.
  */
 
-/** The picture's side in pixels, as Slack asks an avatar to be at least. */
-const MANAGER_FACE_PICTURE_SIDE = 256;
+/** The picture's side in pixels, the 512 Slack recommends for an avatar, so it stays sharp on a high-density screen. */
+const MANAGER_FACE_PICTURE_SIDE = 512;
 
 /** What the picture is, named for a reader who cannot see it. */
 const PICTURE_TITLE = "A Manager's face";
@@ -33,7 +33,7 @@ const PICTURE_TITLE = "A Manager's face";
 /** The picture's own box, every drawing below placed in it. */
 const BOX = 100;
 
-/** An emoji's side, about two thirds of its disc as the window's face draws it, so the fill rings it. */
+/** An emoji's side in the box's units, drawn from its vector, about two thirds of its disc as the window's face draws it, so the fill rings it. */
 const EMOJI_SIDE = 64;
 
 /** How far a glyph stands in from the picture's edge, so Slack's rounded corner never clips its strokes. */

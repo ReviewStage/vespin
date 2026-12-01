@@ -29,9 +29,6 @@ import {
   REVIEW_COMMENT_MODE,
 } from "@repo/features/pull-request-write-wire";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
-import { appSettingsWire, experimentsOn, settingsView } from "@repo/settings/testing";
 import { TextSelection } from "@tiptap/pm/state";
 import { act, createElement, useState } from "react";
 import { test, vi } from "vitest";
@@ -48,7 +45,6 @@ import {
   CHARLES_ON_GITHUB,
   CHECKS,
   CONVERSATION,
-  changesOf,
   checksGlyph,
   choose,
   controlAnswering,
@@ -67,7 +63,6 @@ import {
   PAGE,
   PULL_REQUEST,
   PULL_REQUEST_KEY,
-  partsOf,
   pillOf,
   pressAction,
   pressBox,
@@ -89,14 +84,12 @@ import {
   world,
   writeBox,
 } from "../testing/agent-pull-request-tab.js";
-import { fakeAppBridge, fakeAppBridgeCalls } from "../testing/app-bridge.js";
 import { copyingInto, DESKTOP_LINKS, fakeAppPlatform } from "../testing/app-platform.js";
 import { handSettings } from "../testing/app-state.js";
 import { restOn } from "../testing/hint-rest.js";
 import { chooseMenuItem } from "../testing/phone-head.js";
 import { newestToastAction, newestToastSays } from "../testing/toast.js";
 import { keepViewChoices } from "../testing/view-choices.js";
-import { windowRouter } from "../testing/window-router.js";
 import { PullRequestTab } from "./agent-pull-request-tab.js";
 import { PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-model.js";
 import { type ThreadReveal, ThreadRevealProvider } from "./thread-reveal.js";
@@ -593,55 +586,6 @@ test("an open pull request GitHub holds in its merge queue says Queued and its p
     assert.equal(standing(open), "Open", "out of the queue the pill says where it stands"),
   );
   assert.deepEqual(offered(open), ["Convert to draft", "Close pull request"]);
-});
-
-test("with the Merge queue experiment on, a queued pull request's pill offers View merge queue first, which opens the listed workspace's Merge queue page on that pull request", async () => {
-  const earlier = fakeAppBridgeCalls().requestAppState ?? assert.fail("the document is handed");
-
-  const acme = {
-    id: "workspace-acme",
-    name: "Acme",
-    slug: "acme",
-    role: WORKSPACE_ROLE.MEMBER,
-    github: null,
-  };
-
-  fakeAppBridge({
-    ...fakeAppBridgeCalls(),
-    requestAppState: async () => {
-      const state = await earlier();
-
-      return {
-        ...state,
-        settings: appSettingsWire(
-          settingsView({ experiments: experimentsOn(EXPERIMENT.MERGE_QUEUE) }),
-        ),
-        tasks: { ...state.tasks, workspaces: [acme] },
-      };
-    },
-  });
-  const router = windowRouter();
-
-  const control = merging(MERGE_STATE.CLEAN, {
-    queue: true,
-    queued: { position: 2 },
-    autoMerge: { method: null },
-  });
-
-  world.drawnParts = partsOf.get(control) ?? world.drawnParts;
-  world.drawnChanges = changesOf.get(control) ?? world.drawnChanges;
-
-  const tab = await drawn(
-    router.provide(createElement(Switching, { control, first: PULL_REQUEST_VIEW.CONVERSATION })),
-  );
-
-  await vi.waitFor(() =>
-    assert.deepEqual(offered(tab), ["View merge queue", "Close pull request"]),
-  );
-  await pressAction(tab, "View merge queue");
-
-  const { pathname, search } = router.history.location;
-  assert.deepEqual([pathname, new URLSearchParams(search).get("pr")], ["/acme/merge-queue", PAGE]);
 });
 
 test("a pull request published as queued says Queued in the pill while its own read is out, and its place once it lands", async () => {

@@ -1,6 +1,9 @@
 import type { HostedInstalledSkillClient } from "@repo/features/installed-skill-client";
 import { INSTALLED_SKILLS_READ } from "@repo/features/installed-skill-live";
-import type { installedSkillInstallAnswerSchema } from "@repo/features/installed-skill-route-wire";
+import type {
+  installedSkillInstallAnswerSchema,
+  installedSkillWrittenAnswerSchema,
+} from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { declaredWrite, type EntityPool } from "@repo/sync";
 import { Effect, type Scope } from "effect";
@@ -20,7 +23,7 @@ import type { HeldSlice } from "./live-collection.js";
 import type { RunMode } from "./run-mode.js";
 
 /**
- * compose-installed-skills.ts -- the skills the account installs, held for the windows that draw them and asked of the service on the window's behalf: one read, a paste previewed and installed, a skill's folder brought in from a Mac, or one removed.
+ * compose-installed-skills.ts -- the skills the account installs, held for the windows that draw them and asked of the service on the window's behalf: one read, a paste drafted into the form, a skill created or changed from it, a paste previewed and installed, a skill's folder brought in from a Mac, or one removed.
  *
  * What Settings › Skills draws, a workspace's skills beside the account's
  * own, it holds (`heldSlice`): the host follows them on the service's live
@@ -32,7 +35,7 @@ import type { RunMode } from "./run-mode.js";
  * holds anew (`open`).
  *
  * A removal is a write declared there, drawn over every held read of the
- * skill the moment it is asked; an install draws from its answer, since
+ * skill the moment it is asked; an install, a create, and a change draw from their answers, since
  * only the service reads what it installs. Each answers the service's answer whole, as the window's view of
  * it: the answer, or why there is none, with the skill it names. A skill
  * read whole and a preview are fetched and held nowhere. Behind a closed account gate, or on a run that
@@ -42,7 +45,15 @@ import type { RunMode } from "./run-mode.js";
 /** The service's side of installed skills, as this concern asks it. */
 export type InstalledSkillsClient = Pick<
   HostedInstalledSkillClient,
-  "liveRead" | "read" | "preview" | "install" | "importFolder" | "remove"
+  | "liveRead"
+  | "read"
+  | "draft"
+  | "create"
+  | "update"
+  | "preview"
+  | "install"
+  | "importFolder"
+  | "remove"
 >;
 
 export interface InstalledSkillsDependencies {
@@ -70,6 +81,9 @@ const UNANSWERED = { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED } as const
 /** The skills an install or a folder brought in made, and the transaction they were written in. */
 type InstalledSkillsMade = typeof installedSkillInstallAnswerSchema.Type;
 
+/** The skill a form created or changed, and the transaction it was written in. */
+type InstalledSkillWritten = typeof installedSkillWrittenAnswerSchema.Type;
+
 /** Why a write made no skills, as every failure the window hears says it. */
 interface Unmade {
   readonly failure: string;
@@ -78,6 +92,11 @@ interface Unmade {
 /** Whether a write's answer is the skills it made, rather than why it made none. */
 function madeSkills(view: InstalledSkillsMade | Unmade): view is InstalledSkillsMade {
   return "skills" in view;
+}
+
+/** Whether a form's write answered the skill it wrote, rather than why it wrote none. */
+function wroteSkill(view: InstalledSkillWritten | Unmade): view is InstalledSkillWritten {
+  return "skill" in view;
 }
 
 export function composeInstalledSkills(
@@ -147,10 +166,26 @@ function composed(
       return view;
     });
 
+  /** The skill a form created or changed, drawn as an install's are. */
+  const drawnWritten = <View extends Unmade>(write: Effect.Effect<View | InstalledSkillWritten>) =>
+    Effect.gen(function* () {
+      const view = yield* write;
+
+      if (wroteSkill(view)) {
+        yield* pool.write(SKILL_MADE, { row: skillRowOf(view.skill), txid: view.txid });
+      }
+
+      return view;
+    });
+
   /** The installed skills' plain asks and live follow, answered as the panel's port asks them (`INSTALLED_SKILL_ACTS`, `INSTALLED_SKILL_FOLLOWS`). */
   const acts: InstalledSkillsComposer["acts"] = {
     INSTALLED_SKILLS_READ: ({ skillId }) => asked(client.read(skillId)),
     INSTALLED_SKILLS_PREVIEW: ({ workspaceId, text }) => asked(client.preview(workspaceId, text)),
+    INSTALLED_SKILLS_DRAFT: (draft) => asked(client.draft(draft)),
+    INSTALLED_SKILLS_CREATE: (made) => drawnWritten(asked(client.create(made))),
+    INSTALLED_SKILLS_UPDATE: ({ skillId, form }) =>
+      drawnWritten(asked(client.update(skillId, form))),
     INSTALLED_SKILLS_INSTALL: (install) => drawnMade(asked(client.install(install))),
     INSTALLED_SKILLS_IMPORT: (folder) => drawnMade(asked(client.importFolder(folder))),
     INSTALLED_SKILLS_REMOVE: declaredWrite(

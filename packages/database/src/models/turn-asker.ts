@@ -1,3 +1,4 @@
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { and, asc, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -33,6 +34,13 @@ import type { ConversationTarget } from "./writer.js";
  * agent it starts on a wakeup or a GitHub event belongs to the member whose
  * work it carries on; its owner stands in only where no member ever wrote.
  * Note that a wakeup's line is the agent's own, which asks nothing.
+ *
+ * A Manager's ask that names no one waits on the turn's asker too
+ * (`askAddressee`), but never on the starter of another Manager whose line
+ * opened the turn: that Manager is shared and was most likely answering
+ * this one, so the agent's own starter stands in. Note that only the ask's
+ * addressee reads it so, since what a turn may reach or act with (its
+ * integrations, its machines) still answers the member behind that line.
  */
 
 /** The conversation a worker was delegated from, through which its own agent is read. */
@@ -53,6 +61,7 @@ const findAsker = SqlSchema.findOneOption({
     starter: Schema.String,
     asker: Schema.NullOr(Schema.String),
     lastMember: Schema.NullOr(Schema.String),
+    byManager: Schema.Boolean,
   }),
   execute: ({ userId, conversationId }) =>
     Database.use((db) => {
@@ -105,6 +114,7 @@ const findAsker = SqlSchema.findOneOption({
             starter: agentTable.userId,
             asker: member.userId,
             lastMember: sql<string | null>`(${lastMemberLine})`,
+            byManager: sql<boolean>`coalesce(${sendingAgent.kind} = ${AGENT_KIND.MANAGER}, false)`,
           })
           .from(conversations)
           .leftJoin(parent, eq(parent.id, conversations.parentConversationId))
@@ -181,6 +191,23 @@ export function startAsker(
     Option.match({
       onNone: () => target.userId,
       onSome: ({ starter, asker, lastMember }) => asker ?? lastMember ?? starter,
+    }),
+  );
+}
+
+/**
+ * Whom a Manager's ask that names no one waits on, as the module says: the
+ * turn's asker, but its starter where another Manager's line opened the
+ * turn; the conversation's own account where it is no agent's.
+ */
+export function askAddressee(
+  target: ConversationTarget,
+): Effect.Effect<string, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findAsker(target),
+    Option.match({
+      onNone: () => target.userId,
+      onSome: ({ starter, asker, byManager }) => (byManager ? starter : (asker ?? starter)),
     }),
   );
 }

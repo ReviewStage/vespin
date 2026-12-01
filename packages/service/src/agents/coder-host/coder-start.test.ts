@@ -8,7 +8,6 @@ import { readAgent, readAgentByKey } from "@repo/database/models/agent-store";
 import { heardFromAnotherAccount } from "@repo/database/models/machine-command-store";
 import { createTask, readTask } from "@repo/database/models/task-store";
 import { recordWorkspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
@@ -24,7 +23,6 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { TASK_MODE, TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { Deferred, Effect, ErrorReporter, Fiber, Layer, Option, Predicate, Result } from "effect";
 import { TestClock } from "effect/testing";
@@ -427,7 +425,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, and handed nothing, so it opens no session and sends no line, told the greeting its page opens on, only where its workspace has Managers on, and an account outside the workspace makes none",
+    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, and handed nothing, so it opens no session and sends no line, told the greeting its page opens on, in no repository where it names none, and an account outside the workspace makes none",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -452,18 +450,9 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             startManager(agentSessions, userId, request).pipe(Effect.provide(services)),
           );
 
-        const off = yield* made(owner);
-        yield* setWorkspaceExperiment({
-          organizationId: workspaceId,
-          experiment: EXPERIMENT.MANAGERS,
-          on: true,
-          by: owner,
-        });
         const outside = yield* made(outsider);
         const started = yield* made(owner);
 
-        assert.ok(Result.isFailure(off));
-        assert.equal(off.failure, HOSTED_REFUSAL.NOT_PERMITTED);
         assert.ok(Result.isFailure(outside));
         assert.equal(outside.failure, HOSTED_REFUSAL.NOT_FOUND);
         assert.ok(Result.isSuccess(started));
@@ -489,6 +478,19 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ],
         );
         assert.deepEqual(opened, [], "making a Manager opens no session");
+
+        const nowhere = yield* startManager(agentSessions, owner, {
+          ...request,
+          idempotencyKey: randomUUID(),
+          repositories: [],
+        }).pipe(Effect.provide(services));
+
+        const unhoused = Option.getOrThrow(yield* readAgent(owner, nowhere.agent.id));
+        assert.deepEqual(
+          [unhoused.kind, unhoused.repository],
+          [AGENT_KIND.MANAGER, null],
+          "a Manager named no repository works in none",
+        );
 
         const db = yield* Database;
 

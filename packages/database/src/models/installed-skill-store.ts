@@ -21,13 +21,13 @@ import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 import { roleAmong } from "./workspace-store.js";
 
 /**
- * installed-skill-store.ts -- the skills members install: installed, listed, read with their files, and removed, each by its own rule.
+ * installed-skill-store.ts -- the skills members install: installed, listed, read with their files, changed, and removed, each by its own rule.
  *
  * A personal skill is its installer's alone: only they read and remove
  * it, in whichever workspace they work, since it names none. A workspace
  * skill is its workspace's: every current member reads it, installs one,
  * and has their agents use it, and its installer while still a member, or
- * its current owners and admins, remove it, as an automation is changed.
+ * its current owners and admins, change or remove it, as an automation is changed.
  * A workspace skill outlives its
  * installer's account, which is kept for attribution alone. Every statement names the account beside the skill
  * and gates on that rule in SQL, so a member who leaves a workspace reaches
@@ -370,6 +370,76 @@ const removeSkill = SqlSchema.findAll({
     ),
 });
 
+/** A skill the account may manage, its row alone, ready to be changed. */
+const findManaged = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
+  Result: InstalledSkillRowSchema,
+  execute: ({ userId, id }) =>
+    Database.use((db) =>
+      db
+        .select(INSTALLED_SKILL_COLUMNS)
+        .from(installedSkill)
+        .where(allowedTo(userId, INSTALLED_SKILL_ACCESS.MANAGE, id))
+        .for("update"),
+    ),
+});
+
+/** Another skill of the name in the scope the skill stands in: its owner's personal ones, or its workspace's. */
+const findNameHolder = SqlSchema.findAll({
+  Request: Schema.Struct({
+    id: Schema.String,
+    name: Schema.String,
+    scope: installedSkillScopeSchema,
+    ownerUserId: Schema.NullOr(Schema.String),
+    organizationId: Schema.NullOr(Schema.String),
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ id, name, scope, ownerUserId, organizationId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: installedSkill.id })
+        .from(installedSkill)
+        .where(
+          and(
+            eq(installedSkill.scope, scope),
+            eq(installedSkill.name, name),
+            sql`${installedSkill.id} <> ${id}`,
+            scope === INSTALLED_SKILL_SCOPE.PERSONAL
+              ? eq(installedSkill.ownerUserId, ownerUserId ?? "")
+              : eq(installedSkill.organizationId, organizationId ?? ""),
+          ),
+        ),
+    ),
+});
+
+const updateSkill = SqlSchema.findAll({
+  Request: Schema.Struct({
+    id: Schema.String,
+    name: Schema.String,
+    description: Schema.String,
+    userInvocable: Schema.Boolean,
+    source: installedSkillSourceSchema,
+    now: Schema.Date,
+  }),
+  Result: WrittenSkillRowSchema,
+  execute: ({ id, now, ...row }) =>
+    Database.use((db) =>
+      db
+        .update(installedSkill)
+        .set({ ...row, updatedAt: now })
+        .where(eq(installedSkill.id, id))
+        .returning(WRITTEN_SKILL_COLUMNS),
+    ),
+});
+
+const removeFiles = SqlSchema.void({
+  Request: Schema.Struct({ skillId: Schema.String }),
+  execute: ({ skillId }) =>
+    Database.use((db) =>
+      db.delete(installedSkillFile).where(eq(installedSkillFile.skillId, skillId)),
+    ),
+});
+
 /** The skills of rows a file each, in the order read, each with its files. */
 function groupedFiles(
   rows: readonly (typeof SkillFileRowSchema.Type)[],
@@ -470,6 +540,58 @@ export function installSkill(
 
         if (row === undefined) return yield* new InstalledSkillNameTaken({ name: made.name });
         yield* insertFiles({ skillId: row.id, files: made.files });
+
+        return Option.some(row);
+      }),
+    );
+  });
+}
+
+/** What changing a skill takes: everything installing one does but whose it is. */
+export type InstalledSkillChange = Omit<NewInstalledSkill, "owner">;
+
+/**
+ * Changes a skill the account may manage in one transaction: its name, what
+ * its `SKILL.md` says of it, its source, and its files, which replace every
+ * file it held, answering it with the transaction it committed in; nothing
+ * for a skill it may not manage, `InstalledSkillNameTaken` where another
+ * skill of its scope holds the name, and `InstalledSkillFilesRefused`
+ * where the files break the bounds.
+ */
+export function updateInstalledSkill(
+  userId: string,
+  id: string,
+  change: InstalledSkillChange,
+): Effect.Effect<
+  Option.Option<WrittenSkill>,
+  TaskStoreFailure | InstalledSkillNameTaken | InstalledSkillFilesRefused,
+  DatabaseServices
+> {
+  return Effect.gen(function* () {
+    yield* checkedFiles(change.files);
+
+    return yield* inTransaction(
+      Effect.gen(function* () {
+        const [held] = yield* findManaged({ userId, id });
+
+        if (held === undefined) return Option.none();
+        const holders = yield* findNameHolder({ ...held, name: change.name });
+
+        if (holders.length > 0) return yield* new InstalledSkillNameTaken({ name: change.name });
+        const now = yield* DateTime.nowAsDate;
+
+        const [row] = yield* updateSkill({
+          id,
+          name: change.name,
+          description: change.description,
+          userInvocable: change.userInvocable,
+          source: change.source,
+          now,
+        });
+
+        if (row === undefined) return Option.none();
+        yield* removeFiles({ skillId: id });
+        yield* insertFiles({ skillId: id, files: change.files });
 
         return Option.some(row);
       }),

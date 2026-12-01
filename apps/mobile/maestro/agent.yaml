@@ -1,4 +1,4 @@
-# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it, the working line saying it waits on you and the composer that a message denies it, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, Move to ›, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
+# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it, the working line saying it waits on you and the composer that a message denies it, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -271,10 +271,18 @@ env:
 # let go first, by a tap on the transcript at the window's leading edge,
 # since on the iPhone the menu, which drops from ⋯ at the trailing edge,
 # reaches the middle of its top, where a tap opened Copy transcript.
+# Note that a menu or popover is put away by a tap off it at a point,
+# because iOS takes everything under it out of the accessibility tree, so no
+# named control behind it can be pressed (#10757's rig run); the flow then
+# asserts it gone and the page as it stood, so a tap that ever lands on a
+# live control fails here. Its wait is capped, as every wait on this page is.
 - tapOn:
     point: "4%, 50%"
 - waitForAnimationToEnd:
     timeout: 5000
+- assertNotVisible: "Rename"
+- assertVisible:
+    id: "agent-model-chip"
 - tapOn:
     id: "agent-model-chip"
 - assertVisible: "Effort"
@@ -388,18 +396,36 @@ env:
       - tapOn: "Done"
       - waitForAnimationToEnd:
           timeout: 5000
+# A compact window's sheet whose scroll took Done off with its bar, as the
+# folded iPhone Duo's half-height sheet does, is closed by a tap on the
+# dimmed page above it, since the popover's point at the window's middle
+# lands inside a sheet whose top stands at two fifths of the Duo's window
+# (run 46435564582).
 - runFlow:
     when:
       visible: "Takes effect from the next turn."
       notVisible: "Done"
+      true: ${FLOATING_TABS == 'true'}
     commands:
       - runFlow:
           file: subflows/dismiss.yaml
           env:
             POINT: "5%, 50%"
+- runFlow:
+    when:
+      visible: "Takes effect from the next turn."
+      notVisible: "Done"
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/dismiss.yaml
+          env:
+            POINT: "50%, 15%"
 - extendedWaitUntil:
     notVisible: "Takes effect from the next turn."
     timeout: 5000
+- assertVisible:
+    id: "agent-model-chip"
 # Rename asks for the name in the system's alert, holding the name as it
 # stands; the new one is drawn in the bar at once.
 - tapOn: "More"
@@ -440,32 +466,9 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-pinned
-# Move to › lists where the agent may be moved, as the panel's does: the
-# fixture's cloud agent goes to one of Ada's machines, each saying it
-# stops the agent first, since it still works. Note that a compact window's
-# ⋯ still stands open from Unpin, where a regular window's must be opened;
-# a tap off the menu puts it away. Note too that each item is heard as one
-# element, its machine and its subtitle together ("build-box, Stops the
-# agent first"), so a step names the machine at the start of its words.
-- runFlow:
-    when:
-      notVisible: "Move to"
-    commands:
-      - tapOn: "More"
-- tapOn: "Move to"
-- assertVisible: "Ada's MacBook Pro, Stops the agent first"
-- assertVisible: "build-box, Stops the agent first"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: agent-move-to
-- tapOn:
-    point: "50%, 20%"
-- waitForAnimationToEnd
-- assertNotVisible: "build-box.*"
-# Note that the tap puts away only Move to's submenu, leaving the ⋯ menu it
-# opened from, whose Permanently delete is its alone, standing over the bar;
-# a tap off it near the screen's foot, which no menu reaches, puts it away
-# too, so the bar's own More can be reached again.
+# Note that a compact window's ⋯ still stands open from Unpin, where a
+# regular window's stands closed; a tap off it near the screen's foot, which
+# no menu reaches, puts it away, so the bar's own More can be reached again.
 - runFlow:
     when:
       visible: "Permanently delete"
@@ -473,6 +476,7 @@ env:
       - runFlow:
           file: subflows/dismiss.yaml
 - assertNotVisible: "Permanently delete"
+- assertVisible: "Invite by email"
 # Archive asks first, in the panel's words, since the agent still works and
 # archiving it stops it; putting the question away (its Cancel, on the
 # iPhone's action sheet and the iPad's alert alike) leaves it.
@@ -538,10 +542,28 @@ env:
 - extendedWaitUntil:
     visible: "Keep the old link working until the new one is sent."
     timeout: 30000
-# Note that the page settles before the long press, because a press the
-# moment the line first shows, just after launch, can land before its long
-# press menu's host stands, and opened no menu on the iPhone now and then.
-- waitForAnimationToEnd
+# Note that the page is let settle, at its newest turn's waiting line, before
+# the line is held, because Maestro aims a press where the screen read
+# before its wait put the line, and the line first shows at the window's
+# foot, where the dock's chips stand once the page settles, so a press there
+# opened the queue rather than the line's menu; and a press the moment the
+# line first shows can land before its long press menu's host stands, which
+# opened no menu on the iPhone now and then. Note too that the line is then
+# scrolled clear under the bar (`BELOW`), because the folded iPhone Duo's
+# short window opens the page with it under the bar's glass, where the whole
+# tree still counts it visible and the press landed on the bar, opening no
+# menu (run 46465495410).
+- extendedWaitUntil:
+    visible: "Waiting on you · 1 approval"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Keep the old link working until the new one is sent."
+      BELOW: "Build teammate invitations"
+      BESIDE: ${FLOATING_TABS}
 - longPressOn: "Keep the old link working until the new one is sent."
 - assertVisible: "Copy message"
 - assertVisible: "Edit"
@@ -584,11 +606,20 @@ env:
 # the page is first brought back to its newest row, since the drag that
 # lowered the keyboard left the line under the composer's dock, where the
 # press opened the turn above it instead.
+# It is then scrolled clear under the bar, as for Edit above, since the
+# folded iPhone Duo's newest row leaves it under the bar's glass (run
+# 46487530391).
 - tapOn:
     text: "Jump to latest"
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Keep the old link working until the new one is sent."
+      BELOW: "Build teammate invitations"
+      BESIDE: ${FLOATING_TABS}
 - longPressOn: "Keep the old link working until the new one is sent."
 - tapOn: "Select text"
 - extendedWaitUntil:
@@ -651,8 +682,15 @@ env:
     visible: "Fork of .* at .*71 of the 120.*"
     timeout: 5000
 - assertVisible: "Ask to make changes"
-- runFlow:
-    file: subflows/lower-keyboard.yaml
+# The keyboard is lowered by a drag a quarter of the way down the window, as
+# `new-agent.yaml` lowers it on the same page, rather than at the middle,
+# where `lower-keyboard.yaml` drags, because on the folded iPhone Duo the
+# composer's model capsule stands there, and the drag opened the Model sheet
+# over Send (run 46507807247).
+- swipe:
+    start: "50%, 25%"
+    end: "50%, 15%"
+    duration: 400
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-fork

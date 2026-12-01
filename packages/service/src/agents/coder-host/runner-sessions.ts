@@ -126,7 +126,6 @@ import {
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
-import { accountExperimentOn } from "@repo/database/models/account-store";
 import { agentSandboxHeld, WORK_BEATS } from "@repo/database/models/agent-sandbox-holds";
 import { agentSandboxRelease } from "@repo/database/models/agent-sandboxes";
 import {
@@ -201,7 +200,6 @@ import {
   type SandboxFile,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { EXPERIMENT } from "@repo/settings";
 import { TURN_STATUS, type WireValue } from "@repo/wire";
 import type { UserContent } from "ai";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
@@ -396,6 +394,8 @@ export interface RunnerHarness<E extends { readonly _tag: string }> {
   readonly ahead: (agent: Agent) => Effect.Effect<HarnessAhead, E | LaunchRefused, RunnerServices>;
   /** How a message opening with the command named is handed to the harness (`harness-commands.ts`). */
   readonly commandRoute: (name: string) => CommandRoute;
+  /** Whether a block of words the harness would read as a command is handed it as words, wherever it stands in the message (`claudeCodeHeldAsWords`); none where it holds none. */
+  readonly heldAsWords?: (text: string) => boolean;
 }
 
 /** How many hex characters of a launch's fingerprint its record keeps. */
@@ -1542,13 +1542,23 @@ export const runnerSessions = <
 
     /** How the line's command, where its words open with one, reaches the harness; as words where a replay rides ahead of it, which must reach the session. */
     const commandRouteOf = (content: readonly ContentBlock[], replaying: boolean): CommandRoute => {
-      const first = content.find((block) => block.type === "text");
-      const command = first === undefined ? undefined : leadingCommand(first.text);
+      const texts = content.flatMap((block) => (block.type === "text" ? [block.text] : []));
+      const first = texts[0];
+      const command = first === undefined ? undefined : leadingCommand(first);
 
-      if (command === undefined) return COMMAND_ROUTE.WORDS;
-      const route = harness.commandRoute(command.name);
+      const route =
+        command === undefined ? COMMAND_ROUTE.WORDS : harness.commandRoute(command.name);
 
-      return replaying ? routeBesideReplay(route) : route;
+      const last = texts.at(-1);
+      // Note that Claude Code reads a command from a message's last block, which a teammate's label may stand ahead of, so a block it is to read as words goes escaped wherever it stands.
+      const held = last !== undefined && harness.heldAsWords?.(last) === true;
+
+      const routed =
+        held && (route === COMMAND_ROUTE.WORDS || route === COMMAND_ROUTE.BARE)
+          ? COMMAND_ROUTE.ESCAPED
+          : route;
+
+      return replaying ? routeBesideReplay(routed) : routed;
     };
 
     /**
@@ -1621,17 +1631,7 @@ export const runnerSessions = <
         const ahead: readonly ContentBlock[] =
           words.length === 0 ? [] : [{ type: "text", text: words.join("\n\n") }];
 
-        const commanded = commandRouteOf(content, replay !== undefined);
-
-        // Note that a `/goal` runs the harness's goal only for a starter with the Goals experiment on, and goes as the words it is otherwise.
-        const route =
-          commanded === COMMAND_ROUTE.GOAL &&
-          !(yield* accountExperimentOn(agent.userId, EXPERIMENT.GOALS).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.orElseSucceed(() => false),
-          ))
-            ? COMMAND_ROUTE.WORDS
-            : commanded;
+        const route = commandRouteOf(content, replay !== undefined);
 
         // Note that a line the harness takes as its own command never reads the turn's words, so the session is not told it was handed them.
         const read =
@@ -1639,10 +1639,13 @@ export const runnerSessions = <
           route !== COMMAND_ROUTE.COMPACT &&
           route !== COMMAND_ROUTE.GOAL;
 
+        // Note that memoryOn and descriptionsOn are still written true, because a service from before Memory and Task descriptions left Experimental requires them, so a rollback keeps reading what this one kept; a session kept keeps what it stored, so one opened with Task descriptions off still opens afresh on its next idle message.
+        const standing = { ...experiments, memoryOn: true, descriptionsOn: true };
+        const kept = fresh && Option.isNone(pending) ? standing : (handed.experiments ?? standing);
+
         const next: TurnHanded = {
           ...(read ? opened.handed : handed),
-          experiments:
-            fresh && Option.isNone(pending) ? experiments : (handed.experiments ?? experiments),
+          experiments: kept,
         };
 
         return {
@@ -1677,7 +1680,7 @@ export const runnerSessions = <
     /**
      * Whether the message must open the harness's session afresh, its
      * conversation replayed into it: the agent moved to another place since
-     * its last turn (`move.ts`), or the workspace's experiments its session
+     * its last turn (`turn-context.ts`'s `moved`), or the workspace's experiments its session
      * opened on (`native_handed`) are no longer the ones standing, since a
      * resumed Claude Code or Codex session keeps the instructions it opened
      * with, which name its place and its experiments, until it compacts. Never while a turn runs, which goes on with what
@@ -1712,8 +1715,8 @@ export const runnerSessions = <
         const standing = read.value;
 
         return (
-          opened.descriptionsOn !== standing.descriptionsOn ||
-          opened.memoryOn !== standing.memoryOn ||
+          // Note that a session opened while Task descriptions was off in its workspace was offered no description, which every session now is.
+          opened.descriptionsOn === false ||
           // Note that a session opened while Done and follow-ups stood was told to end its turns with the removed `end_turn`.
           opened.turnEndOn === true ||
           (opened.replyButtonsOn ?? false) !== standing.replyButtonsOn ||
@@ -1795,7 +1798,7 @@ export const runnerSessions = <
 
     /**
      * Whether the agent moved to another place since its session last took a
-     * line (`move.ts`), as the line still waiting for its runner will have
+     * line (`turn-context.ts`'s `moved`), as the line still waiting for its runner will have
      * handed it or, with none waiting, its conversation's row keeps it. Note
      * that a read that failed fails, since a launch that resumed the old
      * session on it would hand the agent the place it left.
@@ -1825,7 +1828,7 @@ export const runnerSessions = <
      * no session of its own yet forks its source's in a new place, where the
      * Start copied a transcript the store holds from its first entry, cut
      * where the Start cut it. An agent moved to another place since its last
-     * turn (`move.ts`) resumes none: its session's instructions name the
+     * turn (`turn-context.ts`'s `moved`) resumes none: its session's instructions name the
      * place it left, so the fresh session is handed its steps (`replay`).
      * Whether the place was made anew is read only where it decides the
      * session, so a launch prepared beside its place's resume waits on that

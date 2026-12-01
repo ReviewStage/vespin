@@ -61,6 +61,7 @@ import {
   SearchableMenu,
   SidePanelIcon,
   SpinnerRegion,
+  TABS_MARK,
   TabNotice,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -1715,6 +1716,11 @@ function PanelTabs({
       <TabStrip
         label="Panel"
         sheet={holder === SIDE_PANEL_HOLDER.TASK}
+        // Note that only a task's panel beside its conversation shares the agents' row and its hairline, so full
+        // screen, its row its own, it keeps the pill.
+        mark={
+          holder === SIDE_PANEL_HOLDER.TASK && !panel.fullScreen ? TABS_MARK.UNDERLINE : undefined
+        }
         onMove={(from, to) => {
           const entry = strip[from];
 
@@ -3323,10 +3329,13 @@ export function SidePanel({
   );
 }
 
-/** The row a panel's tabs stand in, beside its actions: the strip, then the "+". */
+/**
+ * The row a panel's tabs stand in, beside its actions: the strip, then the "+". An underlined strip measures its
+ * pinned tab against it (`@repo/ui`'s `TABS_MARK.UNDERLINE`), so it is a container of its own width.
+ */
 function PanelTabsRow({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <div className="side-panel-tabs flex min-w-0 flex-auto items-center gap-list-gap">
+    <div className="side-panel-tabs @container flex min-w-0 flex-auto items-center gap-list-gap">
       {children}
     </div>
   );

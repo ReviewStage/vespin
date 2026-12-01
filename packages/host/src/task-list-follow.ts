@@ -1,3 +1,4 @@
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { liveRowsInSlices } from "@repo/features/live-read";
 import {
   TASK_LIST_READ,
@@ -71,8 +72,8 @@ export interface TaskListFollowDependencies {
     standing?: SyncStanding,
     beside?: TaskListBeside,
   ) => Effect.Effect<void>;
-  /** That the list could not be read, each time a read goes unanswered; the list already drawn stands. */
-  readonly failed: () => void;
+  /** That the list could not be read, each time a read goes unanswered, with what failed beneath it where the client said; the list already drawn stands. */
+  readonly failed: (cause: FailureFacts | undefined) => void;
   /**
    * That the list drawn may be behind what the service holds: a second poll
    * failed in a row and is asked again, or the follow broke and is read
@@ -121,7 +122,7 @@ export function followTaskList(dependencies: TaskListFollowDependencies): Effect
 
     if ("failure" in sealed) {
       if (sealed.gone === true) return false;
-      dependencies.failed();
+      dependencies.failed(sealed.cause);
 
       return true;
     }
