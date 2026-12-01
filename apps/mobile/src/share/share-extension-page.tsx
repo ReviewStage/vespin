@@ -271,7 +271,7 @@ export function ShareExtensionPage() {
       words={words}
       onWords={setWords}
       pills={pills}
-      holdsPictures={shared.pictures.length > 0}
+      holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
       held={phase !== PAGE_PHASE.READY || snapshot === undefined}
       note={note}
       onSend={onSend}

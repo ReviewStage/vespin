@@ -787,11 +787,17 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
 
   const faces = extension.MANAGER_FACES === true;
   const images = IMAGE_SETS.filter(({ NAME }) => (extension.IMAGES ?? []).includes(NAME));
-  const catalogued = colors.length > 0 || symbols.length > 0 || faces || images.length > 0;
+  // Note that an extension drawing with React Native draws the app's own components, so it holds the app's whole catalog, since a glyph, a face, or a mark its catalog lacks draws blank.
+  const catalogued =
+    colors.length > 0 ||
+    symbols.length > 0 ||
+    faces ||
+    images.length > 0 ||
+    extension.REACT_NATIVE !== undefined;
 
   const written = withDangerousMod(config, [
     "ios",
-    (modConfig) => {
+    async (modConfig) => {
       const { projectRoot, platformProjectRoot } = modConfig.modRequest;
       const folder = join(platformProjectRoot, extension.TARGET);
       mkdirSync(folder, { recursive: true });
@@ -839,6 +845,9 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
 
       for (const set of images)
         writeImageSet(join(folder, extensionCatalogName(extension)), set, projectRoot);
+
+      if (extension.REACT_NATIVE !== undefined)
+        await writeImageCatalog(join(folder, extensionCatalogName(extension)), projectRoot);
 
       return modConfig;
     },
@@ -1056,109 +1065,125 @@ const writeImageSet = (catalog: string, set: (typeof IMAGE_SETS)[number], projec
   writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
 };
 
+// Each of `IMAGE_SETS` as a vector image set of the asset catalog, its dark
+// appearance beside its light one where it has one, and every one of Lucide's
+// glyphs as a symbol set, a custom SF Symbol from the brand's outlined
+// template, so it sizes with Dynamic Type, weighs with its text, and sits on
+// its baseline as SF Symbols do. Note that every glyph is written, not only
+// those `@repo/ui-native` names (`LUCIDE_SYMBOL`), because a section may
+// wear any glyph the panel's picker offers (`EVERY_LUCIDE_SYMBOL`); they are
+// outlined here rather than committed, since all of them run to megabytes.
+/** Writes every image the screens draw into `catalog`: the image sets, the integrations' marks, the file types' icons, the Managers' faces, and the glyphs. */
+async function writeImageCatalog(catalog: string, projectRoot: string): Promise<void> {
+  for (const set of IMAGE_SETS) writeImageSet(catalog, set, projectRoot);
+
+  const marksFolder = join(catalog, INTEGRATION_MARKS_FOLDER);
+  mkdirSync(marksFolder, { recursive: true });
+
+  writeFileSync(
+    join(marksFolder, "Contents.json"),
+    `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
+  );
+
+  const marks = join(projectRoot, INTEGRATION_MARKS);
+
+  const providers = readdirSync(marks)
+    .filter((file) => file.endsWith(".svg") && !file.endsWith("-dark.svg"))
+    .map((file) => basename(file, ".svg"));
+
+  for (const name of providers) {
+    const imageSet = join(marksFolder, `${name}.imageset`);
+    mkdirSync(imageSet, { recursive: true });
+    const light = readFileSync(join(marks, `${name}.svg`), "utf8");
+    const darkFile = join(marks, `${name}-dark.svg`);
+    const dark = existsSync(darkFile) ? readFileSync(darkFile, "utf8") : undefined;
+
+    writeFileSync(join(imageSet, `${name}.svg`), light);
+
+    if (dark !== undefined) writeFileSync(join(imageSet, `${name}-dark.svg`), dark);
+
+    const contents = {
+      images: [
+        { filename: `${name}.svg`, idiom: "universal" },
+        ...(dark === undefined
+          ? []
+          : [
+              {
+                appearances: [{ appearance: "luminosity", value: "dark" }],
+                filename: `${name}-dark.svg`,
+                idiom: "universal",
+              },
+            ]),
+      ],
+      info: { author: "xcode", version: 1 },
+      properties: {
+        "preserves-vector-representation": true,
+        "template-rendering-intent":
+          dark === undefined && light.includes("currentColor") ? "template" : "original",
+      },
+    };
+
+    writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
+  }
+
+  // Each file type's icon in its ink, the file tree's own art, light and dark, as the panel's file type icon draws it.
+  const typesFolder = join(catalog, FILE_TYPE_ICONS_FOLDER);
+  mkdirSync(typesFolder, { recursive: true });
+
+  writeFileSync(
+    join(typesFolder, "Contents.json"),
+    `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
+  );
+
+  for (const [type, art] of Object.entries(FILE_TYPE_ICON_ART)) {
+    const imageSet = join(typesFolder, `${type}.imageset`);
+    mkdirSync(imageSet, { recursive: true });
+    writeFileSync(join(imageSet, `${type}.svg`), art.LIGHT);
+    writeFileSync(join(imageSet, `${type}-dark.svg`), art.DARK);
+
+    const contents = {
+      images: [
+        { filename: `${type}.svg`, idiom: "universal" },
+        {
+          appearances: [{ appearance: "luminosity", value: "dark" }],
+          filename: `${type}-dark.svg`,
+          idiom: "universal",
+        },
+      ],
+      info: { author: "xcode", version: 1 },
+      properties: {
+        "preserves-vector-representation": true,
+        "template-rendering-intent": "original",
+      },
+    };
+
+    writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
+  }
+
+  writeManagerFaces(catalog, projectRoot);
+
+  // Note that the glyphs the app names stand as their committed templates, and every other Lucide glyph a section may wear is outlined here, each a variable template as theirs are.
+  const named = new Set(LUCIDE_SYMBOL_TEMPLATES.map(({ name }) => name));
+
+  for (const { name, svg } of [
+    ...LUCIDE_SYMBOL_TEMPLATES,
+    ...(await everyLucideSymbol(named)),
+    ...TASK_STATUS_SYMBOL_TEMPLATES,
+    ...TASK_PRIORITY_SYMBOL_TEMPLATES,
+    PRODUCT_MARK_SYMBOL_TEMPLATE,
+  ])
+    writeSymbolSet(catalog, name, svg);
+}
+
 const withImageSets = (config: ExpoConfig): ExpoConfig =>
   withDangerousMod(config, [
     "ios",
     async (modConfig) => {
       const { projectRoot } = modConfig.modRequest;
-      const catalog = join(IOSConfig.Paths.getSourceRoot(projectRoot), "Images.xcassets");
-
-      for (const set of IMAGE_SETS) writeImageSet(catalog, set, projectRoot);
-
-      const marksFolder = join(catalog, INTEGRATION_MARKS_FOLDER);
-      mkdirSync(marksFolder, { recursive: true });
-
-      writeFileSync(
-        join(marksFolder, "Contents.json"),
-        `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
+      await writeImageCatalog(
+        join(IOSConfig.Paths.getSourceRoot(projectRoot), "Images.xcassets"),
+        projectRoot,
       );
-
-      const marks = join(projectRoot, INTEGRATION_MARKS);
-
-      const providers = readdirSync(marks)
-        .filter((file) => file.endsWith(".svg") && !file.endsWith("-dark.svg"))
-        .map((file) => basename(file, ".svg"));
-
-      for (const name of providers) {
-        const imageSet = join(marksFolder, `${name}.imageset`);
-        mkdirSync(imageSet, { recursive: true });
-        const light = readFileSync(join(marks, `${name}.svg`), "utf8");
-        const darkFile = join(marks, `${name}-dark.svg`);
-        const dark = existsSync(darkFile) ? readFileSync(darkFile, "utf8") : undefined;
-
-        writeFileSync(join(imageSet, `${name}.svg`), light);
-
-        if (dark !== undefined) writeFileSync(join(imageSet, `${name}-dark.svg`), dark);
-
-        const contents = {
-          images: [
-            { filename: `${name}.svg`, idiom: "universal" },
-            ...(dark === undefined
-              ? []
-              : [
-                  {
-                    appearances: [{ appearance: "luminosity", value: "dark" }],
-                    filename: `${name}-dark.svg`,
-                    idiom: "universal",
-                  },
-                ]),
-          ],
-          info: { author: "xcode", version: 1 },
-          properties: {
-            "preserves-vector-representation": true,
-            "template-rendering-intent":
-              dark === undefined && light.includes("currentColor") ? "template" : "original",
-          },
-        };
-
-        writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
-      }
-
-      const typesFolder = join(catalog, FILE_TYPE_ICONS_FOLDER);
-      mkdirSync(typesFolder, { recursive: true });
-
-      writeFileSync(
-        join(typesFolder, "Contents.json"),
-        `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
-      );
-
-      for (const [type, art] of Object.entries(FILE_TYPE_ICON_ART)) {
-        const imageSet = join(typesFolder, `${type}.imageset`);
-        mkdirSync(imageSet, { recursive: true });
-        writeFileSync(join(imageSet, `${type}.svg`), art.LIGHT);
-        writeFileSync(join(imageSet, `${type}-dark.svg`), art.DARK);
-
-        const contents = {
-          images: [
-            { filename: `${type}.svg`, idiom: "universal" },
-            {
-              appearances: [{ appearance: "luminosity", value: "dark" }],
-              filename: `${type}-dark.svg`,
-              idiom: "universal",
-            },
-          ],
-          info: { author: "xcode", version: 1 },
-          properties: {
-            "preserves-vector-representation": true,
-            "template-rendering-intent": "original",
-          },
-        };
-
-        writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
-      }
-
-      writeManagerFaces(catalog, projectRoot);
-
-      const named = new Set(LUCIDE_SYMBOL_TEMPLATES.map(({ name }) => name));
-
-      for (const { name, svg } of [
-        ...LUCIDE_SYMBOL_TEMPLATES,
-        ...(await everyLucideSymbol(named)),
-        ...TASK_STATUS_SYMBOL_TEMPLATES,
-        ...TASK_PRIORITY_SYMBOL_TEMPLATES,
-        PRODUCT_MARK_SYMBOL_TEMPLATE,
-      ])
-        writeSymbolSet(catalog, name, svg);
 
       return modConfig;
     },

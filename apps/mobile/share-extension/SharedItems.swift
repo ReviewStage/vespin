@@ -17,7 +17,9 @@
 // source's metadata (its GPS, EXIF or TIFF) leaves the phone. Each is written
 // to a file of its own under the extension's temporary folder, which the
 // page draws its pill from and reads as it sends, readable while the phone
-// locks mid-send as the draft's files are, and which goes with the sheet.
+// locks mid-send as the draft's files are, and which goes with the sheet. A
+// sheet swiped away keeps its page standing for a send still out, so its
+// pictures stay; the next sheet removes those an hour old.
 
 import Foundation
 import ImageIO
@@ -34,6 +36,8 @@ enum SharedItems {
   /// The folder the pictures are written to, which the sheet's end removes.
   private static let folder = FileManager.default.temporaryDirectory
     .appendingPathComponent("shared-pictures", isDirectory: true)
+  /// How old a picture an earlier sheet left is before the next sheet removes it, far past any send a swiped sheet still has out.
+  private static let leftAfter: TimeInterval = 60 * 60
 
   /// What `items` share, for the page: `texts`, `links`, the page's `title`, the `pictures`' file addresses, and how many pictures were `leftOut`.
   static func read(_ items: [NSExtensionItem]) async -> [String: Any] {
@@ -64,6 +68,7 @@ enum SharedItems {
 
   /// The pictures `items` share, each as a JPEG file that fits, in order while they fit together, and how many did not.
   private static func pictures(of items: [NSExtensionItem]) async -> ([String], Int) {
+    removeLeftOver()
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     var kept: [String] = []
     var leftOut = 0
@@ -101,6 +106,18 @@ enum SharedItems {
   /// Removes every picture this sheet wrote.
   static func removePictures() {
     try? FileManager.default.removeItem(at: folder)
+  }
+
+  /// Removes the pictures an earlier sheet left, one swiped away rather than finished or closed, once no send of its can still read them.
+  private static func removeLeftOver() {
+    let files = FileManager.default
+    let left = (try? files.contentsOfDirectory(
+      at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? []
+    let before = Date().addingTimeInterval(-leftAfter)
+    for file in left {
+      let made = try? file.resourceValues(forKeys: [.creationDateKey]).creationDate
+      if let made, made < before { try? files.removeItem(at: file) }
+    }
   }
 
   /// `source`'s image, upright, at most `side` pixels on its longest side, decoded at that size.
