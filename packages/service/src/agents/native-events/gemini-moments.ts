@@ -26,7 +26,10 @@
  * Google's quota or rate refusal (a 429, `RESOURCE_EXHAUSTED`) is the key's
  * limit, so the turn goes on with the account's next key, or fails with the
  * usage-limit notice where there is none; one that ends on Google's refusal
- * of the key itself is the key refused, so it reads as a key to replace. A
+ * of the key itself is the key refused, so it reads as a key to replace;
+ * one on the member's Google AI plan that `agy` could not sign in on, as
+ * its runner words it, is the plan refused, so the next launch turns to the
+ * key or asks for a new sign-in. A
  * compaction prompt's answer, which the runner marks `compact`, says the
  * conversation was compacted. A call still running as the turn ends,
  * as one whose permission was refused, which ends `agy`'s whole turn, is
@@ -40,6 +43,7 @@
 
 import {
   GEMINI_EVENT,
+  GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
   RUNNER_END,
   RUNNER_EVENT,
@@ -579,11 +583,20 @@ function promptEndedMoments(
   ];
 }
 
-/** What Google's refusal of the key, where the launch ended failed on one, says of the key (`KEY_REFUSALS`); none for any other end. */
+/**
+ * What Google's refusal of the credential the launch ran on, where it ended
+ * failed on one, says of it: the plan's sign-in `agy` could not use, as its
+ * runner words a plan's launch that ends so
+ * (`GEMINI_PLAN_SIGNED_OUT_DETAIL`), refused, so the next launch asks for a
+ * new sign-in; else the key's, as `KEY_REFUSALS` reads it; none for any
+ * other end.
+ */
 function keyRefusalOf(message: WireValue): PlanStatus | undefined {
   const detail = Option.getOrUndefined(readFailedEnd(message))?.detail;
 
   if (detail === undefined) return undefined;
+
+  if (detail === GEMINI_PLAN_SIGNED_OUT_DETAIL) return PLAN_STATUS.INVALID;
 
   return KEY_REFUSALS.find(({ said }) => said.test(detail))?.status;
 }

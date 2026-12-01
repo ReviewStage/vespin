@@ -52,6 +52,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
+import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { HostedEnvironment } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
@@ -304,14 +305,28 @@ const HARNESS = {
       { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
     ],
   },
-  // Note that Gemini has no plan yet, so only its keys' fallback is a case of it.
   [CONVERSATION_RUNTIME.GEMINI]: {
     model: "google/gemini-4-neon",
-    planPayer: AGENT_PAYER.API_KEY,
-    savePlan: (_userId: string, _add: boolean) => Effect.die("Gemini has no plan"),
+    planPayer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
+    /** A Google AI plan's sign-in, sealed as its login saves it; an account holds one, so `add` adds none. */
+    savePlan: (userId: string, _add: boolean) =>
+      saveProviderKey(
+        userId,
+        PROVIDER_KEY_PROVIDER.GOOGLE,
+        PROVIDER_KEY_KIND.GEMINI_PLAN,
+        sealGeminiPlan(
+          rigKeyRing(),
+          userId,
+          { token: `{"refresh_token":"fixture-${randomUUID()}"}`, authState: undefined },
+          "1.5.21",
+        ),
+        "Google AI",
+        null,
+        new Date(0),
+      ),
     keyProvider: PROVIDER_KEY_PROVIDER.GOOGLE,
     limited: (lineId: string, _resetsAt: number) => geminiOutOfQuota(lineId),
-    /** Google's 429 on the key, which `agy` fails the prompt with and the runner ends on, as the Gemini API's Go SDK words it. */
+    /** Google's 429, on the plan or the key alike, which `agy` fails the prompt with and the runner ends on, as the Gemini API's Go SDK words it. */
     outOfQuota: (lineId: string) => geminiOutOfQuota(lineId),
     finished: (lineId: string): readonly unknown[] => [
       { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
@@ -554,21 +569,27 @@ const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].fla
   ],
 );
 
-/** Gemini, paid by its keys alone and in the cloud alone, past the first of two keys out of quota, with a ChatGPT plan saved between them. */
-const GEMINI_CASE: FallbackCase = {
-  name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${FALLBACK.NEXT_KEY}`,
-  harness: CONVERSATION_RUNTIME.GEMINI,
-  onMac: false,
-  fallback: FALLBACK.NEXT_KEY,
-  payer: AGENT_PAYER.API_KEY,
-};
+/**
+ * Gemini, in the cloud alone: past its Google AI plan's limit onto its key,
+ * and past the first of two keys out of quota, with a ChatGPT plan saved
+ * between them, which never pays for it.
+ */
+const GEMINI_CASES: readonly FallbackCase[] = [FALLBACK.API_KEY, FALLBACK.NEXT_KEY].map(
+  (fallback) => ({
+    name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${fallback}`,
+    harness: CONVERSATION_RUNTIME.GEMINI,
+    onMac: false,
+    fallback,
+    payer: AGENT_PAYER.API_KEY,
+  }),
+);
 
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
-  it.effect.each([...CASES, GEMINI_CASE])(
+  it.effect.each([...CASES, ...GEMINI_CASES])(
     "goes on with the next payer, or at the reset, its relaunch handed the turn's line, and finishes: $name",
     ({ harness, onMac, fallback, payer }) =>
       Effect.gen(function* () {

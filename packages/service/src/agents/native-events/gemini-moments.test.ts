@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   GEMINI_EVENT,
+  GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
   RUNNER_END,
   RUNNER_EVENT,
@@ -13,7 +14,7 @@ import { test } from "vitest";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { geminiMoments } from "./gemini-moments.js";
-import type { NativeContextUsage, NativeHeld } from "./native-moments.js";
+import { type NativeContextUsage, type NativeHeld, PLAN_STATUS } from "./native-moments.js";
 import {
   heldProjection,
   NATIVE_WRITE,
@@ -127,11 +128,12 @@ const RECORDED: readonly WireValue[] = [
 ];
 
 /** The recording read and folded event by event, as the events route folds a batch, and every event told the writer. */
-function folded(messages: readonly WireValue[]) {
+function folded(messages: readonly WireValue[], ownKey = true) {
   let state: NativeProjection = heldProjection(null);
   const told: RunEvent[] = [];
   const sessions: string[] = [];
   const contexts: NativeContextUsage[] = [];
+  const standings: string[] = [];
 
   messages.forEach((message, index) => {
     const held: NativeHeld = {
@@ -148,7 +150,7 @@ function folded(messages: readonly WireValue[]) {
       attempt: 1,
       queuedTurnId: undefined,
       model: "google/gemini-4-neon",
-      ownKey: true,
+      ownKey,
       registered: (name) => Object.hasOwn(CODER_TOOL_SET, name),
       report: () => undefined,
     });
@@ -161,10 +163,12 @@ function folded(messages: readonly WireValue[]) {
       if (write.kind === NATIVE_WRITE.SESSION) sessions.push(write.sessionId);
 
       if (write.kind === NATIVE_WRITE.CONTEXT) contexts.push(write.usage);
+
+      if (write.kind === NATIVE_WRITE.PLAN_STATUS) standings.push(write.status);
     }
   });
 
-  return { told, sessions, contexts };
+  return { told, sessions, contexts, standings };
 }
 
 test("a Gemini turn reads as one turn: its chunks joined into whole reasoning and words, each call started once and drawn by the kind of work it does, our own tool's answer read as its JSON, the plan as a to-do list, a refused call settled as the turn ends, its usage metered with the cache within the input, and the context its last model call read", () => {
@@ -290,25 +294,39 @@ test.each([
     leads: CODER_REFUSAL.ACCOUNT_KEY_REFUSED,
   },
   {
+    name: "a plan's sign-in agy could not use ends the turn as the plan refused, asking for a reconnect",
+    end: [failedOn(GEMINI_PLAN_SIGNED_OUT_DETAIL)],
+    failure: TURN_FAILURE.MODEL,
+    notices: [],
+    leads: `failed ${GEMINI_PLAN_SIGNED_OUT_DETAIL}`,
+    onPlan: true,
+    refused: true,
+  },
+  {
     name: "any other failure ends the turn as a model call failed, with agy's words",
     end: [failedOn("agy exited: panic: runtime error")],
     failure: TURN_FAILURE.MODEL,
     notices: [],
     leads: "failed agy exited",
   },
-])("a Gemini launch that ends failed: $name", ({ end, failure, notices, leads }) => {
-  const { told } = folded(turnEndingWith(end));
+])(
+  "a Gemini launch that ends failed: $name",
+  ({ end, failure, notices, leads, onPlan, refused }) => {
+    const { told, standings } = folded(turnEndingWith(end), onPlan !== true);
 
-  const ended = told.find((event) => event.kind === RUN_EVENT.TURN_ENDED);
-  assert.ok(ended?.kind === RUN_EVENT.TURN_ENDED);
-  assert.deepEqual([ended.status, ended.failure], [TURN_STATUS.FAILED, failure]);
-  assert.deepEqual(
-    told.flatMap((event) => (event.kind === RUN_EVENT.USAGE_LIMIT_REACHED ? [event.notice] : [])),
-    notices,
-  );
+    const ended = told.find((event) => event.kind === RUN_EVENT.TURN_ENDED);
+    assert.ok(ended?.kind === RUN_EVENT.TURN_ENDED);
+    assert.deepEqual([ended.status, ended.failure], [TURN_STATUS.FAILED, failure]);
+    assert.deepEqual(
+      told.flatMap((event) => (event.kind === RUN_EVENT.USAGE_LIMIT_REACHED ? [event.notice] : [])),
+      notices,
+    );
 
-  if (leads !== undefined) assert.ok(ended.failureDetail?.startsWith(leads), ended.failureDetail);
-});
+    if (leads !== undefined) assert.ok(ended.failureDetail?.startsWith(leads), ended.failureDetail);
+
+    if (refused === true) assert.ok(standings.includes(PLAN_STATUS.INVALID), standings.join());
+  },
+);
 
 test("a compaction's answer tells the conversation compacted, and a message's answer tells nothing of the kind", () => {
   const answered = (compact: boolean): WireValue => ({
