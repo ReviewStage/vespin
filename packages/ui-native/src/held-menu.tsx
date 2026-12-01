@@ -305,17 +305,17 @@ export function useCopyWords(): ((words: string) => void) | undefined {
   return useContext(KeepingDoor)?.copyWords;
 }
 
-/** The acts a kept thing's menu offers, in their order, led by any its holder hands it (`HeldLeadProvider`); none where nothing is kept yet. */
 /** The acts a thing's holder hands it to lead its long press with (`HeldLeadProvider`), such as its message's Reply in thread, standing alone where the thing itself offers nothing to keep, as a picture that could not be read. */
 export function useLeadActs(): readonly HeldAct[] {
   return useContext(LeadDoor);
 }
 
+/** The acts a kept thing's menu offers, in their order, led by any its holder hands it (`HeldLeadProvider`); the lead alone where nothing is kept yet, such as a file whose bytes are not read, so it still opens its message's thread. */
 export function useKeptActs(kept: Kept | undefined): readonly HeldAct[] {
   const keeping = useContext(KeepingDoor);
   const lead = useContext(LeadDoor);
 
-  if (kept === undefined) return [];
+  if (kept === undefined) return lead;
 
   const own =
     keeping === undefined

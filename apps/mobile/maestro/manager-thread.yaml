@@ -49,7 +49,12 @@ env:
       - assertVisible: "Hide thread"
       - assertVisible: "Left before it ships.*"
 - assertVisible: "#128, Invite a teammate by email.*"
-- assertVisible: "On it. The invitations agent has its pull request open.*"
+# Note that the thread, with its reactions and the account's answer from the
+# Inbox, outruns a phone's screen and opens at its newest reply, as a long
+# log does, so the message it hangs on is read scrolled back to.
+- scrollUntilVisible:
+    element: "On it. The invitations agent has its pull request open.*"
+    direction: UP
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-thread-open
@@ -92,10 +97,13 @@ env:
     timeout: 10000
 # Note that the thread's rule counts the account's answer to its ask in the
 # Inbox among its replies, which the chat's summary leaves to the thread.
-- extendedWaitUntil:
-    visible: "4 replies.*"
-    timeout: 10000
 - runFlow: subflows/lower-keyboard.yaml
+# Note that the rule stands over the replies, which the reply sent scrolled
+# to on a phone, so it is read scrolled back to.
+- scrollUntilVisible:
+    element: "4 replies.*"
+    direction: UP
+    timeout: 10000
 - takeScreenshot: manager-thread-replied
 # Back in the chat, or with the inspector hidden from the chat's bar, the
 # summary counts the reply, which still stands in the thread alone.
