@@ -265,7 +265,7 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..aa1151bd2f98c14111b3e9d8231915c6
  {
    [_controller.searchBar resignFirstResponder];
 diff --git a/ios/gamma/split/RNSSplitHostController.mm b/ios/gamma/split/RNSSplitHostController.mm
-index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479485f716d 100644
+index c7d2db75965d2cd661d9a56922d4d201a89564c1..511c4798355fa86cce54909b734ba35971499eb4 100644
 --- a/ios/gamma/split/RNSSplitHostController.mm
 +++ b/ios/gamma/split/RNSSplitHostController.mm
 @@ -130,6 +130,7 @@ static const NSInteger maxNumberOfInspectors = 1;
@@ -276,7 +276,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
  
  #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
    if (@available(iOS 26.0, *)) {
-@@ -159,7 +160,50 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -159,7 +160,66 @@ static const NSInteger maxNumberOfInspectors = 1;
  
    /** The assumption is that it should come in a single batch and it won't cause any delays in rendering the content. */
    [navigationController setNavigationBarHidden:YES animated:NO];
@@ -285,14 +285,16 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
 +                                      animated:NO];
 +}
 +
-+// Vespin: the supplementary and secondary columns' own navigation bars stand aside while the supplementary column
-+// stands beside or over the secondary in a three-column split, because each column's view brings its own bar (the
-+// list's SwiftUI navigation stack, the page's native-stack header), which then stands as the column's one bar, on the
-+// same row as the sidebar's. The system places its display mode button in the leftmost visible column: the primary's
-+// bar while the sidebar stands, which never stands aside, and the supplementary's while it is folded, where the list's
-+// own bar leads with Show Sidebar in its place. Both stand again whenever the secondary stands alone or the split
-+// collapses, so the button always keeps a bar. Delete this once expo-router adopts react-native-screens' Stack v5,
-+// whose `Stack.Host` owns its Split column's navigation controller (react-native-screens#5215).
++// Vespin: the supplementary and secondary columns' own navigation bars stand aside in every display mode of a
++// three-column split that is not collapsed, the secondary standing alone included, because each column's view brings
++// its own bar (the list's SwiftUI navigation stack, the page's native-stack header), which then stands as the column's
++// one bar, on the same row as the sidebar's. The system places its display mode button in the leftmost visible
++// column: the primary's bar while the sidebar stands, which never stands aside; the supplementary's while it is
++// folded, where the list's own bar leads with Show Sidebar in its place; and the secondary's while it stands alone, as
++// an upright iPad's page does under the overlay split behavior, where the page's own bar leads with Show Sidebar in
++// its place, which shows the list over it. Both stand again whenever the split collapses, so the button keeps a bar.
++// Delete this once expo-router adopts react-native-screens' Stack v5, whose `Stack.Host` owns its Split column's
++// navigation controller (react-native-screens#5215).
 +- (BOOL)vespinHidesColumnNavBarsInDisplayMode:(UISplitViewControllerDisplayMode)displayMode
 +{
 +  if (self.style != UISplitViewControllerStyleTripleColumn || self.isCollapsed) {
@@ -300,6 +302,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
 +  }
 +
 +  switch (displayMode) {
++    case UISplitViewControllerDisplayModeSecondaryOnly:
 +    case UISplitViewControllerDisplayModeOneBesideSecondary:
 +    case UISplitViewControllerDisplayModeOneOverSecondary:
 +    case UISplitViewControllerDisplayModeTwoBesideSecondary:
@@ -311,9 +314,17 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
 +  }
 +}
 +
++// Vespin: each column is also laid out again with the display mode, as a change of its bar's standing used to lay it
++// out, so a column whose size changes with the mode never keeps the size it had before (a page laid out at the
++// whole window inside its column, after an upright iPad, standing the page alone, turned wide). And a column under
++// an overlay is out of reach of VoiceOver and the accessibility tree while the overlay stands, as a sheet's
++// presenter is: the page under the list or the sidebar, and the list under the sidebar.
 +- (void)vespinUpdateColumnNavBarsForDisplayMode:(UISplitViewControllerDisplayMode)displayMode
 +{
 +  BOOL hidden = [self vespinHidesColumnNavBarsInDisplayMode:displayMode];
++  BOOL expandedTriple = self.style == UISplitViewControllerStyleTripleColumn && !self.isCollapsed;
++  BOOL sidebarOver = expandedTriple && displayMode == UISplitViewControllerDisplayModeTwoOverSecondary;
++  BOOL pageUnder = sidebarOver || (expandedTriple && displayMode == UISplitViewControllerDisplayModeOneOverSecondary);
 +
 +  const UISplitViewControllerColumn columns[] = {UISplitViewControllerColumnSupplementary,
 +                                                 UISplitViewControllerColumnSecondary};
@@ -323,12 +334,34 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
 +      continue;
 +    }
 +
-+    [(UINavigationController *)columnViewController setNavigationBarHidden:hidden animated:NO];
++    UINavigationController *navigationController = (UINavigationController *)columnViewController;
++    [navigationController setNavigationBarHidden:hidden animated:NO];
++    [navigationController.view setNeedsLayout];
++    [navigationController.topViewController.view setNeedsLayout];
++    navigationController.view.accessibilityElementsHidden =
++        column == UISplitViewControllerColumnSecondary ? pageUnder : sidebarOver;
 +  }
  }
  
  #pragma mark - Helpers
-@@ -417,12 +461,38 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -230,6 +290,16 @@ static const NSInteger maxNumberOfInspectors = 1;
+     return;
+   }
+ 
++  // Vespin: showing the supplementary while the primary stands over it or pushes it aside hides the primary instead,
++  // uncovering the list as Mail's mailboxes step aside once one is picked, because UIKit's `showColumn:` does nothing
++  // for a column already visible under another. Delete this once react-native-screens' Split takes a hide command.
++  if (column.integerValue == UISplitViewControllerColumnSupplementary &&
++      (self.displayMode == UISplitViewControllerDisplayModeTwoOverSecondary ||
++       self.displayMode == UISplitViewControllerDisplayModeTwoDisplaceSecondary)) {
++    [self hideColumn:UISplitViewControllerColumnPrimary];
++    return;
++  }
++
+   [self showColumn:(UISplitViewControllerColumn)column.integerValue];
+ }
+ 
+@@ -417,12 +487,38 @@ static const NSInteger maxNumberOfInspectors = 1;
      if (inspector != nil) {
        RNSSplitNavigationController *inspectorViewController =
            [[RNSSplitNavigationController alloc] initWithRootViewController:inspector.controller];
@@ -367,7 +400,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
  /**
   * @brief Shows the inspector column when available.
   * @remarks Inspector columns is available only on iOS 26 or higher.
-@@ -469,11 +539,13 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -469,11 +565,13 @@ static const NSInteger maxNumberOfInspectors = 1;
  
  - (void)splitViewControllerDidCollapse:(UISplitViewController *)svc
  {
@@ -381,7 +414,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
    [[self reactEventEmitter] emitOnExpand];
  }
  
-@@ -524,6 +596,8 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -524,6 +622,8 @@ static const NSInteger maxNumberOfInspectors = 1;
      [[self reactEventEmitter] emitOnDisplayModeWillChangeFrom:self.displayMode to:displayMode];
    }
  
@@ -390,6 +423,18 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
    __weak auto weakSelf = self;
    void (^notifyColumnPositioningDidChange)(void) = ^{
      auto strongSelf = weakSelf;
+@@ -540,6 +640,11 @@ static const NSInteger maxNumberOfInspectors = 1;
+   if (coordinator != nil) {
+     [coordinator animateAlongsideTransition:nil
+                                  completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
++                                   // Vespin: the columns are laid out for the display mode now standing before
++                                   // each reads its frame, so none reports the size it had before the change.
++                                   auto strongSelf = weakSelf;
++                                   [strongSelf.view setNeedsLayout];
++                                   [strongSelf.view layoutIfNeeded];
+                                    notifyColumnPositioningDidChange();
+                                  }];
+   } else {
 diff --git a/ios/tabs/host/RNSTabsHostComponentView.mm b/ios/tabs/host/RNSTabsHostComponentView.mm
 index 84181aa79b089582453669d2382519435aeb37b0..f2435b9d781cbe235d43b73bffa06105bab2f655 100644
 --- a/ios/tabs/host/RNSTabsHostComponentView.mm
