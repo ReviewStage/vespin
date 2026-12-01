@@ -822,7 +822,7 @@ function collectOpenings(
       if (openMarked !== undefined && !openings.some((opening) => opening.thread === marked)) {
         openings.push({
           name: `open-${openings.length}`,
-          label: `${OPEN_COMMENT_WORDS} ${run.text.trim()}`,
+          label: `${OPEN_COMMENT_WORDS} ${markedText(runs, marked)}`,
           onOpen: () => openMarked(marked),
           thread: marked,
         });
@@ -887,6 +887,18 @@ function collectOpenings(
       collectOpenings(run.runs, drawing, openings);
     }
   }
+}
+
+/** The words of a line's runs one comment thread stands on, across every run its words are cut into, as VoiceOver names the thread. */
+function markedText(runs: readonly MarkdownRun[], thread: string): string {
+  return runs
+    .map((run) =>
+      (run.kind === MARKDOWN_RUN.WORDS || run.kind === MARKDOWN_RUN.CODE) && run.marked === thread
+        ? run.text
+        : "",
+    )
+    .join("")
+    .trim();
 }
 
 /** A run's plain words, as a link's text is heard. */

@@ -979,7 +979,12 @@ function blockOf(node: RootContent, reader: Reader): MarkdownBlock[] {
     case "html":
       return reader.reading.githubWords === true
         ? htmlBlocksOf(piecesOf([node]), reader)
-        : [{ kind: MARKDOWN_BLOCK.PARAGRAPH, runs: wordsRun(node.value, PLAIN) }];
+        : [
+            {
+              kind: MARKDOWN_BLOCK.PARAGRAPH,
+              runs: markedRuns(node, wordsRun(node.value, PLAIN), reader),
+            },
+          ];
     case "footnoteDefinition":
       return blocksOf(node.children, reader);
     // Note that a definition is read through by its references, and front matter is no message's.

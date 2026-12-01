@@ -46,7 +46,7 @@ describe("markdownBlocks", () => {
   });
 
   // Raw HTML in a description is drawn as its words, so a thread on them must underline them as it does any other words.
-  it("marks raw HTML's words a thread stands on", () => {
+  it("marks raw HTML's words a thread stands on, in a line and as a block of its own", () => {
     const text = "Send <kbd> now.";
     const from = text.indexOf("<kbd>");
 
@@ -63,6 +63,12 @@ describe("markdownBlocks", () => {
         { ...words(" now."), marked: undefined },
       ],
     });
+
+    const block = "<details>";
+
+    expect(markdownBlocks(block, { ...READING, marked: [{ from: 0, to: 9, id: "t2" }] })).toEqual([
+      { kind: MARKDOWN_BLOCK.PARAGRAPH, runs: [{ ...words(block), marked: "t2" }] },
+    ]);
   });
 
   // A pull request's chip named by its whole title moved to a line of its own and cut it there, where the panel's stands in the line by its key.
