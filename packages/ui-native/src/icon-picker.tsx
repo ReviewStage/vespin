@@ -712,7 +712,8 @@ function IconPickerPage(props: IconPickerSheetProps) {
  * leading end where the icon can be taken away and Close at its trailing
  * end; its tabs, where it has more than one, as the system's segmented
  * control; a filter under them with the color a pick takes beside it, a
- * swatch opening the system's palette, where the tab shown picks a color;
+ * swatch opening the system's menu of the colors by name, where the tab
+ * shown picks a color;
  * and the choices in named groups, each a grid of even columns, eight at the
  * default text size and fewer as the reader's text grows, of pictures or emoji, the ones chosen ringed in copper. Where it offers more
  * than one group and nothing is filtered, a bar of them stands over the
