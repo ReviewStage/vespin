@@ -2,6 +2,7 @@ import { CLAUDE_PATH, CLAUDE_VIEW_BOX } from "@repo/brand/provider-marks";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_SITE } from "@repo/features/link-site";
 import React, { useId } from "react";
+import { GeminiSpark } from "./harness-mark.js";
 
 // `tsx` executes imported workspace-package JSX with the classic runtime.
 void React;
@@ -36,6 +37,7 @@ export const MARK_PROVIDER = {
   LINKEDIN: "linkedin",
   CLAUDE: "claude",
   CURSOR: "cursor",
+  GEMINI: "gemini",
   VS_CODE: "vsCode",
 } as const;
 
@@ -1008,6 +1010,8 @@ export function ProviderMark({
       return <ClaudeMark className={className} />;
     case MARK_PROVIDER.CURSOR:
       return <CursorMark className={className} />;
+    case MARK_PROVIDER.GEMINI:
+      return <GeminiSpark className={className} />;
     case MARK_PROVIDER.VS_CODE:
       return <VsCodeMark className={className} />;
     case MARK_PROVIDER.GOOGLE_MAPS:

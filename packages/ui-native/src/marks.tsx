@@ -567,7 +567,7 @@ export const ManagerFace = memo(function ManagerFace({
   );
 });
 
-/** The mark of the harness a model runs in, as the panel leads a model's name with it: Claude's spark in its clay, OpenAI's blossom or Cursor's cube in the text's ink, at `size`, unheard beside the name it leads. */
+/** The mark of the harness a model runs in, as the panel leads a model's name with it: Claude's spark in its clay, Gemini's spark in Google's gradient, OpenAI's blossom or Cursor's cube in the text's ink, at `size`, unheard beside the name it leads. */
 export function HarnessMark({
   provider,
   size = MARK_SIZE.FACE,
@@ -577,7 +577,7 @@ export function HarnessMark({
 }) {
   const colors = useColors();
 
-  // Note that the text's ink reaches the blossom and the cube, templates; Claude's spark keeps its clay.
+  // Note that the text's ink reaches the blossom and the cube, templates; Claude's and Gemini's sparks keep their own colors.
   return (
     <Image
       assetName={HARNESS_MARK_ASSET[provider]}
