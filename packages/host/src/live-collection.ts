@@ -714,13 +714,15 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     if (keptAnswers !== undefined) {
       yield* Effect.forkScoped(
         Effect.forever(
-          Effect.flatMap(Queue.take(keeping), ({ key, forget }) =>
-            forget
-              ? forgetNow(key)
+          Effect.flatMap(Queue.take(keeping), ({ key, forget }) => {
+            if (forget) return forgetNow(key);
+
+            return keptAnswers.shared === true
+              ? keepNow(key)
               : FiberMap.run(settling, key, Effect.delay(keepNow(key), KEEP_EVERY), {
                   onlyIfMissing: true,
-                }),
-          ),
+                });
+          }),
         ),
       );
     }
@@ -819,9 +821,12 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           }
 
           yield* reads.hold(key);
-          // Note that the answer is kept before the hold's own release, which a read that is not paused may close.
+          // Note that the answer is kept before the hold's own release, which a read that is not paused may close, except to a shared store, which kept each answer as it came.
           yield* Effect.addFinalizer(() =>
-            Effect.andThen(FiberMap.remove(settling, key), keepNow(key)),
+            Effect.andThen(
+              FiberMap.remove(settling, key),
+              keptAnswers.shared === true ? Effect.void : keepNow(key),
+            ),
           );
         }),
       held: reads.held,

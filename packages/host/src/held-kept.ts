@@ -52,6 +52,14 @@ export interface HeldKept<Key, Rows> {
   readonly keep: (key: Key, rows: Rows) => Effect.Effect<void>;
   /** Lets go of what was kept for `key`, as a thing deleted or refused for good asks. */
   readonly forget: (key: Key) => Effect.Effect<void>;
+  /**
+   * Whether other windows keep the same keys to the same store, as the
+   * web's tabs share the settings file, so each answer is kept at once in
+   * the order it was answered and nothing as a window lets it go, which
+   * would lay one window's earlier answer over another's later one; none
+   * keeps at most every few seconds (`heldSlice`).
+   */
+  readonly shared?: boolean | undefined;
 }
 
 /** The most one kept answer may come to, in characters of JSON; a read trims its answer to fit, and one past it is not kept. */

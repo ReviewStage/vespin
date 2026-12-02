@@ -985,7 +985,11 @@ function fetchedReads(
       gate,
       focus,
       fetch: (userId) => (userId === accountId() ? modelsAsked : Effect.succeed(Option.none())),
-      kept: dependencies.keptModels,
+      // Note that the models are kept where every window of the account keeps them, as the web's tabs share the settings file, so each answer is kept in the order it came.
+      kept:
+        dependencies.keptModels === undefined
+          ? undefined
+          : { ...dependencies.keptModels, shared: true },
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_MODELS_FOLLOW),
     });
 
