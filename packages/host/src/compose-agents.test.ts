@@ -61,7 +61,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { TestClock } from "effect/testing";
-import type { AppManagerChats, AppTranscript } from "./app-state.js";
+import { type AppManagerChats, type AppTranscript, OWN_TRANSCRIPT } from "./app-state.js";
 import type { KeptModels } from "./compose-agents.js";
 import { INBOX_CHANGE, INBOX_KEEPING, INBOX_THREAD, placedRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
@@ -1125,6 +1125,16 @@ function signedInLocal(
     const local = yield* localCopy(yield* sqliteBackend(stateRoot)).pipe(Scope.provide(scope));
     yield* local.open("user-dana", harness.refused);
     yield* settled;
+
+    return { local, quit: Scope.close(scope, Exit.void) };
+  });
+}
+
+/** The account's local store on `stateRoot`, not yet opened, so a composer can be handed its held reads' store before its sign-in opens it. */
+function localStore(stateRoot: string) {
+  return Effect.gen(function* () {
+    const scope = yield* Scope.make();
+    const local = yield* localCopy(yield* sqliteBackend(stateRoot)).pipe(Scope.provide(scope));
 
     return { local, quit: Scope.close(scope, Exit.void) };
   });
@@ -2464,6 +2474,93 @@ it.effect(
           refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
         },
       ]);
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a Manager's chat read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, until the service's answer takes its place",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.managerChats().at(-1)?.[AGENT_ID];
+
+      const seqsOf = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        opened(harness)?.rows?.messages.map((message) => message.seq);
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.live.managerChat.set({ messages: chatRows(3, 1) });
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID }), settled),
+      );
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      yield* after.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      assert.deepEqual(seqsOf(after), [3, 2, 1]);
+      assert.equal(opened(after)?.kept, true);
+
+      after.live.managerChat.set({ messages: chatRows(4, 1) });
+      yield* nextPoll;
+      assert.deepEqual(seqsOf(after), [4, 3, 2, 1]);
+      assert.equal(opened(after)?.kept, undefined);
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "an agent's transcript read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, and its first newest page replaces it whole",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      const idsOf = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        opened(harness)?.rows?.messages.map((message) => message.id);
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest(newestPage("1:0", "Reading the invites.", "7"));
+      before.pageNow(pageNow("1:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      const answered = yield* Deferred.make<void>();
+      after.holdNewest(Deferred.await(answered));
+      after.sealTranscript(LIVE_ANSWERED);
+      // Note that the newest page meets the kept window, so only a page that replaces it whole still names where the older page is read below.
+      after.pageNewest({
+        ...newestPage("2:0", "Sending the invites.", "9"),
+        messages: [
+          ...newestPage("1:0", "Reading the invites.").messages,
+          ...newestPage("2:0", "Sending the invites.").messages,
+        ],
+      });
+      after.pageNow(pageNow("2:0", { holds: false }));
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      assert.deepEqual(idsOf(after), ["m-1:0"]);
+      assert.equal(opened(after)?.kept, true);
+
+      yield* Deferred.succeed(answered, undefined);
+      yield* settled;
+      assert.deepEqual(idsOf(after), ["m-1:0", "m-2:0"]);
+      assert.equal(opened(after)?.rows?.before, "9");
+      assert.equal(opened(after)?.kept, undefined);
+      yield* second.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
 

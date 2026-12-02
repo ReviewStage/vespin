@@ -1,0 +1,191 @@
+/**
+ * held-kept.ts -- the last answer of each held read a window opened, kept on the account's disk so the next launch draws it before the service answers, as the pool's kept reads draw a list.
+ *
+ * A held read (`heldSlice`) answers what one window shows, such as a
+ * Manager's chat, and lives in memory, so a launch drew none of them until
+ * the service answered. A read that declares itself kept (`keptHeld`) has
+ * its answer written here, trimmed to its own bound, once after each hold's
+ * first answer and again as its last window lets it go; and a window
+ * holding it where nothing stands has that answer laid first, marked kept
+ * (`AppHostRead.kept`), until the service's answer takes its place, as
+ * Slack opens a channel from its local store. The store is one table of the
+ * account's local database (`held_read`), beside the pool's kept rows and
+ * the account's queues, opened at sign-in and deleted with the account's
+ * folder at sign-out (`local-copy.ts`). Each read is kept under its own
+ * name and version, so a build that changes what a read keeps bumps its
+ * version and reads it again, leaving every other read's answers alone, and
+ * each keeps only its most recently kept `entries` keys, the rest let go.
+ *
+ * Nothing kept here is the service's word: it is drawn only until the read
+ * answers, and a read that never answers again leaves it standing, as the
+ * windows draw a read that stops answering. A row that would not write or
+ * read back is logged and left, since a window then waits on the service as
+ * it did before anything was kept.
+ */
+
+import { Clock, Effect, Option, Schema } from "effect";
+import type { LocalDatabaseConnection } from "./local-database.js";
+
+/** A kept answer as the store names it: its read, the version of what that read keeps, and the key it was held under. */
+export interface HeldKeptName {
+  readonly read: string;
+  readonly version: number;
+  readonly key: string;
+}
+
+/** Where the account keeps its held reads' last answers: the local database where the platform has one, nowhere otherwise. */
+export interface HeldKeptStore {
+  /** The JSON of the answer last kept under `name`; none where none was, or it was kept at another version. */
+  readonly loaded: (name: HeldKeptName) => Effect.Effect<string | undefined>;
+  /** Keeps `json` under `name` as the latest of its read, letting go of that read's answers past the newest `entries`. */
+  readonly kept: (name: HeldKeptName, json: string, entries: number) => Effect.Effect<void>;
+}
+
+/** What a held read keeps of its answers, and how a kept one is laid back (`heldSlice`'s `kept`). */
+export interface HeldKept<Key, Rows> {
+  /** The rows last kept for `key`, as a window draws them before the service answers; none where none were. */
+  readonly loaded: (key: Key) => Effect.Effect<Rows | undefined>;
+  /** Keeps `rows` as `key`'s latest answer. */
+  readonly keep: (key: Key, rows: Rows) => Effect.Effect<void>;
+}
+
+/** The most one kept answer may come to, in characters of JSON; a read trims its answer to fit, and one past it is not kept. */
+export const HELD_KEPT_CHARACTERS_EACH = 256 * 1024;
+
+/** The most every kept answer may come to together, in characters of JSON, the oldest kept let go first past it. */
+const HELD_KEPT_CHARACTERS = 16 * 1024 * 1024;
+
+/** A `held_read` row as the driver answers it. */
+const keptRowSchema = Schema.Struct({ version: Schema.Number, json: Schema.String });
+
+const decodeKeptRows = Schema.decodeUnknownSync(Schema.Array(keptRowSchema));
+
+/** A `held_read` row's place and size, as the total's trim reads them, newest kept first. */
+const sizedRowSchema = Schema.Struct({
+  read: Schema.String,
+  key: Schema.String,
+  size: Schema.Number,
+});
+
+const decodeSizedRows = Schema.decodeUnknownSync(Schema.Array(sizedRowSchema));
+
+/** Runs `step` on the database, logging a failure rather than failing, since a held read runs on from the service without its kept answer. */
+function tried<A>(step: () => A, fallback: A): Effect.Effect<A> {
+  return Effect.try(step).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a kept held read was not read or written: ${failure._tag}`),
+        fallback,
+      ),
+    ),
+  );
+}
+
+/**
+ * The held reads' kept answers over the account's open database, each
+ * read's most recently kept first. Note that a key kept again takes its
+ * place as the newest, so the oldest-kept keys are let go first, past its
+ * read's `entries` and past `HELD_KEPT_CHARACTERS` across every read; and
+ * that the size is the JSON's length in characters, as the engine holds it.
+ */
+export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStore {
+  return {
+    loaded: ({ read, version, key }) =>
+      tried(() => {
+        const [row] = decodeKeptRows(
+          connection
+            .prepare("SELECT version, json FROM held_read WHERE read = ? AND key = ?")
+            .all(read, key),
+        );
+
+        if (row === undefined) return undefined;
+
+        if (row.version !== version) {
+          connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
+
+          return undefined;
+        }
+
+        return row.json;
+      }, undefined),
+    kept: ({ read, version, key }, json, entries) =>
+      Effect.flatMap(Clock.currentTimeMillis, (at) =>
+        tried(() => {
+          if (json.length > HELD_KEPT_CHARACTERS_EACH) return;
+          connection
+            .prepare(
+              "INSERT OR REPLACE INTO held_read (read, key, version, at, json) VALUES (?, ?, ?, ?, ?)",
+            )
+            .run(read, key, version, at, json);
+          connection
+            .prepare(
+              "DELETE FROM held_read WHERE read = ? AND key NOT IN (SELECT key FROM held_read WHERE read = ? ORDER BY at DESC LIMIT ?)",
+            )
+            .run(read, read, entries);
+
+          const sized = decodeSizedRows(
+            connection
+              .prepare("SELECT read, key, length(json) AS size FROM held_read ORDER BY at DESC")
+              .all(),
+          );
+
+          const dropped = connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?");
+          let total = 0;
+
+          for (const row of sized) {
+            total += row.size;
+
+            if (total > HELD_KEPT_CHARACTERS) dropped.run(row.read, row.key);
+          }
+        }, undefined),
+      ),
+  };
+}
+
+/**
+ * A held read kept in `store` under `read` at `version`: each key as
+ * `keyOf` names it, each answer as `keptOf` trims it to what is kept and
+ * `schema` writes it as JSON, the most recently kept `entries` keys of
+ * them, and a kept one laid back as `rowsOf` reads it. A kept answer that no
+ * longer decodes is none, as one never kept is, since a window then draws
+ * the service's answer as it did before anything was kept.
+ */
+export function keptHeld<Key, Rows, Kept>(
+  store: HeldKeptStore,
+  options: {
+    readonly read: string;
+    readonly version: number;
+    readonly entries: number;
+    readonly keyOf: (key: Key) => string;
+    readonly schema: Schema.Codec<Kept, unknown>;
+    readonly keptOf: (rows: Rows) => Kept;
+    readonly rowsOf: (kept: Kept) => Rows;
+  },
+): HeldKept<Key, Rows> {
+  const codec = Schema.fromJsonString(options.schema);
+  const decode = Schema.decodeOption(codec);
+  const encode = Schema.encodeOption(codec);
+
+  const nameOf = (key: Key): HeldKeptName => ({
+    read: options.read,
+    version: options.version,
+    key: options.keyOf(key),
+  });
+
+  return {
+    loaded: (key) =>
+      Effect.map(store.loaded(nameOf(key)), (json) =>
+        json === undefined
+          ? undefined
+          : Option.getOrUndefined(Option.map(decode(json), options.rowsOf)),
+      ),
+    // Note that an answer that would not encode is left unkept, as a write that fails is.
+    keep: (key, rows) =>
+      Effect.suspend(() =>
+        Option.match(encode(options.keptOf(rows)), {
+          onNone: () => Effect.void,
+          onSome: (json) => store.kept(nameOf(key), json, options.entries),
+        }),
+      ),
+  };
+}

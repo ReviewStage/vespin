@@ -156,6 +156,7 @@ import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -220,6 +221,7 @@ import {
   HELD_BYTES_EACH,
   HELD_TRANSCRIPTS,
   heldTranscript,
+  keptTranscripts,
   type TranscriptFollows,
   TranscriptKey,
   transcriptFollows,
@@ -378,6 +380,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   focus: WindowFocus;
   /** The models last answered the account signed in, kept across a launch (`KeptModels`); none keeps nothing, so a launch draws them once the service answers. */
   keptModels?: KeptModels;
+  /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`), each Manager's chat a window opened among them; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
   /** The member signed in now, as an answer or a close drawn before the service says how it stands names them; none where nobody is. */
   reader?: () => InboxReader | undefined;
   /** How the platform keeps the Inbox's items in the pool: lean, beside their messages, where it keeps collections on disk, as the iPhone does; whole where none is said. */
@@ -638,6 +642,7 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_TRANSCRIPT),
       pause: true,
       budget: { reads: HELD_TRANSCRIPTS, bytes: HELD_BYTES, bytesEach: HELD_BYTES_EACH },
+      kept: dependencies.held === undefined ? undefined : keptTranscripts(dependencies.held),
     });
 
     const accountWide = accountWideReads();
@@ -735,6 +740,7 @@ export function composeAgents(
       gate,
       now: dependencies.kernel.now,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_FOLLOW),
+      held: dependencies.held,
     });
 
     const managerThreads = yield* heldManagerThreads({
