@@ -668,6 +668,10 @@
       padding-inline-end: var(--ui-list-row-inset-inline);
     }
 
+    .ui-list-row[data-actions="hover"][data-more="true"][data-end-apart="true"] > .ui-list-row-end {
+      padding-inline-end: var(--ui-list-row-inset-inline);
+    }
+
     .ui-list-row[data-actions="hover"] .ui-list-row-more {
       position: absolute;
       grid-column: end;
