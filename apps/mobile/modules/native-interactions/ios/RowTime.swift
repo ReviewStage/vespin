@@ -39,6 +39,13 @@ enum SinceWords {
   /// How many days a run goes before its length counts days rather than hours (`DAYS_COUNTED_PAST`).
   private static let daysCountedPast: Int64 = 2
 
+  /// The Gregorian calendar in the phone's own zone, which `Intl.DateTimeFormat("en-US")` reads every date in, whatever calendar the reader chose, so a year is the same year JavaScript says.
+  private static let gregorian: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone.current
+    return calendar
+  }()
+
   /// A date as a row names it, in US English in the phone's own zone, as `Intl.DateTimeFormat("en-US")` names it (`DAY_OF_YEAR`, `DAY_WITH_YEAR`).
   private static let dayOfYear = dayFormat("MMM d")
   private static let dayWithYear = dayFormat("MMM d, yyyy")
@@ -46,6 +53,7 @@ enum SinceWords {
   private static func dayFormat(_ format: String) -> DateFormatter {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.calendar = gregorian
     formatter.dateFormat = format
     return formatter
   }
@@ -61,8 +69,7 @@ enum SinceWords {
 
   /// A date as a row names it, with its year only where it is not `now`'s (`dateText`).
   private static func dateWords(_ at: Int64, now: Int64) -> String {
-    let calendar = Calendar.current
-    let sameYear = calendar.component(.year, from: date(at)) == calendar.component(.year, from: date(now))
+    let sameYear = gregorian.component(.year, from: date(at)) == gregorian.component(.year, from: date(now))
     return (sameYear ? dayOfYear : dayWithYear).string(from: date(at))
   }
 
@@ -132,12 +139,13 @@ internal struct RowTimeModifier: ViewModifier, Record {
 private struct RowTimeWords: View {
   let at: Int64
 
-  /// When the app last came back to the front, which says the age again at once, since iOS holds a timeline while the app is away.
+  /// When the app last came back to the front, read only so a return draws the age again at once, since iOS holds a timeline while the app is away; the age is always said from the clock as it reads now, so a clock set back is followed.
   @State private var woke = Date()
 
   var body: some View {
     TimelineView(.everyMinute) { _ in
-      let now = SinceWords.milliseconds(max(Date(), woke))
+      let _ = woke
+      let now = SinceWords.milliseconds(Date())
       Text(SinceWords.since(at, now: now))
         .accessibilityLabel(SinceWords.heard(at, now: now))
     }

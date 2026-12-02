@@ -19,7 +19,7 @@ import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
-import { useToday } from "./minute.js";
+import { useMinuteWhile, useToday } from "./minute.js";
 import { NativeText } from "./native-text.js";
 import { Press } from "./press.js";
 import { Text } from "./text.js";
@@ -40,6 +40,9 @@ export const REMINDER_MARK_TONE = {
 } as const;
 
 export type ReminderMarkTone = (typeof REMINDER_MARK_TONE)[keyof typeof REMINDER_MARK_TONE];
+
+/** How far ahead a reminder's day is named by its weekday rather than its date (`dueText`'s week). */
+const WEEKDAY_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** What a time's words are joined to Reminder by, as the panel's mark joins them. */
 const SEPARATOR = " · ";
@@ -195,8 +198,9 @@ export function ReminderDue({
   readonly now?: number | undefined;
 }) {
   const colors = useColors();
-  // Note that the words change only from one day to the next ("3:04 PM" today, "Mon 9:00 AM" after), so a mark given no moment draws again as the day turns rather than with each minute.
+  // Note that the words change as the day turns ("3:04 PM" today, "Mon 9:00 AM" after), so a mark given no moment draws again then rather than with each minute; and that one more than a week out turns from its date to its weekday at whatever minute it comes within the week, so until then it reads the minute too.
   useToday();
+  useMinuteWhile(now === undefined && at - Date.now() >= WEEKDAY_AHEAD_MS);
   const words = dueText(at, now ?? Date.now());
   const clock = useScaledSize(MARK_SIZE.GLYPH - 4);
 
