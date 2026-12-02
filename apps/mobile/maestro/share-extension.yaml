@@ -47,6 +47,15 @@ env:
     commands:
       - tapOn: "Continue"
       - waitForAnimationToEnd
+# Note that putting What's New away after the pick ends Select mode and drops the pick, so where Select stands again the photo is picked again.
+- runFlow:
+    when:
+      visible: "Select"
+    commands:
+      - tapOn: "Select"
+      - tapOn:
+          text: "Photo, [^,]+, [^,]+, [^,]+"
+          index: 0
 # The toolbar counts the photo picked, so a tap that picked none fails here rather than at the share sheet.
 - assertVisible: "Show Selected.*"
 - tapOn: "Share"
