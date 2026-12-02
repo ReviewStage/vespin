@@ -1,5 +1,6 @@
-// tab-stack.tsx -- a tab's native stack: a large title in the ink on its root and inline ones on its pages, round glass back buttons, its items in the brand's copper, its bar clear over the brand's ground.
+// tab-stack.tsx -- a tab's native stack: a large title in the ink on its root and inline ones on its pages, round glass back buttons, its items in the brand's copper, its bar clear over the brand's ground, and the tab bar stepping aside for a conversation pushed in a compact window.
 
+import { iosRouteHidesTabs } from "@repo/features/ios-app-links";
 import {
   BAR_TITLE,
   type BarAction,
@@ -7,9 +8,12 @@ import {
   StackSubtitle,
   useBarScheme,
   useColors,
+  useWindowSizeClass,
+  WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import type { ReactElement } from "react";
+import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
 import { useFeedPagesLead } from "./place-standing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
@@ -42,6 +46,21 @@ const TAB_ROOT = {
 } as const;
 
 const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
+
+/** A route's own `index`, which its name in the stack holds and its address leaves off. */
+const INDEX_SEGMENT = /(^|\/)index$/u;
+
+/**
+ * Whether a screen of the stack, by its route in it, sets the tab bar aside:
+ * a conversation (`iosRouteHidesTabs`), read as its address,
+ * `tasks/agent/[id]/index` as `/tasks/agent/[id]`, and the Activity list
+ * while it stands in Select mode.
+ */
+function hidesTabs(routeName: string, choosing: boolean): boolean {
+  if (routeName === SPLIT_ROOT.INBOX) return choosing;
+
+  return iosRouteHidesTabs(`/${routeName.replace(INDEX_SEGMENT, "")}`);
+}
 
 /** An act as a header's own leading item, its glyph heard by its words, in the bar's ink. */
 function leadingItem(act: BarAction, tint: string) {
@@ -104,6 +123,23 @@ function leadingTitleLayout({
  * shows it as it was, but it renders after the screen in front, and its
  * effects stand down until it is in front again (`COVERED_SCREENS_REST`).
  *
+ * In a compact window a conversation stands with no tab bar under it, as
+ * Messages stands a chat, so its reply field holds the foot alone. Note
+ * that the screen says so itself (`hidesBottomBarWhenPushed`, a prop our
+ * react-native-screens patch adds), and the native stack moves its tab's
+ * bar as it shows the screen, along the push or the pop, a back swipe
+ * included and undone where the swipe is let go, rather than the tabs hiding
+ * their bar by the route, because a route read in JavaScript changes only
+ * once the pop has committed, and the bar came back half a second after
+ * Back. The bar stands as the screen in front asks, so a page pushed over a
+ * conversation that is no conversation itself, such as a task, stands it
+ * again. Note that the Activity list asks too while it stands in Select mode,
+ * whose bar at the foot takes the tab bar's place, because a conversation a
+ * notification pushed over the list in Select mode pops back to it, and the
+ * pop reads the list's own ask, where the tabs' `hidden` for Select mode
+ * follows the route only once the pop has committed, and the bar stood over
+ * the selection's bar for the length of the pop.
+ *
  * The Inbox's and Tasks' roots stand no header of the stack's from their
  * first frame. Note that this is said here rather than only by the root's
  * own `Stack.Screen`, because that applies a frame after the root mounts, and
@@ -125,6 +161,8 @@ export function TabStack() {
   const colors = useColors();
   const scheme = useBarScheme();
   const agentBarReads = useAgentRouteBarReads();
+  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
+  const choosing = useInboxChoosingOn();
   const feedLead = useFeedPagesLead();
 
   return (
@@ -144,6 +182,10 @@ export function TabStack() {
           headerLargeTitleShadowVisible: false,
         }),
         ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
+        ...(compact &&
+          hidesTabs(route.name, choosing) && {
+            unstable_nativeProps: { hidesBottomBarWhenPushed: true },
+          }),
         // Note that a page pushed over the iPad's Activity feed leads with Show Sidebar beside its back button while the sidebar is folded, as UIKit stands its own button beside a pushed page's Back, since the list column holding it elsewhere stands at no width; a page's own leading items replace it.
         ...(feedLead !== undefined &&
           !TAB_ROOTS.has(route.name) && {

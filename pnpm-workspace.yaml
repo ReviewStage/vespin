@@ -293,6 +293,19 @@ patchedDependencies:
 # dismissal, and the fourth once expo-router adopts react-native-screens'
 # Stack v5, whose `Stack.Host` owns its Split column's navigation controller
 # (react-native-screens#5215).
+# And a screen pushed on a tab's stack had no way to set its tab's bar aside:
+# the tab host offers only its whole `tabBarHidden`, set from JavaScript once
+# a pop has committed, so the bar came back half a second after Back, and
+# UIKit honors `hidesBottomBarWhenPushed` only for a navigation controller
+# that is the tab bar controller's own child, where a stack in a tab stands
+# nested in that tab's `RNSTabsScreenViewController`. The patch adds the
+# screen's `hidesBottomBarWhenPushed` prop and has the stack hide or show its
+# tab's bar along each push or pop; an interactive back swipe moves it only
+# once the finger lifts and the pop goes on, so a canceled one leaves it as it
+# stood. When the tab host clears its own `tabBarHidden`,
+# the bar stays hidden while a screen with `hidesBottomBarWhenPushed` is on
+# top (`apps/mobile/src/tab-stack.tsx`). Delete the fifth once a
+# react-native-screens release moves a tab's bar for its stack's screens.
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 #
 # `@expo/ui` 58.0.27's `Image` colors a symbol only through a `foregroundStyle`
