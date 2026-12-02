@@ -39,10 +39,10 @@ enum SinceWords {
   /// How many days a run goes before its length counts days rather than hours (`DAYS_COUNTED_PAST`).
   private static let daysCountedPast: Int64 = 2
 
-  /// The Gregorian calendar in the phone's own zone, which `Intl.DateTimeFormat("en-US")` reads every date in, whatever calendar the reader chose, so a year is the same year JavaScript says.
+  /// The Gregorian calendar in the phone's own zone, which `Intl.DateTimeFormat("en-US")` reads every date in, whatever calendar the reader chose, so a year is the same year JavaScript says; the zone follows the phone's as it changes, such as on a flight.
   private static let gregorian: Calendar = {
     var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = TimeZone.current
+    calendar.timeZone = TimeZone.autoupdatingCurrent
     return calendar
   }()
 
@@ -54,6 +54,7 @@ enum SinceWords {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.calendar = gregorian
+    formatter.timeZone = TimeZone.autoupdatingCurrent
     formatter.dateFormat = format
     return formatter
   }
