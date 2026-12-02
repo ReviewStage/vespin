@@ -839,63 +839,10 @@ index c88003a444c8f5bd75b505cedf1d9abdb4c927e7..36f294f1ddc05b21b8c69665d23c5a00
      }
    }
 diff --git a/ios/Modifiers/ViewModifierRegistry.swift b/ios/Modifiers/ViewModifierRegistry.swift
-index 07a856574df36a69b802bd483caf4e33ae05a976..8954a4e52da3a47852d08bb9942c702efb49cf53 100644
+index 07a856574df36a69b802bd483caf4e33ae05a976..c5515aa0924c6df2dfba85ac25d6177097e428e5 100644
 --- a/ios/Modifiers/ViewModifierRegistry.swift
 +++ b/ios/Modifiers/ViewModifierRegistry.swift
-@@ -927,12 +927,11 @@ internal struct StableViewModifier: ViewModifier {
-   let params: [String: Any]
-   weak var appContext: AppContext?
-   let dispatcher: EventDispatcher
-+  // The modifier this place in the view graph last built, which a body run again with the same params and dispatcher reuses.
-+  @State private var built = BuiltViewModifier()
- 
-   func body(content: Content) -> some View {
--    if let type = params["$type"] as? String,
--      let appContext,
--      let factory = ViewModifierRegistry.shared.modifierFactories[type],
--      let modifier = try? factory(params, appContext, dispatcher) {
-+    if let modifier = built.modifier(params: params, appContext: appContext, dispatcher: dispatcher) {
-       content.modifier(AnyViewModifier(modifier))
-     } else {
-       content
-@@ -940,6 +939,36 @@ internal struct StableViewModifier: ViewModifier {
-   }
- }
- 
-+/**
-+ * The modifier a `StableViewModifier` last built, with the params and the dispatcher it was built from.
-+ * A modifier is a `Record` read field by field through Mirror and dynamic casts, which every run of the
-+ * wrapper's body paid again, each layout pass of a page and each redraw of its view, though its params
-+ * had not changed. It is built again only when the params differ by value or the dispatcher is another.
-+ */
-+private final class BuiltViewModifier {
-+  private var params: NSDictionary?
-+  private weak var dispatcher: EventDispatcher?
-+  private var modifier: (any ViewModifier)?
-+
-+  func modifier(params: [String: Any], appContext: AppContext?, dispatcher: EventDispatcher) -> (any ViewModifier)? {
-+    if let modifier, self.dispatcher === dispatcher, let held = self.params, held.isEqual(to: params) {
-+      return modifier
-+    }
-+    guard let type = params["$type"] as? String,
-+      let appContext,
-+      let factory = ViewModifierRegistry.shared.modifierFactories[type],
-+      let made = try? factory(params, appContext, dispatcher) else {
-+      self.params = nil
-+      self.modifier = nil
-+      return nil
-+    }
-+    self.params = params as NSDictionary
-+    self.dispatcher = dispatcher
-+    self.modifier = made
-+    return made
-+  }
-+}
-+
- internal struct AnimationModifier: ViewModifier, Record {
-   @Field var animation: AnimationConfig
-   @Field var animatedValue: Either<Double, Bool>?
-@@ -1623,7 +1652,8 @@ public class ViewModifierRegistry {
+@@ -1623,7 +1623,8 @@ public class ViewModifierRegistry {
      _ type: String,
      to text: Text,
      appContext: AppContext,
@@ -905,7 +852,7 @@ index 07a856574df36a69b802bd483caf4e33ae05a976..8954a4e52da3a47852d08bb9942c702e
    ) -> Text {
      switch type {
      case "bold":
-@@ -1634,7 +1664,7 @@ public class ViewModifierRegistry {
+@@ -1634,7 +1635,7 @@ public class ViewModifierRegistry {
        return text.monospacedDigit()
      case "font":
        guard let modifier = try? FontModifier(from: params, appContext: appContext) else { return text }
