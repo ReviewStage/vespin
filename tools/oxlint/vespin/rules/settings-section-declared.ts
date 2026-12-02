@@ -15,7 +15,6 @@ import {
 
 type Node = ESTree.Node;
 
-/** Whether `node` is the head's call, or a choice between two heads' calls. */
 function isHeadCall(node: Node): boolean {
   if (node.type === "ConditionalExpression") {
     return isHeadCall(node.consequent) && isHeadCall(node.alternate);
@@ -27,14 +26,6 @@ function isHeadCall(node: Node): boolean {
   );
 }
 
-/**
- * The rule: a Settings page draws a section's head, its title and the anchor
- * a search result lands on, only by spreading `settingsSectionHead`, which
- * reads the section's one declaration (`settings-sections.tsx`). That
- * declaration is what the settings search finds the section from, so a
- * section written on a page with a title of its own would be drawn and
- * never found, as all of Cloud environment once was.
- */
 export const settingsSectionDeclaredRule = defineRule({
   meta: {
     type: "problem",
@@ -52,7 +43,6 @@ export const settingsSectionDeclaredRule = defineRule({
     },
   },
   createOnce(context) {
-    // Note that the section is known by every name the file imports it under, so an alias draws no section the rule skips.
     const names = new Set<string>();
 
     return {

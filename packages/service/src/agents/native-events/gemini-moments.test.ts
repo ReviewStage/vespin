@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   GEMINI_EVENT,
+  GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
   RUNNER_END,
@@ -14,7 +15,7 @@ import { test } from "vitest";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { geminiMoments } from "./gemini-moments.js";
-import type { NativeContextUsage, NativeHeld } from "./native-moments.js";
+import { type NativeContextUsage, type NativeHeld, PLAN_STATUS } from "./native-moments.js";
 import {
   heldProjection,
   NATIVE_WRITE,
@@ -25,22 +26,12 @@ import {
 const SESSION = "7a8dc184-3080-4a7d-adda-3b6851dc7b50";
 const README = "/vercel/sandbox/repository/README.md";
 
-/** One `session/update` as the runner posts it, as `agy acp` wrote it. */
 const update = (value: WireValue): WireValue => ({
   jsonrpc: "2.0",
   method: GEMINI_SESSION_UPDATE,
   params: { sessionId: SESSION, update: value },
 });
 
-/**
- * One turn as `agy` 1.5.21 streams it, in the shapes STAG-7965 recorded,
- * shortened and written by hand: the session opened, a thought in two
- * chunks, a shell command run and answered, an edit carrying its diff, a
- * call to our own tool with the summary `agy` adds to its arguments, the
- * plan, a command whose permission was refused and so never answers, the
- * words in two chunks, each model call's context, the prompt's answer with
- * its usage, and the launch's end.
- */
 const RECORDED: readonly WireValue[] = [
   { type: RUNNER_EVENT.ACCEPTED, uuid: "10000000-0000-4000-8000-000000000001" },
   { type: GEMINI_EVENT.SESSION, sessionId: SESSION, made: true, modelId: "gemini-4-neon-high" },
@@ -127,12 +118,12 @@ const RECORDED: readonly WireValue[] = [
   { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
 ];
 
-/** The recording read and folded event by event, as the events route folds a batch, and every event told the writer. */
-function folded(messages: readonly WireValue[]) {
+function folded(messages: readonly WireValue[], ownKey = true) {
   let state: NativeProjection = heldProjection(null);
   const told: RunEvent[] = [];
   const sessions: string[] = [];
   const contexts: NativeContextUsage[] = [];
+  const standings: string[] = [];
   const retries: boolean[] = [];
 
   messages.forEach((message, index) => {
@@ -150,7 +141,7 @@ function folded(messages: readonly WireValue[]) {
       attempt: 1,
       queuedTurnId: undefined,
       model: "google/gemini-4-neon",
-      ownKey: true,
+      ownKey,
       registered: (name) => Object.hasOwn(CODER_TOOL_SET, name),
       report: () => undefined,
     });
@@ -164,11 +155,13 @@ function folded(messages: readonly WireValue[]) {
 
       if (write.kind === NATIVE_WRITE.CONTEXT) contexts.push(write.usage);
 
+      if (write.kind === NATIVE_WRITE.PLAN_STATUS) standings.push(write.status);
+
       if (write.kind === NATIVE_WRITE.RETRY) retries.push(write.replay === true);
     }
   });
 
-  return { told, sessions, contexts, retries };
+  return { told, sessions, contexts, standings, retries };
 }
 
 test("a Gemini turn reads as one turn: its chunks joined into whole reasoning and words, each call started once and drawn by the kind of work it does, our own tool's answer read as its JSON, the plan as a to-do list, a refused call settled as the turn ends, its usage metered with the cache within the input, and the context its last model call read", () => {
@@ -194,7 +187,6 @@ test("a Gemini turn reads as one turn: its chunks joined into whole reasoning an
     ),
   );
 
-  // Each call as the transcript draws it, in the order started: the tool of ours that draws its kind, and its input in that tool's shape.
   const drawn = started.map(({ callId, name, input }) => {
     const settlement = settled.get(callId);
     const output = settlement?.state === "output-available" ? settlement.output : undefined;
@@ -224,7 +216,6 @@ test("a Gemini turn reads as one turn: its chunks joined into whole reasoning an
     output: { status: "posted" },
     status: "posted",
   });
-  // A command's exit code reaches the drawn terminal, so a failing run never reads as a passing one.
   const test = settled.get("call-test");
   const tested = test?.state === "output-available" ? test.output : undefined;
   assert.deepEqual(drawnCall({ tool: "geminiCommand", input: {}, output: tested }).output, {
@@ -264,7 +255,6 @@ test("a launch that took its message and ended as agy's session lost keeps its t
   assert.deepEqual(retries, [true]);
 });
 
-/** A turn opened, the session said, and a model call that ran before the end given. */
 const turnEndingWith = (end: readonly WireValue[]): readonly WireValue[] => [
   { type: RUNNER_EVENT.ACCEPTED, uuid: "10000000-0000-4000-8000-000000000001" },
   { type: GEMINI_EVENT.SESSION, sessionId: SESSION, made: true, modelId: "gemini-4-neon-high" },
@@ -272,7 +262,6 @@ const turnEndingWith = (end: readonly WireValue[]): readonly WireValue[] => [
   ...end,
 ];
 
-/** The launch's end on a prompt `agy` failed with Google's words, as the runner posts it. */
 const failedOn = (said: string): WireValue => ({
   type: RUNNER_EVENT.END,
   reason: RUNNER_END.FAILED,
@@ -303,25 +292,39 @@ test.each([
     leads: CODER_REFUSAL.ACCOUNT_KEY_REFUSED,
   },
   {
+    name: "a plan's sign-in agy could not use ends the turn as the plan refused, asking for a reconnect",
+    end: [failedOn(GEMINI_PLAN_SIGNED_OUT_DETAIL)],
+    failure: TURN_FAILURE.MODEL,
+    notices: [],
+    leads: `failed ${GEMINI_PLAN_SIGNED_OUT_DETAIL}`,
+    onPlan: true,
+    refused: true,
+  },
+  {
     name: "any other failure ends the turn as a model call failed, with agy's words",
     end: [failedOn("agy exited: panic: runtime error")],
     failure: TURN_FAILURE.MODEL,
     notices: [],
     leads: "failed agy exited",
   },
-])("a Gemini launch that ends failed: $name", ({ end, failure, notices, leads }) => {
-  const { told } = folded(turnEndingWith(end));
+])(
+  "a Gemini launch that ends failed: $name",
+  ({ end, failure, notices, leads, onPlan, refused }) => {
+    const { told, standings } = folded(turnEndingWith(end), onPlan !== true);
 
-  const ended = told.find((event) => event.kind === RUN_EVENT.TURN_ENDED);
-  assert.ok(ended?.kind === RUN_EVENT.TURN_ENDED);
-  assert.deepEqual([ended.status, ended.failure], [TURN_STATUS.FAILED, failure]);
-  assert.deepEqual(
-    told.flatMap((event) => (event.kind === RUN_EVENT.USAGE_LIMIT_REACHED ? [event.notice] : [])),
-    notices,
-  );
+    const ended = told.find((event) => event.kind === RUN_EVENT.TURN_ENDED);
+    assert.ok(ended?.kind === RUN_EVENT.TURN_ENDED);
+    assert.deepEqual([ended.status, ended.failure], [TURN_STATUS.FAILED, failure]);
+    assert.deepEqual(
+      told.flatMap((event) => (event.kind === RUN_EVENT.USAGE_LIMIT_REACHED ? [event.notice] : [])),
+      notices,
+    );
 
-  if (leads !== undefined) assert.ok(ended.failureDetail?.startsWith(leads), ended.failureDetail);
-});
+    if (leads !== undefined) assert.ok(ended.failureDetail?.startsWith(leads), ended.failureDetail);
+
+    if (refused === true) assert.ok(standings.includes(PLAN_STATUS.INVALID), standings.join());
+  },
+);
 
 test("a compaction's answer tells the conversation compacted, and a message's answer tells nothing of the kind", () => {
   const answered = (compact: boolean): WireValue => ({

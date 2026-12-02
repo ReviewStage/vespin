@@ -70,7 +70,7 @@ import { installScrollIntoView } from "./scroll-into-view.js";
 import { tasksControl } from "./tasks-control.js";
 import { type TestWindowRouter, windowRouter } from "./window-router.js";
 
-export const WORKSPACE: Workspace = {
+const WORKSPACE: Workspace = {
   id: "workspace-acme",
   name: "Acme",
   role: WORKSPACE_ROLE.MEMBER,
@@ -97,18 +97,18 @@ export function automation(n: number, patch: Partial<AutomationSummary> = {}): A
   };
 }
 
-export const SWEEP = automation(1, {
+const SWEEP = automation(1, {
   name: "Nightly flaky-test sweep",
   scope: AUTOMATION_SCOPE.WORKSPACE,
 });
 
-export const DIGEST = automation(2, {
+const DIGEST = automation(2, {
   name: "Morning digest",
   scope: AUTOMATION_SCOPE.PERSONAL,
   mine: true,
 });
 
-export const FAILING = automation(3, {
+const FAILING = automation(3, {
   name: "Dependency bumps",
   scope: AUTOMATION_SCOPE.WORKSPACE,
   lastRun: {
@@ -139,7 +139,7 @@ const DEFAULT_CHOICE = { model: "anthropic/claude-opus-5.5", effort: "high" };
 const DIGEST_TASK = "2b4d6f8a-0c1e-4a3b-9d5f-7a9c1e3b5d7f";
 
 /** One agent of the workspace's on the repository, which a same-agent automation's runs may go to. */
-export const CI_DIGEST = {
+const CI_DIGEST = {
   id: "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21",
   taskId: DIGEST_TASK,
   model: "anthropic/claude-opus-5.5",
@@ -154,7 +154,7 @@ export const CI_DIGEST = {
 const LEDGER_TASK = "9d2b7b5a-4e3f-4e9c-9c77-7a5d8b3f4c32";
 
 /** An agent on a task in the workspace, working in the automations' repository, as the task list carries it. */
-export function onLedger(agent: AgentSummary): ListedAgent {
+function onLedger(agent: AgentSummary): ListedAgent {
   return { ...agent, taskId: LEDGER_TASK, workspaceId: WORKSPACE.id, repository: "acme/ledger" };
 }
 
@@ -183,19 +183,12 @@ function carriedAgents(): readonly ListedAgent[] {
   return [...world.workspaceAgents.filter((agent) => !ids.has(agent.id)), ...live];
 }
 
-/** Every workspace whose list was read, by a hold or a Try again, in order. */
-export function listed(): string[] {
-  return host.asked
-    .filter((each) => each.kind === AUTOMATION_FOLLOW.WORKSPACE)
-    .map((each) => each.id);
-}
-
 /**
  * What stands laid again for every list and history a page held, as the
  * host lays a change, a write drawn on a list before it answers among them
  * (`@repo/host`'s `automation-collections.ts`).
  */
-export function layStanding(): void {
+function layStanding(): void {
   host.lay();
 }
 
@@ -229,7 +222,7 @@ function holdChoices(): void {
 }
 
 /** Lays a workspace's integrations as the host's read of them now stands, as it does once the hold is taken and again as an install lands: failed while refused, its Sentry as `sentryRead` says and no Slack bot otherwise. */
-export function layIntegrations(workspaceId: string): void {
+function layIntegrations(workspaceId: string): void {
   const read =
     world.sentryRefusals > 0
       ? { failed: true as const }
@@ -644,44 +637,9 @@ afterEach(() => {
   document.head.innerHTML = "";
 });
 
-/** The page as drawn over the tasks control given, under the mounted page's router, rendered again in place where one stands. */
-export function render(tasks: ReturnType<typeof tasksControl>): void {
-  const router = world.pageRouter ?? assert.fail("a page is mounted");
-  act(() =>
-    world.root?.render(
-      withQueryClient(
-        router.provide(
-          createElement(
-            Fragment,
-            null,
-            createElement(AutomationsPage, { tasks, room: SHELL_ROOM.WIDE }),
-            createElement(ToastHost),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 /** The window's router standing at `place`'s address. */
-export function routerAt(place: AutomationsPlace): TestWindowRouter {
+function routerAt(place: AutomationsPlace): TestWindowRouter {
   return windowRouter(createMemoryHistory({ initialEntries: [automationsAddress(place)] }));
-}
-
-/** The Automations page standing on `at`, the list unless said, in the task's place over the workspace listed. */
-export function mount(
-  tasks = tasksControl({ workspace: WORKSPACE }),
-  at: AutomationsPlace = { kind: AUTOMATIONS_PAGE.LIST },
-): HTMLElement {
-  holdChoices();
-  world.unlisted = tasks.workspace === undefined;
-  const container = document.createElement("div");
-  document.body.append(container);
-  world.root = createRoot(container);
-  world.pageRouter = routerAt(at);
-  render(tasks);
-
-  return container;
 }
 
 /** Lets every promise settled so far run its continuations, and every notification TanStack Query queued reach what it draws. */
@@ -709,21 +667,8 @@ export async function settle(): Promise<void> {
 }
 
 /** The automations' rows, top to bottom. */
-export function automationRows(page: HTMLElement): Element[] {
+function automationRows(page: HTMLElement): Element[] {
   return [...page.querySelectorAll(".automation-group li")];
-}
-
-/** What each group's heading says to a reader, top to bottom: its words and its count, past the owner's picture or the glyph it leads with, which is decoration. */
-export function groupHeadings(page: HTMLElement): string[] {
-  return [...page.querySelectorAll(".automation-group h2")].map((heading) => {
-    const said = heading.cloneNode(true);
-
-    assert.ok(said instanceof Element);
-
-    for (const hidden of said.querySelectorAll("[aria-hidden=true]")) hidden.remove();
-
-    return said.textContent ?? "";
-  });
 }
 
 /** The row of the automation named. */
@@ -738,7 +683,7 @@ export function rowOf(page: HTMLElement, name: string): Element {
 }
 
 /** The workspace the account made first, its personal one, where everything is its own. */
-export const PERSONAL: Workspace = { ...WORKSPACE, id: "workspace-personal", name: "Ada" };
+const PERSONAL: Workspace = { ...WORKSPACE, id: "workspace-personal", name: "Ada" };
 
 /** The address `place` stands at under the workspace, named by its id as it has no slug, as the Automations route writes it. */
 function automationsAddress(place: AutomationsPlace): string {
@@ -883,21 +828,8 @@ export function button(name: string): HTMLButtonElement {
   return found;
 }
 
-/** The item of the menu standing open whose words are `name`. */
-export function menuItem(name: string): HTMLButtonElement {
-  const found = [
-    ...document.querySelectorAll<HTMLButtonElement>(
-      '[role="menu"]:not([data-leaving]) [role="menuitem"]',
-    ),
-  ].find((each) => each.textContent === name);
-
-  assert.ok(found, `no menu item ${name}`);
-
-  return found;
-}
-
 /** The prompt's editor, the composer's field the prompt is written in. */
-export function promptEditor(page: HTMLElement): TiptapEditorHTMLElement {
+function promptEditor(page: HTMLElement): TiptapEditorHTMLElement {
   return composerEditor(page.querySelector(".automation-prompt") ?? assert.fail("no prompt"));
 }
 
@@ -921,39 +853,11 @@ export function type(field: HTMLInputElement | null, value: string): void {
 }
 
 /** The picker named, by its chip's own name: "Event: Issue opened". */
-export function picker(page: HTMLElement, label: string): HTMLButtonElement {
+function picker(page: HTMLElement, label: string): HTMLButtonElement {
   const found = page.querySelector<HTMLButtonElement>(`button[aria-label^="${label}: "]`);
   assert.ok(found, `no picker ${label}`);
 
   return found;
-}
-
-/** What the picker named says it holds now. */
-export function picked(page: HTMLElement, label: string): string | undefined {
-  return picker(page, label)
-    .getAttribute("aria-label")
-    ?.slice(label.length + 2);
-}
-
-/** What the row of the picker named says under its name: the trigger's sentence under Type. */
-export function pickerDetail(page: HTMLElement, label: string): string | undefined {
-  const id = picker(page, label).getAttribute("aria-describedby");
-
-  return id === null ? undefined : (document.getElementById(id)?.textContent ?? undefined);
-}
-
-/** Whether `words` stand in an error line, which the window's announcer says as they arrive. */
-export function announced(words: string): boolean {
-  return [...document.querySelectorAll("[data-slot=field-error]")].some(
-    (region) => region.textContent === words,
-  );
-}
-
-/** What describes the picker named, each part on its own: its row's why, then its row's error. */
-export function pickerDescription(page: HTMLElement, label: string): (string | undefined)[] {
-  const ids = picker(page, label).getAttribute("aria-describedby")?.split(" ") ?? [];
-
-  return ids.map((id) => document.getElementById(id)?.textContent ?? undefined);
 }
 
 /** Picks an option as a developer would: the picker's chip, then the menu's row of that name. */

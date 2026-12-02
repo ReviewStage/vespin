@@ -1,18 +1,3 @@
-/**
- * pr-chapters.ts -- `vespin pr chapters`: a pull request's chapters as its Pull request tab reads them, and generated with `--generate` as its Generate makes them.
- *
- * The pull request is named by its page on GitHub or as `owner/name#number`
- * (`cli-pull-request-ref`), read through `pullRequestChapters.repositoryRead`
- * in the workspace the command acts in; anything else is an agent's id, its
- * own pull request read through `pullRequestChapters.read` at the number
- * `agentPullRequests.pullRequest` finds, as the tab finds it, or the one
- * `--number` names. `--generate` asks the matching Generate, which runs one
- * model call on the member's own API key and is answered once the
- * chapters land, under the service's chapters deadline; every limit on it,
- * the key, the claim a second press joins, and a diff too large to tell, is
- * the service's, as it is the tab's.
- */
-
 import { HOSTED_API_ERROR } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { cliPullRequestRefOf } from "@repo/features/cli-pull-request-ref";
@@ -30,23 +15,19 @@ import { answer, CommandFailed } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
-/** The commit a line names, as short as git prints it. */
 const SHORT_SHA_CHARS = 7;
 
-/** What a refusal of a read or a Generate says, where the service's own words would not tell the person what to do. */
 const CHAPTERS_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]: "No such pull request or agent, or it is none of yours.",
   [HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE]:
     "The workspace's GitHub installation no longer reaches that repository.",
 } as const;
 
-/** What a refusal of a Generate says beyond a read's: the key it runs on. */
 const GENERATE_REFUSAL_WORDS = {
   ...CHAPTERS_REFUSAL_WORDS,
   [HOSTED_API_ERROR.UNAVAILABLE]: `Save an Anthropic or OpenAI API key in ${PRODUCT_NAME}'s settings to generate chapters.`,
 } as const;
 
-/** What each failure kind says, as the tab says it. */
 const FAILURE_WORDS = {
   [PULL_REQUEST_CHAPTERS_FAILURE_KIND.TOO_LARGE]:
     "The pull request is too large to tell as chapters.",
@@ -57,7 +38,6 @@ const FAILURE_WORDS = {
   [PULL_REQUEST_CHAPTERS_FAILURE_KIND.UNEXPECTED]: "The chapters could not be generated.",
 } as const;
 
-/** One chapter as a person reads it: its place and title, its risk, its summary, and its key changes. */
 function chapterLines(chapter: Chapter, index: number): string[] {
   const risk = chapter.risk === null ? "" : `  [${chapter.risk} risk]`;
 
@@ -70,7 +50,6 @@ function chapterLines(chapter: Chapter, index: number): string[] {
   ];
 }
 
-/** The answer as a person reads it: where the chapters stand, then each chapter where they are ready. */
 function answerLines(found: PullRequestChaptersAnswer): string[] {
   const { pullRequest } = found;
 
@@ -105,7 +84,6 @@ function answerLines(found: PullRequestChaptersAnswer): string[] {
   }
 }
 
-/** The chapters of the pull request the argument names, read or generated. */
 function chaptersOf(argument: string, number: Option.Option<number>, generate: boolean) {
   return Effect.gen(function* () {
     const { hosted } = yield* session;
@@ -155,7 +133,6 @@ function chaptersOf(argument: string, number: Option.Option<number>, generate: b
       );
     }
 
-    // The tab reads its chapters at the number its own read of the pull request found.
     const found = Option.isSome(number)
       ? number.value
       : (yield* askService(

@@ -8,13 +8,14 @@ import {
   readAccountPreferences,
   writeAccountPreferences,
 } from "@repo/database/models/account-store";
-import { user } from "@repo/database/schemas/auth";
+import { member, organization, user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { LINK_OPEN } from "@repo/features/link-open";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { LIVE_VOICE } from "@repo/features/voices";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { DIFF_DISPLAY_FIELDS, EXPERIMENT, INTROS_SHIPPED_AT, SOUND_WHEN } from "@repo/settings";
 import { DIFF_FONT, DIFF_INDICATORS, DIFF_LAYOUT, INLINE_DIFF } from "@repo/settings/diff-view";
 import {
@@ -38,28 +39,6 @@ import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { accountProcedures } from "./account-procedures.js";
-
-/**
- * The parts of the account's preferences snapshot that stand beside the
- * shared one, answered by the account procedures the way the hosted oRPC route answers
- * it, over a real dialect. The experiments: none until the account chooses
- * but Skills on for a build from before it left Experimental, a write that merges its keys over what stood and leaves the other parts as
- * they were, a key this deployment does not list passed over rather than
- * refused, and only a value that is not a record of choices refused. The
- * link choice: none until the account chooses, written on its own without
- * moving the instant a Mac reads as a snapshot to take, left standing by the
- * shared part a build that predates it writes back whole, and refused where
- * it names no choice. The chapters model: Haiku until the account chooses,
- * written on its own and read back, and refused where it names no model the
- * set offers. When and which sound plays as an agent finishes, and whether a notification is posted: none until
- * the account chooses, each written on its own and read back, and refused
- * where it names no choice. The agent default: GPT-6.1 Sol at high effort for an account
- * only an OpenAI key pays for until it stores one, an Effort kept on a model
- * no credential of the account's pays for, and a move to another such model
- * refused, keeping what stood. The bearer names the account and nothing else does.
- *
- * Synthetic accounts and bearers throughout.
- */
 
 const ORIGIN = "https://app.test";
 const PREFERENCES_PATH = "/api/account/preferences";
@@ -93,7 +72,6 @@ const NO_ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** What the procedures recorded for PostHog, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
 interface Answer {
@@ -101,7 +79,6 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-/** Two accounts behind their own bearers, and the procedures answering on the test's database and clock. */
 const openAccounts = Effect.gen(function* () {
   const db = yield* Database;
   const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -134,7 +111,6 @@ const answer = (procedures: ReturnType<typeof accountProcedures>, request: Reque
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
-    // The procedures run on oRPC's own fiber, so they are handed the test's clock and services.
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
@@ -142,7 +118,6 @@ const answer = (procedures: ReturnType<typeof accountProcedures>, request: Reque
       Layer.succeed(HostedEnvironment, NO_ENVIRONMENT),
       noNetwork,
       modelCatalogOf([OPUS, OPUS_FAST, SOL]),
-      // Only a delete asks Connect anything, and this suite deletes nothing.
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
       ANALYTICS.layer,
     );
@@ -166,7 +141,6 @@ function request(userId: string, body?: WireBoundaryInput) {
   });
 }
 
-/** One part of an answered snapshot, failing the test where the answer is not one. */
 function partOf(answered: Answer, part: string): UnparsedWireValue {
   assert.equal(answered.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(answered.body));
   const body = unparsedWire(answered.body);
@@ -176,7 +150,6 @@ function partOf(answered: Answer, part: string): UnparsedWireValue {
   return body[part];
 }
 
-/** Skills' old key, on in every answer: a build from before Skills left Experimental shows it only while its key reads on. */
 const RELEASED_SKILLS = { skills: true } as const;
 
 it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
@@ -196,7 +169,6 @@ it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
           ...RELEASED_SKILLS,
         });
 
-        // The shared part's own write leaves the experiments standing.
         const shared = yield* ask(request(owner, { preferences: {} }));
         assert.deepEqual(partOf(shared, "experiments"), {
           [EXPERIMENT.TURN_CHANGES]: true,
@@ -229,7 +201,6 @@ it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
           ...RELEASED_SKILLS,
         });
 
-        // Note that a released build's Skills switch turned off is answered on, so the switch settles back.
         const releasedOff = yield* ask(request(owner, { experiments: { skills: false } }));
         assert.deepEqual(partOf(releasedOff, "experiments"), {
           [EXPERIMENT.TURN_CHANGES]: true,
@@ -266,7 +237,6 @@ it.layer(getTestDB())("the preferences snapshot's link part", (it) => {
       const chosen = yield* ask(request(owner, { linkOpen: LINK_OPEN.MAC_APP }));
       assert.equal(partOf(chosen, "linkOpen"), LINK_OPEN.MAC_APP);
       assert.deepEqual(partOf(chosen, "preferences"), {});
-      // Note that a Mac reads the instant as a snapshot to take over its own shared part, which this write carried none of.
       assert.equal(partOf(chosen, "updatedAt"), undefined);
       assert.equal(partOf(yield* ask(request(other)), "linkOpen"), undefined);
     }),
@@ -277,7 +247,6 @@ it.layer(getTestDB())("the preferences snapshot's link part", (it) => {
       const { owner, ask } = yield* openAccounts;
       yield* ask(request(owner, { preferences: {}, linkOpen: LINK_OPEN.MAC_APP }));
 
-      // Note that the voice an older build still writes is a preference this deployment no longer keeps.
       const olderBuild = yield* ask(request(owner, { preferences: { voice: "marin" } }));
       assert.deepEqual(partOf(olderBuild, "preferences"), {});
       assert.equal(partOf(olderBuild, "linkOpen"), LINK_OPEN.MAC_APP);
@@ -375,7 +344,6 @@ it.layer(getTestDB())("the preferences snapshot's sound and notification parts",
   );
 });
 
-/** A choice of every diff display setting, each away from its default, as a reader who picked a review tool's look writes them. */
 const DIFF_DISPLAY_CHOSEN = {
   lineNumbers: false,
   wordWrap: false,
@@ -445,7 +413,6 @@ it.layer(getTestDB())("the preferences snapshot's survey part", (it) => {
       Effect.gen(function* () {
         const { owner, other, ask } = yield* openAccounts;
 
-        // Note that an older desktop app sends each question's one answer, as it took them before the questions took several.
         const lone =
           '{"referral":"other","referralOther":"A meetup","role":"founder","intent":"cloud_agents"}';
 
@@ -457,7 +424,6 @@ it.layer(getTestDB())("the preferences snapshot's survey part", (it) => {
           answers,
         );
 
-        // Note that the same answers written again, as a retry or another machine's sync writes them, post nothing more, and a key the survey does not name is not kept.
         const padded =
           '{"referral":["other"],"referralOther":"A meetup","role":["founder"],"intent":["cloud_agents"],"notes":"x"}';
 
@@ -467,7 +433,6 @@ it.layer(getTestDB())("the preferences snapshot's survey part", (it) => {
         );
         assert.equal(partOf(yield* ask(request(other)), "onboardingSurvey"), undefined);
 
-        // Note that an older desktop app writes back the lone answers it kept itself while it cannot read lists, which must not replace the account's.
         assert.equal(
           partOf(
             yield* ask(request(owner, { onboardingSurvey: '{"role":"engineer"}' })),
@@ -476,7 +441,6 @@ it.layer(getTestDB())("the preferences snapshot's survey part", (it) => {
           answers,
         );
 
-        // Note that words beside no Other are refused as an answer no set offers is.
         for (const refused of [
           '{"referral":"a billboard"}',
           '{"role":"founder","roleOther":"CEO"}',
@@ -491,13 +455,11 @@ it.layer(getTestDB())("the preferences snapshot's survey part", (it) => {
 
         assert.equal(partOf(yield* ask(request(owner)), "onboardingSurvey"), answers);
 
-        // Note that answers all taken back are kept as none, and post no empty response.
         assert.equal(
           partOf(yield* ask(request(owner, { onboardingSurvey: "{}" })), "onboardingSurvey"),
           "{}",
         );
 
-        // Note that the response keys are the ones the onboarding survey's Slack destination in PostHog reads.
         const recorded = ANALYTICS.responses.filter((response) => response.userId === owner);
         assert.deepEqual(
           recorded.map((response) => [
@@ -533,7 +495,6 @@ it.layer(getTestDB())("the preferences snapshot's chapters model part", (it) => 
         assert.equal(partOf(yield* ask(request(owner)), "chaptersModel"), CHAPTERS_MODEL.SONNET);
         assert.equal(partOf(yield* ask(request(other)), "chaptersModel"), CHAPTERS_MODEL.HAIKU);
 
-        // OpenAI's model of Haiku's tier, as the Chapters tab picks it, is kept as well.
         const openAi = yield* ask(request(owner, { chaptersModel: "gpt-6-luna" }));
         assert.equal(partOf(openAi, "chaptersModel"), "gpt-6-luna");
       }),
@@ -563,7 +524,6 @@ it.layer(getTestDB())("the preferences snapshot's agent part", (it) => {
       Effect.gen(function* () {
         const { owner, ask } = yield* openAccounts;
         yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] });
-        // Note that the Claude default stands from before, as one saved while a Claude credential paid for it.
         yield* writeAccountPreferences(owner, { agent: { model: OPUS.id, effort: "high" } });
         const lowEffort = { model: OPUS.id, effort: "low" };
         assert.deepEqual(
@@ -571,7 +531,6 @@ it.layer(getTestDB())("the preferences snapshot's agent part", (it) => {
           lowEffort,
         );
 
-        // Note that an account with no Anthropic key of its own is offered every fast version, so only the payer refuses this one.
         const opusFast = yield* ask(
           request(owner, { agent: { model: OPUS_FAST.id, effort: "high" } }),
         );
@@ -625,7 +584,6 @@ it.layer(getTestDB())("the preferences snapshot's intros seen", (it) => {
         );
         assert.equal(partOf(yield* ask(request(other)), "introsSeen"), undefined);
 
-        // Note that a later intro dismissed by the older account still leaves the launch's seen.
         const dismissed = yield* ask(request(owner, { introsSeen: '["a_later_page"]' }));
         assert.equal(
           partOf(dismissed, "introsSeen"),
@@ -633,6 +591,44 @@ it.layer(getTestDB())("the preferences snapshot's intros seen", (it) => {
         );
         const newer = yield* ask(request(other, { introsSeen: '["inbox"]' }));
         assert.equal(partOf(newer, "introsSeen"), '["inbox"]');
+      }),
+  );
+});
+
+it.layer(getTestDB())("the preferences snapshot's setup finished", (it) => {
+  it.effect(
+    "reads finished for a member a team invited who never finished setup, and not for the workspace's owner",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, ask } = yield* openAccounts;
+        const db = yield* Database;
+        const organizationId = `workspace-${randomUUID()}`;
+        const createdAt = new Date();
+        yield* db
+          .insert(organization)
+          .values({ id: organizationId, name: "Team", slug: organizationId, createdAt });
+        yield* db.insert(member).values([
+          {
+            id: randomUUID(),
+            organizationId,
+            userId: owner,
+            role: WORKSPACE_ROLE.OWNER,
+            createdAt,
+          },
+          {
+            id: randomUUID(),
+            organizationId,
+            userId: other,
+            role: WORKSPACE_ROLE.MEMBER,
+            createdAt,
+          },
+        ]);
+
+        assert.equal(partOf(yield* ask(request(other)), "setupFinished"), true);
+        // Note that a write answers the snapshot a read would.
+        const written = yield* ask(request(other, { linkOpen: LINK_OPEN.MAC_APP }));
+        assert.equal(partOf(written, "setupFinished"), true);
+        assert.equal(partOf(yield* ask(request(owner)), "setupFinished"), undefined);
       }),
   );
 });

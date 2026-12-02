@@ -579,7 +579,6 @@ export {
   SidebarColumn,
   SplitView,
   StackBarMenu,
-  useListColumnWidth,
 } from "./split-view.js";
 
 export {
@@ -722,6 +721,8 @@ export {
   rejectionWords,
   useAsyncAction,
 } from "./use-async-action.js";
+
+export { useSideRail } from "./use-side-rail.js";
 
 export { useWindowSizeClass } from "./use-window-size-class.js";
 

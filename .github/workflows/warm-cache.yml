@@ -1,12 +1,5 @@
 name: Warm the pnpm store cache
 
-# setup-node keeps the pnpm store under a key of the runner's OS and
-# architecture and the hash of `pnpm-lock.yaml`, and saves it only when that
-# key missed. A cache is restored on its own branch or the default branch, so
-# a store saved on `main` is one every pull request and merge-group run
-# restores, rather than each saving its own. This saves it there: on a push
-# that changes the lockfile, the one file in the key, and weekly, because
-# GitHub evicts a cache no run has read in seven days.
 on:
   push:
     branches: [main]

@@ -35,7 +35,7 @@ export const SEARCH_TIER = {
   LOOSE: "loose",
 } as const;
 
-export type SearchTier = (typeof SEARCH_TIER)[keyof typeof SEARCH_TIER];
+type SearchTier = (typeof SEARCH_TIER)[keyof typeof SEARCH_TIER];
 
 /** How many letters typed in order a loose row asks for before they find it. */
 export const LOOSE_FROM = 3;

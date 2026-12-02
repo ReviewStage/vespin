@@ -60,24 +60,6 @@ import { ActRefused } from "./host-acts.js";
 import { MACHINE_COMMAND_DECISION, type MachineCommandDecision } from "./machine-command-ask.js";
 import { scriptedSpawner } from "./testing/scripted-spawner.js";
 
-/**
- * The concern that runs on this Mac what the account's agents queue for it,
- * against a scripted service and spawner: the live read answered polled and
- * held until the rows move. With the setting on Never, or no account, the
- * service is never read; otherwise every read names the account and the
- * kinds this Mac runs, each command waiting is claimed by its id, the
- * earliest first, and run or refused by its kind, one queued later is heard
- * within the poll's hold, and the Mac says it listens every fifteen
- * seconds until the setting is switched to Never. Under Always allow a
- * command runs as claimed; under Ask every time it is told as an ask and
- * runs only once the developer allows it, Always allow writing the setting
- * too, while Deny, or no answer before the command's own timeout, answers
- * the call as not run, and one ask holds up neither the follow nor another.
- *
- * Synthetic commands and accounts throughout.
- */
-
-/** The account signed in, which every live read names. */
 const ACCOUNT = "user-mac";
 
 const NOW = 1_800_000_000_000;
@@ -105,7 +87,6 @@ const LATER: MachineCommand = {
 
 const AGENT = "5b1e0c2d-3f4a-4b5c-9d6e-7f8a9b0c1d2e";
 
-/** The device a joined Mac claims as. */
 const STUDIO = "6f1c2a8e-3b7d-4e9a-9c1f-2d4b6a8e0c13";
 const OTHER_AGENT = "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b";
 
@@ -118,8 +99,6 @@ const SIMULATOR: ComputerApp = {
 
 const TERMINAL: ComputerApp = { name: "Terminal", bundleId: "com.apple.Terminal", refused: true };
 
-/** An action an agent asks of an app, as the service queues it. */
-/** A third command's id, for a case that queues one past `COMMAND` and `SECOND`. */
 const THIRD_ID = "4b8e2d61-3c7a-4f95-9e0d-1a6b5c8f7e24";
 
 const computerCommand = (
@@ -139,19 +118,15 @@ const computerCommand = (
   return agentId === undefined ? command : { ...command, agentId };
 };
 
-/** A recording the helper stopped: ten seconds of a phone's screen, its MP4 six bytes in base64. */
 const RECORDED = { seconds: 10, width: 603, height: 1311, mp4: "AAECAwQF" };
 
-/** Both of the Mac's grants, as a Mac set up for computer use holds them. */
 const GRANTED: ComputerPermissions = { screenRecording: true, accessibility: true };
 
-/** The requests that are no action on an app: naming one, and reading the Mac's grants. */
 const NO_ACTION: readonly string[] = [
   COMPUTER_HELPER_OP.DESCRIBE_APP,
   COMPUTER_HELPER_OP.PERMISSIONS,
 ];
 
-/** The helper as a script: the apps it names, the grants it reads, every request it was asked, and each action answered done. */
 function scriptedHelper(apps: readonly ComputerApp[], permissions = GRANTED) {
   const asked: ComputerHelperRequest[] = [];
 
@@ -178,37 +153,22 @@ function scriptedHelper(apps: readonly ComputerApp[], permissions = GRANTED) {
   return { helper, asked };
 }
 
-/** A call lost on its way, as a network fault loses one. */
 const LOST_CALL = { failure: MACHINE_COMMAND_CALL_FAILURE.UNANSWERED } as const;
 
-/** An ask that stands with no answer on it yet. */
 const STANDS = {} satisfies { readonly answer?: never };
 
-/** How often the scripted service looks again while it holds a poll, as the service does. */
 const HOLD_LOOK = Duration.seconds(1);
 
-/** Let every fiber the step woke run to where it waits. */
 const settled = Effect.repeat(Effect.yieldNow, { times: 200 });
 
-/**
- * The service with Realtime off, as a script: the commands still waiting,
- * each with when it was queued, answered polled, and a poll past where they
- * stood held until they move; a claim granted once per command; and every
- * read, presence, and result the Mac sent, as the service would observe it.
- */
 function scriptedService(
   options: {
     readonly signedOut?: boolean;
     readonly unansweredClaims?: number;
-    /** What happens as a claim is made, before the service grants it, such as the setting being switched off. */
     readonly duringClaim?: Effect.Effect<void>;
-    /** The settings the service keeps for a device that joins, where it keeps any; none keeps what the join carries. */
     readonly deviceSettings?: MachineDeviceSettings;
-    /** Whether a recording's video never reaches the service, as a network fault loses one. */
     readonly recordingUnsent?: boolean;
-    /** Whether an ask's post never reaches the service, as a network fault loses one. */
     readonly askPostUnanswered?: boolean;
-    /** How long an ask's post takes to land, as a slow network holds one. */
     readonly askPostTakes?: Duration.Input;
   } = {},
 ) {
@@ -218,16 +178,13 @@ function scriptedService(
   const reads: { readonly userId: string; readonly kinds: readonly MachineCommandKind[] }[] = [];
   const claims: string[] = [];
   const beats: (readonly MachineCommandKind[])[] = [];
-  /** The device each read, claim, and presence named, in order; none for one naming none. */
   const named: { readonly by: string; readonly device: string | undefined }[] = [];
   const joins: MachineDeviceJoinRequest[] = [];
   const savedSettings: MachineDeviceSettings[] = [];
   const postedLooks: (readonly AllowedAppLook[])[] = [];
   const settledResults = new Map<string, MachineCommandResult>();
-  /** Each recording's video posted up, by its command's id, as base64. */
   const postedRecordings = new Map<string, string>();
 
-  /** The asks a Mac posted, by their id, each with the answer that stands and whether it was said closed, as the service keeps them until taken down. */
   const asks = new Map<
     string,
     MachineAskRequest & { decision?: MachineAskDecision; note?: string; lapsed?: boolean }
@@ -235,7 +192,6 @@ function scriptedService(
 
   let asksVersion = 0;
 
-  /** The answer standing on an ask, as the wire carries it; none while it waits. */
   const standingOf = (ask: { decision?: MachineAskDecision; note?: string }) => {
     if (ask.decision === undefined) return undefined;
 
@@ -244,7 +200,6 @@ function scriptedService(
       : { decision: ask.decision, note: ask.note };
   };
 
-  /** The first answer stands, and a later one is answered with it, as the service's store keeps it. */
   const answerAsk = (id: string, decision: MachineAskDecision, note?: string) => {
     const ask = asks.get(id);
 
@@ -260,7 +215,6 @@ function scriptedService(
     return standingOf(ask);
   };
 
-  /** The account's asks as the service answers them. */
   const asksRead = (rows: boolean): MachineAsksLiveAnswer => ({
     url: LIVE_POLL_URL,
     queries: {
@@ -288,7 +242,6 @@ function scriptedService(
     },
   });
 
-  /** The settings the service keeps for each device that joined, by its id, as joins, writes, and changes made elsewhere leave them. */
   const kept = new Map<string, MachineDeviceSettings>();
   let machinesVersion = 0;
 
@@ -297,7 +250,6 @@ function scriptedService(
     machinesVersion += 1;
   };
 
-  /** The account's machines as the service answers them, each device that joined with the settings kept for it. */
   const machines = (rows: boolean): MachinesLiveAnswer => ({
     url: LIVE_POLL_URL,
     queries: {
@@ -333,10 +285,8 @@ function scriptedService(
       commands: {
         capability: "",
         queryFingerprint: "",
-        // A polled read is answered already expired, its expiry the service's now.
         expiresAt: NOW,
         digest: String(version),
-        // A row is what the queue keeps: what a command asks, as one text.
         ...(rows
           ? {
               rows: waiting.map((command) => ({
@@ -366,7 +316,6 @@ function scriptedService(
       Effect.gen(function* () {
         const after = poll?.after;
 
-        // The account's asks are followed while the Mac holds one up, held as the service holds them.
         if (_read === MACHINE_ASKS_READ) {
           for (let held = 0; after === String(asksVersion) && held < 25; held += 1) {
             yield* Effect.sleep(HOLD_LOOK);
@@ -375,7 +324,6 @@ function scriptedService(
           return asksRead(after !== String(asksVersion));
         }
 
-        // The account's machines are followed beside the commands, held as the service holds them.
         if (_read === MACHINES_READ) {
           for (let held = 0; after === String(machinesVersion) && held < 25; held += 1) {
             yield* Effect.sleep(HOLD_LOOK);
@@ -402,7 +350,6 @@ function scriptedService(
           claims.push(id);
           named.push({ by: "claim", device });
 
-          // A claim lost on its way, as a network fault loses one, reaches nothing.
           if (unanswered > 0) {
             unanswered -= 1;
 
@@ -493,7 +440,6 @@ function scriptedService(
       Effect.sync(() => {
         if (options.recordingUnsent === true)
           return { failure: MACHINE_COMMAND_CALL_FAILURE.UNANSWERED };
-        // A video posted after its result is one no call reads, so it is held to come first.
         assert.equal(settledResults.has(id), false, "the video goes up before the result");
         postedRecordings.set(id, mp4);
 
@@ -512,15 +458,11 @@ function scriptedService(
     postedLooks,
     settledResults,
     postedRecordings,
-    /** The asks the service holds, by their id. */
     asks,
-    /** An ask answered on another of the account's devices, as the service takes it: the first answer stands. */
     answerElsewhere: (id: string, decision: MachineAskDecision, note?: string) =>
       Effect.sync(() => answerAsk(id, decision, note)),
-    /** The device's settings changed on another device or the web, as Settings › Machines changes them. */
     changeElsewhere: (deviceId: string, settings: MachineDeviceSettings) =>
       Effect.sync(() => keep(deviceId, settings)),
-    /** A command queued for the account, as an agent's call queues it. */
     queue: (command: MachineCommand, queuedAt: number) => {
       waiting.push({ ...command, queuedAt });
       version += 1;
@@ -541,35 +483,22 @@ const machine = (spawner: ReturnType<typeof scriptedSpawner>, reported: string[]
     noNetwork,
   );
 
-/** The gate as a test holds it: the setting, whether an account is signed in, and which. */
 interface Gate {
   mode: MachineCommandMode;
   signedIn: boolean;
   account?: string;
-  /** Whether the prompt's Allow all commands fails to keep the setting, as a file that cannot be written does. */
   saveFails?: boolean;
-  /** The computer-use helper this Mac ships, its switch, whether the account has Computer use on (on unless said), and the apps allowed without asking; none ships no helper. */
   computer?: {
     helper: ComputerUseHelperSeam;
     enabled: boolean;
     offered?: boolean;
     allowed: string[];
   };
-  /** The device this Mac joins as, and the apps Settings allows without asking; none claims as the account alone. */
   device?: { id: string; apps: string[]; applyFails?: number };
-  /** What finishes as an agent's turn ends, as the task list would say; none watches no turn. */
   turnEnded?: (agentId: string) => Effect.Effect<void>;
-  /** An agent's name as the task list would hold it; none names no agent. */
   agentName?: (agentId: string) => string | undefined;
 }
 
-/**
- * The concern composed over the scripted service, the gate as `gate` holds
- * it, with the asks it tells, as the panel would hear them, the modes the
- * prompt's Allow all commands wrote, one ask answered as the panel answers it,
- * and `moved`, which tells it the gate changed, as a setting written or an
- * account switched does.
- */
 const subject = (
   service: ReturnType<typeof scriptedService>,
   spawner: ReturnType<typeof scriptedSpawner>,
@@ -657,7 +586,6 @@ const subject = (
         })),
         applySettings: (settings: MachineDeviceSettings) =>
           Effect.sync(() => {
-            // A write Settings refuses, as a file that cannot be written refuses it, changes nothing here.
             if ((gate.device?.applyFails ?? 0) > 0) {
               if (gate.device !== undefined)
                 gate.device.applyFails = (gate.device.applyFails ?? 0) - 1;
@@ -682,10 +610,8 @@ const subject = (
       told,
       written,
       reported,
-      /** The devices told to the windows as the one the Mac claims as, in order. */
       devices,
       moved: Effect.asVoid(PubSub.publish(moves, undefined)),
-      /** The asks waiting as last told. */
       asks: () => told.at(-1) ?? [],
       answer: (id: string, decision: MachineCommandDecision, note?: string) =>
         composer.acts.MACHINE_COMMAND_ANSWER(
@@ -935,7 +861,6 @@ it.effect(
           yield* TestClock.adjust("2 seconds");
           yield* settled;
 
-          // Another account signs in, not yet able to join, as a switch stands before its capabilities are read.
           gate.account = "user-other";
           gate.signedIn = false;
 
@@ -1004,7 +929,6 @@ it.effect(
       const scripted = scriptedHelper([SIMULATOR]);
       let busy = true;
 
-      // The first naming answers that the helper was busy, as one queued behind a long action does.
       const helper: ComputerUseHelperSeam = {
         ask: (request, within, stillLet) => {
           if (busy && request.op === COMPUTER_HELPER_OP.DESCRIBE_APP) {
@@ -1059,7 +983,6 @@ it.effect(
       const bundleId = SIMULATOR.bundleId ?? "";
       const flaky = "com.example.Flaky";
 
-      // The helper is always too busy to name the flaky app.
       const helper: ComputerUseHelperSeam = {
         ask: (request, within, stillLet) =>
           request.op === COMPUTER_HELPER_OP.DESCRIBE_APP && request.app === flaky
@@ -1126,7 +1049,6 @@ it.effect(
         Effect.gen(function* () {
           yield* composer.lifetime;
           yield* settled;
-          // A change told at once after the refusal, as the refused write itself tells one.
           yield* moved;
           yield* settled;
           assert.equal(service.joins.length, 1, "no join again before the rest");
@@ -1237,7 +1159,6 @@ it.effect(
       const gate: Gate = { mode: MACHINE_COMMAND_MODE.ALWAYS, signedIn: true };
 
       const service = scriptedService({
-        // The setting goes off as the claim leaves, and the service is slow to grant it, so a beat sees the gate shut first.
         duringClaim: Effect.andThen(
           Effect.sync(() => {
             gate.mode = MACHINE_COMMAND_MODE.NEVER;
@@ -1297,7 +1218,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const spawner = scriptedSpawner(() => ({ exitCode: 0 }));
-      // The service is slow to grant the first account's claim.
       const service = scriptedService({ duringClaim: Effect.sleep("20 seconds") });
       service.queue(COMMAND, NOW);
       const gate: Gate = { mode: MACHINE_COMMAND_MODE.ALWAYS, signedIn: true, account: ACCOUNT };
@@ -1329,7 +1249,6 @@ it.effect(
     }),
 );
 
-/** The ask a claimed command is told as, under Ask every time, once the follow has claimed it. */
 const askedFor = (
   service: ReturnType<typeof scriptedService>,
   spawner: ReturnType<typeof scriptedSpawner>,
@@ -1416,7 +1335,6 @@ it.effect(
           );
           yield* settled;
           assert.deepEqual(built.asks(), []);
-          // An answer after the ask went runs nothing (below).
           yield* built.answer(COMMAND.id, MACHINE_COMMAND_DECISION.ALLOW_ONCE);
           yield* settled;
         }),
@@ -1493,7 +1411,6 @@ it.effect(
   "a command allowed late still runs for the whole of its own timeout, so its result reaches the call",
   () =>
     Effect.gen(function* () {
-      // A command of sixty seconds that runs for fifty, allowed with ten seconds of its ask left.
       const spawner = scriptedSpawner(() => ({ exitCode: 0, after: "50 seconds" }));
       const service = scriptedService();
       yield* Effect.scoped(
@@ -1551,7 +1468,6 @@ it.effect(
           const built = yield* askedFor(service, spawner, [COMMAND], gate);
           assert.equal(built.asks().length, 1);
           gate.account = "user-other";
-          // The change ends the follow, and the next turn lets the ask go.
           yield* built.moved;
           yield* settled;
           assert.deepEqual(built.asks(), []);
@@ -1625,7 +1541,6 @@ it.effect(
       const scripted = scriptedHelper([SIMULATOR]);
 
       const gate: Gate = {
-        // Note that shell commands' Always allow lets no app go unasked.
         mode: MACHINE_COMMAND_MODE.ALWAYS,
         signedIn: true,
         computer: { helper: scripted.helper, enabled: true, allowed: [] },
@@ -1883,7 +1798,6 @@ it.effect(
     }),
 );
 
-// Note that the regression this catches is an icon read and posted after the developer turned apps off while the request waited for the helper.
 it.effect(
   "an app's icon asked for while apps are turned off as it waits for the helper is refused, and nothing is posted",
   () =>
@@ -1892,7 +1806,6 @@ it.effect(
       const service = scriptedService();
       const computer = { helper: scripted.helper, enabled: true, allowed: [] };
 
-      // The developer turns apps off while the request waits its turn, as one queued behind a long action does.
       computer.helper = {
         ask: (request, within, stillLet) =>
           Effect.gen(function* () {
@@ -2246,7 +2159,6 @@ it.effect(
     }),
 );
 
-/** A Mac joined as its device under Ask every time, its join heard before the command given is queued, so its ask goes up. */
 const joinedAndAsked = (
   service: ReturnType<typeof scriptedService>,
   spawner: ReturnType<typeof scriptedSpawner>,
@@ -2324,7 +2236,6 @@ it.effect(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const built = yield* joinedAndAsked(offline, spawner, COMMAND);
-          // Note that the post is asked again a few times, a second apart, before the answer here stands alone.
           yield* Effect.forkChild(built.answer(COMMAND.id, MACHINE_COMMAND_DECISION.ALLOW_ONCE));
           yield* TestClock.adjust("5 seconds");
           yield* settled;
@@ -2356,7 +2267,6 @@ it.effect(
       yield* Effect.scoped(
         Effect.gen(function* () {
           yield* joinedAndAsked(service, spawner, COMMAND);
-          // Note that the answer is written where the follow does not wake, as one given a moment before the window closes is.
           const posted = service.asks.get(COMMAND.id);
           assert.ok(posted !== undefined);
           posted.decision = MACHINE_ASK_DECISION.ALLOW_ONCE;
@@ -2386,7 +2296,6 @@ it.effect(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const built = yield* joinedAndAsked(slow, spawner, COMMAND, gate);
-          // Note that the window closes at five minutes, and the Mac then waits a few seconds on the post, which lands within them.
           yield* TestClock.adjust("301 seconds");
           gate.mode = MACHINE_COMMAND_MODE.NEVER;
           yield* built.moved;

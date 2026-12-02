@@ -32,15 +32,11 @@ function page(code: string): { code: string; filename: string } {
 
 tester.run("row-behavior-in-row", rowBehaviorInRowRule, {
   valid: [
-    // A page hands a shared row what it draws, never what it does.
     page(
       `${TASK_ROW}function A() { return <TaskRow taskId={t} name={n} cells={c} onOpen={o} />; }`,
     ),
-    // A row component builds the row's behavior itself.
     { code: `${TASK_ROW}${MENU}`, filename: DRAWER_FILE },
-    // A test draws what it checks.
     { code: `${TASK_ROW}${MENU}`, filename: TEST_FILE },
-    // A row of the same name from another module is no shared row: the iOS app's own.
     page(
       'import { TaskRow } from "@repo/ui-native";\nfunction A() { return <TaskRow id={i} name={n} unread={u} />; }',
     ),
@@ -50,7 +46,6 @@ tester.run("row-behavior-in-row", rowBehaviorInRowRule, {
       ...page(`${TASK_ROW}${MENU}`),
       errors: [{ messageId: "behaviorOutsideRow", data: { prop: "menu", row: "TaskRow" } }],
     },
-    // An alias, a namespace, or a row component's own module is no way around it.
     {
       ...page(
         'import { AgentListRow as Row } from "./agent-list-row.js";\nfunction A() { return <Row agent={a} editor={e} />; }',
@@ -63,7 +58,6 @@ tester.run("row-behavior-in-row", rowBehaviorInRowRule, {
       ),
       errors: [{ messageId: "behaviorOutsideRow", data: { prop: "unread", row: "TaskRow" } }],
     },
-    // A spread may carry what the rule cannot read.
     {
       ...page(`${TASK_ROW}function A() { return <TaskRow {...props} />; }`),
       errors: [{ messageId: "spreadOntoRow", data: { row: "TaskRow" } }],

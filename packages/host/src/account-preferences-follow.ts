@@ -51,68 +51,34 @@ import {
   type TxWait,
 } from "./live-follow.js";
 
-/**
- * account-preferences-follow.ts -- the account's preferences row, held for the signed-in session, followed over the service's held poll into the sync engine's pool by the account, told whole on its app-state slice, and every write to it drawn over it the moment it is asked.
- *
- * Every surface that draws the default agent, the chapters model, the
- * Slack notifications switch, or where New task's Runs on starts reads them
- * from this one row, as the sound
- * player and Settings read the sounds the account keeps of its own, which the host
- * follows from the gate opening until the session ends, so a default chosen
- * on another device draws on every open window within the service's
- * coalesce window. The row is one row of the pool (`@repo/sync`), by the
- * account, and stands there whether or not the account ever stored one: an
- * account that stored none is held as a row of nothing chosen, so a write
- * has a row to draw over before the service makes it.
- *
- * The default, the chapters model, the switch, and a sound's rename or
- * choice are writes the pool draws over the row at once, standing until the read carries the transaction
- * each committed in, and taken back where the service refused them.
- *
- * A read the service did not answer is told unanswered and asked for again
- * after `LIVE_RESTART`, as a follow that stops is; one refused because the
- * session is no longer the account the follow started for ends unsaid, and
- * the next sign-in follows it again.
- */
-
-/** The account's row as the pool holds it: the live row, under the account it is the row of, with the sounds it keeps of its own and which each of its two sounds plays. */
 export interface AccountPreferencesPoolRow extends AccountPreferencesLiveRow {
   readonly userId: string;
   readonly sounds: AccountSounds;
 }
 
-/** The account's row as the pool holds it, by the account, every write to it a change of its fields. */
 const ACCOUNT_PREFERENCES = fieldKind((row: AccountPreferencesPoolRow) => row.userId);
 
-/** An account that keeps no sounds of its own, as a row the read has not answered holds. */
 const NO_SOUNDS = accountSoundsOfLiveRows([], []);
 
-/** A change to the account's row. */
 type PreferencesChange = FieldChange<AccountPreferencesPoolRow>;
 
-/** A read the service did not answer, as the client and the gate tell it. */
 interface PreferencesUnanswered {
   readonly failure: string;
   readonly cause?: FailureFacts;
 }
 
 export interface AccountPreferencesFollowDependencies {
-  /** The account's preferences sealed for `userId`, its row inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
     userId: string,
     poll: boolean,
     after?: string,
   ) => Effect.Effect<AccountPreferencesLiveAnswer | PreferencesUnanswered>;
-  /** Whether the account gate stands open, so a follow may read. */
   readonly gate: () => boolean;
-  /** The sync engine's pool, which the account's row stands in while it is followed. */
   readonly pool: EntityPool;
   readonly tell: (held: AppAccountPreferences) => void;
-  /** What the device keeps of the account's choices across a launch (`keptAccountPreferences`); none keeps nothing past the session. */
   readonly kept?: HeldKept<string, AccountPreferencesLive> | undefined;
 }
 
-/** The account's row as the read answered it, or a row of nothing chosen where it answered none. */
 function poolRowOf(
   userId: string,
   rows: readonly AccountPreferencesLiveRow[],
@@ -134,12 +100,6 @@ function poolRowOf(
   };
 }
 
-/**
- * Follows the account's row until let go, each change told through
- * `answers`: the row as the read last answered it, with every write standing
- * drawn over it. Nothing is told before the read first answers, since a
- * write drawn on no row shows nothing of the account.
- */
 function followPreferences(
   dependencies: AccountPreferencesFollowDependencies,
   userId: string,
@@ -229,7 +189,6 @@ function followPreferences(
   return restarting(attempt);
 }
 
-/** The account's choices as the device keeps them across a launch: each as the row holds it, a sound's choice absent where it plays none. */
 const keptPreferencesSchema = Schema.Struct({
   agent: Schema.optionalKey(modelChoiceSchema),
   chaptersModel: Schema.Literals(CHAPTERS_PICK_LIST),
@@ -246,7 +205,6 @@ const keptPreferencesSchema = Schema.Struct({
 
 type KeptPreferences = typeof keptPreferencesSchema.Type;
 
-/** The account's choices as the device keeps them. */
 function keptPreferencesOf(held: AccountPreferencesLive): KeptPreferences {
   const { finish, ask } = held.sounds.choices;
 
@@ -263,7 +221,6 @@ function keptPreferencesOf(held: AccountPreferencesLive): KeptPreferences {
   };
 }
 
-/** The account's choices as a kept copy lays them back. */
 function preferencesOfKept(kept: KeptPreferences): AccountPreferencesLive {
   return {
     agent: kept.agent,
@@ -280,11 +237,6 @@ function preferencesOfKept(kept: KeptPreferences): AccountPreferencesLive {
   };
 }
 
-/**
- * The account's choices kept in `store` across a launch, the account
- * signed in alone, so a sheet draws the account's own default model, not
- * the models' fallback, before the service answers.
- */
 export function keptAccountPreferences(
   store: HeldKeptStore,
 ): HeldKept<string, AccountPreferencesLive> {
@@ -299,18 +251,9 @@ export function keptAccountPreferences(
   });
 }
 
-/**
- * The lifetime over the account's row (`heldSlice`), keyed by the account,
- * told whole on its slice: as its follow last told it, kept where a later
- * read does not answer, and failed where it never answered; and, where the
- * account keeps it (`kept`), laid from what the device kept before the
- * follow first answers. The host holds it for the signed-in session
- * (`accountReads`), so no window holds it.
- */
 export function heldAccountPreferences(
   dependencies: AccountPreferencesFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
-  /** Each account's choices as the service last answered them, without a write still standing drawn over them. */
   const confirmed = new Map<string, AccountPreferencesLive>();
   const kept = dependencies.kept;
 
@@ -323,7 +266,6 @@ export function heldAccountPreferences(
         confirmed.set(userId, preferences),
       ),
     tell: dependencies.tell,
-    // Note that what the device keeps is the service's own answer, never the rows drawn with a write still standing over them, so a write refused, or one a relaunch cut off before its answer, is never laid back as the account's choice.
     kept:
       kept === undefined
         ? undefined
@@ -339,14 +281,12 @@ export function heldAccountPreferences(
   });
 }
 
-/** The account's row a write changes: the account signed in, or none while nobody is. */
 function readerRow(readerId: () => string | undefined): readonly string[] {
   const userId = readerId();
 
   return userId === undefined ? [] : [userId];
 }
 
-/** The account's default drawn at once over its row, sent as `send` asks, standing until the read carries the transaction it committed in. */
 export function agentDefaultWritten(
   send: (choice: ModelChoice) => Effect.Effect<AgentDefaultAnswer>,
   readerId: () => string | undefined,
@@ -366,7 +306,6 @@ export function agentDefaultWritten(
   };
 }
 
-/** Whose API key the account's chapters run on, kept as its chapters model, its provider's model of Haiku's tier, drawn at once over its row, sent as `send` asks, standing until the read carries the transaction it committed in. */
 export function chaptersProviderWritten(
   send: (
     provider: ChaptersProviderWriteParams["provider"],
@@ -391,7 +330,6 @@ export function chaptersProviderWritten(
   };
 }
 
-/** The account's Slack notifications switch drawn at once over its row, sent as `send` asks, standing until the read carries the transaction it committed in. */
 export function slackNotificationsWritten(
   send: (
     write: TasksWorkspaceSlackBotNotificationsParams,
@@ -414,7 +352,6 @@ export function slackNotificationsWritten(
   };
 }
 
-/** One of the account's own sounds renamed, drawn at once over its row, sent as `send` asks, standing until the read carries the transaction it committed in. */
 export function soundRenamed(
   send: (rename: SoundRenameParams) => Effect.Effect<SoundStateView>,
   readerId: () => string | undefined,
@@ -442,12 +379,6 @@ export function soundRenamed(
   };
 }
 
-/**
- * Which of the account's own sounds one of its two sounds plays, drawn at
- * once over its row, sent as `send` asks, standing until the read carries
- * the transaction it committed in. Note that a choice of a sound the row
- * does not list draws nothing, because the service chooses nothing for it.
- */
 export function soundChosen(
   send: (choice: SoundChoiceParams) => Effect.Effect<SoundChoiceAnswerView>,
   readerId: () => string | undefined,

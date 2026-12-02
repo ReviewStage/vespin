@@ -4,19 +4,6 @@ import { Effect } from "effect";
 import { HOP_FAILURE } from "./link-preview-read.js";
 import { nodeLinkReach } from "./node-link-reach.js";
 
-/**
- * node-link-reach.test.ts -- the deployment's transport refuses a socket
- * to an address inside a network as the socket is made: a loopback,
- * private, link-local, or metadata address, in IPv4 or IPv6, mapped or
- * not, the unspecified address, and a name that resolves to one, each
- * answered as refused with no byte sent. The refusal is the filtering
- * agent's own, so this holds that the library stays in the connection's
- * path and keeps refusing what the guard it replaced refused. Each address
- * is a literal, or `localhost`, which the machine resolves without the
- * network.
- */
-
-/** One hop to `href`, as a page's read would send it. */
 function hopTo(href: string) {
   return nodeLinkReach({ url: new URL(href), headers: { accept: "text/html" }, maxBytes: 1_000 });
 }

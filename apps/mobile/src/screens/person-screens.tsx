@@ -1,5 +1,3 @@
-// person-screens.tsx -- one person's page in the workspace the phone works in, as the panel's person page draws it: who they are there, then the Managers they started, their agents at work, what waits on them, the tasks assigned to them and the rest they created, and their other agents, with Copy link, Copy email, and Manage in its ⋯.
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { holderTask, openItems, waitsOnReaderNow } from "@repo/features/inbox-list-model";
 import { inboxWaitsOn } from "@repo/features/inbox-wire";
@@ -45,9 +43,9 @@ import {
   PersonHead,
   RowList,
   Screen,
-  StackBarMenu,
   useColors,
   useMinute,
+  useSideRail,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
@@ -63,6 +61,7 @@ import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
 import {
@@ -85,18 +84,14 @@ import {
   useTaskRowDoors,
 } from "./task-screens.js";
 
-/** Where the task list's read stands, which says whether the page may yet list something of theirs. */
 function selectListStatus(state: AppStateSnapshot) {
   return state.tasks.listStatus;
 }
 
-/** Who left a workspace whose members read names nobody. */
 const NOBODY_LEFT: readonly FormerMember[] = [];
 
-/** The words the page's ⋯ copies say where the copy did not go. */
 const COPY_FAILED = "The copy did not go.";
 
-/** Who the person is to the workspace, as the page's head says under their name: their role and email, that they left, or that nobody names them. */
 function headLine(
   member: Pick<WorkspaceMember, "role" | "email"> | undefined,
   left: boolean,
@@ -110,7 +105,6 @@ function headLine(
   return left ? PERSON_PAGE_WORDS.FORMER : PERSON_PAGE_WORDS.OUTSIDE;
 }
 
-/** Copies `words` with the system's tap of success, or says on the console why it could not. */
 function copy(words: string): void {
   setStringAsync(words)
     .then(() => buzz(BUZZ.SUCCESS))
@@ -120,12 +114,6 @@ function copy(words: string): void {
     });
 }
 
-/**
- * The page's ⋯, as the panel's offers it: Copy link and Copy email for a
- * member, in one group, then Manage in workspace settings for the
- * workspace's owners and admins, which opens the member's page in
- * Settings, where their role is changed and they are removed.
- */
 function personMenu({
   link,
   email,
@@ -166,7 +154,6 @@ function personMenu({
   };
 }
 
-/** The person's page in the workspace the phone works in, by the `id` its route names. */
 export function PersonScreen() {
   const { id = "" } = useLocalSearchParams<{ id: string }>();
   const read = useTasksListing("");
@@ -187,23 +174,11 @@ export function PersonScreen() {
   );
 }
 
-/**
- * The page, as `PersonScreen` describes it, from what the phone already
- * holds of the workspace: its members, followed here as Settings' Members
- * follows them, its task list and the agents on it, and its Inbox
- * (`@repo/features/person-page-model`), so it reads nothing of its own and
- * shows a teammate only what the Tasks tab and the Inbox already show.
- * Each section lists its newest few, counting all the phone holds, and a
- * section with nothing in it is left out. The workspace's automations and a
- * person's machines, which the panel's page lists too, are the desktop's and
- * the web's.
- */
 function PersonPage({
   read,
   workspace,
   userId,
 }: {
-  /** The Tasks listing its task rows act through, as the Tasks tab's do. */
   readonly read: ReadListing;
   readonly workspace: Workspace;
   readonly userId: string;
@@ -214,6 +189,7 @@ function PersonPage({
   const onOwnTab = useOnOwnTab();
   const now = useMinute();
   const workspaceId = workspace.id;
+  const rail = useSideRail();
   useLiveFollow(workspaceId, (each) =>
     acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: each }),
   );
@@ -226,12 +202,10 @@ function PersonPage({
   const pictureOf = useMemberPictures();
   const rows = heldValue(membersHeld);
   const members = rows?.members;
-  // Note that a read naming nobody who left omits them, so who left stands as nobody once the members are read, as the panel's directory reads it.
   const former = rows === undefined ? undefined : (rows.former ?? NOBODY_LEFT);
   const member = members?.find((each) => each.userId === userId);
   const left = former?.find((each) => each.userId === userId);
 
-  // Their tasks, the agents and Managers they started, and the tasks those agents are on, each a window of the workspace's list, as the panel's page reads its listed workspace's.
   const theirTasks = useTaskWindow({ kind: TASK_WINDOW.PERSON, workspaceId, userId });
 
   const theirAgents = useAgentWindow({
@@ -268,10 +242,8 @@ function PersonPage({
     [userId, tasks, listedAgents, workspaceId],
   );
 
-  // Named as the members read names them, else as the list does, else as who left; nobody's name until one does.
   const name = (member ?? personRef(userId, tasks, listedAgents) ?? left)?.name;
 
-  // Every open Inbox thread of the workspace waiting on them, on the reader's own page only once it waits on them now, as the panel's page lists them.
   const inboxShown = useInboxShown();
   const groups = useInboxGroupsIn(workspaceId);
 
@@ -280,12 +252,10 @@ function PersonPage({
     select: selectInboxFeed,
   });
 
-  // Note that an Inbox turned off names nothing, so the page waits only on one shown.
   const inboxRead = !inboxShown || feed !== INBOX_FEED.READING;
 
   const openThreads = useMemo(() => (inboxShown ? openItems(groups) : []), [inboxShown, groups]);
 
-  // Note that a thread naming nobody it waits on waits on its agent's starter, so those agents alone are read, by their ids, the archived among them.
   const startersOf = useAgentWindow(
     useMemo(() => {
       const ids = [
@@ -321,7 +291,6 @@ function PersonPage({
   const line = (each: PersonAgent): TaskAgentLine =>
     agentLine(each.agent, waitingByAgent, pullRequests);
 
-  // A task's row acts as on the Tasks tab: Done or Canceled asks first where it stops agents, and a delete always asks.
   const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(read, doors);
   const { data: listStatus } = useQuery({ ...appStateQuery, select: selectListStatus });
@@ -330,7 +299,6 @@ function PersonPage({
   const remind = useRemind();
   const asking = useAgentRowAsk();
 
-  // What a press on each row opens, by the row's id: a task's page, a thread, or an agent's page, each pushed on this tab.
   const routes = useMemo(
     () =>
       new Map<string, string>([
@@ -387,17 +355,12 @@ function PersonPage({
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
-      {menu === undefined || name === undefined ? null : (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.View>
-            <StackBarMenu menu={menu} />
-          </Stack.Toolbar.View>
-        </Stack.Toolbar>
+      {menu === undefined || (name === undefined && membersRead) ? null : (
+        <Stack.Toolbar placement="right">{stackBarMenu(menu, rail)}</Stack.Toolbar>
       )}
     </>
   );
 
-  // Note that nobody is said to be outside the workspace until its members and those who left are read, since only those reads may say so; a read that failed says why rather than wait.
   if (name === undefined) {
     return (
       <>
@@ -410,6 +373,11 @@ function PersonPage({
               title={personWords(PERSON_SECTION_WORDS.UNREAD, you)}
               symbol={GLYPH.FAILED}
               readFailed
+              retry={() =>
+                void acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch(
+                  (cause: unknown) => console.error("Reading the members again did not go.", cause),
+                )
+              }
             />
           ) : (
             <EmptyState title={readingWords("their profile")} symbol={GLYPH.PERSON} loading />
@@ -419,7 +387,6 @@ function PersonPage({
     );
   }
 
-  // Note that the page is said to hold nothing of theirs only once the task list and the Inbox have answered, since either may yet name something; until then an empty page stands the system's bare spinner under the head.
   const empty = personPageEmpty(page) && waiting.length === 0;
 
   const answered = listRead && inboxRead;
@@ -448,15 +415,6 @@ function PersonPage({
           onRefresh={async () => {
             await Promise.all([refresh(), refreshTasks()]);
           }}
-          empty={
-            empty && !answered ? (
-              <EmptyState
-                title={readingWords(you ? "your tasks" : "their tasks")}
-                symbol={GLYPH.TASK}
-                loading
-              />
-            ) : undefined
-          }
         >
           <ListSection
             footer={empty && answered ? personWords(PERSON_SECTION_WORDS.NOTHING, you) : undefined}

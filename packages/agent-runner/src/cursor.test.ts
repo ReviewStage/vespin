@@ -1,7 +1,3 @@
-/**
- * cursor.test.ts -- one Cursor launch of the runner against a scripted SDK playing the spike's recorded messages and a fake service: the agent made or resumed on the launch's key and mode, its store mirrored and read back, messages as runs and steers, Stop as a cancel, a run's failure, silence, and cut-off, a warm launch's idle and retire, a summary's instructions, our tools as custom tools, and every message out in order.
- */
-
 import assert from "node:assert/strict";
 import type { SDKMessage } from "@cursor/sdk";
 import { it } from "@effect/vitest";
@@ -57,7 +53,6 @@ afterEach(() => {
 
 const BEARER = "runner-bearer-for-tests";
 
-/** In the cloud's sandbox this is the launch's placeholder, the key itself set at its firewall, which the runner reads alike. */
 const CURSOR_KEY = "cursor-api-key-for-tests";
 const EVENTS_URL = "https://app.test/runner/events";
 const MCP_URL = "https://app.test/runner/mcp";
@@ -65,7 +60,6 @@ const TRANSCRIPTS_URL = "https://app.test/api/agents/runner-transcripts";
 const FIRST_SEQUENCE = 21;
 const SESSION = "cursor-6f1d2a10-2c1d-4c7a-9a55-5e3b7b0f5f3e";
 
-/** A launch in the cloud's sandbox, which names no place. */
 const ENV = {
   [RUNNER_ENV.BEARER]: BEARER,
   [RUNNER_ENV.CURSOR_API_KEY]: CURSOR_KEY,
@@ -91,14 +85,12 @@ const LINE = {
   THIRD: "10000000-0000-4000-8000-000000000005",
 } as const;
 
-/** A message line as the service writes it. */
 function message(text: string, uuid: string): InputLine {
   return { type: INPUT_LINE.MESSAGE, uuid, content: [{ type: "text", text }] };
 }
 
 const IDS = { agent_id: SESSION, run_id: "run-1" } as const;
 
-/** A short turn as the spike recorded one, shortened: a status, thinking and words a token at a time, a read, and the turn's usage. */
 const RECORDED_TURN: readonly SDKMessage[] = [
   { type: "status", ...IDS, status: "RUNNING" },
   { type: "thinking", ...IDS, text: "The" },
@@ -138,18 +130,15 @@ const RECORDED_TURN: readonly SDKMessage[] = [
   },
 ];
 
-/** A summary the conversation was cut to, as `agent.summarize()` streams it. */
 const SUMMARY: readonly SDKMessage[] = [
   { type: "summary", ...IDS, status: "running" },
   { type: "summary", ...IDS, status: "completed" },
 ];
 
-/** The fake events route these launches post to, which settles `seen` once a message applied holds `watchFor`, and answers its posts as `answers` says. */
 function fakeService(watchFor?: string, answers?: readonly Answer[]) {
   return makeFakeService({ url: EVENTS_URL, firstSequence: FIRST_SEQUENCE, watchFor, answers });
 }
 
-/** Our MCP server as the service answers it: one tool, each call's body and bearer kept, and `called` settled once a tool is called; a tool call never answered where `silent`. */
 function fakeMcpRoute(silent: boolean) {
   const calls: {
     readonly authorization: string | null;
@@ -186,7 +175,6 @@ function fakeMcpRoute(silent: boolean) {
   return { calls, called: Deferred.await(called), respond };
 }
 
-/** One launch over stdin lines the test writes, against a fake SDK, a fake MCP route, and a fake service. */
 function launch(
   runs: readonly FakeRun[],
   service: ReturnType<typeof fakeService>,
@@ -228,10 +216,6 @@ function launch(
   });
 }
 
-/**
- * The launch's outcome, the test clock moved on until it ends, for a launch
- * that waits on its store's mirror, each try of which waits on the clock.
- */
 const outcomeOf = Effect.fnUntraced(function* (run: Fiber.Fiber<RunnerEnd, unknown>) {
   for (let step = 0; step < 50 && run.pollUnsafe() === undefined; step += 1) {
     yield* TestClock.adjust(RUNNER_CONTROL.ANSWER_MS);
@@ -240,15 +224,12 @@ const outcomeOf = Effect.fnUntraced(function* (run: Fiber.Fiber<RunnerEnd, unkno
   return yield* Fiber.join(run);
 });
 
-/** Each message applied, in order. */
 function messagesOf(events: readonly RunnerEvent[]) {
   return events.map(({ message: posted }) => posted);
 }
 
-/** The most a call's body carries at the service, past which it refuses the call, as `runner-transcripts-app.ts` does. */
 const TRANSCRIPTS_MAX_BODY_BYTES = 4.5 * 1024 * 1024;
 
-/** The service's transcript store as `fetch` reaches it: every append kept but the first `refused`, which it fails, and a load answered with `held`. */
 function fakeTranscripts(held: readonly unknown[] = [], refused = 0) {
   const appended: { readonly key: unknown; readonly entries: readonly unknown[] }[] = [];
   let appends = 0;
@@ -395,7 +376,6 @@ it.effect(
         usage: ended,
       });
 
-      // The first call ends once the read completes, the second before the turn's usage, and a third after the run's last message.
       const turn = [
         ...RECORDED_TURN.slice(0, 5),
         said("model-call-1", usage.first),
@@ -426,7 +406,6 @@ it.effect(
   "resumes the agent in another checkout from what an earlier launch mirrored, its message not led by the instructions again, and mirrors what the run wrote",
   () =>
     Effect.gen(function* () {
-      // The first launch makes the agent, and mirrors its row and its run's checkpoint.
       const mirrored = fakeTranscripts();
       const first = yield* launch([{ messages: RECORDED_TURN }], fakeService());
       yield* first.write({ ...CONFIG, transcriptsUrl: TRANSCRIPTS_URL });
@@ -438,7 +417,6 @@ it.effect(
         [{ projectKey: RUNNER_TRANSCRIPTS.CURSOR_PROJECT, sessionId: SESSION }],
       );
 
-      // A sandbox made anew holds the checkout at another path, and the store at the service alone.
       const appended = fakeTranscripts(held);
       const moved = "/vercel/sandbox/elsewhere";
       const second = yield* launch([{ messages: RECORDED_TURN }], fakeService());
@@ -473,7 +451,6 @@ it.effect(
     }),
 );
 
-/** What the service holds of an agent that ran two turns, the second's line marked after the first's checkpoint. */
 const TWO_TURNS_HELD = [
   {
     type: "agent",
@@ -495,7 +472,6 @@ const TWO_TURNS_HELD = [
 const LINE_AFTER_REWIND = "10000000-0000-4000-8000-000000000003";
 const LINE_AFTER_SUMMARY = "10000000-0000-4000-8000-000000000004";
 
-/** An agent row mirrored, read for the checkpoint it names alone. */
 const readRowCheckpoint = Schema.decodeUnknownOption(
   Schema.Struct({
     type: Schema.Literal("agent"),
@@ -519,7 +495,6 @@ it.effect(
       );
       const entries = appended.flatMap(({ entries: each }) => each);
       const [firstRow] = entries.flatMap((entry) => Option.toArray(readRowCheckpoint(entry)));
-      // The row the cut wrote goes first, ahead of the one the run's end writes.
       assert.equal(firstRow?.agent.latestCheckpoint.rootBlobId, "blob-first");
       assert.ok(
         entries.some(
@@ -549,7 +524,6 @@ it.effect(
       assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
       const [resumed] = cursor.resumed.map(({ agentId }) => agentId);
       assert.ok(resumed !== undefined && resumed !== SESSION);
-      // Note that the source's conversation holds the source's instructions, so the fork's lead its first message.
       assert.deepEqual(
         cursor.sent.map(({ message: sent }) => sent.text),
         [
@@ -623,7 +597,6 @@ it.effect(
   "says the turn kept where the service takes the agent's store on a later try at the launch's end",
   () =>
     Effect.gen(function* () {
-      // The service fails the mirror at the run's end and the launch's first try, then takes the next.
       const appended = fakeTranscripts([], 2);
       const { write, run } = yield* launch([{ messages: RECORDED_TURN }], fakeService());
       yield* write({ ...CONFIG, transcriptsUrl: TRANSCRIPTS_URL });
@@ -678,7 +651,6 @@ it.effect("sends the next run while a mirror of the store the service has not an
 
       appends += 1;
 
-      // The first mirror the service never answers.
       return appends === 1 ? new Promise<Response>(() => {}) : Promise.resolve(new Response("{}"));
     });
 
@@ -700,10 +672,8 @@ it.effect("sends the next run while a mirror of the store the service has not an
     yield* until((seen) => seen.steers.length === 1);
     release();
 
-    // The next run is sent before the clock moves, while the first mirror still waits.
     yield* until((seen) => seen.sent.length === 2);
 
-    // The mirror the service never answered gives up, and the launch's last one keeps the store.
     assert.equal(yield* outcomeOf(run), RUNNER_END.TURN_ENDED);
   }),
 );
@@ -753,7 +723,6 @@ it.effect(
     }),
 );
 
-/** A launch on a host its member added, whose runner was somehow started holding a key, which a host's launch never reads. */
 const ON_HOST = { ...ENV, [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST };
 
 it.effect(
@@ -865,7 +834,6 @@ it.effect(
           {
             messages: [
               { type: "status", ...IDS, status: "RUNNING" },
-              // Auto-review refused the call, which Cursor leaves running while the model tries again.
               call("call-1", "running"),
               { type: "thinking", ...IDS, text: "Refused; trying another way." },
               call("call-2", "running"),
@@ -1112,7 +1080,6 @@ it.effect(
       );
 
       yield* mcp.called;
-      // Our tools' bound, `mcp-servers.ts`'s `MCP_TOOL_TIMEOUT_SECONDS`.
       yield* TestClock.adjust(Duration.seconds(800));
 
       assert.deepEqual(yield* Fiber.join(answering), {
@@ -1163,7 +1130,6 @@ it.effect(
     }),
 );
 
-/** The IDLE a warm launch posts once its agent's turn is over, as it reaches the service. */
 const IDLE_SEEN = `"type":"${RUNNER_EVENT.IDLE}"`;
 
 it.effect("keeps a warm launch after its turn, posting IDLE, until a retire ends it as idled", () =>
@@ -1202,7 +1168,6 @@ it.effect("ends a warm launch as idled once its window passes with no message", 
   }),
 );
 
-/** A message carrying a picture, as the service writes one. */
 function pictureMessage(text: string, uuid: string): InputLine {
   return {
     type: INPUT_LINE.MESSAGE,
@@ -1232,7 +1197,6 @@ it.effect(
       yield* write(message("Read the README.", LINE.FIRST));
       yield* service.seen;
       yield* write(pictureMessage("What does this show?", LINE.SECOND));
-      // Lines are taken in order, so once the next message is steered the picture's was taken.
       yield* write(message("And the second line?", LINE.THIRD));
       yield* until((seen) => seen.steers.length === 1);
       release();
@@ -1261,7 +1225,6 @@ it.effect(
       yield* write(message("Read the README.", LINE.FIRST));
       yield* service.seen;
       yield* write({ type: INPUT_LINE.MESSAGE, uuid: LINE.SECOND, content: [], compact: true });
-      // Lines are taken in order, so once the next message is steered the compact line was taken.
       yield* write(message("And the second line?", LINE.THIRD));
       yield* until((seen) => seen.steers.length === 1);
       release();

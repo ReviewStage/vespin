@@ -63,6 +63,10 @@ export interface HeldFetch<Key, Rows> {
   readonly reread: (named: (key: Key) => boolean) => Effect.Effect<void>;
   /** Lays `rows` as `key`'s answer where its read is followed, as a write whose own answer is the whole read does; nothing where it is not. */
   readonly answered: (key: Key, rows: Rows) => Effect.Effect<void>;
+  /** The rows `key` holds now, kept or answered; none where it holds none. */
+  readonly rowsOf: (key: Key) => Rows | undefined;
+  /** Lets go of everything `key` holds, its kept copy on disk among it, as a delete asks (`heldSlice`'s `forget`), dropping an ask out for it; where a window still holds it and `refusal` says why, it stands refused for good (`HeldAnswers.refused`), so the window draws that rather than reading on with nothing to read. */
+  readonly forget: (key: Key, refusal?: FailureFacts) => Effect.Effect<void>;
   /** Follows every held key anew, as the account gate opening asks. */
   readonly open: Effect.Effect<void>;
   /** Lets every key go and tells none held: the session ended. */
@@ -244,6 +248,26 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
 
           if (loop.asking) loop.overtaken = true;
         }),
+      rowsOf: slice.rowsOf,
+      // Note that an ask out as the key is forgotten, asked before a delete, is dropped as it lands, so it never draws what was deleted again; and that a window still holding the key, whose follow asks nothing more until a cause comes, is told it was refused for good where the caller says why, so it settles rather than reading on.
+      forget: (key, refusal) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            const loop = Option.getOrUndefined(MutableHashMap.get(loops, key));
+
+            if (loop?.asking === true) loop.overtaken = true;
+          }),
+          Effect.andThen(
+            slice.forget(key),
+            Effect.sync(() => {
+              const loop = Option.getOrUndefined(MutableHashMap.get(loops, key));
+
+              if (refusal !== undefined && loop !== undefined && slice.held(key)) {
+                loop.answers.refused(refusal);
+              }
+            }),
+          ),
+        ),
       open: slice.open,
       end: slice.end,
     };

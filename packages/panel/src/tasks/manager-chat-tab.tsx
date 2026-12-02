@@ -53,7 +53,7 @@ import type {
   SendingMessage,
 } from "@repo/features/agent-view";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { type MessageReminder, threadMessageReminder } from "@repo/features/inbox-feed-model";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
@@ -136,6 +136,7 @@ import {
 } from "../live-reads.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepPictureRead } from "../picture-query.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
@@ -145,6 +146,7 @@ import {
   useAgentApprovals,
   useApprovingSend,
 } from "./agent-approvals.js";
+import { AgentBootLine, bootLineOf } from "./agent-boot-line.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { BUTTON, type ComposerWords } from "./agent-composer.js";
 import { AgentComposerDock, boxTakesWords } from "./agent-composer-dock.js";
@@ -169,6 +171,8 @@ import { useChatMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
+import { useChiefComposerAsks } from "./chief-composer.js";
+import { agentLeftOf, ChiefSetupCards, isOwnChiefOfStaff } from "./chief-setup.js";
 import { AskAnswerMessage, AskResolvedMessage } from "./feed-message.js";
 import { type MessageReminding, messageReminding, NOT_REMINDING } from "./inbox-remind.js";
 import {
@@ -691,8 +695,10 @@ function sendingLinesOf(
   });
 }
 
-/** What a row of the chat's log, or of a thread's, draws: the Manager's greeting, a message of the chat, the rule counting a thread's replies, or one of the reader's on its way. */
+/** What a row of the chat's log, or of a thread's, draws: the setup the reader's Chief of Staff still waits on, the Manager's greeting, a message of the chat, the rule counting a thread's replies, or one of the reader's on its way. */
 const CHAT_ROW = {
+  /** The cards heading the reader's Chief of Staff's chat while setup is left (`chief-setup.tsx`). */
+  SETUP: "setup",
   GREETING: "greeting",
   MESSAGE: "message",
   /** A member's answer on the Inbox thread of an ask the thread's messages carry, laid among them where it was written (`chatThreadLines`). */
@@ -705,6 +711,7 @@ const CHAT_ROW = {
 
 /** One row of the chat's log, or of a thread's, under the key the log keeps it by. */
 type ChatRow =
+  | { readonly kind: typeof CHAT_ROW.SETUP; readonly key: string }
   | { readonly kind: typeof CHAT_ROW.GREETING; readonly key: string; readonly words: string }
   | { readonly kind: typeof CHAT_ROW.MESSAGE; readonly key: string; readonly line: ManagerChatLine }
   | {
@@ -726,6 +733,9 @@ type ChatRow =
       readonly line: SentLine;
       readonly place: ChatRunPlace;
     };
+
+/** The key the setup's row stands under, which no message's id is. */
+const SETUP_KEY = "setup";
 
 /** The key the greeting's row stands under, which no message's id is. */
 const GREETING_KEY = "greeting";
@@ -754,13 +764,17 @@ function sendingRowsOf(
   }));
 }
 
-/** The chat's log as rows: the greeting where the chat's start is read, its messages oldest first, and the reader's on their way after them. */
+/** The chat's log as rows: where the chat's start is read, the setup heading it where `setup` says, then the greeting; its messages oldest first, and the reader's on their way after them. */
 function chatRowsOf(
   greeting: string | undefined,
+  setup: boolean,
   lines: readonly ManagerChatLine[],
   sent: readonly ChatRow[],
 ): readonly ChatRow[] {
   return [
+    ...(greeting === undefined || !setup
+      ? []
+      : [{ kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const]),
     ...(greeting === undefined
       ? []
       : [{ kind: CHAT_ROW.GREETING, key: GREETING_KEY, words: greeting } as const]),
@@ -892,7 +906,7 @@ function useChatRowClass(
 function findRowOf(row: ChatRow): FindRow {
   if (row.kind === CHAT_ROW.GREETING) return { key: row.key, words: row.words };
 
-  if (row.kind === CHAT_ROW.RULE) return { key: row.key, words: "" };
+  if (row.kind === CHAT_ROW.RULE || row.kind === CHAT_ROW.SETUP) return { key: row.key, words: "" };
 
   if (row.kind === CHAT_ROW.ANSWER) return { key: row.key, words: row.message.text };
 
@@ -1193,6 +1207,8 @@ function useManagerChatBox({
     /** The thread's words the box stands Reply over, quoting them in, once they are drawn; none for the chat's own box, or while the thread's log is not drawn yet, since Reply listens on the words as it mounts. */
     readonly replyScope?: RefObject<HTMLElement | null> | undefined;
     readonly takesFocus?: boolean | undefined;
+    /** Whether the round button may send at all, beside the words: the reader's Chief of Staff's holds it while no agent of theirs can run it (`agentLeftOf`). */
+    readonly sendable?: boolean | undefined;
   }) => (
     <>
       <AgentComposerDock
@@ -1213,6 +1229,7 @@ function useManagerChatBox({
         wording={wiring.wording}
         talks={wiring.talks}
         takesFocus={wiring.takesFocus}
+        sendable={wiring.sendable}
         archivedField={wiring.inThread === true}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
@@ -1320,14 +1337,22 @@ export function ManagerChatTab({
   // again while it is out asks nothing more.
   const onNearTop = olderAsked?.before === before ? undefined : onOlder;
 
+  // Note that the reader's own Chief of Staff's chat is headed by what setup is left, as its first item, which scrolls with it,
+  // and its box takes the caret at ⌘N.
+  const chief = isOwnChiefOfStaff(agent, control.me);
+  const boxRef = useRef<HTMLDivElement>(null);
+  useChiefComposerAsks(boxRef, chief && shown);
+  const phone = usePhoneRoom();
+
   const rows = useMemo(
     () =>
       chatRowsOf(
         before === undefined ? managerGreeting(agent.title, agent.managerRole) : undefined,
+        chief,
         view.top,
         sendingRowsOf(composer.sent, view.sending.channel),
       ),
-    [before, agent.title, agent.managerRole, view.top, composer.sent, view.sending],
+    [before, agent.title, agent.managerRole, chief, view.top, composer.sent, view.sending],
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
@@ -1408,16 +1433,23 @@ export function ManagerChatTab({
       ? undefined
       : workingLineWords(standing.phase, standing.waitsUntil);
 
-  const workingLine = managerWorkingLine(view, {
+  const turnLine = managerWorkingLine(view, {
     working: standing.working,
     name,
     waiting: approvals.waiting,
     phase,
   });
 
+  // A first launch under way, as while its workspace's drive is built, or failed, is said after the messages as an agent's log says it,
+  // its Retry offered where the reader may message the Manager. Note that it stands in the working line's place, because the summary
+  // reads as starting while the first message waits for the launch, and the line would say the Manager works through the build.
+  const bootLine = bootLineOf(transcript.boot, undefined);
+  const workingLine = bootLine === undefined ? turnLine : undefined;
+
   // What stands after the messages is drawn inside the last of them, as an agent's log draws it, so the run measures it with the row and keeps to it.
   const trailing =
     workingLine === undefined &&
+    bootLine === undefined &&
     asks.length === 0 &&
     ended === undefined &&
     endTrail === undefined ? null : (
@@ -1431,6 +1463,14 @@ export function ManagerChatTab({
               ))}
             </div>
           </ApprovalsProvider>
+        )}
+        {bootLine === undefined ? null : (
+          <AgentBootLine
+            line={bootLine}
+            machine={agent.machine ?? AGENT_MACHINE.VERCEL}
+            host={agent.mac}
+            retry={starter === undefined ? agent.id : undefined}
+          />
         )}
         {workingLine === undefined ? null : (
           <ChatWorkingLine
@@ -1464,6 +1504,9 @@ export function ManagerChatTab({
 
   /** One row of the log, as its kind draws it. */
   const drawRow = (row: ChatRow): ReactNode => {
+    if (row.kind === CHAT_ROW.SETUP)
+      return <ChiefSetupCards agent={agent} models={control.models} />;
+
     if (row.kind === CHAT_ROW.GREETING)
       return <ManagerGreeting manager={manager} words={row.words} />;
 
@@ -1539,12 +1582,18 @@ export function ManagerChatTab({
           {log}
           <AgentTabFoot>
             <ThreadsDock threads={threads} />
-            {chatBox.dock({
-              box,
-              approvalsWaiting: approvals.waiting,
-              transcript,
-              queue: { controls: true, working: standing.working, editing: queueEditing },
-            })}
+            {/* Note that the box lays nothing out: it only holds the field ⌘N hands the caret (`chief-composer.ts`). */}
+            <div className="manager-chat-box contents" ref={boxRef}>
+              {chatBox.dock({
+                box,
+                approvalsWaiting: approvals.waiting,
+                transcript,
+                queue: { controls: true, working: standing.working, editing: queueEditing },
+                sendable: !chief || agentLeftOf(agent, control.models) === undefined,
+                // Note that on a phone the Chief of Staff's box leaves the caret alone as it mounts, because a field typed in puts its places bar away (`mobile-bar.tsx`).
+                takesFocus: !(chief && phone),
+              })}
+            </div>
           </AgentTabFoot>
         </UndeliveredLines>
       </AgentPicturesProvider>
@@ -1821,7 +1870,8 @@ export function ManagerThreadTab({
     if (row.kind === CHAT_ROW.RULE)
       return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
-    if (row.kind === CHAT_ROW.GREETING) return null;
+    // Note that a thread's log lays neither the chat's greeting nor its setup.
+    if (row.kind === CHAT_ROW.GREETING || row.kind === CHAT_ROW.SETUP) return null;
 
     if (row.kind === CHAT_ROW.ANSWER) {
       return asks === undefined ? null : (

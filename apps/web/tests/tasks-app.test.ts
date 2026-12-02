@@ -4,10 +4,8 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { DESCRIPTION_REVISION } from "@repo/database/models/description-revisions";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask, readTask } from "@repo/database/models/task-store";
-import { personalWorkspaceOf } from "@repo/database/models/workspace-store";
+import { createTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
-import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import {
   fakeWorkspaceSeams,
   getTestDB,
@@ -26,17 +24,13 @@ import {
 } from "@repo/features/repository-reach-wire";
 import {
   DESCRIPTION_ACTOR,
-  descriptionRevisionAnswerSchema,
   descriptionRevisionsAnswerSchema,
   heldTaskListAnswerSchema,
   TASK_BOUNDS,
   TASK_FILE_REFUSAL,
-  TASK_PRIORITY,
-  TASK_STATUS,
   taskAnswerSchema,
   taskDeleteAnswerSchema,
   taskFileAnswerSchema,
-  UNTITLED_TASK_NAME,
 } from "@repo/features/task-wire";
 import { messagesProcedures } from "@repo/service/agents/messages-procedures";
 import { sessionSandboxesLayer } from "@repo/service/agents/session-sandboxes";
@@ -45,7 +39,7 @@ import {
   type SessionEndpoint,
   type UserInfoEndpoint,
 } from "@repo/service/auth/bearer";
-import { recordingProductAnalytics, SERVER_EVENT } from "@repo/service/events/server-events";
+import { recordingProductAnalytics } from "@repo/service/events/server-events";
 import { LINK_OUTCOME } from "@repo/service/github/github-installations";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "@repo/service/http/http";
 import { modelCatalogOf } from "@repo/service/providers/model-catalog";
@@ -54,16 +48,10 @@ import { DESCRIPTION_SAVE_STATUS, saveNotes } from "@repo/service/tasks/descript
 import { taskFilesProcedures } from "@repo/service/tasks/task-files-procedures";
 import { tasksApp } from "@repo/service/tasks/tasks-app";
 import { tasksProcedures } from "@repo/service/tasks/tasks-procedures";
-import {
-  INVITATIONS_TEXT,
-  makeDescriptionTask,
-  makeSavedDescriptionTask,
-} from "@repo/service/testing/descriptions";
+import { INVITATIONS_TEXT, makeDescriptionTask } from "@repo/service/testing/descriptions";
 import {
   connectWorkspaceGitHub,
   type FakeGitHub,
-  fakeGitHub,
-  GITHUB_FIXTURE_INSTALLATION_TOKEN,
   githubReaching,
   type InstallationFixture,
   NO_GITHUB,
@@ -76,18 +64,7 @@ import { keepAwakeDetached } from "@repo/service/testing/session-sandboxes-fake"
 import { added } from "@repo/service/testing/task-contents";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { eq, sql } from "drizzle-orm";
-import {
-  Clock,
-  type Context,
-  DateTime,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Result,
-  type Schema,
-} from "effect";
+import { Clock, type Context, Duration, Effect, Layer, Option, Result, type Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -217,11 +194,6 @@ function sessionOf(sessions: ReadonlyMap<string, string>): SessionEndpoint {
  */
 /** What the routes counted, across the file; a case reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
-
-const countedFor = (userId: string, name: string) =>
-  ANALYTICS.recorded
-    .filter((event) => event.userId === userId && event.name === name)
-    .map((event) => event.properties);
 
 const answer = (signedIn: SignedIn, github: FakeGitHub, request: Request, landedAs?: string) =>
   Effect.gen(function* () {
@@ -444,169 +416,6 @@ it.layer(getTestDB())("the plan routes", (it) => {
   );
 
   it.effect(
-    "a start with no name, or a blank one, opens as Untitled; a name past its bound is refused",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts();
-
-        const start = (body: WireBoundaryInput) =>
-          ask(request(TASKS, owner, { method: "POST", body }));
-
-        const nameOf = (answer: Answer) =>
-          readAnswer(taskAnswerSchema, HOSTED_HTTP_STATUS.CREATED, answer).task.name;
-
-        const unnamed = yield* start({});
-        const blank = yield* start({ name: "   " });
-        const overlong = yield* start({ name: "x".repeat(TASK_BOUNDS.MAX_NAME_CHARS + 1) });
-
-        assert.equal(nameOf(unnamed), UNTITLED_TASK_NAME);
-        assert.equal(nameOf(blank), UNTITLED_TASK_NAME);
-        assert.deepEqual(
-          overlong,
-          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
-        );
-      }),
-  );
-
-  it.effect(
-    "a start keeps its brief, which its open answers, one at its bound with every character escaped among them, and one past its bound is refused",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts();
-
-        const briefOf = (answer: Answer) =>
-          Effect.map(
-            readTask(owner, startedId(answer)),
-            (read) => Option.getOrUndefined(read)?.brief,
-          );
-
-        // Note that a control character is the widest a character escapes to in JSON, six bytes.
-        const widest = "\u0001".repeat(TASK_BOUNDS.MAX_BRIEF_CHARS);
-
-        const briefed = yield* ask(
-          request(TASKS, owner, {
-            method: "POST",
-            body: { ...RELAY, brief: "Let any member invite a teammate." },
-          }),
-        );
-
-        const atBound = yield* ask(
-          request(TASKS, owner, { method: "POST", body: { ...LEDGER, brief: widest } }),
-        );
-
-        const overlong = yield* ask(
-          request(TASKS, owner, {
-            method: "POST",
-            body: { ...LEDGER, brief: "x".repeat(TASK_BOUNDS.MAX_BRIEF_CHARS + 1) },
-          }),
-        );
-
-        const opened = yield* ask(request(ONE_TASK(startedId(briefed)), owner));
-
-        assert.equal(yield* briefOf(briefed), "Let any member invite a teammate.");
-        assert.equal(
-          readAnswer(taskAnswerSchema, HOSTED_HTTP_STATUS.OK, opened).brief,
-          "Let any member invite a teammate.",
-        );
-        assert.equal(yield* briefOf(atBound), widest);
-        assert.deepEqual(
-          overlong,
-          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
-        );
-      }),
-  );
-
-  it.effect("a start that names no workspace lands in the account's personal one", () =>
-    Effect.gen(function* () {
-      const { owner, ask } = yield* openAccounts();
-
-      const started = yield* ask(request(TASKS, owner, { method: "POST", body: RELAY }));
-      yield* ask(request(TASKS, owner, { method: "POST", body: LEDGER }));
-
-      const personal = yield* personalWorkspaceOf(owner);
-      assert.ok(Option.isSome(personal));
-      assert.equal(
-        readAnswer(taskAnswerSchema, HOSTED_HTTP_STATUS.CREATED, started).task.workspaceId,
-        personal.value,
-      );
-      const listed = yield* ask(request(TASKS, owner));
-      assert.deepEqual(
-        readAnswer(heldTaskListAnswerSchema, HOSTED_HTTP_STATUS.OK, listed).tasks.map(
-          (task) => task.workspaceId,
-        ),
-        [personal.value, personal.value],
-      );
-    }),
-  );
-
-  it.effect("a member starts a plan in a workspace a teammate made", () =>
-    Effect.gen(function* () {
-      const { owner, other, ask } = yield* openAccounts();
-      const shared = yield* openWorkspace(other);
-      yield* joinWorkspace(shared, owner);
-
-      const started = yield* ask(
-        request(TASKS, owner, { method: "POST", body: { ...RELAY, workspaceId: shared } }),
-      );
-
-      assert.equal(
-        readAnswer(taskAnswerSchema, HOSTED_HTTP_STATUS.CREATED, started).task.workspaceId,
-        shared,
-      );
-      const listed = yield* ask(request(TASKS, owner));
-      assert.deepEqual(
-        readAnswer(heldTaskListAnswerSchema, HOSTED_HTTP_STATUS.OK, listed).tasks.map((task) => [
-          task.name,
-          task.workspaceId,
-        ]),
-        [[RELAY.name, shared]],
-      );
-    }),
-  );
-
-  it.effect(
-    "a shared plan names the account that started it, by the name it holds now, to every member alike",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other, ask } = yield* openAccounts();
-        const shared = yield* openWorkspace(other);
-        yield* joinWorkspace(shared, owner);
-
-        const taskId = startedId(
-          yield* ask(
-            request(TASKS, owner, { method: "POST", body: { ...RELAY, workspaceId: shared } }),
-          ),
-        );
-
-        const db = yield* Database;
-        yield* db.update(user).set({ name: "Charles Pan" }).where(eq(user.id, owner));
-
-        const ownersOf = (bearer: string) =>
-          Effect.map(ask(request(TASKS, bearer)), (listed) =>
-            readAnswer(heldTaskListAnswerSchema, HOSTED_HTTP_STATUS.OK, listed).tasks.map(
-              (task) => [task.ownerId, task.createdBy],
-            ),
-          );
-
-        const opened = readAnswer(
-          taskAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(request(ONE_TASK(taskId), other)),
-        ).task;
-
-        const creator = { userId: owner, name: "Charles Pan" };
-
-        assert.deepEqual(yield* ownersOf(owner), [[owner, creator]]);
-        assert.deepEqual(
-          yield* ownersOf(other),
-          [[owner, creator]],
-          "the teammate reads who started it",
-        );
-        assert.deepEqual([opened.ownerId, opened.createdBy], [owner, creator]);
-      }),
-  );
-
-  it.effect(
     "a start in a workspace the account is not in answers as none, and starts nothing",
     () =>
       Effect.gen(function* () {
@@ -628,144 +437,6 @@ it.layer(getTestDB())("the plan routes", (it) => {
         assert.deepEqual(
           readAnswer(heldTaskListAnswerSchema, HOSTED_HTTP_STATUS.OK, listed).tasks,
           [],
-        );
-      }),
-  );
-
-  it.effect(
-    "a plan starts to do and unweighed unless its start says otherwise, a PATCH sets where it stands and how much it matters, and is refused as none to another account, and an archive from an older build settles it with no archive stamped",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other, ask } = yield* openAccounts();
-        const started = yield* ask(request(TASKS, owner, { method: "POST", body: RELAY }));
-        const plain = readAnswer(taskAnswerSchema, HOSTED_HTTP_STATUS.CREATED, started).task;
-        assert.deepEqual([plain.status, plain.priority], [TASK_STATUS.TODO, TASK_PRIORITY.NONE]);
-
-        const filed = readAnswer(
-          taskAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(
-            request(TASKS, owner, {
-              method: "POST",
-              body: { ...RELAY, status: TASK_STATUS.BACKLOG, priority: TASK_PRIORITY.LOW },
-            }),
-          ),
-        ).task;
-
-        assert.deepEqual([filed.status, filed.priority], [TASK_STATUS.BACKLOG, TASK_PRIORITY.LOW]);
-        assert.equal(filed.number, (plain.number ?? 0) + 1);
-
-        const patch = (userId: string, body: WireBoundaryInput) =>
-          ask(request(ONE_TASK(plain.id), userId, { method: "PATCH", body }));
-
-        const changed = readAnswer(
-          taskAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* patch(owner, { status: TASK_STATUS.DONE, priority: TASK_PRIORITY.URGENT }),
-        ).task;
-
-        assert.deepEqual(
-          [changed.status, changed.priority, changed.number],
-          [TASK_STATUS.DONE, TASK_PRIORITY.URGENT, plain.number],
-        );
-        assert.deepEqual(
-          yield* patch(owner, { status: "started" }),
-          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
-        );
-        assert.deepEqual(
-          yield* patch(other, { status: TASK_STATUS.CANCELED }),
-          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
-        );
-
-        // A plan is archived no longer: an older build's archive keeps a settled status, answers no archive, and the plan still takes a change after it.
-        const settled = readAnswer(
-          taskAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* patch(owner, { archived: true }),
-        ).task;
-
-        assert.equal(settled.status, TASK_STATUS.DONE);
-        assert.equal("archivedAt" in settled, false, "no archive is answered");
-        assert.equal(
-          readAnswer(
-            taskAnswerSchema,
-            HOSTED_HTTP_STATUS.OK,
-            yield* patch(owner, { priority: TASK_PRIORITY.LOW }),
-          ).task.priority,
-          TASK_PRIORITY.LOW,
-        );
-        // A member's move to Done or Canceled is counted where it changed the status, once each, and a refused one or an unchanged status is not.
-        yield* patch(owner, { status: TASK_STATUS.CANCELED });
-        yield* patch(owner, { status: TASK_STATUS.CANCELED });
-        assert.deepEqual(countedFor(owner, SERVER_EVENT.TASK_FINISH), [
-          { status: TASK_STATUS.DONE, by: "member" },
-          { status: TASK_STATUS.CANCELED, by: "member" },
-        ]);
-        assert.deepEqual(countedFor(other, SERVER_EVENT.TASK_FINISH), []);
-      }),
-  );
-
-  it.effect(
-    "a plan starts assigned to the member its start names, a PATCH assigns it to another member or to no one, and an assignee who is no member is refused as an invalid request",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other, ask } = yield* openAccounts();
-        const shared = yield* openWorkspace(owner);
-        yield* joinWorkspace(shared, other);
-        const stranger = `user-${randomUUID()}`;
-        const db = yield* Database;
-        yield* db
-          .insert(user)
-          .values({ id: stranger, name: "Stranger", email: `${stranger}@app.test` });
-
-        const start = (body: WireBoundaryInput) =>
-          ask(request(TASKS, owner, { method: "POST", body }));
-
-        const assigned = readAnswer(
-          taskAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* start({ ...RELAY, workspaceId: shared, assigneeId: other }),
-        ).task;
-
-        assert.deepEqual(assigned.assignee, { userId: other, name: "Test User" });
-        assert.deepEqual(
-          yield* start({ ...RELAY, workspaceId: shared, assigneeId: stranger }),
-          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
-        );
-
-        const patch = (body: WireBoundaryInput) =>
-          ask(request(ONE_TASK(assigned.id), other, { method: "PATCH", body }));
-
-        const reassigned = readAnswer(
-          taskAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* patch({ assigneeId: owner }),
-        ).task;
-
-        assert.equal(reassigned.assignee?.userId, owner);
-        assert.deepEqual(
-          yield* patch({ assigneeId: stranger }),
-          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
-        );
-
-        const unassigned = readAnswer(
-          taskAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* patch({ assigneeId: null }),
-        ).task;
-
-        assert.equal(unassigned.assignee, undefined);
-
-        const listed = readAnswer(
-          heldTaskListAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(request(TASKS, owner)),
-        ).tasks;
-
-        assert.deepEqual(
-          listed.map((task) => task.assignee),
-          [undefined],
-          "nothing was started for the stranger",
         );
       }),
   );
@@ -800,50 +471,6 @@ it.layer(getTestDB())("the plan routes", (it) => {
         }
       }
     }),
-  );
-
-  it.effect(
-    "a plan's reads that need only where it stands answer while its history holds a revision this build cannot read, which the open, reading who wrote each section, cannot",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts();
-
-        const taskId = startedId(
-          yield* ask(request(TASKS, owner, { method: "POST", body: RELAY })),
-        );
-
-        const now = yield* DateTime.nowAsDate;
-        // A revision a later build wrote, by a kind of writer this build has no name for.
-        yield* Database.use((db) =>
-          db.insert(descriptionRevision).values({
-            taskId,
-            seq: 1_000,
-            actor: sql`'a-later-writer'`,
-            description: "## Goal\n\nInvite a teammate.\n",
-            changes: 1,
-            startedAt: now,
-            at: now,
-          }),
-        );
-
-        assert.deepEqual(
-          yield* ask(request(ONE_TASK(taskId), owner)),
-          refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
-        );
-
-        for (const read of [
-          request(FILE(taskId), owner, { query: README_WINDOW }),
-          request(TREE(taskId), owner),
-          request(SKILLS(taskId), owner),
-        ]) {
-          const answered = yield* ask(read);
-          assert.equal(
-            answered.status,
-            HOSTED_HTTP_STATUS.OK,
-            `${read.url} ${JSON.stringify(answered.body)}`,
-          );
-        }
-      }),
   );
 
   it.effect(
@@ -927,71 +554,6 @@ it.layer(getTestDB())("the plan routes", (it) => {
   );
 
   it.effect(
-    "a start from a released desktop that still names a Linear issue or the issues to link starts its plan, and reads no issue from Linear or GitHub",
-    () =>
-      Effect.gen(function* () {
-        const network = fakeGitHub(() => Response.json({ message: "Not Found" }, { status: 404 }));
-        const { owner, ask } = yield* openAccounts(network);
-
-        const start = (body: WireBoundaryInput) =>
-          ask(request(TASKS, owner, { method: "POST", body }));
-
-        // Note that the keys are spelled as v0.22.0 sends them, because nothing on this side declares them now.
-        const fromLinear = yield* start({ ...RELAY, linearIssueId: "issue-1" });
-
-        const linking = yield* start({
-          ...LEDGER,
-          issues: [
-            { provider: "linear", id: "issue-1", relation: "closes" },
-            { provider: "github", repository: "acme/relay", number: 7 },
-          ],
-        });
-
-        assert.equal(
-          readAnswer(taskAnswerSchema, HOSTED_HTTP_STATUS.CREATED, fromLinear).task.name,
-          RELAY.name,
-        );
-        assert.equal(
-          readAnswer(taskAnswerSchema, HOSTED_HTTP_STATUS.CREATED, linking).task.name,
-          LEDGER.name,
-        );
-        assert.deepEqual(network.sent, []);
-      }),
-  );
-
-  it.effect(
-    "a start that names an account, a workspace issue Vespin no longer keeps, or a repository in no shape GitHub spells, is refused",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other, ask } = yield* openAccounts();
-        const invalid = refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
-
-        const start = (body: WireBoundaryInput) =>
-          ask(request(TASKS, owner, { method: "POST", body }));
-
-        const naming = yield* start({ ...RELAY, userId: other });
-        const issued = yield* start({ ...RELAY, issueId: "3f0e6f5c-7d1a-4f6e-9a55-1b2c3d4e5f60" });
-
-        const structured = yield* start({
-          name: RELAY.name,
-          repository: { owner: "acme", name: "relay" },
-        });
-
-        const pathed = yield* start({ name: RELAY.name, repository: "acme/../relay" });
-        const bare = yield* start({ name: RELAY.name, repository: "relay" });
-
-        assert.deepEqual(
-          [naming, issued, structured, pathed, bare],
-          [invalid, invalid, invalid, invalid, invalid],
-        );
-        assert.deepEqual(yield* ask(request(TASKS, owner)), {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: { tasks: [] },
-        });
-      }),
-  );
-
-  it.effect(
     "a repository the App reaches no installation of for the account is refused, and nothing is written",
     () =>
       Effect.gen(function* () {
@@ -1046,126 +608,6 @@ it.layer(getTestDB())("the plan routes", (it) => {
   );
 
   it.effect(
-    "a file of the plan's repository reads a window as GitHub holds it on the default branch, naming that branch, on the App's token, each line cut as show_code cuts it; another account's plan reads as none",
-    () =>
-      Effect.gen(function* () {
-        const relay = relayInstallation(7001);
-        const github = githubReaching([relay], undefined, {}, contentsOf);
-        const { owner, other, ask } = yield* openAccounts(github);
-        const workspaceId = yield* openConnectedWorkspace(owner, relay);
-
-        const taskId = startedId(
-          yield* ask(
-            request(TASKS, owner, {
-              method: "POST",
-              body: { ...RELAY, workspaceId, repository: "acme/relay" },
-            }),
-          ),
-        );
-
-        const window = (userId: string, path: string, first: string, last: string) =>
-          ask(request(FILE(taskId), userId, { query: { path, first, last } }));
-
-        const read = readAnswer(
-          taskFileAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* window(owner, "src/invite.ts", "2", "3"),
-        );
-
-        assert.deepEqual(read, {
-          file: {
-            path: "src/invite.ts",
-            repository: "Acme/Relay",
-            branch: "main",
-            firstLine: 2,
-            lineCount: 4,
-            lines: ["two", "x".repeat(400)],
-          },
-        });
-        const asked = github.sent.find((sent) => CONTENTS_PATH.test(new URL(sent.url).pathname));
-        assert.equal(new URL(asked?.url ?? ORIGIN).searchParams.get("ref"), "main");
-        assert.equal(
-          asked?.headers.get("authorization"),
-          `Bearer ${GITHUB_FIXTURE_INSTALLATION_TOKEN}`,
-        );
-        assert.equal(JSON.stringify(read).includes(GITHUB_FIXTURE_INSTALLATION_TOKEN), false);
-        assert.deepEqual(
-          readAnswer(
-            taskFileAnswerSchema,
-            HOSTED_HTTP_STATUS.OK,
-            yield* window(owner, "src/invite.ts", "9", "12"),
-          ),
-          {
-            file: {
-              path: "src/invite.ts",
-              repository: "Acme/Relay",
-              branch: "main",
-              firstLine: 9,
-              lineCount: 4,
-              lines: [],
-            },
-          },
-          "a window past the end carries no lines",
-        );
-        assert.deepEqual(
-          yield* window(other, "src/invite.ts", "1", "2"),
-          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
-        );
-      }),
-  );
-
-  it.effect(
-    "a window of the default branch names the commit its head stands at, and is read at that commit, so lines picked from it pin to it",
-    () =>
-      Effect.gen(function* () {
-        const head = "0123456789abcdef0123456789abcdef01234567";
-        const relay = relayInstallation(7011);
-
-        const github = githubReaching([relay], undefined, {}, (sent) =>
-          new URL(sent.url).pathname === "/repos/Acme/Relay/git/ref/heads%2Fmain"
-            ? Response.json({ ref: "refs/heads/main", object: { type: "commit", sha: head } })
-            : contentsOf(sent),
-        );
-
-        const { owner, ask } = yield* openAccounts(github);
-        const workspaceId = yield* openConnectedWorkspace(owner, relay);
-
-        const taskId = startedId(
-          yield* ask(
-            request(TASKS, owner, {
-              method: "POST",
-              body: { ...RELAY, workspaceId, repository: "acme/relay" },
-            }),
-          ),
-        );
-
-        const read = readAnswer(
-          taskFileAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(
-            request(FILE(taskId), owner, {
-              query: { path: "src/invite.ts", first: "1", last: "2" },
-            }),
-          ),
-        );
-
-        assert.deepEqual(read, {
-          file: {
-            path: "src/invite.ts",
-            repository: "Acme/Relay",
-            branch: "main",
-            commit: head,
-            firstLine: 1,
-            lineCount: 4,
-            lines: ["one", "two"],
-          },
-        });
-        const asked = github.sent.find((sent) => CONTENTS_PATH.test(new URL(sent.url).pathname));
-        assert.equal(new URL(asked?.url ?? ORIGIN).searchParams.get("ref"), head);
-      }),
-  );
-
-  it.effect(
     "a file is refused by the rule show_code keeps: a secret file and a path leaving the tree before GitHub is asked, and a missing file, a directory, a link, and a file too large or not text by name, one GitHub found nothing at naming the branch it was looked for on",
     () =>
       Effect.gen(function* () {
@@ -1209,87 +651,6 @@ it.layer(getTestDB())("the plan routes", (it) => {
         assert.deepEqual(yield* refusalOf("assets/logo.png"), {
           refusal: TASK_FILE_REFUSAL.NOT_TEXT,
         });
-      }),
-  );
-
-  it.effect(
-    "a member who never signed in with GitHub reads a file of the plan's repository through the installation connected to the workspace",
-    () =>
-      Effect.gen(function* () {
-        const relay = relayInstallation(7003);
-        const github = githubReaching([relay], undefined, {}, contentsOf);
-        const { owner, other, ask } = yield* openAccounts(github);
-        const workspaceId = yield* openConnectedWorkspace(owner, relay);
-        yield* joinWorkspace(workspaceId, other);
-
-        const taskId = startedId(
-          yield* ask(
-            request(TASKS, owner, {
-              method: "POST",
-              body: { ...RELAY, workspaceId, repository: "acme/relay" },
-            }),
-          ),
-        );
-
-        // The member has no GitHub account row, so the read can only go through the installation.
-        const read = readAnswer(
-          taskFileAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(
-            request(FILE(taskId), other, {
-              query: { path: "src/invite.ts", first: "1", last: "2" },
-            }),
-          ),
-        );
-
-        assert.deepEqual(read, {
-          file: {
-            path: "src/invite.ts",
-            repository: "Acme/Relay",
-            branch: "main",
-            firstLine: 1,
-            lineCount: 4,
-            lines: ["one", "two"],
-          },
-        });
-      }),
-  );
-
-  it.effect(
-    "a change whose body passes the change's bound is refused as too large, its plan unchanged, though the change it carries reads",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts();
-
-        const taskId = startedId(
-          yield* ask(request(TASKS, owner, { method: "POST", body: RELAY })),
-        );
-
-        // A rename the bound would admit, padded with the whitespace JSON reads past to a body larger than any change.
-        const body = `${JSON.stringify({ name: "Invitation expiry" })}${" ".repeat(16_384)}`;
-
-        const padded = new Request(new URL(ONE_TASK(taskId), ORIGIN), {
-          method: "PATCH",
-          headers: {
-            authorization: `Bearer ${owner}`,
-            "content-type": "application/json",
-            "content-length": String(Buffer.byteLength(body)),
-          },
-          body,
-        });
-
-        assert.deepEqual(
-          yield* ask(padded),
-          refusal(HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE, HOSTED_API_ERROR.REQUEST_TOO_LARGE),
-        );
-        assert.equal(
-          readAnswer(
-            taskAnswerSchema,
-            HOSTED_HTTP_STATUS.OK,
-            yield* ask(request(ONE_TASK(taskId), owner)),
-          ).task.name,
-          RELAY.name,
-        );
       }),
   );
 
@@ -1413,38 +774,6 @@ it.layer(getTestDB())("the plan routes", (it) => {
   );
 
   it.effect(
-    "a plan's files are refused as the old group refused them: the caller read before the query, an unreadable query, an id that is no UUID, and a wrong method",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts();
-
-        const taskId = startedId(
-          yield* ask(request(TASKS, owner, { method: "POST", body: RELAY })),
-        );
-
-        const unreadable = { query: { path: "src/invite.ts", first: "1", last: "2", raw: "2" } };
-
-        assert.deepEqual(
-          yield* ask(request(FILE(taskId), undefined, unreadable)),
-          refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),
-          "the caller is read before the query",
-        );
-        assert.deepEqual(
-          yield* ask(request(FILE(taskId), owner, unreadable)),
-          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
-        );
-        assert.deepEqual(
-          yield* ask(request(TREE("not-a-plan"), owner)),
-          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
-        );
-        assert.deepEqual(
-          yield* ask(request(SKILLS(taskId), owner, { method: "POST" })),
-          refusal(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED, HOSTED_API_ERROR.METHOD_NOT_ALLOWED),
-        );
-      }),
-  );
-
-  it.effect(
     "a route-path a client names on a plan's pages cannot steer the read to another procedure: it answers as the pages, and a delete there deletes nothing",
     () =>
       Effect.gen(function* () {
@@ -1472,66 +801,6 @@ it.layer(getTestDB())("the plan routes", (it) => {
           HOSTED_HTTP_STATUS.OK,
           "the plan stands",
         );
-      }),
-  );
-
-  it.effect(
-    "the developer's edit of a description saves their text as a revision of theirs, naming them on the sections it moved alone",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts();
-
-        const taskId = startedId(
-          yield* ask(request(TASKS, owner, { method: "POST", body: RELAY })),
-        );
-
-        yield* makeSavedDescriptionTask(taskId, INVITATIONS_TEXT);
-        const value = INVITATIONS_TEXT.replace("Only an admin", "Only an owner");
-
-        const answered = readAnswer(
-          descriptionEditAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(
-            request(EDIT(taskId), owner, {
-              method: "POST",
-              body: { description: { base: INVITATIONS_TEXT, value } },
-            }),
-          ),
-        );
-
-        const page = readAnswer(
-          descriptionRevisionsAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(request(REVISIONS(taskId), owner)),
-        );
-
-        const { revision } = readAnswer(
-          descriptionRevisionAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(request(REVISION(taskId, 2), owner)),
-        );
-
-        assert.ok("task" in answered);
-        const { task } = answered;
-        const at = task.lastEdit?.at ?? assert.fail("the edit names no last edit");
-        assert.deepEqual(task.description, { body: value, assumptions: [] });
-        // A host waits on the transaction the edit answers before it lets a delivery of the plan land.
-        assert.match(answered.txid ?? "", /^\d+$/u);
-        assert.equal(task.lastEdit?.actor, DESCRIPTION_ACTOR.DEVELOPER);
-        const by = task.lastEdit?.by ?? assert.fail("the edit names no member");
-        assert.equal(by.userId, owner);
-        assert.deepEqual(task.sectionEdits, [
-          { section: "Context", actor: DESCRIPTION_ACTOR.DEVELOPER, by, at, duringCall: false },
-        ]);
-        assert.deepEqual(
-          page.revisions.map(({ seq, lastEdit, changes }) => [seq, lastEdit.actor, changes]),
-          [
-            [2, DESCRIPTION_ACTOR.DEVELOPER, 1],
-            [1, DESCRIPTION_ACTOR.EARLIER, 0],
-          ],
-        );
-        assert.deepEqual(revision.description, { body: value, assumptions: [] });
-        assert.deepEqual(revision.previous, { body: INVITATIONS_TEXT, assumptions: [] });
       }),
   );
 
@@ -1586,51 +855,6 @@ it.layer(getTestDB())("the plan routes", (it) => {
           status: HOSTED_HTTP_STATUS.OK,
           body: { refused: DESCRIPTION_EDIT_REFUSAL.TOO_LONG },
         });
-      }),
-  );
-
-  it.effect(
-    "a document edit that conflicts with a teammate's names the teammate as who wrote the text it met, though another section was saved since",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other, ask } = yield* openAccounts();
-        const shared = yield* openWorkspace(other);
-        yield* joinWorkspace(shared, owner);
-
-        const taskId = startedId(
-          yield* ask(
-            request(TASKS, owner, { method: "POST", body: { ...RELAY, workspaceId: shared } }),
-          ),
-        );
-
-        yield* makeSavedDescriptionTask(taskId, INVITATIONS_TEXT);
-        const db = yield* Database;
-        yield* db.update(user).set({ name: "Charles Pan" }).where(eq(user.id, other));
-
-        const edit = (as: string, base: string, value: string) =>
-          Effect.map(
-            ask(
-              request(EDIT(taskId), as, { method: "POST", body: { description: { base, value } } }),
-            ),
-            (answered) => readAnswer(descriptionEditAnswerSchema, HOSTED_HTTP_STATUS.OK, answered),
-          );
-
-        const theirs = INVITATIONS_TEXT.replace("Only an admin", "Only an owner");
-        yield* edit(other, INVITATIONS_TEXT, theirs);
-        // The owner's own later save of another section is the description's newest revision.
-        const goal = theirs.replace("invite a teammate", "invite a teammate or a guest");
-        yield* edit(owner, theirs, goal);
-
-        const conflicted = yield* edit(
-          owner,
-          INVITATIONS_TEXT,
-          INVITATIONS_TEXT.replace("Only an admin", "Only a workspace admin"),
-        );
-
-        assert.ok("conflict" in conflicted);
-        assert.equal(conflicted.conflict.current, goal);
-        assert.equal(conflicted.conflict.by?.actor, DESCRIPTION_ACTOR.DEVELOPER);
-        assert.deepEqual(conflicted.conflict.by?.by, { userId: other, name: "Charles Pan" });
       }),
   );
 

@@ -150,8 +150,6 @@ export const HOST_LIVE = {
   CATCHING_UP: "catching-up",
 } as const;
 
-export type HostLive = (typeof HOST_LIVE)[keyof typeof HOST_LIVE];
-
 /**
  * One task's description as the host holds it for the windows that opened it
  * (`LIVE_READ.HELD_TASK`): the task with its text as last read or

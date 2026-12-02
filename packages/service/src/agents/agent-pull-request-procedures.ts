@@ -1,37 +1,3 @@
-/**
- * agent-pull-request-procedures.ts -- a coding agent's pull request as its Pull request tab reads and changes it.
- *
- * Every procedure resolves the caller first, then the agent its path names,
- * one of a workspace the caller's account is a member of: an agent of any
- * other workspace answers exactly as one that names nothing. Each is about
- * the pull request the agent published, from the instance's kept answers,
- * or the one of its repository the `number` query names, read afresh
- * (`asked-pull-request.ts`).
- *
- * What the agent published (`GET /api/agents/{id}/pull-request`) is the
- * branch and pull request its own transcript names, as GitHub holds them
- * now (`coder-host/published.ts`), kept per agent for a short while so a tab
- * asking beside every held page does not ask GitHub as often. Its overview,
- * which its Pull request tab draws, is read afresh on each ask in three
- * reads the tab asks for at once and draws as each lands: the pull request
- * itself, its description, branches, mergeability, author, and the
- * reviewers it asks for (`GET /api/agents/{id}/overview/pull-request`); its
- * head's checks one by one and its deployments
- * (`GET /api/agents/{id}/overview/checks`); and its conversation and where
- * its reviewers stand (`GET /api/agents/{id}/overview/conversation`), its
- * words as GitHub renders them. A change to that pull request
- * (`POST /api/agents/{id}/pull-request/action`), such as marking it ready for
- * review, submitting a review, replying on or resolving a review thread, or
- * commenting on it, is made on GitHub as the member who asks, on their own
- * GitHub sign-in and never the App's, through the one seam every such change
- * takes (`pull-request-write.ts`), and answers how GitHub took it; the
- * agent's kept published answer is let go, so the next read asks GitHub
- * afresh. Which of its files the member marked viewed on GitHub, a mark
- * GitHub keeps for each account, is read through the member's own sign-in
- * (`GET /api/agents/{id}/pull-request/viewed`), and set by two of the
- * changes.
- */
-
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import {
   type AgentPullRequest,
@@ -125,17 +91,9 @@ export interface AgentPullRequestProcedureSeams extends PublishedReach {
   resolveUserId: UserIdResolver;
 }
 
-/** The `number` a request names, as the query spelled it, read as the number it names. */
 const numberNamed = (number: string | undefined) =>
   pullRequestNumberOf(number === undefined ? [] : [number]);
 
-/**
- * What a read of an agent the member reached is about: what it published,
- * from the instance's kept answers, or the pull request of its repository
- * `number` names, read afresh (`askedPublished`); its pull request null where
- * there is none. The tab's reads ask it, and so do the member MCP server's
- * (`member-mcp/pull-request-tools.ts`).
- */
 export const askedOfAgent = (
   published: Effect.Effect<PublishedCache>,
   userId: string,
@@ -143,7 +101,6 @@ export const askedOfAgent = (
   number: number | undefined,
 ) => Effect.flatMap(published, (kept) => askedPublished(kept, userId, agent, number));
 
-/** The agent the path names for the caller, and the pull request the tab asks about, null where there is none. */
 const reachedAndAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   published: Effect.Effect<PublishedCache>,
   userId: string,
@@ -157,28 +114,17 @@ const reachedAndAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { agent, pullRequest };
 });
 
-/** What an overview's read takes of the pull request it reads: its number, where it stood as last read, and its page; an agent's published pull request, or the one a repository's number reached. */
 export type OverviewSubject = Pick<AgentPullRequest, "number" | "state" | "url"> & {
-  /** The pull request as the read that reached it read it whole, which the pull request's own part reads rather than ask again; none where it was reached by another read. */
   readonly read?: OverviewPull;
 };
 
-/** One of the overview's reads of a pull request, on the token minted for its repository; null where GitHub holds no such pull request. */
 export type OverviewRead<A, R> = (
   bearer: GitHubBearer,
   subject: PullRequestSubject,
   pullRequest: OverviewSubject,
-  /** The member reading, whose own reads mark what is theirs. */
   userId: string,
 ) => Effect.Effect<A | null, PullRequestReadFailure, R>;
 
-/**
- * One part of the agent's pull request's overview: the pull request asked
- * about, read from GitHub afresh on a token minted for the agent's
- * repository; none where it names no pull request yet, or the agent works in
- * no repository. Each part is a procedure of its own, so each lands on its own;
- * the member MCP server's `read_pull_request` reads it a part a call.
- */
 export const overviewPart = <A, R>(
   agent: Agent,
   pullRequest: AgentPullRequest | null,
@@ -194,22 +140,15 @@ export const overviewPart = <A, R>(
       return yield* read(bearer, agent, pullRequest, userId);
     }).pipe(githubReadRefusal);
 
-    // Note that a part may carry what is the reader's own, such as the reactions they gave or the review they hold pending, which every hosted answer's `private, no-store` keeps from anyone else.
     return { pullRequest: part };
   });
 
-/** Whether the pull request was open as last read, which is when the stack it stands in is worth a read of GitHub's open pull requests. */
 function stackable(pullRequest: OverviewSubject): boolean {
   return (
     pullRequest.state === PULL_REQUEST_STATE.OPEN || pullRequest.state === PULL_REQUEST_STATE.DRAFT
   );
 }
 
-/**
- * How the pull request may be merged, for its merge box; none where GitHub
- * would not say, logged by its kind, since the header it rides with stands
- * without it.
- */
 const mergingOrNone = (bearer: GitHubBearer, repository: string, number: number) =>
   pullRequestMerging(bearer, repository, number).pipe(
     Effect.catch((failure) =>
@@ -217,7 +156,6 @@ const mergingOrNone = (bearer: GitHubBearer, repository: string, number: number)
     ),
   );
 
-/** What the member may do to the pull request, read on their own token: edit its description, and merge it past its base's rules; nothing where they hold no sign-in GitHub takes. */
 const memberRights = (userId: string, repository: string, number: number) =>
   Effect.flatMap(memberReadToken(userId), (bearer) =>
     bearer === undefined
@@ -225,15 +163,6 @@ const memberRights = (userId: string, repository: string, number: number) =>
       : viewerRightsOf(bearer, repository, number),
   );
 
-/**
- * The pull request itself: its description, branches, mergeability, who
- * opened it, who it asks for a review, its labels, and, while it was open as
- * last read, the stack it stands in, its people named against the
- * workspace's members and its stack by their agents (`github-people.ts`),
- * with who its row says it writes as; and, read beside it on the member's
- * own token, whether they may edit its description and merge it past its
- * base's rules. None where the repository no longer holds it.
- */
 export const overviewPullRequestRead = (
   bearer: GitHubBearer,
   subject: PullRequestSubject,
@@ -245,7 +174,6 @@ export const overviewPullRequestRead = (
 
     const stacked = stackable(pullRequest);
 
-    // Note that an open pull request's merge box rides in its stack's listing, one GraphQL request for both; one no longer open lists no stack, so its merge box is asked on its own beside it, and one whose listing GitHub refused asks it on its own after, so a failed stack never costs the page its merge.
     const [read, apart, rights] = yield* Effect.all(
       [
         pullRequestOverview(bearer, repository, pullRequest.number, stacked, pullRequest.read),
@@ -266,12 +194,6 @@ export const overviewPullRequestRead = (
     return Option.isNone(merging) ? named : { ...named, merging: merging.value };
   });
 
-/**
- * The checks on the pull request's head, failures first, up to the bound,
- * and its head's deployments beside them: three requests to GitHub at once
- * whatever their number, the check runs, the commit statuses, and the
- * deployments.
- */
 export const overviewChecksRead = (
   bearer: GitHubBearer,
   subject: PullRequestSubject,
@@ -288,7 +210,6 @@ export const overviewChecksRead = (
     ([checks, deployments]) => ({ checks, deployments }),
   );
 
-/** Which reactions the member gave on the pull request, read on their own token; none where they hold none GitHub takes. */
 const memberReactions = (userId: string, repository: string, number: number) =>
   Effect.flatMap(memberReadToken(userId), (bearer) =>
     bearer === undefined
@@ -296,18 +217,11 @@ const memberReactions = (userId: string, repository: string, number: number) =>
       : viewerReactionsOf(bearer, repository, number),
   );
 
-/** The review the member holds pending on the pull request, read on their own token; none where they hold none, or no sign-in GitHub takes. */
 const memberPendingReview = (userId: string, repository: string, number: number) =>
   Effect.flatMap(memberReadToken(userId), (bearer) =>
     bearer === undefined ? Effect.succeed(null) : viewerPendingReviewOf(bearer, repository, number),
   );
 
-/**
- * The pull request's conversation: its comments, its reviews and their
- * threads, and where each reviewer stands by their reviews, its people
- * named against the workspace's members; and, read beside it on the
- * member's own token, which reactions are theirs.
- */
 export const overviewConversationRead = (
   bearer: GitHubBearer,
   subject: PullRequestSubject,
@@ -336,7 +250,6 @@ export const overviewConversationRead = (
     ([conversation, pendingReview]) => ({ ...conversation, pendingReview }),
   );
 
-/** The changes made by the pull request's number on GitHub's REST API, its requested reviewers and labels, which GraphQL cannot take a reviewer off of. */
 type RestActionRequest = Extract<
   PullRequestActionRequest,
   {
@@ -348,7 +261,6 @@ type RestActionRequest = Extract<
   }
 >;
 
-/** The write a change makes on the pull request, on the member's token, by the pull request's GraphQL id. */
 function writeOf(
   request: Exclude<PullRequestActionRequest, RestActionRequest>,
   bearer: GitHubBearer,
@@ -421,7 +333,6 @@ function writeOf(
   }
 }
 
-/** The change as the count words it, for the four that are counted; nothing for any other. */
 function countedAction(request: PullRequestActionRequest) {
   switch (request.action) {
     case PULL_REQUEST_ACTION.MERGE:
@@ -437,7 +348,6 @@ function countedAction(request: PullRequestActionRequest) {
   }
 }
 
-/** The write a change makes on the pull request, on the member's token. */
 export function actionWrite(
   request: PullRequestActionRequest,
 ): (pullRequest: MemberPullRequest) => Effect.Effect<void, GitHubWriteFailure> {
@@ -483,15 +393,6 @@ export function actionWrite(
   };
 }
 
-/**
- * One change to the pull request asked about of an agent the member
- * reached, made as the member on their own GitHub sign-in
- * (`pull-request-write.ts`), and how GitHub took it; not found where the
- * agent names no pull request yet. Whatever GitHub answered, the kept
- * answers are let go, so the reads after it ask GitHub afresh. The tab's
- * change runs it, and so does the member MCP server's
- * (`member-mcp/tools.ts`), so a change made either way is the same change.
- */
 export const agentPullRequestAction = /* @__PURE__ */ Effect.fnUntraced(function* (
   published: Effect.Effect<PublishedCache>,
   userId: string,
@@ -504,11 +405,6 @@ export const agentPullRequestAction = /* @__PURE__ */ Effect.fnUntraced(function
   return yield* actionOnAgentPullRequest(published, userId, agent, pullRequest, request);
 });
 
-/**
- * One change, as `agentPullRequestAction` makes it, to the pull request
- * already asked about of the agent, so a caller making several asks once;
- * not found where there is none.
- */
 export const actionOnAgentPullRequest = /* @__PURE__ */ Effect.fnUntraced(function* (
   published: Effect.Effect<PublishedCache>,
   userId: string,
@@ -534,13 +430,6 @@ export const actionOnAgentPullRequest = /* @__PURE__ */ Effect.fnUntraced(functi
   return writeAnswerOf(written);
 });
 
-/**
- * Counts a member's change to a pull request, in the workspace given, as
- * one of the four counted where GitHub made it, whichever door it came
- * through: an agent's tab or one by the repository and number. Note that an
- * agent's own pull request work never comes through here, so every count
- * is the member's.
- */
 export const countedWrite = (
   userId: string,
   workspaceId: string,
@@ -558,11 +447,9 @@ export const countedWrite = (
       );
 };
 
-/** Which of the pull request's files the member marked viewed, read as a write is made, on their own token. */
 export const viewedRead = (member: MemberPullRequest) =>
   pullRequestViewedStates(member.bearer, member.repository, member.number);
 
-/** How the read of the viewed marks went, as the wire answers it. */
 export function viewedAnswerOf(
   read: MemberWritten<Effect.Success<ReturnType<typeof viewedRead>>>,
 ): PullRequestViewedAnswer {
@@ -571,19 +458,11 @@ export function viewedAnswerOf(
     : read;
 }
 
-/** No files viewed, where the agent names no pull request to have marked any in. */
 const NONE_VIEWED: PullRequestViewedAnswer = {
   outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
   files: [],
 };
 
-/**
- * Which of the files of the pull request asked about of the agent the
- * member marked viewed on GitHub, on their own GitHub sign-in, since GitHub
- * keeps the mark for each account alone and the App sees none of it; no
- * files where the agent names no pull request yet. The tab's read and the
- * member MCP server's both ask it.
- */
 export const viewedOfAgent = (
   userId: string,
   agent: Agent,
@@ -596,27 +475,23 @@ export const viewedOfAgent = (
         viewedAnswerOf,
       );
 
-/** The agent pull request resource: the tab's five reads and its one change, to a signed-in member of the agent's workspace. */
 export function agentPullRequestProcedures(seams: AgentPullRequestProcedureSeams) {
   const published = seams.published ?? instancePublishedCache();
   const signedIn = hosted.agentPullRequests.use(accountMiddleware(seams.resolveUserId));
 
   return {
-    /** What the agent published, from the instance's kept answers; or, where the request names a number, that pull request of its repository. */
     pullRequest: signedIn.pullRequest.effect(function* ({ input, context }) {
       const { agent } = yield* reachedAgentById(context.userId, input.id);
       const number = yield* numberNamed(input.number);
 
       return yield* askedPublished(yield* published, context.userId, agent, number);
     }),
-    /** One change to the pull request asked about, as the asking member (`agentPullRequestAction`). */
     action: signedIn.action.effect(function* ({ input, context }) {
       const { agent } = yield* reachedAgentById(context.userId, input.params.id);
       const number = yield* numberNamed(input.query?.number);
 
       return yield* agentPullRequestAction(published, context.userId, agent, number, input.body);
     }),
-    /** Which of the pull request's files the asking member marked viewed (`viewedOfAgent`). Nothing is let go, as nothing changed. */
     viewed: signedIn.viewed.effect(function* ({ input, context }) {
       const { agent, pullRequest } = yield* reachedAndAsked(
         published,

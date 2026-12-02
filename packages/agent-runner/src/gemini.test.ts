@@ -1,9 +1,5 @@
-/**
- * gemini.test.ts -- one Gemini launch of the runner against a scripted `agy acp` (`testing/fake-agy.ts`) and a fake service: `agy` installed and spawned on the launch's key with no other credential, a conversation made on the agent's model or loaded from `agy`'s own, messages as prompts with a tool call and usage, a message mid-turn as the next prompt, compactions asked mid-turn as one, a warm launch's stdin closed mid-turn, an ask held for the member, Stop as a cancel, and silence.
- */
-
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
@@ -16,6 +12,7 @@ import {
   APPROVAL_BY,
   APPROVAL_DECISION,
   GEMINI_EVENT,
+  GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
   GEMINI_SILENT_DETAIL,
@@ -39,7 +36,6 @@ import { makeFakeService } from "./testing/fake-service.js";
 
 const BEARER = "runner-bearer-for-tests";
 
-/** In the cloud's sandbox this is the launch's placeholder, the key itself set at its firewall, which the runner reads alike. */
 const GEMINI_KEY = "gemini-api-key-for-tests";
 const EVENTS_URL = "https://app.test/runner/events";
 const MCP_URL = "https://app.test/runner/mcp";
@@ -52,7 +48,6 @@ afterEach(() => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
-/** A launch in the cloud's sandbox, which names no place, in a home of the test's own. */
 function sandboxEnv() {
   const home = mkdtempSync(join(tmpdir(), "gemini-home-"));
   homes.push(home);
@@ -84,12 +79,10 @@ const LINE = {
   THIRD: "10000000-0000-4000-8000-000000000003",
 } as const;
 
-/** A message line as the service writes it. */
 function message(text: string, uuid: string): InputLine {
   return { type: INPUT_LINE.MESSAGE, uuid, content: [{ type: "text", text }] };
 }
 
-/** A shell call as `agy` 1.5.21 described one in STAG-7965. */
 const RUN_COMMAND = {
   toolCallId: "5beca05f-0000-4000-8000-000000000001",
   name: "run_command",
@@ -99,7 +92,6 @@ const RUN_COMMAND = {
   rawInput: { CommandLine: "pnpm test", WaitMsBeforeAsync: 2000, toolSummary: "run tests" },
 };
 
-/** A turn as `agy` streams one: a thought, the shell call run and ended, and words. */
 const RECORDED_TURN: readonly Schema.Json[] = [
   { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Run the tests." } },
   { sessionUpdate: "tool_call", ...RUN_COMMAND, status: "in_progress" },
@@ -107,24 +99,16 @@ const RECORDED_TURN: readonly Schema.Json[] = [
   { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "All green." } },
 ];
 
-/**
- * Google's 429 as `agy` would fail a prompt on it: the Gemini API's
- * `RESOURCE_EXHAUSTED` in the words its Go SDK gives an API error, under
- * JSON-RPC's internal error. Unverified against `agy` on a real key
- * (STAG-7965 deferred its 429s); read from Google's documentation.
- */
 const QUOTA_REFUSAL = {
   code: -32603,
   message:
     "Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: []",
 } as const;
 
-/** The fake events route these launches post to, which settles `seen` once a message applied holds `watchFor`. */
 function fakeService(watchFor?: string) {
   return makeFakeService({ url: EVENTS_URL, firstSequence: FIRST_SEQUENCE, watchFor });
 }
 
-/** One launch over stdin lines the test writes, against a fake `agy` and a fake service. */
 function launch(
   scripts: readonly FakeAgyScript[],
   service: ReturnType<typeof fakeService>,
@@ -155,12 +139,10 @@ function launch(
   });
 }
 
-/** Each message applied, in order. */
 function messagesOf(events: readonly RunnerEvent[]) {
   return events.map(({ message: posted }) => posted);
 }
 
-/** The words of each prompt `agy` was sent, in order. */
 function promptWords(prompts: readonly Schema.Json[]): string[] {
   return prompts.map((params) => JSON.stringify(params));
 }
@@ -178,10 +160,8 @@ it.effect(
 
       yield* write({ ...CONFIG, warm: true });
       yield* write(message("Run the tests.", LINE.FIRST));
-      // The second message comes while the first prompt goes, so it goes as the next prompt, and the turn is over after it.
       yield* write(message("Again.", LINE.SECOND));
       yield* service.seen;
-      // Each of `agy`'s commands runs with the key taken out of its environment.
       assert.match(
         readFileSync(agy.spawned[0]?.env.BASH_ENV ?? "", "utf8"),
         /^unset GEMINI_API_KEY BASH_ENV$/m,
@@ -191,7 +171,6 @@ it.effect(
       assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
       const [process] = agy.spawned;
       assert.ok(!existsSync(process?.env.BASH_ENV ?? ""), "the launch removes its file as it ends");
-      // The pinned build is kept by its script, as root, and `agy` run from where it keeps it.
       assert.equal(agy.installs[0]?.slice(0, 3).join(" "), "-n sh -c");
       assert.equal(process?.program, agyPath());
       assert.deepEqual(process?.args, ["acp", "--disable-telemetry"]);
@@ -206,7 +185,6 @@ it.effect(
       );
 
       assert.equal(settings.modelProvider, "gemini");
-      // Our MCP server is handed `agy` over HTTP under the bearer.
       assert.deepEqual(receivedParams(process, "session/new"), [
         {
           cwd: CONFIG.cwd,
@@ -240,7 +218,6 @@ it.effect(
         snapshot: fakeSnapshotOf(CONFIG.cwd, LINE.FIRST),
       });
 
-      // Every update of each turn is posted as `agy` wrote it, then the prompt's answer with its usage; the turn is over at IDLE.
       const updates = RECORDED_TURN.map((update) => ({
         jsonrpc: "2.0",
         method: GEMINI_SESSION_UPDATE,
@@ -271,6 +248,52 @@ it.effect(
         { type: RUNNER_EVENT.END, reason: RUNNER_END.IDLED },
       ]);
       assert.ok(!service.bodies.join("").includes(GEMINI_KEY));
+    }),
+);
+
+it.effect(
+  "runs on the plan's sign-in, withholding a key its environment holds, its settings naming no provider and its token kept as a file, and ends asking for a new sign-in where agy reads none it can use, at its open or at a prompt",
+  () =>
+    Effect.gen(function* () {
+      const planEnv = sandboxEnv();
+      const folder = join(planEnv.HOME, ".gemini/antigravity-cli");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "settings.json"), '{"modelProvider":"gemini","theme":"kept"}');
+
+      const ran = yield* launch([{ prompts: [{}] }], fakeService(), planEnv);
+      yield* ran.write({ ...CONFIG, plan: true });
+      yield* ran.write(message("Go on.", LINE.FIRST));
+
+      assert.equal(yield* Fiber.join(ran.run), RUNNER_END.TURN_ENDED);
+      const process = ran.agy.spawned[0];
+      assert.equal(process?.env[RUNNER_ENV.GEMINI_API_KEY], undefined);
+      assert.equal(process?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, "true");
+
+      assert.deepEqual(JSON.parse(readFileSync(join(folder, "settings.json"), "utf8")), {
+        theme: "kept",
+      });
+
+      const refusedOn = (script: FakeAgyScript) =>
+        Effect.gen(function* () {
+          const service = fakeService();
+          const refused = yield* launch([script], service, planEnv);
+          yield* refused.write({ ...CONFIG, plan: true });
+          yield* refused.write(message("Go on.", LINE.FIRST));
+
+          return [yield* Fiber.join(refused.run), messagesOf(service.applied).at(-1)];
+        });
+
+      const signedOut = [
+        RUNNER_END.FAILED,
+        {
+          type: RUNNER_EVENT.END,
+          reason: RUNNER_END.FAILED,
+          detail: GEMINI_PLAN_SIGNED_OUT_DETAIL,
+        },
+      ];
+
+      assert.deepEqual(yield* refusedOn({ signedOut: true, prompts: [] }), signedOut);
+      assert.deepEqual(yield* refusedOn({ prompts: [{ signedOut: true }] }), signedOut);
     }),
 );
 
@@ -347,7 +370,6 @@ it.effect(
     Effect.gen(function* () {
       const service = fakeService(RUNNER_EVENT.APPROVAL_REQUESTED);
 
-      // Note that the first prompt waits on the member, so the messages come while it goes.
       const { agy, write, run } = yield* launch(
         [{ prompts: [{ permissions: [{ toolCall: RUN_COMMAND }] }, {}] }],
         service,
@@ -526,7 +548,6 @@ it.effect(
       yield* write(CONFIG);
       yield* write(message("Run the tests.", LINE.FIRST));
       yield* service.seen;
-      // Note that a millisecond short of Gemini's own bound, past every other harness's, the prompt still goes.
       yield* TestClock.adjust(GEMINI_UNANSWERED.SILENCE_MS - 1);
       assert.deepEqual(receivedParams(agy.spawned[0], "session/cancel"), []);
       yield* TestClock.adjust(1);
@@ -538,7 +559,6 @@ it.effect(
         reason: RUNNER_END.FAILED,
         detail: GEMINI_SILENT_DETAIL,
       });
-      // The canceled prompt's answer is awaited, so it is posted before the launch's last event.
       assert.deepEqual(messagesOf(service.applied).at(-2), {
         type: GEMINI_EVENT.PROMPT_ENDED,
         sessionId: FAKE_SESSION,
@@ -577,7 +597,6 @@ it.effect(
       yield* write(CONFIG);
       yield* write(message("Run the tests.", LINE.FIRST));
 
-      // Two compactions asked while the prompt goes are one, each said taken.
       for (const uuid of [LINE.SECOND, LINE.THIRD]) {
         yield* write({
           type: INPUT_LINE.MESSAGE,
