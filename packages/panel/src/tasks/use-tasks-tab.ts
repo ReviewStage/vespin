@@ -2761,8 +2761,8 @@ export function useTasksTab(input: {
   /**
    * An Inbox item opened by its id alone, as a link written so names it, or a
    * notification of a thread on no task: at once where the Inbox's kept rows
-   * hold it, under the task they hold it on, in the workspace of that task or
-   * of its agent; else the service says where it stands, its agent, task, and
+   * hold it and the list carries its task, or its agent on no task, under
+   * that task, in its workspace; else the service says where it stands, its agent, task, and
    * workspace, for an item the account may read, and it then opens as a link
    * under its agent does; one it may not read, or that does not exist, opens
    * on the Inbox saying it is missing. Note that the workspace is the task's,
@@ -2784,15 +2784,22 @@ export function useTasksTab(input: {
 
     const kept = keptItemHome(appStateIn(queryClient), place.itemId);
 
-    if (kept !== undefined) {
+    // Note that a kept row names no workspace, so it opens at once only where the list carries its task, or its agent for a thread on no task; one that aged out of the list asks the service, as an Inbox of another workspace would drop it.
+    const keptHome =
+      kept === undefined
+        ? undefined
+        : kept.taskId === null
+          ? listedAgentIn(listCollections, kept.agentId)?.workspaceId
+          : listedRows.task(kept.taskId)?.workspaceId;
+
+    if (kept !== undefined && keptHome !== undefined) {
       const found = {
         kind: LINK_DESTINATION.INBOX_ITEM,
         agentId: kept.agentId,
         itemId: place.itemId,
       };
-      const agentHome = listedAgentIn(listCollections, kept.agentId)?.workspaceId;
       // Note that a thread on no task opens in the Inbox by its id alone, as its agent holds it there.
-      openInboxItemOn(agentHome ?? "", found, kept.taskId ?? undefined);
+      openInboxItemOn(keptHome, found, kept.taskId ?? undefined);
 
       return;
     }

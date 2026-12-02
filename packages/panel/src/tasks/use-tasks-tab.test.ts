@@ -2542,6 +2542,53 @@ test("a Vespin link to an Inbox item by its id alone that the device keeps a row
   );
 });
 
+test("a Vespin link to a kept Inbox item whose task the list no longer carries asks the service where it stands, since the row names no workspace", async () => {
+  const kept = {
+    id: ITEM_ID,
+    agentId: AGENT_ID,
+    key: "b5c6",
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "Retry failed emails?",
+    needsReply: true,
+    status: INBOX_STATUS.OPEN,
+    postedAt: 1_000,
+    updatedAt: 1_000,
+  };
+
+  handDocument(
+    stateWithCaseWorkspaces(NO_EXPERIMENTS, {
+      [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: { "aged-out": [kept] } } },
+    }),
+  );
+
+  const tab = mount(
+    { shown: true, tasks: { ...TWO_WORKSPACES, activeTaskId: "notes" } },
+    {
+      [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true),
+      [ACT_KIND.AGENTS_INBOX_ITEM_HOME]: () =>
+        Promise.resolve({ agentId: AGENT_ID, taskId: "alerts", workspaceId: ACME.id }),
+    },
+  );
+
+  await settle();
+  act(() =>
+    tab.control().onOpenLink({
+      workspace: "personal",
+      place: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: ITEM_ID },
+    }),
+  );
+  await settle();
+
+  assert.deepEqual(inboxNow().chosen, {
+    taskId: "alerts",
+    itemAgentId: AGENT_ID,
+    itemId: ITEM_ID,
+    opened: true,
+  });
+  assert.equal(tab.control().workspace?.id, ACME.id);
+});
+
 test("a Vespin link to an Inbox thread on no task opens the thread in the Inbox, by its id alone", async () => {
   const tab = mount(
     { shown: true, tasks: { ...TWO_WORKSPACES, activeTaskId: "notes" } },
