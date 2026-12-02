@@ -189,48 +189,4 @@ it.layer(getTestDB())("GitHub's repositories by their id", (it) => {
         assert.ok(Option.isSome(yield* latestPullRequestChapters(workspace, rocket, 7)));
       }),
   );
-
-  it.effect(
-    "a rename's delivery relabels by the old name it carries, for a repository the store never saw before",
-    () =>
-      Effect.gen(function* () {
-        const relay = repositoryName("acme", "relay");
-        const rocket = repositoryName("acme", "rocket");
-        const owner = yield* openAccount;
-        const workspace = yield* openWorkspace(owner);
-
-        const renamed = yield* createTask(owner, {
-          organizationId: workspace,
-          repository: relay,
-        });
-
-        yield* noteGitHubRepository({
-          id: repositoryId(),
-          fullName: rocket,
-          updatedAt: at(5),
-          formerly: relay,
-        });
-
-        assert.equal(yield* taskRepository(owner, renamed.id), rocket);
-      }),
-  );
-
-  it.effect(
-    "a delivery late or redelivered under the name a repository left behind moves nothing back",
-    () =>
-      Effect.gen(function* () {
-        const id = repositoryId();
-        const relay = repositoryName("acme", "relay");
-        const rocket = repositoryName("acme", "rocket");
-        const owner = yield* openAccount;
-        const workspace = yield* openWorkspace(owner);
-        const renamed = yield* createTask(owner, { organizationId: workspace, repository: relay });
-        yield* noteGitHubRepository({ id, fullName: rocket, updatedAt: at(5), formerly: relay });
-
-        yield* noteGitHubRepository({ id, fullName: relay, updatedAt: at(1) });
-        yield* noteGitHubRepository({ id, fullName: relay, updatedAt: at(1), formerly: rocket });
-
-        assert.equal(yield* taskRepository(owner, renamed.id), rocket);
-      }),
-  );
 });

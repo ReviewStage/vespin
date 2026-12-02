@@ -25,7 +25,7 @@ import type { ConversationRuntime } from "../storage-vocabulary.js";
 import { createAgent } from "./agent-store.js";
 
 /** The name every Chief of Staff goes by, which no one may change. */
-export const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+const CHIEF_OF_STAFF_NAME = "Chief of Staff";
 
 /** What a Chief of Staff is made on: the model and effort it runs on, the runtime that model's conversation is answered by, and how its tool calls are answered. */
 export interface ChiefOfStaffChoice {

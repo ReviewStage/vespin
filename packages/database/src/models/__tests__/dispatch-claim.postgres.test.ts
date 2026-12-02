@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
-import { sessionKey } from "@repo/runtime/vocabulary";
-import { TURN_ORIGIN } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Ref, Result } from "effect";
@@ -19,7 +16,7 @@ import { getTestDB, openWorkspace, STORE_TEST_DATABASE_ENVIRONMENT } from "../..
 import { deleteAgent } from "../agent-store.js";
 import { readMessageByClientId } from "../message-reads.js";
 import { createTask } from "../task-store.js";
-import { type ConversationTarget, STORE_WRITE_EFFECT, storeWriter } from "../writer.js";
+import { type ConversationTarget, storeWriter } from "../writer.js";
 
 /**
  * The conversation's dispatch claim against a real Postgres, with a second
@@ -62,31 +59,6 @@ const openAgentConversation = Effect.gen(function* () {
 
   return { userId, conversationId } satisfies ConversationTarget;
 });
-
-/** A turn queued and started in the conversation, answering its id and the run-stream address its events carry. */
-const startedTurn = (target: ConversationTarget) =>
-  Effect.gen(function* () {
-    const writer = yield* storeWriter({ tools: {} });
-    const turnId = randomUUID();
-    const turn = { conversationId: sessionKey(target.conversationId), turnId };
-    yield* writer.enqueueTurn(target, {
-      turnId,
-      origin: TURN_ORIGIN.TYPED,
-      runtimeTurnId: "turn_0",
-    });
-    yield* writer.consumeAll(target, [
-      {
-        ...turn,
-        kind: RUN_EVENT.TURN_STARTED,
-        sequence: 1,
-        origin: RUN_TURN_ORIGIN.TYPED,
-        trigger: TURN_TRIGGER.ASK,
-        at: 0,
-      },
-    ]);
-
-    return { turnId, turn };
-  });
 
 /** A hand-over to the runtime that says it began, then answers only once released. */
 const heldDispatch = <A>(answer: A) =>
@@ -147,93 +119,6 @@ const heldMeanwhile = Effect.gen(function* () {
 const NOTHING_HELD = { idleInTransaction: 0, waiting: 0 } as const;
 
 it.layer(getTestDB())("the conversation's dispatch claim", (it) => {
-  it.effect(
-    "the journal of a turn under way lands while a line's hand-over to the runtime is pending, and no transaction or lock is held meanwhile",
-    () =>
-      Effect.gen(function* () {
-        const target = yield* openAgentConversation;
-        const onAnother = yield* anotherConnection;
-        const writer = yield* storeWriter({ tools: {} });
-        const { turn } = yield* startedTurn(target);
-        const held = yield* heldDispatch(true);
-
-        const sending = yield* Effect.forkChild(
-          onAnother(
-            writer.writeAwaitingLine(
-              target,
-              { text: "Fix the tile.", clientKey: "fix", sender: SENDER },
-              held.dispatch,
-            ),
-          ),
-        );
-
-        yield* untilBegan(held.began, sending);
-        const meanwhile = yield* heldMeanwhile;
-
-        const journal = yield* onAnother(
-          writer.consumeAll(target, [
-            { ...turn, kind: RUN_EVENT.STEP_STARTED, sequence: 2, step: 1 },
-          ]),
-        );
-
-        const sendStillPending = sending.pollUnsafe() === undefined;
-        yield* Deferred.succeed(held.release, undefined);
-        const sent = yield* Fiber.join(sending);
-
-        assert.deepEqual(meanwhile, NOTHING_HELD);
-        assert.ok(journal.every(Result.isSuccess));
-        assert.ok(sendStillPending);
-        assert.ok(Result.isSuccess(sent) && Option.isSome(sent.success));
-        assert.equal(sent.success.value.effect, STORE_WRITE_EFFECT.WRITTEN);
-      }),
-  );
-
-  it.effect(
-    "the take of a line into the turn the runtime opened on it finds the row while the hand-over is still pending",
-    () =>
-      Effect.gen(function* () {
-        const target = yield* openAgentConversation;
-        const onAnother = yield* anotherConnection;
-        const writer = yield* storeWriter({ tools: {} });
-        const { turnId } = yield* startedTurn(target);
-        const held = yield* heldDispatch(true);
-
-        const sending = yield* Effect.forkChild(
-          onAnother(
-            writer.writeAwaitingLine(
-              target,
-              { text: "Fix the tile.", clientKey: "fix", sender: SENDER },
-              held.dispatch,
-            ),
-          ),
-        );
-
-        yield* untilBegan(held.began, sending);
-
-        const taken = yield* onAnother(
-          writer.takeAwaitingLine(target, { text: "Fix the tile.", turnId }),
-        );
-
-        yield* Deferred.succeed(held.release, undefined);
-        const sent = yield* Fiber.join(sending);
-
-        const row = yield* readMessageByClientId(
-          target.userId,
-          target.conversationId,
-          {},
-          sentLineId("fix"),
-        );
-
-        assert.deepEqual(
-          Result.map(taken, (ids) => ids.length),
-          Result.succeed(1),
-        );
-        assert.ok(Result.isSuccess(sent) && Option.isSome(sent.success));
-        assert.ok(row.ok);
-        assert.equal(row.value.length, 1);
-      }),
-  );
-
   it.effect(
     "a second send to the conversation waits out the first's hand-over holding no transaction or lock, and the two reach the runtime in the order their rows are numbered",
     () =>

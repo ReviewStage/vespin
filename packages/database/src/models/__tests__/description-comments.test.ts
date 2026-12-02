@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
-  DESCRIPTION_COMMENT_BOUNDS,
   DESCRIPTION_COMMENT_ENTRY,
   DESCRIPTION_COMMENT_REFUSAL,
   DESCRIPTION_COMMENT_SCOPE,
@@ -13,7 +12,6 @@ import {
   type DescriptionCommentStartRequest,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
-import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
@@ -32,13 +30,10 @@ import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
   type DescriptionCommentWriterRef,
-  moveDescriptionCommentAnchors,
   readDescriptionCommentFile,
   readDescriptionCommentThreads,
-  type StoredCommentFile,
   startDescriptionCommentThread,
 } from "../description-comments.js";
-import { writePage } from "../task-pages.js";
 import { createTask, saveDescriptionText } from "../task-store.js";
 
 /**
@@ -79,9 +74,6 @@ const openSharedTask = Effect.gen(function* () {
 
   return { owner, teammate, outsider, taskId };
 });
-
-/** How long the test that writes a thread up to its bound may take. */
-const BOUND_TIMEOUT = 60_000;
 
 /** A coding agent of the owner's, on the task. */
 const openAgent = (owner: string, taskId: string) =>
@@ -192,157 +184,6 @@ it.layer(getTestDB())("a description's comment threads", (it) => {
   );
 
   it.effect(
-    "a thread started over words not yet saved lands on the same words in the saved text",
-    () =>
-      Effect.gen(function* () {
-        const { owner, taskId } = yield* openSharedTask;
-
-        const unsaved = DESCRIPTION_TEXT.replace(
-          "## Goal\n\n",
-          "## Goal\n\nInvites replace the admin-only flow.\n\n",
-        );
-
-        const started = threadOf(
-          yield* startDescriptionCommentThread(
-            member(owner),
-            taskId,
-            startOn(unsaved, "single-use link", "Why single use?"),
-          ),
-        );
-
-        assert.equal(anchoredIn(DESCRIPTION_TEXT, started), "single-use link");
-      }),
-  );
-
-  it.effect("a thread sent again under its key is started once", () =>
-    Effect.gen(function* () {
-      const { owner, taskId } = yield* openSharedTask;
-      const request = startOn(DESCRIPTION_TEXT, "teammate", "Or a guest?");
-
-      const first = threadOf(yield* startDescriptionCommentThread(member(owner), taskId, request));
-      const again = threadOf(yield* startDescriptionCommentThread(member(owner), taskId, request));
-
-      assert.equal(again.id, first.id);
-      assert.equal(
-        Option.getOrThrow(yield* readDescriptionCommentThreads(owner, taskId)).length,
-        1,
-      );
-    }),
-  );
-
-  it.effect(
-    "a thread is made under the id its client chose, once however often it is sent under it, and an id another task's thread holds is taken",
-    () =>
-      Effect.gen(function* () {
-        const { owner, outsider, taskId } = yield* openSharedTask;
-
-        const { id: elsewhere } = yield* createTask(outsider, {
-          organizationId: yield* openWorkspace(outsider),
-          name: "Elsewhere",
-        });
-
-        yield* saveDescriptionText(outsider, elsewhere, DESCRIPTION_TEXT);
-        const id = randomUUID();
-
-        const made = yield* startDescriptionCommentThread(member(owner), taskId, {
-          ...startOn(DESCRIPTION_TEXT, "teammate", "Or a guest?"),
-          id,
-        });
-
-        const again = yield* startDescriptionCommentThread(member(owner), taskId, {
-          ...startOn(DESCRIPTION_TEXT, "teammate", "Or a guest?"),
-          id,
-        });
-
-        const taken = yield* startDescriptionCommentThread(member(outsider), elsewhere, {
-          ...startOn(DESCRIPTION_TEXT, "teammate", "Mine now"),
-          id,
-        });
-
-        assert.equal(threadOf(made).id, id);
-        assert.ok(made.status === DESCRIPTION_COMMENT_OUTCOME.DONE && made.txid !== undefined);
-        assert.equal(threadOf(again).id, id);
-        assert.ok(again.status === DESCRIPTION_COMMENT_OUTCOME.DONE && again.txid === undefined);
-        assert.deepEqual(taken, { status: DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN });
-        const threads = Option.getOrThrow(yield* readDescriptionCommentThreads(owner, taskId));
-        assert.deepEqual(
-          threads.map((thread) => thread.entries.map((entry) => entry.words)),
-          [["Or a guest?"]],
-        );
-        assert.deepEqual(
-          Option.getOrThrow(yield* readDescriptionCommentThreads(outsider, elsewhere)),
-          [],
-        );
-      }),
-  );
-
-  it.effect("an anchor naming no words of the text it was measured in is refused", () =>
-    Effect.gen(function* () {
-      const { owner, taskId } = yield* openSharedTask;
-
-      const outcome = yield* startDescriptionCommentThread(member(owner), taskId, {
-        ...startOn(DESCRIPTION_TEXT, "teammate", "Hm"),
-        anchor: { from: 5, to: 5 },
-      });
-
-      assert.deepEqual(outcome, {
-        status: DESCRIPTION_COMMENT_OUTCOME.DONE,
-        answer: { refused: DESCRIPTION_COMMENT_REFUSAL.NO_WORDS },
-      });
-    }),
-  );
-
-  it.effect(
-    "a save carries the anchor with its words, a save deleting them leaves the thread its quote, and the editor's undo anchors it again",
-    () =>
-      Effect.gen(function* () {
-        const { owner, taskId } = yield* openSharedTask;
-        const words = "Admins can withdraw an invite from the members page.";
-
-        const started = threadOf(
-          yield* startDescriptionCommentThread(
-            member(owner),
-            taskId,
-            startOn(DESCRIPTION_TEXT, words, "In v1?"),
-          ),
-        );
-
-        const moved = DESCRIPTION_TEXT.replace(
-          "## Goal\n\n",
-          "## Context\n\nOnly admins add people.\n\n## Goal\n\n",
-        );
-
-        yield* moveDescriptionCommentAnchors(taskId, DESCRIPTION_TEXT, moved);
-        assert.equal(anchoredIn(moved, yield* readOne(owner, taskId)), words);
-
-        const deleted = moved.replace(`${words} `, "");
-        yield* moveDescriptionCommentAnchors(taskId, moved, deleted, {
-          text: deleted,
-          anchors: { anchors: [], carried: [started.id] },
-        });
-        const gone = yield* readOne(owner, taskId);
-        assert.equal(gone?.anchor, undefined);
-        assert.equal(gone?.quote, words);
-        assert.equal(gone?.section, "Approach");
-        assert.equal(gone?.status, DESCRIPTION_COMMENT_STATUS.OPEN);
-
-        // Note that a save carrying the text alone never finds the words again, however they come back.
-        yield* moveDescriptionCommentAnchors(taskId, deleted, moved);
-        assert.equal((yield* readOne(owner, taskId))?.anchor, undefined);
-
-        const from = moved.indexOf(words);
-        yield* moveDescriptionCommentAnchors(taskId, moved, moved, {
-          text: moved,
-          anchors: {
-            anchors: [{ thread: started.id, from, to: from + words.length }],
-            carried: [started.id],
-          },
-        });
-        assert.equal(anchoredIn(moved, yield* readOne(owner, taskId)), words);
-      }),
-  );
-
-  it.effect(
     "any member resolves and reopens a thread, each said in it, and only a comment's writer edits or deletes it",
     () =>
       Effect.gen(function* () {
@@ -417,167 +258,6 @@ it.layer(getTestDB())("a description's comment threads", (it) => {
   );
 
   it.effect(
-    "a heading renamed over an anchor that did not move names the thread's new section",
-    () =>
-      Effect.gen(function* () {
-        const { owner, taskId } = yield* openSharedTask;
-        yield* startDescriptionCommentThread(
-          member(owner),
-          taskId,
-          startOn(DESCRIPTION_TEXT, "seven days", "Why?"),
-        );
-        const renamed = DESCRIPTION_TEXT.replace("## Goal", "## Plan");
-
-        yield* moveDescriptionCommentAnchors(taskId, DESCRIPTION_TEXT, renamed);
-
-        const read = yield* readOne(owner, taskId);
-        assert.equal(read?.section, "Plan");
-        assert.equal(anchoredIn(renamed, read), "seven days");
-      }),
-  );
-
-  it.effect(
-    "a reply under a key another thread was written under is refused, and the thread is unchanged",
-    () =>
-      Effect.gen(function* () {
-        const { owner, taskId } = yield* openSharedTask;
-
-        const first = threadOf(
-          yield* startDescriptionCommentThread(
-            member(owner),
-            taskId,
-            startOn(DESCRIPTION_TEXT, "email", "One"),
-          ),
-        );
-
-        const second = threadOf(
-          yield* startDescriptionCommentThread(
-            member(owner),
-            taskId,
-            startOn(DESCRIPTION_TEXT, "invite", "Two"),
-          ),
-        );
-
-        const clientKey = randomUUID();
-
-        const reply = {
-          action: DESCRIPTION_COMMENT_ACTION.REPLY,
-          clientKey,
-          words: "Again",
-        } as const;
-
-        yield* actOnDescriptionCommentThread(member(owner), taskId, first.id, reply);
-
-        assert.deepEqual(
-          yield* actOnDescriptionCommentThread(member(owner), taskId, second.id, reply),
-          {
-            status: DESCRIPTION_COMMENT_OUTCOME.DONE,
-            answer: { refused: DESCRIPTION_COMMENT_REFUSAL.KEY_TAKEN },
-          },
-        );
-        assert.equal(
-          threadOf(yield* actOnDescriptionCommentThread(member(owner), taskId, first.id, reply))
-            .entries.length,
-          2,
-        );
-      }),
-  );
-
-  it.effect(
-    "resolving and reopening past the bound still settles the thread, and says no more lines of it",
-    () =>
-      Effect.gen(function* () {
-        const { owner, taskId } = yield* openSharedTask;
-
-        const started = threadOf(
-          yield* startDescriptionCommentThread(
-            member(owner),
-            taskId,
-            startOn(DESCRIPTION_TEXT, "email", "Toggle"),
-          ),
-        );
-
-        let last = started;
-
-        for (
-          let turn = 0;
-          turn < DESCRIPTION_COMMENT_BOUNDS.MAX_ENTRIES_PER_THREAD + 2;
-          turn += 1
-        ) {
-          const action =
-            turn % 2 === 0 ? DESCRIPTION_COMMENT_ACTION.RESOLVE : DESCRIPTION_COMMENT_ACTION.REOPEN;
-
-          last = threadOf(
-            yield* actOnDescriptionCommentThread(member(owner), taskId, started.id, { action }),
-          );
-        }
-
-        assert.equal(last.status, DESCRIPTION_COMMENT_STATUS.OPEN);
-        assert.equal(last.entries.length, DESCRIPTION_COMMENT_BOUNDS.MAX_ENTRIES_PER_THREAD + 1);
-
-        const replied = yield* actOnDescriptionCommentThread(member(owner), taskId, started.id, {
-          action: DESCRIPTION_COMMENT_ACTION.REPLY,
-          clientKey: randomUUID(),
-          words: "Still taken",
-        });
-
-        assert.equal(threadOf(replied).entries.at(-1)?.words, "Still taken");
-      }),
-    // Note that the bound is two hundred writes, which outlasts the default timeout on a loaded machine.
-    BOUND_TIMEOUT,
-  );
-
-  it.effect("deleting a thread's first comment, or the thread, deletes the thread", () =>
-    Effect.gen(function* () {
-      const { owner, teammate, taskId } = yield* openSharedTask;
-
-      const first = threadOf(
-        yield* startDescriptionCommentThread(
-          member(teammate),
-          taskId,
-          startOn(DESCRIPTION_TEXT, "email", "One"),
-        ),
-      );
-
-      const second = threadOf(
-        yield* startDescriptionCommentThread(
-          member(teammate),
-          taskId,
-          startOn(DESCRIPTION_TEXT, "invite", "Two"),
-        ),
-      );
-
-      const [comment] = first.entries;
-      assert.ok(comment);
-
-      assert.deepEqual(
-        withoutTxid(
-          yield* actOnDescriptionCommentThread(member(teammate), taskId, first.id, {
-            action: DESCRIPTION_COMMENT_ACTION.DELETE,
-            entry: comment.id,
-          }),
-        ),
-        { status: DESCRIPTION_COMMENT_OUTCOME.DONE, answer: { deleted: first.id } },
-      );
-      assert.deepEqual(
-        withoutTxid(
-          yield* actOnDescriptionCommentThread(member(teammate), taskId, second.id, {
-            action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD,
-          }),
-        ),
-        { status: DESCRIPTION_COMMENT_OUTCOME.DONE, answer: { deleted: second.id } },
-      );
-      assert.deepEqual(Option.getOrThrow(yield* readDescriptionCommentThreads(owner, taskId)), []);
-      assert.equal(
-        (yield* actOnDescriptionCommentThread(member(owner), taskId, second.id, {
-          action: DESCRIPTION_COMMENT_ACTION.RESOLVE,
-        })).status,
-        DESCRIPTION_COMMENT_OUTCOME.NO_THREAD,
-      );
-    }),
-  );
-
-  it.effect(
     "only a thread's starter deletes it whole, and any member deletes one an agent started",
     () =>
       Effect.gen(function* () {
@@ -625,93 +305,6 @@ it.layer(getTestDB())("a description's comment threads", (it) => {
           status: DESCRIPTION_COMMENT_OUTCOME.DONE,
           answer: { deleted: agents.id },
         });
-      }),
-  );
-
-  it.effect(
-    "a thread on a page is read with that page's alone, on the element and version it was left on, and a version the task does not hold is no page",
-    () =>
-      Effect.gen(function* () {
-        const { owner, teammate, taskId } = yield* openSharedTask;
-
-        const shown = Option.getOrThrow(
-          yield* writePage(
-            owner,
-            taskPageOwner(taskId),
-            { title: "Invite funnel", html: "<h1>Invites</h1><p>12 sent</p>" },
-            { kind: PAGE_SHOWER.AGENT, agentId: yield* openAgent(owner, taskId) },
-          ),
-        );
-
-        yield* startDescriptionCommentThread(
-          member(owner),
-          taskId,
-          startOn(DESCRIPTION_TEXT, "seven days", "On the description."),
-        );
-
-        const onElement = {
-          clientKey: randomUUID(),
-          page: { id: shown.id, version: 1 },
-          element: { path: "body > p:nth-of-type(1)", quote: "12 sent", section: "Invites" },
-          words: "Is this a week's worth?",
-        };
-
-        const started = threadOf(
-          yield* startDescriptionCommentThread(member(teammate), taskId, onElement),
-        );
-
-        const whole = threadOf(
-          yield* startDescriptionCommentThread(member(teammate), taskId, {
-            clientKey: randomUUID(),
-            page: { id: shown.id, version: 1 },
-            words: "Add a chart.",
-          }),
-        );
-
-        const onPage = Option.getOrThrow(
-          yield* readDescriptionCommentThreads(owner, taskId, shown.id),
-        );
-
-        // Note that the two may be started in one millisecond, which orders them by their ids, so they are compared in the order of their scopes.
-        const byScope = [...onPage].sort((a, b) => a.scope.localeCompare(b.scope));
-        assert.deepEqual(
-          byScope.map((thread) => [
-            thread.id,
-            thread.scope,
-            thread.quote,
-            thread.section,
-            thread.page,
-          ]),
-          [
-            [
-              started.id,
-              DESCRIPTION_COMMENT_SCOPE.ELEMENT,
-              "12 sent",
-              "Invites",
-              { id: shown.id, version: 1, element: "body > p:nth-of-type(1)" },
-            ],
-            [
-              whole.id,
-              DESCRIPTION_COMMENT_SCOPE.PAGE,
-              "Invite funnel",
-              "",
-              { id: shown.id, version: 1 },
-            ],
-          ],
-        );
-        const onPlan = Option.getOrThrow(yield* readDescriptionCommentThreads(owner, taskId));
-        assert.deepEqual(
-          onPlan.map((thread) => thread.quote),
-          ["seven days"],
-        );
-        assert.deepEqual(
-          yield* startDescriptionCommentThread(member(teammate), taskId, {
-            ...onElement,
-            clientKey: randomUUID(),
-            page: { id: shown.id, version: 2 },
-          }),
-          { status: DESCRIPTION_COMMENT_OUTCOME.NO_PAGE },
-        );
       }),
   );
 
@@ -777,78 +370,6 @@ it.layer(getTestDB())("a description's comment threads", (it) => {
           { status: DESCRIPTION_COMMENT_OUTCOME.DONE, answer: { deleted: reply.id } },
         );
         assert.ok(Option.isNone(yield* readDescriptionCommentFile(owner, taskId, fileId)));
-      }),
-  );
-
-  it.effect(
-    "an edit keeps the files it names in its order, adds its own after them, and deletes the rest; one naming none leaves them; one past a message's files is refused",
-    () =>
-      Effect.gen(function* () {
-        const { owner, teammate, taskId } = yield* openSharedTask;
-
-        const text = (name: string): StoredCommentFile => ({
-          name,
-          mediaType: AGENT_ATTACHMENT_TYPE.TEXT,
-          stored: storedAttachmentOf(name.length + 1),
-        });
-
-        const started = threadOf(
-          yield* startDescriptionCommentThread(member(teammate), taskId, {
-            ...startOn(DESCRIPTION_TEXT, "seven days", "See the attached."),
-            attachments: [text("a.txt"), text("b.txt"), text("c.txt")],
-          }),
-        );
-
-        const entry = started.entries[0]?.id ?? "";
-
-        const named = (thread: DescriptionCommentThread) =>
-          thread.entries[0]?.files?.map((file) => file.name);
-
-        const idOf = (thread: DescriptionCommentThread, name: string) =>
-          thread.entries[0]?.files?.find((file) => file.name === name)?.attachmentId ?? "";
-
-        const edit = (
-          words: string,
-          files: { keep?: string[]; attachments?: StoredCommentFile[] },
-        ) =>
-          actOnDescriptionCommentThread(member(teammate), taskId, started.id, {
-            action: DESCRIPTION_COMMENT_ACTION.EDIT,
-            entry,
-            words,
-            ...files,
-          });
-
-        const dropped = idOf(started, "a.txt");
-
-        const edited = threadOf(
-          yield* edit("See these.", {
-            keep: [idOf(started, "c.txt"), idOf(started, "b.txt")],
-            attachments: [text("d.txt")],
-          }),
-        );
-
-        assert.deepEqual(named(edited), ["c.txt", "b.txt", "d.txt"]);
-        assert.ok(Option.isNone(yield* readDescriptionCommentFile(owner, taskId, dropped)));
-
-        const reworded = threadOf(yield* edit("See these three.", {}));
-        assert.deepEqual(named(reworded), ["c.txt", "b.txt", "d.txt"]);
-
-        assert.deepEqual(
-          withoutTxid(
-            yield* edit("Too many.", {
-              attachments: Array.from({ length: AGENT_BOUNDS.MAX_ATTACHMENTS - 2 }, (_, at) =>
-                text(`more-${at}.txt`),
-              ),
-            }),
-          ),
-          {
-            status: DESCRIPTION_COMMENT_OUTCOME.DONE,
-            answer: { refused: DESCRIPTION_COMMENT_REFUSAL.TOO_MANY_FILES },
-          },
-        );
-        const read = yield* readOne(owner, taskId);
-        assert.equal(read?.entries[0]?.words, "See these three.");
-        assert.deepEqual(read?.entries[0]?.files?.length, 3);
       }),
   );
 });

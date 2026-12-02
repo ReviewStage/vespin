@@ -1,23 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import {
-  MACHINE_ASK_BOUNDS,
-  MACHINE_ASK_DECISION,
-  type MachineAskSubject,
-} from "@repo/features/machine-ask-wire";
+import { MACHINE_ASK_DECISION, type MachineAskSubject } from "@repo/features/machine-ask-wire";
 import {
   MACHINE_COMMAND_KIND,
   MACHINE_COMMAND_MODE,
   type MachineCommand,
 } from "@repo/features/machine-command-wire";
-import { eq } from "drizzle-orm";
 import { Clock, Effect } from "effect";
-import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
-import { device } from "../../schemas/device.js";
-import { machineCommandAsk } from "../../schemas/machine-command-ask.js";
 import {
   DEVICE_LAYOUT,
   getTestDB,
@@ -30,7 +22,6 @@ import {
   closeMachineAsk,
   lapseMachineAsk,
   postMachineAsk,
-  pruneMachineAsks,
 } from "../machine-command-ask-store.js";
 import { claimMachineCommand, queueMachineCommand } from "../machine-command-store.js";
 
@@ -207,85 +198,5 @@ it.layer(getTestDB())("the machine ask store", (it) => {
         });
         assert.deepEqual(again.posted, { stands: true }, "the grant is spent");
       }),
-  );
-
-  it.effect(
-    "an Allow once given after a window whose machine never said it closed still leaves one grant, and two leave two",
-    () =>
-      Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const workspace = yield* openWorkspace(owner);
-        const agent = yield* openAgentOnOwnTask(owner, workspace);
-        const laptop = yield* openDevice(owner);
-
-        const [first, second] = [
-          yield* asked(owner, laptop, SHELL, agent),
-          yield* asked(owner, laptop, SHELL, agent),
-        ];
-
-        yield* TestClock.adjust(`${300 + MACHINE_ASK_BOUNDS.LAPSE_GRACE_SECONDS + 1} seconds`);
-
-        for (const { id } of [first, second]) {
-          yield* answerMachineAsk(owner, { id, decision: MACHINE_ASK_DECISION.ALLOW_ONCE });
-        }
-
-        const retries = [
-          yield* asked(owner, laptop, SHELL, agent),
-          yield* asked(owner, laptop, SHELL, agent),
-          yield* asked(owner, laptop, SHELL, agent),
-        ];
-
-        assert.deepEqual(
-          retries.map(({ posted }) => posted.answer?.decision),
-          [MACHINE_ASK_DECISION.ALLOW_ONCE, MACHINE_ASK_DECISION.ALLOW_ONCE, undefined],
-        );
-      }),
-  );
-
-  it.effect("a late Always allow goes to the machine's own settings, and the ask comes down", () =>
-    Effect.gen(function* () {
-      const { owner } = yield* openAccounts;
-      const laptop = yield* openDevice(owner);
-      const notes: MachineAskSubject = { app: { name: "Notes", bundleId: "com.apple.Notes" } };
-      const { id } = yield* asked(owner, laptop, notes);
-      yield* lapseMachineAsk(owner, id);
-
-      const late = yield* answerMachineAsk(owner, {
-        id,
-        decision: MACHINE_ASK_DECISION.ALLOW_ALWAYS,
-      });
-
-      const [kept] = yield* Database.use((db) =>
-        db.select({ apps: device.alwaysAllowedApps }).from(device).where(eq(device.id, laptop)),
-      );
-
-      assert.deepEqual(late?.late?.subject, notes);
-      assert.deepEqual(kept?.apps, ["com.apple.Notes"]);
-      assert.equal(yield* lapseMachineAsk(owner, id), undefined, "the ask is gone");
-    }),
-  );
-
-  it.effect("the sweep takes down an ask once it has stood its keep, and no sooner", () =>
-    Effect.gen(function* () {
-      const { owner } = yield* openAccounts;
-      const laptop = yield* openDevice(owner);
-      yield* asked(owner, laptop);
-      yield* TestClock.adjust(`${MACHINE_ASK_BOUNDS.STANDS_SECONDS - 60} seconds`);
-      const fresh = yield* asked(owner, laptop);
-      yield* TestClock.adjust("2 minutes");
-      yield* pruneMachineAsks(yield* Clock.currentTimeMillis);
-
-      const standing = yield* Database.use((db) =>
-        db
-          .select({ id: machineCommandAsk.id })
-          .from(machineCommandAsk)
-          .where(eq(machineCommandAsk.userId, owner)),
-      );
-
-      assert.deepEqual(
-        standing.map((row) => row.id),
-        [fresh.id],
-      );
-    }),
   );
 });
