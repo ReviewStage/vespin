@@ -13,11 +13,6 @@ import { runModeFor } from "../run-mode.js";
 import { AppStateStore, initialAppState } from "./app-state-store.js";
 import { wireGateway } from "./gateway-wiring.js";
 
-/**
- * gateway-wiring.test.ts -- what the host says reaching the document every
- * window is told from, through the one in-process Gateway a client holds.
- */
-
 const RUN = {
   launch: { profile: "idle", captureMode: false, fixtureMode: false },
   runMode: runModeFor({ capture: false, fixture: false }),
@@ -47,7 +42,6 @@ it.effect(
 
       gateway.emit(GATEWAY_EVENT.TASKS_CHANGED, carried(view));
 
-      // The document holds the view's slice and the store its very lists beside it, neither rebuilt.
       assert.deepEqual(state.snapshot().tasks, { ...IDLE_TASKS_VIEW, activeTaskId: "plan-1" });
       assert.equal(state.taskList().tasks, view.tasks);
       assert.equal(state.snapshot().version, 1);
