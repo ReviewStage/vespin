@@ -302,16 +302,22 @@ function TaskBody({ children }: { children: React.ReactNode }): React.JSX.Elemen
  * The row the task's topbar stands in (desktop.css's `task-topbar`): drawn
  * by the loaded page and its skeleton alike, so the title stands where it
  * will as the task lands; `hidden` on a phone, whose head names the task
- * instead. While the side panel stands beside the column, the panel's
- * hairline runs up through this row, so the row carries the panel's width
- * (`--task-panel-beside`) for its words to end short of that line.
+ * instead. Where the agents' row stands under it (`tabbed`), a hairline
+ * parts the two, and where nothing does, as over the task's details, the
+ * sheet's own edge is the only line. While the side panel stands beside the
+ * column, the panel's hairline runs up through this row, so the row carries
+ * the panel's width (`--task-panel-beside`) for its words to end short of
+ * that line.
  */
 function TaskTopbarRow({
   hidden,
+  tabbed,
   besidePanel,
   children,
 }: {
   hidden: boolean;
+  /** Whether the agents' row stands under it. */
+  tabbed: boolean;
   /** The side panel's width in CSS pixels while it stands beside the column; none while it is shut or fills the window. */
   besidePanel?: number | undefined;
   children: React.ReactNode;
@@ -323,6 +329,7 @@ function TaskTopbarRow({
     <div
       className={hidden ? "task-topbar" : "task-topbar contents"}
       hidden={hidden}
+      data-tabbed={tabbed ? "true" : undefined}
       data-panel-beside={beside === undefined ? undefined : "true"}
       style={beside}
     >
@@ -385,6 +392,7 @@ function TaskPageSkeleton({
       {head === undefined ? (
         <TaskTopbarRow
           hidden={false}
+          tabbed
           besidePanel={panel === undefined || panel.fullScreen ? undefined : panel.width}
         >
           <Toolbar measure />
@@ -1685,6 +1693,7 @@ function DescriptionDocument({
                   {/* On a phone no bar stands, its head naming the task instead, the bars drawn hidden so the chords they hold still answer. */}
                   <TaskTopbarRow
                     hidden={phone}
+                    tabbed={!phone && !detailsWide}
                     besidePanel={
                       sidePanel.open && !sidePanel.fullScreen && !detailsWide
                         ? sidePanel.width
