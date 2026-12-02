@@ -1,4 +1,4 @@
-# portrait-detail.yaml -- a portrait iPad's two columns: a task's agent and its pull request pushed on the Tasks tab's own stack over the whole window, as a compact window pushes them, each under the stack's bar with its Back, and Back returning to the split view with the task still picked; skipped on a compact window, which stands no list beside its detail.
+# portrait-detail.yaml -- an upright iPad's places, as Mail and Notes stand theirs: the page alone at the window's width and its list brought over it as the system's overlay, out of reach under it; a task's agent and its pull request pushed on the Tasks tab's own stack over the whole window, each under the stack's bar with its Back, and Back returning to the task still picked; a search's result opened upright; Automations opened on its latest automation; and that page turned wide, beside its list at its column's width; skipped on a compact window, which stands no list beside its detail.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -18,13 +18,14 @@ onFlowComplete:
     clearState: true
     arguments:
       fixture: inbox
+# Note that an upright iPad opens on the Inbox's page alone, its list folded behind the page's Show Sidebar, and a compact window on the list.
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Recorded the invite flow|No item selected"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
-# A regular window in portrait stands "No item selected" beside the Inbox's
-# list; a compact one stands the list alone, and skips the rest.
+# An upright regular window stands "No item selected" alone at its whole
+# width; a compact one stands the list alone, and skips the rest.
 - runFlow:
     when:
       visible: "No item selected"
@@ -32,11 +33,27 @@ onFlowComplete:
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd:
           timeout: 5000
-      # The Inbox opens on its list beside "No item selected" while nothing
-      # is picked, never on the detail alone with its list folded behind the
-      # sidebar button.
-      - assertVisible: "Recorded the invite flow"
+      # The Inbox opens on its page alone, its list behind the page's Show
+      # Sidebar, as Mail's message stands upright.
+      - assertNotVisible: "Recorded the invite flow"
       - takeScreenshot: portrait-inbox
+      # Show Sidebar brings the list over the page as the system's overlay,
+      # led by its own Show Sidebar, and the page under it is out of reach:
+      # its bar's acts leave the tree while the overlay stands (#11876).
+      - tapOn: "Show Sidebar"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible: "Recorded the invite flow"
+      - assertVisible: "Show Sidebar"
+      - assertNotVisible: "Mark as unread"
+      - takeScreenshot: portrait-inbox-list
+      # A tap on the page beside the list puts the overlay away.
+      - tapOn:
+          point: "85%, 50%"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertNotVisible: "Recorded the invite flow"
+      - assertVisible: "Mark as unread"
       # Tasks, whose tree stands in the sidebar, opens on the most recent
       # task in the page column; upright, the sidebar stands over it once
       # shown to see the tree (`tab.yaml`), which keeps the page out of the
@@ -119,3 +136,53 @@ onFlowComplete:
           timeout: 5000
       - assertVisible: "Agents"
       - takeScreenshot: portrait-pull-request-back
+      # Search, picked in the sidebar, uncovers its list over the page, its
+      # field in front; a result picked there opens upright at the page's
+      # whole width, the list stepping aside.
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Search
+      - assertVisible: "Search Vespin"
+      - takeScreenshot: portrait-search
+      - tapOn: "Search Vespin"
+      - inputText: "rounding"
+      - assertVisible: "Ledger rounding"
+      - tapOn:
+          text: "Ledger rounding"
+          above: "Fix ledger rounding"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertNotVisible: "Search Vespin"
+      - takeScreenshot: portrait-search-opened
+      # Automations, picked in the sidebar, uncovers its list over its page,
+      # which stands on the automation changed latest rather than "No
+      # automation selected" (#11878).
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Automations
+      - assertVisible: "Search automations"
+      - takeScreenshot: portrait-automations-list
+      - tapOn:
+          point: "85%, 50%"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible: "Check each deploy"
+      - assertVisible: "Run now"
+      - assertNotVisible: "No automation selected"
+      - takeScreenshot: portrait-automations
+      # Turned wide, the page drawn upright stands beside the sidebar and
+      # the list at its column's width, its bar's Edit at the window's
+      # trailing edge rather than past it, as a page laid out at the whole
+      # window inside its column stood (#11876, vjnat11855).
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible: "Search automations"
+      - assertVisible: "Check each deploy"
+      - assertVisible: "Edit"
+      - takeScreenshot: landscape-automations-turned
