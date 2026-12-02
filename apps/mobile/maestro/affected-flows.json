@@ -298,6 +298,7 @@
       "paths": [
         "apps/mobile/src/tasks/use-description-",
         "apps/mobile/src/tasks/use-inline-description.ts",
+        "apps/mobile/src/use-document-mentions.ts",
         "apps/mobile/src/screens/description-edit-screens.tsx",
         "apps/mobile/src/app/(app)/edit-description/",
         "packages/ui-native/src/document-"
