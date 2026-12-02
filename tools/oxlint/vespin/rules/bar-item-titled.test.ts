@@ -26,15 +26,12 @@ function mobile(code: string): { code: string; filename: string } {
 
 tester.run("bar-item-titled", barItemTitledRule, {
   valid: [
-    // A glyph's button holds its words, which the overflow names it by.
     mobile(
       "function A() { return <Stack.Toolbar.Button icon={g} accessibilityLabel={RUNS} onPress={go}>{RUNS}</Stack.Toolbar.Button>; }",
     ),
-    // A glyph's menu holds its words in a Label.
     mobile(
       "function A() { return <Stack.Toolbar.Menu icon={g} accessibilityLabel={MORE}><Stack.Toolbar.Label>{MORE}</Stack.Toolbar.Label><Stack.Toolbar.MenuAction onPress={go}>Copy</Stack.Toolbar.MenuAction></Stack.Toolbar.Menu>; }",
     ),
-    // A button of words alone stands its words in the bar.
     mobile(
       "function A() { return <Stack.Toolbar.Button onPress={go}>Done</Stack.Toolbar.Button>; }",
     ),
@@ -52,7 +49,6 @@ tester.run("bar-item-titled", barItemTitledRule, {
       ),
       errors: [{ messageId: "untitledMenu" }],
     },
-    // A glyph drawn on a condition is no title.
     {
       ...mobile(
         "function A() { return <Stack.Toolbar.Button accessibilityLabel={l} onPress={go}>{s === undefined ? null : <Stack.Toolbar.Icon xcasset={s} />}</Stack.Toolbar.Button>; }",

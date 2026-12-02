@@ -10,18 +10,6 @@ import {
   ROW_DRAWERS,
 } from "../shared/row-behavior-guard.ts";
 
-/**
- * What a row does lives in its row component, never in the page that draws
- * it: a shared row's menu, its rename, its selection, and its muted and
- * unread states are built inside the one component every list of that kind
- * draws, so a list that draws the row gets all of it. Outside the row
- * components `row-behavior.json` names, passing a guarded row
- * (`@repo/ui`'s `TaskRow`, `TaskListRow`, `AgentListRow`) one of its
- * behavior props is refused, and so is a spread onto one, which may carry
- * one the rule cannot read.
- */
-
-/** The name a guarded row is exported under, where the element draws one through this file's imports. */
 function rowOf(
   name: ESTree.JSXElementName,
   rows: ReadonlyMap<string, string>,
@@ -51,7 +39,6 @@ export const rowBehaviorInRowRule = defineRule({
     },
   },
   createOnce(context) {
-    // Note that each maps a local name to what it was imported as, so an alias is no way around the rule.
     let rows = new Map<string, string>();
     let namespaces = new Map<string, string>();
 
