@@ -81,6 +81,7 @@ test("a turn the sweep failed and reported opens no second issue, but keeps its 
     AGENT_FAILURE.RUNNER_LOST,
     AGENT_FAILURE.NO_PROGRESS,
     AGENT_FAILURE.LINE_UNTAKEN,
+    AGENT_FAILURE.PLAN_LIMIT,
   ];
 
   const told: Told = { issues: [], lines: [] };

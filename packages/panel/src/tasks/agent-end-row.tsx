@@ -29,15 +29,16 @@ const REFUSED_TURN_FAILURES: ReadonlySet<AgentFailure> = new Set([
 /**
  * The failures the service's sweep settles a lapsed turn with and reports
  * itself (`reconcile.ts`): its deadline, read on the wire as `abandoned`, a
- * runner lost, no progress, and a line no runner took. Note that each is
- * still the app's failure, so it keeps its Copy details, but opens no
- * second issue here.
+ * runner lost, no progress, a line no runner took, and a plan's limit no
+ * launch took up again. Note that each is still the app's failure, so it
+ * keeps its Copy details, but opens no second issue here.
  */
 const SWEPT_TURN_FAILURES: ReadonlySet<AgentFailure> = new Set([
   AGENT_FAILURE.ABANDONED,
   AGENT_FAILURE.RUNNER_LOST,
   AGENT_FAILURE.NO_PROGRESS,
   AGENT_FAILURE.LINE_UNTAKEN,
+  AGENT_FAILURE.PLAN_LIMIT,
 ]);
 
 export function useTurnEndSaid(ended: EndLineParts | undefined, working: boolean): void {
