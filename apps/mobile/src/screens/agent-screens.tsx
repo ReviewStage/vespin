@@ -1923,7 +1923,8 @@ export function AgentPageScreen() {
  * the agent's task as the page draws the agent (`useShownAgentRead`): the
  * list's row, or the agent's own read for one the list doesn't hold, such as
  * a teammate's a link names. Note that the page is lost, rather than read for
- * good, once that read is settled without the agent's task.
+ * good, once that read is settled without the agent's task, and that its Try
+ * again reads the agent again, since the page cannot be read without it.
  */
 function AgentPage({
   agentId,
@@ -1936,7 +1937,7 @@ function AgentPage({
   readonly version: number | undefined;
   readonly title: string;
 }) {
-  const { agent, settled } = useShownAgentRead(agentId);
+  const { agent, settled, again } = useShownAgentRead(agentId);
   const taskId = agent?.taskId ?? undefined;
 
   return (
@@ -1947,6 +1948,7 @@ function AgentPage({
       version={version}
       title={title}
       lost={settled && taskId === undefined}
+      seekAgain={again}
     />
   );
 }

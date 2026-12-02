@@ -128,6 +128,8 @@ type PageOpened = {
   readonly title: string;
   /** Whether the page's task was found nowhere, so the page can never be read. */
   readonly lost?: boolean;
+  /** What Try again asks besides the page's own read, such as the read that finds its task, which the page cannot be read without. */
+  readonly seekAgain?: () => void;
 };
 
 /** A route's version as its screen opens it: the number it names, or none for a link, which names none. */
@@ -179,13 +181,20 @@ export function PageScreen({
   version: asked,
   title,
   lost = false,
+  seekAgain,
 }: PageOpened) {
   useSurfaceOpen(PRODUCT_SURFACE.PAGE, pageId);
   const { version, missing } = useVersionOf(taskId, pageId, asked);
   // Note that a link's page is read at its newest at once, beside the task's pages, which name a later version should one land while it stands.
   const readAt = version ?? (taskId === undefined ? undefined : PAGE_NEWEST);
   const html = usePageHtml(taskId, pageId, readAt);
-  const { again } = html;
+  const { again: readAgain } = html;
+
+  // Note that Try again reads the page's task again too, since a page whose task's read failed has nothing to read the page on.
+  const again = () => {
+    seekAgain?.();
+    readAgain();
+  };
 
   // Note that a page read stands even where the task's pages could not be read.
   const read = "html" in html.read || !(missing || lost) ? html.read : { failed: true as const };
