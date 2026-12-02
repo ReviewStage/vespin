@@ -196,7 +196,7 @@ test("a press after a failed refresh opens Stripe for the workspace pressed, tho
   );
 });
 
-test("a press after a failed refresh reads afresh rather than joining a read already out", async () => {
+test("a press after a failed refresh reads afresh, and a read already out never draws over it", async () => {
   // The service answers each status read as the test says: down, held by hand, or at once.
   let next: (typeof READ)[keyof typeof READ] | BillingStatusAnswer = STATUS;
   let answerHeld: (status: BillingStatusAnswer) => void = () => undefined;
@@ -265,7 +265,6 @@ test("a press after a failed refresh reads afresh rather than joining a read alr
     ) ?? assert.fail("no Set up billing button");
 
   act(() => setUp.click());
-  await act(async () => outBefore(STATUS));
   await vi.waitFor(() =>
     assert.equal(
       sent.some((kind) => kind !== ACT_KIND.WORKSPACE_BILLING_STATUS),
@@ -277,4 +276,10 @@ test("a press after a failed refresh reads afresh rather than joining a read alr
     sent.filter((kind) => kind !== ACT_KIND.WORKSPACE_BILLING_STATUS),
     [ACT_KIND.WORKSPACE_BILLING_PORTAL],
   );
+
+  // The read that was out answers last, and the page goes on drawing what the press read.
+  await act(async () => outBefore(STATUS));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+  assert.match(container.textContent ?? "", /Manage billing/);
 });

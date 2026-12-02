@@ -151,7 +151,10 @@ function StatusSection({
   // Note that the read is the press's own act for the pressed workspace, outside Query: the page's observer may have moved to another workspace by the time it answers, a fetch on the key would join a read already out (a focus refetch, the setup poll) that may have left before the card was recorded, and a canceled fetch answers the cached status. What it reads is written to the workspace's query, so the page draws it too.
   const readNow = async () => {
     const fresh = await askAct(ACT_KIND.WORKSPACE_BILLING_STATUS, { workspaceId });
-    queryClient.setQueryData(billingStatusQuery(workspaceId).queryKey, fresh);
+    const { queryKey } = billingStatusQuery(workspaceId);
+    // Note that a read on the key that left before this one is canceled before the answer is written, so it never lands over it; nothing awaits that read's answer.
+    await queryClient.cancelQueries({ queryKey, exact: true });
+    queryClient.setQueryData(queryKey, fresh);
 
     return fresh;
   };
