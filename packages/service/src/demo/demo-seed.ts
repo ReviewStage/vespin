@@ -160,7 +160,7 @@ import {
 const SEED_AUTH_SECRET = "demo-seed-better-auth-signs-nothing-with-this";
 
 /** What a step of the seed was refused, where a model answered that it wrote nothing. */
-export class DemoSeedRefused extends Data.TaggedError("DemoSeedRefused")<{
+class DemoSeedRefused extends Data.TaggedError("DemoSeedRefused")<{
   readonly step: string;
 }> {
   override get message(): string {
@@ -249,15 +249,13 @@ function countedIds(): (kind: DemoIdKind) => string {
  * A Better Auth over the database, with the admin plugin, which writes
  * each account's role, and the organization plugin, as the deployment's
  * (`auth.ts`), whose ids count up from
- * one for each kind unless `mintId` mints them otherwise, as a journey's
- * fresh member's do (`demo-member.ts`). Note that Dean's and his teammates' ids are handed in
+ * one for each kind. Note that Dean's and his teammates' ids are handed in
  * (`DEMO_PEOPLE`), which the internal adapter keeps; the generator mints
  * the workspaces' and the members', in the order the seed writes them.
  */
-export function demoAuth(
-  database: DB,
-  mintId: (kind: DemoIdKind) => string = countedIds(),
-): DemoAuth {
+export function demoAuth(database: DB): DemoAuth {
+  const mintId = countedIds();
+
   const generateId = ({ model }: { readonly model: string }) =>
     mintId(AUTH_ID_KIND.get(model) ?? DEMO_ID_KIND.AUTH_ROW);
 
@@ -1013,7 +1011,7 @@ function seedThreads(agents: ReadonlyMap<DemoAgent, Agent>, clock: SeedClock, ke
  * Note that it is sealed before anything is written, because a ring that
  * does not parse should refuse the seed while the database is still empty.
  */
-export function sealedCredential(credential: DemoCredential, userId: string) {
+function sealedCredential(credential: DemoCredential, userId: string) {
   const ring = parseKeyRing(credential.ring);
 
   if (Result.isFailure(ring)) {
@@ -1034,7 +1032,7 @@ export function sealedCredential(credential: DemoCredential, userId: string) {
 }
 
 /** A member's sealed credential saved, and marked their agents' payer. */
-export function seedCredential({
+function seedCredential({
   owner,
   sealed,
   hint,
