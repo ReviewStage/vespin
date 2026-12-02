@@ -40,7 +40,7 @@ export type SignIn =
       readonly since: number;
     };
 
-export const SIGN_IN_WAIT = Duration.minutes(3);
+const SIGN_IN_WAIT = Duration.minutes(3);
 
 export const SIGN_IN_ACTION = {
   CANCEL: "Cancel",

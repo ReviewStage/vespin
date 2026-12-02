@@ -736,7 +736,7 @@ export function linkWorkspaceStep(
   return workspace?.slug ?? workspace?.id ?? workspaceId;
 }
 
-export const ACCOUNT_DESTINATION = {
+const ACCOUNT_DESTINATION = {
   CONNECT: "connect",
 } as const;
 
