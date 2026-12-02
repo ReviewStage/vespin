@@ -42,15 +42,19 @@ env:
 - waitForAnimationToEnd
 # Note that the drag that brings the words into sight can leave the card
 # mid-list with its Merge under the dock's chips and composer, which take
-# its tap, so unless Merge stands clear above the dock's Approval the
+# its tap, so unless the card stands clear above the dock's Approval the
 # transcript is lifted once by a quarter of the screen, which stands the card
-# above them. Note that it is asked whether Merge stands above, not below,
-# because a Merge level with the chips is neither, and its tap opened the
-# dock's Inbox (run 46763338728, iPad, dark).
+# above them. Note that it is asked of the message's "Worked for" line, which
+# stands under the card's Review and Merge, rather than of Merge itself,
+# because Maestro's `above` compares top edges: a Merge whose top stood 14
+# points over Approval's, its lower half under the chips, counted as above,
+# so the lift was skipped and its tap opened the dock's Inbox (#11997's run
+# 46841104586, iPhone, dark; and run 46763338728, iPad, dark, before it).
 - runFlow:
     when:
       notVisible:
-        text: "Merge"
+        text: "Worked for.*"
+        below: "The dialog takes an address and a role.*"
         above: "Approval"
     commands:
       - swipe:
