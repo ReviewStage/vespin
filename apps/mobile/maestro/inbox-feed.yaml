@@ -134,11 +134,13 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
+      # Note that the answer is scrolled to until it shows, never centered,
+      # since a centering scroll ran out its minute and a half with the
+      # answer standing in sight mid-screen (run 46811004301).
       - scrollUntilVisible:
           element: "#128, Invite a teammate by email.*"
           direction: DOWN
           timeout: 90000
-          centerElement: true
       # Note that the card stands taller than the answer's half of the screen, so the thread's first message is drawn back down into sight.
       - scrollUntilVisible:
           element: "On it. The invitations agent has its pull request open.*"
@@ -177,20 +179,15 @@ env:
 # `@` does, and a press stands the picked person as their pill in the words,
 # the reply carrying their `/person/` link.
 # Note that the box stands under the account's own reply, which a phone
-# scrolls to the middle of the screen, since the thread's first message
-# above it may stand out of sight by then.
+# scrolls to the middle of the screen, so the reply stands in sight and its
+# card's box is the first under it; a box looked for under a reply already
+# scrolled out of sight was any card's (run 46811004301).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element:
-            id: "feed-card-composer-field"
-            below: "Merge it, the dialog looks right."
-            index: 0
-          direction: DOWN
-          timeout: 20000
-          centerElement: true
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Merge it, the dialog looks right."
 # Note that an iPad's column is drawn up a further eighth of the window, since
 # the box stood at its foot, where the keyboard rose over the people it
 # offers above its field, and a press on Grace Hopper landed on a key.
