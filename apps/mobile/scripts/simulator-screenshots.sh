@@ -176,69 +176,24 @@ APPEARANCES=(light dark)
 # minute, so this script runs as few `maestro test`s as it can.
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 
-# Prints the pid of the booted simulator `$1`'s SpringBoard, or nothing
-# where none runs or launchd cannot be read.
-springboard_pid() {
-    { xcrun simctl spawn "$1" launchctl list 2>/dev/null || true; } |
-        awk '$3 == "com.apple.SpringBoard" && $1 ~ /^[0-9]+$/ { print $1 }'
-}
-
-# Prints the path of the simulator `$1`'s BulletinBoard section info, the
-# store SpringBoard's notification server loads its apps' settings from.
-section_info_path() {
-    xcrun simctl list devices --json |
-        node -e '
-          const udid = process.argv[1];
-          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-          const found = Object.values(devices).flat().find((device) => device.udid === udid);
-          process.stdout.write(found ? `${found.dataPath}/Library/BulletinBoard/VersionedSectionInfo.plist` : "");
-        ' "$1"
-}
-
-# Boots the simulator `$1`, waits until it is ready and BulletinBoard has
-# written its section info, and restarts its SpringBoard. Note that the
-# SpringBoard a boot starts, the first boot's and a reboot's alike, may never
-# serve UserNotifications: the app's launch-time read of its notification
-# settings reached SpringBoard's `usernotificationservice` and was never
-# answered, SpringBoard logging no BulletinBoard or `UserNotificationsServer`
-# line at all, so no notification ask drew and no prompt rose (run
-# 46801614081's first boot, run 46809766587's light lane after a reboot).
-# Nor does a restart as soon as the boot is done (run 46822804065's light
-# lane, SpringBoard restarted 2.5 minutes after the boot). The SpringBoard
-# applesimutils restarts in the notification flow serves them, in every lane
-# after it; applesimutils restarts it only once the section info stands,
-# waiting on that file, so this waits on it too, up to five minutes, then
-# stops SpringBoard as applesimutils does, and waits up to a minute for the
-# one launchd starts again. Each wait's length is logged.
-boot_simulator() {
-    local sections old new waited=0 tries=0
-    xcrun simctl bootstatus "$1" -b
-    sections=$(section_info_path "$1")
-    while [[ ! -f "$sections" ]]; do
-        if ((waited >= 300)); then
-            echo "warning: BulletinBoard wrote no section info within five minutes of the boot" >&2
-            break
-        fi
-        sleep 5
-        waited=$((waited + 5))
-    done
-    echo "==> BulletinBoard's section info stood ${waited}s after the boot"
-    old=$(springboard_pid "$1")
-    xcrun simctl spawn "$1" launchctl stop com.apple.SpringBoard
-    while new=$(springboard_pid "$1"); [[ -z "$new" || "$new" == "$old" ]]; do
-        if ((++tries > 30)); then
-            echo "warning: SpringBoard did not come back within a minute of its restart" >&2
-            return 0
-        fi
-        sleep 2
-    done
-    echo "==> SpringBoard restarted: pid $old, now $new"
-}
-
-# Boots the simulator `$1` and hands it the app.
+# Boots the simulator `$1`, hands it the app, and lets the app notify, which
+# has applesimutils restart its SpringBoard. Note that the SpringBoard a boot
+# starts, the first boot's and a reboot's alike, may never serve
+# UserNotifications: the app's launch-time read of its notification settings
+# reached SpringBoard's `usernotificationservice` and was never answered,
+# SpringBoard logging no BulletinBoard or `UserNotificationsServer` line at
+# all, so no notification ask drew and no prompt rose (run 46801614081's
+# first boot, run 46809766587's light lane after a reboot). Nor did a
+# `launchctl stop com.apple.SpringBoard` of its own, minutes after the boot
+# (run 46822804065's light lane). The SpringBoard applesimutils restarts as it
+# lets the app notify served every lane after it, so that call is made here,
+# and again after the app switcher's reboot. The grant it leaves does not
+# reach the flows, since a flow's clean launch reinstalls the app, which takes
+# it back, as the dark lanes, run after the notification flow's grant, showed.
 prepare_simulator() {
-    boot_simulator "$1"
+    xcrun simctl bootstatus "$1" -b
     xcrun simctl install "$1" "$app"
+    allow_notifications "$1"
 }
 
 # Sets the simulator `$1`'s appearance to `$2`. Note that the simulator's own
@@ -373,7 +328,8 @@ rerun_switcher_hidden() {
             "$name" "$3" "$count" "$(printf '%s' "$hidden" | tr '\n' ' ')" >>"$GITHUB_STEP_SUMMARY"
     fi
     xcrun simctl shutdown "$1"
-    boot_simulator "$1"
+    xcrun simctl bootstatus "$1" -b
+    allow_notifications "$1"
     set_appearance "$1" "$3"
     while IFS= read -r flow; do
         named+=("$flow")
