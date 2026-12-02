@@ -17,15 +17,6 @@ const AGENT = "cursor-0000019a8c3e2f10-7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const IDS = { agent_id: AGENT, run_id: "run-1" } as const;
 const README = "/vercel/sandbox/repository/README.md";
 
-/**
- * One run as Cursor's SDK streamed it in the spike, shortened and written by
- * hand: thinking and words a token a message, a read said running twice
- * before it completes, an edit whose change is in its answer's diff, a call
- * to our own tool through the custom tools' server, a shell command a review
- * refused and that never completes, each of its two model calls as the
- * runner posts them, the run's usage, which is their sum, and the launch's
- * end.
- */
 const RECORDED: readonly WireValue[] = [
   { type: RUNNER_EVENT.ACCEPTED, uuid: "10000000-0000-4000-8000-000000000001" },
   { type: "status", ...IDS, status: "RUNNING" },
@@ -133,7 +124,6 @@ const RECORDED: readonly WireValue[] = [
   { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
 ];
 
-/** The recording read and folded event by event, as the events route folds a batch, and every event told the writer. */
 function folded(messages: readonly WireValue[]) {
   let state: NativeProjection = heldProjection(null);
   const told: RunEvent[] = [];
@@ -220,7 +210,6 @@ test("a Cursor run reads as one turn: its tokens joined into whole reasoning and
     reasoningTokens: 0,
     cacheWriteTokens: 0,
   });
-  // Note that the run's usage sums its calls, so the context is the last call's prompt, never that sum.
   assert.deepEqual(contexts.at(-1), {
     inputTokens: 12726,
     outputTokens: 368,

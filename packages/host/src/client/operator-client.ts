@@ -1,6 +1,3 @@
-/**
- * operator-client.ts -- the one operator a client is: the host's events written into the document, and the bootstrap every later decision is read from.
- */
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { GatewayHost, NodeRegistry } from "@repo/gateway";
@@ -13,54 +10,32 @@ import { type AppStateStore, bootstrapPatch } from "./app-state-store.js";
 import { type GatewayWiringDependencies, wireGateway } from "./gateway-wiring.js";
 
 export interface OperatorClient {
-  /** Names this concern in a failure report and in the order the set starts and stops in. */
   readonly name: string;
-  /** The host's own method vocabulary, as this client calls it. */
   readonly host: HostOperator;
-  /** The host's declared acts, which a window's act port answers directly. */
   readonly acts: HostActTable;
   settings: () => AppSettings | undefined;
-  /** The settings this launch decides its windows from, read from the host once and written down. */
   ensureSettings: () => Effect.Effect<AppSettings | undefined>;
   signedIn: () => boolean;
-  /** One host bootstrap, adopted into the document every window is answered from. */
   readBootstrap: () => Effect.Effect<HostBootstrap | undefined>;
-  /** Stops recording now, ahead of an action that ends the account it is filed under; the host's next replay event re-answers. */
   haltSessionReplay: () => void;
   resumeSessionReplay: () => void;
-  /**
-   * Reads the host's bootstrap into the document. An effect the composer runs
-   * in the launch's own scope, never a promise this file built for itself.
-   */
   start: () => Effect.Effect<void>;
-  /** Gives back what `start` began: every subscription this client holds. */
   stop: () => Effect.Effect<void>;
 }
 
-/** Every slice a live follow is told on (`contract/live-follow.ts`), which the host writes into the document whatever read it is. */
 const FOLLOWED_SLICES: ReadonlySet<string> = new Set(
   Object.values(HOST_ACTS).flatMap((act) => (isLiveFollow(act) ? act.told : [])),
 );
 
 export interface OperatorClientDependencies {
   report: (message: string) => void;
-  /** The host this client operates. */
   gateway: GatewayHost;
-  /** The host's declared acts' handlers (`HostAssembly`'s). */
   acts: HostActTable;
-  /** The host's node registry, where this process's native capabilities are offered. */
   nodes: NodeRegistry;
   node: GatewayWiringDependencies["node"];
-  /** Everything the host says, written down once; the windows are told from it. */
   state: AppStateStore;
 }
 
-/**
- * The one operator this process is. It relays the host's events to the
- * windows that draw them, remembers what a synchronous answer needs, and
- * offers this machine's native capabilities as one node. The runtime itself
- * stands behind the host; nothing here composes a store or a brain.
- */
 export const createOperatorClient = /* @__PURE__ */ Effect.fn("client/createOperatorClient")(
   function* (
     dependencies: OperatorClientDependencies,
@@ -81,7 +56,6 @@ export const createOperatorClient = /* @__PURE__ */ Effect.fn("client/createOper
       state.update(bootstrapPatch(state.snapshot(), boot));
     }
 
-    // Everything the host says is written to the document.
     unsubscribers.push(
       gateway.host.onSettingsChanged((change) => {
         state.update({ settings: change.settings });
@@ -95,7 +69,6 @@ export const createOperatorClient = /* @__PURE__ */ Effect.fn("client/createOper
       gateway.host.onMachineCommandAsksChanged((asks) => {
         state.update({ machineCommands: { ...state.snapshot().machineCommands, asks } });
       }),
-      // Note that the host tells the device at every look, so one it did not move is not written.
       gateway.host.onMachineCommandDeviceChanged((deviceId) => {
         const { asks, deviceId: was } = state.snapshot().machineCommands;
 
@@ -105,7 +78,6 @@ export const createOperatorClient = /* @__PURE__ */ Effect.fn("client/createOper
       gateway.host.onOfflineRefusedChanged((offlineRefused) => {
         state.update({ network: { ...state.snapshot().network, offlineRefused } });
       }),
-      // Note that a live follow's slice is written whole as it is told, as each read's own was, and only a slice a follow declares.
       gateway.host.onLiveReadChanged(({ read, held }) => {
         if (FOLLOWED_SLICES.has(read)) {
           // SAFETY: a followed slice is told whole as the host holds it (`liveTold`), so `held` is that slice's own.
@@ -136,8 +108,6 @@ export const createOperatorClient = /* @__PURE__ */ Effect.fn("client/createOper
       gateway.host.onMirrorsChanged((mirrors) => {
         state.update({ mirrors });
       }),
-      // The host's own answer about recording stands the halt down: it is the
-      // account transition the halt was waiting on.
       gateway.host.onSessionReplayChanged((replay) => {
         state.update({ sessionReplay: { ...replay, halted: false } });
       }),
@@ -174,7 +144,6 @@ export const createOperatorClient = /* @__PURE__ */ Effect.fn("client/createOper
         }),
       haltSessionReplay: () => setSessionReplayHalted(true),
       resumeSessionReplay: () => setSessionReplayHalted(false),
-      /** The one bootstrap the launch reads: a host composed in this process is attached once and never goes away. */
       start: () =>
         Effect.gen(function* () {
           const boot = yield* gateway.host.bootstrap();

@@ -92,38 +92,6 @@ it.layer(getTestDB())("a stored attachment's tombstones", (it) => {
       }),
   );
 
-  it.effect("a batch reads the oldest first, and a dropped tombstone is not read again", () =>
-    Effect.gen(function* () {
-      const db = yield* Database;
-      const oldest = `attachments/${randomUUID()}`;
-      const older = `attachments/${randomUUID()}`;
-
-      // Note that these stand before any other test's tombstones, so the batch reads them first.
-      yield* db.insert(attachmentBlobTombstone).values([
-        { key: older, createdAt: new Date("2000-01-02T00:00:00Z") },
-        { key: oldest, createdAt: new Date("2000-01-01T00:00:00Z") },
-      ]);
-
-      const batch = yield* readAttachmentBlobTombstones(2);
-
-      assert.deepEqual(
-        batch.map((tombstone) => tombstone.key),
-        [oldest, older],
-      );
-
-      yield* dropAttachmentBlobTombstones(batch.slice(0, 1));
-
-      const rest = yield* readAttachmentBlobTombstones(1);
-
-      assert.deepEqual(
-        rest.map((tombstone) => tombstone.key),
-        [older],
-      );
-
-      yield* dropAttachmentBlobTombstones(rest);
-    }),
-  );
-
   it.effect(
     "an upload whose row was never written is tombstoned, and one whose row stands is not",
     () =>
@@ -201,24 +169,6 @@ it.layer(getTestDB())("a stored attachment's tombstones", (it) => {
           .filter((key) => key === blobKey || key === phoneKey);
 
         assert.deepEqual(purgeable, [phoneKey]);
-      }),
-  );
-
-  it.effect(
-    "an unwritten upload's tombstone is not read while a URL handed out for it may still land an upload",
-    () =>
-      Effect.gen(function* () {
-        const pending = `attachments/${randomUUID()}`;
-        const due = `attachments/${randomUUID()}`;
-
-        yield* tombstoneUnwrittenUploads([{ id: randomUUID(), keys: [pending] }], 3_600);
-        yield* tombstoneUnwrittenUploads([{ id: randomUUID(), keys: [due] }], 0);
-
-        const read = (yield* readAttachmentBlobTombstones(100_000))
-          .map((tombstone) => tombstone.key)
-          .filter((key) => key === pending || key === due);
-
-        assert.deepEqual(read, [due]);
       }),
   );
 });

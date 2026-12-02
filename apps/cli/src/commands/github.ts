@@ -1,11 +1,3 @@
-/**
- * github.ts -- `vespin github`: the signed-in member's GitHub, `status` here and each other part a command group of its own file.
- *
- * `status` reads `github.connection`, which answers whether the account has
- * a GitHub link with a usable token and its login, never the token itself.
- * Connecting needs a browser, so it is done from the app's Settings.
- */
-
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect } from "effect";
 import { Command } from "effect/cli";
@@ -36,7 +28,6 @@ const statusCommand = Command.make("status", {}, () =>
   ]),
 );
 
-/** The github group: the connection, and the member's own token. */
 export const githubCommand = Command.make("github").pipe(
   Command.withDescription("Your GitHub: its connection and your own classic token"),
   Command.withSubcommands([statusCommand, githubTokenCommand]),

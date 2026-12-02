@@ -12,14 +12,13 @@
  * (`ManagerFaceWell`, saved through `AgentsControl.onFace`), and its name,
  * renamed by pressing it (`RenamableName`), as a workspace's name and a
  * machine's are, through the agent's own rename. Under it every row is what
- * a coding agent shows of the same thing: its repositories, on the chip
- * New Manager picks them with (`RepositoriesChip`), its checkout named and
- * the rest counted after it, held, since an agent's repositories are fixed
- * once it starts, whatever its kind, its card listing every one; and,
- * read off its own message box (`useAgentBox`), so they cannot drift from
- * it, where it runs, the box's place chip, moving it where a coder's moves,
+ * a coding agent shows of the same thing, read off its own message box
+ * (`useAgentBox`), so they cannot drift from it: where it runs, the box's
+ * place chip, moving it where a coder's moves,
  * and its model, the box's model chip with its permission mode and the
- * models its machine runs. A refusal is said under its row.
+ * models its machine runs; and its Instructions, the words its every turn
+ * carries, typed in place and saved as the caret leaves them, once the
+ * Manager's own read names them. A refusal is said under its row.
  *
  * Its second card holds what a Manager's menu offers beside Settings: its
  * Archive, or its Unarchive once archived, which puts the dialog away as it
@@ -43,7 +42,7 @@
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, type AgentSummary } from "@repo/features/agent-wire";
 import { DEFAULT_AUTOMATIONS_ORDER } from "@repo/features/automation-list-model";
 import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automation-wire";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
@@ -59,6 +58,7 @@ import {
   EmptyState,
   ErrorState,
   RenamableName,
+  SavedTick,
   SETTINGS_ROW_LEAD,
   SETTINGS_SECTION_FRAME,
   SettingsDialog,
@@ -66,12 +66,13 @@ import {
   SettingsRow,
   SettingsSection,
   Spinner,
+  TextArea,
 } from "@repo/ui";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
@@ -84,8 +85,6 @@ import { RENAME_FAILED, teammateStarter } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
-import { CHIP_PLACE, RepositoriesChip } from "../tasks/repository-chip.js";
-import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import type { MenuAction } from "./action-menu.js";
@@ -121,10 +120,12 @@ const UNNAMED = "Manager settings";
 /** What the rows say. */
 const WORDS = {
   NAME: "Manager name",
-  REPOSITORIES: "Repositories",
-  REPOSITORIES_HELD: "Set when this Manager was made.",
   MACHINE: "Machine",
   MODEL: "Model",
+  INSTRUCTIONS: "Instructions",
+  INSTRUCTIONS_LINE: "What it follows on every turn, from its next one on.",
+  INSTRUCTIONS_PLACEHOLDER: "What it owns, how it works, who to ask…",
+  INSTRUCTIONS_FAILED: "The instructions were not saved.",
   ARCHIVE: "Archive",
   ARCHIVE_LINE: "It stops and leaves the sidebar. Unarchive brings it back.",
   READING: "Reading",
@@ -147,8 +148,6 @@ const WORDS = {
 
 /** What a Manager's Settings is handed of it by the surface that opens it. */
 export type ManagerSettingsSubject = AgentSummary & {
-  /** Its checkout, the first repository it works in; none where the surface does not know it. */
-  readonly repository?: string | null | undefined;
   /** The workspace it stands in, as the task list's row names it; none where the surface does not know it. */
   readonly workspaceId?: string | undefined;
 };
@@ -156,13 +155,12 @@ export type ManagerSettingsSubject = AgentSummary & {
 /**
  * The Manager as every section reads it: what the surface handed, and the
  * workspace it stands in, as the surface's row names it, else as the
- * Manager's own read by id names it, none until that read answers; and every
- * repository it works in, its checkout first, which that read names whole
- * and the surface only by its checkout until then.
+ * Manager's own read by id names it, none until that read answers.
  */
 type SettingsManager = ManagerSettingsSubject & {
   readonly workspaceId: string | undefined;
-  readonly repositories: readonly string[];
+  /** Its instructions as its own read names them, empty for none; none until that read answers. */
+  readonly instructions: string | undefined;
 };
 
 /** What a Manager's Settings saves through: the control its agent is listed in, as its box reads it. */
@@ -312,33 +310,89 @@ function ModelRow({
   );
 }
 
-/** Takes no pick, since the chip is held. */
-function heldPick(): void {}
-
 /**
- * The Repositories row: the chip New Manager picks them with, its checkout
- * named and the rest counted after it, held, its card listing every one in
- * order and saying why it is held; none for a Manager with none.
+ * The Instructions row: the words the Manager's every turn carries, typed in
+ * place under the row and saved as the caret leaves them, a Saved tick
+ * saying each write that landed; none until the Manager's own read names
+ * them. Note that what was saved is drawn until that read answers again, so
+ * the words never step back to the ones the write replaced.
  */
-function RepositoriesRow({ agent }: { agent: SettingsManager }): React.JSX.Element | null {
-  const { repositories } = agent;
-  const chooser = useRepositoryChooser(agent.workspaceId);
+function InstructionsRow({
+  agent,
+  agents,
+  onSaved,
+}: {
+  agent: SettingsManager;
+  agents: Pick<AgentsControl, "onInstructions">;
+  onSaved: () => void;
+}): React.JSX.Element | null {
+  const [typed, setTyped] = useState<string | undefined>(undefined);
+  const [saved, setSaved] = useState<string | undefined>(undefined);
+  const [saves, setSaves] = useState(0);
+  const [refused, setRefused] = useState(false);
+  // The words the newest save sent, which a later edit is held against while it is out.
+  const sending = useRef<string | undefined>(undefined);
 
-  if (repositories.length === 0) return null;
+  if (agent.instructions === undefined) return null;
+  const standing = saved ?? agent.instructions;
+
+  const save = () => {
+    const next = typed?.trim();
+
+    if (next === undefined || next === (sending.current ?? standing)) {
+      setTyped(undefined);
+
+      return;
+    }
+
+    sending.current = next;
+    setRefused(false);
+    void agents.onInstructions(agent.id, next).then((answer) => {
+      // Note that a save a later one overtook says nothing, so the words drawn are always the newest asked.
+      if (sending.current !== next) return;
+      sending.current = undefined;
+
+      if ("failure" in answer) {
+        setRefused(true);
+
+        return;
+      }
+
+      setSaved(next);
+      // Note that words typed while the write was out stand, so only the words it saved are let go.
+      setTyped((current) => (current?.trim() === next ? undefined : current));
+      setSaves((count) => count + 1);
+      onSaved();
+    });
+  };
 
   return (
-    <SettingsRow label={WORDS.REPOSITORIES}>
-      {() => (
-        <RepositoriesChip
-          place={CHIP_PLACE.FIELD}
-          width={CHIP_WIDTH.FIELD}
-          values={repositories}
-          chooser={chooser}
-          onToggle={heldPick}
-          held={WORDS.REPOSITORIES_HELD}
-        />
+    <SettingsRow
+      label={WORDS.INSTRUCTIONS}
+      description={WORDS.INSTRUCTIONS_LINE}
+      adornment={<SavedTick saves={saves} />}
+      error={refusedShown(
+        refused ? WORDS.INSTRUCTIONS_FAILED : undefined,
+        FAILURE_SURFACE.MANAGER_SETTINGS,
+        { agentId: agent.id },
       )}
-    </SettingsRow>
+      below={(control) => (
+        <ReplayMask>
+          <TextArea
+            label={WORDS.INSTRUCTIONS}
+            describedBy={control["aria-describedby"]}
+            invalid={control["aria-invalid"]}
+            value={typed ?? standing}
+            onChange={setTyped}
+            onBlur={save}
+            placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
+            maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+            rows={4}
+            grow
+          />
+        </ReplayMask>
+      )}
+    />
   );
 }
 
@@ -348,11 +402,13 @@ function GeneralSection({
   agents,
   acts,
   onClose,
+  onInstructionsSaved,
 }: {
   agent: SettingsManager;
   agents: ManagerSettingsDoors;
   acts: ManagerSettingsActs;
   onClose: () => void;
+  onInstructionsSaved: () => void;
 }): React.JSX.Element {
   const archived = agent.archivedAt !== undefined;
   // Note that the rows draw the agent's own box's chips, so they cannot drift from its box.
@@ -362,9 +418,9 @@ function GeneralSection({
     <>
       <SettingsSection>
         <IdentityRow agent={agent} agents={agents} />
-        <RepositoriesRow agent={agent} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
+        <InstructionsRow agent={agent} agents={agents} onSaved={onInstructionsSaved} />
       </SettingsSection>
       <SettingsSection>
         <SettingsRow
@@ -525,17 +581,15 @@ export function useManagerSettingsDialog(
   const page = answer === undefined || "failure" in answer ? undefined : answer.agent;
   // Note that the workspace is the row's the surface handed, so every section draws at once; the read names it only where the surface handed none.
   const workspaceId = agent.workspaceId ?? page?.workspaceId;
-  // Note that a service before the page named them all names its checkout alone, as the surface does until the read answers.
-  const checkout = page === undefined ? agent.repository : page.repository;
-
-  const repositories =
-    page?.repositories ?? (checkout === null || checkout === undefined ? [] : [checkout]);
 
   // Note that a failed read replaces the sections only where nothing names the workspace they stand on.
   const unread =
     workspaceId === undefined && (read.isError || (answer !== undefined && "failure" in answer));
 
-  const manager: SettingsManager = { ...agent, workspaceId, repositories };
+  // Note that a page that names no instructions reads as none, once it answered.
+  const instructions = page === undefined ? undefined : (page.instructions ?? "");
+
+  const manager: SettingsManager = { ...agent, workspaceId, instructions };
 
   const dialog = (
     <SettingsDialog
@@ -556,7 +610,13 @@ export function useManagerSettingsDialog(
         </ErrorState>
       ) : null}
       {section === SECTION.GENERAL ? (
-        <GeneralSection agent={manager} agents={agents} acts={acts} onClose={close} />
+        <GeneralSection
+          agent={manager}
+          agents={agents}
+          acts={acts}
+          onClose={close}
+          onInstructionsSaved={() => void read.refetch()}
+        />
       ) : null}
       {section === SECTION.PEOPLE && !unread ? (
         <ManagerPeopleSection agentId={agent.id} workspaceId={workspaceId} />

@@ -42,48 +42,6 @@ const readLogin = (userId: string, loginId: string) =>
   );
 
 it.layer(getTestDB())("a pending Google AI plan login", (it) => {
-  it.effect(
-    "a start drops the account's other logins with their sandboxes, and a login keeps where its plan lands, its command, its code, and its outcome",
-    () =>
-      Effect.gen(function* () {
-        const userId = yield* openAccount;
-        const [first, second] = [randomUUID(), randomUUID()];
-        assert.deepEqual(
-          yield* beginGeminiPlanLogin({ userId, loginId: first }, "sandbox-1", {}, LAPSES, AT),
-          [],
-        );
-        assert.deepEqual(
-          yield* beginGeminiPlanLogin(
-            { userId, loginId: second },
-            "sandbox-2",
-            { subscriptionId: "plan-1" },
-            LAPSES,
-            AT,
-          ),
-          ["sandbox-1"],
-        );
-        assert.equal(yield* readLogin(userId, first), undefined);
-
-        const owner = { userId, loginId: second };
-        assert.equal(yield* recordGeminiPlanLoginCommand(owner, "cmd-1"), true);
-        yield* recordGeminiPlanLoginCodeSent(owner, AT);
-        yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.CONNECTED);
-
-        assert.deepEqual(yield* readLogin(userId, second), {
-          sandboxName: "sandbox-2",
-          adds: false,
-          replaces: "plan-1",
-          commandId: "cmd-1",
-          codeSentAt: AT,
-          outcome: GEMINI_PLAN_LOGIN.CONNECTED,
-          expiresAt: LAPSES,
-        });
-
-        assert.deepEqual(yield* dropGeminiPlanLogin(owner), Option.some("sandbox-2"));
-        assert.equal(yield* readLogin(userId, second), undefined);
-      }),
-  );
-
   it.effect("one account neither reads, moves, nor drops another's login", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;

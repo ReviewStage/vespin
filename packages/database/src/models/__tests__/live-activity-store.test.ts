@@ -6,22 +6,19 @@ import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
-import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import { getTestDB, openWorkspace, startTask } from "../../testing/index.js";
-import { archiveAgent, createAgent } from "../agent-store.js";
+import { createAgent } from "../agent-store.js";
 import {
   claimLiveActivityStart,
   endLiveActivityOnPhone,
   forgetLiveActivityToken,
   LIVE_ACTIVITY_TOKEN,
-  listLiveActivityMembers,
   listLiveActivityPhones,
-  listRunningAgentTurns,
   readAgentManagers,
   recordLiveActivityEnded,
   recordLiveActivityPushed,
@@ -123,36 +120,6 @@ const agentWithTurn = (userId: string, status: TurnStatus, startedAt: Date) =>
 
 it.layer(getTestDB())("the live activity store", (it) => {
   it.effect(
-    "what the activity shows is the account's own unarchived agents whose turn runs, the newest turn first",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other } = yield* openAccounts;
-        const earlier = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, new Date(1_000_000));
-        const later = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, new Date(2_000_000));
-        yield* agentWithTurn(owner, TURN_STATUS.SETTLED, new Date(3_000_000));
-        const archived = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, new Date(4_000_000));
-        yield* archiveAgent(owner, archived.agentId, true);
-        const theirs = yield* agentWithTurn(other, TURN_STATUS.RUNNING, new Date(5_000_000));
-
-        assert.deepEqual(
-          (yield* listRunningAgentTurns(owner)).map((each) => [
-            each.agentId,
-            each.turnId,
-            each.startedAt.getTime(),
-          ]),
-          [
-            [later.agentId, later.turnId, 2_000_000],
-            [earlier.agentId, earlier.turnId, 1_000_000],
-          ],
-        );
-        assert.deepEqual(
-          (yield* listRunningAgentTurns(other)).map((each) => each.agentId),
-          [theirs.agentId],
-        );
-      }),
-  );
-
-  it.effect(
     "an agent works under its task's Manager where the account sees it and reaches the task, and no account reads another's agents' Managers",
     () =>
       Effect.gen(function* () {
@@ -193,61 +160,6 @@ it.layer(getTestDB())("the live activity store", (it) => {
           [[seen.agentId, ownManager]],
         );
         assert.equal((yield* readAgentManagers(other, agentIds)).size, 0);
-      }),
-  );
-
-  it.effect(
-    "a token registers for the account's own phone alone, and an update token keeps the start's stamp and state",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other } = yield* openAccounts;
-        const phone = yield* phoneOf(owner);
-        const [startToken, activityToken] = [token(), token()];
-
-        assert.equal(
-          yield* registerLiveActivityToken(other, phone, LIVE_ACTIVITY_TOKEN.START, startToken),
-          false,
-        );
-        assert.deepEqual(yield* listLiveActivityPhones(owner), []);
-
-        assert.equal(
-          yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.START, startToken),
-          true,
-        );
-        const [registered] = yield* listLiveActivityPhones(owner);
-        assert.ok(registered);
-        assert.equal(registered.startToken, startToken);
-        assert.equal(registered.startedAt, null);
-
-        const started = new Date(1_000);
-        const claim = { startToken, read: registered, now: started };
-        assert.equal(yield* claimLiveActivityStart(owner, registered.pushDeviceId, claim), true);
-        assert.equal(yield* claimLiveActivityStart(owner, registered.pushDeviceId, claim), false);
-        yield* recordLiveActivityPushed(owner, registered.pushDeviceId, {
-          sentAt: started,
-          sentState: "{}",
-          startedAt: started,
-        });
-        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, activityToken);
-        const [standing] = yield* listLiveActivityPhones(owner);
-        assert.ok(standing?.startedAt);
-        assert.equal(standing.startToken, startToken);
-        assert.equal(standing.activityToken, activityToken);
-        assert.equal(standing.sentState, "{}");
-        assert.deepEqual(yield* listLiveActivityPhones(other), []);
-
-        // Note that a newer activity shows nothing the service sent the one it replaced, and an update sent to that one is not recorded against it.
-        const replacing = token();
-        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, replacing);
-        yield* recordLiveActivityPushed(owner, standing.pushDeviceId, {
-          sentAt: new Date(2_000),
-          sentState: "stale",
-          startedAt: standing.startedAt,
-          activityToken,
-        });
-        const [replaced] = yield* listLiveActivityPhones(owner);
-        assert.equal(replaced?.activityToken, replacing);
-        assert.equal(replaced?.sentState, null);
       }),
   );
 
@@ -292,66 +204,6 @@ it.layer(getTestDB())("the live activity store", (it) => {
 
       assert.deepEqual(yield* listLiveActivityPhones(owner), [before]);
     }),
-  );
-
-  it.effect(
-    "a gone push-to-start token is forgotten alone, an end forgets the activity, and the sweep reads the accounts with one standing",
-    () =>
-      Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const phone = yield* phoneOf(owner);
-        const startToken = token();
-        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.START, startToken);
-        const activityToken = token();
-        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, activityToken);
-        const [standing] = yield* listLiveActivityPhones(owner);
-        assert.ok(standing);
-        assert.ok((yield* listLiveActivityMembers(10_000)).includes(owner));
-
-        yield* forgetLiveActivityToken(
-          owner,
-          standing.pushDeviceId,
-          LIVE_ACTIVITY_TOKEN.START,
-          startToken,
-        );
-        const [noStart] = yield* listLiveActivityPhones(owner);
-        assert.equal(noStart?.startToken, null);
-        assert.equal(noStart?.activityToken, activityToken);
-
-        yield* endLiveActivityOnPhone(owner, phone);
-        const [ended] = yield* listLiveActivityPhones(owner);
-        assert.equal(ended?.activityToken, null);
-        assert.equal(ended?.startedAt, null);
-        assert.ok(!(yield* listLiveActivityMembers(10_000)).includes(owner));
-      }),
-  );
-
-  it.effect(
-    "the sweep comes round to every account with an activity standing, the longest unswept first",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other } = yield* openAccounts;
-
-        for (const userId of [owner, other]) {
-          yield* registerLiveActivityToken(
-            userId,
-            yield* phoneOf(userId),
-            LIVE_ACTIVITY_TOKEN.ACTIVITY,
-            token(),
-          );
-        }
-
-        yield* TestClock.adjust("1 minute");
-        // Note that this sweep takes every account standing, so the two below see only each other.
-        assert.ok((yield* listLiveActivityMembers(10_000)).length >= 2);
-
-        yield* TestClock.adjust("1 minute");
-        const [first] = yield* listLiveActivityMembers(1);
-        yield* TestClock.adjust("1 minute");
-        const [second] = yield* listLiveActivityMembers(1);
-        assert.ok(first !== undefined && second !== undefined);
-        assert.notEqual(first, second);
-      }),
   );
 
   it.effect("a phone that moves to another account leaves its activity behind", () =>

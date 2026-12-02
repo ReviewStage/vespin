@@ -1,16 +1,3 @@
-/**
- * acp.ts -- one `agy acp` process, spawned in the launch's scope and spoken to as the Agent Client Protocol's newline-delimited JSON-RPC over its stdio: requests answered by id, the agent's notifications handed on in the order it wrote them, its requests of the client answered, and the process's end reported.
- *
- * Built as Codex's app-server client is (`app-server.ts`), apart from it so
- * neither harness's wire moves the other's: the process is the operating
- * system's, through Effect's `ChildProcessSpawner` (Node's in production, a
- * scripted one in the tests), and closing the scope it was spawned in ends
- * it, its process group with it. A request the agent makes of the client
- * (ACP's `session/request_permission`) is answered by the listener in a
- * fiber of its own, so the reader goes on meanwhile however long the
- * member takes, and refused at once where the listener serves none.
- */
-
 import {
   Data,
   Deferred,
@@ -25,35 +12,28 @@ import {
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-/** JSON-RPC's codes for a method the receiver does not serve, and for one it serves but could not answer. */
 const METHOD_NOT_FOUND = -32601;
 const INTERNAL_ERROR = -32603;
 
-/** How `agy` is ended when its scope closes: asked first, then killed after the grace. */
 const AGENT_KILL = {
   SIGNAL: "SIGTERM",
   GRACE: Duration.seconds(5),
 } as const;
 
-/** How much of the agent's stderr is kept, for a failure's detail. */
 const STDERR_TAIL = 2000;
 
-/** How long an ended agent's stderr is read on for its last words. */
 const STDERR_DRAIN = Duration.seconds(1);
 
-/** A request the agent answered with an error, or could not answer because it ended or did not answer in time; its JSON-RPC `code` kept where it answered. */
 export class AcpError extends Data.TaggedError("AcpError")<{
   readonly method: string;
   readonly detail: string;
   readonly code?: number | undefined;
 }> {}
 
-/** Why the runner could not answer a request the agent made of it, in words with no secret in them. */
 export class AcpRequestFailed extends Data.TaggedError("AcpRequestFailed")<{
   readonly detail: string;
 }> {}
 
-/** What the runner spawns: the agent's binary and argv, its directory, and its whole environment. */
 export interface AcpCommand {
   readonly executable: string;
   readonly args: readonly string[];
@@ -61,40 +41,32 @@ export interface AcpCommand {
   readonly env: Readonly<Record<string, string | undefined>>;
 }
 
-/** A request the agent made of the client: its JSON-RPC id, its method, and its params as it wrote them. */
 export interface AcpRequest {
   readonly id: number | string;
   readonly method: string;
   readonly params: Schema.Json | undefined;
 }
 
-/** What the launch hears from the agent: each notification as it wrote it, each request it made, and its end. */
 export interface AcpListener {
   readonly onNotification: (notification: {
     readonly method: string;
     readonly message: Schema.Json;
   }) => Effect.Effect<void>;
-  /** The answer to a request the agent made, where the launch serves its method; none where it does not. */
   readonly onRequest: (
     request: AcpRequest,
   ) => Effect.Effect<Schema.Json, AcpRequestFailed> | undefined;
-  /** The process's stdout ended: it exited, with the tail of what it wrote to stderr. */
   readonly onExit: (stderrTail: string) => Effect.Effect<void>;
 }
 
-/** A running agent, as the launch speaks to it. */
 export interface AcpAgent {
-  /** Sends a request and waits for its answer, failed past `timeout` where one is given. */
   readonly request: (
     method: string,
     params: Schema.Json,
     timeout: Duration.Duration | undefined,
   ) => Effect.Effect<Schema.Json, AcpError>;
-  /** Sends a notification, which the agent answers nothing. */
   readonly notify: (method: string, params: Schema.Json) => Effect.Effect<void>;
 }
 
-/** The fields a line from the agent is routed by; the line itself is handed on whole. */
 const IncomingSchema = Schema.Struct({
   id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
   method: Schema.optionalKey(Schema.String),
@@ -110,7 +82,6 @@ const decodeIncoming = Schema.decodeUnknownOption(IncomingSchema);
 
 const encoder = new TextEncoder();
 
-/** Spawns the agent in the caller's scope and reads it until it ends. Fails only where the process could not be spawned at all. */
 export const spawnAcpAgent = Effect.fn("agent-runner/spawnAcpAgent")(function* (
   command: AcpCommand,
   listener: AcpListener,
@@ -131,14 +102,12 @@ export const spawnAcpAgent = Effect.fn("agent-runner/spawnAcpAgent")(function* (
       }),
     )
     .pipe(
-      // Note that the platform's error is not kept, because the command it describes carries the environment.
       Effect.mapError(() => new AcpError({ method: "spawn", detail: "agy could not be started" })),
     );
 
   const pending = new Map<number, Deferred.Deferred<Schema.Json, AcpError>>();
   let nextId = 1;
   let stderrTail = "";
-  // Note that a request is refused once stdout has ended, because no reader is left to answer it.
   let closed = false;
 
   const write = (message: Schema.Json) =>
@@ -198,7 +167,6 @@ export const spawnAcpAgent = Effect.fn("agent-runner/spawnAcpAgent")(function* (
         ).pipe(Effect.asVoid);
   };
 
-  // Note that stderr is read to its end, or for a moment at most, before the exit is reported, because its last words are why the process ended.
   const ended = Effect.suspend(() => {
     closed = true;
     const unanswered = [...pending.values()];
@@ -246,7 +214,6 @@ export const spawnAcpAgent = Effect.fn("agent-runner/spawnAcpAgent")(function* (
 
       if (timeout === undefined) return yield* Deferred.await(answer);
 
-      // Note that an unanswered request is forgotten, so an answer that comes late is dropped.
       return yield* Deferred.await(answer).pipe(
         Effect.timeoutOrElse({
           duration: timeout,

@@ -111,20 +111,6 @@ import { RepositoryRemedyProvider } from "./repository-remedy.js";
 import { PULL_REQUEST_VIEW } from "./task-tab-model.js";
 import type { AgentsControl } from "./use-agents.js";
 
-/**
- * agent-pull-request-tab.test.ts -- an agent's Pull request tab draws its
- * pull request as a page: where it stands beside its title, its branches,
- * whether it would merge, its checks with what failed first, its
- * description as markdown, and its comments and reviews in time order, a
- * long one sending the reader to GitHub for the rest; it opens the agent's
- * Changes from its bar, says so where there is no pull request yet, and
- * offers a retry where a read failed. The overview is three reads, the pull
- * request itself, its checks, and its conversation, each drawn as it lands,
- * a skeleton until then, under the pill and title the app already held.
- * Synthetic people throughout.
- */
-
-/** The button whose words match, where one stands. */
 function buttonWith(container: HTMLElement, label: RegExp): HTMLButtonElement | undefined {
   return [...container.querySelectorAll("button")].find((each) =>
     label.test(each.textContent ?? ""),
@@ -344,7 +330,6 @@ test("a picture GitHub linked to itself opens over the window rather than in the
   const description =
     tab.querySelector('[aria-label="Description"]') ?? assert.fail("the description stands");
 
-  // Note that a picture is drawn once its query hands its read to React, a tick after it lands.
   await vi.waitFor(() =>
     assert.equal(description.querySelector('img[alt="before and after"]') === null, false),
   );
@@ -557,7 +542,6 @@ test("the header offers Preview once the checks land, before their tab is shown:
     }),
   );
 
-  // Note that the checks the first draw read stand in the cache until this draw's read lands.
   const menuButton = await vi.waitFor(() => {
     const button = preview(several) ?? assert.fail("the header offers Preview");
     assert.equal(button.getAttribute("aria-haspopup"), "menu");
@@ -589,7 +573,6 @@ test("the header offers Preview once the checks land, before their tab is shown:
     }),
   );
 
-  // Note that the checks the draw before read stand in the cache until this draw's read lands.
   await vi.waitFor(() =>
     assert.equal(preview(none) === undefined, true, "nothing serving offers no Preview"),
   );
@@ -761,7 +744,6 @@ test("a review that only left line comments draws each thread under it: its file
   );
 });
 
-/** A reaction's pill in a row of them, a press or a count, named by who reacted. */
 const REACTION_PILL = '[aria-label*=" reacted with "]';
 
 test("the description, a comment, a review, and a thread comment wear their reactions under their words, each its emoji and count, the reader's own lit where the read named them or GitHub marked it theirs", async () => {
@@ -822,7 +804,6 @@ test("the description, a comment, a review, and a thread comment wear their reac
     }),
   );
 
-  /** Each pill under the element given: what it says to a reader, and whether it is lit as the reader's. */
   const pills = (under: Element | null) =>
     [...(under?.querySelectorAll(REACTION_PILL) ?? [])].map((pill) => [
       pill.textContent,
@@ -857,7 +838,6 @@ test("the description, a comment, a review, and a thread comment wear their reac
   ]);
 });
 
-/** The conversation with a heart on the description, the reader's own as given, and a comment wearing eyes. */
 function reacted(heart: { readonly count: number; readonly mine: boolean } | undefined) {
   return {
     ...CONVERSATION,
@@ -879,7 +859,6 @@ function reacted(heart: { readonly count: number; readonly mine: boolean } | und
   };
 }
 
-/** The description's heart, as a press. */
 function heartOf(tab: HTMLElement): HTMLButtonElement | null {
   return (
     tab
@@ -907,7 +886,6 @@ test("a reaction is pressed to take the reader's own back, waits on its change w
   const removing = Promise.withResolvers<void>();
   world.changeHeld = removing.promise;
   act(() => pressed.click());
-  // Note that a change reaches the act port a few steps after its press, as its mutation sends it.
   await vi.waitFor(() =>
     assert.deepEqual(world.changes, [
       [
@@ -952,7 +930,6 @@ test("a reaction pressed again before the conversation is read again takes back 
     }),
   );
 
-  // Note that the comment's reactions stand once the conversation's read reaches its query.
   const eyes = await vi.waitFor(
     () =>
       tab.querySelector<HTMLButtonElement>(`.pull-request-entry button${REACTION_PILL}`) ??
@@ -990,7 +967,6 @@ test("Add reaction opens one row of GitHub's eight, each named, the arrows movin
     }),
   );
 
-  // Note that the comment stands once the conversation's read reaches its query.
   const add = await vi.waitFor(
     () =>
       tab.querySelector<HTMLButtonElement>('.pull-request-entry [aria-label="Add reaction"]') ??
@@ -1056,7 +1032,6 @@ test("Add reaction opens one row of GitHub's eight, each named, the arrows movin
   );
 });
 
-/** Who wrote each entry still drawn, and how many threads stand under it. */
 function drawnEntries(tab: HTMLElement): string[] {
   return [...tab.querySelectorAll(".pull-request-entry")].map(
     (entry) =>
@@ -1305,7 +1280,6 @@ test("opened on its files, as a link to its changes opens it, the header stands 
     PULL_REQUEST_VIEW.FILES,
   );
 
-  // The views' own panels, not the Write and Preview panel of a comment box inside one.
   const shownPanel = () =>
     [...tab.querySelectorAll<HTMLElement>('[role="tabpanel"]')].filter(
       (each) => !each.hidden && each.parentElement?.closest('[role="tabpanel"]') === null,
@@ -1517,7 +1491,6 @@ test("a merged pull request says so on its pill, as its overview read it, says n
   };
 
   const tab = await draw(
-    // Note that what the agent published was last read open, so the pill says what the overview read.
     controlAnswering(
       {
         pullRequest: () => Promise.resolve({ pullRequest: merged }),
@@ -1609,7 +1582,6 @@ test("a screen reader meets the title before the pill, which comes after it in t
   assert.match(pill.textContent ?? "", /Open/u);
 });
 
-/** Scrolls `box` to `top` from wherever it stood, as a finger dragging it does. */
 function scrollTo(box: Element, top: number): void {
   Object.defineProperty(box, "scrollTop", { configurable: true, value: top });
   act(() => {
@@ -1617,7 +1589,6 @@ function scrollTo(box: Element, top: number): void {
   });
 }
 
-/** A Pull request tab on a phone's Conversation, the header, its one-line title, and the conversation's scroller given the boxes a phone lays them out in, so the header folds away 160 pixels. */
 async function phoneTab(conversationRuns: number) {
   const tab = await drawn(
     createElement(
@@ -1647,7 +1618,6 @@ async function phoneTab(conversationRuns: number) {
   return { tab, conversation, folded: () => header.hasAttribute("data-folded") };
 }
 
-/** Lets `box` be scrolled to where a scroll the tab makes asks, at once, as a glide lands. */
 function glides(box: Element): void {
   Object.defineProperty(box, "scrollTo", {
     configurable: true,
@@ -1658,7 +1628,6 @@ function glides(box: Element): void {
   });
 }
 
-/** Scrolls `box` to `top` and lets go there, as a finger lifted once the scroll comes to rest. */
 function rest(box: Element, top: number): void {
   scrollTo(box, top);
   act(() => {
@@ -1805,7 +1774,6 @@ test("until the pull request's own read lands, the line under the title draws wh
     openedAt: 1_000,
   };
 
-  // The host holds the pull request's link standing, as a chip naming it read it, and the workspace it was read through.
   const earlier = fakeAppBridgeCalls().requestAppState ?? assert.fail("the document is handed");
   fakeAppBridge({
     ...fakeAppBridgeCalls(),
@@ -1840,7 +1808,6 @@ test("until the pull request's own read lands, the line under the title draws wh
   assert.match(tab.querySelector(".pull-request-opened")?.textContent ?? "", /opened/u);
 });
 
-/** A read answering each ask with the next of the answers given, the last again once they run out. */
 function inTurn<A>(...answers: readonly A[]): () => Promise<A> {
   let ask = 0;
 
@@ -2059,7 +2026,6 @@ test("a member GitHub would not take as signed in is offered to sign in with Git
 
   await pressAction(tab, "Convert to draft");
 
-  // Note that the refusal lands through the change's mutation, so the note is read once drawn.
   await vi.waitFor(() =>
     assert.equal(
       tab.querySelector(".pull-request-write-note") !== null,
@@ -2091,7 +2057,6 @@ test("a member GitHub would not take as signed in is offered to sign in with Git
     }),
   );
 
-  // Note that the open pull request the draw before read stands in the cache until this draw's read lands.
   await vi.waitFor(() => assert.equal(standing(merged), "Merged"));
   assert.ok(pillPress(merged) === undefined, "a merged pull request's pill is no press");
 });
@@ -2118,7 +2083,6 @@ test("a change refused for a repository out of the workspace's reach says where 
 
   await pressAction(tab, "Convert to draft");
 
-  // Note that the refusal lands through the change's mutation, so the note is read once drawn.
   await vi.waitFor(() =>
     assert.equal(
       tab.querySelector(".pull-request-write-note") !== null,
@@ -2187,7 +2151,6 @@ test("a change GitHub refused says so in GitHub's own words until dismissed, and
   );
 });
 
-/** Each case of the merge control: its name, the pull request's control, and what the control shows. */
 function mergeCases() {
   const draft = controlAnswering(
     {
@@ -2346,7 +2309,6 @@ test.each(mergeCases().map(([name]) => name))(
 test("a pull request ready to merge offers the first method the repository allows as its press, its chevron choosing another, kept for the repository; the press merges at once, as stage-cli's does, at the head it read", async () => {
   const first = await draw(merging(MERGE_STATE.CLEAN));
 
-  // Note that the merge control stands once the pull request's merge read reaches its query.
   const chevron = await vi.waitFor(
     () =>
       first.querySelector<HTMLButtonElement>('.merge-control [aria-label="Choose how to merge"]') ??
@@ -2490,7 +2452,6 @@ test("while a merge's change is out its press stands busy, a second press sends 
     assert.equal(press?.getAttribute("aria-busy"), "true");
     assert.equal(press?.getAttribute("aria-label"), "Merging");
   });
-  // A second change while the first is out is dropped, from any control of the pull request.
   const [press] = mergePresses(tab);
   await act(async () => press?.click());
   writeReview(openReview(tab), "Looks right.");
@@ -2503,7 +2464,6 @@ test("while a merge's change is out its press stands busy, a second press sends 
     ),
   );
   await settle();
-  // Note that the review is read once the merge has settled, since one waiting its turn would go then.
   assert.deepEqual(
     world.changes.map(([, change]) => change.action),
     [PULL_REQUEST_ACTION.MERGE],
@@ -2580,7 +2540,6 @@ test("Review stands at the end of the tabs' row however the pull request stands,
   }
 });
 
-/** The Review press at the end of the tabs' row. */
 function reviewPress(tab: HTMLElement): HTMLButtonElement {
   return (
     buttonWith(tab.querySelector(".pull-request-tab > .ui-pane-bar") ?? tab, /^Review$/u) ??
@@ -2588,19 +2547,16 @@ function reviewPress(tab: HTMLElement): HTMLButtonElement {
   );
 }
 
-/** Opens the review panel from the tabs' row. */
 function openReview(tab: HTMLElement): HTMLElement {
   act(() => reviewPress(tab).click());
 
   return tab.querySelector<HTMLElement>('[role="dialog"]') ?? assert.fail("Review opens the panel");
 }
 
-/** Writes the review's words as the member would. */
 function writeReview(panel: HTMLElement, words: string): void {
   writeBox(panel, words, "Review comment");
 }
 
-/** Chooses what the review says by its label, and submits it. */
 async function submitReview(panel: HTMLElement, label: string): Promise<void> {
   const choice =
     [
@@ -2706,7 +2662,6 @@ test("Enter submits the review from its words, while Shift+Enter only adds a lin
       {
         action: PULL_REQUEST_ACTION.SUBMIT_REVIEW,
         event: REVIEW_EVENT.COMMENT,
-        // Note that the line Shift+Enter left open after the words holds nothing, so it writes nothing.
         body: "Looks right.",
       },
     ],
@@ -2762,7 +2717,6 @@ test("a merged pull request still takes a review, sent for the agent as one on a
 });
 
 test("a press outside the review panel closes it, its words kept, and one on a short window opens it on the side with more room, bounded to that room", async () => {
-  // Note that jsdom lays out nothing, so the press stands low in a 768px window and the panel is taller than either side.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (this.classList.contains("pull-request-review")) {
       return DOMRect.fromRect({ x: 600, y: 300, width: 80, height: 28 });
@@ -3158,7 +3112,6 @@ test("a pull request in no stack draws no stack", async () => {
   assert.equal(tab.querySelector(".pull-request-stack") === null, true);
 });
 
-/** The items of the menu standing open, by their words and whether each is checked. */
 function menuItems(): { readonly label: string; readonly checked: string | null }[] {
   return [
     ...document.querySelectorAll<HTMLButtonElement>(
@@ -3170,7 +3123,6 @@ function menuItems(): { readonly label: string; readonly checked: string | null 
   }));
 }
 
-/** The rows of the picker standing open, by their words and whether each is checked. */
 function pickerRows(): { readonly label: string; readonly checked: boolean }[] {
   return [...document.querySelectorAll<HTMLElement>('[role="option"]')].map((row) => ({
     label: row.querySelector(".ui-combobox-option-label")?.textContent ?? "",
@@ -3178,7 +3130,6 @@ function pickerRows(): { readonly label: string; readonly checked: boolean }[] {
   }));
 }
 
-/** The picker's row whose label begins with the words given. */
 function pickerRow(words: string): HTMLElement {
   return (
     [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) =>
@@ -3187,9 +3138,7 @@ function pickerRow(words: string): HTMLElement {
   );
 }
 
-/** Picks the picker's row whose label begins with the words given. */
 async function pickRow(words: string): Promise<void> {
-  // Note that the rows stand once what the pickers offer reaches its query.
   const row = await vi.waitFor(() => pickerRow(words));
   act(() => row.click());
   await settle();
@@ -3341,7 +3290,6 @@ test("a picker's choice shows its button busy once the change has waited the set
     vi.useRealTimers();
   }
 
-  // Note that the answer reaches React through the change's mutation, which hands it on a timer of its own, so it lands on real timers.
   answer.resolve();
   await vi.waitFor(() =>
     assert.equal(
@@ -3382,7 +3330,6 @@ test("the label picker lists the repository's labels, those on the pull request 
 
   assert.equal(tab.querySelector('[aria-label="Reviewer"]') === null, true);
 
-  // Note that the picker is read again before each press, because taking off the last label turns its plus into the word "Label".
   const picker = () =>
     tab.querySelector<HTMLButtonElement>(
       '.pull-request-label-group [aria-label="Label"], .pull-request-label-group [aria-label="Edit labels"]',

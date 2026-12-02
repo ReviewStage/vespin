@@ -720,6 +720,40 @@ it.effect(
 );
 
 it.effect(
+  "the window's rows drawing messages older than the newest page told never join them after its newest, so the window stays in order and a launch keeps the newest page, while one an older page laid on the transcript is still told as it moves",
+  () =>
+    Effect.gen(function* () {
+      const { acts, held, sealTranscript, pageNow: script, pageNewest, live } = yield* subject();
+      sealTranscript(LIVE_ANSWERED);
+      pageNewest({ ...newestPage("3:0", "", "40"), messages: [said(3, "Sending the invites.")] });
+      script(pageNow("3:0", { holds: true }));
+      yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      transcriptRows(live, 3);
+      yield* settled;
+      // The reader scrolls back, and an older page lays the first message on the transcript shown.
+      yield* acts.AGENTS_TRANSCRIPT_OLDER({ ...FOLLOWED, before: "40" });
+      assert.deepEqual(ids(held().at(-1)), ["m-1", "m-3"]);
+
+      // The live read's first rows are the newest it holds, the page's message among them and two older than it.
+      const rows = [
+        windowRow(1, "Still reading the invites."),
+        windowRow(2, "Writing the invites."),
+        windowRow(3, "Sending the invites."),
+      ];
+
+      live.transcript.set({
+        window: rows.map((each) => each.row),
+        windowParts: rows.map((each) => each.part),
+      });
+      yield* nextPoll;
+
+      assert.deepEqual(ids(held().at(-1)), ["m-1", "m-3"]);
+      assert.deepEqual(held().at(-1)?.messages[0], said(1, "Still reading the invites."));
+    }),
+);
+
+it.effect(
   "a line of the developer's that lands awaiting its turn after a stopped turn is laid with the agent at work, never under the stopped turn's word",
   () =>
     Effect.gen(function* () {
@@ -2939,6 +2973,49 @@ it.effect(
       assert.deepEqual(idsOf(later), []);
       assert.equal(opened(later)?.kept, undefined);
       yield* third.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "an agent's transcript whose newest page outgrows a kept answer's room keeps none of it, so the next launch never draws part of the page the service then answers whole",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      // A newest page of 50 messages of 11,000 characters each, past a kept transcript's room of 512 KiB.
+      const page = newestPage("50:0", "", "1");
+
+      const long = {
+        ...page,
+        messages: Array.from({ length: 50 }, (_, at) => ({
+          id: `m-${at + 1}:0`,
+          role: "assistant" as const,
+          parts: [{ type: "text" as const, text: "w".repeat(11_000) }],
+        })),
+      };
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest(long);
+      before.pageNow(pageNow("50:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      after.sealTranscript(LIVE_ANSWERED);
+      after.pageNewest(OFFLINE);
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      assert.equal(opened(after)?.rows?.messages.length ?? 0, 0);
+      assert.equal(opened(after)?.kept, undefined);
+      yield* second.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
 

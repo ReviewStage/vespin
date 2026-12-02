@@ -38,6 +38,7 @@ import {
   updateAgentPermissionModeCommitted,
   updateAgentServersCommitted,
   updateManagerFaceCommitted,
+  updateManagerInstructionsCommitted,
 } from "@repo/database/models/agent-store";
 import {
   archiveAgentOfDoneTask,
@@ -81,6 +82,8 @@ export interface AgentChanges {
   readonly permissionMode?: AgentPermissionMode | undefined;
   /** A Manager's face, as a member picked it; a coder wears none, so asking one of it finds no row. */
   readonly face?: ManagerFace | undefined;
+  /** A Manager's instructions written whole, cleared where empty; a coder keeps none, so asking one of them finds no row. */
+  readonly instructions?: string | undefined;
 }
 
 /** A change that found no row to write: the agent left the account's reach as it was changed, which takes every change back. */
@@ -105,6 +108,7 @@ const writtenChanges = (userId: string, agent: Agent, changes: AgentChanges) =>
             : Effect.fail(new AgentChangeLost());
 
         const { title, choice, pinned, position, disabledServers, permissionMode, face } = changes;
+        const { instructions } = changes;
         let last: AgentCommitted = { agent };
 
         if (title !== undefined) {
@@ -133,6 +137,16 @@ const writtenChanges = (userId: string, agent: Agent, changes: AgentChanges) =>
 
         if (face !== undefined) {
           last = yield* kept(yield* updateManagerFaceCommitted(userId, agent.id, face));
+        }
+
+        if (instructions !== undefined) {
+          last = yield* kept(
+            yield* updateManagerInstructionsCommitted(
+              userId,
+              agent.id,
+              instructions.length === 0 ? null : instructions,
+            ),
+          );
         }
 
         return last;

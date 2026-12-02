@@ -1,19 +1,3 @@
-/**
- * agent-pull-request.ts -- `vespin agent diff` and `vespin agent pr`: a coding agent's pull request read as a diff, and marked ready, turned back into a draft, merged, or set to merge on its own.
- *
- * `diff` prints what `agents.changes` answers, the files GitHub lists for
- * the pull request with each one's patch, as `gh pr diff` prints them; with
- * `--stat`, each file as one line. `pr` makes one change through
- * `agentPullRequests.action`, on GitHub as the member, as the Pull request
- * tab's merge box makes it (`packages/panel/src/tasks/merge-box.tsx`): a
- * merge and auto-merge name the head the overview reads now, or the one
- * `--head` pins, so GitHub refuses either against a head pushed since; the
- * method is the one named, else the first the repository allows, and a base
- * merged through a merge queue takes auto-merge with none, so GitHub queues
- * it by the queue's own. Both take `--number` for another pull request of
- * the agent's repository, as the tab does.
- */
-
 import {
   type AgentChangedFile,
   CHANGED_FILE_STATUS,
@@ -33,7 +17,6 @@ import { Argument, Command, Flag } from "effect/cli";
 import { answer, CommandFailed, columns, note } from "../output.js";
 import { askService, session } from "../session.js";
 
-/** The changes `pr` makes, as typed after it. */
 const PR_CHANGE = {
   READY: "ready",
   DRAFT: "draft",
@@ -43,7 +26,6 @@ const PR_CHANGE = {
 
 type PrChange = (typeof PR_CHANGE)[keyof typeof PR_CHANGE];
 
-/** What each change says once GitHub made it. */
 const DONE_WORDS = {
   [PR_CHANGE.READY]: "Marked ready for review.",
   [PR_CHANGE.DRAFT]: "Turned back into a draft.",
@@ -51,7 +33,6 @@ const DONE_WORDS = {
   [PR_CHANGE.AUTO_MERGE]: "Auto-merge is on.",
 } as const satisfies Record<PrChange, string>;
 
-/** The path a side of a file's diff names, or `/dev/null` where the file is not on that side. */
 const NO_FILE = "/dev/null";
 
 const agentArgument = Argument.String("agent").pipe(Argument.withDescription("The agent's id"));
@@ -61,12 +42,10 @@ const numberFlag = Flag.Int("number").pipe(
   Flag.withDescription("Another pull request of the agent's repository, by its number"),
 );
 
-/** The number query a call names, or none for the agent's own pull request. */
 function numberQuery(number: Option.Option<number>) {
   return Option.isSome(number) ? { number: String(number.value) } : {};
 }
 
-/** One file's diff, as git prints it: its header, then its patch or why GitHub carried none. */
 export function fileDiffLines(file: AgentChangedFile): string[] {
   const before = file.previousPath ?? file.path;
   const from = file.status === CHANGED_FILE_STATUS.ADDED ? NO_FILE : `a/${before}`;
@@ -81,7 +60,6 @@ export function fileDiffLines(file: AgentChangedFile): string[] {
   ];
 }
 
-/** One file as a line of the stat: what became of it, the lines it adds and removes, and its path. */
 export function fileStatRow(file: AgentChangedFile): string[] {
   const path = file.previousPath === null ? file.path : `${file.previousPath} -> ${file.path}`;
 
@@ -139,7 +117,6 @@ export const diffCommand = Command.make(
   ]),
 );
 
-/** What `pr` was asked beside the agent and the pull request's number. */
 interface PrChoice {
   readonly change: PrChange;
   readonly off: boolean;
@@ -147,12 +124,6 @@ interface PrChoice {
   readonly head: Option.Option<string>;
 }
 
-/**
- * The request a change sends. A merge and auto-merge read how the pull
- * request may be merged now, as the merge box does, for the head and the
- * method neither names; a refusal where GitHub did not say, or where the
- * repository allows no method.
- */
 function changeRequest(id: string, query: { readonly number?: string }, choice: PrChoice) {
   return Effect.gen(function* () {
     if (choice.change === PR_CHANGE.READY) return { action: PULL_REQUEST_ACTION.READY_FOR_REVIEW };
@@ -183,7 +154,6 @@ function changeRequest(id: string, query: { readonly number?: string }, choice: 
     const method = Option.getOrUndefined(choice.method) ?? merging.methods[0];
 
     if (choice.change === PR_CHANGE.AUTO_MERGE) {
-      // Note that a merge queue merges by its own method unless one is named.
       const named = merging.queue ? Option.getOrUndefined(choice.method) : method;
 
       return {
@@ -204,7 +174,6 @@ function changeRequest(id: string, query: { readonly number?: string }, choice: 
   });
 }
 
-/** The answer a change ends on: its words where GitHub made it, else a refusal saying why not. */
 function changeAnswer(change: PrChange, off: boolean, written: PullRequestWriteAnswer) {
   if (written.outcome === PULL_REQUEST_WRITE_OUTCOME.SIGN_IN_REQUIRED) {
     return Effect.fail(

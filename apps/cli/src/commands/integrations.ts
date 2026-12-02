@@ -1,17 +1,3 @@
-/**
- * integrations.ts -- `vespin integrations list|connect|tools|rename|disconnect`: the account's own integrations, as Settings › Integrations reads, begins, lists the tools of, names, and ends them.
- *
- * Every command is a procedure of the hosted contract
- * (`contract/integrations.ts`), and an account is named by its connection
- * name as `list` prints it (`notion`, `notion-2`), which the wire's own
- * parser reads for its provider (`integrationConnectionOf`). `connect`
- * never signs in: it prints the address the service answers, and opens it
- * in the browser where stdout is a terminal, so the person finishes the
- * sign-in there; `list` reads where it then stands. `tools` reads the
- * tools one account's server offers the account's agents, or why it
- * listed none. No answer carries a token.
- */
-
 import { HOSTED_API_ERROR } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import {
@@ -33,7 +19,6 @@ import { openInBrowser } from "../browser.js";
 import { answer, CommandFailed, columns, confirmOrYes, note } from "../output.js";
 import { askService, session } from "../session.js";
 
-/** The words a refusal of one account is told in. */
 const ACCOUNT_REFUSAL = {
   [HOSTED_API_ERROR.NOT_FOUND]:
     "You hold no such account. vespin integrations list names yours by their connection.",
@@ -41,7 +26,6 @@ const ACCOUNT_REFUSAL = {
     "That integration is not offered to you here, it holds as many accounts as it takes, it is GitHub, whose sign-in is your own, or it could not be reached just now.",
 } as const;
 
-/** The words a refusal of a tools read is told in: an account not connected among them, which connecting again mends. */
 const TOOLS_REFUSAL = {
   [HOSTED_API_ERROR.NOT_FOUND]: ACCOUNT_REFUSAL[HOSTED_API_ERROR.NOT_FOUND],
   [HOSTED_API_ERROR.UNAVAILABLE]:
@@ -50,7 +34,6 @@ const TOOLS_REFUSAL = {
 
 const decodeAccount = Schema.decodeUnknownOption(integrationAccountSchema);
 
-/** The provider a connection name is an account at, or a usage failure where it names none. */
 function accountOf(connection: string) {
   const named = integrationConnectionOf(connection);
 
@@ -73,7 +56,6 @@ const listCommand = Command.make("list", {}, () =>
     const { hosted } = yield* session;
     const read = yield* askService(hosted.integrations.statuses, undefined);
 
-    // Note that each account is read on its own, so one this build does not know hides none of the others.
     const accounts = (read.accounts ?? []).flatMap((account) =>
       Option.toArray(decodeAccount(account)),
     );
@@ -174,11 +156,9 @@ const toolsCommand = Command.make("tools", { connection: connectionArgument }, (
       TOOLS_REFUSAL,
     );
 
-    // Note that a server that listed none is an answer, why, rather than a failure.
     if ("problem" in read) {
       const said = read.problem.message === undefined ? "" : `: ${read.problem.message}`;
 
-      // Only a refused grant is mended by signing in again, and GitHub's grant is the account's own sign-in.
       const mends =
         read.problem.reason === INTEGRATION_TOOLS_PROBLEM.REFUSED &&
         INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.CONNECT;

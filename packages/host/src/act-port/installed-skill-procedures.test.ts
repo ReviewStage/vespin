@@ -7,13 +7,6 @@ import { INSTALLED_SKILL_ACT_KIND } from "../contract/index.js";
 import { hostActPort } from "../testing/host-act-port.js";
 import type { ActSender } from "./base.js";
 
-/**
- * Settings › Skills' acts through the act port as a window calls them: any
- * window but a panel, and a frame this build does not trust, are refused
- * each kind in its own words before the service is asked. The skills' live
- * follow is held in `live-follows.test.ts`. Synthetic ids.
- */
-
 const SENDER = Symbol("window");
 
 const PANEL: ActSender = { sender: SENDER, panel: true };
@@ -23,7 +16,6 @@ const WORKSPACE_ID = "workspace-stage";
 
 const SKILL_ID = "5d3c2b1a-0f9e-4d8c-b7a6-123456789abc";
 
-/** Each kind's refusal, as the window drew it before the kinds moved onto the port. */
 const REFUSAL = {
   [INSTALLED_SKILL_ACT_KIND.INSTALLED_SKILLS_READ]: "Could not read the skill on this system.",
   [INSTALLED_SKILL_ACT_KIND.INSTALLED_SKILLS_PREVIEW]:
@@ -33,7 +25,6 @@ const REFUSAL = {
   [INSTALLED_SKILL_ACT_KIND.INSTALLED_SKILLS_REMOVE]: "Could not remove the skill on this system.",
 } as const;
 
-/** One ask of each kind, with a payload its schema takes. */
 const ASKS: readonly {
   readonly kind: keyof typeof REFUSAL;
   readonly payload: WireBoundaryInput;

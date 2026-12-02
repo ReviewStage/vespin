@@ -31,27 +31,16 @@ function manager(options: {
     redirectUri: string;
   }) => Effect.Effect<{ accessToken: string; refreshToken: string }, Error>;
   client?: AccountClient;
-  /** Who the service says a token belongs to; the stored account's person unless given. */
   identity?: { id: string; email: string };
-  /** The capability start a sign-in runs; recording "start" unless given. */
   startCapabilities?: Effect.Effect<void>;
-  /** The capability stop a sign-out runs; recording "stop" unless given. */
   stopCapabilities?: Effect.Effect<void>;
-  /** The refresh grant's answer; new tokens unless given. */
   refresh?: AccountClient["refresh"];
-  /** Held before the credential is cleared, so a sign-out can be cut mid-way. */
   beforeClear?: Effect.Effect<void>;
-  /** Whose session the hand-off's exchange answers; the stored account's person unless given. */
   sessionUserId?: string;
-  /** That session's account's address; the stored account's unless given. */
   sessionEmail?: string;
-  /** How the service answers a deletion; a deleted account unless given. */
   deleteUser?: AccountClient["deleteUser"];
-  /** How the service answers an identity read; the identity above unless given. */
   userInfo?: AccountClient["userInfo"];
-  /** When a renewal may run; none unless given. */
   renewalWindow?: AccountRenewalWindow;
-  /** Every write not marked a renewal dies, as the iPhone's does while its Keychain refuses and a renewal's own write is held. */
   refusesPlainWrites?: boolean;
 }): Effect.Effect<
   {
@@ -163,9 +152,6 @@ function manager(options: {
         : { renewalWindow: options.renewalWindow }),
     });
 
-    // The subscriber every test is: a fiber forked into the test's own scope,
-    // pumping every snapshot the instance settles on, exactly as
-    // `compose-account.ts`'s `lifetime` does over the same `changes` stream.
     const subscription = yield* instance.changes;
     yield* Effect.forkScoped(
       Stream.runForEach(subscription, (account) => Effect.sync(() => changes.push(account.status))),
@@ -198,8 +184,6 @@ it.effect("sign out closes capabilities, clears storage, broadcasts, then revoke
 
     subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
     yield* subject.instance.signOut({ revokeRemote: true });
-    // The subscriber is a separate fiber pumping the published snapshots, so
-    // enough turns are given for it to have drained both before they are read.
     yield* Effect.repeat(Effect.yieldNow, { times: 20 });
     assert.deepEqual(subject.events, ["stop"]);
     assert.deepEqual(subject.changes, [ACCOUNT_STATUS.SIGNED_OUT, ACCOUNT_STATUS.SIGNED_OUT]);
@@ -208,12 +192,6 @@ it.effect("sign out closes capabilities, clears storage, broadcasts, then revoke
   }),
 );
 
-/**
- * The real `AccountClient` over the ambient `HttpClient`, so the renewal
- * decision below runs through the actual conversion this PR made rather than
- * a synthetic error object: a network the token endpoint cannot be reached
- * over must never be read as the service's own refusal.
- */
 function refreshingClient(
   tokenEndpoint: (request: Request) => Promise<Response>,
   userInfoEndpoint: (request: Request) => Response = () =>
@@ -252,7 +230,6 @@ it.effect(
               jsonResponse({ access_token: "renewed-access", refresh_token: "renewed-refresh" }),
             );
           },
-          // The stored token is refused; the renewed one names the stored account.
           (request) =>
             request.headers.get("authorization") === "Bearer renewed-access"
               ? jsonResponse({ sub: STORED.id, email: STORED.email })
@@ -266,13 +243,11 @@ it.effect(
 
       subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
 
-      // An app in the background: the refused token is not traded, and nothing is signed out.
       yield* subject.instance.refresh();
       assert.equal(grants, 0);
       assert.equal(subject.stored()?.refreshToken, STORED.refreshToken);
       assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
 
-      // Back in the foreground, the same refusal renews and keeps the rotated token.
       open = true;
       yield* subject.instance.refresh();
       assert.equal(grants, 1);
@@ -307,15 +282,6 @@ it.effect(
     }),
 );
 
-/**
- * A token endpoint that rotates as Better Auth's provider does under
- * `refreshTokenReuseInterval: 60`, timed on the test's clock: a spent
- * token presented again within a minute of its rotation is answered with
- * the pair that rotation issued, and past it deletes the account's whole
- * chain. The first rotation commits and then loses its answer, as a
- * connection dropped on the way back does; with `losesEvery`, every answer
- * after it is lost too.
- */
 function rotatingTokenEndpoint(now: () => number, options: { losesEvery?: boolean } = {}) {
   const spent = new Map<string, { readonly at: number; readonly answer: Response }>();
   const service = { current: STORED.refreshToken, issued: 0, wiped: false };
@@ -385,7 +351,6 @@ it.effect(
       yield* TestClock.adjust(Duration.seconds(5));
       yield* Fiber.join(renewing);
 
-      // The next refused call comes once the minute is long past, as after a launch.
       yield* TestClock.adjust(Duration.minutes(5));
       yield* subject.instance.refresh();
 
@@ -395,11 +360,6 @@ it.effect(
     }),
 );
 
-/**
- * The test's clock, but with every wait it runs overrunning by `away`, as when
- * iOS suspends the app while a timer stands: the timer fires on its return,
- * long after it was due.
- */
 function suspendingClock(clock: Clock.Clock, away: Duration.Duration): Clock.Clock {
   let offset = 0;
   const millis = () => clock.currentTimeMillisUnsafe() + offset;
@@ -463,10 +423,8 @@ it.effect(
           () => {
             grants += 1;
 
-            // The first grant outlives the client's deadline while the service rotates.
             if (grants === 1) return Promise.reject(new TypeError("The request timed out"));
 
-            // Better Auth marks the spent token revoked before it saves the answer it replays.
             if (grants === 2) {
               return Promise.resolve(
                 jsonResponse(
@@ -490,7 +448,6 @@ it.effect(
       subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
       const renewing = yield* Effect.forkChild(subject.instance.refresh());
 
-      // A second at a time, so each answer settles before the clock moves past its wait.
       for (let second = 0; second < 10; second += 1) {
         yield* Effect.promise(() => turns(10));
         yield* TestClock.adjust(Duration.seconds(1));
@@ -517,7 +474,6 @@ it.effect(
       subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
       const renewing = yield* Effect.forkChild(subject.instance.refresh());
 
-      // A second at a time, to the window's end and a little past it.
       for (let second = 0; second < 47; second += 1) {
         yield* Effect.promise(() => turns(10));
         yield* TestClock.adjust(Duration.seconds(1));
@@ -542,14 +498,12 @@ it.effect(
       const subject = yield* manager({ stored: STORED, client: refreshingClient(tokens.endpoint) });
       subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
 
-      // The first renewal, every answer lost, then a call refused again at 50 s, still inside the service's minute.
       const first = yield* Effect.forkChild(subject.instance.refresh());
 
       const later = yield* Effect.forkChild(
         Effect.andThen(Effect.sleep(Duration.seconds(50)), subject.instance.refresh()),
       );
 
-      // A second at a time, so each lost answer settles before the clock moves past its wait.
       for (let second = 0; second < 120; second += 1) {
         yield* Effect.promise(() => turns(10));
         yield* TestClock.adjust(Duration.seconds(1));
@@ -574,7 +528,6 @@ it.effect(
 
       let grants = 0;
 
-      // The first grant rotates and its answer is lost; the rate limit refuses what follows until 50 s, before reading the token.
       const limited = (request: Request) => {
         grants += 1;
 
@@ -593,7 +546,6 @@ it.effect(
         Effect.andThen(Effect.sleep(Duration.seconds(50)), subject.instance.refresh()),
       );
 
-      // A second at a time, so each answer settles before the clock moves past its wait.
       for (let second = 0; second < 120; second += 1) {
         yield* Effect.promise(() => turns(10));
         yield* TestClock.adjust(Duration.seconds(1));
@@ -606,7 +558,6 @@ it.effect(
     }),
 );
 
-/** A hold that ends `ms` after it is read first, counted down on the test's clock. */
 function holdEndingIn(clock: Clock.Clock, ms: number): AccountRenewalWindow {
   const endsAt = clock.currentTimeMillisUnsafe() + ms;
 
@@ -632,7 +583,6 @@ it.effect(
             jsonResponse({ access_token: "renewed-access", refresh_token: "renewed-refresh" }),
           );
         }),
-        // Less than the account client's 15-second deadline on one request.
         renewalWindow: holdEndingIn(yield* Clock.Clock, 10_000),
       });
 
@@ -666,7 +616,6 @@ it.effect(
       subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
       const renewing = yield* Effect.forkChild(subject.instance.refresh());
 
-      // A second at a time, so each lost answer settles before the clock moves past its wait.
       for (let second = 0; second < 60; second += 1) {
         yield* Effect.promise(() => turns(10));
         yield* TestClock.adjust(Duration.seconds(1));
@@ -674,7 +623,6 @@ it.effect(
 
       yield* Fiber.join(renewing);
 
-      // The account client's deadline on one request is 15 seconds.
       assert.notEqual(leftAtEachSend.length, 0);
       assert.ok(
         leftAtEachSend.every((left) => left >= 15_000),
@@ -689,7 +637,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const clock = yield* Clock.Clock;
-      // Room for the first send and none for its resend, until the app comes back to the foreground.
       let holdEndsAt = clock.currentTimeMillisUnsafe() + 20_500;
       let grants = 0;
 
@@ -699,11 +646,9 @@ it.effect(
           () => {
             grants += 1;
 
-            // The first grant loses its connection while the service rotates.
             if (grants === 1)
               return Promise.reject(new TypeError("The network connection was lost."));
 
-            // Better Auth marks the spent token revoked before it saves the answer it replays.
             if (grants === 2) {
               return Promise.resolve(
                 jsonResponse(
@@ -739,7 +684,6 @@ it.effect(
 
       yield* Fiber.join(first);
 
-      // Back in the foreground, a refused call renews at once.
       holdEndsAt = Number.POSITIVE_INFINITY;
       const later = yield* Effect.forkChild(subject.instance.refresh());
 
@@ -775,8 +719,6 @@ it.effect.each<readonly [label: string, tokenEndpoint: () => Response]>([
     () =>
       jsonResponse({ error: "invalid_grant", error_description: "Refresh token was revoked" }, 400),
   ],
-  // The grant answers, but the service refuses the token it just minted: a
-  // sign-in whose session ran out, which once renewed on every call.
   [
     "a renewed token refused at once",
     () => jsonResponse({ access_token: "renewed-access", refresh_token: "renewed-refresh" }),
@@ -801,8 +743,6 @@ it.effect(
   "a renewal that signs out answers its caller before the sign-out's capability stop settles",
   () =>
     Effect.gen(function* () {
-      // The stop waits on the renewal's caller, as `tasks.reset` waits on the
-      // lock a Plans read holds while it renews.
       const callerDone = yield* Deferred.make<void>();
 
       const subject = yield* manager({
@@ -833,12 +773,10 @@ it.effect(
     }),
 );
 
-/** Waits for the consent trip to have composed its authorization page. */
 async function armed(authorizations: readonly unknown[]): Promise<void> {
   while (authorizations.length === 0) await new Promise((resolve) => setImmediate(resolve));
 }
 
-/** Answers the consent's own loopback as the browser would, with a code. */
 function grantCode(authorizations: readonly { redirectUri: string; state: string }[]) {
   return Effect.gen(function* () {
     yield* Effect.promise(() => armed(authorizations));
@@ -848,12 +786,10 @@ function grantCode(authorizations: readonly { redirectUri: string; state: string
     callback.searchParams.set("state", state);
     callback.searchParams.set("code", "auth-code");
 
-    // The browser is handed on to the hand-off page rather than following it here.
     return yield* Effect.promise(() => fetch(callback, { redirect: "manual" }));
   });
 }
 
-/** Lets the event loop turn `count` times, long enough for a loopback round trip to land. */
 async function turns(count: number): Promise<void> {
   for (let turn = 0; turn < count; turn += 1) await new Promise((resolve) => setImmediate(resolve));
 }
@@ -891,7 +827,6 @@ it.effect(
       );
 
       const granting = yield* Effect.forkChild(grantCode(subject.authorizations));
-      // The stop is held until a sign-in that did not wait would have landed.
       yield* Effect.race(
         Fiber.join(signingIn),
         Effect.promise(() => turns(500)),
@@ -982,14 +917,12 @@ it.effect(
     }),
 );
 
-/** The hand-off page the sign-in sent the browser on to, read off its redirect. */
 function handOffPage(response: Response): URL {
   assert.equal(response.status, 303);
 
   return new URL(response.headers.get("location") ?? "");
 }
 
-/** The hand-off page returning the plugin's code to the loopback, as it does on a transfer. */
 function returnCode(page: URL, code = "session-code") {
   return Effect.promise(async () => {
     const back = new URL(page.searchParams.get("return_to") ?? "");
@@ -1000,7 +933,6 @@ function returnCode(page: URL, code = "session-code") {
   });
 }
 
-/** Waits for the session trip to have opened its hand-off page in the browser. */
 async function openedPage(opened: readonly string[]): Promise<URL> {
   while (opened.length === 0) await new Promise((resolve) => setImmediate(resolve));
 
@@ -1036,7 +968,6 @@ it.effect(
       assert.equal(exchanged?.code, "session-code");
       assert.equal(exchanged?.state, page.searchParams.get("state"));
       assert.equal(s256(exchanged?.codeVerifier ?? ""), page.searchParams.get("code_challenge"));
-      // One tab for the whole sign-in: the hand-off page rode the sign-in's redirect.
       assert.equal(subject.opened.length, 1);
       assert.equal(new URL(subject.opened[0] ?? "").origin, "https://accounts.example");
     }),
@@ -1059,12 +990,6 @@ it.effect(
     }),
 );
 
-/**
- * The account service as a deletion refused under a session it no longer
- * takes meets it: the first delete answered 401, as after a deletion whose
- * answer was lost or a session that lapsed, every later one deleting, and
- * the identity read answered by `identity`. Each delete's session is kept.
- */
 function refusingService(identity: () => Response) {
   const deletedUnder: string[] = [];
 
@@ -1240,7 +1165,6 @@ it.effect(
       assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
       assert.deepEqual(subject.stored(), STORED);
       assert.deepEqual(revoked, []);
-      // The session still renews as it did before the trip began.
       yield* subject.instance.renewOnce();
       assert.equal(subject.stored()?.refreshToken, "new-refresh");
     }),
@@ -1266,7 +1190,6 @@ it.effect("a sign-in again that lands replaces the standing session and revokes 
     assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
     assert.equal(subject.stored()?.refreshToken, "issued-refresh");
     assert.deepEqual(revoked, [STORED.refreshToken]);
-    // Never signed out on the way, so nothing the session carried was closed.
     assert.equal(subject.events.includes("stop"), false);
   }),
 );
@@ -1377,7 +1300,6 @@ it.effect("a sign-out ends a sign-in again still open, which answers no", () =>
 
     yield* subject.instance.signOut();
 
-    // A trip left open would wait out the loopback's timeout, so a few turns stand in for it.
     const answered = yield* Effect.race(
       Fiber.join(again),
       Effect.as(

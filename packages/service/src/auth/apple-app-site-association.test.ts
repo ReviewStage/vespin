@@ -11,13 +11,6 @@ import {
   IOS_BUNDLE_ID_DEFAULT,
 } from "./apple-app-site-association.js";
 
-/**
- * The association document, answered by its group the way a function answers
- * it, as Apple reads it: JSON naming the app the deployment configures, by
- * its Team ID and bundle ID, for the sign-in's one path, and not found where
- * the deployment names no Team ID. Synthetic ids throughout.
- */
-
 const ORIGIN = "https://app.test";
 const TEAM_ID = "ABCDE12345";
 
@@ -42,7 +35,6 @@ const decodeDocument = Schema.decodeUnknownSync(
   }),
 );
 
-/** The document as the deployment's variables name it. */
 const answered = Effect.fn(function* (variables: Record<string, string>) {
   const web = HttpRouter.toWebHandler(
     appleAppSiteAssociationApp().pipe(

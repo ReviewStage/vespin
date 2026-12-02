@@ -8,7 +8,7 @@ import { Effect, Layer } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { afterEach, test, vi } from "vitest";
 import { mountWebApp, type WebApp } from "../src/app/web-root";
-import { fakeService, LISTED_TASK } from "./support/fake-service";
+import { fakeService } from "./support/fake-service";
 
 /**
  * The web app's first frame: the page's root as app.html serves it holds the
@@ -94,14 +94,14 @@ test("the shell's frame stands while the session is read, and leaves over the si
     ),
   );
   assert.ok(root.querySelector(".boot-frame .ui-product-mark") !== null, "the frame stands");
-  assert.doesNotMatch(root.textContent ?? "", new RegExp(LISTED_TASK.name, "u"));
+  assert.doesNotMatch(root.textContent ?? "", /Chief of Staff/u);
 
   session.resolve();
   app = await mounting;
 
   assert.ok(app !== undefined, "the host stands");
   await vi.waitFor(() => {
-    assert.match(root.textContent ?? "", new RegExp(LISTED_TASK.name, "u"));
+    assert.match(root.textContent ?? "", /Chief of Staff/u);
     assert.equal(root.querySelector(".boot-frame"), null, "the frame is out of the root");
   }, 5_000);
   assert.equal(frame.parentElement, document.body, "the frame stands over the panel");
