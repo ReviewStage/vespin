@@ -1,11 +1,6 @@
-/**
- * feed-view-dwell.test.ts -- an Inbox feed card read as it is viewed: once a second in view while looked at, once a stay, again after it leaves and comes back or something new happens on it.
- */
-
 import { describe, expect, it } from "vitest";
 import { feedViewDwell, standsInView } from "./feed-view-dwell.js";
 
-/** No activity moved on any card. */
 const STILL = () => 5;
 
 describe("feedViewDwell", () => {
@@ -15,7 +10,6 @@ describe("feedViewDwell", () => {
 
     expect(dwell.viewed(999, STILL)).toEqual([]);
     expect(dwell.viewed(1_000, STILL)).toEqual(["a"]);
-    // Marked unread while it stands, nothing new on it: not told again.
     expect(dwell.viewed(5_000, STILL)).toEqual([]);
 
     dwell.seen("a", false, 5_000);

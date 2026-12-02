@@ -1,25 +1,3 @@
-/**
- * compose-local-agents.test.ts -- the follower as the operating system sees it run agents straight on the box: a device registered as direct, signed in to nothing, getting ready while it fetches its CLIs and ready to take an agent only once it has them, or why it could not have them, an agent launched on the box with a GitHub token from the service in gh's config in its home, and a launch whose claim's answer was lost claimed again and launched once.
- *
- * The follower runs over a scripted spawner, a file system that holds
- * nothing but what a test names, and a fake service that hands one launch line and a new GitHub
- * token at each ask, answers each claim as a test says, its first answer
- * lost where it says, and whose beat answers the launches it holds the
- * device to, on the test's clock. The device beats on time whatever an
- * answer sets off, a settle slower than a beat and a beat never answered
- * among it, and converges to that answer on every beat: a launch it runs
- * nothing for is settled, again where the settle was not taken, a runner
- * whose launch is no longer named is stopped as a stop line stops it, its
- * process group killed, and neither a launch claimed after the beat was
- * sent nor one still starting is touched; and a runner's GitHub token is renewed by its age on the wall
- * clock. An agent on its starter's own token is handed no token and launches
- * on the box's own sign-in, checked first, or is settled unstarted for that
- * reason where it does not reach its repository. A host updating itself (`daemon/host-update.ts`) runs on the
- * machine's own file system and processes in a releases folder of its own,
- * its release's tarball answered in place of GitHub, and switches only
- * once the device is idle. Synthetic ids and tokens throughout.
- */
-
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -59,11 +37,9 @@ const HOME = "/Users/dev";
 const AGENT_ID = "6f1c2a4e-0b7d-4c55-9a3e-2d8f61b0c9a1";
 const LINE_ID = "0e9b7c1d-5a2f-4e63-8b40-7c1d2e3f4a5b";
 
-/** A launch the service holds the device to that this run of the follower never claimed. */
 const GONE_LINE_ID = "3c5d7e9f-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
 const STATE_ROOT = "/Users/dev/Library/Application Support/Vespin";
 
-/** The machine's own temp folder, as the platform hands it. */
 const MACHINE_TEMP = "/var/folders/dv/fixture/T";
 
 const LAYOUT = deviceAgentLayoutIn(
@@ -75,7 +51,6 @@ const LAYOUT = deviceAgentLayoutIn(
   AGENT_ID,
 );
 
-/** The LLM gateway the user's interactive shell holds, beside a variable that is none of it. */
 const SHELL_GATEWAY = {
   ANTHROPIC_BASE_URL: "http://127.0.0.1:8317",
   OPENAI_BASE_URL: "http://127.0.0.1:8317/v1",
@@ -84,15 +59,12 @@ const SHELL_GATEWAY = {
 
 const SECRET_ENV = { APP_RUNNER_TOKEN: "runner-secret" };
 
-/** The runner's own start on the box, as the platform launches it. */
 const RUNNER = "/opt/vespin-host/node/bin/node";
 const CLIS = fakeClis();
 const IDENTITY = { name: "Ada Lovelace", email: "7001+ada@users.noreply.github.com" };
 
-/** The script that checks the box's own GitHub sign-in reaches a repository, as the test's platform hands it. */
 const REACH_CHECK = "reach-check";
 
-/** The host user's SSH agent, a synthetic socket. */
 const SSH_AGENT = "/private/tmp/com.apple.launchd.fixture/Listeners";
 
 const LAUNCH: DeviceAgentClaimedLine = {
@@ -112,7 +84,6 @@ const LAUNCH: DeviceAgentClaimedLine = {
   secrets: { env: SECRET_ENV, stdin: "{}\n" },
 };
 
-/** The clock nudged until the condition holds, as the follower's fibers run up to their next wait. */
 const until = (holds: () => boolean) =>
   Effect.gen(function* () {
     for (let round = 0; round < 200 && !holds(); round += 1) {
@@ -131,45 +102,27 @@ type Service = {
   release: DeviceAgentRelease | undefined;
 };
 
-/**
- * The follower on a host whose agents run straight on the box, with its
- * CLIs ready once `ready` succeeds; one launch line is handed. With what it
- * registered, spawned, settled, and reported.
- */
 const followingDevice = (
   ready: LocalAgentClis["ready"],
   options: {
-    /** How the service answers each claim of the launch line, by the token it carries; the line with its secrets where not given. */
     readonly claim?: (
       token: string | undefined,
     ) => Effect.Effect<DeviceAgentClaimedLine | { readonly claimed: false } | undefined>;
-    /** The lines the service hands, once, after `linesAfter`; the one launch where none are named. */
     readonly lines?: readonly DeviceAgentLine[];
     readonly linesAfter?: Duration.Input;
-    /** The runner runs until its process group is killed, rather than ending by itself a second in. */
     readonly runsUntilSignaled?: boolean;
-    /** How long making the agent's repository takes, no time where none is named. */
     readonly worktreeTakes?: Duration.Input;
-    /** Making the agent's repository fails, as a clone that cannot be fetched does. */
     readonly worktreeFails?: boolean;
-    /** The clock the follower reads, the test's own where none is named. */
     readonly clock?: Clock.Clock;
-    /** The host's update of itself, as a host's daemon hands it. */
     readonly update?: LocalAgentsUpdate;
-    /** How long making a folder in the agent's own takes, as a files line's write makes one, none where none is named. */
     readonly writingTakes?: Duration.Input;
-    /** The box's own GitHub sign-in does not reach the repository, as a box signed in to nothing does. */
     readonly signInUnreached?: boolean;
-    /** The agent's worktree stands from an earlier turn. */
     readonly worktreeStands?: boolean;
-    /** Whether the device's switch is on, as it stands and each time it changes; on where not given. */
     readonly switchedOn?: Stream.Stream<boolean>;
-    /** How the restore script exits, as a restore line runs it; well where none is named. */
     readonly restoreExits?: number;
   } = {},
 ) =>
   Effect.gen(function* () {
-    /** Each link made, by its path, to what it leads to. */
     const links = new Map<string, string>();
 
     const disk = memoryFileSystem({
@@ -179,7 +132,6 @@ const followingDevice = (
         options.writingTakes !== undefined && path.startsWith(LAYOUT.folder)
           ? Effect.sleep(options.writingTakes)
           : Effect.void,
-      // Note that a files line's bytes land nowhere, since only whether the write was made is read.
       writeFile: () => Effect.void,
       symlink: (target, path) => Effect.sync(() => void links.set(path, target)),
       readLink: (path) =>
@@ -206,17 +158,14 @@ const followingDevice = (
 
     const runner: Script =
       options.runsUntilSignaled === true
-        ? // Note that the runner ends as its group is signaled, as the runner on a SIGTERM does.
-          {
+        ? {
             exitCode: 143,
             until: Deferred.await(signal),
             killed: Deferred.succeed(signal, undefined),
           }
-        : // Note that the runner ends by itself a second in, so the test's end has no runner to wait out.
-          { exitCode: 0, after: Duration.seconds(1) };
+        : { exitCode: 0, after: Duration.seconds(1) };
 
     const spawner = scriptedSpawner((program, args) => {
-      // Note that the user's shell prints its own words ahead of the gateway, as an rc file may.
       if (program === "/bin/bash" && args[1] === "-i")
         return {
           stdout: `welcome back\n--vespin-gateway--${JSON.stringify(SHELL_GATEWAY)}`,
@@ -247,19 +196,10 @@ const followingDevice = (
 
     const registered: DeviceAgentDevice[] = [];
     const beats: number[] = [];
-    /** What each beat said of the host's update, none where it named none. */
     const said: (DeviceAgentUpdate | undefined)[] = [];
     const reported: string[] = [];
     const settled: { id: string; exitCode?: number; unstarted?: string }[] = [];
 
-    /**
-     * The service as the test steers it: the launches it holds the device
-     * to, which a claim adds and a settle it takes removes; how many settles
-     * it refuses next, and the ids of those it refused; how long a settle
-     * takes to answer; how long a beat takes to answer, its answer read as
-     * it was asked; and the release it names on each beat's answer, where it
-     * publishes one newer.
-     */
     const service: Service = {
       held: new Set(),
       refusing: 0,
@@ -297,7 +237,6 @@ const followingDevice = (
           options.claim === undefined ? Effect.succeed(LAUNCH) : options.claim(token),
           (answer) =>
             Effect.sync(() => {
-              // Note that the service holds the device to its launches alone, as its beat's answer names them.
               if (
                 answer !== undefined &&
                 "line" in answer &&
@@ -416,17 +355,14 @@ it.effect(
             },
           ],
         );
-        // Note that the uninstall removes the agents this record names, and no other install's.
         assert.ok(
           files.has(`${STATE_ROOT}/owned-agents/${AGENT_ID}`),
           "the launch keeps the agent in the device's record of the agents it made",
         );
-        // Note that the box's sign-in is checked before the repository is made, so a sign-in that cannot reach it fails in words of its own.
         const check = spawned.findIndex((each) => each.args[1] === REACH_CHECK);
         assert.equal(spawned[check]?.env?.HOME, HOME);
         assert.equal(spawned[check]?.env?.SSH_AUTH_SOCK, SSH_AGENT);
         assert.ok(check < spawned.findIndex((each) => each.args[1] === "exit 0"));
-        // Note that the next daemon's start ends the group a record names, so one that outlived a daemon killed outright runs no longer.
         const group = `${STATE_ROOT}/runner-groups/${AGENT_ID}`;
         yield* until(() => files.has(group));
         assert.equal(
@@ -434,7 +370,6 @@ it.effect(
           spawned.findIndex((each) => each.program === RUNNER) + 1,
         );
 
-        // Note that the identity the launch carries is set in the agent's repository, as a cloud checkout sets it, before its runner starts.
         const identity = spawned.findIndex((each) =>
           each.args.some((arg) => arg.includes(CHECKOUT_IDENTITY_SCRIPT)),
         );
@@ -450,7 +385,6 @@ it.effect(
         assert.equal(runner?.env?.HOME, HOME);
         assert.equal(runner?.env?.SSH_AUTH_SOCK, SSH_AGENT);
         assert.equal(runner?.env?.GH_CONFIG_DIR, undefined);
-        // Note that the runner alone is handed the LLM gateway its user's shell names, and nothing else the shell printed.
         assert.equal(runner?.env?.ANTHROPIC_BASE_URL, SHELL_GATEWAY.ANTHROPIC_BASE_URL);
         assert.equal(runner?.env?.OPENAI_BASE_URL, SHELL_GATEWAY.OPENAI_BASE_URL);
         assert.equal(runner?.env?.OTHER, undefined);
@@ -474,7 +408,6 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        // Note that the service takes the first claim and keeps its token, but its answer never arrives.
         let landed: string | undefined;
         const claims: (string | undefined)[] = [];
 
@@ -507,19 +440,15 @@ it.effect(
     ),
 );
 
-/** The clock nudged on by whole beats, so each beat's answer is converged to. */
 const beatsOn = (count: number) => TestClock.adjust(Duration.seconds(15 * count));
 
-/** The machine's own file system and processes, which a host's update runs on. */
 const NODE = NodeChildProcessSpawner.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
 );
 
-/** The version a host runs, and the newer one the service names. */
 const RUNNING = "0.3.0";
 const NEWER = "0.4.0";
 
-/** The newer release's tarball, as CI packs one: its `vespin-host` command, which answers its version, under one `vespin-host/` folder. */
 const newerTarball = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const scratch = yield* temporaryDirectoryScoped("host-tarball-");
@@ -541,12 +470,6 @@ const newerTarball = Effect.gen(function* () {
   return { archive, release };
 });
 
-/**
- * A Linux host's update of itself, in a releases folder of the test's own
- * as the account install lays it out: `RUNNING` and an older release under
- * `versions/`, `current` naming `RUNNING`, and GitHub answering the newer
- * release's tarball with the bytes given. With every address it fetched.
- */
 const updatingHost = (tarball: Uint8Array<ArrayBuffer>) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -586,7 +509,6 @@ const updatingHost = (tarball: Uint8Array<ArrayBuffer>) =>
     return { folder, update, fetched, current, versions };
   });
 
-/** Waits until the condition holds, each round a read of the disk, so the update's own processes and file writes, which wait on no clock, finish meanwhile. */
 const untilOnDisk = <E, R>(holds: Effect.Effect<boolean, E, R>) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -647,7 +569,6 @@ it.effect(
           payload: { files: [{ path, mode: 0o644, contents: "JVBERi0xLjc=" }] },
         });
 
-        /** How a follower handed the one line given settles it. */
         const settledOf = (line: DeviceAgentLine) =>
           Effect.scoped(
             Effect.gen(function* () {

@@ -683,6 +683,12 @@ function fakeService() {
 
         return { agent: { ...AGENT, face: request.face } };
       }),
+    changeInstructions: (agentId) =>
+      Effect.map(changeGate, () => {
+        asked.push(`instructions:${agentId}`);
+
+        return { agent: AGENT };
+      }),
     followers: () => Effect.succeed(UNANSWERED_CALL),
     follow: () => Effect.succeed(UNANSWERED_CALL),
     setFollowerMachines: () => Effect.succeed(UNANSWERED_CALL),

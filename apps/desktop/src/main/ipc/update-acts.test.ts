@@ -7,14 +7,6 @@ import { UPDATE_STATUS, type UpdateSnapshot } from "@repo/settings/update";
 import type { WebContents } from "electron";
 import { updateProcedures } from "./update-acts";
 
-/**
- * The updater's acts on the act port, over an update service that writes
- * down what it was asked: a check answers where the updater then stands,
- * and the install, the move, and the two pages are carried; a sender this build does
- * not trust and a payload sent to a kind that takes none are refused in the
- * kind's own words.
- */
-
 const KIND = UPDATE_ACT_KIND;
 
 const SNAPSHOT: UpdateSnapshot = {

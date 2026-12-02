@@ -12,7 +12,7 @@
  * its creator's first words open its first turn, and its instructions
  * (`managerInstructions`) have it introduce itself in that first reply. It
  * wears the face the request picks, or else the store's pick
- * (`manager-faces.ts`). A workspace the
+ * (`manager-faces.ts`), and keeps the instructions it writes, if any. A workspace the
  * account is not in reads as none. Everything else, the retry under its key
  * among it, refuses and answers as any Start does (`startAgent`).
  */
@@ -61,6 +61,8 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     title: request.name,
     kind: AGENT_KIND.MANAGER,
     face: request.face,
+    // Note that empty instructions are none, so the Manager is made without them.
+    instructions: request.instructions === "" ? undefined : request.instructions,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
 
   const summary = yield* summaryOf(userId, agent);

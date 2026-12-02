@@ -12,15 +12,6 @@ import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { longPress, underAFinger } from "../testing/finger.js";
 import { LinesChanged, type PublishedDoors, PublishedRow } from "./agent-published.js";
 
-/**
- * agent-published.test.ts -- the pull request's row pinned over an agent's
- * box opens the agent's Pull request tab where a side panel takes it, and
- * the pull request on GitHub where none does; where the press opened the
- * tab, its right-click offers GitHub's page instead, beside the branch's
- * copies; where the account opens pull requests on GitHub, the other way
- * round. Synthetic ids.
- */
-
 const URL = "https://github.com/acme/relay/pull/42";
 
 const PUBLISHED = {
@@ -46,7 +37,6 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** The doors given to what is drawn, and what each door was asked. */
 function doorsAsked(withPanel: boolean) {
   const asked: string[] = [];
 
@@ -59,7 +49,6 @@ function doorsAsked(withPanel: boolean) {
   return { doors, asked };
 }
 
-/** Draws `element` and answers the button it stands as. */
 function drawn(element: React.ReactElement): HTMLElement | null {
   const container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -68,7 +57,6 @@ function drawn(element: React.ReactElement): HTMLElement | null {
   return container.querySelector<HTMLElement>("a, button");
 }
 
-/** Draws the pinned row over the doors given. */
 function drawRow(withPanel: boolean) {
   const { doors, asked } = doorsAsked(withPanel);
 
@@ -84,7 +72,6 @@ function drawRow(withPanel: boolean) {
   return { row, asked };
 }
 
-/** The item of the right-click's menu named `name`. */
 function menuItem(name: string): HTMLElement {
   return (
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
@@ -93,7 +80,6 @@ function menuItem(name: string): HTMLElement {
   );
 }
 
-/** Right-clicks `target`. */
 function rightClick(target: HTMLElement): void {
   act(() => {
     target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
@@ -138,7 +124,6 @@ test("under a finger, the pull request's row draws no ⋯, and held it offers it
 test("where the account opens pull requests on GitHub, the pull request's row opens its page and its right-click offers the tab", async () => {
   handSettings({ pullRequestOpen: PULL_REQUEST_OPEN.GITHUB });
   const { row, asked } = drawRow(true);
-  // Lets the window's first read of the settings land.
   await settleQueries();
   act(() => row.click());
   rightClick(row);

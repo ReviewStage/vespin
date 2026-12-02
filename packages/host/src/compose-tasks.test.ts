@@ -90,7 +90,6 @@ it.effect(
         return listLive(userId, sync);
       };
 
-      /** One launch as the host makes it: the pool on the local copy, the composers on the pool, then the database opened and the gate opened. */
       const launched = Effect.gen(function* () {
         const local = yield* localCopy(yield* sqliteBackend(root));
 
@@ -115,7 +114,6 @@ it.effect(
       const first = yield* Scope.provide(quit)(launched);
       yield* first.listed();
       assert.equal(taskListStanding(first.last() ?? IDLE_TASKS_VIEW), HELD_STANDING.LIVE);
-      // Note that the follow polls past the sync id its answer was read at, which is the id the database kept it at.
       const keptAt = asked.at(-1);
       yield* Scope.close(quit, Exit.void);
 
@@ -132,9 +130,7 @@ it.effect(
         last()?.tasks.map((each) => each.name),
         ["Teammate invitations"],
       );
-      // Note that a list drawn from disk is an earlier session's, so it never stands as the service's word, even read and failed since.
       assert.equal(taskListStanding(last() ?? IDLE_TASKS_VIEW), HELD_STANDING.KEPT);
-      // Note that the kept rows are drawn just after the list stands, so a window is never told the list is ready while it still lists none of them.
       assert.deepEqual(
         told.filter((view) => view.listStatus === TASKS_READ.READY && view.tasks.length === 0),
         [],
@@ -145,7 +141,6 @@ it.effect(
       );
       assert.equal(asked[0], keptAt);
 
-      // Note that the first answer the service gives, read past the kept sync id, is drawn with the word that the list is the service's, so a task it adds is never missing from a list that says it is live.
       service.live.list.refuse(undefined);
       service.live.list.set({ tasks: service.tasks.map(rowOfTask) });
       yield* TestClock.adjust("5 minutes");
@@ -160,10 +155,8 @@ it.effect(
     ),
 );
 
-/** The platform a launch keeps its waiting writes on: Node's files and `node:sqlite`. */
 const LOCAL_PLATFORM = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
 
-/** One launch of Dana's account over `directory`: a pool whose waiting writes, each sent under `key`, are kept in the local database, and the writes it held at the last quit, to lay back. */
 const launchedOver = (directory: string, key: string) =>
   Effect.gen(function* () {
     const copy = yield* localCopy(yield* sqliteBackend(directory));
@@ -317,7 +310,6 @@ it.effect(
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
       yield* openTask(INVITES);
-      // Answers Sync woke hand the list's and the record's follows their waits for a write's transaction.
       service.live.list.set({}, ["tx-earlier"]);
       yield* nextPoll(settled);
       yield* answered(() => record.set({}, ["tx-earlier"]));
@@ -336,7 +328,6 @@ it.effect(
       assert.equal(description(INVITES)?.description.body, mine);
       assert.equal(description(INVITES)?.updatedAt, EDITED_AT);
 
-      // A teammate's save the record carries before the edit's transaction reads nothing, and the list's row from before it is held over.
       const [edited] = service.tasks;
       assert.ok(edited !== undefined);
 
@@ -356,7 +347,6 @@ it.effect(
       assert.equal(description(INVITES)?.description.body, mine);
       assert.equal(last()?.tasks.find((row) => row.id === INVITES)?.updatedAt, EDITED_AT);
 
-      // Once the record carries the edit's transaction, the save it delivered meanwhile is read.
       yield* answered(() =>
         record.set({ description: [{ taskId: INVITES, savedAt: theirs.updatedAt }] }, ["tx-edit"]),
       );
@@ -442,13 +432,11 @@ it.effect(
           return { harness, store, lists };
         });
 
-      // The first launch reads the list, and keeps it once its stretch ends.
       const first = yield* launch({ ok: true, answer: reachable });
       yield* TestClock.adjust("10 seconds");
       yield* first.harness.settled;
       yield* first.store.quit;
 
-      // The next draws it kept while the service is not answered.
       const second = yield* launch({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED });
       const kept = second.lists().find((read) => read?.rows !== undefined);
       assert.deepEqual(
@@ -462,7 +450,6 @@ it.effect(
       );
       yield* second.store.quit;
 
-      // The service refuses the workspace for good: what the device kept of it goes.
       const refusal = { _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: HOSTED_API_ERROR.NOT_FOUND };
 
       const third = yield* launch({
@@ -483,7 +470,6 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
-/** A task's record's live read as the service reads it from `tasks`: the description marked by its last save, and no pages, calls, or code. */
 function polledRecord(service: FakeService, taskId: string) {
   return polledLive<RecordPart, typeof NOT_FOUND_LIVE>(
     ["description", "pages", "calls", "code"],
@@ -515,7 +501,6 @@ it.effect("a read answering an older save than the held description lands nothin
     const opens = () => service.reads.filter((read) => read === `open:${INVITES}`).length;
     const opened = opens();
 
-    // A later save moves the mark, but the read it asks answers the description from before the edit, as a store behind the save would.
     const { open } = service;
     service.open = (taskId) =>
       Effect.map(open(taskId), (read) => (read.ok ? { ok: true, answer: invites } : read));
@@ -535,7 +520,6 @@ it.effect("a read answering an older save than the held description lands nothin
   }),
 );
 
-/** The instant the live list is read at, which the test's clock is set to. */
 const LIVE_NOW = 1_800_000_000_000;
 
 it.effect(
@@ -557,7 +541,6 @@ it.effect(
         [BILLING, INVITES].toSorted(),
       );
 
-      // Another member deleted the billing task, and nothing else moved.
       yield* listAnswers(service, { tasks: [planRow(INVITES, "Teammate invitations")] });
 
       assert.deepEqual(
@@ -599,7 +582,6 @@ it.effect(
       const wholeReads = service.liveListReads;
       const toldBefore = told.length;
 
-      // The Mac woke: a resume and an unlock land together.
       yield* call(GATEWAY_METHOD.TASKS_RESYNC);
       yield* call(GATEWAY_METHOD.TASKS_RESYNC);
       yield* settled;
@@ -616,7 +598,6 @@ it.effect(
       );
       assert.equal(last()?.live, HOST_LIVE.LIVE);
 
-      // The connection comes back a moment after the wake, which may have read the list before the network was there.
       yield* call(GATEWAY_METHOD.TASKS_REGAINED);
       yield* settled;
       assert.equal(asked.length, before + 2, "a regain reads the list again");

@@ -1,26 +1,3 @@
-/**
- * pick.ts -- which element of a Browser tab's page stands at a point, for a member picking elements to note: a short label as the pointer moves, and on a press what the agent needs to find it, with a crop of it.
- *
- * Both read the page through the live view's own session on the tab's
- * target, at a point in the page's CSS pixels. Chromium's hit test
- * (`DOM.getNodeForLocation`) names the element, which an inspect labels by
- * its tag and its id or first class and boxes by its border. A pick reads
- * more in a world of its own on the page's main frame
- * (`Page.createIsolatedWorld`), so the page's scripts can neither see the
- * read nor bend what it answers: a selector that finds the element alone
- * (a unique id, test id, or label where one stands, else a path of tags,
- * classes, and places from the nearest such ancestor, cut where it is
- * already unique, in the tree it stands in, and after its shadow host's own
- * past ">>>" where it stands in a shadow root), its opening tag, and its words. Its accessible role and
- * name are Chromium's own (`Accessibility.getPartialAXTree`), as the
- * agent's snapshot prints them, and its ref is the one the agent's browser
- * tool names it by. The crop is the element's box with a margin, held to
- * the visible page and drawn no larger than `PICK_CROP.MAX_SIDE`. Nothing
- * read is kept, logged, or traced here: it goes to the member's panel
- * alone (root `AGENTS.md`'s cloud browser line). An element the page's main
- * world cannot reach, one in another frame, answers none.
- */
-
 import { browserRefOf } from "@repo/features/browser-agent-actions";
 import { BROWSER_PICK_BOUNDS, type BrowserLiveBox } from "@repo/features/browser-live-wire";
 import { readEither } from "@repo/wire/effect";
@@ -28,32 +5,26 @@ import { Effect, Result, Schema } from "effect";
 import type { CdpCommand, CdpSession } from "../agents/browser/browser-cdp.js";
 import { EXCESS_KEYS, type UnparsedWireValue } from "../core.js";
 
-/** How a pick's crop is drawn: the margin kept around the element, in CSS pixels, its longest side at most, and its JPEG quality. */
 const PICK_CROP = { MARGIN: 24, MAX_SIDE: 1_024, QUALITY: 75 } as const;
 
-/** The isolated world a pick reads the page in. */
 const PICK_WORLD = "vespin-pick";
 
-/** The tab's target as the live view attached it: the CDP session, the target session its commands go to, and its main frame. */
 export interface PickTarget {
   readonly cdp: CdpSession;
   readonly sessionId: string;
   readonly frameId: string;
 }
 
-/** A point in the page's CSS pixels. */
 export interface PagePoint {
   readonly x: number;
   readonly y: number;
 }
 
-/** What an inspect found: the element's box in the page's CSS pixels, and a label naming it. */
 export interface Inspected {
   readonly box: BrowserLiveBox;
   readonly label: string;
 }
 
-/** What a pick found, its box in the page's CSS pixels. */
 export interface Picked {
   readonly box: BrowserLiveBox;
   readonly ref: string;
@@ -117,12 +88,6 @@ const readAxTree = read(
   }),
 );
 
-/**
- * Called on the element hit, in the pick's own world: its selector, opening
- * tag, and words, its box in the visible page, and the page's scroll and
- * visible size. Note that a field's value is never read, since it may be a
- * password.
- */
 const DESCRIBE = `function () {
   const MAX_SELECTOR = ${BROWSER_PICK_BOUNDS.MAX_SELECTOR_CHARS};
   const MAX_TAG = ${BROWSER_PICK_BOUNDS.MAX_TAG_CHARS};
@@ -191,7 +156,6 @@ const DESCRIBE = `function () {
 const cut = (text: string, most: number) =>
   text.length > most ? `${text.slice(0, most - 1)}…` : text;
 
-/** One command to the tab's target, read by the reader given; none where the browser refused it or answered something else. */
 function ask<A>(
   target: PickTarget,
   command: CdpCommand,
@@ -203,7 +167,6 @@ function ask<A>(
   );
 }
 
-/** The element at a point, by its backend node id, and the frame it stands in where Chromium says; none where the page holds none there. */
 function hitAt(
   target: PickTarget,
   point: PagePoint,
@@ -215,7 +178,6 @@ function hitAt(
   return ask(target, { method: "DOM.getNodeForLocation", params }, readHit);
 }
 
-/** The box a quad of eight numbers bounds. */
 function boxOfQuad(quad: readonly number[]): BrowserLiveBox | undefined {
   if (quad.length !== 8) return undefined;
   const xs = [quad[0] ?? 0, quad[2] ?? 0, quad[4] ?? 0, quad[6] ?? 0];
@@ -226,7 +188,6 @@ function boxOfQuad(quad: readonly number[]): BrowserLiveBox | undefined {
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
-/** A label naming an element by its tag and its id or first class, and its size. */
 function labelOf(localName: string, attributes: readonly string[], box: BrowserLiveBox): string {
   const attributeOf = (name: string) => {
     const at = attributes.findIndex((attribute, index) => index % 2 === 0 && attribute === name);
@@ -242,7 +203,6 @@ function labelOf(localName: string, attributes: readonly string[], box: BrowserL
   return cut(`${localName}${mark} · ${size}`, BROWSER_PICK_BOUNDS.MAX_LABEL_CHARS);
 }
 
-/** The element at a point, boxed and labeled; none where the page holds none there or the browser could not say. */
 export function inspectAt(
   target: PickTarget,
   point: PagePoint,
@@ -270,7 +230,6 @@ export function inspectAt(
   });
 }
 
-/** An element's box in the visible page, and the page's scroll and visible size, as the pick's read answers them. */
 interface Seen {
   readonly left: number;
   readonly top: number;
@@ -282,7 +241,6 @@ interface Seen {
   readonly viewHeight: number;
 }
 
-/** The visible part of an element's box with the crop's margin, in the page's document coordinates, and the scale that draws it no larger than the crop's longest side; none where none of it is visible. */
 function clipOf(seen: Seen) {
   const { MARGIN, MAX_SIDE } = PICK_CROP;
   const left = Math.max(0, seen.left - MARGIN);
@@ -303,7 +261,6 @@ function clipOf(seen: Seen) {
   };
 }
 
-/** The element's accessible role and name, as Chromium's tree has them; empty where it has none. */
 function roleOf(
   target: PickTarget,
   backendNodeId: number,
@@ -323,12 +280,10 @@ function roleOf(
   });
 }
 
-/** The element at a point, with what the agent needs to find it and a crop of it; none where it cannot be read or drawn. */
 export function pickAt(target: PickTarget, point: PagePoint): Effect.Effect<Picked | undefined> {
   return Effect.gen(function* () {
     const hit = yield* hitAt(target, point);
 
-    // Note that an element in another frame is not read, because the page's world places it by its own frame's viewport.
     if (hit === undefined || (hit.frameId !== undefined && hit.frameId !== target.frameId))
       return undefined;
     const { backendNodeId } = hit;
@@ -377,7 +332,6 @@ export function pickAt(target: PickTarget, point: PagePoint): Effect.Effect<Pick
       { concurrency: "unbounded" },
     );
 
-    // Note that base64 spells three bytes in four characters.
     if (
       captured === undefined ||
       (captured.data.length * 3) / 4 > BROWSER_PICK_BOUNDS.MAX_CROP_BYTES

@@ -484,12 +484,13 @@ async function settle(): Promise<void> {
   await act(async () => {
     for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
   });
-  // Note that the people and the automations the host holds reach their queries a tick after they land, unless the test holds them out.
+  // Note that the people and the automations the host holds reach their queries a tick after they land, unless the test holds them out, and the machines the act port answers land a few ticks after they are asked.
   await vi.waitFor(() => {
     const text = document.body.textContent ?? "";
     assert.equal(
       (!membersHeld && text.includes("Reading who they are")) ||
-        (!automationsHeld && /Reading (their|your) automations/u.test(text)),
+        (!automationsHeld && /Reading (their|your) automations/u.test(text)) ||
+        /Reading (their|your) machines/u.test(text),
       false,
     );
   });

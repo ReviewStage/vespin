@@ -1,20 +1,9 @@
-/**
- * repo-pins.ts -- `vespin repo pins`, `pin`, and `unpin`: the repositories the signed-in member pinned in their sidebar.
- *
- * A pin is the member's own, in every workspace, as the sidebar's is
- * (`@repo/features/task-wire`'s `repositoryPinsAnswerSchema`): `pins` reads
- * them through `repositoryPins.list`, newest pinned first, and `pin` and
- * `unpin` are one `repositoryPins.set` each, answering the pins as they then
- * stand. A pin names the repository alone, so it asks GitHub nothing.
- */
-
 import type { RepositoryPin } from "@repo/features/task-wire";
 import { Effect } from "effect";
 import { Argument, Command } from "effect/cli";
 import { answer } from "../output.js";
 import { askService, session } from "../session.js";
 
-/** The pins as every answer prints them: the wire's answer bar the transaction a desktop waits for. */
 function pinsAnswer(pins: readonly RepositoryPin[]) {
   return {
     json: { pins: pins.map(({ repository, pinnedAt }) => ({ repository, pinnedAt })) },
@@ -28,7 +17,6 @@ const repositoryArgument = Argument.String("repository").pipe(
   Argument.withDescription("The repository, as owner/name"),
 );
 
-/** One repository pinned or unpinned, answered with the pins as they then stand. */
 function setPin(repository: string, pinned: boolean) {
   return Effect.gen(function* () {
     const { hosted } = yield* session;

@@ -8,17 +8,9 @@ import {
   type InboxMessage,
 } from "./inbox-wire.js";
 
-/**
- * inbox-settled-asks.test.ts -- an answered ask keeps its card at the head
- * of the reply that answered it, the pick checked, and an ask of words alone
- * is marked answered on its own message instead; a withdrawn ask stays
- * on its own message, nothing picked.
- */
-
 const ASKING = "0c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5";
 const REPLY = "1d2e3f40-5b6c-4d7e-8f90-a1b2c3d4e5f6";
 
-/** The agent's message asking `ask`, answered, and the member's reply that answered it with `answers`. */
 function answeredThread(
   ask: NonNullable<InboxMessage["ask"]>,
   answers: NonNullable<InboxMessage["answers"]>,

@@ -18,7 +18,6 @@ const DIGEST = "6b1d5e3f-9a2c-4d4b-8f8e-3c7a2b9d0e15";
 let marked: boolean[] = [];
 const roots: Root[] = [];
 
-// Note that the failures seen are kept on the account, so each test starts with none seen.
 beforeEach(() => {
   marked = [];
   keepViewChoices();
@@ -31,7 +30,6 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** A run of the account's own automation that failed to start, as main hands the window its newest. */
 function failedRun(
   automationId: string,
   failedAt: number,
@@ -48,7 +46,6 @@ function failedRun(
   };
 }
 
-/** The window's Automations mark, wired as the sidebar wires it. */
 function Harness({
   runs,
   opened,
@@ -61,7 +58,6 @@ function Harness({
   return createElement(Fragment);
 }
 
-/** The harness mounted, and a way to draw it again with the runs and the automation open moved on. */
 function mount(runs: readonly AccountFailedRun[], opened?: string) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -88,7 +84,6 @@ test("the Automations mark stands until each failing automation is opened, stays
   draw(first, undefined);
   assert.equal(marked.at(-1), false);
 
-  // A relaunch reads what the account kept.
   const again = mount(first);
   assert.equal(marked.at(-1), false);
 

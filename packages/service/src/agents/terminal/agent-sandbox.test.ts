@@ -26,23 +26,8 @@ import { keptSandboxTerminals } from "../sandbox-use.js";
 import { AgentSandbox, agentSandboxLayer, SHELL_REFUSAL } from "./agent-sandbox.js";
 import { attachTerminal, RUN_ACTION_EXIT, RUN_ACTION_SIGNAL, TMUX, TMUX_EXIT } from "./tmux.js";
 
-/**
- * A coding agent's sandbox as its Terminal tab reaches it, through `Sandbox`
- * kept in memory, its tmux answering from a script: a stopped sandbox lists no
- * shells and is never woken by a list or a start, a running one's shells are
- * read from tmux in its running session, a shell starts under the id given
- * and is read back, one tmux does not hold is not found, a list tmux could
- * not give is an outage, and a resume, or a tab's attach, wakes a stopped
- * sandbox, by its name, the attach making the tab's shell afresh where it is
- * gone. A GitHub credential is set at the firewall in its shape: an
- * installation's on GitHub's two hosts, a member's own on its repository's
- * paths alone, its record kept in the test's own database under a key ring
- * of the suite's.
- */
-
 const SESSION = "wrun_fixture";
 
-/** The agents' image as a deploy names it, the fixture's. */
 const FIXTURE_IMAGE = {
   reference: Effect.succeed("agent-image:fixture"),
   runner: Effect.succeed([]),
@@ -54,7 +39,6 @@ const SHELL = "8b3c7a1e-2f4d-4c6b-9e0a-1d2f3a4b5c6d";
 const REPOSITORY = "Acme/Relay";
 const MEMBER_TOKEN = "member-token-fixture";
 
-/** The running session of the fixture's sandbox, under an account of its own, whose firewall a credential is set at. */
 const ownSession = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
   yield* Effect.flatMap(Database, (db) =>
@@ -64,14 +48,8 @@ const ownSession = Effect.gen(function* () {
   return { userId, name: SANDBOX, sandboxSessionId: RUNNING_SESSION };
 });
 
-/** A command's end as tmux answers it: its exit, and what it printed. */
 const ran = (exitCode: number, stdout = ""): CommandRun => ({ exitCode, stdout, stderr: "" });
 
-/**
- * The fixture's sandbox as the memory has it: in the status given, none
- * where none is given; tmux listing the shells given, or exiting the code
- * given; the shell check exiting its own code for a shell tmux does not hold.
- */
 function standing(
   status: SandboxStatus | undefined,
   shells: readonly string[] = [],
@@ -80,7 +58,6 @@ function standing(
 ) {
   const sandbox = memorySandbox({
     run: ({ ask }) => {
-      // Every command is `sh -c <script> sh <tmux args>`; the list is the one with none.
       const scriptAt = ask.args.indexOf("-c") + 1;
       const tmuxArgs = ask.args.slice(scriptAt + 2);
 
@@ -89,7 +66,6 @@ function standing(
       if (tmuxArgs[0] === "new-session") return ran(0);
       const named = tmuxArgs.some((arg) => arg.startsWith(`=terminal-${SHELL}`));
 
-      // The shell check exits its own code for a session tmux does not hold, or what a tmux that would not start exits.
       if (ask.args[scriptAt]?.includes("has-session")) return ran(named ? 0 : shellCheckExit);
 
       return ran(named ? 0 : 1);
@@ -117,7 +93,6 @@ function standing(
   return { layer, state: sandbox.state, sandbox };
 }
 
-/** One field as the list prints it: what tmux printed, newline and all, in base64. */
 const field = (value: string) => Buffer.from(`${value}\n`).toString("base64");
 
 const listedShell = (id: string, title: string, command: string) =>
@@ -126,12 +101,6 @@ const listedShell = (id: string, title: string, command: string) =>
 const ACTION = "5b7c1e1a-3f0d-4c55-9a52-0d7f2b9e6a01";
 const ACTION_RUN = { actionId: ACTION, label: "Dev server", command: "pnpm dev", environment: {} };
 
-/**
- * A running sandbox whose tmux holds at most the one run action's session,
- * as tmux would: started by `new-session`, run again by `respawn-pane` only
- * once its process has exited (`exit`), and its process group living through
- * as many probes after a signal as given, forever where none is.
- */
 function actionTmux(probesLived?: number) {
   let started: string | undefined;
   let pane = "0  ";
@@ -143,7 +112,6 @@ function actionTmux(probesLived?: number) {
       const scriptAt = ask.args.indexOf("-c") + 1;
       const rest = ask.args.slice(scriptAt + 2);
 
-      // Note that the list has no arguments, and a signal names its shell and the signal.
       if (rest.length === 2 && ask.args[scriptAt]?.includes("kill -")) {
         if (started === undefined) return ran(RUN_ACTION_EXIT.NO_SESSION);
         sent.push(rest[1] ?? "");
@@ -196,29 +164,17 @@ function actionTmux(probesLived?: number) {
 
   return {
     layer,
-    /** The process exits, its pane standing dead with the dead flag, status, and signal given. */
     exit: (dead: string) => {
       pane = dead;
     },
-    /** The args of each tmux command of the kind asked so far. */
     asked: (kind: string) =>
       sandbox.state.commands.flatMap((command) =>
         command.ask.args.includes(kind) ? [command.ask.args] : [],
       ),
-    /** The signals sent to the action's group, in order. */
     signals: () => [...sent],
   };
 }
 
-/**
- * A sandbox of its own, recorded open for a new account's agent so a tab's
- * hold on it is kept, standing in the status given; its tmux holds the
- * sessions it is given, an ordinary shell's by id, as tmux would: a start
- * under an id it holds is refused, but for a run action's start that ends
- * an ordinary shell under its id first where its script asks tmux to, and
- * the list and the shell check read what it holds. `during` runs as the shell
- * check is asked, with the suite's database.
- */
 function heldTmux(
   status: SandboxStatus,
   ordinary: readonly string[],
@@ -235,7 +191,6 @@ function heldTmux(
     const at = new Date(yield* Clock.currentTimeMillis);
     yield* recordAgentSandboxOpen(agentId, { sandboxName, at, writtenBefore: at });
     const database: Context.Context<DatabaseServices> = yield* Effect.context<DatabaseServices>();
-    // Each session by its shell's id, with the run action it was started for, where it was.
     const sessions = new Map<string, string | undefined>(ordinary.map((id) => [id, undefined]));
 
     const listed = () =>
@@ -295,7 +250,6 @@ function heldTmux(
   });
 }
 
-/** Whether a member holds the sandbox open now. */
 const heldNow = (sandboxName: string) =>
   Effect.flatMap(Clock.currentTimeMillis, (now) => agentSandboxHeld(sandboxName, new Date(now)));
 
@@ -364,9 +318,6 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
     "a running sandbox's ports are the ones its servers listen on, each once, never root's or the browser's, each with what serves it, and tables it could not read are an outage",
     () =>
       Effect.gen(function* () {
-        // The kernel's tables as `cat` prints them, by hand: the sandbox's init on 23456 as root,
-        // the browser's DevTools on 9333, a dev server on 3000 over both families with a connection
-        // to it, and a server on 5173.
         const tables = [
           "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
           "   0: 00000000:5BA0 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 3107 1",
@@ -378,8 +329,6 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
           "   1: 00000000000000000000000000000000:1435 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 4600 1",
         ];
 
-        // Then the listeners the script printed as root: both servers started by one `pnpm dev`, as a
-        // monorepo's are, so each is named by what listens on it, and a line it could not have printed.
         const listeners = [
           "vespin-listeners",
           JSON.stringify({
@@ -466,7 +415,6 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
 
         const first = yield* press(SHELL);
         const again = yield* press(other);
-        // The action's process exits 1, its pane kept, as tmux's `remain-on-exit` leaves it.
         tmux.exit("1 1 ");
         const exited = yield* press(other);
 
@@ -520,7 +468,6 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         yield* TestClock.adjust(Duration.millis(100));
         const stopped = yield* Fiber.join(stopping);
 
-        // A group that ends on TERM, after the first wait, is never killed.
         const willing = actionTmux(1);
         yield* Effect.flatMap(AgentSandbox, (agentSandbox) =>
           agentSandbox.run(SESSION, SHELL, ACTION_RUN),
@@ -544,7 +491,6 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
       Effect.gen(function* () {
         const action = "5b7c1e1a-3f0d-4c55-9a52-0d7f2b9e6a01";
         const run = { actionId: action, label: "Dev server", command: "pnpm dev", environment: {} };
-        // tmux as two presses at once leave it: both list no shell, the other press's start lands first, and this one's start is refused, its name taken.
         let shells: string[] = [];
 
         const sandbox = memorySandbox({
@@ -720,7 +666,6 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
           sandbox.attach(tmux.session, SHELL, {}),
         ).pipe(Effect.provide(tmux.layer));
 
-        // A list begun after the attach, before the relay's PTY has started anything, lets go of every hold whose shell it did not read.
         yield* TestClock.adjust(Duration.seconds(1));
         const listedAt = yield* Clock.currentTimeMillis;
 

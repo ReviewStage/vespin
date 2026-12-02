@@ -1,16 +1,3 @@
-/**
- * workspace-member-tool.ts -- `list_workspace_members`: the members of a coding agent's workspace, each by the mention link a call names a person by.
- *
- * It reads the workspace as the member MCP tool of the same name does,
- * through the one members read (`../accounts/workspace-operations.ts`), as
- * the member who started the agent. Each member is answered with their
- * mention link under the workspace's step (`written-mentions.ts`), the
- * words `inbox_post`'s `to` and a task's `assignee` take as written, so a
- * call names a person from what this answered. Their email is left out,
- * since no call names a person by it; nor are members who left, since no
- * call may name them.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { MENTION_KIND } from "@repo/features/mention-link";
@@ -27,7 +14,6 @@ import {
 } from "./agent-tools.js";
 import { workspaceStepOf, writtenMention } from "./written-mentions.js";
 
-/** Why the members were not listed, in words the model can act on. */
 const WORKSPACE_MEMBERS_REFUSAL = {
   NO_WORKSPACE:
     "Not listed: the member you work for is no longer a member of your workspace, so its " +
@@ -37,7 +23,6 @@ const WORKSPACE_MEMBERS_REFUSAL = {
 
 const LIST_WORKSPACE_MEMBERS_INPUT = Schema.Struct({});
 
-/** `list_workspace_members` as a coding agent is offered it. */
 export const LIST_WORKSPACE_MEMBERS_TOOL = {
   name: AGENT_TOOL.LIST_WORKSPACE_MEMBERS,
   description:
@@ -48,7 +33,6 @@ export const LIST_WORKSPACE_MEMBERS_TOOL = {
   inputSchema: LIST_WORKSPACE_MEMBERS_INPUT,
 } as const;
 
-/** `list_workspace_members`: the caller's workspace's members, read as the member the agent acts for. */
 export function runListWorkspaceMembers(
   call: AgentReadCall,
   _input: UnparsedWireValue,
@@ -82,7 +66,6 @@ export function runListWorkspaceMembers(
             })),
           }),
         ),
-        // Note that the caller's membership was read above, so a refusal here is the store's.
         Effect.catch(() => Effect.succeed(agentToolRejected(WORKSPACE_MEMBERS_REFUSAL.UNREAD))),
       );
     }),

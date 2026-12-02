@@ -8,7 +8,6 @@ import {
   inboxServiceSearch,
 } from "./inbox-service-search.js";
 
-/** A host's act whose every ask is kept, each answered only when the test says so. */
 function heldAsks() {
   const asks: { params: AgentInboxSearchParams; answer: (to: AgentInboxSearchAnswer) => void }[] =
     [];

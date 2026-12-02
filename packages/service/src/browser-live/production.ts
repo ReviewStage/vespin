@@ -1,11 +1,3 @@
-/**
- * production.ts -- the live view's dependencies as the deployment stands them: the tab read and taken over in the store by the tabs contract's rules, the agent's sandbox session from its conversation, its browser through `Sandbox` and the sandbox's PTY, and its hold on the sandbox in the store.
- *
- * Each dependency answers over the services the function's runtime holds,
- * captured once as the service stands, so the relay itself requires none.
- * Nothing a tab shows is logged.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   handBackBrowserTab,
@@ -30,10 +22,8 @@ import { recordedSandboxBeat, recordedSandboxBeatReleased } from "../agents/sand
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import type { BrowserLiveDependencies } from "./relay.js";
 
-/** What the live view's dependencies answer over: the agents' image among it, which a sandbox is made again from. */
 export type BrowserLiveServices = DatabaseServices | HttpClient.HttpClient | AgentImage | Sandbox;
 
-/** The live view's dependencies over the services the runtime holds now. */
 export const browserLiveDependencies: Effect.Effect<
   BrowserLiveDependencies,
   never,
@@ -49,14 +39,12 @@ export const browserLiveDependencies: Effect.Effect<
 
   return {
     readTab: (userId, place, tabId) => run(readBrowserTab(userId, place, tabId)),
-    // Note that the tab was read under the member's reach first, so its agent's conversation is read whoever started it.
     sessionOf: (conversationId) =>
       run(
         Effect.map(standingSessionsNamed([conversationId]), ([session]) =>
           Option.fromUndefinedOr(session?.sessionId),
         ),
       ),
-    // Note that a connection reopens the agent's kept tabs where its browser started afresh.
     browser: {
       connect: (sessionId, conversationId) =>
         connectRestoring(sessionId, conversationId).pipe(
@@ -85,7 +73,6 @@ export const browserLiveDependencies: Effect.Effect<
           holder,
         }),
       ),
-    // Note that the view may have been the sandbox's last hold, with no turn running.
     releaseSandbox: (sessionId, holder) =>
       run(
         Effect.andThen(

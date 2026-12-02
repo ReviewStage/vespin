@@ -32,16 +32,6 @@ import type { HeldKeptStore } from "./held-kept.js";
 import { type PolledLive, polledLive } from "./testing/polled-live.js";
 import { tellingsOf } from "./testing/told-live.js";
 
-/**
- * The automations concern: behind a closed gate nothing is asked of the
- * service, a write's params reach the service as the window named them,
- * the window hears the service's answer whole, and params of the wrong
- * shape are refused before anything travels. What a window holds is laid
- * on its app-state slice as it stands and each time it moves, for the
- * account signed in as it started, until let go for good or signed out.
- * Synthetic ids and words.
- */
-
 const AUTOMATION_ID = "3f0e6f5c-7d1a-4f6e-9a55-1b2c3d4e5f60";
 const WORKSPACE_ID = "workspace-1";
 
@@ -71,7 +61,6 @@ const SUMMARY = {
   createdAt: 1,
 } as const;
 
-/** `SUMMARY` as the list's statement answers its row, with no run yet. */
 const ROW: AutomationsLiveRows["automations"][number] = {
   id: AUTOMATION_ID,
   userId: ACCOUNT_ID,
@@ -132,28 +121,22 @@ type Replies = {
 type Live = {
   readonly list: PolledLive<"automations", typeof LIVE_SIGNED_OUT>;
   readonly workspaceRuns: PolledLive<"runs">;
-  /** What the runs' live read answers first, and what a poll past it answers; not found, and held, where unsaid. */
   runs?: AutomationRunsLiveAnswer;
   runsPolled?: { readonly failure: typeof AUTOMATION_CALL_FAILURE.NOT_FOUND };
-  /** Whether every run of the workspace goes unanswered, as offline, so only what the device kept draws. */
   workspaceRunsUnanswered?: boolean;
 };
 
-/** The service as a script that writes down every ask it hears, as the ask runs. */
 function fakeService(options: { replaceRefused?: boolean } = {}) {
   const asked: unknown[] = [];
 
-  /** The live reads as the service answers them polled (`testing/polled-live.ts`): a workspace's list, every run of it, and one automation's runs. */
   const live: Live = {
     list: polledLive<"automations", typeof LIVE_SIGNED_OUT>(["automations"]),
     workspaceRuns: polledLive<"runs">(["runs"]),
   };
 
-  // A workspace with no automations, and none of their runs, until a test says otherwise.
   live.list.set({ automations: [] });
   live.workspaceRuns.set({ runs: [] });
 
-  /** What a change, a create, and a Run now answer, and what a create waits on before it answers, which a test may replace. */
   const replies: Replies = {
     change: { automation: SUMMARY },
     create: { automation: SUMMARY },
@@ -204,8 +187,7 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
             return poll !== undefined
               ? live.runsPolled === undefined
                 ? Effect.never
-                : // A poll is held a while before it answers, as the service holds one.
-                  Effect.as(Effect.repeat(Effect.yieldNow, { times: 20 }), live.runsPolled)
+                : Effect.as(Effect.repeat(Effect.yieldNow, { times: 20 }), live.runsPolled)
               : Effect.sync(() => {
                   asked.push(["runs-live", params.id, params.userId]);
 
@@ -242,7 +224,6 @@ function subject(
       kernel: {
         runMode: { sendsNetwork: options.sendsNetwork ?? true },
         now: () => 0,
-        // Note that the id the host mints for a new automation is the one the service answers it under.
         createId: () => AUTOMATION_ID,
         hostedServiceBaseUrl: "https://service.example",
         emit: (kind, payload) => emitted.push({ kind, payload }),
@@ -254,21 +235,17 @@ function subject(
       held: options.held,
     }).pipe(Effect.provide(noNetwork));
 
-    /** One window's hold on what `key` names, for the caller's scope. */
     const hold = (key: AutomationFollow) => composer.acts.AUTOMATIONS_FOLLOW.hold(key);
 
-    /** Each time `read`'s slice was told, in order. */
     const toldOf = <Read extends keyof AppAutomationReads>(read: Read) =>
       // SAFETY: the host tells each automations slice whole, as built.
       tellingsOf(emitted, read) as AppAutomationReads[Read][];
 
-    /** What the held reads told the windows' app state, in order. */
     const told = () =>
       emitted.flatMap((each) =>
         each.kind === GATEWAY_EVENT.LIVE_READ_CHANGED ? [each.payload] : [],
       );
 
-    /** The workspace's list as each tell laid it, by its automations' ids and whether each is on, where it held rows. */
     const listed = () =>
       toldOf(LIVE_READ.AUTOMATIONS).flatMap((held) => {
         const automations = held[WORKSPACE_ID]?.rows;
@@ -280,7 +257,6 @@ function subject(
 
     return {
       hold,
-      /** The composer's declared acts, each handed its input as the port reads it. */
       acts: composer.acts,
       asked: service.asked,
       live: service.live,

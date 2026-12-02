@@ -134,6 +134,7 @@ import {
   type AgentChatHold,
   type AgentChatSendRequest,
   type AgentFaceRequest,
+  type AgentInstructionsRequest,
   type AgentMessageRequest,
   type AgentNewestAnswer,
   type AgentOlderAnswer,
@@ -144,6 +145,7 @@ import {
   type AgentStartRequest,
   agentChatSendRequestSchema,
   agentFaceRequestSchema,
+  agentInstructionsRequestSchema,
   agentMessageRequestSchema,
   agentQueueChangeSchema,
   agentRenameRequestSchema,
@@ -1182,6 +1184,25 @@ export class HostedAgentClient {
     request: AgentFaceRequest,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
     const admitted = Result.getOrUndefined(readEither(agentFaceRequestSchema)(request));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return Effect.map(
+      hostedCall(
+        this.#hosted.agents.change,
+        { params: { id: agentId }, body: admitted },
+        { as: AGENT_NOT_FOUND_RENAMES },
+      ),
+      rowWritten,
+    );
+  }
+
+  /** Writes a Manager's instructions whole, answering it as it then stands; instructions the service would refuse by shape are refused here without traveling. */
+  changeInstructions(
+    agentId: string,
+    request: AgentInstructionsRequest,
+  ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(agentInstructionsRequestSchema)(request));
 
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 

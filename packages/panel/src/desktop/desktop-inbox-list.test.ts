@@ -98,13 +98,10 @@ import { waitingOf } from "../testing/tasks-control.js";
 import { newestToastAction, newestToastSays } from "../testing/toast.js";
 import { undoLast } from "../undo-stack.js";
 
-// Landed before any box renders, as the panel lands it after its first paint.
 beforeAll(() => Effect.runPromise(editorBundleLanded));
 
-// The parser an answer's note is drawn through, landed as the panel lands it.
 beforeAll(() => Effect.runPromise(markdownHtmlParserLanded));
 
-/** What the row of the item so titled says of its task's status; none where it wears no status. */
 function rowStatus(page: HTMLElement, title: string): string | undefined {
   return (
     rowNamed(page, title).closest("li")?.querySelector(".inbox-row-task-status")?.textContent ??
@@ -112,11 +109,6 @@ function rowStatus(page: HTMLElement, title: string): string | undefined {
   );
 }
 
-/**
- * The list's head as a reader meets it: the Inbox's name, then each scope
- * its View options offers, the one shown in brackets; the menu is closed
- * again on the scope shown.
- */
 function scopes(page: HTMLElement): string[] {
   openViewOptions(page);
 
@@ -145,7 +137,6 @@ test("the list holds every task's items in one run, the latest changed first, ea
   ]);
 });
 
-/** ⌘-clicks the row of the item so titled, as a Mac's list chooses a row in or out. */
 function commandClick(page: HTMLElement, title: string): void {
   act(() => {
     rowNamed(page, title).dispatchEvent(
@@ -154,7 +145,6 @@ function commandClick(page: HTMLElement, title: string): void {
   });
 }
 
-/** The titles of the rows the list holds chosen, in the order drawn. */
 function picked(page: HTMLElement): string[] {
   return [
     ...page.querySelectorAll<HTMLButtonElement>(".inbox-tasks li button.ui-list-row-main"),
@@ -163,12 +153,10 @@ function picked(page: HTMLElement): string[] {
   );
 }
 
-/** The selection's acts in the list's head, named by how many are chosen, or none while nothing is. */
 function selectionBar(page: HTMLElement): HTMLElement | null {
   return page.querySelector<HTMLElement>(".inbox-tasks .ui-selection-toolbar");
 }
 
-/** The selection's button named `name`, a glyph named by its label. */
 function barButton(page: HTMLElement, name: string): HTMLButtonElement {
   const button = [
     ...(selectionBar(page) ?? assert.fail("the bar stands")).querySelectorAll<HTMLButtonElement>(
@@ -181,7 +169,6 @@ function barButton(page: HTMLElement, name: string): HTMLButtonElement {
   return button;
 }
 
-/** Whether the row of the item so titled says to a reader that it is unread. */
 function rowUnread(page: HTMLElement, title: string): boolean {
   return [...rowNamed(page, title).querySelectorAll(".ui-visually-hidden")].some(
     (each) => each.textContent === "Unread",
@@ -240,7 +227,6 @@ test("an Undo the service does not hear says so, and its Retry takes the resolve
   const { page } = mount({ toasts: true });
   await settle();
   const sent = takenCloses();
-  // The first Undo's take-back fails on its way to the host, as a dropped act port does.
   let dropped = false;
   const previous = fakeActsAnswer();
   fakeActs({
@@ -429,7 +415,6 @@ test("a plan main says changed is read again, so an item answered on another Mac
     ]),
   );
   await settle();
-  // Note that the plan's change stands once it reaches its read's query.
   await vi.waitFor(() =>
     assert.deepEqual(
       listed(page),
@@ -458,7 +443,6 @@ test("a plan main says changed is read again, so an item answered on another Mac
   assert.deepEqual(listed(page), everything);
 });
 
-/** How many rows the list draws. */
 function toDoRows(page: HTMLElement): number {
   return listed(page).length;
 }
@@ -488,7 +472,6 @@ test("the sidebar's Inbox counts what the view the Inbox shows lists, Open and Q
   };
 
   const followed: InboxItem = { ...RETRY, updatedAt: 2_500, unread: true };
-  // Note that the two questions wait on the reader, whose agents asked them, as Questions lists them.
   world.inboxes.set(BILLING.id, [
     { ...THRESHOLD, unread: true, startedBy: READER },
     followed,
@@ -496,13 +479,11 @@ test("the sidebar's Inbox counts what the view the Inbox shows lists, Open and Q
   ]);
   world.inboxes.set(INVITES.id, [{ ...EXPIRY, unread: true, startedBy: READER }, NOTE, THEIRS]);
 
-  // Note that main counts each task's one open ask, never the notice.
   const holding: readonly AppInboxTaskHolding[] = [
     { taskId: BILLING.id, items: 3, toDo: 1, updatedAt: 4_500 },
     { taskId: INVITES.id, items: 3, toDo: 1, updatedAt: 4_000 },
   ];
 
-  // Main lists the open items that wait on the reader, the notice among them, as the service's read does.
   const waiting: readonly AppInboxTask[] = [
     { taskId: BILLING.id, items: [waitingOf(THRESHOLD)] },
     { taskId: INVITES.id, items: [waitingOf(EXPIRY), { ...waitingOf(NOTE), asking: false }] },
@@ -796,7 +777,6 @@ test("the list is resized from its edge between its bounds, and keeps its width 
   assert.equal(width(), 340, "no wider than leaves the item its room");
 });
 
-/** The empty state a column stands, as it reads: its line, or none where the column stands none. */
 function emptyStateIn(page: HTMLElement, column: string): string | null {
   const shown = page.querySelector(column);
   assert.ok(shown, "the column is drawn");
@@ -805,7 +785,6 @@ function emptyStateIn(page: HTMLElement, column: string): string | null {
   return empty === null || shown.hasAttribute("hidden") ? null : (empty.textContent ?? "");
 }
 
-/** The way on an empty state in `column` offers, by its words. */
 function emptyStateAction(page: HTMLElement, column: string): HTMLButtonElement | null {
   return page.querySelector<HTMLButtonElement>(`${column} .ui-empty-state button`);
 }
@@ -874,7 +853,6 @@ test("while the account's feed is first read, the list stands placeholder rows i
   world.feedUnread = false;
   act(() => pushAgain());
   await settle();
-  // Note that the feed's rows stand once they reach its query.
   await vi.waitFor(() => assert.equal(list.querySelector('[aria-busy="true"]') === null, true));
   assert.deepEqual(listed(page), [
     "How is a failed email retried?",
@@ -915,7 +893,6 @@ test("an Inbox opened before the account's task list is read stands placeholder 
   ]);
 });
 
-/** The list's empty state as a reader meets it: its heading, its line, and its one press; none where the list stands none. */
 function listEmpty(page: HTMLElement): readonly (string | null | undefined)[] | null {
   const empty = page.querySelector(".inbox-tasks:not([hidden]) .ui-empty-state");
 
@@ -943,7 +920,6 @@ test("with only settled items, read, Needs you lists no row, the item read still
   assert.equal(emptyStateIn(page, ".inbox-view-items"), null, "the pane says nothing twice");
   assert.equal(readTitle(page), "How is a failed email retried?");
 
-  // One column wide, the item read stands alone with nothing to page to, and its way back, choosing nothing, reaches the empty list.
   layOut(page, 800);
   assert.deepEqual(columnsShown(page), ["item"]);
   assert.equal(pagerOf(page), null);
@@ -1068,7 +1044,6 @@ test("on a phone, a focused row whose item is answered elsewhere leaves the keyb
   const { page } = mount({ chosen: ON_THRESHOLD, room: SHELL_ROOM.NARROW });
   await settle();
 
-  // Open is chosen as a phone chooses it: the ⋯'s View options opens the list's own menu where the ⋯ stood.
   const more = () =>
     page.querySelector<HTMLButtonElement>('.inbox-head button[aria-label="Inbox actions"]') ??
     assert.fail("the ⋯ stands");
@@ -1096,7 +1071,6 @@ test("on a phone, a focused row whose item is answered elsewhere leaves the keyb
   assert.ok(document.activeElement === more(), "the keyboard is on the head's ⋯");
 });
 
-/** Answers the Invites item on another Mac, as main hears of it. */
 async function answerExpiryElsewhere(): Promise<void> {
   world.inboxes.set(INVITES.id, [
     { ...answeredBy(EXPIRY, READER, "Retry once", "", 6_000), updatedAt: 6_000 },
@@ -1132,13 +1106,11 @@ test("on Open, the last pinned task's item answered on another Mac takes Pinned 
   assert.deepEqual(listed(page), ["▸ *Alert at 80%?"]);
 });
 
-/** A read the test answers when it chooses. */
 interface PendingRead {
   readonly promise: Promise<ReadOutcome>;
   readonly settle: (value: AgentInboxAnswerView) => void;
 }
 
-/** A read held until the test settles it. */
 function pending(): PendingRead {
   let settle: PendingRead["settle"] = () => undefined;
 
@@ -1259,7 +1231,6 @@ test("the reader's own open item says to a reader before its time that it needs 
   ]);
 });
 
-/** Whether a row reads as unread: its blue dot, its title in the unread weight, and "Unread" said to a reader, each `?` where only some stand. */
 function unreadOf(page: HTMLElement, title: string): boolean | "?" {
   const row = rowNamed(page, title);
 
@@ -1276,8 +1247,6 @@ function unreadOf(page: HTMLElement, title: string): boolean | "?" {
   return marks.some(Boolean) ? "?" : false;
 }
 
-/** The mark a row's hover offers over its time. */
-/** The row of the item so titled as a reader hears it: its name, then its description. */
 function heardRow(page: HTMLElement, title: string): [string, string] {
   const row = rowNamed(page, title);
 
@@ -1287,7 +1256,6 @@ function heardRow(page: HTMLElement, title: string): [string, string] {
   ];
 }
 
-/** Expire after 7 days? as an unread notice whose message shows its code under its first line. */
 const CODED: InboxItem = {
   ...EXPIRY,
   unread: true,
@@ -1372,7 +1340,6 @@ test("a row's menu and U each mark an item read or unread: Mark as unread on a r
   const { page } = mount({ chosen: ON_THRESHOLD });
   await settle();
   const retry = "How is a failed email retried?";
-  // Note that U acts only on the chosen item, so another row's menu does not name it.
   assert.deepEqual(rowMenu(page, retry), ["Copy link", "—", "Mark as unread", "Remind me"]);
   act(() => menuItem("Mark as unread").click());
   await settle();
@@ -1448,7 +1415,6 @@ test("a mark the service refuses is let go, and the dot stands as the reads hold
 
 test("the view's menu offers Show, Addressed to, and Pinned tasks first alone, and ⌘K's Mark all as read marks every unread item of the listed workspace read and clears the dots alone, what needs you still saying so; with nothing unread ⌘K offers it no more", async () => {
   world.listedWorkspace = ACME;
-  // Note that the unread answered item is a teammate's, so the item standing chosen is the one that needs you, and nothing is read before the mark.
   world.inboxes.set(BILLING.id, [THRESHOLD, { ...RETRY, unread: true, startedBy: TEAMMATE }]);
   world.inboxes.set(INVITES.id, [{ ...EXPIRY, unread: true }]);
   const { page } = mount({ chosen: ON_THRESHOLD });
@@ -1506,7 +1472,6 @@ test("Mark all as read sends one write and asks no task again, since each follow
   assert.deepEqual(taskReads.slice(tasksBefore), []);
 });
 
-/** The chip over the list saying whose items it holds, as a reader meets it: its words and its ×'s name; none where none stands. */
 function whoseChip(page: HTMLElement): readonly (string | null | undefined)[] | null {
   const chip = page.querySelector(".inbox-tasks-chips .ui-chip");
 
@@ -1624,7 +1589,6 @@ test("an item marked read as it opened stays read once another plan's item is ch
   await settle();
   await vi.waitFor(() => assert.deepEqual(world.readMarks, [`read:${THRESHOLD.id}`]));
   await vi.waitFor(() => assert.equal(unreadOf(page, "Alert at 80%?"), false));
-  // The plan's inbox is pushed on the mark, as the host hears it, holding the item read.
   await act(async () =>
     world.main.push(
       { kind: INBOX_SCOPE_KIND.TASK, id: BILLING.id },
@@ -1652,7 +1616,6 @@ test("a mark another window makes later on the same item stands once the plan's 
   await settle();
   await vi.waitFor(() => assert.deepEqual(world.readMarks, [`read:${THRESHOLD.id}`]));
   assert.equal(unreadOf(page, "Alert at 80%?"), false);
-  // The plan's inbox is pushed as the test says: its own mark heard, then another window's.
   const billing = { kind: INBOX_SCOPE_KIND.TASK, id: BILLING.id };
   await act(async () =>
     world.main.push(billing, { items: [{ ...THRESHOLD, unread: false }, RETRY] }),
@@ -1738,7 +1701,6 @@ test("a thread's row says the ask itself while one is open, led by its kind's gl
   );
   assert.equal(needsYouMark(rowNamed(page, CHOSEN.title)), "", "an answered ask waits on nobody");
 
-  // A step ticked in the item's box is counted on its row once another item is chosen.
   act(() => rowNamed(page, STEPS.title).click());
   await settle();
   act(() => itemPane(page).querySelector<HTMLInputElement>("[data-inbox-step] input")?.click());
@@ -1746,7 +1708,6 @@ test("a thread's row says the ask itself while one is open, led by its kind's gl
   await settle();
   assert.deepEqual(rowLines(page, STEPS.title), [true, "2 steps left · Add the secret"]);
 
-  // Mark done pressed in the box ticks every step on the row, as the box shows them.
   act(() => rowNamed(page, STEPS.title).click());
   await settle();
   act(() => askPress(itemPane(page), "Mark done").click());
@@ -1755,14 +1716,12 @@ test("a thread's row says the ask itself while one is open, led by its kind's gl
   assert.deepEqual(rowLines(page, STEPS.title), [true, "Every step ticked · Mark done"]);
 });
 
-/** Types `words` into the list's search, as a reader's keys put them in its field. */
 function searchList(page: HTMLElement, words: string): void {
   const input = page.querySelector<HTMLInputElement>(
     '.inbox-tasks input[aria-label="Search inbox"]',
   );
 
   assert.ok(input, "the search stands open");
-  // Note that the value goes in through the prototype's setter, because React tracks the field's own.
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   act(() => {
     setValue?.call(input, words);
@@ -1770,7 +1729,6 @@ function searchList(page: HTMLElement, words: string): void {
   });
 }
 
-/** The title of the item the pane shows. */
 function paneTitle(page: HTMLElement): string | null | undefined {
   return page.querySelector(".inbox-view-items .inbox-subject-title")?.textContent;
 }
@@ -1873,7 +1831,6 @@ test("the Inbox's head is one row in the list, its search beside its buttons and
   const input = row.querySelector<HTMLInputElement>('input[aria-label="Search inbox"]');
   assert.ok(input, "the search stands before anything is pressed");
 
-  // Note that the retry question is found by its answer's note, which only its thread holds.
   searchList(page, "on-call");
   assert.deepEqual(listed(page), ["How is a failed email retried?"]);
   assert.equal(paneTitle(page), "Alert at 80%?", "the pane keeps the item open");
@@ -1889,7 +1846,6 @@ test("the Inbox's head is one row in the list, its search beside its buttons and
   assert.equal(input.closest("search[hidden]"), null, "the search is back");
   assert.equal(input.value, "on-call", "with its words");
 
-  // Note that an empty list says nothing matched only once the service answers that it found nothing either.
   searchList(page, "zzz");
   assert.deepEqual(listed(page), []);
   assert.ok(page.querySelector(".inbox-tasks")?.textContent?.includes("Searching older items…"));

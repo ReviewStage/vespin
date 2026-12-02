@@ -1,18 +1,5 @@
-/**
- * call-window-presence.ts -- whether the floating call window stands, and where it opens.
- *
- * The call is drawn in one place at a time. While a window of the app has the
- * keyboard, that window draws it: the agent's own controls where it shows
- * the call's agent, its call card anywhere else. Once none does (another app
- * in front, the app hidden or its window closed), the floating window draws
- * the same card over whatever is in front, for as long as a call stands.
- * Nothing here calls Electron, so the rule is read and tested as the plain
- * decision it is.
- */
-
 import type { WebContents } from "electron";
 
-/** The card's window, its shadow's room included, and its gap from the screen's corner. */
 export const CALL_WINDOW_BOUNDS = { WIDTH: 264, HEIGHT: 92, INSET: 8 } as const;
 
 export interface CallWindowPoint {
@@ -20,13 +7,11 @@ export interface CallWindowPoint {
   readonly y: number;
 }
 
-/** A display's work area: the screen less the menu bar and the Dock. */
 export interface CallWindowArea extends CallWindowPoint {
   readonly width: number;
   readonly height: number;
 }
 
-/** What the presence shows and hides; the window service's `CallWindow`. */
 export interface CallWindowSurface {
   show(): void;
   hide(): void;
@@ -41,12 +26,6 @@ function holds(area: CallWindowArea, point: CallWindowPoint): boolean {
   );
 }
 
-/**
- * Where the window opens: where the developer last left it, while that place
- * is still wholly on some display, and otherwise the bottom-left corner of
- * the main display, where the card sits in the app's own window. A display
- * unplugged since is how a remembered place stops being on screen.
- */
 export function callWindowPosition(input: {
   saved: CallWindowPoint | undefined;
   workAreas: readonly CallWindowArea[];
@@ -62,11 +41,6 @@ export function callWindowPosition(input: {
   };
 }
 
-/**
- * The decision, held over what moves it: whether a call stands, and which
- * panel, if any, has the keyboard. The surface is told only when the answer
- * changes.
- */
 export class CallWindowPresence {
   readonly #surface: CallWindowSurface;
   #calling = false;
@@ -87,7 +61,6 @@ export class CallWindowPresence {
     this.#decide();
   }
 
-  /** A blur arriving late from a panel that has already handed the keyboard to another changes nothing. */
   panelBlurred(panel: WebContents): void {
     if (this.#focused === panel) this.#focused = undefined;
     this.#decide();
