@@ -1,17 +1,20 @@
-import { isKeptComment, KNIP_TAG } from "./rules.ts";
+import { isKeptComment, JSDOC_TYPE_TAG, KNIP_TAG } from "./rules.ts";
 
 export type Span = { readonly start: number; readonly end: number };
 
+export type Comment = Span & { readonly breaksLine: boolean };
+
 export type Scan = {
-  readonly comments: readonly Span[];
+  readonly comments: readonly Comment[];
   readonly enclosures: readonly Span[];
+  readonly typedByJsdoc: boolean;
 };
 
 type Edit = { start: number; end: number; text: string };
 
 type Cut = Edit & { line: boolean };
 
-type Unit = Span & { readonly exact: boolean };
+type Unit = Span & { readonly exact: boolean; readonly breaksLine: boolean };
 
 type Stripped = { readonly text: string; readonly removed: number };
 
@@ -65,6 +68,7 @@ const removableUnits = (source: string, scan: Scan) => {
 
     if (
       isKeptComment(text) ||
+      (scan.typedByJsdoc && BLOCK_COMMENT.test(text) && JSDOC_TYPE_TAG.test(text)) ||
       (previous !== undefined && continuesRun(source, previous, comment))
     ) {
       kept.push(comment);
@@ -90,7 +94,7 @@ const removableUnits = (source: string, scan: Scan) => {
 
     if (outside.length === units.length) continue;
     units.length = 0;
-    units.push(...outside, { ...enclosure, exact: true });
+    units.push(...outside, { ...enclosure, exact: true, breaksLine: false });
   }
 
   const removed = scan.comments.length - kept.length;
@@ -143,7 +147,8 @@ const cutFor = (source: string, mask: Uint8Array, unit: Unit): Cut => {
   const end = before < unit.start ? unit.end : after;
   const separator = !isSpace(source[end]) && needsSeparator(source[start - 1], source[end]);
 
-  if (source.slice(start, end).includes("\n")) return { start, end, text: "\n", line: false };
+  if (unit.breaksLine && source.slice(start, end).includes("\n"))
+    return { start, end, text: "\n", line: false };
 
   return { start, end, text: separator ? " " : "", line: false };
 };

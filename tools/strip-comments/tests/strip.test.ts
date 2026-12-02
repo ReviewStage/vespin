@@ -80,6 +80,12 @@ describe("strippedSource", () => {
     expect(await stripped(path, source)).toBe(expected);
   });
 
+  it("adds no line break where a multi-line CSS comment stood inside a selector", async () => {
+    expect(await stripped("a.css", "button/* note\n*/.active { color: red; }\n")).toBe(
+      "button.active { color: red; }\n",
+    );
+  });
+
   it.each([
     ["<p>Hello {/* note */}<b>world</b></p>;\n", "<p>Hello <b>world</b></p>;\n"],
     ["<p>\n  Hello\n  {/* note */}\n  world\n</p>;\n", "<p>\n  Hello\n  {}\n  world\n</p>;\n"],
@@ -117,6 +123,33 @@ describe("strippedSource", () => {
         "export const d = 1;",
         "",
       ].join("\n"),
+    );
+  });
+
+  it.each([
+    [
+      "a.mjs",
+      "/** Reads it. @param {unknown} value */\nexport const read = (value) => /** @type {string} */ (value); // gone\n",
+      "/** Reads it. @param {unknown} value */\nexport const read = (value) => /** @type {string} */ (value);\n",
+    ],
+    [
+      "a.ts",
+      "/** Reads it. @param value the input */\nexport const read = (value: unknown) => value;\n",
+      "export const read = (value: unknown) => value;\n",
+    ],
+  ])(
+    "keeps JSDoc types only where they type a JavaScript file (%s)",
+    async (path, source, expected) => {
+      expect(await stripped(path, source)).toBe(expected);
+    },
+  );
+
+  it("reads each Swift file afresh, whatever the file before it left in the parser", async () => {
+    const source = "// gone\nimport A\n\n#if !EXTENSION\n  import B\n#endif\n";
+
+    await stripped("first.swift", source);
+    expect(await stripped("second.swift", source)).toBe(
+      "import A\n\n#if !EXTENSION\n  import B\n#endif\n",
     );
   });
 
