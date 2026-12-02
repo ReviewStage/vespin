@@ -200,8 +200,6 @@ type Live = {
   runsPolled?: { readonly failure: typeof AUTOMATION_CALL_FAILURE.NOT_FOUND };
   /** Whether every run of the workspace goes unanswered, as offline, so only what the device kept draws. */
   workspaceRunsUnanswered?: boolean;
-  /** What the workspace's runs' first answer waits on, as an answer slow to arrive; none answers at once. */
-  workspaceRunsAnswering?: Effect.Effect<void>;
 };
 
 /** The service as a script that writes down every ask it hears, as the ask runs. */
@@ -281,9 +279,7 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
 
             return poll !== undefined
               ? live.workspaceRuns.poll(poll.after)
-              : Effect.map(live.workspaceRunsAnswering ?? Effect.void, () =>
-                  live.workspaceRuns.first(),
-                );
+              : Effect.sync(() => live.workspaceRuns.first());
           default:
             return assert.fail(`no script answers the live read ${read.name}`);
         }
@@ -603,40 +599,37 @@ it.effect(
     }),
 );
 
-/** A workspace's kept runs: one of the automation the tests refuse, one of another, laid in `held` as a launch before kept them. */
-function keepWorkspaceRuns(held: HeldKeptStore) {
-  const other = "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e";
-
-  const kept: readonly AutomationWorkspaceRun[] = [
-    { ...RUN, automation: { id: AUTOMATION_ID, name: "Refused" } },
-    { ...RUN, id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f", automation: { id: other, name: "Kept" } },
-  ];
-
-  return Effect.as(
-    keptHeld(held, {
-      read: "automationWorkspaceRuns",
-      version: 1,
-      entries: 1,
-      keyOf: (workspaceId: string) => workspaceId,
-      schema: Schema.Array(automationWorkspaceRunSchema),
-      keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
-      rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
-    }).keep(WORKSPACE_ID, kept),
-    other,
-  );
-}
+/** The workspace's runs kept as a launch before kept them: one of the automation the tests refuse, and one of another. */
+const KEPT_WORKSPACE_RUNS: readonly AutomationWorkspaceRun[] = [
+  { ...RUN, automation: { id: AUTOMATION_ID, name: "Refused" } },
+  {
+    ...RUN,
+    id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+    automation: { id: "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e", name: "Other" },
+  },
+];
 
 const WORKSPACE_RUNS = { kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id: WORKSPACE_ID } as const;
 
 it.effect.each([
-  { order: "laid after", first: RUNS, second: WORKSPACE_RUNS },
   { order: "held before", first: WORKSPACE_RUNS, second: RUNS },
+  { order: "laid after", first: RUNS, second: WORKSPACE_RUNS },
 ])(
-  "a workspace's kept runs $order an automation's refusal leave that automation's runs out",
+  "a workspace's kept runs $order the refusal of one of its automations' runs are let go, on the page and on the disk",
   ({ first, second }) =>
     Effect.gen(function* () {
       const held = heldInMemory();
-      const other = yield* keepWorkspaceRuns(held);
+
+      yield* keptHeld(held, {
+        read: "automationWorkspaceRuns",
+        version: 1,
+        entries: 1,
+        keyOf: (workspaceId: string) => workspaceId,
+        schema: Schema.Array(automationWorkspaceRunSchema),
+        keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
+        rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
+      }).keep(WORKSPACE_ID, KEPT_WORKSPACE_RUNS);
+
       const { hold, toldOf, live } = yield* subject({ held });
       live.workspaceRunsUnanswered = true;
       yield* hold(first);
@@ -645,58 +638,8 @@ it.effect.each([
       yield* settled;
 
       const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
-      assert.equal(drawn?.kept, true, "the workspace's kept runs drew");
-      assert.deepEqual(
-        drawn?.rows?.map((run) => run.automation.id),
-        [other],
-      );
-    }),
-);
-
-it.effect(
-  "a workspace's live runs naming an automation refused earlier draw its runs again, as the reader was given access back",
-  () =>
-    Effect.gen(function* () {
-      const { hold, toldOf, live } = yield* subject();
-      yield* hold(RUNS);
-      yield* settled;
-
-      live.workspaceRuns.set({
-        runs: [{ ...STARTING_RUN, automationId: AUTOMATION_ID, automationName: "Back" }],
-      });
-
-      yield* hold(WORKSPACE_RUNS);
-      yield* settled;
-
-      const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
-      assert.deepEqual(
-        drawn?.rows?.map((run) => run.automation.id),
-        [AUTOMATION_ID],
-      );
-    }),
-);
-
-it.effect(
-  "a workspace's runs read asked before an automation's refusal and answered after it gives none of its runs back",
-  () =>
-    Effect.gen(function* () {
-      const { hold, toldOf, live } = yield* subject();
-      const answering = yield* Deferred.make<void>();
-      live.workspaceRunsAnswering = Deferred.await(answering);
-
-      live.workspaceRuns.set({
-        runs: [{ ...STARTING_RUN, automationId: AUTOMATION_ID, automationName: "Late" }],
-      });
-
-      yield* hold(WORKSPACE_RUNS);
-      yield* settled;
-      yield* hold(RUNS);
-      yield* settled;
-      yield* Deferred.succeed(answering, undefined);
-      yield* settled;
-
-      const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
-      assert.deepEqual(drawn?.rows, []);
+      assert.equal(drawn?.rows, undefined, "no run of the workspace stands");
+      assert.equal(held.json("automationWorkspaceRuns", WORKSPACE_ID), undefined);
     }),
 );
 

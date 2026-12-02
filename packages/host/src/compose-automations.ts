@@ -169,14 +169,14 @@ function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRun
 
 /**
  * Each workspace's runs last read, kept in `store` by the workspace, whole,
- * as an automation's are (`keptRuns`). Note that one laid back leaves out
- * the runs of every automation the service refused this session
- * (`refusedHere`), deleted or no longer the reader's, so a workspace's kept
- * history never shows what that automation's own refused history let go.
+ * as an automation's are (`keptRuns`). Note that one holding a run of an
+ * automation the service refused this session (`refusedHere`) is let go
+ * rather than laid back, so a reader who lost that automation never sees
+ * its runs again; the workspace's next live answer builds its runs anew.
  */
 function keptWorkspaceRuns(
   store: HeldKeptStore,
-  refusedHere: ReadonlyMap<string, number>,
+  refusedHere: ReadonlySet<string>,
 ): HeldKept<string, readonly AutomationWorkspaceRun[]> {
   const kept = keptHeld(store, {
     read: "automationWorkspaceRuns",
@@ -191,24 +191,12 @@ function keptWorkspaceRuns(
   return {
     ...kept,
     loaded: (workspaceId) =>
-      Effect.map(kept.loaded(workspaceId), (runs) =>
-        runs?.filter((run) => !refusedHere.has(run.automation.id)),
+      Effect.flatMap(kept.loaded(workspaceId), (runs) =>
+        runs?.some((run) => refusedHere.has(run.automation.id)) === true
+          ? Effect.as(kept.forget(workspaceId), undefined)
+          : Effect.succeed(runs),
       ),
   };
-}
-
-/** The automations whose runs the service refused this session, each by when on one clock, beside when each workspace's runs read was asked on it. */
-interface Refusals {
-  readonly refusedHere: Map<string, number>;
-  /** The clock's next instant, which a refusal and a read's asking each take. */
-  readonly next: () => number;
-}
-
-/** No automation refused yet, and the clock at its start. */
-function refusalsHere(): Refusals {
-  let now = 0;
-
-  return { refusedHere: new Map(), next: () => ++now };
 }
 
 /** The bytes of randomness in a webhook secret the host mints, as many as the service's own. */
@@ -266,29 +254,11 @@ function automationFollows(
   asked: Asked,
   waits: Waits,
   lists: Held["lists"],
-  refusals: Refusals,
+  refusedHere: Set<string>,
 ): AutomationFollows {
-  const { refusedHere } = refusals;
   const { kernel, client } = dependencies;
-  /** Each workspace's runs as their follow stands, by the workspace, so an automation refused meanwhile is taken out of those already held. */
+  /** Each workspace's runs as their follow stands, by the workspace, so a refusal lets go of those holding the refused automation's runs. */
   const workspaceRunsHeld = new Map<string, HeldAnswers<readonly AutomationWorkspaceRun[]>>();
-
-  /** `runs` without those of an automation refused this session. */
-  const unrefused = (runs: readonly AutomationWorkspaceRun[]) =>
-    runs.filter((run) => !refusedHere.has(run.automation.id));
-
-  /** Takes `automationId`'s runs out of every workspace's runs held now, kept or live, as its own history is refused. */
-  const refuseInWorkspaces = (automationId: string) => {
-    refusedHere.set(automationId, refusals.next());
-
-    for (const held of workspaceRunsHeld.values()) {
-      const runs = held.rows();
-
-      if (runs?.some((run) => run.automation.id === automationId) === true) {
-        held.redrawn(unrefused(runs));
-      }
-    }
-  };
 
   /** A live read for the account the follow started for, or refused as signed out where it started for nobody. */
   const sealed = <Answer>(
@@ -353,9 +323,16 @@ function automationFollows(
                 ),
               take,
               unanswered: answers.unanswered,
-              // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is, and no kept workspace history draws its runs again this session.
+              // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is, and so is every workspace's runs holding its runs, which the next live answer builds anew.
               gone: () => {
-                refuseInWorkspaces(automationId);
+                refusedHere.add(automationId);
+
+                for (const held of workspaceRunsHeld.values()) {
+                  if (held.rows()?.some((run) => run.automation.id === automationId) === true) {
+                    held.refused();
+                  }
+                }
+
                 answers.refused();
               },
               onTxWait: wait.onTxWait,
@@ -367,10 +344,7 @@ function automationFollows(
       const userId = dependencies.accountId();
       const wait = handing(waits[AUTOMATION_FOLLOW.WORKSPACE_RUNS], workspaceId);
 
-      /** When the read whose answer was last taken was asked, on the refusals' clock. */
-      let answeredAsked = 0;
-
-      // Note that the follow is known while it stands, and every history it draws leaves out the runs of an automation refused this session, as a kept one laid back does.
+      // Note that the follow is known while it stands, so an automation refused meanwhile lets go of it where it holds that automation's runs.
       return Effect.scoped(
         Effect.flatMap(
           Effect.andThen(
@@ -386,43 +360,20 @@ function automationFollows(
             historyAtEdges(
               automationWorkspaceRunsOfLiveRows,
               automationWorkspaceRunsGraceEdge,
-              (runs) => answers.answered(unrefused(runs)),
+              answers.answered,
             ),
           ),
           (take) =>
             followAutomationRead(AUTOMATION_WORKSPACE_RUNS_READ.rows, {
-              // Note that each read notes when it was asked, so its answer is known as asked before or after a refusal.
               live: (poll, after) =>
-                Effect.suspend(() => {
-                  const asked = refusals.next();
-
-                  return Effect.tap(
-                    sealed(userId, (user) =>
-                      client.liveRead(
-                        AUTOMATION_WORKSPACE_RUNS_READ,
-                        { workspaceId, userId: user },
-                        poll ? { after } : undefined,
-                      ),
-                    ),
-                    () =>
-                      Effect.sync(() => {
-                        answeredAsked = asked;
-                      }),
-                  );
-                }),
-              // Note that a live answer asked after a refusal is the service's word on what the reader sees now, so an automation it names again, its reader given access back, is refused here no longer; one asked before it, arriving late, gives nothing back.
-              take: (rows) =>
-                Effect.suspend(() => {
-                  for (const run of rows.runs) {
-                    const refusedAt = refusedHere.get(run.automationId);
-
-                    if (refusedAt !== undefined && refusedAt < answeredAsked) {
-                      refusedHere.delete(run.automationId);
-                    }
-                  }
-
-                  return take(rows);
-                }),
+                sealed(userId, (user) =>
+                  client.liveRead(
+                    AUTOMATION_WORKSPACE_RUNS_READ,
+                    { workspaceId, userId: user },
+                    poll ? { after } : undefined,
+                  ),
+                ),
+              take,
               unanswered: answers.unanswered,
               // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is.
               gone: () => answers.refused(),
@@ -454,10 +405,9 @@ export function composeAutomations(
     };
 
     const lists: Held["lists"] = new Map();
-    /** The automations whose runs the service refused this session, which no workspace history draws again until a read asked after it names them. */
-    const refusals = refusalsHere();
-    const { refusedHere } = refusals;
-    const follows = automationFollows(dependencies, asked, waits, lists, refusals);
+    /** The automations whose runs the service refused this session, whose workspace's kept runs are let go rather than laid back. */
+    const refusedHere = new Set<string>();
+    const follows = automationFollows(dependencies, asked, waits, lists, refusedHere);
     const follow = AUTOMATION_FOLLOWS.AUTOMATIONS_FOLLOW;
 
     // Note that each held read is keyed by one id, its slice laid whole as it moves.
