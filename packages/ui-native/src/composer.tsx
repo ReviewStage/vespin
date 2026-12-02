@@ -1248,7 +1248,8 @@ function useOneLine(props: ComposerProps): boolean {
  * accessibility sizes the pill stands what is picked, the model chip, on a
  * line of its own under the field's, at its end, as the box's row stands it
  * over its presses there, so neither the field's words ("Send…") nor the
- * model's name ("Op…") is cut to a word. Note that the field keeps this one
+ * model's name ("Op…") is cut to a word, but for a box standing on one line
+ * in a short window (`oneLine`), whose one row is the point. Note that the field keeps this one
  * parent whatever stands beside or under it, so nothing a holder gives or
  * takes away, nor a press or the chip's line coming and going, draws it
  * anew and lets go of its keyboard.
@@ -1256,12 +1257,15 @@ function useOneLine(props: ComposerProps): boolean {
 function FieldLine({
   props,
   parts,
+  oneLine = false,
 }: {
   readonly props: ComposerProps;
   readonly parts: ComposerParts;
+  /** Whether a box stands on one line in the pill's slots (`useOneLine`), as in a short window with the keyboard up, where what is picked stays on the field's line rather than standing a line under it. */
+  readonly oneLine?: boolean | undefined;
 }) {
   const pill = props.look !== COMPOSER_LOOK.BOX;
-  const large = useAccessibilitySize();
+  const large = useAccessibilitySize() && !oneLine;
   const calling = parts.call !== null;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
   const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
@@ -1321,7 +1325,7 @@ export function Composer(props: ComposerProps) {
       above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
     >
-      <FieldLine props={standing} parts={parts} />
+      <FieldLine props={standing} parts={parts} oneLine={oneLine} />
     </GlassBar>
   );
 }
