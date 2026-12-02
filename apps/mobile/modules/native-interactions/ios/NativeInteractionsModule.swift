@@ -1080,7 +1080,7 @@ private final class HoldsPlaceView: UIView {
   /// The collection view watched, and what watches its offset and its content's size.
   private weak var list: UICollectionView?
   private var watches: [NSKeyValueObservation] = []
-  /// The topmost row on the screen, and how far below the visible top its top stood when last seen.
+  /// The row kept, the one whose field holds the keyboard or else the topmost on the screen, and how far below the visible top its top stood when last seen.
   private weak var anchor: UICollectionViewCell?
   private var anchorTop: CGFloat = 0
   /// The list's rows as its caller keys them, and the kept row as they name it; none where the list hands no keys.
@@ -1143,12 +1143,27 @@ private final class HoldsPlaceView: UIView {
   private func mark() {
     guard !moving, let list else { return }
     let visibleTop = list.contentOffset.y + list.adjustedContentInset.top
-    let top = list.visibleCells
+    let top = focusedRow(in: list) ?? list.visibleCells
       .filter { $0.frame.maxY > visibleTop }
       .min { $0.frame.minY < $1.frame.minY }
     anchor = top
     anchorTop = (top?.frame.minY ?? 0) - list.contentOffset.y
     kept = top.flatMap { list.indexPath(for: $0) }.flatMap { keptRow(at: $0, in: list) }
+  }
+
+  /// The row on the screen whose field holds the keyboard, such as a feed card whose box the reader types in; none where no field of the list's holds it.
+  ///
+  /// Note that the row the reader types in is the one held while they type,
+  /// rather than the topmost, since rows between the two drawn anew or
+  /// measured as the field's words change would otherwise carry the field
+  /// away from under the reader's eyes, the keyboard up; the field's own
+  /// row growing is `keepsFieldInView`'s.
+  private func focusedRow(in list: UICollectionView) -> UICollectionViewCell? {
+    guard let field = UIResponder.vespinFirst() as? UIView, field.isDescendant(of: list) else { return nil }
+    var ancestor = field.superview
+    while let current = ancestor, !(current is UICollectionViewCell) { ancestor = current.superview }
+    guard let cell = ancestor as? UICollectionViewCell, list.visibleCells.contains(cell) else { return nil }
+    return cell
   }
 
   /// The keyed list's one section, and its rows as the caller's keys name them, where the list stands as those keys say; none otherwise.
