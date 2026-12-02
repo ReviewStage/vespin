@@ -66,9 +66,11 @@ env:
 # A file opens its diff on a screen of its own, drawn natively: each row is
 # heard as its line numbers and its words.
 - eraseText
-# Note that the search closes from its ✕, named Close on iOS 27 and Cancel
-# before it.
-- tapOn: "Close|Cancel"
+# Note that an iPhone's search closes from its ✕, named Close on iOS 27 and
+# Cancel before it, while an iPad's field has none and stays, its words erased.
+- tapOn:
+    text: "Close|Cancel"
+    optional: true
 - tapOn: "resend.ts"
 - extendedWaitUntil:
     visible: ".*fresh expiry.*"

@@ -125,12 +125,13 @@ export function PullRequestFilesScreen() {
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       >
-        {/* Note that the field stands under the title rather than tucking away, as the relation picker's does, so the bar follows the list and the rows pass under the field inside the system's hard scroll edge (`searchStands`); and never as a button in the bar, because on an iPad the bar's button stood over the split view's detail and opened the sidebar's Search tasks in its place. */}
+        {/* Note that the field stands under the title rather than tucking away, as the relation picker's does, so the bar follows the list and the rows pass under the field inside the system's hard scroll edge (`searchStands`); never as a button in the bar, because on an iPad the bar's button stood over the split view's detail and opened the sidebar's Search tasks in its place; and the bar stays while one searches, as a tab root's does, since an iPad's field has no Cancel to bring back the ⋯ it hid. */}
         <Stack.SearchBar
           placeholder={FILES_WORDS.FIND}
           placement="stacked"
           allowToolbarIntegration={false}
           hideWhenScrolling={false}
+          hideNavigationBar={false}
           onChangeText={(event) => setSearch(event.nativeEvent.text)}
           onCancelButtonPress={() => setSearch("")}
         />
