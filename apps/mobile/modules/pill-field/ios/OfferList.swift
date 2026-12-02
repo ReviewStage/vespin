@@ -342,7 +342,14 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
     return host
   }()
 
-  var shown: Bool { host.presentingViewController != nil }
+  /// Whether the field wants the list standing; it may still be on its way up or waiting for a dismissal to finish.
+  private var wanted = false
+
+  /// Whether a dismissal is still animating, during which the popover cannot be presented again.
+  private var closing = false
+
+  /// Whether the list stands, or is on its way to standing, as the field asked last.
+  var shown: Bool { wanted }
 
   override init() {
     super.init()
@@ -359,10 +366,25 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
 
   /// Stands the list over `field`, from the view controller holding it.
   func show(over field: UIView) {
-    guard !shown, let presenter = viewController(holding: field), presenter.presentedViewController == nil else { return }
+    guard !wanted else { return }
+    wanted = true
     anchor = field
+    // Note that a list asked for while its dismissal still animates stands once that finishes (`hide`), since UIKit presents nothing over a popover on its way out.
+    guard !closing else { return }
+    present()
+  }
+
+  /// Presents the popover from the view controller holding the field; a field no controller holds wants nothing.
+  private func present() {
+    guard let field = anchor, let presenter = viewController(holding: field), presenter.presentedViewController == nil else {
+      wanted = false
+      return
+    }
     host.modalPresentationStyle = .popover
-    guard let popover = host.popoverPresentationController else { return }
+    guard let popover = host.popoverPresentationController else {
+      wanted = false
+      return
+    }
     popover.sourceView = field
     popover.sourceRect = field.bounds
     popover.permittedArrowDirections = [.down]
@@ -373,8 +395,16 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   }
 
   func hide() {
-    guard shown else { return }
-    host.dismiss(animated: true)
+    guard wanted else { return }
+    wanted = false
+    guard !closing, host.presentingViewController != nil else { return }
+    closing = true
+    host.dismiss(animated: true) { [weak self] in
+      guard let self else { return }
+      self.closing = false
+      // Note that a list asked for again while it closed, as a match a Backspace brings back, stands now.
+      if self.wanted { self.present() }
+    }
   }
 
   /// The popover's size: as wide as the field, as tall as its rows as measured, else guessed, within the room over the field.
@@ -403,6 +433,7 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   }
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    wanted = false
     onLetGo?()
   }
 }
