@@ -16,6 +16,7 @@
  * `NEVER`.
  */
 
+import type { FailureFacts } from "@repo/features/failure-facts";
 import type { AppHostRead } from "./app-state.js";
 
 /** Where a held read stands, as a screen draws it. */
@@ -38,7 +39,12 @@ export type HeldRead<Value> =
       readonly standing: typeof HELD_STANDING.KEPT | typeof HELD_STANDING.LIVE;
       readonly value: Value;
     }
-  | { readonly standing: typeof HELD_STANDING.NEVER | typeof HELD_STANDING.NEVER_FAILED };
+  | { readonly standing: typeof HELD_STANDING.NEVER }
+  | {
+      readonly standing: typeof HELD_STANDING.NEVER_FAILED;
+      /** What failed beneath the read, where it said, which a failure's report files under (the network's, or the app's). */
+      readonly cause?: FailureFacts;
+    };
 
 /** Never read, and still being read; the same object each time, so a screen memoized on it holds still. */
 const NEVER: HeldRead<never> = { standing: HELD_STANDING.NEVER };
@@ -46,7 +52,7 @@ const NEVER: HeldRead<never> = { standing: HELD_STANDING.NEVER };
 /** Never read, and its read failed; the same object each time. */
 const NEVER_FAILED: HeldRead<never> = { standing: HELD_STANDING.NEVER_FAILED };
 
-/** What `read` stands as to a screen: its rows, kept or live, wherever it holds them; otherwise never read, failed where its read failed. A read not yet held is never read. */
+/** What `read` stands as to a screen: its rows, kept or live, wherever it holds them; otherwise never read, failed where its read failed, with what failed beneath it where the read said. A read not yet held is never read. */
 export function heldRead<Rows>(read: AppHostRead<Rows> | undefined): HeldRead<Rows> {
   if (read?.rows !== undefined) {
     return {
@@ -55,7 +61,11 @@ export function heldRead<Rows>(read: AppHostRead<Rows> | undefined): HeldRead<Ro
     };
   }
 
-  return read?.failed === true ? NEVER_FAILED : NEVER;
+  if (read?.failed !== true) return NEVER;
+
+  return read.cause === undefined
+    ? NEVER_FAILED
+    : { standing: HELD_STANDING.NEVER_FAILED, cause: read.cause };
 }
 
 /** The value `read` holds, kept or live; none where it holds none. */
