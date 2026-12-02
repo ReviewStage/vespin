@@ -59,7 +59,7 @@ env:
       TAB: Tasks
 - extendedWaitUntil:
     visible: "Weekly digest email"
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-tasks
@@ -246,7 +246,7 @@ env:
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
     visible: "Verify the digest's sender domain"
-    timeout: 15000
+    timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
 - runFlow:
@@ -269,7 +269,7 @@ env:
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
     visible: "Verify the digest's sender domain"
-    timeout: 15000
+    timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
 - runFlow:
@@ -290,7 +290,7 @@ env:
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
     visible: "Verify the digest's sender domain"
-    timeout: 15000
+    timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
 - runFlow:

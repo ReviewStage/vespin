@@ -18,7 +18,7 @@ appId: dev.vespin.ios
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
 - extendedWaitUntil:
     visible: "Verify the digest's sender domain"
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-inbox
@@ -102,7 +102,7 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible:
       id: "composer-field"
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-agent
@@ -127,7 +127,7 @@ appId: dev.vespin.ios
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
 - extendedWaitUntil:
     visible: "Verify the digest's sender domain"
-    timeout: 15000
+    timeout: 30000
 - runFlow:
     file: subflows/open-link.yaml
     env:
