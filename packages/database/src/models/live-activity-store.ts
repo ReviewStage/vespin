@@ -38,7 +38,7 @@ import { turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { PushDeviceToken } from "./push-device-store.js";
-import { agentReachableBy } from "./workspace-store.js";
+import { agentReachableBy, taskReachableBy } from "./workspace-store.js";
 
 type LiveActivityEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -393,7 +393,7 @@ const findRunningAgentTurns = SqlSchema.findAll({
     ),
 });
 
-/** Where each of the account's agents named stands toward a Manager: what it is, its task's Manager, and the agent that started it. */
+/** Where each of the account's agents named stands toward a Manager: what it is, its task's Manager where the account reaches the task (`taskReachableBy`), and the agent that started it. */
 const findAgentPlaces = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, agentIds: Schema.Array(Schema.String) }),
   Result: Schema.Struct({
@@ -414,7 +414,8 @@ const findAgentPlaces = SqlSchema.findAll({
           startedByAgentId: agentTable.startedByAgentId,
         })
         .from(agentTable)
-        .leftJoin(task, eq(task.id, agentTable.taskId))
+        // Note that a task the account no longer reaches, such as one moved to a repository only its owner's token reaches, names no Manager to it.
+        .leftJoin(task, and(eq(task.id, agentTable.taskId), taskReachableBy(userId)))
         .where(and(eq(agentTable.userId, userId), inArray(agentTable.id, [...agentIds]))),
     ),
 });
@@ -567,8 +568,10 @@ export function listRunningAgentTurns(
 /**
  * The Manager each of the account's agents named works under, by the
  * agent's id, as every surface places it (`managerOfAgent`): its task's
- * Manager, else the Manager that started it, each only where the account
- * sees it, so a Manager on a teammate's own GitHub token is none to them; a
+ * Manager, where the account reaches the task, else the Manager that
+ * started it, each only where the account sees it, so a Manager on a
+ * teammate's own GitHub token, or a task gone out of the account's reach,
+ * tells it of none; a
  * Manager is its own. An agent under none, or another account's, is left
  * out.
  */

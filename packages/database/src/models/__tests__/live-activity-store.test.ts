@@ -153,13 +153,14 @@ it.layer(getTestDB())("the live activity store", (it) => {
   );
 
   it.effect(
-    "an agent works under its task's Manager where the account sees it, and no account reads another's agents' Managers",
+    "an agent works under its task's Manager where the account sees it and reaches the task, and no account reads another's agents' Managers",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
         const { owner, other } = yield* openAccounts;
         const seen = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, new Date(1_000_000));
         const unseen = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, new Date(2_000_000));
+        const unreached = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, new Date(3_000_000));
 
         const [ownTask] = yield* db
           .select({ workspaceId: task.organizationId })
@@ -168,14 +169,21 @@ it.layer(getTestDB())("the live activity store", (it) => {
 
         assert.ok(ownTask);
         const ownManager = yield* managerIn(owner, ownTask.workspaceId);
-        const theirManager = yield* managerIn(other, yield* openWorkspace(other));
+        const theirWorkspace = yield* openWorkspace(other);
+        const theirManager = yield* managerIn(other, theirWorkspace);
         yield* db.update(task).set({ managerAgentId: ownManager }).where(eq(task.id, seen.taskId));
         // Note that the store admits no Manager of another workspace, so the row is written as a stale one would stand.
         yield* db
           .update(task)
           .set({ managerAgentId: theirManager })
           .where(eq(task.id, unseen.taskId));
-        const agentIds = [seen.agentId, unseen.agentId];
+
+        // Note that a task the account no longer reaches, here one moved to a workspace it is no member of, keeps naming a Manager the account sees.
+        yield* db
+          .update(task)
+          .set({ organizationId: theirWorkspace, managerAgentId: ownManager })
+          .where(eq(task.id, unreached.taskId));
+        const agentIds = [seen.agentId, unseen.agentId, unreached.agentId];
 
         assert.deepEqual(
           [...(yield* readAgentManagers(owner, agentIds))].map(([agentId, manager]) => [
