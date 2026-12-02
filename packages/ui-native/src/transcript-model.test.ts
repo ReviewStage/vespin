@@ -1835,6 +1835,40 @@ describe("a step's card", () => {
     ]);
   });
 
+  it("closes before a pull request an open fold holds, which stands as its own card", () => {
+    const opened = {
+      id: "opened",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        LOOK,
+        {
+          type: "tool-open_pull_request",
+          toolCallId: "pull",
+          state: "output-available",
+          input: { title: "Resend an expired invite" },
+          output: { number: 131, url: "https://github.com/ada/relay/pull/131" },
+        },
+        { ...LOOK, toolCallId: "look-after" },
+      ],
+      finishedAt: 1,
+    } as const;
+
+    const closed = transcriptItems([opened], { ...READING, toggles: NO_TOGGLES });
+
+    const unfolded = transcriptItems([opened], {
+      ...READING,
+      toggles: pressed(NO_TOGGLES, closed, TRANSCRIPT_ITEM.FOLD),
+    });
+
+    // Note that the rows after it are still the fold's, so their card stands a step further in.
+    expect(carded(unfolded)).toEqual([
+      [TRANSCRIPT_ITEM.FOLD, CALL_GROUP_PLACE.FIRST, 0],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.LAST, 0],
+      [TRANSCRIPT_ITEM.PULL_REQUEST, undefined, undefined],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.ALONE, 1],
+    ]);
+  });
+
   it("closes on a call waiting on the reader, whose answer stands in a card of its own after it", () => {
     const items = transcriptItems([WORK], {
       ...READING,

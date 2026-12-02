@@ -127,6 +127,7 @@ import {
   CALL_GROUP_PLACE,
   CALL_STANDING,
   CARD_LEAD,
+  type CallGroupPlace,
   type CallStanding,
   type CardLead,
   type ChatInboxReply,
@@ -2653,9 +2654,24 @@ function RowBody({
   }
 }
 
-/** Whether a call's answer stands in a card of its own after its step's card, as round 4's approval card stands (screen 3): a call held for the reader's answer in a card, which its step's card closes on (`inCallGroups`); else its answer stands under its line. */
+/** The places in a step's card that close it, after which a card of its own may stand. */
+const CLOSES_CARD: ReadonlySet<CallGroupPlace> = new Set([
+  CALL_GROUP_PLACE.LAST,
+  CALL_GROUP_PLACE.ALONE,
+]);
+
+/**
+ * Whether a call's answer stands in a card of its own after its step's card,
+ * as round 4's approval card stands (screen 3): a call held for the reader's
+ * answer whose step's card closes on it, as the model closes it on a call
+ * waiting (`inCallGroups`); else its answer stands under its line inside the
+ * card. Note that the card's place decides, not the answer's waiting alone,
+ * because an answer on its way still waits here after the service took the
+ * call off the waiting list, and an approval card between two slices of one
+ * card would split it.
+ */
 function heldApart(item: TranscriptItem, held: HeldCall): boolean {
-  return held.waiting && item.group !== undefined;
+  return held.waiting && item.group !== undefined && CLOSES_CARD.has(item.group.place);
 }
 
 /**

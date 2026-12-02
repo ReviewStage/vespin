@@ -2326,16 +2326,16 @@ const STEP_ROWS: ReadonlySet<TranscriptItem["kind"]> = new Set([
   TRANSCRIPT_ITEM.THOUGHT,
 ]);
 
-/** Whether `next` stands in the step `first` opens: in the same turn's same work, held deeper in one of its folds, or one more of its rows beside it; never past the last row, and never a notice or a row seated otherwise than the card (`standsUnderWriter`), such as a worker's usage limit an open fold holds, which stands at the margin, its card's edge with it. */
+/** Whether `next` stands in the step `first` opens: one more of its calls, workers, to-do lists, folds or thoughts, in the same turn's same work, beside it or held deeper in one of its folds; never past the last row, and never any other row at any depth, such as the agent's words, a pull request's card, or a notice an open fold holds, nor one seated otherwise than the card (`standsUnderWriter`), each of which closes the card. */
 function inStep(first: TranscriptItem, next: TranscriptItem | undefined): boolean {
-  if (next === undefined || next.kind === TRANSCRIPT_ITEM.NOTICE) return false;
+  if (next === undefined || !STEP_ROWS.has(next.kind)) return false;
 
   if (standsUnderWriter(next) !== standsUnderWriter(first)) return false;
 
   if (next.place.message !== first.place.message || next.place.work !== first.place.work)
     return false;
 
-  return next.depth > first.depth || (next.depth === first.depth && STEP_ROWS.has(next.kind));
+  return next.depth >= first.depth;
 }
 
 /** Where the row at `at` of a card of `count` rows stands in it. */
@@ -2375,7 +2375,7 @@ function stepEnd(
 /**
  * The items with each step's calls in one card, as round 4 stands an
  * agent's work (`CallGroup`): a run of its calls, workers, to-do lists and
- * folds, the thoughts between them, and whatever an open fold among them
+ * folds, the thoughts between them, and the same an open fold among them
  * holds, each row marked with where it stands in the card. Note that each
  * row stays an item of its own, so the list still draws, recycles and lazily
  * reads them one by one, the card drawn slice by slice; that a run of
