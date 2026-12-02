@@ -146,6 +146,14 @@ function EditSkill({
     select: useCallback(heldSkill(workspace.id, skillId), [workspace.id, skillId]),
   });
 
+  const { data: skillsKept = false } = useQuery({
+    ...appStateQuery,
+    select: useCallback(
+      (state: AppStateSnapshot) => state[LIVE_READ.INSTALLED_SKILLS][workspace.id]?.kept === true,
+      [workspace.id],
+    ),
+  });
+
   // Note that the skill is read afresh each time Edit opens and kept for no later page, since a read held from before a save would write the old words back.
   const read = useQuery({
     queryKey: [SKILL_READ_QUERY, skillId],
@@ -172,6 +180,25 @@ function EditSkill({
   if (held !== undefined) return <SkillForms workspace={workspace} editing={held} />;
 
   const failed = read.isError || (read.data !== undefined && "failure" in read.data);
+
+  // Note that an edit waiting on the skills' live read over those the phone kept offers to read them again, since a refresh that fails leaves the kept skills standing and says nothing, and the edit would otherwise wait on it for good.
+  if (!failed && content !== undefined && summary === undefined && skillsKept) {
+    return (
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <EmptyState
+          title={readingWords("the skill")}
+          symbol={GLYPH.SKILL}
+          action={{
+            label: TRY_AGAIN_WORDS,
+            onPress: () =>
+              void acts[ACT_KIND.INSTALLED_SKILLS_RETRY]({ workspaceId: workspace.id }).catch(
+                (cause: unknown) => console.error("Reading the skills again did not go.", cause),
+              ),
+          }}
+        />
+      </Screen>
+    );
+  }
 
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>

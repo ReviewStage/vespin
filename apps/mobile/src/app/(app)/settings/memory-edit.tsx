@@ -20,6 +20,7 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
+  TRY_AGAIN_WORDS,
   useColors,
   useFailureNotices,
   WordsField,
@@ -230,6 +231,16 @@ function MemoryEditor({
             symbol={GLYPH.FAILED}
             readFailed
             retry={() => void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(retryLost)}
+          />
+        ) : reading && held.standing === HELD_STANDING.KEPT ? (
+          // Note that an edit waiting on the live read over memories the phone kept offers to read them again, since a refresh that fails leaves the kept memories standing and says nothing, and the edit would otherwise wait on it for good.
+          <EmptyState
+            title={MEMORY_PAGE_WORDS.READING}
+            symbol={MEMORY_SYMBOL}
+            action={{
+              label: TRY_AGAIN_WORDS,
+              onPress: () => void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(retryLost),
+            }}
           />
         ) : reading ? (
           <EmptyState title={MEMORY_PAGE_WORDS.READING} symbol={MEMORY_SYMBOL} loading />
