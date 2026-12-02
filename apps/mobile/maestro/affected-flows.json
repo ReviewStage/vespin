@@ -65,14 +65,17 @@
           "apps/mobile/src/app/(app)/_layout.tsx",
           "apps/mobile/src/app/_layout.tsx",
           "apps/mobile/src/menu-commands/",
+          "apps/mobile/src/screens/agent-screens.tsx",
           "apps/mobile/src/screens/app-sidebar.tsx",
           "apps/mobile/src/screens/place-columns.tsx",
+          "apps/mobile/src/screens/task-screens.tsx",
           "apps/mobile/src/sheet-stack.tsx",
           "apps/mobile/src/sidebar-",
           "apps/mobile/src/split-",
           "apps/mobile/src/stack-column-bar.tsx",
           "apps/mobile/src/surface-open.ts",
           "apps/mobile/src/tab-",
+          "packages/ui-native/src/dock-chips.tsx",
           "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
@@ -243,13 +246,13 @@
         "apps/mobile/src/tasks/",
         "apps/mobile/src/app/(app)/(tabs)/(tasks)/",
         "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/tasks/page",
-        "apps/mobile/src/screens/task-screens.tsx",
         "apps/mobile/src/screens/task-missing.tsx",
         "apps/mobile/src/sidebar-tasks.ts",
         "packages/ui-native/src/task-row"
       ],
       "flows": ["tasks", "tasks-headers"]
     },
+    { "paths": ["apps/mobile/src/screens/task-screens.tsx"], "flows": ["tasks", "tasks-headers", "search"] },
     {
       "paths": [
         "apps/mobile/src/tasks/tree-",
