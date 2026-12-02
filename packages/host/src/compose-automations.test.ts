@@ -24,18 +24,21 @@ import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  type AutomationWorkspaceRun,
+  automationWorkspaceRunSchema,
 } from "@repo/features/automation-wire";
 import { LIVE_POLL_URL, LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { entityPool } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Deferred, Duration, Effect, Exit, Fiber, Scope } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import type { AppAutomationReads } from "./app-state.js";
 import { type AutomationsClient, composeAutomations } from "./compose-automations.js";
 import type { HeldKeptStore } from "./held-kept.js";
+import { keptHeld } from "./held-kept.js";
 import { type PolledLive, polledLive } from "./testing/polled-live.js";
 import { tellingsOf } from "./testing/told-live.js";
 
@@ -195,6 +198,8 @@ type Live = {
   /** What the runs' live read answers first, and what a poll past it answers; not found, and held, where unsaid. */
   runs?: AutomationRunsLiveAnswer;
   runsPolled?: { readonly failure: typeof AUTOMATION_CALL_FAILURE.NOT_FOUND };
+  /** Whether every run of the workspace goes unanswered, as offline, so only what the device kept draws. */
+  workspaceRunsUnanswered?: boolean;
 };
 
 /** The service as a script that writes down every ask it hears, as the ask runs. */
@@ -270,6 +275,8 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
                   return live.runs ?? { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND };
                 });
           case AUTOMATION_WORKSPACE_RUNS_READ.name:
+            if (live.workspaceRunsUnanswered === true) return Effect.never;
+
             return poll !== undefined
               ? live.workspaceRuns.poll(poll.after)
               : Effect.sync(() => live.workspaceRuns.first());
@@ -589,6 +596,48 @@ it.effect(
       assert.equal(tellings[0]?.[AUTOMATION_ID]?.kept, true, "the kept runs drew first");
       assert.deepEqual(tellings.at(-1), { [AUTOMATION_ID]: { failed: true } });
       assert.equal(held.json("automationRuns", AUTOMATION_ID), undefined);
+    }),
+);
+
+it.effect(
+  "a workspace's kept runs leave out those of an automation the service refused this session",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+      const OTHER_AUTOMATION = "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e";
+
+      const kept: readonly AutomationWorkspaceRun[] = [
+        { ...RUN, automation: { id: AUTOMATION_ID, name: "Refused" } },
+        {
+          ...RUN,
+          id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+          automation: { id: OTHER_AUTOMATION, name: "Kept" },
+        },
+      ];
+
+      yield* keptHeld(held, {
+        read: "automationWorkspaceRuns",
+        version: 1,
+        entries: 1,
+        keyOf: (workspaceId: string) => workspaceId,
+        schema: Schema.Array(automationWorkspaceRunSchema),
+        keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
+        rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
+      }).keep(WORKSPACE_ID, kept);
+
+      const { hold, toldOf, live } = yield* subject({ held });
+      live.workspaceRunsUnanswered = true;
+      yield* hold(RUNS);
+      yield* settled;
+      yield* hold({ kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id: WORKSPACE_ID });
+      yield* settled;
+
+      const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
+      assert.equal(drawn?.kept, true, "the workspace's kept runs drew");
+      assert.deepEqual(
+        drawn?.rows?.map((run) => run.automation.id),
+        [OTHER_AUTOMATION],
+      );
     }),
 );
 

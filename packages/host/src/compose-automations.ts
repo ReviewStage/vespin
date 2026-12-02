@@ -167,11 +167,18 @@ function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRun
   });
 }
 
-/** Each workspace's runs last read, kept in `store` by the workspace, whole, as an automation's are (`keptRuns`). */
+/**
+ * Each workspace's runs last read, kept in `store` by the workspace, whole,
+ * as an automation's are (`keptRuns`). Note that one laid back leaves out
+ * the runs of every automation the service refused this session
+ * (`refusedHere`), deleted or no longer the reader's, so a workspace's kept
+ * history never shows what that automation's own refused history let go.
+ */
 function keptWorkspaceRuns(
   store: HeldKeptStore,
+  refusedHere: ReadonlySet<string>,
 ): HeldKept<string, readonly AutomationWorkspaceRun[]> {
-  return keptHeld(store, {
+  const kept = keptHeld(store, {
     read: "automationWorkspaceRuns",
     version: 1,
     entries: KEPT_RUN_HISTORIES,
@@ -180,6 +187,14 @@ function keptWorkspaceRuns(
     keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
     rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
   });
+
+  return {
+    ...kept,
+    loaded: (workspaceId) =>
+      Effect.map(kept.loaded(workspaceId), (runs) =>
+        runs?.filter((run) => !refusedHere.has(run.automation.id)),
+      ),
+  };
 }
 
 /** The bytes of randomness in a webhook secret the host mints, as many as the service's own. */
@@ -237,6 +252,7 @@ function automationFollows(
   asked: Asked,
   waits: Waits,
   lists: Held["lists"],
+  refusedHere: Set<string>,
 ): AutomationFollows {
   const { kernel, client } = dependencies;
 
@@ -303,8 +319,11 @@ function automationFollows(
                 ),
               take,
               unanswered: answers.unanswered,
-              // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is.
-              gone: () => answers.refused(),
+              // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is, and no kept workspace history draws its runs again this session.
+              gone: () => {
+                refusedHere.add(automationId);
+                answers.refused();
+              },
               onTxWait: wait.onTxWait,
             }),
         ),
@@ -363,7 +382,9 @@ export function composeAutomations(
     };
 
     const lists: Held["lists"] = new Map();
-    const follows = automationFollows(dependencies, asked, waits, lists);
+    /** The automations whose runs the service refused this session, which no kept workspace history draws again. */
+    const refusedHere = new Set<string>();
+    const follows = automationFollows(dependencies, asked, waits, lists, refusedHere);
     const follow = AUTOMATION_FOLLOWS.AUTOMATIONS_FOLLOW;
 
     // Note that each held read is keyed by one id, its slice laid whole as it moves.
@@ -392,7 +413,10 @@ export function composeAutomations(
         gate,
         follow: follows[AUTOMATION_FOLLOW.WORKSPACE_RUNS],
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_WORKSPACE_RUNS),
-        kept: dependencies.held === undefined ? undefined : keptWorkspaceRuns(dependencies.held),
+        kept:
+          dependencies.held === undefined
+            ? undefined
+            : keptWorkspaceRuns(dependencies.held, refusedHere),
       }),
     });
 
