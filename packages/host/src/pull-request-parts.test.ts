@@ -294,14 +294,20 @@ const HELD = { workspaceId: WORKSPACE, repository: "acme/relay", number: 42 } as
 
 /** The account's disk as the held reads keep their answers on it, in memory, each read's answers by their name. */
 function memoryHeldKept(): HeldKeptStore {
-  const rows = new Map<string, string>();
+  const rows = new Map<string, { readonly version: number; readonly json: string }>();
 
-  const nameOf = (name: { read: string; version: number; key: string }) =>
-    JSON.stringify([name.read, name.version, name.key]);
+  const placeOf = (name: { read: string; key: string }) => JSON.stringify([name.read, name.key]);
 
   return {
-    loaded: (name) => Effect.sync(() => rows.get(nameOf(name))),
-    kept: (name, json) => Effect.sync(() => void rows.set(nameOf(name), json)),
+    loaded: (name) =>
+      Effect.sync(() => {
+        const row = rows.get(placeOf(name));
+
+        return row?.version === name.version ? row.json : undefined;
+      }),
+    kept: (name, json) =>
+      Effect.sync(() => void rows.set(placeOf(name), { version: name.version, json })),
+    forgotten: (name) => Effect.sync(() => void rows.delete(placeOf(name))),
   };
 }
 
@@ -453,7 +459,7 @@ it.effect(
 );
 
 it.effect(
-  "a refusal that the reader may no longer read a pull request takes the place of what was read and kept before, on the screen and on the disk at once, while the window still holds it",
+  "a refusal that the reader may no longer read a pull request takes the place of what was read before on the screen, and lets go of its kept copy at once, while the window still holds it",
   () =>
     Effect.gen(function* () {
       const held = memoryHeldKept();
@@ -467,6 +473,13 @@ it.effect(
       const open = yield* repositorySubject(new Set(), { held, denied: access });
       yield* open.parts.hold(part);
       yield* settled;
+      // Note that an answer is kept once its stretch of answers settles, so the clock is moved past it.
+      yield* TestClock.adjust(Duration.seconds(30));
+      yield* settled;
+
+      const between = yield* repositorySubject(new Set(), { held, silent: true });
+      yield* Effect.scoped(Effect.andThen(between.parts.hold(part), settled));
+      assert.equal(read(between)?.[WORKSPACE]?.["acme/relay"]?.["42"]?.kept, true);
       access.denied = true;
       yield* open.parts.retry(part);
       yield* settled;
@@ -474,12 +487,10 @@ it.effect(
         [WORKSPACE]: { "acme/relay": { "42": { rows: denied } } },
       });
 
-      // Note that the window still holds the pull request, as a process ended with its screen open leaves it.
+      // Note that the window still holds the pull request, as a process ended with its screen open leaves it, so nothing kept is drawn at the next launch, which reads it anew.
       const after = yield* repositorySubject(new Set(), { held, silent: true });
       yield* after.parts.hold(part);
       yield* settled;
-      assert.deepEqual(read(after), {
-        [WORKSPACE]: { "acme/relay": { "42": { rows: denied, kept: true } } },
-      });
+      assert.equal(read(after), undefined);
     }),
 );
