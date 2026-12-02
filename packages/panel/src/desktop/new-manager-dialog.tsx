@@ -8,9 +8,11 @@
  * the service picks one no other Manager of the workspace wears unless the
  * member picks one, which then stands whoever else wears it; its Machine, where it runs, New task's
  * Runs on chip on the member's last pick (`runs-on.tsx`); and its model and effort, the
- * agent box's model chip on the account's default until one is picked. It
- * asks no charter: the Manager introduces itself on its first turn, and no
- * repositories, since every Manager works in its workspace's. Create
+ * agent box's model chip on the account's default until one is picked; and
+ * its Instructions, folded away until opened, which its every turn carries,
+ * none where they are left empty. The Manager introduces itself on its
+ * first turn, and asks no repositories, since every Manager works in its
+ * workspace's. Create
  * makes it in the sidebar's workspace (`AGENTS_CREATE_MANAGER`), which the
  * live task list then carries to the Managers list, and opens the new Manager's page; a refusal stands
  * in the card saying why, with what was picked kept for another try, under
@@ -38,15 +40,21 @@ import {
   CHIP_LOOK,
   CHIP_WIDTH,
   DIALOG_TONE,
+  DISCLOSURE_BODY,
   Dialog,
   DialogActions,
+  Disclosure,
+  DisclosureBody,
+  DisclosureSummary,
   ErrorState,
   FormField,
   Spinner,
   Stack,
+  TextArea,
   TextField,
   useConfirmDialog,
 } from "@repo/ui";
+import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -106,6 +114,13 @@ const CARD_WORDS = {
 const FACE_PICKED_FOR_YOU =
   "One no other Manager here wears is picked for you, unless you choose one.";
 
+/** What the folded Instructions field says: its fold's line, its name, and what it holds while empty. */
+const INSTRUCTIONS_WORDS = {
+  SUMMARY: "Instructions (optional)",
+  LABEL: "Instructions",
+  PLACEHOLDER: "What it owns, how it works, who to ask…",
+} as const;
+
 /** What a Manager's card draws its Model row from: the choice standing, how it changes, and the catalog it is picked from. */
 export interface ManagerCardModel {
   readonly choice: ModelChoice | undefined;
@@ -133,6 +148,7 @@ function ManagerCard({
   face,
   machine,
   model,
+  instructions,
 }: {
   form: FormDialog;
   field: React.RefObject<HTMLInputElement | null>;
@@ -148,6 +164,8 @@ function ManagerCard({
     readonly onChoose: (deviceId: string | undefined) => void;
   };
   model: ManagerCardModel;
+  /** The instructions typed, empty for none, and how typing changes them. */
+  instructions: { readonly value: string; readonly onChange: (next: string) => void };
 }): React.JSX.Element {
   const words = CARD_WORDS;
   const [facePicking, setFacePicking] = useState(false);
@@ -242,6 +260,23 @@ function ManagerCard({
             )
           }
         </FormField>
+        <Disclosure>
+          <DisclosureSummary>{INSTRUCTIONS_WORDS.SUMMARY}</DisclosureSummary>
+          <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
+            <ReplayMask>
+              <TextArea
+                label={INSTRUCTIONS_WORDS.LABEL}
+                placeholder={INSTRUCTIONS_WORDS.PLACEHOLDER}
+                maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+                disabled={form.settling}
+                value={instructions.value}
+                onChange={instructions.onChange}
+                rows={4}
+                grow
+              />
+            </ReplayMask>
+          </DisclosureBody>
+        </Disclosure>
       </Stack>
     </Dialog>
   );
@@ -267,6 +302,7 @@ export function useNewManagerDialog({
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
   const [face, setFace] = useState<ManagerFace | undefined>(undefined);
+  const [instructions, setInstructions] = useState("");
 
   const field = useRef<HTMLInputElement | null>(null);
   // Note that one key stands for each request, so a Create sent again unchanged after no answer makes one Manager.
@@ -321,6 +357,8 @@ export function useNewManagerDialog({
         effort: choice.effort,
         // Note that a face is sent only once picked, so one left alone is the service's pick.
         ...(face === undefined ? undefined : { face }),
+        // Note that instructions are sent only once typed, so a Manager made without them keeps none.
+        ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
       });
 
       if (!("agent" in answer)) return refused(createFailureWords(answer.failure));
@@ -395,6 +433,13 @@ export function useNewManagerDialog({
         readModels: newTask.readModels,
         defaultRead: drawnDefault,
       }}
+      instructions={{
+        value: instructions,
+        onChange: (next) => {
+          setInstructions(next);
+          changed();
+        },
+      }}
     />
   );
 
@@ -406,6 +451,7 @@ export function useNewManagerDialog({
       setName("");
       setPicked(undefined);
       setFace(undefined);
+      setInstructions("");
       // Note that the devices and the catalog are read as the card opens, so Machine and Model list them as they stand.
       newTask.readModels();
       confirm.ask();

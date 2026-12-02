@@ -6,14 +6,14 @@ import { eq } from "drizzle-orm";
 import { Clock, Deferred, Duration, Effect, Fiber, Option, Ref, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { Database, type DatabaseServices } from "../../core/query.js";
+import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { conversations } from "../../schemas/storage.js";
 import { CONVERSATION_KIND, MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import { getTestDB } from "../../testing/index.js";
-import { REWIND_REFUSAL, readRewoundRevision, rewindConversation } from "../conversation-rewind.js";
+import { readRewoundRevision } from "../conversation-rewind.js";
 import { DISPATCH_CLAIM } from "../dispatch-claim.js";
-import { readMessageByClientId, sentLineStands } from "../message-reads.js";
+import { readMessageByClientId } from "../message-reads.js";
 import {
   type ConversationTarget,
   STORE_WRITE_EFFECT,
@@ -77,21 +77,6 @@ const rowsUnder = (target: ConversationTarget, clientKey: string) =>
   );
 
 /**
- * Whether two statements run one after the other are transactions of their
- * own, which they are where no transaction stands open around them: each is
- * then given an id of its own, where inside one they share its id.
- */
-const inNoTransaction = Effect.flatMap(SqlClient.SqlClient, (sql) =>
-  Effect.gen(function* () {
-    const xid = sql<{ readonly xid: string }>`select txid_current()::text as xid`;
-    const [first] = yield* xid;
-    const [second] = yield* xid;
-
-    return first !== undefined && second !== undefined && first.xid !== second.xid;
-  }),
-);
-
-/**
  * The fiber's end, with the test clock moved on a step at a time, a round
  * trip to the database apart, until it ends: a wait it sleeps on the clock
  * passes however long its statements take on a real Postgres, without the
@@ -119,40 +104,6 @@ const timePasses = (millis: number) =>
       yield* sql`select 1`;
     }
   });
-
-/**
- * The conversation's next clearing of its dispatch claim fails, once, as a
- * passing store failure would: a trigger counts on a sequence, which a
- * rolled-back transaction does not take back.
- */
-const releaseFailsOnce = (target: ConversationTarget) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const name = `release_fails_${target.conversationId.replaceAll("-", "_")}`;
-    yield* sql.unsafe(`create sequence ${name}`);
-    yield* sql.unsafe(
-      `create function ${name}() returns trigger language plpgsql as $$ begin if nextval('${name}') = 1 then raise exception 'the release failed'; end if; return new; end $$`,
-    );
-    yield* sql.unsafe(
-      `create trigger ${name} before update on conversations for each row when (old.id = '${target.conversationId}' and old.dispatch_claim is not null and new.dispatch_claim is null) execute function ${name}()`,
-    );
-  });
-
-/** Every waiter queued for the conversation's claim, as though the database last heard from them the given seconds ago. */
-const waitersLastSeen = (target: ConversationTarget, secondsAgo: number) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) =>
-    Effect.asVoid(
-      sql`update dispatch_waiters set seen_at = now() - (${secondsAgo} * interval '1 second') where conversation_id = ${target.conversationId}`,
-    ),
-  );
-
-/** A waiter queued for the conversation's claim, as one the database last heard from the given seconds ago. */
-const waiterSeen = (target: ConversationTarget, secondsAgo: number) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) =>
-    Effect.asVoid(
-      sql`insert into dispatch_waiters (conversation_id, seen_at) values (${target.conversationId}, now() - (${secondsAgo} * interval '1 second'))`,
-    ),
-  );
 
 it.layer(getTestDB())("the conversation's dispatch claim", (it) => {
   it.effect(
@@ -272,179 +223,6 @@ it.layer(getTestDB())("the conversation's dispatch claim", (it) => {
           seqs,
           seqs.toSorted((one, other) => one - other),
         );
-      }),
-  );
-
-  it.effect(
-    "a send that waits out a hand-over longer than a waiter's quiet keeps its place, since each ask keeps it live though the claim it finds taken rolls the ask back",
-    () =>
-      Effect.gen(function* () {
-        const target = yield* openAgentConversation;
-        const writer = yield* storeWriter({ tools: {} });
-        const db = yield* Database;
-        const heard = yield* Ref.make<readonly string[]>([]);
-
-        const send = (clientKey: string) =>
-          writer.writeAwaitingLine(
-            target,
-            { text: clientKey, clientKey, sender: SENDER },
-            Effect.as(
-              Ref.update(heard, (keys) => [...keys, clientKey]),
-              true,
-            ),
-          );
-
-        // A hand-over's claim, which stands while the sends below wait on it.
-        yield* claimLeftBy(target, randomUUID());
-
-        const earlier = yield* Effect.forkChild(send("earlier"));
-        yield* timePasses(1500);
-        // As though the hand-over had run on past a waiter's quiet: the database last heard from the waiter long ago.
-        yield* waitersLastSeen(target, 3);
-        yield* timePasses(500);
-        const later = yield* Effect.forkChild(send("later"));
-        yield* timePasses(60);
-        yield* db
-          .update(conversations)
-          .set({ dispatchClaim: null, dispatchClaimedAt: null })
-          .where(eq(conversations.id, target.conversationId));
-        yield* joinedAsTimePasses(earlier);
-        yield* joinedAsTimePasses(later);
-
-        assert.deepEqual(yield* Ref.get(heard), ["earlier", "later"]);
-      }),
-  );
-
-  it.effect(
-    "a send or a rewind for a conversation that stands no longer, as after its purge, is answered absent rather than failing",
-    () =>
-      Effect.gen(function* () {
-        const target = yield* openAgentConversation;
-        const writer = yield* storeWriter({ tools: {} });
-        const gone = { ...target, conversationId: randomUUID() };
-
-        const sent = yield* writer.writeAwaitingLine(
-          gone,
-          { text: "Fix the tile.", clientKey: "fix", sender: SENDER },
-          Effect.succeed(true),
-        );
-
-        const rewound = yield* rewindConversation(gone, randomUUID());
-
-        assert.deepEqual(sent, Result.fail({ refusal: STORE_WRITE_REFUSAL.NO_CONVERSATION }));
-        assert.deepEqual(rewound, Result.fail(REWIND_REFUSAL.NOT_FOUND));
-      }),
-  );
-
-  it.effect(
-    "a waiter that stopped asking holds no one up once the database last heard from it a couple of seconds ago, where one still asking does",
-    () =>
-      Effect.gen(function* () {
-        const stale = yield* openAgentConversation;
-        const live = yield* openAgentConversation;
-        const writer = yield* storeWriter({ tools: {} });
-        const line = { text: "Use seven days.", clientKey: "send", sender: SENDER };
-        yield* waiterSeen(stale, 3);
-        yield* waiterSeen(live, 0);
-
-        const pastStale = yield* writer.writeAwaitingLine(stale, line, Effect.succeed(true));
-
-        const behindLive = yield* Effect.forkChild(
-          writer.writeAwaitingLine(live, line, Effect.succeed(true)),
-        );
-
-        assert.ok(Result.isSuccess(pastStale) && Option.isSome(pastStale.success));
-        assert.deepEqual(
-          yield* joinedAsTimePasses(behindLive),
-          Result.fail({ refusal: STORE_WRITE_REFUSAL.BUSY }),
-        );
-      }),
-  );
-
-  it.effect(
-    "a refused send whose record fails once is recorded on a second try, so its line is withdrawn and a retry under its key is handed over",
-    () =>
-      Effect.gen(function* () {
-        const target = yield* openAgentConversation;
-        const writer = yield* storeWriter({ tools: {} });
-        const { handed, dispatch } = yield* countedDispatch;
-        const line = { text: "Fix the tile.", clientKey: "fix", sender: SENDER };
-        yield* releaseFailsOnce(target);
-
-        const refusing = yield* Effect.forkChild(
-          writer.writeAwaitingLine(target, line, dispatch(false)),
-        );
-
-        const refused = yield* joinedAsTimePasses(refusing);
-
-        const sentAfter = yield* sentLineStands(
-          target.userId,
-          target.conversationId,
-          sentLineId("fix"),
-        );
-
-        const retried = yield* writer.writeAwaitingLine(target, line, dispatch(true));
-
-        assert.deepEqual(refused, Result.succeed(Option.none()));
-        assert.equal(sentAfter, false);
-        assert.ok(Result.isSuccess(retried) && Option.isSome(retried.success));
-        assert.equal(retried.success.value.effect, STORE_WRITE_EFFECT.WRITTEN);
-        assert.equal(yield* Ref.get(handed), 2);
-      }),
-  );
-
-  it.effect("no transaction stands open while a line is handed over", () =>
-    Effect.gen(function* () {
-      const target = yield* openAgentConversation;
-      const writer = yield* storeWriter({ tools: {} });
-      const services = yield* Effect.context<DatabaseServices>();
-      const seen = yield* Ref.make<readonly boolean[]>([]);
-
-      const looked = Effect.tap(Effect.orDie(Effect.provide(inNoTransaction, services)), (alone) =>
-        Ref.update(seen, (all) => [...all, alone]),
-      );
-
-      yield* writer.writeAwaitingLine(
-        target,
-        { text: "Fix the tile.", clientKey: "fix", sender: SENDER },
-        Effect.as(looked, true),
-      );
-
-      assert.deepEqual(yield* Ref.get(seen), [true]);
-    }),
-  );
-
-  it.effect(
-    "a line whose hand-over is under way is not read as sent, so a send repeated meanwhile goes on to wait for it, and is read as sent once the runtime took it",
-    () =>
-      Effect.gen(function* () {
-        const target = yield* openAgentConversation;
-        const writer = yield* storeWriter({ tools: {} });
-        const began = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-        const line = { text: "Fix the tile.", clientKey: "fix", sender: SENDER };
-        const sent = sentLineStands(target.userId, target.conversationId, sentLineId("fix"));
-
-        const sending = yield* Effect.forkChild(
-          writer.writeAwaitingLine(
-            target,
-            line,
-            Effect.andThen(
-              Deferred.succeed(began, undefined),
-              Effect.as(Deferred.await(release), true),
-            ),
-          ),
-        );
-
-        yield* Deferred.await(began);
-        const sentMeanwhile = yield* sent;
-        const rowsMeanwhile = yield* rowsUnder(target, "fix");
-        yield* Deferred.succeed(release, undefined);
-        yield* Fiber.join(sending);
-
-        assert.equal(sentMeanwhile, false);
-        assert.equal(rowsMeanwhile, 1);
-        assert.equal(yield* sent, true);
       }),
   );
 

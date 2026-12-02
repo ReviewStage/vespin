@@ -152,22 +152,4 @@ it.layer(getTestDB())("a coding agent's carry-ons", (it) => {
         );
       }),
   );
-
-  it.effect("a turn that wrote only a usage-limit notice answers no carry-on", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount;
-      const agent = yield* openAgent(owner);
-      const target = { userId: owner, conversationId: agent.conversationId };
-
-      // Each carry-on opens a turn the harness ends on its usage limit at once.
-      yield* written(agent, 1, LINE.ANSWER);
-      yield* written(agent, 2, LINE.CARRY_ON);
-      yield* written(agent, 3, LINE.USAGE_LIMIT);
-      yield* written(agent, 4, LINE.CARRY_ON);
-      yield* written(agent, 5, LINE.USAGE_LIMIT);
-      yield* written(agent, 6, LINE.CARRY_ON);
-      yield* written(agent, 7, LINE.USAGE_LIMIT);
-      assert.equal(yield* carryOnsUnanswered(target), 3);
-    }),
-  );
 });

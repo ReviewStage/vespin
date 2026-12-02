@@ -860,6 +860,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* account.refreshAccess;
         yield* passed(GATE_STEP.ACCESS);
         yield* openLocal;
+        yield* passed(GATE_STEP.LOCAL);
 
         // Note that where the platform keeps the Inbox on disk, as the iPhone does, its follow opens first, so its kept rows draw and its catch-up goes out behind no other concern, a step that never ends among them; a host keeping it whole opens it with the agents, after the tasks its kept holders are written from.
         if (local?.keepsCollections === true) yield* agents.openInbox;
@@ -868,6 +869,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* workspaces.laid;
         yield* accountAsks.laid;
         yield* automations.open;
+        yield* passed(GATE_STEP.LAID);
         yield* tasks.open;
         yield* passed(GATE_STEP.TASKS);
         yield* workspaces.open;

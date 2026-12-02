@@ -3,7 +3,6 @@ import { githubAutolinks } from "./github-autolinks.js";
 
 const HASH = "e0961605344f28afe8966a7ce4f39e6d49e6dea4";
 
-/** Each link found in `words`, as the words it covers and the page it opens. */
 function linked(words: string, repository: string | null) {
   return githubAutolinks(words, repository).map((link) => ({
     written: words.slice(link.start, link.end),
@@ -43,7 +42,6 @@ describe("githubAutolinks", () => {
     ["a reference joined to a word", "issue#12 and #12abc"],
     ["a short hash, which GitHub links only where it knows the commit", "fixed in e096160"],
     ["a path", `see docs/@ada and a/b/#3 and ${HASH}/notes`],
-    // A word of letters with no `/` was read again from each of its letters, so a long one froze the screen drawing it.
     ["a long word with no reference in it", "z".repeat(60_000)],
   ])("leaves %s as words", (_, words) => {
     expect(linked(words, "acme/app")).toEqual([]);

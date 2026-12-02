@@ -88,9 +88,11 @@ function notingInboxRead(client: HttpClient.HttpClient): HttpClient.HttpClient {
   );
 }
 
-/** The launch phase each step of the account gate's opening reaches. */
-const GATE_PHASE: Readonly<Record<GateStep, LaunchPhase>> = {
+/** The launch phase each step of the account gate's opening reaches; none for a step the phone's launch does not tell apart. */
+const GATE_PHASE: Readonly<Record<GateStep, LaunchPhase | undefined>> = {
   [GATE_STEP.ACCESS]: LAUNCH_PHASE.GATE_ACCESS,
+  [GATE_STEP.LOCAL]: undefined,
+  [GATE_STEP.LAID]: undefined,
   [GATE_STEP.TASKS]: LAUNCH_PHASE.GATE_TASKS,
   [GATE_STEP.WORKSPACES]: LAUNCH_PHASE.GATE_WORKSPACES,
   [GATE_STEP.AGENTS]: LAUNCH_PHASE.GATE_AGENTS,
@@ -99,7 +101,9 @@ const GATE_PHASE: Readonly<Record<GateStep, LaunchPhase>> = {
 
 /** Notes that the launch's account gate finished `step`, so a launch that never stood says which step it still waited on. */
 function notingGateStep(step: GateStep): void {
-  noteLaunchPhase(GATE_PHASE[step]);
+  const phase = GATE_PHASE[step];
+
+  if (phase !== undefined) noteLaunchPhase(phase);
 }
 
 /**

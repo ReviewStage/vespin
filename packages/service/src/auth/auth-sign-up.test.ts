@@ -27,23 +27,12 @@ import { authDatabaseHooks } from "./auth-counts.js";
 import { authDatabaseAdapter } from "./auth-database.js";
 import { DISABLED_AUTH_PATHS, ORGANIZATION_OPTIONS } from "./auth-policy.js";
 
-/**
- * A new account, signed up through the auth route over Better Auth's own
- * hooks and organization plugin as `auth.ts` configures them, on a migrated
- * PGlite: it comes away owning its personal workspace, with its Chief of
- * Staff there, with nothing else asked of the service, and is sent one welcome email and started on the
- * onboarding emails, which signing in again does not repeat. Email and
- * password sign-up stands in for the Google or GitHub sign-in, whose provider
- * this test cannot be. Synthetic account throughout.
- */
-
 const BASE_URL = "http://127.0.0.1";
 
 const WELCOME_FROM = "Charles <charles@app.test>";
 
 const ADA = { name: "Ada Lovelace", email: "ada@example.com", password: "a-password-long-enough" };
 
-/** When the test signs up, a day past the epoch, so the email's hour is counted from it. */
 const SIGNED_UP_AT = Date.parse("1970-01-02T00:00:00.000Z");
 
 const decodeSignedUp = Schema.decodeUnknownSync(
