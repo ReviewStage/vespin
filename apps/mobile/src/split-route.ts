@@ -57,6 +57,21 @@ function keepPick(tab: SplitTab, id: string | undefined): void {
   told();
 }
 
+/** The pick an iPad's list column made under a page pushed over its root, waiting on the root's transition in, and how to let it go; none while none waits. */
+let waitingPick: (() => void) | undefined;
+
+/**
+ * Lets go of the pick waiting on its root's transition in, if one waits.
+ * Note that a page holding a draft (`useKeptWords`) holds the pop a pick
+ * asks for and asks whether to discard the draft; its Cancel calls this, so
+ * the pick never lands later, on some other way back to the root, such as
+ * the page's own start.
+ */
+export function dropWaitingPick(): void {
+  waitingPick?.();
+  waitingPick = undefined;
+}
+
 /** Each place's root's own pick while it stands, which an iPad's list column hands its picks to. */
 const rootPicks = new Map<SplitTab, (id: string) => void>();
 
@@ -171,12 +186,15 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
       router.setParams({ selected: id });
     } else {
       // Note that a pick from an iPad's list column under a page pushed over the root goes back to the root, as Mail's message list replaces the message, because the list stands beside every page of its place; and that the item is picked only once the root's transition in has ended, because a detail swapped for the new item while the page still covered the split view crashed inside SwiftUI's own List as the pop drew it again.
+      dropWaitingPick();
       const stop = navigation.addListener("transitionEnd", (event) => {
         if (event.data.closing) return;
         stop();
+        waitingPick = undefined;
         pick(id);
         navigation.setParams({ selected: id });
       });
+      waitingPick = stop;
 
       router.dismissTo({ pathname: tab });
     }

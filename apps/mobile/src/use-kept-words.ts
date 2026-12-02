@@ -4,6 +4,7 @@
 
 import { usePreventRemove } from "expo-router";
 import { useState } from "react";
+import { dropWaitingPick } from "./split-route.js";
 
 /** What the ask before a draft goes says, in the panel's words. */
 export const DISCARD_WORDS = {
@@ -50,7 +51,11 @@ export function useKeptWords(drafted: boolean): KeptWords {
       setLeave(undefined);
       leave?.();
     },
-    stay: () => setLeave(undefined),
+    // Note that Cancel also lets go of a pick an iPad's list column made under the page, which asked for the pop the draft held.
+    stay: () => {
+      dropWaitingPick();
+      setLeave(undefined);
+    },
     release: () => {
       setLetGo(true);
       disable();
