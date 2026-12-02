@@ -88,6 +88,7 @@ import {
 } from "@repo/features/new-line-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ChannelMessage,
   EmptyState,
@@ -127,7 +128,12 @@ import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
-import { managerChatQuery, managerChatRetryMutation, managerThreadsQuery } from "../live-reads.js";
+import {
+  managerChatQuery,
+  managerChatRetryMutation,
+  managerThreadsQuery,
+  useHeld,
+} from "../live-reads.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepPictureRead } from "../picture-query.js";
 import { useSteadyDoor } from "../steady-door.js";
@@ -1000,10 +1006,10 @@ function useManagerChatBox({
     shown,
   });
 
-  const read = useQuery(managerChatQuery(agent.id));
+  const read = useHeld(managerChatQuery(agent.id));
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
-  const chat = read.data;
+  const chat = heldValue(read);
   const starter = teammateStarter(agent.startedBy, control.me);
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });
 
@@ -1482,10 +1488,10 @@ export function ManagerChatTab({
   };
 
   const log = (() => {
-    if (read.isError) {
+    if (read.standing === HELD_STANDING.NEVER_FAILED) {
       return (
         <TranscriptReadFailed
-          failedWith={read.error}
+          failedWith={read.cause}
           agentId={agent.id}
           onRetry={() => retryChat({ agentId: agent.id })}
           centered
@@ -1725,7 +1731,7 @@ export function ManagerThreadTab({
   }, [lacksRoot, before, readOlder, agent.id]);
 
   // Note that a root read for to the chat's start and not found is gone, which a holder that lets the thread go hears once.
-  const gone = !read.isError && chat !== undefined && !lacksRoot && rootLine === undefined;
+  const gone = chat !== undefined && !lacksRoot && rootLine === undefined;
   useEffect(() => {
     if (gone) onGone?.();
   }, [gone]);
@@ -1847,51 +1853,52 @@ export function ManagerThreadTab({
 
   // Note that the thread is read off the chat's own read, so it fails and stands as the chat does.
   // Note that the thread's words stand once its chat and root are read, and Reply mounts over them only then.
-  const logDrawn = !read.isError && chat !== undefined && !lacksRoot && rootLine !== undefined;
+  const logDrawn = chat !== undefined && !lacksRoot && rootLine !== undefined;
   // Note that the ask's box stays drawn as the log lands, so the words it quotes from are a scope of their own once the log stands, which its Reply binds to anew.
   const askScope = logDrawn ? list : NO_SCOPE;
 
-  const log = read.isError ? (
-    <TranscriptReadFailed
-      failedWith={read.error}
-      agentId={agent.id}
-      onRetry={() => retryChat({ agentId: agent.id })}
-      centered
-    />
-  ) : lacksRoot && olderFailed && onOlder !== undefined ? (
-    // Note that an older page that did not answer says so with Retry, since nothing else would ask it again.
-    <Conversation list={list}>
-      <OlderReadFailed onRetry={onOlder} />
-    </Conversation>
-  ) : chat === undefined || lacksRoot ? (
-    <ManagerThreadSkeleton />
-  ) : rootLine === undefined ? (
-    // A root gone from the chat, as a rewind drops one, takes its thread with it.
-    <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
-      {THREAD_GONE_WORDS}
-    </EmptyState>
-  ) : (
-    <Conversation list={list} place={place}>
-      <ConversationContent>
-        <ConversationRows
-          keys={keys}
-          estimate={CHAT_ROW_ESTIMATE_PX}
-          gap={0}
-          rowClassName={rowClassOf}
-          handle={rowsHandle}
-          ownLast={ownLast}
-        >
-          {(at) => {
-            const row = rows[at];
+  const log =
+    read.standing === HELD_STANDING.NEVER_FAILED ? (
+      <TranscriptReadFailed
+        failedWith={read.cause}
+        agentId={agent.id}
+        onRetry={() => retryChat({ agentId: agent.id })}
+        centered
+      />
+    ) : lacksRoot && olderFailed && onOlder !== undefined ? (
+      // Note that an older page that did not answer says so with Retry, since nothing else would ask it again.
+      <Conversation list={list}>
+        <OlderReadFailed onRetry={onOlder} />
+      </Conversation>
+    ) : chat === undefined || lacksRoot ? (
+      <ManagerThreadSkeleton />
+    ) : rootLine === undefined ? (
+      // A root gone from the chat, as a rewind drops one, takes its thread with it.
+      <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
+        {THREAD_GONE_WORDS}
+      </EmptyState>
+    ) : (
+      <Conversation list={list} place={place}>
+        <ConversationContent>
+          <ConversationRows
+            keys={keys}
+            estimate={CHAT_ROW_ESTIMATE_PX}
+            gap={0}
+            rowClassName={rowClassOf}
+            handle={rowsHandle}
+            ownLast={ownLast}
+          >
+            {(at) => {
+              const row = rows[at];
 
-            return row === undefined ? null : drawRow(row);
-          }}
-        </ConversationRows>
-        <div ref={setAskAt} className="manager-thread-ask" />
-      </ConversationContent>
-      <ConversationScrollButton />
-    </Conversation>
-  );
+              return row === undefined ? null : drawRow(row);
+            }}
+          </ConversationRows>
+          <div ref={setAskAt} className="manager-thread-ask" />
+        </ConversationContent>
+        <ConversationScrollButton />
+      </Conversation>
+    );
 
   return (
     <AgentTabFrame label={TAB_WORDS.THREAD}>
