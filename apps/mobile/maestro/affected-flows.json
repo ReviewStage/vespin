@@ -33,6 +33,7 @@
         "paths": [
           "apps/mobile/maestro/agent.yaml",
           "apps/mobile/maestro/agent-thinking.yaml",
+          "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/answer.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
@@ -45,6 +46,8 @@
           "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
           "apps/mobile/src/tasks/use-inline-description.ts",
+          "packages/ui-native/src/ask-acts-fit-model.ts",
+          "packages/ui-native/src/ask-card.tsx",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/start-page.tsx",
@@ -58,6 +61,7 @@
         "name": "iPad Pro 11-inch (M5)@27.2",
         "flows": ["ipad-", "sidebar", "portrait-detail"],
         "paths": [
+          "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/compose.yaml",
           "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
@@ -85,6 +89,8 @@
           "apps/mobile/src/stack-column-bar.tsx",
           "apps/mobile/src/surface-open.ts",
           "apps/mobile/src/tab-",
+          "packages/ui-native/src/ask-acts-fit-model.ts",
+          "packages/ui-native/src/ask-card.tsx",
           "packages/ui-native/src/dock-chips.tsx",
           "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
