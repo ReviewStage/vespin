@@ -3,16 +3,14 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-/** The slot assignment the app patches into `@expo/ui`'s recycler (`patches/@expo__ui@58.0.27.patch`), which its package exports no door to. */
-type KeyedSlotIndices = (
-  previousSlotKeys: readonly (string | undefined)[],
-  start: number,
-  capacity: number,
-  itemKeys: readonly string[],
-) => { readonly indices: readonly number[]; readonly slotKeys: readonly string[] };
+/** The slot ids the app patches into `@expo/ui`'s recycler (`patches/@expo__ui@58.0.27.patch`), which its package exports no door to. */
+type AssignSlotIds = (
+  previousIds: ReadonlyMap<string, number>,
+  windowKeys: readonly string[],
+) => Map<string, number>;
 
 /** The patched recycler's window module, read from the installed package. */
-async function recyclerWindow(): Promise<{ readonly getKeyedSlotIndices: KeyedSlotIndices }> {
+async function recyclerWindow(): Promise<{ readonly assignSlotIds: AssignSlotIds }> {
   const root = dirname(createRequire(import.meta.url).resolve("@expo/ui/package.json"));
 
   return import(pathToFileURL(join(root, "build/recycling/window.js")).href);
@@ -20,14 +18,36 @@ async function recyclerWindow(): Promise<{ readonly getKeyedSlotIndices: KeyedSl
 
 describe("the recycler's slots", () => {
   it("keeps each item that only shifts, as one lands above it, in the slot it held", async () => {
-    const { getKeyedSlotIndices } = await recyclerWindow();
-    const before = getKeyedSlotIndices([], 0, 4, ["a", "b", "c", "d"]);
+    const { assignSlotIds } = await recyclerWindow();
 
-    // A thread moving to the top shifts every row under it one place down.
-    const after = getKeyedSlotIndices(before.slotKeys, 0, 4, ["x", "a", "b", "c", "d"]);
+    const before = new Map([
+      ["a", 0],
+      ["b", 1],
+      ["c", 2],
+      ["d", 3],
+    ]);
 
-    expect(before.slotKeys).toEqual(["a", "b", "c", "d"]);
-    expect(after.slotKeys).toEqual(["a", "b", "c", "x"]);
-    expect(after.indices).toEqual([1, 2, 3, 0]);
+    // A task landing at the top shifts every row under it one place down, and the last leaves the window.
+    const after = assignSlotIds(before, ["x", "a", "b", "c"]);
+
+    expect(Object.fromEntries(after)).toEqual({ a: 0, b: 1, c: 2, x: 3 });
+  });
+
+  it("keeps a surviving item's slot as the pool shrinks under it, even past the new size", async () => {
+    const { assignSlotIds } = await recyclerWindow();
+
+    const landed = assignSlotIds(
+      new Map([
+        ["b", 0],
+        ["c", 1],
+      ]),
+      ["ask", "b", "c"],
+    );
+
+    // The bottom card goes, so the pool holds two, while the ask that landed in slot 2 stays first.
+    const after = assignSlotIds(landed, ["ask", "b"]);
+
+    expect(landed.get("ask")).toBe(2);
+    expect(Object.fromEntries(after)).toEqual({ ask: 2, b: 0 });
   });
 });
