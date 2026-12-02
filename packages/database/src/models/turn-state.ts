@@ -697,7 +697,9 @@ const releaseWaited = SqlSchema.findAll({
  * The running and queued turns no Stop was asked of that wait on a limit's
  * reset, of the account's agents its ChatGPT plans pay for, their wait
  * cleared at the instant given, and the cap of each a hold moved to its
- * reset moved back to then, since a turn released early runs from then.
+ * reset moved back to then, since a turn released early runs from then; a
+ * running one's progress deadline runs from then too, so a retry no runner
+ * takes is reaped then rather than past the reset.
  */
 const releasePlanWaits = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, at: Schema.Date }),
@@ -709,6 +711,7 @@ const releasePlanWaits = SqlSchema.findAll({
         .set({
           waitsUntil: null,
           capFrom: sql`case when ${turns.capFrom} > ${at.toISOString()}::timestamptz then ${at.toISOString()}::timestamptz else ${turns.capFrom} end`,
+          leaseUntil: sql`case when ${turns.status} = ${TURN_STATUS.RUNNING} then ${new Date(at.getTime() + TURN_DEADLINE.PROGRESS_MS).toISOString()}::timestamptz else ${turns.leaseUntil} end`,
         })
         .where(
           and(

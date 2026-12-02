@@ -305,7 +305,7 @@ it.layer(getTestDB())("a turn's one record", (it) => {
         const [lapsed] = yield* lapsedTurnsOf(target.conversationId, pastResetCap);
         assert.ok(lapsed !== undefined && pastCap(lapsed, pastResetCap));
 
-        // A reset credit spent an hour in releases a ChatGPT plan's held turn then, and its cap runs from then, though its deadline still runs to the reset.
+        // A reset credit spent an hour in releases a ChatGPT plan's held turn then: its progress deadline and its cap run from then.
         const early = yield* openAgent;
         yield* (yield* Database)
           .update(agentTable)
@@ -318,6 +318,9 @@ it.layer(getTestDB())("a turn's one record", (it) => {
         yield* writer.holdTurn(early.target, { turnId: held.id, until: new Date(reset) });
         const credit = new Date(at + 60 * 60_000);
         assert.equal((yield* releasePlanWaitedTurns(early.target.userId, credit)).length, 1);
+        const pastCreditProgress = new Date(credit.getTime() + TURN_DEADLINE.PROGRESS_MS + 60_000);
+        const [untaken] = yield* lapsedTurnsOf(early.target.conversationId, pastCreditProgress);
+        assert.ok(untaken !== undefined && !pastCap(untaken, pastCreditProgress));
         const pastCreditCap = new Date(credit.getTime() + TURN_DEADLINE.CAP_MS + 60_000);
         const [ranOn] = yield* lapsedTurnsOf(early.target.conversationId, pastCreditCap);
         assert.ok(ranOn !== undefined && pastCap(ranOn, pastCreditCap));
