@@ -6,10 +6,17 @@
  * landing draws that picture again and never the agent's page or its rows,
  * one of which may hold an open long-press menu. The page only reads ahead
  * (`fetchQuery`, `Image.prefetch`), which nothing listens to. The host
- * answers where a picture stands (`ACCOUNT_PICTURE_SOURCE`), kept under the
- * account that read it; expo-image keeps the picture in memory and on disk
- * under its address, which names it by its ids alone. A fixture run's
- * picture is its own `data:` address. Note that the header goes to the
+ * answers once a session where the account's pictures stand, the service's
+ * origin and the header their reads carry (`ACCOUNT_PICTURE_HEADER`), kept
+ * under the account that read it, and each picture's address is built from
+ * it and the picture's ids as it is drawn (`picturePathOf`), so a picture
+ * expo-image already keeps draws on its row's first frame rather than after
+ * an ask of its own; where the host answers no origin, as a fixture run's
+ * pictures are each their own `data:` address, each is asked for
+ * (`ACCOUNT_PICTURE_SOURCE`). A picture renewed, or whose read failed for
+ * good, stands under its own query, which wins over the built address.
+ * expo-image keeps the picture in memory and on disk under its address,
+ * which names it by its ids alone. Note that the header goes to the
  * loader's source alone, never to a log, a report, or a counted event; and
  * that each picture is counted once as it first draws (`picture:shown`), as
  * kept where the loader had it and downloaded where it read it now, with the
@@ -25,9 +32,11 @@ import {
 import {
   PICTURE_OWNER,
   PICTURE_SOURCE_FAILURE,
+  type PictureHeaderView,
   type PictureOwner,
   type PictureSourceParams,
   type PictureSourceView,
+  picturePathOf,
 } from "@repo/features/picture-source-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -50,6 +59,9 @@ import { usePictureShownCount } from "./picture-shown.js";
 
 /** The key a picture's source is held under, by the account, its owner, and the picture. */
 const PICTURE_QUERY = "picture-source";
+
+/** The key where the account's pictures stand is held under, by the account. */
+const PICTURE_HEADER_QUERY = "picture-header";
 
 /** The prefix a recording answered as its bytes is written under in the app's caches. */
 const PLAYED_PREFIX = "played";
@@ -137,6 +149,29 @@ function sourceQuery(
   };
 }
 
+/** Where the account's pictures stand, asked once a session, as a query. */
+function headerQuery(acts: ReturnType<typeof useHostActs>, accountId: string | undefined) {
+  return {
+    queryKey: [PICTURE_HEADER_QUERY, accountId] as const,
+    queryFn: () => acts[ACT_KIND.ACCOUNT_PICTURE_HEADER](undefined),
+    staleTime: Number.POSITIVE_INFINITY,
+  };
+}
+
+/** One picture's source built from where the account's pictures stand, without asking for it; none where the host answered no origin. */
+function builtSource(
+  header: PictureHeaderView | undefined,
+  scope: PictureScope,
+  pictureId: string,
+): PictureSourceView | undefined {
+  if (header === undefined || "failure" in header) return undefined;
+
+  return {
+    uri: `${header.origin}${picturePathOf(paramsOf(scope, pictureId))}`,
+    headers: header.headers,
+  };
+}
+
 /** Reads ahead a picture the loader reads from the service, under its header, so it draws from the loader's cache once it scrolls in. */
 function readAhead(view: PictureSourceView): void {
   if ("failure" in view || view.headers === undefined) return;
@@ -173,11 +208,22 @@ function usePictureById(pictureId: string | undefined): PictureSource | null | u
   const held = useContext(PicturesDoor);
   const acts = useHostActs();
   const accountId = useAccountId();
+  const scope = held?.scope ?? NO_SCOPE;
+  const reads = held !== undefined && pictureId !== undefined && accountId !== undefined;
+  const header = useQuery({ ...headerQuery(acts, accountId), enabled: reads });
 
-  const read = useQuery({
-    ...sourceQuery(acts, accountId, held?.scope ?? NO_SCOPE, pictureId ?? ""),
-    enabled: held !== undefined && pictureId !== undefined && accountId !== undefined,
+  const built = useMemo(
+    () => (pictureId === undefined ? undefined : builtSource(header.data, scope, pictureId)),
+    [header.data, scope, pictureId],
+  );
+
+  // Note that the picture's own query runs only where the host answered no origin to build its address from, or could not answer, and otherwise holds what a renewal or a read failed for good wrote over the built address.
+  const own = useQuery({
+    ...sourceQuery(acts, accountId, scope, pictureId ?? ""),
+    enabled: reads && (header.isError || (header.data !== undefined && built === undefined)),
   });
+
+  const view = own.data ?? built;
 
   // Note that each picture is known by its address once it lands, so the loader's word that it drew or failed finds it, and is timed from when it was first asked for and when its latest source, a renewed one included, was in hand.
   useEffect(() => {
@@ -185,15 +231,14 @@ function usePictureById(pictureId: string | undefined): PictureSource | null | u
     const now = performance.now();
 
     if (!held.askedAt.has(pictureId)) held.askedAt.set(pictureId, now);
-    const view = read.data;
 
     if (view === undefined || "failure" in view) return;
     held.byUri.set(view.uri, pictureId);
 
     held.sourcedAt.set(pictureId, now);
-  }, [held, pictureId, read.data]);
+  }, [held, pictureId, view]);
 
-  return pictureId === undefined ? undefined : drawnFrom(read.data, read.isError);
+  return pictureId === undefined ? undefined : drawnFrom(view, own.isError);
 }
 
 /**
@@ -261,7 +306,12 @@ export function PicturesProvider({
         }
 
         held.renewed.add(pictureId);
-        void client.fetchQuery({ ...query, staleTime: 0 });
+        // Note that the renewed header is read again for the pictures built from the one refused, so each does not renew on its own.
+        void client
+          .fetchQuery({ ...query, staleTime: 0 })
+          .then(() =>
+            client.invalidateQueries({ queryKey: headerQuery(acts, accountId).queryKey }),
+          );
       },
     }),
     [acts, accountId, client, count, held],
@@ -284,14 +334,21 @@ interface Pictures {
   readonly retry: (pictureId: string) => void;
 }
 
-/** What a picture has landed as so far, read without listening. */
+/** What a picture has landed as so far, its own query's or the one built from where the account's pictures stand, read without listening. */
 function peekOf(
   client: QueryClient,
-  key: ReturnType<typeof sourceQuery>["queryKey"],
+  acts: ReturnType<typeof useHostActs>,
+  accountId: string | undefined,
+  scope: PictureScope,
+  pictureId: string,
 ): PictureSource | null | undefined {
-  const state = client.getQueryState<PictureSourceView>(key);
+  const state = client.getQueryState<PictureSourceView>(
+    sourceQuery(acts, accountId, scope, pictureId).queryKey,
+  );
 
-  return drawnFrom(state?.data, state?.status === "error");
+  const header = client.getQueryData<PictureHeaderView>(headerQuery(acts, accountId).queryKey);
+
+  return drawnFrom(state?.data ?? builtSource(header, scope, pictureId), state?.status === "error");
 }
 
 /** One owner's pictures a page reads: its id, and the pictures among them on screen and about to scroll in. */
@@ -321,13 +378,26 @@ export function useOwnersPictures(
   useEffect(() => {
     if (accountId === undefined) return;
 
-    for (const { ownerId, ids } of owned) {
-      for (const pictureId of ids) {
-        void client
-          .fetchQuery(sourceQuery(acts, accountId, { owner, ownerId }, pictureId))
-          .then(readAhead, () => undefined);
-      }
-    }
+    // Note that each picture is read ahead from the address built for it, or, where the host answered no origin, from its own source asked for.
+    void client.fetchQuery(headerQuery(acts, accountId)).then(
+      (header) => {
+        for (const { ownerId, ids } of owned) {
+          for (const pictureId of ids) {
+            const built = builtSource(header, { owner, ownerId }, pictureId);
+
+            if (built !== undefined) {
+              readAhead(built);
+              continue;
+            }
+
+            void client
+              .fetchQuery(sourceQuery(acts, accountId, { owner, ownerId }, pictureId))
+              .then(readAhead, () => undefined);
+          }
+        }
+      },
+      () => undefined,
+    );
   }, [acts, accountId, client, owned, owner]);
 
   return useCallback(
@@ -337,7 +407,7 @@ export function useOwnersPictures(
       return {
         refOf: (pictureId) => ({
           pictureId,
-          peek: () => peekOf(client, sourceQuery(acts, accountId, scope, pictureId).queryKey),
+          peek: () => peekOf(client, acts, accountId, scope, pictureId),
         }),
         // Note that a picture whose renewal left the refused header standing is asked for renewed again, since the header it would read now is the one the service refused.
         retry: (pictureId) => {
