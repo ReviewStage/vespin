@@ -69,6 +69,24 @@ describe("strippedSource", () => {
     ).toBe("const view = (\n  <div>\n    <p />\n  </div>\n);\n");
   });
 
+  it.each([
+    [
+      "a.ts",
+      "function f() {\n  return /* note\n  */ 42;\n}\n",
+      "function f() {\n  return\n 42;\n}\n",
+    ],
+    ["a.sh", "echo first \\\n# note\necho second\n", "echo first \\\n\necho second\n"],
+  ])("keeps the line break that ends a statement in %s", async (path, source, expected) => {
+    expect(await stripped(path, source)).toBe(expected);
+  });
+
+  it.each([
+    ["<p>Hello {/* note */}<b>world</b></p>;\n", "<p>Hello <b>world</b></p>;\n"],
+    ["<p>\n  Hello\n  {/* note */}\n  world\n</p>;\n", "<p>\n  Hello\n  {}\n  world\n</p>;\n"],
+  ])("keeps the spaces JSX renders around a comment in %j", async (source, expected) => {
+    expect(await stripped("a.tsx", source)).toBe(expected);
+  });
+
   it("keeps the comments a tool reads, a SAFETY note's whole run, and a knip tag alone", async () => {
     const source = [
       "// @ts-expect-error the fixture is partial",
