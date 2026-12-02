@@ -159,7 +159,10 @@ import {
   type PullRequestChapters,
   usePullRequestChapters,
 } from "../pull-requests/use-pull-request-chapters.js";
-import { usePullRequestViewed } from "../pull-requests/use-pull-request-viewed.js";
+import {
+  usePullRequestViewed,
+  usePullRequestViewedRefresh,
+} from "../pull-requests/use-pull-request-viewed.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -996,6 +999,7 @@ function PullRequestPage({
 
   const parts = usePullRequestParts(key);
   const retry = usePullRequestRetry(key);
+  const rereadMarks = usePullRequestViewedRefresh(key);
   const writes = usePullRequestWrites(key);
   const reviewOptions = useReviewOptions(key);
   const chapters = usePullRequestChapters(key);
@@ -1358,7 +1362,10 @@ function PullRequestPage({
           setOpened((was) => toggled(was, row));
         }
       }}
-      onRefresh={retry}
+      onRefresh={async () => {
+        // Note that once Files changed has read the files the marks are read again too, as its own pull reads them, since the rows count by them and their follow reads them again only as the head moves.
+        await Promise.all([retry(), held === undefined ? undefined : rereadMarks()]);
+      }}
     >
       <ListSection>
         {title === undefined || state === undefined ? (
