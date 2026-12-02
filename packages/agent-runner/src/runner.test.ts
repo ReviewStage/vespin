@@ -760,6 +760,7 @@ it.effect.each([
     env: { ANTHROPIC_BASE_URL: "http://gateway.internal:8080/v1" },
     target: { host: "gateway.internal", port: 8080 },
   },
+  { env: { ANTHROPIC_BASE_URL: "http://[::1]:8317" }, target: { host: "::1", port: 8317 } },
 ])("probes where the CLI reaches the API, given $env", ({ env, target }) =>
   Effect.gen(function* () {
     const service = fakeService();
