@@ -816,7 +816,7 @@ const READY_FILES: readonly AgentChangedFile[] = [
     additions: 9,
     deletions: 2,
     patch: [
-      "@@ -12,8 +12,15 @@ const WEEK_DAYS = 7;",
+      "@@ -12,5 +12,12 @@ const WEEK_DAYS = 7;",
       " ",
       " export async function resend(invite: Invite): Promise<void> {",
       '-  if (invite.expired) throw new Error("expired");',
