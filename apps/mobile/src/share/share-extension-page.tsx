@@ -172,7 +172,11 @@ export function ShareExtensionPage() {
   };
 
   // Note that the field keeps its words while the writes are out, so a send that did not go leaves them as they were.
-  const send = async (to: readonly string[], sent: string) => {
+  const send = async (
+    to: readonly string[],
+    sent: string,
+    leftTicked: (places: readonly string[]) => void,
+  ) => {
     if (snapshot === undefined) return;
 
     // Note that edited words are a new message, sent under keys of their own, since a key the service already took answers as that write again and drops the edit.
@@ -247,15 +251,21 @@ export function ShareExtensionPage() {
       share.pictures.map(({ file }) => file),
     );
 
+    // Note that only the places it did not reach stay ticked, so a send again where the draft could not be kept never makes a second task of New task's.
+    leftTicked(failed);
     setNote(kept ? SHARE_EXTENSION_WORDS.kept(failed.length) : SHARE_EXTENSION_WORDS.NOT_KEPT);
     setPhase(kept ? PAGE_PHASE.KEPT : PAGE_PHASE.READY);
   };
 
-  const onSend = (to: readonly string[], sent: string) => {
+  const onSend = (
+    to: readonly string[],
+    sent: string,
+    leftTicked: (places: readonly string[]) => void,
+  ) => {
     if (phase !== PAGE_PHASE.READY || snapshot === undefined) return false;
     setPhase(PAGE_PHASE.SENDING);
     setNote(undefined);
-    void send(to, sent).catch(() => {
+    void send(to, sent, leftTicked).catch(() => {
       // Note that nothing of what failed is logged, since a request's failure may name its headers.
       setNote(SHARE_EXTENSION_WORDS.NOT_KEPT);
       setPhase(PAGE_PHASE.READY);

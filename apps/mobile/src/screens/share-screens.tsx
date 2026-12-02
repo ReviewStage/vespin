@@ -53,7 +53,11 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
     return kept;
   };
 
-  const onSend = (to: readonly string[], sent: string) => {
+  const onSend = (
+    to: readonly string[],
+    sent: string,
+    leftTicked: (places: readonly string[]) => void,
+  ) => {
     if (destinations === undefined || sending || pictures.opening) return false;
 
     // Note that edited words are a new message, sent under keys of their own, since a key the service already took answers as that write again and drops the edit.
@@ -83,6 +87,8 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
         return;
       }
 
+      // Note that only the places it did not reach stay ticked, since a send again with the words edited goes under fresh keys and New task's fresh id, and would make a second task of one that went.
+      leftTicked(failed);
       setNote(SHARE_PAGE_WORDS.notSent(failed.length));
     });
 
