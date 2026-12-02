@@ -1072,15 +1072,6 @@ private struct HoldsPlaceProbe: UIViewRepresentable {
 /// The iOS whose `List` the hold was proven on, a collection view under the probe's closest ancestor; on any other the list scrolls as the system has it.
 private let provenMajorVersion = 27
 
-/// A list's cell, let go of as the list lets go of it.
-private struct HeldCell {
-  weak var value: UICollectionViewCell?
-
-  init(_ value: UICollectionViewCell) {
-    self.value = value
-  }
-}
-
 private final class HoldsPlaceView: UIView {
   /// The collection view watched, and what watches its offset and its content's size.
   private weak var list: UICollectionView?
@@ -1088,11 +1079,6 @@ private final class HoldsPlaceView: UIView {
   /// The topmost row on the screen, and how far below the visible top its top stood when last seen.
   private weak var anchor: UICollectionViewCell?
   private var anchorTop: CGFloat = 0
-  /// Where that row stood among the list's rows, how many rows its section held, how many sections the list held, and where each other row of that section on the screen stood, by its cell, when it was kept.
-  private var anchorPath: IndexPath?
-  private var anchorCount = 0
-  private var anchorSections = 0
-  private var others: [(cell: HeldCell, path: IndexPath)] = []
   /// The list's rows as its caller keys them, and the kept row as they name it; none where the list hands no keys.
   var rows: KeyedRows?
   private var kept: KeptRow?
@@ -1158,23 +1144,8 @@ private final class HoldsPlaceView: UIView {
       .min { $0.frame.minY < $1.frame.minY }
     anchor = top
     anchorTop = (top?.frame.minY ?? 0) - list.contentOffset.y
-    anchorPath = top.flatMap { list.indexPath(for: $0) }
-    anchorCount = anchorPath.map { list.numberOfItems(inSection: $0.section) } ?? 0
-    anchorSections = list.numberOfSections
-    kept = anchorPath.flatMap { keptRow(at: $0, in: list) }
-    // Note that only the kept row's own section is read, since a row landing in it moves its later rows and none of the sections after it.
-    others = list.visibleCells.compactMap { cell in
-      guard cell !== top, let path = list.indexPath(for: cell), path.section == anchorPath?.section else { return nil }
-      return (HeldCell(cell), path)
-    }
+    kept = top.flatMap { list.indexPath(for: $0) }.flatMap { keptRow(at: $0, in: list) }
   }
-
-  /// How many rows the section `path` stands in holds now; none where that section is gone.
-  private func sectionCount(of path: IndexPath?, in list: UICollectionView) -> Int? {
-    guard let path, path.section < list.numberOfSections else { return nil }
-    return list.numberOfItems(inSection: path.section)
-  }
-
 
   /// The keyed list's one section, and its rows as the caller's keys name them, where the list stands as those keys say; none otherwise.
   private func keyedRows(of list: UICollectionView) -> (rows: KeyedRows, count: Int)? {
@@ -1214,28 +1185,11 @@ private final class HoldsPlaceView: UIView {
   /// anew, such as a feed card whose box stands an `@`'s list: the cell then
   /// named a row thousands of points away, and the list jumped there with
   /// the keyboard up (STAG-8895). So a list whose caller hands its rows'
-  /// keys, such as the feed, finds the row by its key. In one that hands
-  /// none, such as a sectioned list, rows landing, leaving or moving above
-  /// carry the cells after it in its section to new places together, while
-  /// a cell handed to another row moves alone. So where most of the other
-  /// cells of its section kept their places, the row is found where it
-  /// stood; where they moved, with none to tell by and its section's count
-  /// of rows changed, or where a section landed or left, it is followed by
-  /// its cell, which moves with it.
+  /// keys, such as the feed, finds the row by its key, whatever its cell or
+  /// its place among the rows did; one that hands none follows its cell.
   private func anchorPlace(in list: UICollectionView) -> IndexPath? {
-    // Note that a list whose caller keys its rows finds the kept row by its key, whatever its cell or its place among the rows did.
-    if rows != nil, let kept, keyedRows(of: list) != nil { return place(of: kept, in: list) }
-    let followed = anchor.flatMap { list.indexPath(for: $0) }
-    // Note that a section landing or leaving moves every row after it, the kept one's section's own included, so the row is followed by its cell.
-    guard followed != anchorPath, list.numberOfSections == anchorSections else { return followed }
-    let now = others.compactMap { other in other.cell.value.flatMap { list.indexPath(for: $0) }.map { ($0, other.path) } }
-    let stayed = now.filter { $0.0 == $0.1 }.count
-    let handed = now.isEmpty ? sectionCount(of: anchorPath, in: list) == anchorCount : stayed * 2 > now.count
-    guard handed else { return followed }
-    guard let path = anchorPath, path.section < list.numberOfSections,
-      path.item < list.numberOfItems(inSection: path.section)
-    else { return nil }
-    return path
+    if let kept, keyedRows(of: list) != nil { return place(of: kept, in: list) }
+    return anchor.flatMap { list.indexPath(for: $0) }
   }
 
   /// Moves the offset by however far the kept row moved as the content's size changed, unless the list stands at its very top, where a row landing above shows.
