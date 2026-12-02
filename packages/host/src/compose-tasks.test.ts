@@ -43,6 +43,7 @@ import {
 import {
   COMMENT_SUBJECT,
   HOST_LIVE,
+  IDLE_TASKS_VIEW,
   type ListedTasksView,
   PICTURE_KEEP_FAILURE,
   TASK_CALL_FAILURE,
@@ -58,6 +59,7 @@ import { TestClock } from "effect/testing";
 import type { AppDescriptionComments } from "./app-state.js";
 import type { TasksClient } from "./compose-tasks.js";
 import { FIXTURE_IDS, FIXTURE_PAGE } from "./fixture-stage.js";
+import { HELD_STANDING, taskListStanding } from "./held-read.js";
 import { localCopy } from "./local-copy.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
@@ -310,11 +312,15 @@ it.effect(
       const quit = yield* Scope.make();
       const first = yield* Scope.provide(quit)(launched);
       yield* first.listed();
+      assert.equal(taskListStanding(first.last() ?? IDLE_TASKS_VIEW), HELD_STANDING.LIVE);
       // Note that the follow polls past the sync id its answer was read at, which is the id the database kept it at.
       const keptAt = asked.at(-1);
       yield* Scope.close(quit, Exit.void);
 
-      service.tasks = [task(INVITES, "Renamed on the service", "# Invites", 11)];
+      service.tasks = [
+        task(INVITES, "Renamed on the service", "# Invites", 11),
+        task(BILLING, "Billing", "# Billing", 11),
+      ];
       service.live.list.refuse({ failure: TASK_CALL_FAILURE.UNANSWERED });
       asked.length = 0;
       const { last, settled, told } = yield* launched;
@@ -324,6 +330,8 @@ it.effect(
         last()?.tasks.map((each) => each.name),
         ["Teammate invitations"],
       );
+      // Note that a list drawn from disk is an earlier session's, so it never stands as the service's word, even read and failed since.
+      assert.equal(taskListStanding(last() ?? IDLE_TASKS_VIEW), HELD_STANDING.KEPT);
       // Note that the kept rows are drawn just after the list stands, so a window is never told the list is ready while it still lists none of them.
       assert.deepEqual(
         told.filter((view) => view.listStatus === TASKS_READ.READY && view.tasks.length === 0),
@@ -334,6 +342,17 @@ it.effect(
         "the first launch read the list at a sync id",
       );
       assert.equal(asked[0], keptAt);
+
+      // Note that the first answer the service gives, read past the kept sync id, is drawn with the word that the list is the service's, so a task it adds is never missing from a list that says it is live.
+      service.live.list.refuse(undefined);
+      service.live.list.set({ tasks: service.tasks.map(rowOfTask) });
+      yield* TestClock.adjust("5 minutes");
+      yield* settled;
+      const live = told.find((view) => taskListStanding(view) === HELD_STANDING.LIVE);
+      assert.deepEqual(live?.tasks.map((each) => each.name).toSorted(), [
+        "Billing",
+        "Renamed on the service",
+      ]);
     }).pipe(
       Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer)),
     ),

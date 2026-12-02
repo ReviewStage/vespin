@@ -205,6 +205,16 @@ export const tasksViewSchema = EffectSchema.Struct({
    */
   listed: EffectSchema.optionalKey(EffectSchema.Boolean),
   /**
+   * Whether the service answered the task list this session, so what it
+   * lists, its agents and pull requests among them, is the service's word
+   * rather than what the device kept from an earlier session: what a
+   * surface reads before it says a thing the list does not name is gone
+   * (`@repo/host/held-read`'s `taskListStanding`). Absent before the first
+   * answer, as while the list stands drawn from disk, and once the session
+   * ends.
+   */
+  listAnswered: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /**
    * The workspaces in which the account reaches any task, as the list's
    * last answer said, whatever the list holds of them: whether it has ever
    * had a task there. Absent before an answer says, as one drawn from disk

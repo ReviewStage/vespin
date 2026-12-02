@@ -315,7 +315,6 @@ import {
   useTaskReadOnOpen,
   useTaskRowWrites,
   useTasksListing,
-  useTasksRead,
   useTasksReadStatus,
   useTasksWorkspace,
   useTaskWrites,
@@ -337,6 +336,7 @@ import { useFollowingChip } from "./following-screens.js";
 import { HISTORY_ROUTE } from "./history-screens.js";
 import { useMoveTaskDoor } from "./move-screens.js";
 import { type OpenRelation, RELATION_KIND_SYMBOL, useOpenRelation } from "./relation-screens.js";
+import { TaskMissing } from "./task-missing.js";
 import { tasksViewMenu } from "./tasks-view-menu.js";
 
 /** The Tasks tab's name, at its head and on its back button. */
@@ -347,9 +347,6 @@ const TASK_NOT_FOUND = "Task not found";
 
 /** What the Tasks list says while the list is first read, as the panel's Tasks page does. */
 const READING_TASKS = readingWords(TERM.TASK.many);
-
-/** What VoiceOver hears a task's page as while the task a link names is read. */
-const READING_TASK = readingWords("the task");
 
 /** What the Tasks list says where the list could not be read, beside Try again, as the panel's Tasks page does. */
 const TASKS_UNREAD = readFailedWords(`your ${TERM.TASK.many}`);
@@ -2295,8 +2292,8 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
       kind: TASK_RELATION_KIND.PARENT,
       ids: task.parentTaskId === undefined ? [] : [task.parentTaskId],
     },
-    { kind: TASK_RELATION_KIND.BLOCKED_BY, ids: document?.blockedBy ?? [] },
-    { kind: TASK_RELATION_KIND.BLOCKS, ids: document?.blocks ?? [] },
+    { kind: TASK_RELATION_KIND.BLOCKED_BY, ids: task.blockedBy ?? document?.blockedBy ?? [] },
+    { kind: TASK_RELATION_KIND.BLOCKS, ids: task.blocks ?? document?.blocks ?? [] },
   ] as const;
 
   const related = sides.reduce((sum, { ids }) => sum + ids.length, 0);
@@ -3587,15 +3584,6 @@ function DescriptionReading() {
 }
 
 /**
- * A task's page while the task a link names is read, before anything of it
- * is known: the system's bare spinner where the page will stand, heard as
- * the read under way.
- */
-function TaskReading() {
-  return <EmptyState title={READING_TASK} symbol={GLYPH.TASK} loading />;
-}
-
-/**
  * The Description section edited in place, as the desktop's, Notes' and
  * Notion's are: read as its blocks until a tap on its words puts it in its
  * field there, the caret where the tap landed, or, while it is blank, a tap
@@ -4025,13 +4013,11 @@ function useTaskDetail(
   const newAgent = useNewAgent();
   const openRelation = useOpenRelation();
   const moveDoor = useMoveTaskDoor();
-  const found = useFoundTask(selected, undefined);
   const held = useTaskOverview(selected);
   const { setStatus, askDelete } = doors;
   const overview = held === undefined ? undefined : { ...held, setStatus };
   const history = useHistoryDoor();
   const editDoor = useEditDescriptionDoor();
-  const read = useTasksRead();
   const asking = useAgentRowAsk();
   const keeping = useKeeping();
   const { refreshTasks } = useInboxActs();
@@ -4053,10 +4039,8 @@ function useTaskDetail(
       </InlineFoot>
     ) : selected === undefined ? (
       <NoSelection title={noSelectionWords(TERM.TASK)} />
-    ) : read && !found.seeking ? (
-      <EmptyState title={TASK_NOT_FOUND} symbol={GLYPH.NOT_FOUND} />
     ) : (
-      <TaskReading />
+      <TaskMissing taskId={selected} notFound={TASK_NOT_FOUND} />
     );
 
   const acts = taskActs(overview?.task, { newAgent, newSubTask });
@@ -4317,7 +4301,6 @@ export function TaskScreen() {
   const { refreshTasks } = useInboxActs();
   const asking = useAgentRowAsk();
   const keeping = useKeeping();
-  const read = useTasksRead();
   const history = useHistoryDoor();
   const editDoor = useEditDescriptionDoor();
 
@@ -4396,10 +4379,8 @@ export function TaskScreen() {
               chrome={chrome}
               onHeadUnderBar={setHeadUnder}
             />
-          ) : read && !found.seeking ? (
-            <EmptyState title={TASK_NOT_FOUND} symbol={GLYPH.NOT_FOUND} />
           ) : (
-            <TaskReading />
+            <TaskMissing taskId={id} workspace={workspace} notFound={TASK_NOT_FOUND} />
           )}
         </Screen>
       </InlineDock>

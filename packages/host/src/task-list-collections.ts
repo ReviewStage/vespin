@@ -13,7 +13,8 @@
  * to end while such an agent stands, and draws the list again as it does.
  * The follow's answers past a sync id are drawn once a tick
  * (`drawnPerTick`), since every draw pushes the list to every window; a
- * write, a whole answer, and an edge draw at once.
+ * write, a whole answer, the session's first answer, and an edge draw at
+ * once.
  *
  * What the list derives row by row is a TanStack DB live query: its plans
  * and agents with their pins (`task-list-tasks.ts`), each agent's pull
@@ -971,6 +972,8 @@ export function taskListCollections(
 
           if (still) return Effect.as(keptAgedOut, false);
           answers += 1;
+          // Note that the session's first answer is drawn at once, read past a sync id or not, since it is what makes the list the service's word (`listAnswered`), which no window may be told before the rows that make it so.
+          const first = answers === 1;
 
           for (const id of letGoKeys) letGoAt.set(id, answers);
 
@@ -1009,7 +1012,7 @@ export function taskListCollections(
             yield* inChunks(plansMoved, plansDrawn);
             yield* inChunks(agentsMoved, agentsDrawn);
             // Note that a whole answer, the list's first or one read again, draws at once, and one past a sync id rides the tick, since a busy account's agents answer many a second.
-            yield* past ? ticks.soon : ticks.drawn;
+            yield* past && !first ? ticks.soon : ticks.drawn;
 
             return plansMoved.length + agentsMoved.length > 0;
           });
