@@ -18,7 +18,12 @@ import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { useSteadyDoors } from "../steady-door.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handBeats, handHostReads, handState, heldPreferences } from "../testing/app-state.js";
-import { editorBundleLanded, installEditorLayout, pressInComposer } from "../testing/composer.js";
+import {
+  editorBundleLanded,
+  installEditorLayout,
+  pressInComposer,
+  typeInComposer,
+} from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { tasksControl, withNewTaskShown } from "../testing/tasks-control.js";
@@ -37,7 +42,9 @@ import type { NewTaskStart } from "./use-new-task.js";
  * a device picked in another card; and nothing starts on a last pick of a
  * device before the card's own read of the devices lands, a read that failed
  * saying so with a Retry that reads them again, while a member whose last pick
- * is the cloud is not held, the chip standing on Cloud alone. The last pick is
+ * is the cloud is not held, the chip standing on Cloud alone, unless the read
+ * failed with no models listed, where an agent on Cloud is held, saying so
+ * with Retry, rather than making a task that can't run. The last pick is
  * the account's, where its last Start ran: nothing starts before it is read,
  * and one that failed holds it with Retry; a device picked in this window
  * gives way for good once a Start moves it. A card opened as a sub-task
@@ -464,6 +471,36 @@ test("a member whose last pick is the cloud, as every member's with no device is
   const { container, starts } = await mount({ devices: undefined, reads: READS.HOLD });
   assert.equal(runsOnChip(container).getAttribute("aria-label"), "Machine: Cloud");
   pressInComposer(container, "Enter", { metaKey: true });
+  await settle();
+
+  assert.deepEqual(starts, [{ machine: AGENT_MACHINE.VERCEL }]);
+});
+
+test("an agent on Cloud is held where the models' read failed with none listed, saying so, with a Retry that reads them again", async () => {
+  const { container, starts, letReadsLand } = await mount({
+    devices: undefined,
+    reads: READS.FAIL,
+  });
+
+  typeInComposer(container, "Fix the login page");
+  await settle();
+  pressInComposer(container, "Enter");
+  await settle();
+  assert.deepEqual(starts, []);
+  assert.match(
+    container.textContent ?? "",
+    /Couldn't load the models and devices this task can run on/,
+  );
+
+  const retry =
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Retry",
+    ) ?? assert.fail("the card offers Retry");
+
+  letReadsLand();
+  act(() => retry.click());
+  await settle();
+  pressInComposer(container, "Enter");
   await settle();
 
   assert.deepEqual(starts, [{ machine: AGENT_MACHINE.VERCEL }]);
