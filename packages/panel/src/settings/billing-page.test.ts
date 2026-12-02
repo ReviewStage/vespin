@@ -17,8 +17,9 @@ import { BillingPage } from "./billing-page.js";
  * Settings › Billing over a bridge answering as the host would: billing
  * already drawn stays drawn when the read the window's regained focus sends
  * fails, and a press then reads the status again before it opens Stripe,
- * since the failed read may have missed a card Checkout just saved.
- * Synthetic workspace and amounts.
+ * since the failed read may have missed a card Checkout just saved, and
+ * opens the page for the workspace pressed even once Settings has moved to
+ * another. Synthetic workspaces and amounts.
  */
 
 const ACME: Workspace = {
@@ -27,6 +28,8 @@ const ACME: Workspace = {
   role: WORKSPACE_ROLE.OWNER,
   github: null,
 };
+
+const GLOBEX: Workspace = { ...ACME, id: "workspace-globex", name: "Globex" };
 
 const STATUS: BillingStatusAnswer = {
   live: true,
@@ -100,4 +103,92 @@ test("a press after a failed refresh reads the status again before opening Strip
   act(() => setUp.click());
   await vi.waitFor(() => assert.equal(sent.includes(ACT_KIND.WORKSPACE_BILLING_PORTAL), true));
   assert.deepEqual(sent, [ACT_KIND.WORKSPACE_BILLING_STATUS, ACT_KIND.WORKSPACE_BILLING_PORTAL]);
+});
+
+test("a press after a failed refresh opens Stripe for the workspace pressed, though Settings moved on", async () => {
+  // Acme's service is down until the test answers its next read by hand; Globex has no card.
+  let acmeDown = false;
+  let answerAcme: (status: BillingStatusAnswer) => void = () => undefined;
+  const sent: { readonly kind: string; readonly workspaceId: string }[] = [];
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      // SAFETY: every act the billing page sends carries the workspace it is about.
+      const { workspaceId } = request.payload as { readonly workspaceId: string };
+      sent.push({ kind: request.kind, workspaceId });
+
+      if (request.kind !== ACT_KIND.WORKSPACE_BILLING_STATUS) {
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+      }
+
+      if (workspaceId !== ACME.id)
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: STATUS });
+
+      if (acmeDown) {
+        return Promise.resolve({
+          status: FAKE_ANSWER.REFUSED,
+          reason: "The service did not answer.",
+        });
+      }
+
+      if (sent.filter((each) => each.workspaceId === ACME.id).length === 1) {
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: STATUS });
+      }
+
+      return new Promise((resolve) => {
+        answerAcme = (status) => resolve({ status: FAKE_ANSWER.DONE, value: status });
+      });
+    },
+  });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  const show = (workspace: Workspace) =>
+    act(() => root.render(withQueryClient(createElement(BillingPage, { workspace }))));
+
+  show(ACME);
+  await vi.waitFor(() => assert.match(container.textContent ?? "", /\$12\.34/));
+
+  // Acme's read on regained focus fails.
+  acmeDown = true;
+  act(() => focusManager.setFocused(false));
+  await act(async () => focusManager.setFocused(true));
+  await vi.waitFor(() =>
+    assert.equal(
+      testQueryClientNow().getQueryState(billingStatusQuery(ACME.id).queryKey)?.status,
+      "error",
+    ),
+  );
+  // Note that Query notifies its observers on a timer, so the page draws the failed read a macrotask later.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  acmeDown = false;
+
+  const setUp =
+    [...container.querySelectorAll("button")].find(
+      (each) => each.textContent === "Set up billing",
+    ) ?? assert.fail("no Set up billing button");
+
+  // Settings moves to Globex while Acme's read is out, and Acme's answers that its card is on file.
+  act(() => setUp.click());
+  show(GLOBEX);
+  await vi.waitFor(() =>
+    assert.equal(
+      testQueryClientNow().getQueryState(billingStatusQuery(GLOBEX.id).queryKey)?.status,
+      "success",
+    ),
+  );
+  await act(async () => answerAcme({ ...STATUS, setUp: true }));
+  await vi.waitFor(() =>
+    assert.equal(
+      sent.some((each) => each.kind !== ACT_KIND.WORKSPACE_BILLING_STATUS),
+      true,
+    ),
+  );
+
+  assert.deepEqual(
+    sent.filter((each) => each.kind !== ACT_KIND.WORKSPACE_BILLING_STATUS),
+    [{ kind: ACT_KIND.WORKSPACE_BILLING_PORTAL, workspaceId: ACME.id }],
+  );
 });
