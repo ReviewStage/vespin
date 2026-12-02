@@ -1,0 +1,75 @@
+# search-field-room.yaml -- with the keyboard up, a list's rows scroll clear of the search field iOS 26 floats on it: Search's last row found, its Start a task, is pressed and opens New task rather than standing behind the field, a drag up the rows scrolls them with the keyboard left up, and a Tasks search stands its rows the same way.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+#
+# Note that this is a compact window's path alone: an iPad's search field
+# stands at the top of its column, never on the keyboard, so the flow passes
+# there unchecked.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      # Launched on the host's Inbox fixture, as `search.yaml` is, so the
+      # search finds the fixture's tasks and agents and no server is reached.
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Search
+      - tapOn: "Search Vespin"
+      - inputText: "rounding"
+      - extendedWaitUntil:
+          visible: "Fix ledger rounding"
+          timeout: 10000
+      # The keyboard stands, its space key the sign of it.
+      - assertVisible: "space"
+      - takeScreenshot: search-field-room-typed
+      # A slow drag up the rows scrolls them rather than lowering the
+      # keyboard, which a drag down alone takes with it, as Mail's results do.
+      - swipe:
+          start: 50%, 45%
+          end: 50%, 28%
+          duration: 1200
+      - waitForAnimationToEnd
+      - assertVisible: "space"
+      - takeScreenshot: search-field-room-scrolled
+      # Note that the last row found is pressed where it stands, so a row the
+      # field still covered took the press into the field and opened nothing:
+      # the rows scroll up to the field's top edge, not only the keyboard's.
+      - tapOn: "Start a task: “rounding”"
+      - extendedWaitUntil:
+          visible: "ada/relay"
+          timeout: 10000
+      - takeScreenshot: search-field-room-opened
+      # A Tasks search stands its field on the keyboard too, its rows
+      # scrolling the same way with the keyboard left up.
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Tasks
+      - runFlow:
+          file: subflows/list-search.yaml
+      - tapOn: "Search tasks"
+      - inputText: "ledger"
+      - assertVisible: "Ledger rounding"
+      - assertVisible: "space"
+      - takeScreenshot: tasks-field-room-typed
+      - swipe:
+          start: 50%, 45%
+          end: 50%, 28%
+          duration: 1200
+      - waitForAnimationToEnd
+      - assertVisible: "space"
+      - takeScreenshot: tasks-field-room-scrolled
