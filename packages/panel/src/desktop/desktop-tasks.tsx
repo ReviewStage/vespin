@@ -17,14 +17,12 @@ import type {
 } from "@repo/features/task-wire";
 import { RENAME_FAILED_NOTE, TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
-import { readingWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import { INTRO } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
   EmptyState,
-  ERROR_STATE_PLACEMENT,
   ErrorState,
   FailureNote,
   FILL_ELEMENT,
@@ -85,8 +83,8 @@ import { useChangesPeopleOf } from "../tasks/changes-people.js";
 import { startCloudDraft, useCloudBrowserTabs } from "../tasks/cloud-browser-tabs.js";
 import {
   DescriptionBody,
-  DescriptionBodySkeleton,
   type DescriptionRoom,
+  ListedDescriptionBody,
   type SectionLinks,
   type TitleRename,
 } from "../tasks/description-body.js";
@@ -242,9 +240,6 @@ const NO_WAITING: readonly InboxItem[] = [];
 /** No task open: what a task's relation menus offer while none is. */
 const NO_TASKS: readonly TaskSummary[] = [];
 
-/** What the task's page says to a reader while the task is read. */
-const TASK_LOADING_LABEL = readingWords("the task");
-
 /** The Overview's first-visit card, one element across draws, since the description it stands in is drawn again only for a new one. */
 const OVERVIEW_INTRO = <PageIntro intro={INTRO.TASK_OVERVIEW} />;
 
@@ -361,15 +356,12 @@ function TaskTabsRow({
 }
 
 /**
- * The task's page while the task is read, in the shape it lands in and
- * through the frames it lands in: the toolbar empty where it stands, the
- * column standing as an agent's tab does before its transcript lands
- * (`AgentTabSkeleton`), and the
- * side panel at its width where it is open. The column's tab draws the very
- * same placeholder until it lands, so a task opens through one placeholder
- * rather than a chain of them, and nothing moves as the page arrives but
- * what fills it. A task New task is still starting has no transcript yet,
- * so its column's log says the agent is starting instead (`starting`).
+ * The task's page while the host opens it, in the shape it lands in: the
+ * toolbar empty where it stands, the column empty, and the side panel at
+ * its width where it is open, so nothing moves as the page arrives but
+ * what fills it. A task New task is still starting has no agent yet, so its
+ * column stands as its agent's tab does while its Start is under way, its
+ * log saying the agent is starting (`starting`, `AgentTabSkeleton`).
  */
 function TaskPageSkeleton({
   drawing,
@@ -412,9 +404,7 @@ function TaskPageSkeleton({
         column={
           <TaskBody>
             <Fill className="desktop-task-column">
-              <AgentColumn>
-                <AgentTabSkeleton label={TASK_LOADING_LABEL} starting={starting} />
-              </AgentColumn>
+              <AgentColumn>{starting ? <AgentTabSkeleton /> : null}</AgentColumn>
             </Fill>
           </TaskBody>
         }
@@ -456,7 +446,7 @@ function TaskTitleSkeleton(): React.JSX.Element {
   return <Skeleton width={TASK_TITLE_SKELETON} />;
 }
 
-/** The column showing an agent's tab before its agent lands: its placeholder. */
+/** The column showing an agent's tab before its agent lands. */
 function AgentColumn({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
     <Fill as={FILL_ELEMENT.SECTION} className="desktop-agent">
@@ -677,10 +667,11 @@ function DescriptionDocument({
   // The task as its description was read, which only the description and what it names draw from.
   const read = region.kind === TASK_REGION.READY ? region.task : undefined;
 
-  // The task the page stands on: as read, or, while its description is read, as the list holds it, so its bars, its
-  // tabs, and its agents draw at once rather than wait on the description.
+  // The task the page stands on: as read, or, while its description was never read on this device, as the list holds
+  // it, so its bars, its tabs, and its agents draw at once rather than wait on the description, or a failed read of it;
+  // none for a task the service said is gone.
   const opened: TaskSummary | undefined =
-    read ?? (region.kind === TASK_REGION.READING ? listedActive : undefined);
+    region.kind === TASK_REGION.MISSING ? undefined : (read ?? listedActive);
 
   // The task renamed is the one the page stands on, so its rename opens while its description is still read.
   const taskId = opened?.id;
@@ -1412,16 +1403,6 @@ function DescriptionDocument({
     },
   );
 
-  // Note that a task the list does not hold, as a link may open, waits on its description, which alone names it.
-  if (region.kind === TASK_REGION.READING && opened === undefined) {
-    return (
-      <TaskPageSkeleton
-        drawing={drawing}
-        head={phone ? <TaskWaitHead away={away} reading /> : undefined}
-      />
-    );
-  }
-
   if (
     opened === undefined ||
     workspace === undefined ||
@@ -1432,7 +1413,9 @@ function DescriptionDocument({
     const line =
       region.kind === TASK_REGION.FAILED
         ? "The task could not be read."
-        : "Choose a task, or start a new one.";
+        : region.kind === TASK_REGION.READING
+          ? undefined
+          : "Choose a task, or start a new one.";
 
     // A plan that cannot be drawn offers no menu, so its way out is said here.
     const close = { label: "Close task", onClick: tasks.onLeaveTask };
@@ -1454,11 +1437,11 @@ function DescriptionDocument({
       <>
         {phone ? <TaskWaitHead away={away} reading={false} /> : <Toolbar />}
         <Fill as={FILL_ELEMENT.SECTION} className="desktop-empty-region">
-          {region.kind === TASK_REGION.FAILED ? (
+          {/* A task neither the list nor the device holds, as a link may open, stands empty until its description, which alone names it, lands; one whose read failed offers Try again in its place. */}
+          {line === undefined ? null : region.kind === TASK_REGION.FAILED ? (
             <ErrorState
               failure={unreadShown(FAILURE_SURFACE.TASK_DOCUMENT_READ)}
               onRetry={retryDescription}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
               exit={close}
             >
               {line}
@@ -1531,7 +1514,12 @@ function DescriptionDocument({
       {/* The way back to the agents stays pinned at the card's top left, over the details as they scroll. */}
       {detailsWide ? <div className="task-details-back">{detailsLead}</div> : null}
       {!documentDrawn ? null : read === undefined ? (
-        <DescriptionBodySkeleton task={task} standing={standing} head={descriptionHead} />
+        <ListedDescriptionBody
+          task={task}
+          standing={standing}
+          head={descriptionHead}
+          onRetry={region.kind === TASK_REGION.FAILED ? retryDescription : undefined}
+        />
       ) : (
         <DescriptionBody
           task={read}
@@ -1824,11 +1812,9 @@ function DescriptionDocument({
                             {documentBody}
                             {tab === undefined || isOverviewTab(tab) ? (
                               // While the agents are read, or a draft opens on a task with none, the
-                              // column stands as the tab it will show does before it lands.
+                              // column stands empty where the tab it will show lands.
                               tab === undefined ? (
-                                <AgentColumn>
-                                  <AgentTabSkeleton />
-                                </AgentColumn>
+                                <AgentColumn>{null}</AgentColumn>
                               ) : null
                             ) : (
                               <AgentPane
