@@ -152,11 +152,10 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-thread
 # A long press on a line offers Comment on line, which opens the comment
-# field on that line, added to the member's review by default.
-- openLink: "vespin://tasks/pull/workspace-personal/ada/relay/128/file?path=src%2Finvites%2Fresend.ts"
+# field on that line, added to the member's review by default. Note that
+# Back from the thread lands on resend.ts's diff again.
 - tapOn:
-    text: "Open"
-    optional: true
+    id: "BackButton"
 - extendedWaitUntil:
     visible: ".*fresh expiry.*"
     timeout: 15000
