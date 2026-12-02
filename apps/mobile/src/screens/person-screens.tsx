@@ -387,7 +387,8 @@ function PersonPage({
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
-      {menu === undefined ? null : (
+      {/* Note that the ⋯ stands while their name is still looked up, and goes once the page says they are not in the workspace, whose link would open that same missing page. */}
+      {menu === undefined || (name === undefined && membersRead) ? null : (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.View>
             <StackBarMenu menu={menu} />
