@@ -33,18 +33,6 @@ import { Time } from "../time/time.js";
 import { WorkingMark } from "../working-mark/working-mark.js";
 import { MINUTE, STORY_NOW, still } from "./landing-story.js";
 
-/**
- * landing-desktop.tsx -- the Mac app's frame as the landing's windows draw it: the title bar's controls, the sidebar, and an agent's face.
- *
- * The sidebar is the desktop's own: the title bar's sidebar toggle and way
- * back and forward over the workspace, the places, and My tasks under each
- * task's repository, with the hidden statuses' line and the account's foot
- * with its settings. The workspace and its member are our own team's,
- * building teammate invitations. Every part is a `@repo/ui` component
- * placed as the panel places it (`packages/panel/src/desktop/desktop-sidebar.tsx`).
- */
-
-/** The page on show, which the sidebar marks among its places. */
 export const DESKTOP_PLACE = {
   HOME: "home",
   INBOX: "inbox",
@@ -54,7 +42,6 @@ export const DESKTOP_PLACE = {
 
 export type DesktopPlace = (typeof DESKTOP_PLACE)[keyof typeof DESKTOP_PLACE];
 
-/** One of My tasks: its status, its name, whether an agent is at work on it, and how long ago it moved. */
 type SidebarTask = {
   readonly id: string;
   readonly name: string;
@@ -63,7 +50,6 @@ type SidebarTask = {
   readonly ago: number;
 };
 
-/** My tasks, under the repository each works in. */
 const MY_TASKS: readonly { readonly repository: string; readonly tasks: readonly SidebarTask[] }[] =
   [
     {
@@ -99,19 +85,16 @@ const MY_TASKS: readonly { readonly repository: string; readonly tasks: readonly
     },
   ];
 
-/** A person in the mockups: their name, and their picture's address on the site that mounts them. */
 export type LandingPerson = {
   readonly name: string;
   readonly picture?: string | undefined;
 };
 
-/** The people the mockups are drawn for: the member at the account's foot, who writes the answers, and the teammate they bring in. */
 export type LandingCast = {
   readonly member: LandingPerson;
   readonly teammate: LandingPerson;
 };
 
-/** The cast a page names none for: our own, by their letters. */
 const OWN_CAST: LandingCast = {
   member: { name: "Charles Pan" },
   teammate: { name: "Dean Stratakos" },
@@ -119,20 +102,16 @@ const OWN_CAST: LandingCast = {
 
 const LandingCastContext = createContext<LandingCast>(OWN_CAST);
 
-/** Hands every mockup under it the people it is drawn for. */
 export const LandingCastProvider = LandingCastContext.Provider;
 
-/** The member the mockups are drawn for (`LandingCastProvider`). */
 export function useLandingMember(): LandingPerson {
   return useContext(LandingCastContext).member;
 }
 
-/** The teammate the member brings in (`LandingCastProvider`). */
 export function useLandingTeammate(): LandingPerson {
   return useContext(LandingCastContext).teammate;
 }
 
-/** The workspace's face at `size`: the product's own mark on its copper tile, since the workspace is ours. */
 export function WorkspaceFace({ size }: { size: AvatarSize }): React.JSX.Element {
   return (
     <Avatar
@@ -146,10 +125,8 @@ export function WorkspaceFace({ size }: { size: AvatarSize }): React.JSX.Element
   );
 }
 
-/** The repository the tasks work in, as its chip names it. */
 export const REPOSITORY = "ReviewStage/vespin";
 
-/** An agent's face: its name on the square of the harness it runs in. */
 export function agentFace(name: string, size: AvatarSize): ReactNode {
   return (
     <Avatar
@@ -162,7 +139,6 @@ export function agentFace(name: string, size: AvatarSize): ReactNode {
   );
 }
 
-/** The title bar's controls over the sidebar: its toggle, and the way back and forward at its end. */
 function TitleBarControls(): React.JSX.Element {
   return (
     <div className="ui-landing-title-bar">
@@ -177,7 +153,6 @@ function TitleBarControls(): React.JSX.Element {
   );
 }
 
-/** The window's side-panel toggle at its top right. */
 export function SidePanelToggle(): React.JSX.Element {
   return (
     <span className="ui-landing-title-bar-end">
@@ -186,12 +161,6 @@ export function SidePanelToggle(): React.JSX.Element {
   );
 }
 
-/**
- * The sidebar's places as the panel lists them: Search, Home, the Inbox
- * with how many of its items wait on the reader, Tasks, and Automations,
- * `place` marked, each of Home, the Inbox, and Automations going where
- * `go` says where it is given.
- */
 export function DesktopPlaces({
   place,
   needYou = 2,
@@ -230,7 +199,6 @@ export function DesktopPlaces({
   );
 }
 
-/** The desktop's sidebar, `place` marked among its places and `openTask` among My tasks. */
 export function DesktopSidebar({
   place,
   openTask,

@@ -1,30 +1,12 @@
 import { type RefObject, useEffect, useState } from "react";
 import { heldStill } from "./landing-paint.js";
 
-/**
- * landing-story.ts -- the clock the landing's scenes play their stories on, and the moment their times count back from.
- *
- * A story is a count of steps, each held for a beat. Its clock runs only
- * while the scene is on screen, so a reader scrolling to it meets its start,
- * starts over at its end, and where motion is held stands at its last step,
- * where the whole story is told. Every time a scene shows counts back from
- * one fixed moment, so a page drawn on any day says the same ages, and a
- * prerendered page and the browser agree.
- */
-
-/** The moment every scene's times count back from. */
 export const STORY_NOW = Date.UTC(2026, 10, 2, 21, 52);
 
 export const MINUTE = 60_000;
 
-/** Nothing: no part of a scene is ever pressed. */
 export function still(): void {}
 
-/**
- * A story's step, from 0 to `count - 1`, held `beat` milliseconds each, on a
- * clock that runs only while the element `ref` names is on screen, or the
- * last step where motion is held.
- */
 export function useStory(
   ref: RefObject<HTMLDivElement | null>,
   count: number,
@@ -53,7 +35,6 @@ export function useStory(
 
     watch.observe(scene);
 
-    // Note that time only counts while the scene is shown, so a reader scrolling to it meets the story's start.
     const tick = (ms: number): void => {
       if (shown && previous !== undefined) played += ms - previous;
       previous = ms;
@@ -72,12 +53,6 @@ export function useStory(
   return step;
 }
 
-/**
- * A timeline's beat, from 0 to `durations.length - 1`, each held its own
- * duration in milliseconds, on the same clock as `useStory`: running only
- * while the element `ref` names is on screen, looping at its end, and
- * standing at its last beat where motion is held.
- */
 export function useTimeline(
   ref: RefObject<HTMLDivElement | null>,
   durations: readonly number[],
@@ -106,7 +81,6 @@ export function useTimeline(
 
     watch.observe(scene);
 
-    // Note that we walk the durations to find the beat the loop's time falls in, since each beat holds its own.
     const tick = (ms: number): void => {
       if (shown && previous !== undefined) played += ms - previous;
       previous = ms;
@@ -133,11 +107,6 @@ export function useTimeline(
   return beat;
 }
 
-/**
- * How much of `words` a hand has typed: none before `typing`, a character at
- * a time while it is, at an uneven pace that lingers at each space, and all
- * of it once `typed`.
- */
 export function useTyping(words: string, typing: boolean, typed: boolean): string {
   const [count, setCount] = useState(0);
   useEffect(() => {
@@ -145,7 +114,6 @@ export function useTyping(words: string, typing: boolean, typed: boolean): strin
     setCount(0);
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    // Note that each key's wait is drawn from its place in the words, so every loop types alike.
     const next = (at: number): void => {
       if (at > words.length) return;
       setCount(at);
