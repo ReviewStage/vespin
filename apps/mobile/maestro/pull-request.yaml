@@ -1,4 +1,4 @@
-# pull-request.yaml -- a pull request's screen: reached from its card on the agent's page, whose Merge asks first; green and ready, its title edited from a tap on it, then merged from the press under its heading after the question; reached from its task's Overview, by its agent's row and by its chip; one whose checks failed, its Review menu asking Request changes' words in a sheet, its Stack chip opening the other of its stack, its reviewer and label pickers opened, its Checks row opening their list, its review opened whole in its conversation and reacted to from its long press, its thread replied to on its own screen and resolved and reopened from its long press, a new comment's field opened, turned to a draft and back from its state chip, its ⋯ holding only the GitHub link's acts, then closed from its state chip, with Undo reopening it; its Description and Conversation folded under their headings and opened again; its chapters opened from their row, and on one that has none, generated; and one in the merge queue, its long description folded behind Show more, whose Close from its state chip asks first, taken out of it after the question, and opened on GitHub.
+# pull-request.yaml -- a pull request's screen: reached from its card on the agent's page, whose Merge asks first; green and ready, its title edited from a tap on it, then merged from the press under its heading after the question; reached from its task's Overview, by its agent's row and by its chip; one whose checks failed, its Review menu asking Request changes' words in a sheet, its Stack chip opening the other of its stack, its reviewer and label pickers opened, its Checks row opening their list, its review opened whole in its conversation and reacted to from its long press, its thread replied to on its own screen and resolved and reopened from its long press, a new comment's field opened, turned to a draft and back from its state chip, its ⋯ holding only the GitHub link's acts, then closed from its state chip, with Undo reopening it; its Description and Conversation folded under their headings and opened again; its chapters opened from their row, and on one that has none, generated; and one in the merge queue, its pending review counted on Review, whose menu asks before Discard pending review… and whose Comment… publishes it with no words, its long description folded behind Show more, whose Close from its state chip asks first, taken out of it after the question, and opened on GitHub.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -584,6 +584,32 @@ env:
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-queued
+# The member holds a pending review of two comments on it, which Review
+# counts ("Review · 2", heard as "Review, 2 pending comments"): its menu
+# ends in Discard pending review…, which asks first, and Comment… says the
+# comments will be published and sends with no words of its own.
+- tapOn: "Review(,| ·) 2.*"
+- assertVisible: "Discard pending review…"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-pending-review-menu
+- tapOn: "Discard pending review…"
+- assertVisible: "Discard your pending review?"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-discard-review
+- runFlow:
+    file: subflows/dismiss-ask.yaml
+    env:
+      QUESTION: "Discard your pending review?"
+- tapOn: "Review(,| ·) 2.*"
+- tapOn: "Comment…"
+- extendedWaitUntil:
+    visible: ".*2 pending comments will be published.*"
+    timeout: 15000
+- assertVisible: "Leave a summary comment (optional)"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-pending-review-sheet
+- tapOn: "Cancel"
+- waitForAnimationToEnd
 # Its state chip offers Close alone, since a queued pull request cannot
 # turn back to a draft, and Close asks first, since reopening does not queue
 # it again.

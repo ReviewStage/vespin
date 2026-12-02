@@ -81,6 +81,9 @@ const GRACE: GitHubPerson = { login: "grace", bot: false };
 const LINUS: GitHubPerson = { login: "linus", bot: false };
 const REVIEW_BOT: GitHubPerson = { login: "relay-review[bot]", bot: true };
 
+/** The member reading, whose pending review the queued pull request holds. */
+const MEMBER: GitHubPerson = { login: "dana", bot: false };
+
 /** The pull requests, by their numbers. */
 export const FIXTURE_PULL_REQUEST = {
   /** Open, its checks green and approved, ready to merge at once. */
@@ -424,7 +427,23 @@ const EXPIRY_THREAD = {
   more: 0,
 } as const;
 
-/** Each one's conversation: where its reviewers stand, and its comments and reviews, oldest first. */
+/** A comment of the member's pending review on the queued pull request, starting a thread of its own on `line` of `path`, `ago` before the fixture landed. */
+function pendingDraft(id: string, path: string, line: number, body: string, ago: number) {
+  return {
+    id,
+    by: MEMBER,
+    path,
+    line,
+    startLine: null,
+    side: DIFF_SIDE.RIGHT,
+    startSide: null,
+    html: `<p>${body}</p>`,
+    body,
+    at: LANDED - ago,
+  };
+}
+
+/** Each one's conversation: where its reviewers stand, and its comments and reviews, oldest first; the queued one's with the member's pending review of two comments, which nobody else sees until they submit it. */
 const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerView> = new Map([
   [
     FIXTURE_PULL_REQUEST.READY,
@@ -497,6 +516,25 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
           entry(126, ADA, "Queued.", 70 * MINUTE),
         ],
         earlier: 2,
+        pendingReview: {
+          comments: 2,
+          drafts: [
+            pendingDraft(
+              "PRRC_pending_sender",
+              "src/invites/sender.ts",
+              12,
+              "Should the sender fall back to the workspace's name?",
+              8 * MINUTE,
+            ),
+            pendingDraft(
+              "PRRC_pending_settings",
+              "src/settings/invites.tsx",
+              40,
+              "Worth a test for an empty sender.",
+              6 * MINUTE,
+            ),
+          ],
+        },
       },
     },
   ],
