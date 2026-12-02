@@ -422,7 +422,10 @@ final class DiffView: ExpoView, UICollectionViewDataSource {
     let interval = DiffView.signposter.beginInterval("FirstFrame", "\(next.count) rows")
     pending = (CACurrentMediaTime(), interval)
     rows = next
-    relayout()
+    // Note that the rows and the list's geometry change together, because a cell drawn between them would read a row the new diff lacks.
+    laidWidth = -1
+    lay()
+    setNeedsLayout()
     color()
   }
 
@@ -446,6 +449,8 @@ final class DiffView: ExpoView, UICollectionViewDataSource {
         guard let self, self.handed == turn else { return }
         self.runs = colored
         NSLog("DiffView colored: %.1f ms, %ld rows, %@", took, colored.count, language.rawValue as NSString)
+        // Note that a layout still to come draws every row with these runs, so only a laid-out list redraws its rows now.
+        guard self.laidWidth == self.bounds.width else { return }
         self.list.reloadItems(at: self.list.indexPathsForVisibleItems)
       }
     }
@@ -461,6 +466,15 @@ final class DiffView: ExpoView, UICollectionViewDataSource {
     }
   }
 
+  /// Lays the rows out for the view's width, once a width is known and the rows were not yet laid out for it.
+  private func lay() {
+    guard bounds.width != laidWidth, bounds.width > 0 else { return }
+    laidWidth = bounds.width
+    layout.geometry = DiffGeometry(rows: rows, look: look, width: bounds.width)
+    layout.invalidateLayout()
+    list.reloadData()
+  }
+
   private func relayout() {
     laidWidth = -1
     setNeedsLayout()
@@ -470,13 +484,7 @@ final class DiffView: ExpoView, UICollectionViewDataSource {
     super.layoutSubviews()
     list.frame = bounds
     list.backgroundColor = look.ground
-
-    if bounds.width != laidWidth, bounds.width > 0 {
-      laidWidth = bounds.width
-      layout.geometry = DiffGeometry(rows: rows, look: look, width: bounds.width)
-      layout.invalidateLayout()
-      list.reloadData()
-    }
+    lay()
 
     guard let held = pending, bounds.width > 0 else { return }
     pending = nil
