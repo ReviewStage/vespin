@@ -12,17 +12,8 @@ import { agentsControl } from "../testing/tasks-control.js";
 import { keepViewChoices } from "../testing/view-choices.js";
 import { OverviewAgents } from "./overview-agents.js";
 
-/**
- * overview-agents-archived.test.ts -- a phone's Overview folds the task's
- * archived agents under Archived, standing as the reader left it; an
- * archived agent's row hangs the agent's tab's card, saying it was
- * archived, and by whom and why where the service said; and a press on it
- * opens the agent, whose tab is gone.
- */
-
 const roots: Root[] = [];
 
-// Note that the fold is kept on this device, so each test starts with it folded on a device that keeps none.
 beforeEach(() => {
   window.localStorage.clear();
   keepViewChoices();
@@ -33,7 +24,6 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** A phone's Overview agents over `agents`, every archived one folded under Archived, `onOpen` hearing an archived row opened. */
 function drawPhoneAgents(
   agents: AgentsControl,
   onOpen: (agentId: string) => void = () => undefined,
@@ -64,14 +54,12 @@ function drawPhoneAgents(
   return container;
 }
 
-/** The Archived fold's own button, apart from the Agents group's over it. */
 function archivedFold(container: HTMLElement): HTMLButtonElement | undefined {
   return [...container.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find(
     (button) => button.textContent?.startsWith("Archived") === true,
   );
 }
 
-/** The archived agent's row's press. */
 function archivedRow(container: HTMLElement): HTMLButtonElement {
   return (
     [
@@ -81,7 +69,6 @@ function archivedRow(container: HTMLElement): HTMLButtonElement {
   );
 }
 
-/** The Overview, its one archived agent drawn, `onOpen` hearing a row opened. */
 function drawArchived(onOpen: (agentId: string) => void = () => undefined): HTMLElement {
   const agents = agentsControl({
     archived: [
@@ -166,9 +153,7 @@ test("a press on an archived agent's row opens it, whose tab is gone", () => {
   assert.deepEqual(opened, ["agent-8"]);
 });
 
-/** The notes the card hung over the archived agent's row says, with the reader and who archived it given. */
 function archivedCardNotes(me: string | undefined, archivedBy: AgentArchivedBy): string[] {
-  // Note that each draw unfolds Archived afresh, in a world of its own, so the fold the last one kept is let go.
   for (const root of roots.splice(0)) act(() => root.unmount());
   startQueriesAfresh();
   keepViewChoices();
@@ -196,7 +181,6 @@ function archivedCardNotes(me: string | undefined, archivedBy: AgentArchivedBy):
   const container = drawPhoneAgents(agents);
   const fold = archivedFold(container);
 
-  // Note that Archived stands as this device last left it, so it is opened only where it stands folded.
   if (fold?.getAttribute("aria-expanded") === "false") act(() => fold.click());
   restOn(archivedRow(container));
 

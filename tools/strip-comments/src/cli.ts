@@ -4,7 +4,7 @@ import { relative, resolve } from "node:path";
 import { languageOf, ParseError, strippedSource } from "./languages.ts";
 import { isExcludedPath, isGeneratedSource } from "./rules.ts";
 
-const USAGE = "usage: pnpm --filter strip-comments strip [--check] <file or directory>...";
+const USAGE = "usage: pnpm --filter @repo/strip-comments strip [--check] <file or directory>...";
 const EXIT = { CLEAN: 0, FOUND: 1, USAGE: 2, UNPARSED: 3 } as const;
 
 type Outcome =

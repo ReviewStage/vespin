@@ -77,6 +77,8 @@ const REFUSAL = {
   [AGENT_ACT_KIND.AGENTS_PERMISSION_MODE]:
     "Could not change the agent's permission mode on this system.",
   [AGENT_ACT_KIND.AGENTS_FACE]: "Could not change the Manager's face on this system.",
+  [AGENT_ACT_KIND.AGENTS_INSTRUCTIONS]:
+    "Could not change the Manager's instructions on this system.",
   [AGENT_ACT_KIND.AGENTS_FOLLOWERS]: "Could not read the Manager's followers on this system.",
   [AGENT_ACT_KIND.AGENTS_FOLLOW]: "Could not follow that Manager on this system.",
   [AGENT_ACT_KIND.AGENTS_UNFOLLOW]: "Could not unfollow that Manager on this system.",
@@ -162,6 +164,7 @@ const PAYLOAD: Readonly<Record<keyof typeof AGENT_ACTS, WireBoundaryInput>> = {
   AGENTS_SERVERS: { agentId: AGENT_ID, disabledServers: ["linear"] },
   AGENTS_PERMISSION_MODE: { agentId: AGENT_ID, permissionMode: "ask" },
   AGENTS_FACE: { agentId: AGENT_ID, face: { character: "cat", color: "blue" } },
+  AGENTS_INSTRUCTIONS: { agentId: AGENT_ID, instructions: "Triage billing bugs first." },
   AGENTS_FOLLOWERS: { agentId: AGENT_ID },
   AGENTS_FOLLOW: { agentId: AGENT_ID },
   AGENTS_UNFOLLOW: { agentId: AGENT_ID },
@@ -216,6 +219,7 @@ const NOTED_ACTS = [
   "AGENTS_SERVERS",
   "AGENTS_PERMISSION_MODE",
   "AGENTS_FACE",
+  "AGENTS_INSTRUCTIONS",
   "AGENTS_STOP",
   "AGENTS_REWIND",
   "AGENTS_CLEAR",

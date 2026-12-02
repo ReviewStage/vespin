@@ -9,12 +9,6 @@ import { attachmentChipName } from "../testing/attachment-chip.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 
-/**
- * attached-file-chips.test.ts -- the message box's way off takes a file off
- * on the press, so the box no longer holds it and its chip goes with it; and
- * of two files alike, the one pressed is the one taken off.
- */
-
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
@@ -37,7 +31,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** A message box holding `start`, taking a file off by its place as the box does, and on with Add. */
 function Box({
   start,
   held,
@@ -68,7 +61,6 @@ function draw(start: readonly AgentAttachment[]) {
   return held;
 }
 
-/** The chips drawn, in order, by the name their way off is heard by. */
 function chips(): HTMLLIElement[] {
   return [...document.querySelectorAll<HTMLLIElement>("li.ui-attachment-chip")];
 }

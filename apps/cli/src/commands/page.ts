@@ -1,11 +1,3 @@
-/**
- * page.ts -- `vespin page list` and `page show`: the pages agents showed on a task, and one version of one printed as its HTML.
- *
- * A page stands on a task (`taskFiles.pages` and `taskFiles.page`), which
- * each command names with `--task`. `show` reads the newest version unless
- * `--version` names one, found off the task's list.
- */
-
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { PAGE_SHOWER, type PageLine, type PageVersion } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -20,7 +12,6 @@ const taskFlag = Flag.String("task").pipe(
   Flag.withDescription("The task the page stands on, by its id, its number, or its key"),
 );
 
-/** The task's pages, each by its newest version, the most recently written first. */
 const pagesOf = Effect.fnUntraced(function* (task: string) {
   const { hosted } = yield* session;
   const id = yield* resolveTaskId(task);
@@ -29,7 +20,6 @@ const pagesOf = Effect.fnUntraced(function* (task: string) {
   return pages;
 });
 
-/** One version of one of the task's pages, with its HTML. */
 const versionOf = Effect.fnUntraced(function* (task: string, page: string, version: number) {
   const { hosted } = yield* session;
   const id = yield* resolveTaskId(task);
@@ -38,7 +28,6 @@ const versionOf = Effect.fnUntraced(function* (task: string, page: string, versi
   return read.page;
 });
 
-/** Who showed a page's version, as a line names them. */
 function shownByOf(line: PageLine): string {
   if (line.shownBy === undefined) return "";
 
@@ -119,7 +108,6 @@ const showCommand = Command.make(
   ]),
 );
 
-/** The page group: list and show. */
 export const pageCommand = Command.make("page").pipe(
   Command.withDescription("List and read the pages agents showed"),
   Command.withSubcommands([listCommand, showCommand]),

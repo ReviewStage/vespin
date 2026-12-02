@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { dockedTodos, newestTodos, taskTodos } from "@repo/features/agent-todos";
+import { CURSOR_TOOL } from "@repo/features/agent-tools";
 import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
-import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
+import { TOOL_BLOCK } from "@repo/features/tool-call-block";
+import { TOOL_TARGET, type ToolTarget, todosListView } from "@repo/features/tool-call-model";
 import { MESSAGE_ROLE, type WireRecord, type WireValue } from "@repo/wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -10,17 +13,6 @@ import { afterEach, beforeEach, test } from "vitest";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { AGENT_LEAD, AgentMessage } from "./agent-tab.js";
-
-/**
- * codex-transcript.test.ts -- a coding agent on Codex stores its items under
- * Codex's own names, with the shapes `codex-moments.ts` keeps of them, and
- * its tab draws each on the renderer our own tool of that kind draws on:
- * its row's verb and subject, and its input and answer once opened. A call to
- * our own MCP server is stored under our tool's name and its answer as
- * that tool's JSON, and is drawn as our tool always is. The shapes are
- * those P16's recording (`tools/codex-probe/fixtures/hermetic`) carries;
- * synthetic paths and words.
- */
 
 const ESCAPE = String.fromCharCode(27);
 
@@ -33,7 +25,6 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** One part as the events route stores a Codex item: answered where `output` is given, still running where not. */
 function storedPart(tool: string, input: WireRecord, output?: WireValue): WireRecord {
   return {
     type: `tool-${tool}`,
@@ -44,7 +35,6 @@ function storedPart(tool: string, input: WireRecord, output?: WireValue): WireRe
   };
 }
 
-/** The parts drawn as a turn of the agent's, every target its rows open recorded. */
 function drawn(...parts: WireRecord[]) {
   const message: AgentTranscriptMessage = { id: "turn", role: MESSAGE_ROLE.ASSISTANT, parts };
   const opened: ToolTarget[] = [];
@@ -71,7 +61,6 @@ function drawn(...parts: WireRecord[]) {
 
 type OpenedResult = { readonly line: string; readonly body: string };
 
-/** What a row says on its line, and everything it shows once its fold is opened. */
 function opened(part: WireRecord): OpenedResult {
   const { container } = drawn(part);
   const line = container.querySelector("summary") ?? assert.fail("the call is a fold's line");
@@ -88,9 +77,7 @@ const CODEX_ITEMS: readonly {
   readonly tool: string;
   readonly input: WireRecord;
   readonly output: WireValue;
-  /** What the row's line says. */
   readonly line: readonly string[];
-  /** What its opened body shows, of its input and its answer. */
   readonly body: readonly string[];
 }[] = [
   {
@@ -150,11 +137,6 @@ const CODEX_ITEMS: readonly {
   },
 ];
 
-/**
- * A coding agent on Cursor stores its calls under `CURSOR_TOOL`'s names with
- * Cursor's own args and answers, as `cursor-moments.ts` keeps them, the
- * shapes the spike recorded of `@cursor/sdk` 1.4.0; it is drawn the same way.
- */
 const CURSOR_ITEMS: typeof CODEX_ITEMS = [
   {
     name: "a command",
@@ -227,6 +209,44 @@ for (const item of CURSOR_ITEMS) {
   });
 }
 
+test("Cursor's canceled item does not hide the latest list or count as completed work", () => {
+  const cursorWrite = (toolCallId: string, todos: readonly WireRecord[]) => ({
+    ...storedPart(CURSOR_TOOL.UPDATE_TODOS, { todos }, { todos, totalCount: todos.length }),
+    toolCallId,
+  });
+
+  const message: AgentTranscriptMessage = {
+    id: "turn",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [
+      cursorWrite("older", [
+        { content: "Add tests", status: "inProgress" },
+        { content: "Capture an optional screenshot", status: "pending" },
+      ]),
+      cursorWrite("final", [
+        { content: "Add tests", status: "completed" },
+        { content: "Capture an optional screenshot", status: "cancelled" },
+      ]),
+    ],
+  };
+
+  const standing = newestTodos([message], taskTodos([message]));
+  assert.deepEqual(standing, {
+    callId: "final",
+    todos: [
+      { content: "Add tests", status: "done" },
+      { content: "Capture an optional screenshot", status: "canceled" },
+    ],
+  });
+  assert.equal(dockedTodos(standing, true), undefined);
+  const view = todosListView(standing.todos);
+  assert.equal(view.subject, "1 of 2 done");
+  assert.deepEqual(view.input, {
+    kind: TOOL_BLOCK.TEXT,
+    text: "- [x] Add tests\n- Capture an optional screenshot (canceled)",
+  });
+});
+
 for (const item of CODEX_ITEMS) {
   test(`Codex's ${item.name} is drawn on the renderer of Vespin's tool of its kind`, () => {
     const { line, body } = opened(storedPart(item.tool, item.input, item.output));
@@ -265,7 +285,6 @@ test("a file change's update marks the lines Codex's diff changed, a file delete
 
   assert.deepEqual(marked("removed"), ["-b;", "-gone;"]);
   assert.deepEqual(marked("added"), ["+c;", "+d;"]);
-  // Note that the lines naming a file or a hunk, and a line that stood, are tinted as neither.
   assert.deepEqual(marked("context"), [
     `*** Update File: ${CHECKOUT}/src/a.ts`,
     `*** Move to: ${CHECKOUT}/src/b.ts`,

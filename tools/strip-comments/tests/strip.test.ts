@@ -69,6 +69,30 @@ describe("strippedSource", () => {
     ).toBe("const view = (\n  <div>\n    <p />\n  </div>\n);\n");
   });
 
+  it.each([
+    [
+      "a.ts",
+      "function f() {\n  return /* note\n  */ 42;\n}\n",
+      "function f() {\n  return\n 42;\n}\n",
+    ],
+    ["a.sh", "echo first \\\n# note\necho second\n", "echo first \\\n\necho second\n"],
+  ])("keeps the line break that ends a statement in %s", async (path, source, expected) => {
+    expect(await stripped(path, source)).toBe(expected);
+  });
+
+  it("adds no line break where a multi-line CSS comment stood inside a selector", async () => {
+    expect(await stripped("a.css", "button/* note\n*/.active { color: red; }\n")).toBe(
+      "button.active { color: red; }\n",
+    );
+  });
+
+  it.each([
+    ["<p>Hello {/* note */}<b>world</b></p>;\n", "<p>Hello <b>world</b></p>;\n"],
+    ["<p>\n  Hello\n  {/* note */}\n  world\n</p>;\n", "<p>\n  Hello\n  {}\n  world\n</p>;\n"],
+  ])("keeps the spaces JSX renders around a comment in %j", async (source, expected) => {
+    expect(await stripped("a.tsx", source)).toBe(expected);
+  });
+
   it("keeps the comments a tool reads, a SAFETY note's whole run, and a knip tag alone", async () => {
     const source = [
       "// @ts-expect-error the fixture is partial",
@@ -99,6 +123,33 @@ describe("strippedSource", () => {
         "export const d = 1;",
         "",
       ].join("\n"),
+    );
+  });
+
+  it.each([
+    [
+      "a.mjs",
+      "/** Reads it. @param {unknown} value */\nexport const read = (value) => /** @type {string} */ (value); // gone\n",
+      "/** Reads it. @param {unknown} value */\nexport const read = (value) => /** @type {string} */ (value);\n",
+    ],
+    [
+      "a.ts",
+      "/** Reads it. @param value the input */\nexport const read = (value: unknown) => value;\n",
+      "export const read = (value: unknown) => value;\n",
+    ],
+  ])(
+    "keeps JSDoc types only where they type a JavaScript file (%s)",
+    async (path, source, expected) => {
+      expect(await stripped(path, source)).toBe(expected);
+    },
+  );
+
+  it("reads each Swift file afresh, whatever the file before it left in the parser", async () => {
+    const source = "// gone\nimport A\n\n#if !EXTENSION\n  import B\n#endif\n";
+
+    await stripped("first.swift", source);
+    expect(await stripped("second.swift", source)).toBe(
+      "import A\n\n#if !EXTENSION\n  import B\n#endif\n",
     );
   });
 

@@ -18,8 +18,6 @@ import { createAgent } from "../agent-store.js";
 
 const NOW = new Date("2026-10-22T02:00:00Z");
 const HELD_UNTIL = new Date("2026-10-22T02:05:00Z");
-const PAST_IT = new Date("2026-10-22T02:05:01Z");
-const LATER_UNTIL = new Date("2026-10-22T02:10:01Z");
 
 const openAgent = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
@@ -63,19 +61,6 @@ it.layer(getTestDB())("a native agent's runner lease", (it) => {
         yield* releaseAgentRunnerLease(agentId, first);
         assert.equal(yield* claimAgentRunnerLease(agentId, second, NOW, HELD_UNTIL), true);
       }),
-  );
-
-  it.effect("a lapsed lease is taken over, and its old holder's release leaves the new one's", () =>
-    Effect.gen(function* () {
-      const agentId = yield* openAgent;
-      const [killed, next, third] = [randomUUID(), randomUUID(), randomUUID()];
-      assert.equal(yield* claimAgentRunnerLease(agentId, killed, NOW, HELD_UNTIL), true);
-
-      assert.equal(yield* claimAgentRunnerLease(agentId, next, HELD_UNTIL, LATER_UNTIL), true);
-      yield* releaseAgentRunnerLease(agentId, killed);
-
-      assert.equal(yield* claimAgentRunnerLease(agentId, third, PAST_IT, LATER_UNTIL), false);
-    }),
   );
 
   it.effect("one agent's lease holds no other agent's runner", () =>

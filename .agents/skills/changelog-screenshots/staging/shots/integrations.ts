@@ -1,13 +1,3 @@
-/**
- * integrations.ts -- shot I, "Integrations": Settings › Integrations, Linear, Notion, and Sentry connected, since a screenshot shows the state a feature is for.
- *
- * Throwaway (`README.md`). Slack is hidden in this release, so the shot
- * leaves its row out. The statuses and each provider's tools are canned
- * answers; the account under each row and the GitHub row at the head are
- * the shot's own (`integrations-page.tsx` reads them in a shot run).
- * A provider's status `disconnected` below draws its row with Connect.
- */
-
 import type {
   IntegrationStatusesView,
   IntegrationToolsView,
@@ -19,7 +9,6 @@ import { codingAgentAnswers } from "./coding-agent";
 import { shotTasksView } from "./plan-document";
 import type { ShotSpec } from "./shot-spec";
 
-/** Each provider's tools, as its server offers them, which a row's menu may list. */
 const TOOLS = {
   linear: [
     { name: "list_issues", description: "List issues in a team or project." },

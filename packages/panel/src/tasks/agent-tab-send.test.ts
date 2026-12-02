@@ -34,22 +34,11 @@ import { newestToastSays } from "../testing/toast.js";
 import { ToastHost } from "../toast.js";
 import { AgentTab } from "./agent-tab.js";
 
-/**
- * agent-tab-send.test.ts -- a message sent from an agent's tab stands in
- * its transcript at once as the developer's line, the box empty and taking
- * words, and the row the service writes for it lands in the line's place,
- * drawn once, whichever of the row and the send's answer comes first; a
- * message refused stays where it went, marked Not delivered, whether its tab
- * stood as it landed or not, or the window reloaded since, its alert offering Retry and Edit; the working line stands from the
- * press, before the service takes the line. Synthetic throughout.
- */
-
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 const KEY = "d16fbf9e-8c7d-42d0-9abb-be91cf7d8076";
 const RESTING_KEY = "5a0c2f1e-7b3d-4e9a-8f21-3c6d9b0e4a72";
 
-/** When the tests press Send, by a clock they hold still. */
 const PRESSED_AT = Date.parse("2026-10-30T15:42:00Z");
 
 const AGENT_SUMMARY: AgentSummary = {
@@ -115,14 +104,9 @@ async function settle(): Promise<void> {
   await settleQueries();
 }
 
-/**
- * The agent's tab, its sends answered only as the test lets it and its
- * transcript pushed with `later` once the test releases it.
- */
 async function drawnTab(
   later: readonly AgentTranscriptMessage[],
   agent = AGENT_SUMMARY,
-  /** What each page says of the agent: the first, and the one that lands `later`. */
   statuses: readonly [AgentStatus, AgentStatus] = [AGENT_STATUS.COMPLETED, AGENT_STATUS.COMPLETED],
 ) {
   fakeAppBridge({});
@@ -205,29 +189,24 @@ async function drawnTab(
       release();
       await settle();
     },
-    /** Closes the tab, the window standing, as another tab or task opening does. */
     close: async () => {
       await draw(false);
       await settle();
     },
-    /** Opens the tab again in the same window. */
     open: async () => {
       await draw(true);
       await settle();
     },
-    /** Draws the agent as its task's list next carries it. */
     row: async (next: AgentSummary) => {
       drawn = next;
       await draw(true);
       await settle();
     },
-    /** Draws the agent archived, as its task's list carries it once archived. */
     archive: async () => {
       drawn = { ...agent, archivedAt: 5 };
       await draw(true);
       await settle();
     },
-    /** Picks `label` from the menu of the red alert beside the line reading `words`. */
     pick: async (words: string, label: string) => {
       const [line] = [...container.querySelectorAll<HTMLElement>(".is-user")].filter((each) =>
         each.textContent?.includes(words),
@@ -241,7 +220,6 @@ async function drawnTab(
       await act(async () => menuItem(label).click());
       await settle();
     },
-    /** The developer's lines in the transcript reading `words`. */
     lines: (words: string) =>
       [...container.querySelectorAll<HTMLElement>(".is-user")].filter((each) =>
         each.textContent?.includes(words),
@@ -249,7 +227,6 @@ async function drawnTab(
   };
 }
 
-/** The row of the transcript's list a line is drawn in. */
 function rowOf(line: HTMLElement | undefined): Element {
   return line?.closest("[data-row-key]") ?? assert.fail("the line is drawn in a row of the list");
 }
@@ -301,7 +278,6 @@ test("a message sent to an agent at rest draws no working line until its answer 
     sentAt: PRESSED_AT,
   };
 
-  // The summary still holds the ended turn's start, as the task list does until the line wakes it.
   const tab = await drawnTab([row], { ...AGENT_SUMMARY, runStartedAt: 2_000 });
   vi.spyOn(Date, "now").mockReturnValue(PRESSED_AT);
 
@@ -375,7 +351,6 @@ test("two messages of the same words are two lines, each let go by its own row a
   );
 });
 
-/** What the time under a line is led by where it did not go, said as an alert. */
 function statusOf(line: HTMLElement | undefined): string | null | undefined {
   return line?.querySelector('.ui-message-line [role="alert"]')?.textContent;
 }
@@ -591,7 +566,6 @@ test("a line another hand sent after a stopped turn puts the tab to work once th
 
   await tab.landRow();
 
-  // The list names the turn the line queued, which is what puts the tab to work, whatever the page says.
   const queued = {
     id: "9b2d4f6a-3e5c-4d7b-9f1a-2c4e6a8b0d32",
     queuedAt: 90_000,

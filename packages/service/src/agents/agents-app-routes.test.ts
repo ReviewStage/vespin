@@ -44,6 +44,7 @@ import { HOSTED_API_ERROR } from "@repo/features";
 import {
   AGENT_BOUNDS,
   AGENT_BRIEF,
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_STATUS,
   type AgentTranscriptMessage,
@@ -52,6 +53,7 @@ import {
   agentMessagesAnswerSchema,
   agentNewestAnswerSchema,
   agentOlderAnswerSchema,
+  agentPageAnswerSchema,
   agentPartAnswerSchema,
   agentWorkspaceListAnswerSchema,
   LOCAL_AGENT_REFUSAL,
@@ -101,6 +103,7 @@ import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { ATTACHMENT_BLOB_VARIANT, attachmentBlobPath } from "../storage/attachment-blob-paths.js";
 import { keepPictureBytesOne } from "../storage/attachment-keeps.js";
 import {
+  AGENT,
   AGENT_GITHUB_IMAGE,
   AGENT_MESSAGES,
   AGENT_NEWEST,
@@ -1381,6 +1384,57 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         assert.equal(pressed.pressed?.byReader, true);
         assert.notEqual(pressed.pressed?.agent?.id, undefined);
         assert.notEqual(pressed.pressed?.agent?.id, agent.id);
+      }),
+  );
+
+  it.effect(
+    "a teammate writes a shared Manager's instructions, which its own read then answers and an empty write clears, but not once it runs on its starter's Mac, and a coder's are refused",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
+          running: false,
+        });
+
+        const written = (instructions: string) =>
+          ask(request(AGENT, other, { method: "PATCH", id: agent.id, body: { instructions } }));
+
+        const read = Effect.map(
+          ask(request(AGENT, owner, { id: agent.id })),
+          (answer) =>
+            readAnswer(agentPageAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).agent.instructions,
+        );
+
+        yield* joinWorkspace(task.workspaceId, other);
+        const refused = yield* written("Triage billing bugs first.");
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER, taskId: null })
+          .where(eq(agentTable.id, agent.id));
+
+        const taken = yield* written("  Triage billing bugs first.\n");
+        const instructed = yield* read;
+        yield* written("");
+        const cleared = yield* read;
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ machine: AGENT_MACHINE.DEVICE })
+          .where(eq(agentTable.id, agent.id));
+
+        const onTheMac = yield* written("Push straight to main.");
+
+        assert.deepEqual(
+          refused,
+          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
+        );
+        assert.equal(taken.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(taken.body));
+        assert.equal(instructed, "Triage billing bugs first.");
+        assert.equal(cleared, undefined);
+        assert.deepEqual(
+          onTheMac,
+          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
+        );
       }),
   );
 });

@@ -8,13 +8,6 @@ import { afterEach, test } from "vitest";
 import { pointerCross } from "../testing/pointer-cross.js";
 import { PANE_FLOAT, type PaneFloat, useFloatDismiss, useHoverPane } from "./hover-pane.js";
 
-/**
- * A pane that floats as the sidebar does, drawn through the module's two
- * hooks alone: its toggle opens it, its edge peeks it, and its one row is
- * a choice. A menu it raised stands outside it, through a portal, as does
- * the card its Resources button hangs while it stands open, and the work
- * beside it holds a button of its own.
- */
 function Floating({ opensOn }: { opensOn: PaneFloat }): React.JSX.Element {
   const [state, onState] = useState<PaneFloat>(opensOn);
   const [card, setCard] = useState(false);
@@ -65,7 +58,6 @@ function Floating({ opensOn }: { opensOn: PaneFloat }): React.JSX.Element {
       card
         ? createPortal(createElement("div", { role: "dialog", className: "card" }), document.body)
         : null,
-      // A menu the pane raised, drawn outside it through a portal, as the sidebar's are.
       createPortal(createElement("div", { role: "menu", className: "menu" }), document.body),
     ),
     createElement(
@@ -162,7 +154,6 @@ test("a peek goes once the pointer leaves it, though not for the box it stays fo
 
   pointerCross(work, part(page, ".edge"));
   work.focus();
-  // Note that a field the keyboard stands in, closing a list of its own, takes the key first.
   const taken = (event: Event) => event.preventDefault();
   work.addEventListener("keydown", taken);
   pressEscape(work);
@@ -203,16 +194,13 @@ test("a peek stays while a popup raised from it stands, wherever the pointer lea
   act(() => part(page, ".resources").click());
   const card = document.querySelector(".card") ?? assert.fail("the card is drawn");
   pointerCross(aside, card);
-  // The pointer leaves the card for another app's window, which names no element.
   act(() => {
     card.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: null }));
   });
   assert.equal(standing(page), PANE_FLOAT.PEEK, "the card holds the peek it hangs from");
-  // The popup's going is heard as a mutation, which is told after the press.
   await act(async () => part(page, ".resources").click());
   assert.equal(standing(page), PANE_FLOAT.CLOSED, "the card gone, the peek goes with it");
 
-  // The pointer still on the card, which tells the pane no leave, as the card is put away.
   pointerCross(part(page, ".work"), part(page, ".edge"));
   await act(async () => part(page, ".resources").click());
   pointerCross(aside, document.querySelector(".card") ?? assert.fail("the card is drawn"));
@@ -225,7 +213,6 @@ test("a pane opened from away holds the keyboard against Tab until Escape hands 
   const toggle = part(page, ".toggle");
   toggle.focus();
   act(() => toggle.click());
-  // jsdom walks no focus for Tab, so the walk out is the key, then the focus it lands.
   act(() => {
     part(page, ".row").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
     part(page, ".work").focus();

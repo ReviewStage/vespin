@@ -1,20 +1,3 @@
-/**
- * workspace-leave.ts -- `vespin workspace leave`, `transfer <member>`, and `delete`: a member's way out of the workspace, its owner's handover to an admin, and its owner's delete.
- *
- * Each is one hosted procedure, `workspaces.leave`, `transfer`, or `delete`,
- * which decides who may (`workspace-member-operations.ts`,
- * `workspace-delete.ts`): anyone but the owner leaves; the owner hands the
- * workspace to an admin and becomes an admin; the owner deletes it with
- * every task, agent, and conversation in it; never the account's own first
- * workspace for either of the last two. None can be undone by the one who
- * made it, so each asks at a terminal first and takes `--yes` where stdin
- * is none (`confirmOrYes`), and none is a member MCP tool, by design. Each
- * acts in the workspace `-w`, `VESPIN_WORKSPACE`, or the default names
- * (`../workspace.js`); leaving or deleting the default forgets it
- * (`forgetWorkspace`), so the next command falls back to the member's only
- * workspace or asks which.
- */
-
 import { HOSTED_API_ERROR } from "@repo/features";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { Effect } from "effect";
@@ -25,7 +8,6 @@ import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 import { namedMember } from "./workspace-members.js";
 
-/** What each command's refusals say, beyond what any call's would. */
 const LEAVE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "The owner cannot leave the workspace: hand it to an admin first with vespin workspace transfer.",
@@ -44,12 +26,6 @@ const DELETE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]: "You are no longer a member of that workspace, or it was deleted.",
 } as const;
 
-/**
- * The default workspace forgotten once the member is out of it. Note that a
- * config file it could not write is said on stderr rather than failing the
- * command, because the leave or delete has already happened and must be
- * reported as done.
- */
 const forgetDefault = (origin: string, workspace: { id: string; slug?: string | null }) =>
   Effect.catch(forgetWorkspace(origin, workspace), (failed) =>
     note(
@@ -57,7 +33,6 @@ const forgetDefault = (origin: string, workspace: { id: string; slug?: string | 
     ),
   );
 
-/** The flag each command takes to go ahead without asking. */
 const yesFlag = (doing: string) =>
   Flag.Boolean("yes").pipe(
     Flag.withAlias("y"),

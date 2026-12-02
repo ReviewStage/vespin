@@ -1,28 +1,7 @@
-/**
- * sandbox-session-price.ts -- what one ended Vercel sandbox session cost us, at Vercel's own Pro rates for its region, in micro-dollars.
- *
- * Vercel bills a session for its Active CPU, the CPU time it used summed
- * across its vCPUs, and for its provisioned memory over the time it ran,
- * "billed in 1 minute minimum increments" (https://vercel.com/docs/sandbox/pricing),
- * and for what it sent out, its egress. Each rate varies by region. Its
- * creation ($0.60 a million) is left out as noise, and Pro's monthly credit
- * is ignored, since it is ours. A session that failed or was aborted
- * answers no CPU time and no transfer, so it is priced for its memory alone.
- */
-
 import type { SandboxSessionFigures } from "@repo/database/usage-vocabulary";
 import { type SandboxSession, SESSION_END } from "@repo/sandbox";
 import { Duration } from "effect";
 
-/**
- * Vercel's Pro rates for Sandbox Active CPU, a CPU-hour, Provisioned
- * Memory, a GB-hour, and Sandbox Data Transfer, a GB, in each region
- * Sandbox runs in, in micro-dollars, as the region picker of
- * https://vercel.com/docs/sandbox/pricing listed them on Nov 16, 2026. Note
- * that transfer is charged though the page's own table calls it "Included
- * in Flat Rate CDN" on Pro, because our bill charges it (Nov 15, 2026:
- * $2.50 a day, at iad1's $0.15 a GB).
- */
 const RATES_BY_REGION: ReadonlyMap<
   string,
   { readonly cpuHour: number; readonly gbHour: number; readonly transferGb: number }
@@ -53,16 +32,13 @@ const MINUTE_MS = Duration.toMillis(Duration.minutes(1));
 const MINUTES_AN_HOUR = 60;
 const MB_A_GB = 1024;
 
-/** Bytes in the GB transfer is billed by. Note that it is taken as decimal, which Vercel's pricing does not say; a binary GB would charge 7% less. */
 const BYTES_A_TRANSFER_GB = 1_000_000_000;
 
-/** A session priced: its amount in micro-dollars and the figures it was priced from, but for the sandbox's name, which its owner's record gives. */
 export interface PricedSession {
   readonly amountMicroUsd: number;
   readonly figures: Omit<SandboxSessionFigures, "sandboxName">;
 }
 
-/** How long the session ran: Vercel's own duration, else from its start to its stop, else nothing. */
 function ranMs(session: SandboxSession): number {
   if (session.durationMs !== undefined) return session.durationMs;
 
@@ -71,24 +47,16 @@ function ranMs(session: SandboxSession): number {
   return Math.max(0, session.stoppedAt - session.startedAt);
 }
 
-/**
- * The ended session's cost at its region's rates, and what it was priced
- * from; none for a session not ended, or in a region with no rate here.
- * Note that the amount is rounded once, to the micro-dollar, after both
- * parts are summed, so no session loses more than half a micro-dollar.
- */
 export function pricedSession(session: SandboxSession): PricedSession | undefined {
   const rates = RATES_BY_REGION.get(session.region);
 
   if (session.ended === undefined || rates === undefined) return undefined;
   const durationMs = ranMs(session);
-  // Memory is billed by the started minute.
   const billedMinutes = Math.ceil(durationMs / MINUTE_MS);
   const activeCpuMs = session.ended === SESSION_END.STOPPED ? session.activeCpuMs : undefined;
   const cpu = ((activeCpuMs ?? 0) * rates.cpuHour) / HOUR_MS;
   const memory = (session.memoryMb * billedMinutes * rates.gbHour) / (MB_A_GB * MINUTES_AN_HOUR);
 
-  // A session that failed or was aborted answers no transfer, so it is charged none.
   const egressBytes =
     session.ended === SESSION_END.STOPPED ? session.networkTransfer?.egressBytes : undefined;
 
