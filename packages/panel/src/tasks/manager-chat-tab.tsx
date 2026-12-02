@@ -1433,7 +1433,7 @@ export function ManagerChatTab({
       ? undefined
       : workingLineWords(standing.phase, standing.waitsUntil);
 
-  const workingLine = managerWorkingLine(view, {
+  const turnLine = managerWorkingLine(view, {
     working: standing.working,
     name,
     waiting: approvals.waiting,
@@ -1441,8 +1441,10 @@ export function ManagerChatTab({
   });
 
   // A first launch under way, as while its workspace's drive is built, or failed, is said after the messages as an agent's log says it,
-  // its Retry offered where the reader may message the Manager; a turn's working line stands in its place once one runs.
-  const bootLine = workingLine === undefined ? bootLineOf(transcript.boot, undefined) : undefined;
+  // its Retry offered where the reader may message the Manager. Note that it stands in the working line's place, because the summary
+  // reads as starting while the first message waits for the launch, and the line would say the Manager works through the build.
+  const bootLine = bootLineOf(transcript.boot, undefined);
+  const workingLine = bootLine === undefined ? turnLine : undefined;
 
   // What stands after the messages is drawn inside the last of them, as an agent's log draws it, so the run measures it with the row and keeps to it.
   const trailing =

@@ -1054,6 +1054,16 @@ test("a message on its way stands in its sender's run as its row will, under the
   );
 });
 
+test("a Manager's first message waiting for its workspace's drive says Building… in the working line's place", async () => {
+  const { container } = await drawChat([row("ask", 1, "What's open?", DEAN)], {
+    manager: { ...MANAGER, status: AGENT_STATUS.STARTING, turnId: null },
+    boot: { phase: BOOT_PHASE.STARTING, since: 1_000, building: true },
+  });
+
+  assert.ok(container.textContent?.includes(BOOT_WORDS.BUILDING));
+  assert.equal(container.querySelector('[role="log"] [data-manager-working]'), null);
+});
+
 test("a Manager's first launch that failed says why after the messages, with Retry", async () => {
   const failed = await drawChat([row("ask", 1, "What's open?", DEAN)], {
     boot: { phase: BOOT_PHASE.FAILED, since: 1_000, failure: BOOT_FAILURE.MACHINE_UNAVAILABLE },
