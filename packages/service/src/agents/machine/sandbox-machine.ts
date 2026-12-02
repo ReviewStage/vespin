@@ -525,6 +525,8 @@ const HOME_FILE_ACTION = { WRITE: "write", REMOVE: "remove" } as const;
 
 const HOME_NOT_STAGED_EXIT = 3;
 
+const HOME_OUTSIDE_EXIT = 4;
+
 const HOME_COPY_SCRIPT = [
   "set -eu",
   "umask 077",
@@ -532,10 +534,13 @@ const HOME_COPY_SCRIPT = [
   "index=0",
   'while [ "$#" -gt 0 ]; do',
   '  action="$1"; target="$home/$2"; shift 2',
+  '  folder="$(dirname -- "$target")"',
+  `  case "$(realpath -m -- "$folder")/" in "$home"/*) ;; *) exit ${HOME_OUTSIDE_EXIT} ;; esac`,
   '  case "$action" in',
   `    ${HOME_FILE_ACTION.WRITE})`,
   `      [ -f "$staging/$index" ] && [ -r "$staging/$index" ] || exit ${HOME_NOT_STAGED_EXIT}`,
-  '      mkdir -p -- "$(dirname -- "$target")"',
+  '      mkdir -p -- "$folder"',
+  '      rm -f -- "$target"',
   `      install -m ${HOME_FILE_MODE.toString(8)} -- "$staging/$index" "$target"`,
   "      ;;",
   `    ${HOME_FILE_ACTION.REMOVE}) rm -f -- "$target" ;;`,
