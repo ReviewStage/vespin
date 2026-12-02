@@ -27,19 +27,8 @@ import {
 import { CDP_FAILURE, type CdpFailure } from "./browser-cdp.js";
 import { BROWSER_START_EXIT } from "./sandbox-browser.js";
 
-/**
- * An agent's browser over a fake sandbox and a fake Chromium behind a fake
- * bridge: the browser is started once and attached to after, a stopped
- * sandbox is resumed and waited for, a worker reaches its parent's sandbox,
- * a bridge that does not come up at first is tried again, and a CDP session
- * answers commands, carries events, and lists, opens, and closes pages.
- * Every way the browser cannot be reached says why, and a
- * command fails as refused, timed out, or closed.
- */
-
 const SESSION = "wrun_browser_fixture";
 
-/** The service over a sandbox as the scenario has it and a bridge that comes up as told. */
 function browserOver(
   peer: FakeCdpPeer,
   scenario: Partial<FakeSandboxScenario> = {},
@@ -58,7 +47,6 @@ function browserOver(
   };
 }
 
-/** Why the effect failed, where it failed as unreachable. */
 function reasonOf<A>(exit: Exit.Exit<A, BrowserUnreachable>) {
   return Exit.isFailure(exit) ? Exit.findErrorOption(exit) : undefined;
 }
@@ -330,7 +318,6 @@ it.effect("a legacy sandbox's move whose snapshot is gone is given up on at once
       resumeRefusal: new SnapshotGone({}),
     });
 
-    // Note that the clock never moves, so a resume tried again would never answer.
     const unreachable = yield* Effect.flip(service.ensure(SESSION));
 
     assert.equal(unreachable.reason, BROWSER_UNREACHABLE.SNAPSHOT_GONE);
@@ -351,7 +338,6 @@ it.effect(
 
       const kept = keptAfterResponse();
 
-      // Note that the clock has not moved yet, so an open that waited on the image here would never answer.
       const unreachable = yield* Effect.flip(service.ensure(SESSION)).pipe(
         Effect.provide(kept.layer),
       );
@@ -359,7 +345,6 @@ it.effect(
       const opening = yield* Effect.forkChild(kept.run);
       yield* TestClock.adjust(Duration.seconds(10));
       yield* Fiber.join(opening);
-      // Read before the next open, which would resume the sandbox itself where the kept open failed.
       const [opened] = yield* sandbox.listTagged(SESSION_TAG, SESSION);
       const standing = yield* service.ensure(SESSION);
 

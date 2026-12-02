@@ -1,8 +1,9 @@
-import type {
-  FollowersWritten,
-  HostedTaskClient,
-  TaskCallResult,
-  TaskWritten,
+import {
+  type FollowersWritten,
+  HOSTED_API_ERROR,
+  type HostedTaskClient,
+  type TaskCallResult,
+  type TaskWritten,
 } from "@repo/features";
 import {
   type AgentBrowserTab,
@@ -26,6 +27,10 @@ import {
 } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import { sameFailureFacts } from "@repo/features/failure-facts";
+import {
+  type GitHubRepositoriesAnswer,
+  githubRepositoriesAnswerSchema,
+} from "@repo/features/github-repositories-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { issueAddressOf, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
@@ -778,6 +783,27 @@ function rowFollowerFields(followers: readonly RowFollower[]): Partial<PlanRow> 
   };
 }
 
+/** How many workspaces' repositories the device keeps across a launch, the most recently read first; a member works in a few. */
+const KEPT_REPOSITORY_LISTS = 20;
+
+/**
+ * Each workspace's repositories a sheet read, kept in `store` across a
+ * launch whole, as GitHub answered them, so New task's chip and New
+ * Manager's list draw at once and the ask's answer replaces them; a list
+ * past the kept bound is not kept, and reads as it did before.
+ */
+function keptRepositoryLists(store: HeldKeptStore): HeldKept<string, GitHubRepositoriesAnswer> {
+  return keptHeld(store, {
+    read: "repositoryList",
+    version: 1,
+    entries: KEPT_REPOSITORY_LISTS,
+    keyOf: (workspace: string) => workspace,
+    schema: githubRepositoriesAnswerSchema,
+    keptOf: (answer: GitHubRepositoriesAnswer) => answer,
+    rowsOf: (answer): GitHubRepositoriesAnswer => answer,
+  });
+}
+
 /**
  * How long after a resync another is let pass, so a wake that lands as
  * several events at once (resume, then unlock) seals the list again once.
@@ -1006,6 +1032,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (listed) =>
           listed.ok ? Effect.succeed(Option.some(listed.answer)) : unfetched(listed.cause),
       ),
+    kept: dependencies.held === undefined ? undefined : keptRepositoryLists(dependencies.held),
+    // Note that a workspace the service no longer shows the account, left or deleted, is refused for good, so what the device kept of its repositories goes.
+    refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
   });
 

@@ -25,17 +25,9 @@ import { restOn } from "../testing/hint-rest.js";
 import { holdMotion, releaseMotion } from "../testing/motion-held.js";
 import { AgentServersButton } from "./agent-servers.js";
 
-/**
- * The MCP servers popover over a bridge answering each connected server's
- * tools as the service would: the servers under Connected and Not
- * connected, each connected one's switch, a search that finds servers, and
- * the keys that move through it. Synthetic servers and tools.
- */
-
 const LINEAR = INTEGRATION_PROVIDER.LINEAR;
 const VERCEL = INTEGRATION_PROVIDER.VERCEL;
 
-/** Where each provider stands; one absent here is not offered. */
 const STANDING = new Map<string, IntegrationStatus>([
   [LINEAR, INTEGRATION_STATUS.CONNECTED],
   [VERCEL, INTEGRATION_STATUS.CONNECTED],
@@ -44,12 +36,10 @@ const STANDING = new Map<string, IntegrationStatus>([
 
 const roots: Root[] = [];
 
-/** Each server's tools as the host holds them, its service answering as `toolsOf` says, beside the acts the test answers by now. */
 function holdTools(toolsOf: (server: IntegrationServer) => IntegrationToolsView): void {
   holdIntegrationTools(handHostReads({}).deliverTools, toolsOf);
 }
 
-/** Each server's tools, one alike for every server, as a server that works lists them. */
 const listed = (_server: IntegrationServer): IntegrationToolsView => ({
   tools: [{ name: "search", description: "Searches." }],
 });
@@ -81,7 +71,6 @@ const statuses: IntegrationStatuses = {
   cancelSignIn: () => Promise.resolve(true),
 };
 
-/** The chip over the servers, opened once every tools read has answered, keeping each switch it was asked for. */
 async function opened(standing: IntegrationStatuses = statuses) {
   const switched: (readonly string[])[] = [];
   const container = document.createElement("div");
@@ -112,7 +101,6 @@ async function opened(standing: IntegrationStatuses = statuses) {
       .querySelector<HTMLButtonElement>('.agent-servers button[aria-haspopup="dialog"]')
       ?.click(),
   );
-  // Note that the servers' tools land on the document once their holds are taken, which says whether each connected server works.
   await act(async () => {
     for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
   });
@@ -129,7 +117,6 @@ async function opened(standing: IntegrationStatuses = statuses) {
   const type = (text: string) =>
     act(() => {
       const input = field();
-      // React hears a typed value through the native setter and an input event, as a keystroke would land.
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
@@ -137,12 +124,10 @@ async function opened(standing: IntegrationStatuses = statuses) {
   return { container, switched, field, key, type, render };
 }
 
-/** Each section's heading and its rows' names, as drawn. */
 function sections(container: HTMLElement) {
   return [...container.querySelectorAll(".agent-servers-list ul")].map((group) => [
     group.getAttribute("aria-label"),
     [...group.querySelectorAll(".agent-servers-name")].map((name) => {
-      // Note that a row names its account beside its provider, so the two read together as "Notion · Acme".
       const account = name.nextElementSibling?.classList.contains("ui-account-words")
         ? name.nextElementSibling.textContent
         : undefined;
@@ -152,7 +137,6 @@ function sections(container: HTMLElement) {
   ]);
 }
 
-/** The press of the home's row whose words hold `name`. */
 function serverPress(container: HTMLElement, name: string): HTMLElement | undefined {
   return (
     [...container.querySelectorAll<HTMLElement>(".agent-servers-list li")]
@@ -161,7 +145,6 @@ function serverPress(container: HTMLElement, name: string): HTMLElement | undefi
   );
 }
 
-/** The button saying `words` on the home's row whose name holds `name`. */
 function serverButton(container: HTMLElement, name: string, words: string): HTMLButtonElement {
   const row = [...container.querySelectorAll<HTMLElement>(".agent-servers-list li")].find((each) =>
     each.textContent?.includes(name),
@@ -254,7 +237,6 @@ test("two accounts at a provider stand as two rows, each named by its label, and
   assert.deepEqual(switched, [["notion-2"]]);
 });
 
-/** The host holding where each provider stands, and the act port answering each server's tools, Linear's with `problem`, as the service would. */
 function answerLinear(problem: {
   readonly reason: IntegrationToolsProblemReason;
   readonly message?: string;
@@ -276,7 +258,6 @@ function answerLinear(problem: {
   }));
 }
 
-/** The act port answering as `answerLinear` does, Linear's sign-in refused. */
 function answerLinearRefused(): void {
   answerLinear({ reason: INTEGRATION_TOOLS_PROBLEM.REFUSED });
 }
@@ -314,13 +295,11 @@ test("a server's own error is no part of its row's sentence, and stands quoted i
   );
 });
 
-/** The words on each button standing on `name`'s row, with whether it is busy or off. */
 function buttonsOf(container: HTMLElement, name: string) {
   const row = [...container.querySelectorAll<HTMLElement>(".agent-servers-list li")].find((each) =>
     each.textContent?.includes(name),
   );
 
-  // Note that the row's own press holds its name; what stands beside it is the row's buttons.
   const beside = [...(row?.querySelectorAll<HTMLButtonElement>("button") ?? [])].filter(
     (button) => button.querySelector(".agent-servers-name") === null,
   );
@@ -401,12 +380,10 @@ test("a Cancel shows it is working while Reopen waits, and a sign-in that failed
   );
 });
 
-/** The popover's panel in `container`, while it is drawn. */
 function panelIn(container: HTMLElement): HTMLElement | null {
   return container.querySelector<HTMLElement>('[role="dialog"]');
 }
 
-/** One exit running on every panel that is ending, as the engine would run its fade, until `finish` ends them: jsdom plays no motion of its own. */
 function holdPanelExits() {
   const exits: EventTarget[] = [];
   Object.defineProperty(Element.prototype, "getAnimations", {
@@ -469,7 +446,6 @@ test("a popover opened again while it fades out hands its field the focus, so th
     for (let tick = 0; tick < 8; tick += 1) await Promise.resolve();
   });
 
-  // Note that the elements are compared as one boolean, because a failed equality prints both whole.
   assert.equal(document.activeElement === field(), true, "the field holds the focus");
 });
 

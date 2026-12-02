@@ -5,7 +5,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { CHOOSE_REPOSITORY, NO_REPOSITORY } from "@repo/features/task-list-model";
 import { repositoryFailureNote } from "@repo/features/tasks-model";
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
-import { countWords, orList, readingWords, TERM } from "@repo/features/words";
+import { countWords, orList, readingWords } from "@repo/features/words";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
@@ -17,12 +17,6 @@ import {
   ChipName,
   type ChipWidth,
   ErrorState,
-  HOVER_CARD_ROW_LOOK,
-  HoverCard,
-  HoverCardList,
-  HoverCardNote,
-  HoverCardRow,
-  HoverCardRule,
   MARK_PROVIDER,
   MenuNoteRow,
   type MenuRow,
@@ -42,7 +36,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { failureShown } from "../failure-report.js";
 import {
   repositoryListsQuery,
@@ -51,6 +45,7 @@ import {
   workspaceMembersQuery,
 } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
+import { appStateQuery, selectRepositoryList } from "../use-app-state.js";
 
 /**
  * repository-chip.tsx -- the chip that names a task's GitHub repository, and the menu that picks one.
@@ -434,16 +429,26 @@ function useRepositoryListing(
   const list = useQuery(repositoryListsQuery(scope));
   const retry = useMutation(repositoryListsRetryMutation());
 
+  const keptSelect = useMemo(() => {
+    const read = selectRepositoryList(scope);
+
+    return (state: Parameters<typeof read>[0]) => read(state)?.kept === true;
+  }, [scope]);
+
+  // Note that a list the device kept from an earlier session is drawn but never taken as the service's word, so a pick or a draft's repository newer than it stands until the live list answers.
+  const { data: kept = false } = useQuery({ ...appStateQuery, select: keptSelect });
+
   const listed = list.data;
+  const live = kept ? undefined : listed;
   const failure = list.isError ? TASK_CALL_FAILURE.UNANSWERED : undefined;
-  // A pick the read does not list is handed back, so nothing out of reach stands chosen.
-  const unreached = value !== null && listed !== undefined && !listedIn(listed.repositories, value);
+  // A pick the live read does not list is handed back, so nothing out of reach stands chosen.
+  const unreached = value !== null && live !== undefined && !listedIn(live.repositories, value);
   useEffect(() => {
     if (unreached) onUnreached?.();
   }, [unreached, onUnreached]);
   useEffect(() => {
-    if (listed !== undefined) onListed?.(listed.repositories.map((each) => each.fullName));
-  }, [listed, onListed]);
+    if (live !== undefined) onListed?.(live.repositories.map((each) => each.fullName));
+  }, [live, onListed]);
 
   // A GitHub not connected, or reaching nothing, is mended on the workspace's GitHub page.
   const workspaceGitHub: SettingsLink = {
@@ -651,110 +656,6 @@ export function RepositoryChip(props: RepositoryMenuProps & ChipStanding): React
       named={props.value !== null}
     />
   );
-}
-
-/**
- * The card a chip naming several repositories hangs: how many it names, as
- * a task's card heads a relation's tasks, over one row for each in order,
- * its owner's picture and its whole `owner/name`, scrolling past a few rows'
- * height (`HoverCardList`), and, where the chip is held, why under a rule.
- */
-function RepositoriesCard({
-  repositories,
-  pictures,
-  held,
-}: {
-  repositories: readonly string[];
-  pictures: boolean;
-  held: string | undefined;
-}): React.JSX.Element {
-  const words = countWords(repositories.length, TERM.REPOSITORY);
-
-  return (
-    <HoverCard>
-      <HoverCardRow look={HOVER_CARD_ROW_LOOK.DETAIL} glyph={<GLYPH.REPOSITORY />} label={words} />
-      <HoverCardList label={words}>
-        {repositories.map((repository) => (
-          <li key={repository}>
-            <HoverCardRow
-              glyph={<RepositoryPicture repository={repository} pictures={pictures} />}
-              label={<ReplayMask>{repository}</ReplayMask>}
-            />
-          </li>
-        ))}
-      </HoverCardList>
-      {held === undefined ? null : (
-        <>
-          <HoverCardRule />
-          <HoverCardNote>{held}</HoverCardNote>
-        </>
-      )}
-    </HoverCard>
-  );
-}
-
-/**
- * A chip naming several repositories, as New Manager picks them, over the
- * same list as the one-pick chip's: each pick checked, the menu standing
- * open between presses, and a second press on a pick letting it go. The
- * first picked stays first, which is the one the chip names, the rest
- * counted after it, and its card lists every pick in order, one to a row
- * (`RepositoriesCard`), saying why where the chip is held.
- */
-export function RepositoriesChip(
-  props: ChipStanding & {
-    /** The repositories picked, `owner/name`, in the order picked. */
-    values: readonly string[];
-    chooser: RepositoryChooser;
-    /** Picks the repository, or lets it go where it is picked already. */
-    onToggle: (repository: string) => void;
-    /** Hears the repositories each successful read lists, `owner/name`. */
-    onListed?: ((repositories: readonly string[]) => void) | undefined;
-    /** Lets every pick go, offered as No repository pinned under the list, where the opener may stand on none; none picked then reads No repository. */
-    onClear?: (() => void) | undefined;
-    /** Whether a pick is still owed, so none picked reads Choose a repository until a repository or No repository is picked. */
-    owed?: boolean | undefined;
-  },
-): React.JSX.Element {
-  const { values } = props;
-  const place = useMenuPlace();
-
-  const listing = useRepositoryListing(
-    {
-      value: values[0] ?? null,
-      chooser: props.chooser,
-      onChoose: props.onToggle,
-      onListed: props.onListed,
-      onClear: props.onClear,
-      owed: props.owed,
-    },
-    (pick) => pick(),
-  );
-
-  const rest = values.length - 1;
-
-  const menu: RepositoryMenu = {
-    ...place,
-    label: rest > 0 ? `${listing.label} +${rest}` : listing.label,
-    hint: values.length === 0 ? undefined : values.join(", "),
-    glyph: listing.glyph,
-    card:
-      values.length === 0 || place.open ? undefined : (
-        <RepositoriesCard
-          repositories={values}
-          pictures={props.chooser.pictures}
-          held={props.held}
-        />
-      ),
-    menu: repositoryMenu(place, {
-      ...listing.menu,
-      value: undefined,
-      checked: checkedAmong(listing.menu.rows, values),
-      align: POPOVER_ALIGN.START,
-    }),
-  };
-
-  return <MenuChip {...props} menu={menu} named={values.length > 0} />;
 }
 
 /**

@@ -15,7 +15,6 @@ import {
   UNREGISTERED_TOOL_PART,
 } from "./validate.js";
 
-/** The shared fixtures beside the session vocabulary, plain JSON so another language's decoder reads the same files. */
 const FIXTURE_DIRECTORY = path.join(
   fileURLToPath(import.meta.url),
   "../../../fixtures/ui-messages",
@@ -78,7 +77,6 @@ test("a stored-row read drops a tool part naming a tool the registry has retired
     parts: replyParts.filter((part) => wireRecord(part)?.type !== "tool-read_transcript"),
   });
 
-  // A call still pending under the retired tool goes the same way, and a registered part beside it stays.
   const mixed = {
     ...reply,
     parts: [
@@ -98,7 +96,6 @@ test("a stored-row read drops a tool part naming a tool the registry has retired
 
   assert.deepEqual(readMixed, { ok: true, value: [reply] });
 
-  // The Either entry point takes the same word.
   const either = await runTest(
     readStoredUIMessagesEither([mixed], TOOLS, UNREGISTERED_TOOL_PART.DROP),
   );
@@ -128,7 +125,6 @@ test("a stored-row read holds a row to the structure and the registry's names, n
     await runTest(readStoredUIMessages([answered], TOOLS, UNREGISTERED_TOOL_PART.DROP)),
     { ok: true, value: [answered] },
   );
-  // A row the SDK's structure refuses is still refused on read.
   const untyped = { ...reply, parts: [{ type: "text" }] };
   assert.equal(
     (await runTest(readStoredUIMessages([untyped], TOOLS, UNREGISTERED_TOOL_PART.DROP))).ok,

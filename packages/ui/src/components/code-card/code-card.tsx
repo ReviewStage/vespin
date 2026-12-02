@@ -14,73 +14,29 @@ import {
   type CodeCardTitlePicker,
 } from "./block-card-header.js";
 
-/**
- * code-card.tsx -- the window's one card for a block of code: a header naming its language or file with the one Copy, its lines in the host's colors, and a cut at 40 lines.
- *
- * Every block of code the window draws (a reply's fenced block, an Inbox
- * item's) stands in this card,
- * so each reads the same: a quiet header in the caption's type naming what
- * the lines are, the language they are written in or the file they came
- * from, with the one Copy at its end (`CopyButton`, "Copy code"), over the
- * lines on the code's own ground. The lines keep whole and scroll sideways
- * inside the card rather than widening the column they stand in.
- *
- * The card colors nothing itself. Its lines are colored by the one
- * highlighter the window has, the host's, which the File tab and
- * a reply's blocks are colored by (`CodeLines`), handed in once they land;
- * until then, or where nothing colors them, the lines are drawn plain in
- * the code's own ink. A run keeps its color in each appearance as custom
- * properties its runs pick between (`light-dark()`, the theme's
- * `code-run`), so the code follows the appearance
- * without being drawn again.
- *
- * A block longer than 40 lines shows its first 40 over a line offering the
- * rest ("Show all"), which then offers to cut it again ("Show less"), so a
- * long block never buries what comes after it. The rest is still drawn,
- * under `hidden="until-found"`, so a find over the page reaches it, the
- * browser's own and the window's alike (`find-matches.ts`), and the card
- * opens whole when a match lands there (`beforematch`), as a closed
- * `<details>` opens. Copy copies the whole block
- * whichever way it stands.
- *
- * It is drawn in the Tailwind theme's utilities: the header on the hover
- * fill over a hairline, a glyph before its title where it wears one, its title holding to one line and fading where the
- * header cuts it (`OneLine`), its controls and the Copy flush with its right
- * edge; the lines in mono at the caption's size and the reading leading,
- * tabs two wide; a block drawn as rows, a suggestion's or a diff's, its
- * rows as wide as the widest and inset as the lines are, so a tint runs
- * edge to edge.
- */
-
 export {
   CODE_CARD_TITLE,
   type CodeCardTitle,
   type CodeCardTitlePicker,
 } from "./block-card-header.js";
 
-/** How many lines a block shows before the rest waits behind Show all. */
 const CODE_CARD_CUT_LINES = 40;
 
-/** What the line under a cut block says, cut and whole. */
 const CUT_LABEL = {
   CUT: "Show all",
   WHOLE: "Show less",
 } as const;
 
-/** What a block's Copy copies, as "Copy code". */
 const COPY_WHAT = "code";
 
-/** Each row's tint, by what it does. */
 const ROW_CLASS = {
   [CODE_ROW.ADDED]: "ui-code-card-row block px-list-inset bg-code-added",
   [CODE_ROW.REMOVED]: "ui-code-card-row block px-list-inset bg-code-removed",
   [CODE_ROW.CONTEXT]: "ui-code-card-row block px-list-inset",
 } as const satisfies Record<CodeRow, string>;
 
-/** The lines of a block drawn as rows, each row inset itself. */
 const BODY_ROWS = `${CODE_BODY_CLASS} px-0 [&>code]:block [&>code]:min-w-fit`;
 
-/** A run's color in each appearance, as the properties the sheet picks between; nothing for the code's own ink. */
 function runColors({ color, lightColor }: CodeToken): React.CSSProperties | undefined {
   if (color === undefined && lightColor === undefined) return undefined;
   const colors: Record<string, string> = {};
@@ -92,7 +48,6 @@ function runColors({ color, lightColor }: CodeToken): React.CSSProperties | unde
   return cssCustomProperties(colors);
 }
 
-/** One line's runs, each in its color where the host colored them, as a code card and a code editor draw them. */
 export function lineRuns(tokens: CodeLines[number]): ReactNode {
   return tokens.map((token, at) => (
     <span key={at} style={runColors(token)}>
@@ -101,10 +56,6 @@ export function lineRuns(tokens: CodeLines[number]): ReactNode {
   ));
 }
 
-/**
- * A block's lines as rows, each tinted by what it does and as wide as the
- * widest. Note that an empty row holds a newline, so it stands a line tall.
- */
 function CodeRows({
   text,
   lines,
@@ -118,7 +69,6 @@ function CodeRows({
     const tokens = lines?.[at];
 
     return (
-      // Note that a row's place is its identity: a block's rows never reorder.
       <span
         key={at}
         className={ROW_CLASS[rows[at] ?? CODE_ROW.CONTEXT]}
@@ -130,7 +80,6 @@ function CodeRows({
   });
 }
 
-/** The block's lines, each run in its color where the host colored them. */
 function CodeRuns({
   text,
   lines,
@@ -138,11 +87,9 @@ function CodeRuns({
   text: readonly string[];
   lines: CodeLines | undefined;
 }): ReactNode {
-  // Note that an empty block holds one empty line, so it stands a line tall, as an empty block in the editor does.
   if (lines === undefined) return text.length === 1 && text[0] === "" ? "\n" : text.join("\n");
 
   return lines.map((tokens, line) => (
-    // Note that a line's place is its identity: the lines of one block never reorder.
     <Fragment key={line}>
       {line > 0 ? "\n" : null}
       {lineRuns(tokens)}
@@ -150,12 +97,6 @@ function CodeRuns({
   ));
 }
 
-/**
- * The header a code card wears, alone: `title` and its glyph, the header's
- * own controls, and the one Copy. A code block open in a text's editor wears
- * it over the editor's own lines, so the block reads the same edited as
- * drawn, and lets its title be chosen there (`picker`), its language.
- */
 export function CodeCardHeader({
   glyph,
   title,
@@ -165,19 +106,12 @@ export function CodeCardHeader({
   actions,
   copy,
 }: {
-  /** A glyph before the title, such as the language's file icon; none for a title alone. */
   glyph?: ReactNode;
-  /** What the lines are: the language they are written in, or the file they came from or a chip naming it. */
   title: ReactNode;
-  /** Whether a text title is a name, in mono, or words. */
   titleIs?: CodeCardTitle;
-  /** The title as a press opening its owner's menu, a language's; a title that cannot be chosen without one. */
   picker?: CodeCardTitlePicker | undefined;
-  /** What Copy copies; none draws no Copy. */
   copied: string | undefined;
-  /** Controls of the header's own, before its Copy. */
   actions?: ReactNode;
-  /** The caller's platform act that puts words on the clipboard (`CopyButton`). */
   copy: (text: string) => Promise<void>;
 }): React.JSX.Element {
   return (
@@ -196,20 +130,16 @@ export function CodeCardHeader({
   );
 }
 
-/** What a block's own words are, or what a caller draws in their place. */
 type CodeCardLines =
   | {
-      /** The block's words, drawn as its lines and cut at 40; Copy copies them whole unless `copied` says otherwise. */
       code: string;
       body?: never;
     }
   | {
-      /** The block as the caller draws it, in place of lines of words: never cut, and copied only as `copied` says. */
       body: ReactNode;
       code?: never;
     };
 
-/** A block of code in its card: `title` and the Copy over its lines, cut at 40 until the rest is asked for. */
 export function CodeCard({
   glyph,
   title,
@@ -224,30 +154,19 @@ export function CodeCard({
   data,
   copy,
 }: CodeCardLines & {
-  /** A glyph before the title, such as the language's file icon; none for a title alone. */
   glyph?: ReactNode;
-  /** What the lines are: the language they are written in, or the file they came from or a chip naming it. */
   title: ReactNode;
-  /** Whether a text title is a name, in mono, or words. */
   titleIs?: CodeCardTitle;
-  /** The block's lines as the host colored them; none while they are asked for, or for lines drawn plain. */
   lines?: CodeLines | undefined;
-  /** What each line does, to tint it; none for lines that stand as they are. */
   rows?: readonly CodeRow[] | undefined;
-  /** What Copy copies where it is not the block's words; none with no words, which draws no Copy. */
   copied?: string | undefined;
-  /** Controls of the header's own, before its Copy. */
   actions?: ReactNode;
-  /** The card's accessible name, where its header's words do not make one. */
   label?: string | undefined;
-  /** Data attributes the caller finds the card by, as the call a card shows is. */
   data?: Readonly<Record<`data-${string}`, string>> | undefined;
-  /** The caller's platform act that puts words on the clipboard (`CopyButton`). */
   copy: (text: string) => Promise<void>;
 }): React.JSX.Element {
   const bodyId = useId();
   const [whole, setWhole] = useState(false);
-  // Note that the newline a block ends on closes its last line rather than opening one more, but a block drawn as rows names each row itself, so an empty last row is a row.
   const text = (rows === undefined ? (code ?? "").replace(/\n$/u, "") : (code ?? "")).split("\n");
   const cut = code !== undefined && text.length > CODE_CARD_CUT_LINES;
   const rest = useUntilFound<HTMLSpanElement>(cut && !whole, () => setWhole(true));
@@ -294,7 +213,6 @@ export function CodeCard({
             {drawLines(0, lead)}
             {cut ? (
               <>
-                {/* Note that the newline closes the lead's last line, so the rest's first is never read run on to it. */}
                 {rows === undefined ? "\n" : null}
                 <span ref={rest} className="ui-code-card-rest block">
                   {drawLines(lead, text.length)}

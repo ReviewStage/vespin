@@ -6,16 +6,8 @@ import { EDIT_DESCRIPTION_TOOL } from "./coder-host/description-edit.js";
 import { INBOX_TOOLS } from "./coder-host/inbox.js";
 import { linkRuleWords } from "./link-rule.js";
 
-/**
- * link-examples.test.ts -- the link every author is shown how to write a
- * file, a pull request, or an issue with is one the app draws as a chip: the
- * link rule, and the coding agent's inbox and plan tools. An example spelled with `<owner>/<name>` and `<path>` is
- * read as an author fills it in. Synthetic repository.
- */
-
 const REPOSITORY = "Acme/Relay";
 
-/** What an author fills an example's placeholders in with. */
 const FILLED: ReadonlyMap<string, string> = new Map([
   ["<owner>/<name>", REPOSITORY],
   ["<path>", "apps/web/store.ts"],
@@ -30,7 +22,6 @@ const FILLED: ReadonlyMap<string, string> = new Map([
   ["<item-id>", "9b2e4c6a-1d3f-4e5a-8b7c-0d1e2f3a4b5c"],
 ]);
 
-/** Every Markdown link to a web page the words show, its label and its target, the placeholders filled in as an author would. */
 function linksIn(words: string): { label: string; target: string }[] {
   return [...words.matchAll(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/gu)].map(([, label, target]) => ({
     label: label ?? "",
@@ -38,17 +29,14 @@ function linksIn(words: string): { label: string; target: string }[] {
   }));
 }
 
-/** Every placeholder of an address filled in as an author would. */
 function filled(target: string): string {
   return [...FILLED].reduce((each, [hole, value]) => each.replace(hole, value), target);
 }
 
-/** Every Markdown link to a web page the words show, its placeholders filled in as an author would. */
 function examplesIn(words: string): string[] {
   return linksIn(words).map(({ target }) => target);
 }
 
-/** What each example link is drawn as: the kind of mention its chip names, else the kind of place in the app it names, or nothing where it stays a link. */
 function drawnAs(words: string): (string | undefined)[] {
   return examplesIn(words).map(
     (target) => decodeMention(target, REPOSITORY)?.kind ?? readLink(target)?.place.kind,
@@ -56,7 +44,6 @@ function drawnAs(words: string): (string | undefined)[] {
 }
 
 test("every address the link rule shows an author how to build is one Vespin draws as its chip, a page under its task", () => {
-  // Note that only a shape with a placeholder to fill is an address an author builds; the workspace's own address stands alone.
   const addresses = [
     ...linkRuleWords("https://vespin.dev/acme").matchAll(/`(https:\/\/[^`\s]*<[^`\s]+)`/gu),
   ];

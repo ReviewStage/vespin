@@ -1,4 +1,4 @@
-// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's least row height, a list's rows held still as rows land above them, a list's rows scrolled clear of a search field on the keyboard, a view dragged out as its link, pictures or a link dropped on a view, a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data, and a row's time said and moved on natively.
+// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's least row height, a list's rows held still as rows land above them, a list keeping its focused field over the keyboard, a list's rows scrolled clear of a search field on the keyboard, a view dragged out as its link, pictures or a link dropped on a view, a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data, and a row's time said and moved on natively.
 
 import {
   createModifier,
@@ -20,6 +20,7 @@ const MODIFIER = {
   ROW_MIN_HEIGHT: "vespinRowMinHeight",
   HOLDS_PLACE: "vespinHoldsPlace",
   FLOATING_FIELD_ROOM: "vespinFloatingFieldRoom",
+  KEEPS_FIELD_IN_VIEW: "vespinKeepsFieldInView",
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
   DROP_LINK: "vespinDropLink",
@@ -195,6 +196,19 @@ export function holdsPlace(rows?: KeyedRows): ModifierConfig {
  */
 export function floatingFieldRoom(): ModifierConfig {
   return createModifier(MODIFIER.FLOATING_FIELD_ROOM, {});
+}
+
+/**
+ * A list that keeps the field holding the keyboard over the keyboard as the
+ * row it stands in grows, lifting it just over the keyboard, such as a feed
+ * card whose box stands an `@`'s list over its field, as the system keeps a
+ * focused field in view. Note that it is the app's own, since a `List`
+ * scrolls a field into view only as it takes the keyboard, and SwiftUI's
+ * `scrollPosition(id:)` never moves a `List`; a field the reader scrolled out
+ * of view is left there.
+ */
+export function keepsFieldInView(): ModifierConfig {
+  return createModifier(MODIFIER.KEEPS_FIELD_IN_VIEW, {});
 }
 
 /** A view dragged out as its link: another app takes it as a URL, and a place here that takes a link reads it back. */

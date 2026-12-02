@@ -20,8 +20,6 @@ export * from "./components/app-window-stack/app-window-stack.js";
 
 export * from "./components/approval-actions/approval-actions.js";
 
-export * from "./components/arrival/arrival.js";
-
 export * from "./components/ask-deadline/ask-deadline.js";
 
 export * from "./components/ask-note/ask-note.js";

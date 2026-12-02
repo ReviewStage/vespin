@@ -170,7 +170,11 @@ notifications), runs `maestro/notification/background.yaml`, pushes
 `ask.apns` with `xcrun simctl push`, and runs `open.yaml`; then does the
 same from a fresh install for `manager.apns`, a Manager's thread on no
 task, with `open-manager.yaml`, its output under
-`<light|dark>/notification/`.
+`<light|dark>/notification/`. Before the flows, as it readies each simulator, the script
+answers the system's "Open in “Vespin”?" once through
+`maestro/warm/link-consent.yaml`, since only a simulator's first link draws
+it, and the link it was asked for reached the app 22 seconds to over a
+minute after Open, while every later link lands in a second or two.
 
 ## The host
 

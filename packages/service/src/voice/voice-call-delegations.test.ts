@@ -32,18 +32,6 @@ import type { VoiceCallObserver } from "./voice-call-holder.js";
 import { holdVoiceCall, VOICE_CALL_HELD } from "./voice-call-lease.js";
 import { LIVE_CLIENT_EVENT, LIVE_SERVER_EVENT } from "./voice-delegation.js";
 
-/**
- * A voice call's delegations run by the lease holding it, over a fake
- * GPT-Live session and a harness that writes down what the agent is sent,
- * on a real dialect: each line of the call is stored once, in the order it
- * was said, with its span on the session's clock; a delegation starts one
- * turn on the caller's lines; and a lease that takes the call over mid-line
- * and between replies grows the line in place and tells each reply once.
- *
- * Synthetic accounts, sessions, and words throughout.
- */
-
-/** The agent's harness, each launch and message it takes handed to the test. */
 function takingHarness(taken: Queue.Queue<string>) {
   return scriptedHarnessLayer(() => ({
     open: () =>
@@ -62,7 +50,6 @@ function takingHarness(taken: Queue.Queue<string>) {
   }));
 }
 
-/** Sync as the test drives it: every watch woken by `wake`, and by nothing else. */
 function wakeableSync() {
   const watches = new Set<Queue.Queue<void>>();
 
@@ -84,14 +71,12 @@ function wakeableSync() {
   return { layer: Layer.succeed(Sync, sync), wake };
 }
 
-/** The call's delegations, the test told once the holder has claimed the call and set out. */
 const settingOut = (ready: Deferred.Deferred<void>) =>
   ((holder) =>
     Effect.tap(voiceCallDelegations(holder), () =>
       Deferred.succeed(ready, undefined),
     )) satisfies VoiceCallObserver<unknown>;
 
-/** A call opened on an agent with no repository, so a send to it asks GitHub nothing. */
 const openCall = Effect.gen(function* () {
   const opened = yield* openVoiceCall;
   const db = yield* Database;
@@ -100,7 +85,6 @@ const openCall = Effect.gen(function* () {
   return opened;
 });
 
-/** The call's lines as the conversation stores them, in its order: who said them, their words, and their span. */
 const storedLines = (agentId: string, callId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -130,14 +114,12 @@ const storedLines = (agentId: string, callId: string) =>
     });
   });
 
-/** A fragment of the transcript, over the span given. */
 const fragment = (delta: string, startMs: number, endMs: number) => ({
   delta,
   start_ms: startMs,
   end_ms: endMs,
 });
 
-/** The next commentary the voice is told, skipping quiet thinking. */
 const nextCommentary = (told: Queue.Queue<{ readonly type: string }>) =>
   Effect.gen(function* () {
     while (true) {
@@ -149,7 +131,6 @@ const nextCommentary = (told: Queue.Queue<{ readonly type: string }>) =>
     }
   });
 
-/** A test's world: the caller's key opened. */
 const world = Layer.succeed(HostedEnvironment, VOICE_CALLER_ENVIRONMENT);
 
 const SUITE = Layer.mergeAll(getTestDB(), githubReaching([]).layer, memorySandbox().layer);
@@ -237,7 +218,6 @@ it.layer(SUITE)("a voice call's delegations, run by the lease holding it", (it) 
             fragment("Hi, what should we work on?", 0, 600),
           );
 
-          // Note that the greeting is let settle, a title asked on it with it, before the caller says anything to name the agent by.
           yield* storedLines(agentId, call.id).pipe(
             Effect.tap(() => Effect.yieldNow),
             Effect.repeat({ until: (lines) => lines.length === 1, times: 2_000 }),
@@ -252,7 +232,6 @@ it.layer(SUITE)("a voice call's delegations, run by the lease holding it", (it) 
             fragment("Sure, what should happen to the old ones?", 1200, 1800),
           );
 
-          // Note that the title is asked off the loop, so the case reads the rows until it lands.
           const titled = yield* named.pipe(
             Effect.tap(() => Effect.yieldNow),
             Effect.repeat({ until: (row) => row?.title !== null, times: 2_000 }),
@@ -273,7 +252,6 @@ it.layer(SUITE)("a voice call's delegations, run by the lease holding it", (it) 
           ),
         );
 
-        // Note that the test's world holds no title key, so the caller's first words name it, with no model.
         assert.deepEqual(titled, {
           title: "Expire invitations after a week",
           name: "Expire invitations after a week",
@@ -306,12 +284,10 @@ it.layer(SUITE)("a voice call's delegations, run by the lease holding it", (it) 
           yield* Deferred.await(firstReady);
           yield* session.say(caller, fragment("Run the", 0, 500));
 
-          // The agent answers a turn while the first lease holds the call.
           yield* endedAt(agent, RUN_STATUS.SUCCEEDED, 1_000, "The build is green.");
           yield* sync.wake;
           assert.equal(yield* nextCommentary(told), "The build is green.");
 
-          // The next lease attaches, hearing the session's last events again, and claims the call.
           const next = yield* Effect.forkChild(
             holdVoiceCall(
               { callId: call.id, callerId, epoch: 2, delivery: 1 },
@@ -343,7 +319,6 @@ it.layer(SUITE)("a voice call's delegations, run by the lease holding it", (it) 
           { role: "user", words: "Run the tests.", span: [0, 900] },
         ]);
 
-        // Nothing more was told, so neither reply was told twice.
         assert.equal(yield* Queue.size(told), 0);
       }).pipe(Effect.provide(world)),
   );

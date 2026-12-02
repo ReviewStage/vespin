@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
-import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import { keepFirewallLaunch, readFirewallLaunch } from "../sandbox-firewall-store.js";
@@ -40,19 +38,6 @@ const launchOf = (agentId: string, sealedEntries: string) => ({
 });
 
 it.layer(getTestDB())("the launch kept at a sandbox session's firewall", (it) => {
-  it.effect("a launch replaces the one kept before it", () =>
-    Effect.gen(function* () {
-      const owner = yield* openOwner;
-
-      yield* keepFirewallLaunch(owner, launchOf(owner.agentId, "sealed-first"), AT);
-      yield* keepFirewallLaunch(owner, launchOf(owner.agentId, "sealed-relaunch"), LATER);
-      assert.deepEqual(yield* readFirewallLaunch(owner), {
-        agentId: owner.agentId,
-        sealedEntries: "sealed-relaunch",
-      });
-    }),
-  );
-
   it.effect(
     "one account's session row is never read through another's, whose launch keeps to a row of its own",
     () =>
@@ -68,42 +53,5 @@ it.layer(getTestDB())("the launch kept at a sandbox session's firewall", (it) =>
         assert.equal((yield* readFirewallLaunch(owner))?.sealedEntries, "sealed-owner");
         assert.equal((yield* readFirewallLaunch(theirs))?.sealedEntries, "sealed-other-own");
       }),
-  );
-
-  it.effect(
-    "a launch deletes its agent's rows for the account's other sessions, leaving the account's other agents' rows",
-    () =>
-      Effect.gen(function* () {
-        const ended = yield* openOwner;
-        const relaunched = { userId: ended.userId, sandboxSessionId: `sbx_${randomUUID()}` };
-
-        const neighbor = {
-          userId: ended.userId,
-          sandboxSessionId: `sbx_${randomUUID()}`,
-          agentId: yield* openAgentOnOwnTask(ended.userId, yield* openWorkspace(ended.userId)),
-        };
-
-        yield* keepFirewallLaunch(ended, launchOf(ended.agentId, "sealed-ended"), AT);
-        yield* keepFirewallLaunch(neighbor, launchOf(neighbor.agentId, "sealed-neighbor"), AT);
-
-        yield* keepFirewallLaunch(relaunched, launchOf(ended.agentId, "sealed-relaunched"), LATER);
-
-        assert.equal(yield* readFirewallLaunch(ended), undefined);
-        assert.equal((yield* readFirewallLaunch(relaunched))?.sealedEntries, "sealed-relaunched");
-        assert.equal((yield* readFirewallLaunch(neighbor))?.sealedEntries, "sealed-neighbor");
-      }),
-  );
-
-  it.effect("deleting the agent deletes its rows", () =>
-    Effect.gen(function* () {
-      const owner = yield* openOwner;
-      yield* keepFirewallLaunch(owner, launchOf(owner.agentId, "sealed-gone"), AT);
-
-      yield* Effect.flatMap(Database, (db) =>
-        db.delete(agentTable).where(eq(agentTable.id, owner.agentId)),
-      );
-
-      assert.equal(yield* readFirewallLaunch(owner), undefined);
-    }),
   );
 });

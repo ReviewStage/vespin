@@ -1,7 +1,3 @@
-/**
- * admin-billing-queries.test.ts -- the admin's reads of the usage ledger over a real dialect: a month's usage by workspace with what passes the $10 allowance, the months the picker offers, one workspace's months and members, and one account's month by workspace, each holding only the rows it names. Synthetic accounts, workspaces, and sessions throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -21,7 +17,6 @@ import {
   readAdminWorkspaceBilling,
 } from "./admin-billing-queries.js";
 
-/** Midway through November 2026, the current month of every read below. */
 const NOW = Date.UTC(2026, 10, 16, 12);
 
 const openAccount = Effect.gen(function* () {
@@ -122,7 +117,6 @@ it.layer(getTestDB())("the admin's usage ledger reads", (it) => {
         yield* setStripeCustomerBlocked(stripeCustomer, new Date(NOW));
 
         assert.deepEqual(yield* wouldRefuse(undefined), [true, true]);
-        // Stage's own workspace is never refused, blocked or not.
         assert.deepEqual(yield* wouldRefuse(initech), [false, false]);
       }),
   );

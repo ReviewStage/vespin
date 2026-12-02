@@ -679,7 +679,11 @@ export function agentsProcedures(
      * Claude Code, reaches it from its next turn, which the answer says.
      * A face, a Manager's alone and refused as invalid for a coder, is
      * drawn wherever the Manager is from the write on, worn by another
-     * Manager of the workspace or not.
+     * Manager of the workspace or not. Instructions, a Manager's alone and
+     * refused as invalid for a coder, are written whole, cleared where empty,
+     * and read by its next turn; any member who reaches it may write them,
+     * which a Chief of Staff's reach holds to its member alone, but only its
+     * starter where it runs on its starter's Mac or token (`controlsAgent`).
      */
     change: signedIn.change.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
@@ -753,6 +757,23 @@ export function agentsProcedures(
         return yield* committedAgent(
           userId,
           yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { face })),
+        );
+      }
+
+      if ("instructions" in body) {
+        // Note that only a Manager keeps instructions, so a coder asked for them is refused rather than not found.
+        if (agent.kind !== AGENT_KIND.MANAGER) {
+          return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+        }
+
+        // Note that instructions are words the Manager acts on, so one on its starter's Mac or token takes them from its starter alone, as a message.
+        if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+
+        const { instructions } = body;
+
+        return yield* committedAgent(
+          userId,
+          yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { instructions })),
         );
       }
 

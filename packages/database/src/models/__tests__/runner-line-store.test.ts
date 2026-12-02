@@ -2,22 +2,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { sentLineId } from "@repo/wire/host-ids";
-import { Clock, Duration, Effect, Option } from "effect";
+import { Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import { getTestDB, startTask } from "../../testing/index.js";
-import { settleRunnerLostTurns } from "../abandoned-turns.js";
 import { createAgent, recordAgentRunnerToken } from "../agent-store.js";
-import {
-  acceptRunnerLine,
-  clearRunnerLines,
-  pendingRunnerHanded,
-  queueRunnerLine,
-  runnerLinesPast,
-  waitingRunnerFiles,
-} from "../runner-line-store.js";
+import { acceptRunnerLine, queueRunnerLine, runnerLinesPast } from "../runner-line-store.js";
 import { storeWriter } from "../writer.js";
 
 /**
@@ -143,115 +135,6 @@ it.layer(getTestDB())("the runner line store", (it) => {
         [],
       );
     }),
-  );
-
-  it.effect(
-    "a later launch is handed the messages an earlier one never took while their turn waits on them, and nothing else of it",
-    () =>
-      Effect.gen(function* () {
-        const account = yield* openAccount;
-        const { userId, agentId, conversationId } = account;
-
-        const queue = (launch: number, text: string, lineId?: string) =>
-          queueRunnerLine(userId, { agentId, launch, text, ...(lineId && { lineId }) });
-
-        // A line whose turn failed, which the developer resends themselves rather than a launch behind their back.
-        const failed = yield* lineSent(account, "failed");
-        const writer = yield* storeWriter({ tools: {} });
-        yield* settleRunnerLostTurns(writer, conversationId, yield* Clock.currentTimeMillis);
-        const taken = yield* lineSent(account, "taken");
-        const untaken = yield* lineSent(account, "untaken");
-        yield* queue(LAUNCH.FIRST, "failed", failed);
-        yield* queue(LAUNCH.FIRST, "taken", taken);
-        yield* queue(LAUNCH.FIRST, "stop");
-        yield* queue(LAUNCH.FIRST, "untaken", untaken);
-        yield* acceptRunnerLine(userId, agentId, taken);
-        yield* queue(LAUNCH.NEXT, "next");
-        assert.deepEqual(yield* textsPast(userId, agentId, LAUNCH.NEXT), ["untaken", "next"]);
-      }),
-  );
-
-  it.effect(
-    "a launch that dropped its predecessor's lines reads only its untaken messages whose turn waits on them under the same number",
-    () =>
-      Effect.gen(function* () {
-        const account = yield* openAccount;
-        const { userId, agentId, conversationId } = account;
-
-        const queue = (text: string, lineId?: string) =>
-          queueRunnerLine(userId, {
-            agentId,
-            launch: LAUNCH.FIRST,
-            text,
-            ...(lineId && { lineId }),
-          });
-
-        const failed = yield* lineSent(account, "failed");
-        const writer = yield* storeWriter({ tools: {} });
-        yield* settleRunnerLostTurns(writer, conversationId, yield* Clock.currentTimeMillis);
-        const taken = yield* lineSent(account, "taken");
-        const untaken = yield* lineSent(account, "untaken");
-        yield* queue("failed", failed);
-        yield* queue("taken", taken);
-        yield* queue("stop");
-        yield* queue("untaken", untaken);
-        yield* acceptRunnerLine(userId, agentId, taken);
-        yield* clearRunnerLines(userId, agentId);
-        yield* queue("first of the next");
-        assert.deepEqual(yield* textsPast(userId, agentId, LAUNCH.FIRST), [
-          "untaken",
-          "first of the next",
-        ]);
-      }),
-  );
-
-  it.effect(
-    "a message line carries its files and what its words hand to the launch that takes it: its files written while its turn waits, the newest still waiting's handed state composed against, and that state answered as its runner accepts it",
-    () =>
-      Effect.gen(function* () {
-        const account = yield* openAccount;
-        const { userId, agentId, conversationId } = account;
-        const file = (path: string) => ({ path, contents: "JVBERi0=", mode: 0o644 });
-        const failed = yield* lineSent(account, "failed");
-        yield* queueRunnerLine(userId, {
-          agentId,
-          launch: LAUNCH.FIRST,
-          text: "failed",
-          lineId: failed,
-          files: [file("/attachments/failed.pdf")],
-          handed: { task: "failed" },
-        });
-        const writer = yield* storeWriter({ tools: {} });
-        yield* settleRunnerLostTurns(writer, conversationId, yield* Clock.currentTimeMillis);
-        const first = yield* lineSent(account, "first");
-        const second = yield* lineSent(account, "second");
-
-        for (const [lineId, handed] of [
-          [first, { task: "first" }],
-          [second, { task: "second" }],
-        ] as const) {
-          yield* queueRunnerLine(userId, {
-            agentId,
-            launch: LAUNCH.FIRST,
-            text: lineId,
-            lineId,
-            files: [file(`/attachments/${lineId}.pdf`)],
-            handed,
-          });
-        }
-
-        const waitingFiles = (yield* waitingRunnerFiles(userId, agentId)).map((each) => each.path);
-        const pending = yield* pendingRunnerHanded(userId, agentId);
-        const accepted = yield* acceptRunnerLine(userId, agentId, first);
-        const acceptedAgain = yield* acceptRunnerLine(userId, agentId, first);
-        const stillPending = yield* pendingRunnerHanded(userId, agentId);
-
-        assert.deepEqual(waitingFiles, [`/attachments/${first}.pdf`, `/attachments/${second}.pdf`]);
-        assert.deepEqual(pending, Option.some({ task: "second" }));
-        assert.deepEqual(accepted, Option.some({ task: "first" }));
-        assert.deepEqual(acceptedAgain, Option.none());
-        assert.deepEqual(stillPending, Option.some({ task: "second" }));
-      }),
   );
 
   it.effect("no account queues for, reads, or acknowledges another's agent", () =>

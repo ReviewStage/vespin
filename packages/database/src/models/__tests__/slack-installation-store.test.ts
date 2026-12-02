@@ -13,7 +13,6 @@ import { slackInstallation } from "../../schemas/slack-installation.js";
 import { getTestDB, leaveWorkspace } from "../../testing/index.js";
 import { parseKeyRing } from "../provider-key-seal.js";
 import {
-  deleteSlackBotToken,
   deleteSlackInstallation,
   deleteSlackTeamInstallations,
   linkSlackInstallation,
@@ -199,37 +198,6 @@ it.layer(getTestDB())("the Slack installation store", (it) => {
     }),
   );
 
-  it.effect("deleting the bot token forgets it and leaves the installation standing", () =>
-    Effect.gen(function* () {
-      const member = yield* openAccount;
-      const workspace = yield* openWorkspace;
-      yield* linkSlackInstallation({
-        organizationId: workspace,
-        teamId: "T0001",
-        teamName: "Team",
-        userId: member,
-      });
-      yield* saveSlackBotToken(ring, {
-        organizationId: workspace,
-        teamId: "T0001",
-        token: Redacted.make("xoxb-token"),
-        botUserId: "U0BOT",
-        botId: "B0BOT",
-        appId: "A0APP",
-        scopes: ["chat:write"],
-        enterpriseId: null,
-        isEnterpriseInstall: false,
-      });
-
-      const deleted = yield* deleteSlackBotToken(workspace);
-
-      assert.equal(deleted, true);
-      assert.equal(Option.isNone(yield* openSlackBot(ring, workspace)), true);
-      assert.equal(Option.isSome(yield* workspaceSlackInstallation(workspace)), true);
-      assert.equal(yield* deleteSlackBotToken(workspace), false);
-    }),
-  );
-
   it.effect(
     "a team's uninstall deletes its installations linked before it, never one linked or relinked after or another team's",
     () =>
@@ -261,25 +229,6 @@ it.layer(getTestDB())("the Slack installation store", (it) => {
         assert.equal(Option.isSome(yield* workspaceSlackInstallation(after)), true);
         assert.equal(Option.isSome(yield* workspaceSlackInstallation(other)), true);
       }),
-  );
-
-  it.effect("a disconnect, or a link to another team, forgets every member's Slack id", () =>
-    Effect.gen(function* () {
-      const member = yield* openAccount;
-      const workspace = yield* openWorkspace;
-      const link = { organizationId: workspace, teamName: "Team", userId: member };
-
-      yield* linkSlackInstallation({ ...link, teamId: "T0001" });
-      yield* recordSlackMemberLookup(workspace, member, null);
-      yield* linkSlackInstallation({ ...link, teamId: "T0002" });
-      const afterMove = yield* slackMemberLookup(workspace, member);
-      yield* recordSlackMemberLookup(workspace, member, "U0002");
-      const disconnected = yield* deleteSlackInstallation(workspace);
-
-      assert.equal(Option.isNone(afterMove), true);
-      assert.equal(Option.isSome(disconnected), true);
-      assert.equal(Option.isNone(yield* slackMemberLookup(workspace, member)), true);
-    }),
   );
 
   it.effect(

@@ -7,17 +7,6 @@ import {
 } from "../shared/message-box-guard.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
-/**
- * Every box words are written in is drawn on the one message box
- * (`packages/panel/src/tasks/message-box.tsx`): an agent's, a comment's, an
- * Inbox form's field, an automation's prompt. Outside the files
- * `message-box.json` names, importing a part a box is built from (the
- * composer's field, its `@` and `/` lists, the composer card, or
- * `@repo/ui`'s `ComposerBody` and `ComposerFoot`) is refused, by name or
- * through a namespace, so a new box cannot be put together by hand and go
- * without the files, dictation, lists, note, and narrow-card fold every box
- * takes.
- */
 export const oneMessageBoxRule = defineRule({
   meta: {
     type: "problem",
@@ -31,7 +20,6 @@ export const oneMessageBoxRule = defineRule({
     },
   },
   createOnce(context) {
-    // Note that a namespace's local name maps to its module, so `ui.ComposerFoot` is no way around the rule.
     let namespaces = new Map<string, string>();
 
     return {

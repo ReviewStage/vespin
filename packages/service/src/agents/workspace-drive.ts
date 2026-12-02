@@ -275,6 +275,22 @@ const heldRepositories = (workspace: BaseDriveWorkspace) =>
     return [...installed, ...onTokens];
   });
 
+/**
+ * The folder of every repository the workspace connects
+ * (`heldRepositories`), which a Manager in no repository of its own waits
+ * for its drive to hold (`coder-host/boot.ts`); none for a workspace with no
+ * owner to fill under.
+ */
+export const workspaceDriveWanted = Effect.fn("web/workspaceDriveWanted")(function* (
+  workspaceId: string,
+) {
+  const owner = yield* workspaceDriveOwner(workspaceId);
+
+  if (Option.isNone(owner)) return [];
+
+  return (yield* heldRepositories(owner.value)).map((each) => workspaceFolderOf(each.fullName));
+});
+
 /** A repository's sync failure reported and passed by; an interruption, the function's own deadline, still ends the step. */
 const reportedFailed = (workspaceId: string) => (cause: Cause.Cause<unknown>) =>
   Cause.hasInterruptsOnly(cause)
