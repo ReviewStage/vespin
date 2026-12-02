@@ -49,6 +49,28 @@ const TAB_ROOT = {
 
 const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
 
+/** A screen's own stack, as far as `screenOptions` reads it: the routes standing in it, its root first. */
+type StackRoutes = {
+  readonly getState: () => {
+    readonly routes: readonly { readonly key: string; readonly name: string }[];
+  };
+};
+
+/**
+ * Whether a screen stands as the root of an iPad's Search detail: the page
+ * directly over Search's root, which on an iPad in a regular window is the
+ * empty detail beside the results (`SearchPageScreen`), so the result picked
+ * there takes the empty state's place, as Mail's picked message does, with
+ * no Back or back swipe to "No result selected", and a page pushed over the
+ * result still goes back to it. Note that a pick replaces this page
+ * (`openBeside`), so the result picked next stands here too.
+ */
+function standsAsSearchDetailRoot(routeKey: string | undefined, navigation: StackRoutes): boolean {
+  const [root, first] = navigation.getState().routes;
+
+  return root?.name === TAB_ROOT.SEARCH && first !== undefined && first.key === routeKey;
+}
+
 /** A route's own `index`, which its name in the stack holds and its address leaves off. */
 const INDEX_SEGMENT = /(^|\/)index$/u;
 
@@ -172,7 +194,7 @@ export function TabStack() {
     <Stack
       activityEnabled={COVERED_SCREENS_REST}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
-      screenOptions={({ route }) => ({
+      screenOptions={({ route, navigation }) => ({
         headerUserInterfaceStyle: scheme,
         headerTintColor: colors.TEXT,
         headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
@@ -188,6 +210,12 @@ export function TabStack() {
         ...(compact &&
           hidesTabs(route.name, choosing) && {
             unstable_nativeProps: { hidesBottomBarWhenPushed: true },
+          }),
+        ...(APP_SIDEBAR &&
+          !compact &&
+          standsAsSearchDetailRoot(route.key, navigation) && {
+            headerBackVisible: false,
+            gestureEnabled: false,
           }),
         // Note that a page pushed over the iPad's Activity feed leads with Show Sidebar beside its back button while the sidebar is folded, as UIKit stands its own button beside a pushed page's Back, since the list column holding it elsewhere stands at no width; a page's own leading items replace it.
         ...(feedLead !== undefined &&
