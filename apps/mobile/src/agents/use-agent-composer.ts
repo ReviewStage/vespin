@@ -189,7 +189,7 @@ export function useAgentComposer(
   transcript: AppTranscript | undefined,
   status: AgentStatus | undefined,
   onMessage?: (taken: Promise<boolean>) => void,
-  suggested?: SuggestedSend | undefined,
+  offered?: SuggestedSend | undefined,
   thread?: string | undefined,
 ): AgentComposer {
   const acts = useHostActs();
@@ -218,10 +218,15 @@ export function useAgentComposer(
     );
   }, [agentId, thread, ownWords, laidFor]);
 
-  if (suggested !== undefined && suggested.key !== laidFor) {
-    setLaidFor(suggested.key);
-    setWords((typed) => suggestedWords(typed, suggested.words));
+  if (offered !== undefined && offered.key !== laidFor) {
+    setLaidFor(offered.key);
+    setWords((typed) => suggestedWords(typed, offered.words));
   }
+
+  const [droppedSuggestion, dropSuggestion] = useState<string | undefined>(undefined);
+
+  const suggested =
+    offered !== undefined && offered.key !== droppedSuggestion ? offered : undefined;
 
   const [suggestionOut, setSuggestionOut] = useState(false);
   const [note, setNote] = useState<string | undefined>(undefined);
@@ -836,6 +841,10 @@ export function useAgentComposer(
     onWords: (typed) => {
       setWords(typed);
       setNote(undefined);
+
+      // Note that an emptied field lets the suggestion go, so a member whose suggestion the service now refuses sends their own words rather than hearing the refusal again.
+      if (typed.trim() === "" && suggested !== undefined && !suggestionOut)
+        dropSuggestion(suggested.key);
     },
     sendable: pictures.files !== undefined,
     send,
