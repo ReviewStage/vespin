@@ -12,7 +12,7 @@
 
 import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import type { ReviewThread } from "@repo/features/agent-wire";
-import { heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { useMemo } from "react";
 import { type PullRequestKey, usePullRequestParts } from "./use-pull-request.js";
 
@@ -28,6 +28,8 @@ export interface PullRequestThreads {
   readonly threads: readonly ReviewThread[];
   /** The pull request's head commit, where its part was read and it is still open. */
   readonly headSha: string | undefined;
+  /** Whether this session read both the threads and the head, so their lines are counted at the head named; a kept read may predate a push. */
+  readonly answered: boolean;
 }
 
 /** The review threads of the pull request `key` names, and the head they stand at. */
@@ -41,5 +43,10 @@ export function usePullRequestThreads(key: PullRequestKey): PullRequestThreads {
     [conversation],
   );
 
-  return { threads, headSha };
+  // Note that a kept conversation may be from before a push the kept or live head is after, so only two live reads say where its lines are.
+  const answered =
+    parts.conversation.standing === HELD_STANDING.LIVE &&
+    parts.pullRequest.standing === HELD_STANDING.LIVE;
+
+  return { threads, headSha, answered };
 }

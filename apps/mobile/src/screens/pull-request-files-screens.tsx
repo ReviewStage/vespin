@@ -336,9 +336,12 @@ export function PullRequestFileScreen() {
   const current =
     live.headSha === undefined || changes.headSha === undefined || live.headSha === changes.headSha;
 
+  // Note that threads the device kept may predate a push, so they also stand above the first hunk until this session read them and the head.
+  const placed = current && live.answered;
+
   const threads = useMemo(
-    () => (current ? live.threads : unplaced(live.threads)),
-    [current, live.threads],
+    () => (placed ? live.threads : unplaced(live.threads)),
+    [placed, live.threads],
   );
 
   useEffect(() => {
