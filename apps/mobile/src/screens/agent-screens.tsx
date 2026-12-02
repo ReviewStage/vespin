@@ -1409,8 +1409,13 @@ const AgentConversation = memo(function AgentConversation({
 
   const openSettings = () => router.push({ pathname: "/manager-settings", params: { agent: id } });
 
+  // Note that the overview is handed the Manager's workspace, so it places what it keeps by the Manager's own even while its read of the Manager fails.
   const openOverview = overviewShown
-    ? () => router.push({ pathname: onOwnTab("/tasks/agent/[id]/overview"), params: { id } })
+    ? () =>
+        router.push({
+          pathname: onOwnTab("/tasks/agent/[id]/overview"),
+          params: { id, workspace: shown.workspaceId },
+        })
     : undefined;
 
   // Note that ⋯ stands only once it holds something to do, so a page still reading its agent never offers a copy of nothing.
@@ -1937,7 +1942,7 @@ function AgentPage({
   readonly version: number | undefined;
   readonly title: string;
 }) {
-  const { agent, settled, again } = useShownAgentRead(agentId);
+  const { agent, settled, retry } = useShownAgentRead(agentId);
   const taskId = agent?.taskId ?? undefined;
 
   return (
@@ -1948,7 +1953,7 @@ function AgentPage({
       version={version}
       title={title}
       lost={settled && taskId === undefined}
-      seekAgain={again}
+      seekAgain={retry}
     />
   );
 }

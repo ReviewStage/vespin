@@ -1,4 +1,6 @@
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { Effect, Option, Stream } from "effect";
 import {
   LiveBroken,
@@ -29,7 +31,31 @@ import {
  * confirms on is followed by `followTakingRows`.
  */
 
-/** A read the service did not answer, `gone` where the read names nothing the account reaches. */
+/**
+ * A read the service did not answer, as a follow `pushLive` drives reads it,
+ * with what failed beneath it: gone where the read names nothing the account
+ * reaches, or its session signed out. A refusal of the session as signed out
+ * while the account the follow reads for still `stands` is a read the
+ * service did not answer, asked again after the follow's rest, as the
+ * transcript's is (`transcript-follow.ts`'s `polledAnswer`). Note that a
+ * read's 401 renews the token once, and a renewal that did not land, such as
+ * one held back while iOS brings the app back to the foreground, would
+ * otherwise end the read for good with the account still signed in, so it
+ * stood failed until Try again; a sign-out or another account clears
+ * `stands`, and the refusal then ends it as before.
+ */
+export function pushedFailure(
+  failed: { readonly failure: string; readonly cause?: FailureFacts },
+  stands: boolean,
+): LiveFailure {
+  const { failure, cause } = failed;
+  const signedOut = failure === LIVE_SIGNED_OUT.failure;
+
+  if (signedOut && stands) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
+  const gone = signedOut || failure === AGENT_CALL_FAILURE.NOT_FOUND;
+
+  return cause === undefined ? { failure, gone } : { failure, cause, gone };
+}
 
 export interface LivePushDependencies<Part extends string, Value> {
   /** The read with its rows inline at the poll address, held past `after` where it names one. */

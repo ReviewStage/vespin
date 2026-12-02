@@ -91,12 +91,14 @@ const SENT_FILE_PREFIX = "sent";
 /** How far the task list's read has come, as the app state holds it. */
 type TasksReadStatus = (typeof TASKS_READ)[keyof typeof TASKS_READ];
 
-/** The agent a page draws, whether what names it is settled, and the ask to read it again, as `useShownAgentRead` answers. */
+/** The agent a page draws, and whether what names it is settled, as `useShownAgentRead` answers. */
 export interface ShownAgentRead {
   readonly agent: FollowedAgent | undefined;
   readonly settled: boolean;
-  /** Reads the agent's own read afresh where the list holds no row, as a Try again over a read that failed asks; nothing otherwise. */
-  readonly again: () => void;
+  /** Whether the agent is still unnamed once its own read answered without it or failed, and nothing reads it again. */
+  readonly failed: boolean;
+  /** Reads the agent's own read again, as a Try again asks. */
+  readonly retry: () => void;
 }
 
 /** Where each file the agent's sent lines carried was written, by the line's message, then the file's place on it; `null` where it could not be. */
@@ -193,19 +195,18 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
   });
 
   const agent = listed ?? page.data;
-  const { refetch } = page;
 
   const settled =
     agent !== undefined ||
     (read && (!enabled || page.isSuccess || page.isError)) ||
     (listFailed && page.isSuccess);
 
-  // Note that the read is asked again only while it is the one that names the agent, since a disabled query's refetch would read for an account not yet known.
-  const again = useCallback(() => {
-    if (enabled) void refetch();
-  }, [enabled, refetch]);
+  // Note that the agent's own read is asked only once the list read or failed, so its answer without the agent, or its failure, leaves nothing else that may yet name it, which a failed list alone never settles.
+  const failed = agent === undefined && !page.isFetching && (page.isSuccess || page.isError);
+  const { refetch } = page;
+  const retry = useCallback(() => void refetch(), [refetch]);
 
-  return { agent, settled, again };
+  return { agent, settled, failed, retry };
 }
 
 /** The key the repositories an agent's own read names are held under, by its id, apart from the read's other uses, since this one retries. */
