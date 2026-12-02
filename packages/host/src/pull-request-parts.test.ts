@@ -567,3 +567,36 @@ it.effect(
       assert.equal(after.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION), undefined);
     }),
 );
+
+it.effect(
+  "a refusal asked before a Try again lands after it without refusing the pull request again, so access given back reads",
+  () =>
+    Effect.gen(function* () {
+      const answering = yield* Deferred.make<void>();
+
+      const refusing = new Set<PullRequestPart>([
+        PULL_REQUEST_PART.CONVERSATION,
+        PULL_REQUEST_PART.CHECKS,
+      ]);
+
+      const conversation = { part: PULL_REQUEST_PART.CONVERSATION, ...HELD } as const;
+      const checks = { part: PULL_REQUEST_PART.CHECKS, ...HELD } as const;
+
+      const open = yield* repositorySubject(new Set(), {
+        refusing,
+        waiting: new Map([[PULL_REQUEST_PART.CONVERSATION, answering]]),
+      });
+
+      yield* open.parts.hold(conversation);
+      yield* open.parts.hold(checks);
+      yield* settled;
+      refusing.clear();
+      yield* open.parts.retry(checks);
+      yield* Deferred.succeed(answering, undefined);
+      yield* settled;
+
+      assert.deepEqual(open.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS), {
+        [WORKSPACE]: { "acme/relay": { "42": { rows: { pullRequest: { checks: [] } } } } },
+      });
+    }),
+);
