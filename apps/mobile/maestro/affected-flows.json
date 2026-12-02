@@ -607,7 +607,14 @@
         "apps/mobile/modules/native-interactions/",
         "packages/ui-native/src/interactions.ts"
       ],
-      "flows": ["skeleton", "navigation", "transcript-open", "large-titles", "settings-memory"]
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "large-titles",
+        "settings-memory",
+        "inbox-feed"
+      ]
     },
     {
       "paths": [
