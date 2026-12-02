@@ -1,0 +1,12 @@
+-- jn4frames2: main pinned to c74d9d495a: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 88241418a5
+== bundle PJjn4frames2 base 88241418a5e
+  built 88241418a5e base app Vprof-main.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+seed-1x 1x seed: rc 0 | app-ready {"launch_ms":2237.1018746495247,"process_ms":4985.7862008214,"local_ms":784.5442496389151,"started_ms":405.5439996421337,"screens_ms":1832.0914996415377,"inbox_ms":418.64258264005184,"kept_rows_ms":1204.8882076442242,"active_ms":240.68487463891506,"first_rows":"kept"}
+n4-1x recording 1x: 225485 bytes | app-ready {"launch_ms":943.1543326377869,"process_ms":3472.048619747162,"local_ms":726.9081666320562,"started_ms":374.46145763993263,"screens_ms":1144.280416637659,"inbox_ms":385.0618326365948,"kept_rows_ms":1086.8878326416016,"active_ms":225.71170763671398,"first_rows":"kept"}
+seed-3x 3x seed: rc 0 | app-ready {"launch_ms":4455.7759579867125,"process_ms":6981.4427060335875,"local_ms":801.1221249848604,"started_ms":438.3134159743786,"screens_ms":1851.360124975443,"inbox_ms":450.14254097640514,"kept_rows_ms":1580.9814999848604,"active_ms":268.79133297502995,"first_rows":"kept"}
+n4-3x recording 3x: 201159 bytes | app-ready {"launch_ms":969.9988746345043,"process_ms":3942.1631812751293,"local_ms":782.436124637723,"started_ms":392.2031666338444,"screens_ms":1574.7345826476812,"inbox_ms":402.66420763731,"kept_rows_ms":1474.5374166369438,"active_ms":237.87062464654446,"first_rows":"kept"}
