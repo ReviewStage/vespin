@@ -276,23 +276,13 @@ env:
 # Opus's fast version, then each model its harness runs, Opus 5.5 to start; its permission mode, Ask for approval to start, each
 # mode with what it does; and the MCP servers it is handed, each connected
 # one with its switch. A change is drawn on the agent at once, as the fixture
-# lays it. Note that a regular window's bar stands Pin and Archive beside ⋯
-# rather than in it (`bar-act.yaml`), so there they are found before ⋯ opens.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - assertVisible: "Pin"
-      - assertVisible: "Archive"
+# lays it. Note that Pin and Archive stand in ⋯ in every window, so they are
+# found once it opens.
 - tapOn: "More"
 - assertVisible: "Copy link"
 - assertVisible: "Rename"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible: "Pin"
-      - assertVisible: "Archive"
+- assertVisible: "Pin"
+- assertVisible: "Archive"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-menu
