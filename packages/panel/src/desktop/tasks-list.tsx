@@ -20,7 +20,9 @@ import {
   workspaceSections,
 } from "@repo/features/task-sections-model";
 import {
+  MANAGER_WORDS,
   NO_ASSIGNEE_WORDS,
+  NO_MANAGER_WORDS,
   TASK_PRIORITY_WORDS,
   TASK_STATUS_WORDS,
 } from "@repo/features/task-standing-words";
@@ -120,6 +122,7 @@ import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { NAMED_ORDER, useNamedTasks } from "../task-list-collections.js";
 import { newTaskAction } from "../tasks/inbox-list.js";
+import { ManagerMark } from "../tasks/task-standing.js";
 import { type Pins, usePins } from "../tasks/use-pin-writes.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -133,6 +136,7 @@ import { type OpenedTask, openedTaskOf, type TaskRowTab, useTaskRowTab } from ".
 import { TaskListRow } from "./task-list-row.js";
 import { CreatorFace, useStandingDoor, WaitingCount } from "./task-row-parts.js";
 import { type ListFolds, useListFoldsChoice } from "./tasks-page-choices.js";
+import { type NamedManager, useGroupedManagers } from "./tasks-page-managers.js";
 import {
   assigneeFor,
   assigneeWords,
@@ -234,11 +238,12 @@ const ROW_ESTIMATE_PX = 36;
 const ROWS_GRID =
   "col-span-full m-0 grid list-none grid-cols-subgrid content-start gap-x-[normal] p-0";
 
-/** The drop zone Pinned is, the zone of the run of every task, and No assignee's; a section's is its id, a status's or a priority's its value, and an assignee's their account id. */
+/** The drop zone Pinned is, the zone of the run of every task, No assignee's, and No Manager's; a section's is its id, a status's or a priority's its value, an assignee's their account id, and a Manager's its agent id. */
 const DROP_ZONE = {
   PINNED: "pinned",
   ALL: "all",
   NO_ASSIGNEE: "no-assignee",
+  NO_MANAGER: "no-manager",
 } as const;
 
 /** A set of folded values with one folded or opened. */
@@ -263,6 +268,8 @@ function foldedIn(folds: ListFolds, head: TasksGroupHead): boolean {
       return folds.repository?.includes(head.repository) === true;
     case TASKS_GROUP.ASSIGNEE:
       return folds.assignee?.includes(head.assigneeId) === true;
+    case TASKS_GROUP.MANAGER:
+      return folds.manager?.includes(head.managerAgentId) === true;
     case TASKS_GROUP.CREATOR:
       return folds.creator?.includes(head.creatorId) === true;
     case TASKS_GROUP.ALL:
@@ -285,6 +292,8 @@ function toggledIn(folds: ListFolds, head: TasksGroupHead): ListFolds {
       return { ...folds, repository: flipped(folds.repository, head.repository) };
     case TASKS_GROUP.ASSIGNEE:
       return { ...folds, assignee: flipped(folds.assignee, head.assigneeId) };
+    case TASKS_GROUP.MANAGER:
+      return { ...folds, manager: flipped(folds.manager, head.managerAgentId) };
     case TASKS_GROUP.CREATOR:
       return { ...folds, creator: flipped(folds.creator, head.creatorId) };
     case TASKS_GROUP.ALL:
@@ -320,6 +329,8 @@ function zoneOf(head: TasksGroupHead): string | undefined {
       return head.priority;
     case TASKS_GROUP.ASSIGNEE:
       return head.assigneeId ?? DROP_ZONE.NO_ASSIGNEE;
+    case TASKS_GROUP.MANAGER:
+      return head.managerAgentId ?? DROP_ZONE.NO_MANAGER;
     case TASKS_GROUP.ALL:
       return DROP_ZONE.ALL;
     default:
@@ -345,6 +356,8 @@ function groupKey(head: TasksGroupHead): string {
       return head.repository ?? NO_REPOSITORY;
     case TASKS_GROUP.ASSIGNEE:
       return head.assigneeId ?? NO_ASSIGNEE_WORDS;
+    case TASKS_GROUP.MANAGER:
+      return head.managerAgentId ?? NO_MANAGER_WORDS;
     case TASKS_GROUP.CREATOR:
       return head.creatorId ?? NO_CREATOR;
     default:
@@ -385,12 +398,13 @@ interface GroupHead {
   readonly masked?: boolean | undefined;
 }
 
-/** How the List names and draws the people its groups stand for: by account id, null for no one. */
+/** How the List names and draws the people its groups stand for: by account id, null for no one; and a Manager by its agent id, none where neither the Managers nor a task names it. */
 interface GroupPeople {
   readonly creatorName: (creatorId: string | null) => string;
   readonly creatorMark: (creatorId: string) => ReactNode;
   readonly assigneeName: (assigneeId: string | null) => string;
   readonly assigneeMark: (assigneeId: string) => ReactNode;
+  readonly manager: (agentId: string) => NamedManager | undefined;
 }
 
 /** What heads a group: its glyph and its name. */
@@ -456,6 +470,19 @@ function groupHead(
             name: people.assigneeName(head.assigneeId),
             masked: true,
           };
+    case TASKS_GROUP.MANAGER: {
+      const manager =
+        head.managerAgentId === null ? undefined : people.manager(head.managerAgentId);
+
+      return head.managerAgentId === null
+        ? { icon: <UnassignedMark size={ACTOR_SIZE.MARK} decorative />, name: NO_MANAGER_WORDS }
+        : {
+            icon: <ManagerMark face={manager?.face} />,
+            name: manager?.name ?? MANAGER_WORDS,
+            masked: true,
+          };
+    }
+
     case TASKS_GROUP.CREATOR:
       return head.creatorId === null
         ? {
@@ -639,6 +666,11 @@ function listDrops(
       case TASKS_GROUP.ASSIGNEE:
         leave();
         setStanding(task, { assigneeId: onto.assigneeId }, back);
+
+        return;
+      case TASKS_GROUP.MANAGER:
+        leave();
+        setStanding(task, { managerAgentId: onto.managerAgentId }, back);
 
         return;
       default:
@@ -951,6 +983,8 @@ export function TasksList({
     pinPlaceOf,
   ).map((task) => task.id);
 
+  const managers = useGroupedManagers(tasks.workspace?.id, listed);
+
   const people: GroupPeople = {
     creatorName: (creatorId) => creatorWords(creatorId, directory, listed),
     creatorMark: (creatorId) => {
@@ -967,6 +1001,7 @@ export function TasksList({
     assigneeMark: (assigneeId) => (
       <ActorMark actor={assigneeFor(assigneeId, directory, listed)} size={ACTOR_SIZE.MARK} />
     ),
+    manager: (agentId) => managers.named(agentId),
   };
 
   // While the page is shown each task keeps the group and the place it was first drawn in, so one a teammate's change would move stays under the reader's eye.
@@ -984,6 +1019,7 @@ export function TasksList({
         personName:
           display.grouping === TASKS_GROUPING.ASSIGNEE ? people.assigneeName : people.creatorName,
         members: (directory.members ?? []).map((member) => member.userId),
+        managers: managers.grouped,
         now,
       }),
   );

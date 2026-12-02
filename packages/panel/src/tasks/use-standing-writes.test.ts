@@ -109,7 +109,7 @@ test("a member assigned from a chip goes to main with the name the reader knows 
     kept = writes().onSetTaskStanding(
       NOTES.id,
       { priority: TASK_PRIORITY.URGENT, assigneeId: "user-charles" },
-      "Charles",
+      { assigneeName: "Charles" },
     );
   });
 

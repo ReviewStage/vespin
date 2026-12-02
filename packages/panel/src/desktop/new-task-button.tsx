@@ -18,13 +18,15 @@ export function groupNewTaskWords(head: TasksGroupHead, words: string): string {
   return head.assigneeId === null ? "New unassigned task" : `New task for ${words}`;
 }
 
-/** What a task dropped on a group, or started from its +, is sent: the group's status or priority, or its assignee, null for No assignee's; nothing for a group that stands for none of them. */
+/** What a task dropped on a group, or started from its +, is sent: the group's status or priority, its assignee, null for No assignee's, or its Manager, null for No Manager's; nothing for a group that stands for none of them. */
 export function groupStanding(head: TasksGroupHead): TaskStanding | undefined {
   if (head.kind === TASKS_GROUP.STATUS) return { status: head.status };
 
   if (head.kind === TASKS_GROUP.PRIORITY) return { priority: head.priority };
 
   if (head.kind === TASKS_GROUP.ASSIGNEE) return { assigneeId: head.assigneeId };
+
+  if (head.kind === TASKS_GROUP.MANAGER) return { managerAgentId: head.managerAgentId };
 
   return undefined;
 }
@@ -96,11 +98,13 @@ export function NewTaskInButton({
   return <DrawnNewTaskInButton label={label} onPress={useSteadyDoor(onPress)} />;
 }
 
-/** Where a Tasks page group's quick add puts its task: the group's status, priority, or assignee, or its repository; nothing for a group a task cannot be added to, pinned tasks, a section, a creator, or tasks with no repository. */
+/** Where a Tasks page group's quick add puts its task: the group's status, priority, or assignee, or its repository; nothing for a group a task cannot be added to, pinned tasks, a section, a creator, a Manager, whom a member asks for work rather than adding it here, or tasks with no repository. */
 export function quickAddInto(head: TasksGroupHead): QuickAddInto | undefined {
   if (head.kind === TASKS_GROUP.REPOSITORY) {
     return head.repository === null ? undefined : { repository: head.repository };
   }
+
+  if (head.kind === TASKS_GROUP.MANAGER) return undefined;
 
   const standing = groupStanding(head);
 

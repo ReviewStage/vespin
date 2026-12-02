@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "./manager-face.js";
 import {
   DESCRIPTION_ACTOR,
   TASK_PRIORITY,
@@ -41,7 +42,7 @@ import {
  * stands empty groups or not, shows the settled finished within a window
  * (ending a settled group on how many older it leaves out), and leads the List
  * with the pins and sections; the Board stands columns by status, by
- * priority, or by assignee alone; and a display an earlier build kept draws
+ * priority, by assignee, or by Manager alone; and a display an earlier build kept draws
  * the properties offered since as the view's own display does.
  */
 
@@ -132,6 +133,8 @@ function headOf(head: TasksGroupHead): readonly (string | null)[] {
       return [head.kind, head.repository];
     case TASKS_GROUP.ASSIGNEE:
       return [head.kind, head.assigneeId];
+    case TASKS_GROUP.MANAGER:
+      return [head.kind, head.managerAgentId];
     case TASKS_GROUP.CREATOR:
       return [head.kind, head.creatorId];
   }
@@ -682,6 +685,55 @@ test("the Board stands a column for each assignee where asked, the reader's firs
     [["assignee", DEAN], []],
     [["assignee", MAYA], ["Maya's"]],
     [["assignee", null], ["Nobody's"]],
+  ]);
+});
+
+test("the Board stands a column for each Manager where asked, by name and No Manager last, an empty one for each Manager offered where empty columns stand, and a Manager filter keeps those under the Managers chosen", () => {
+  const face = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL };
+  const rollout = { agentId: "manager-rollout", name: "Rollout", face };
+  // Note that a Manager archived since is offered no more, yet still heads the tasks under it, by the name they carry.
+  const ancient = { agentId: "manager-ancient", name: "Ancient", face };
+
+  const tasks = [
+    { ...task("Invites"), manager: rollout },
+    { ...task("Ledger"), manager: ancient },
+    task("Loose"),
+  ];
+
+  const board = (emptyGroups: boolean, filter: TasksFilter = NO_TASKS_FILTER) =>
+    drawn(
+      tasksBoardColumns(tasks, {
+        filter,
+        display: { ...DEFAULT_BOARD_DISPLAY, grouping: TASKS_GROUPING.MANAGER, emptyGroups },
+        readerId: DEAN,
+        personName: (userId) => NAMES.get(userId) ?? "",
+        members: [],
+        managers: [rollout, { agentId: "manager-billing", name: "Billing desk" }],
+        now: NOW,
+      }),
+    );
+
+  expect(board(false)).toEqual([
+    [["manager", "manager-ancient"], ["Ledger"]],
+    [["manager", "manager-rollout"], ["Invites"]],
+    [["manager", null], ["Loose"]],
+  ]);
+  expect(board(true).map(([head]) => head)).toEqual([
+    ["manager", "manager-ancient"],
+    ["manager", "manager-billing"],
+    ["manager", "manager-rollout"],
+    ["manager", null],
+  ]);
+
+  const underRollout = toggledFilter(
+    NO_TASKS_FILTER,
+    TASKS_FILTER_FIELD.MANAGER,
+    "manager-rollout",
+  );
+
+  expect(board(false, toggledFilter(underRollout, TASKS_FILTER_FIELD.MANAGER, null))).toEqual([
+    [["manager", "manager-rollout"], ["Invites"]],
+    [["manager", null], ["Loose"]],
   ]);
 });
 

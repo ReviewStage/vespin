@@ -1,5 +1,5 @@
 /**
- * use-standing-writes.tsx -- where a task stands, its status, priority, or assignee, as each surface setting it sends it itself.
+ * use-standing-writes.tsx -- where a task stands, its status, priority, assignee, or Manager, as each surface setting it sends it itself.
  *
  * A change of where a task stands is drawn by main the moment it is asked
  * (`@repo/host`'s `task-list-collections.ts`), so the view already carries
@@ -16,6 +16,7 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { agentStillWriting, agentsOfTask } from "@repo/features/task-agents-model";
 import {
   isTaskSettled,
+  type TaskManagerRef,
   type TaskStanding,
   type TaskStatus,
   type TaskSummary,
@@ -53,9 +54,21 @@ const ASSIGNEE_CHANGED_NOTES = {
   UNASSIGNED: "Task unassigned",
 } as const;
 
+/** What ⌘Z's toast calls a change of the Manager a task is under, by whether it names one. */
+const MANAGER_CHANGED_NOTES = {
+  SET: "Manager set",
+  CLEARED: "Manager removed",
+} as const;
+
 /** What ⌘Z's toast calls a change of where one task stands, by what it changed. */
 function standingNote(standing: TaskStanding): string {
   if (standing.status !== undefined) return settledNote(standing.status, 1, 0);
+
+  if (standing.managerAgentId !== undefined) {
+    return standing.managerAgentId === null
+      ? MANAGER_CHANGED_NOTES.CLEARED
+      : MANAGER_CHANGED_NOTES.SET;
+  }
 
   if (standing.assigneeId === undefined) return PRIORITY_CHANGED_NOTE;
 
@@ -100,13 +113,19 @@ function workingAgents(rows: TaskRows, task: TaskSummary): number {
     : agentsOfTask(listed, task.id).filter((agent) => agentStillWriting(agent.status)).length;
 }
 
+/** What the window knows a standing's people by, which main draws them by until the list carries them: the member assigned's name, and the Manager picked. */
+interface StandingNames {
+  readonly assigneeName?: string | undefined;
+  readonly manager?: TaskManagerRef | undefined;
+}
+
 /** The standing writes a surface sends. */
 export interface StandingWrites {
-  /** Sets where a task stands, how much it matters, or who it is assigned to, drawn at once by the assignee's name where the caller knows it; answers whether the service kept it, with what refused it where it did not. */
+  /** Sets where a task stands, how much it matters, who it is assigned to, or the Manager it is under, drawn at once by the names the caller knows them by; answers whether the service kept it, with what refused it where it did not. */
   onSetTaskStanding: (
     taskId: string,
     standing: TaskStanding,
-    assigneeName?: string,
+    names?: StandingNames,
   ) => Promise<Kept>;
   /**
    * Sets one task or several at a status, as Mark done, Cancel task, a
@@ -138,14 +157,22 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   const sendStanding = (
     taskId: string,
     standing: TaskStanding,
-    assigneeName?: string,
+    names?: StandingNames,
     stopAgents?: true,
   ): Promise<Kept> => {
-    // Note that the name the reader knows a member by goes with them, so main draws them by it until the list carries them.
+    // Note that the name the reader knows a member or a Manager by goes with them, so main draws them by it until the list carries them.
+    const assigneeName = names?.assigneeName;
     const named = standing.assigneeId && assigneeName !== undefined ? { assigneeName } : undefined;
+    const manager = names?.manager;
+
+    const managed =
+      standing.managerAgentId && manager?.agentId === standing.managerAgentId
+        ? { manager }
+        : undefined;
+
     const stopping = stopAgents === undefined ? undefined : { stopAgents };
 
-    return askKept(sendStandingRow({ taskId, ...standing, ...named, ...stopping }));
+    return askKept(sendStandingRow({ taskId, ...standing, ...named, ...managed, ...stopping }));
   };
 
   // Each status change is sent as one standing, stopping the tasks' agents
@@ -261,7 +288,7 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   const setTaskStanding = (
     taskId: string,
     standing: TaskStanding,
-    assigneeName?: string,
+    names?: StandingNames,
   ): Promise<Kept> => {
     if (fixture) return Promise.resolve(notKept(FAILURE_CONDITION.NOT_KEPT));
 
@@ -272,20 +299,31 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
       if (askedFirst(tasks, settleChanges(tasks, standing.status))) return Promise.resolve(KEPT);
     }
 
-    const { assigneeId, ...rest } = standing;
+    const { assigneeId, managerAgentId, ...rest } = standing;
 
     const assignee =
       assigneeId === undefined
         ? undefined
         : {
-            assignee: assigneeId === null ? null : { userId: assigneeId, name: assigneeName ?? "" },
+            assignee:
+              assigneeId === null ? null : { userId: assigneeId, name: names?.assigneeName ?? "" },
           };
 
+    // Note that a Manager the caller could not name is left out of what ⌘Z puts back, since its row could not draw it.
+    const manager =
+      managerAgentId === undefined
+        ? undefined
+        : managerAgentId === null
+          ? { manager: null }
+          : names?.manager?.agentId === managerAgentId
+            ? { manager: names.manager }
+            : undefined;
+
     const pressed = pressRows(ROW_WRITE.TASK_STANDING, standingDoors, [
-      { id: taskId, after: { ...rest, ...assignee } },
+      { id: taskId, after: { ...rest, ...assignee, ...manager } },
     ]);
 
-    return sendStanding(taskId, standing, assigneeName).then((kept) => {
+    return sendStanding(taskId, standing, names).then((kept) => {
       if (kept.kept) pressed.keep(standingNote(standing));
 
       return kept;

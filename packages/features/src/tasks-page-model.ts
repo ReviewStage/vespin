@@ -6,6 +6,7 @@ import {
   TASK_PRIORITY_ORDER,
   TASK_STATUS,
   TASK_STATUS_ORDER,
+  type TaskManagerRef,
   type TaskPriority,
   type TaskStatus,
   type TaskSummary,
@@ -16,7 +17,7 @@ import {
  *
  * The page's view is two halves, as Linear's and Stage's boards hold theirs.
  * The filter says which tasks stand at all: each field, Status, Priority,
- * Assignee, Creator, Followed by, Made by, and Repository, keeps the values
+ * Assignee, Manager, Creator, Followed by, Made by, and Repository, keeps the values
  * a task must hold one of, and a field with none filters nothing; the
  * fields are and-ed. It is one for
  * both views, since the List and the Board are two looks at the same
@@ -35,9 +36,9 @@ import {
  *
  * A task from a service before statuses stands as Todo, where a task
  * starts, and one before priorities as No priority, for every filter and
- * group alike; no assignee, a creator nobody can be named for, and no
- * repository, are values of their own (`null`) a filter keeps and a group
- * heads. A settled
+ * group alike; no assignee, no Manager, a creator nobody can be named for,
+ * and no repository, are values of their own (`null`) a filter keeps and a
+ * group heads. A settled
  * task from a service before it kept when a task was finished counts as
  * finished at its last save (`updatedAt`).
  */
@@ -60,6 +61,7 @@ export const TASKS_FILTER_FIELD = {
   STATUS: "status",
   PRIORITY: "priority",
   ASSIGNEE: "assignee",
+  MANAGER: "manager",
   CREATOR: "creator",
   FOLLOWER: "follower",
   MADE_BY: "madeBy",
@@ -71,14 +73,15 @@ export type TasksFilterField = (typeof TASKS_FILTER_FIELD)[keyof typeof TASKS_FI
 /**
  * Which tasks stand: for each field, the values a task must hold one of; a
  * field absent or empty filters nothing. An assignee, a creator, and a
- * follower are an account id, a repository its full name, and `null` the
- * tasks with none named. A task stands under Followed by where any one of
+ * follower are an account id, a Manager its agent id, a repository its full
+ * name, and `null` the tasks with none named. A task stands under Followed by where any one of
  * its followers is kept.
  */
 export interface TasksFilter {
   readonly status?: readonly TaskStatus[];
   readonly priority?: readonly TaskPriority[];
   readonly assignee?: readonly (string | null)[];
+  readonly manager?: readonly (string | null)[];
   readonly creator?: readonly (string | null)[];
   readonly follower?: readonly string[];
   readonly madeBy?: readonly TaskMaker[];
@@ -105,6 +108,7 @@ export const TASKS_GROUPING = {
   PRIORITY: "priority",
   REPOSITORY: "repository",
   ASSIGNEE: "assignee",
+  MANAGER: "manager",
   CREATOR: "creator",
   NONE: "none",
 } as const;
@@ -116,6 +120,7 @@ export const BOARD_GROUPINGS: readonly TasksGrouping[] = [
   TASKS_GROUPING.STATUS,
   TASKS_GROUPING.PRIORITY,
   TASKS_GROUPING.ASSIGNEE,
+  TASKS_GROUPING.MANAGER,
 ];
 
 /** How a group orders its tasks. */
@@ -177,6 +182,7 @@ export const TASKS_GROUPING_WORDS = {
   [TASKS_GROUPING.PRIORITY]: "Priority",
   [TASKS_GROUPING.REPOSITORY]: "Repository",
   [TASKS_GROUPING.ASSIGNEE]: "Assignee",
+  [TASKS_GROUPING.MANAGER]: "Manager",
   [TASKS_GROUPING.CREATOR]: "Creator",
   [TASKS_GROUPING.NONE]: "None",
 } as const satisfies Record<TasksGrouping, string>;
@@ -365,6 +371,7 @@ export const TASKS_GROUP = {
   PRIORITY: "priority",
   REPOSITORY: "repository",
   ASSIGNEE: "assignee",
+  MANAGER: "manager",
   CREATOR: "creator",
   ALL: "all",
 } as const;
@@ -377,6 +384,7 @@ export type TasksGroupHead =
   | { readonly kind: typeof TASKS_GROUP.PRIORITY; readonly priority: TaskPriority }
   | { readonly kind: typeof TASKS_GROUP.REPOSITORY; readonly repository: string | null }
   | { readonly kind: typeof TASKS_GROUP.ASSIGNEE; readonly assigneeId: string | null }
+  | { readonly kind: typeof TASKS_GROUP.MANAGER; readonly managerAgentId: string | null }
   | { readonly kind: typeof TASKS_GROUP.CREATOR; readonly creatorId: string | null }
   | { readonly kind: typeof TASKS_GROUP.ALL };
 
@@ -423,6 +431,11 @@ function assigneeOf(task: TaskSummary): string | null {
   return task.assignee?.userId ?? null;
 }
 
+/** The Manager a task is under, by agent id; null where it is under none. */
+function managerOf(task: TaskSummary): string | null {
+  return task.manager?.agentId ?? null;
+}
+
 /** Who created a task, by account id: the creator the wire names, else its owner; null where neither is. */
 function creatorOf(task: TaskSummary): string | null {
   return task.createdBy?.userId ?? task.ownerId ?? null;
@@ -442,6 +455,8 @@ function fieldValues(task: TaskSummary, field: TasksFilterField): readonly (stri
       return [priorityOf(task)];
     case TASKS_FILTER_FIELD.ASSIGNEE:
       return [assigneeOf(task)];
+    case TASKS_FILTER_FIELD.MANAGER:
+      return [managerOf(task)];
     case TASKS_FILTER_FIELD.CREATOR:
       return [creatorOf(task)];
     case TASKS_FILTER_FIELD.FOLLOWER:
@@ -688,6 +703,19 @@ function byPerson(
     (a === null || b === null ? 0 : personName(a).localeCompare(personName(b)));
 }
 
+/**
+ * The order of two Managers' groups, each by agent id: by the Manager's
+ * name, then the tasks under none last.
+ */
+function byManager(
+  managerName: (agentId: string) => string,
+): (a: string | null, b: string | null) => number {
+  return (a, b) =>
+    a === null || b === null
+      ? Number(a === null) - Number(b === null)
+      : managerName(a).localeCompare(managerName(b));
+}
+
 /** What a grouping groups by, and the head of one value's group. */
 interface GroupingRule {
   readonly keyOf: (task: TaskSummary) => string | null;
@@ -700,7 +728,8 @@ interface GroupingRule {
 
 /** What each grouping groups by, under a filter and a display, and the order its groups run in. */
 function groupingRule(grouping: TasksGrouping, context: GroupingContext): GroupingRule | undefined {
-  const { filter, display, statusOrder, readerId, personName, members } = context;
+  const { filter, display, statusOrder, readerId, personName, members, managers, managerName } =
+    context;
 
   const ranked = (order: readonly (string | null)[]) => (a: string | null, b: string | null) =>
     order.indexOf(a) - order.indexOf(b);
@@ -766,6 +795,18 @@ function groupingRule(grouping: TasksGrouping, context: GroupingContext): Groupi
       };
     }
 
+    case TASKS_GROUPING.MANAGER: {
+      const kept = filterValues(filter, TASKS_FILTER_FIELD.MANAGER);
+
+      return {
+        keyOf: managerOf,
+        head: (managerAgentId) => ({ kind: TASKS_GROUP.MANAGER, managerAgentId }),
+        // Note that every Manager stands, and no Manager, where empty groups do, so a card has a column to be dropped onto for a Manager with no task yet.
+        standing: [...managers, null].filter((id) => kept.length === 0 || kept.includes(id)),
+        compare: byManager(managerName),
+      };
+    }
+
     case TASKS_GROUPING.CREATOR:
       return {
         keyOf: creatorOf,
@@ -786,6 +827,29 @@ interface GroupingContext {
   readonly readerId: string | undefined;
   readonly personName: (userId: string) => string;
   readonly members: readonly string[];
+  readonly managers: readonly string[];
+  readonly managerName: (agentId: string) => string;
+}
+
+/** A Manager a grouping by Manager stands a group for: its agent id, and its name, which the groups are ordered by. */
+export type GroupedManager = Pick<TaskManagerRef, "agentId" | "name">;
+
+/** The Managers' ids, and each Manager's name by its id: as `managers` names it, else as a task under it names it. */
+function managersContext(
+  tasks: readonly TaskSummary[],
+  managers: readonly GroupedManager[],
+): Pick<GroupingContext, "managers" | "managerName"> {
+  const names = new Map<string, string>();
+
+  for (const task of tasks)
+    if (task.manager !== undefined) names.set(task.manager.agentId, task.manager.name);
+
+  for (const manager of managers) names.set(manager.agentId, manager.name);
+
+  return {
+    managers: managers.map((manager) => manager.agentId),
+    managerName: (agentId) => names.get(agentId) ?? "",
+  };
 }
 
 /** A group from its head and its tasks, with how many older settled tasks it leaves out where it leaves any. */
@@ -863,6 +927,7 @@ export function tasksListGroups(
     readerId,
     personName,
     members,
+    managers = [],
     now,
   }: {
     filter: TasksFilter;
@@ -875,6 +940,8 @@ export function tasksListGroups(
     personName: (userId: string) => string;
     /** The workspace's members, by account id, each of whom an assignee's group stands for where empty groups do. */
     members: readonly string[];
+    /** The workspace's Managers, each of whom a Manager's group stands for where empty groups do; none where unsaid. */
+    managers?: readonly GroupedManager[];
     /** Epoch milliseconds now, which the completed window reaches back from. */
     now: number;
   },
@@ -918,6 +985,7 @@ export function tasksListGroups(
     readerId,
     personName,
     members,
+    ...managersContext(tasks, managers),
   };
 
   return [...groups, ...groupedBy({ standing: rest, older: folded.older }, context)];
@@ -925,7 +993,7 @@ export function tasksListGroups(
 
 /**
  * The Board's columns: a column for each status, or each priority, as work
- * moves through them, or each assignee, the reader first, the display's
+ * moves through them, or each assignee, the reader first, or each Manager, by name, the display's
  * grouping chooses, each holding the tasks that stand in it in the order
  * chosen. A grouping the Board does not stand columns by is read as Status.
  * A column with no task stands where the display shows empty groups.
@@ -938,6 +1006,7 @@ export function tasksBoardColumns(
     readerId,
     personName,
     members,
+    managers = [],
     now,
   }: {
     filter: TasksFilter;
@@ -947,6 +1016,8 @@ export function tasksBoardColumns(
     personName: (userId: string) => string;
     /** The workspace's members, by account id, each of whom an assignee's column stands for where empty groups do. */
     members: readonly string[];
+    /** The workspace's Managers, each of whom a Manager's column stands for where empty groups do; none where unsaid. */
+    managers?: readonly GroupedManager[];
     /** Epoch milliseconds now, which the completed window reaches back from. */
     now: number;
   },
@@ -960,6 +1031,7 @@ export function tasksBoardColumns(
     readerId,
     personName,
     members,
+    ...managersContext(tasks, managers),
   });
 }
 

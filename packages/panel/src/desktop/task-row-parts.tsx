@@ -1,6 +1,10 @@
 import { NEEDS_YOU } from "@repo/features/inbox-list-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { TASK_PRIORITY_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
+import {
+  MANAGER_WORDS,
+  TASK_PRIORITY_WORDS,
+  TASK_STATUS_WORDS,
+} from "@repo/features/task-standing-words";
 import {
   TASK_PRIORITY_ORDER,
   TASK_STATUS_ORDER,
@@ -29,7 +33,14 @@ import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark, actorCard } from "../actor-ref.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { useActorDoor } from "../person-door.js";
-import { NO_ASSIGNEE, useAssigneeRows } from "../tasks/task-standing.js";
+import { useTaskListCollections } from "../task-list-collections.js";
+import {
+  managerRefOf,
+  NO_ASSIGNEE,
+  NO_MANAGER,
+  useAssigneeRows,
+  useManagerRows,
+} from "../tasks/task-standing.js";
 import { useStandingWrites } from "../tasks/use-standing-writes.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -37,7 +48,7 @@ import { useToast } from "../toast.js";
 import { ActionMenu } from "./action-menu.js";
 
 /**
- * task-row-parts.tsx -- what the Tasks page's List row and Board card share: the chips that change a task's priority, status, and assignee where it stands, how many Inbox threads of it wait on the reader, and the door that sends a change.
+ * task-row-parts.tsx -- what the Tasks page's List row and Board card share: the chips that change a task's priority, status, assignee, and Manager where it stands, how many Inbox threads of it wait on the reader, and the door that sends a change.
  *
  * A row and a card draw the same task the same way, so a status picked on
  * either is picked from one menu, and a
@@ -86,6 +97,10 @@ export function standsAt(task: TaskSummary, standing: TaskStanding): boolean {
     return (task.assignee?.userId ?? null) === standing.assigneeId;
   }
 
+  if (standing.managerAgentId !== undefined) {
+    return (task.manager?.agentId ?? null) === standing.managerAgentId;
+  }
+
   return priorityOf(task) === standing.priority;
 }
 
@@ -102,7 +117,7 @@ export interface StandingDoor {
 /**
  * Sends a task a change of where it stands, unless it stands there already,
  * which the tab draws at once, a member assigned by the directory's name for
- * them, and puts back where the service did not keep it, and says so then.
+ * them and a Manager by its face and title as the live list holds it, and puts back where the service did not keep it, and says so then.
  * What the caller moved with it to put back too, `onRefused`, runs only on
  * that refusal. It settles once the service has answered, so a press may wait on it.
  * Done or Canceled on a task whose agents run asks first, through the
@@ -112,12 +127,16 @@ export function useStandingDoor(tasks: Pick<TasksControl, "typedNamesNow">): Sta
   const toast = useToast();
   const { members } = useMemberDirectory();
   const { onSetTaskStanding, dialog } = useStandingWrites(tasks.typedNamesNow);
+  const collections = useTaskListCollections();
 
   const set: StandingDoor["set"] = (task, standing, onRefused) => {
     if (standsAt(task, standing)) return Promise.resolve();
-    const named = members?.find((member) => member.userId === standing.assigneeId)?.name;
+    const assigneeName = members?.find((member) => member.userId === standing.assigneeId)?.name;
+    const { managerAgentId } = standing;
+    const managed = managerAgentId ? collections.agents.get(managerAgentId) : undefined;
+    const manager = managed === undefined ? undefined : managerRefOf(managed);
 
-    return onSetTaskStanding(task.id, standing, named).then((kept) => {
+    return onSetTaskStanding(task.id, standing, { assigneeName, manager }).then((kept) => {
       if (kept.kept) return;
       onRefused?.();
       toast({
@@ -261,6 +280,40 @@ export function AssigneeChip({
       card={task.assignee === undefined ? undefined : actorCard(person)}
       masked={(id) => id !== NO_ASSIGNEE}
       onPick={(id) => onStanding({ assigneeId: id === NO_ASSIGNEE ? null : id })}
+    />
+  );
+}
+
+/**
+ * The chip that says the Manager a task is under by its face and changes
+ * it, drawn as the assignee's: No Manager, then the workspace's Managers. A
+ * Manager they do not list, as one archived since, still stands checked by
+ * the name the task carries.
+ */
+export function ManagerChip({
+  task,
+  look,
+  onStanding,
+}: {
+  task: Pick<TaskSummary, "workspaceId" | "manager">;
+  look: ChipLook;
+  onStanding: (standing: TaskStanding) => void;
+}): React.JSX.Element {
+  const value = task.manager?.agentId ?? NO_MANAGER;
+  const rows = useManagerRows(task.workspaceId, task.manager);
+  const words = Object.fromEntries(rows.map((row) => [row.id, row.label]));
+  const icons = new Map(rows.map((row) => [row.id, row.icon]));
+
+  return (
+    <StandingChip
+      label={MANAGER_WORDS}
+      value={value}
+      order={rows.map((row) => row.id)}
+      words={words}
+      mark={(id) => <>{icons.get(id)}</>}
+      look={look}
+      masked={(id) => id !== NO_MANAGER}
+      onPick={(id) => onStanding({ managerAgentId: id === NO_MANAGER ? null : id })}
     />
   );
 }

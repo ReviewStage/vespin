@@ -7,7 +7,9 @@ import {
   taskTime,
 } from "@repo/features/task-list-model";
 import {
+  MANAGER_WORDS,
   NO_ASSIGNEE_WORDS,
+  NO_MANAGER_WORDS,
   TASK_PRIORITY_WORDS,
   TASK_STATUS_WORDS,
 } from "@repo/features/task-standing-words";
@@ -134,7 +136,7 @@ import { newTaskAction } from "../tasks/inbox-list.js";
 import { openTaskInTab } from "../tasks/task-menu-items.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { openRepositoryOnGitHub } from "../tasks/task-repository-menus.js";
-import { TaskKey } from "../tasks/task-standing.js";
+import { ManagerMark, TaskKey } from "../tasks/task-standing.js";
 import { linkPressOf } from "../tasks/use-open-link.js";
 import { useMarkedUnread } from "../tasks/use-task-looks.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
@@ -163,6 +165,7 @@ import { TaskRowStatus } from "./task-card.js";
 import {
   AssigneeChip,
   CreatorFace,
+  ManagerChip,
   PriorityChip,
   StatusChip,
   standsAt,
@@ -170,6 +173,7 @@ import {
   useStandingDoor,
   WaitingCount,
 } from "./task-row-parts.js";
+import { type NamedManager, useGroupedManagers } from "./tasks-page-managers.js";
 import {
   assigneeFor,
   assigneeWords,
@@ -382,6 +386,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
   opened,
   workspaceName,
   properties,
+  managed,
   repositoryName,
   waiting,
   subTasksFinished,
@@ -400,6 +405,8 @@ const TaskBoardCard = memo(function TaskBoardCard({
   workspaceName: string;
   /** What the card draws beside its name. */
   properties: readonly TaskProperty[];
+  /** Whether its Manager's face may stand beside its assignee's: not under its own Manager's column, which says it already. */
+  managed: boolean;
   /** How many of its threads wait on the reader, questions and updates alike, as the Inbox counts them (`useTasksWaiting`). */
   waiting: number;
   /** How many of its sub-tasks are finished, of all of them, `subTasksTotal`; none where it has none. */
@@ -420,6 +427,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
   const rename = useInlineRename(task.id, renameWrite(renaming, TASK_RENAME_TERMS));
   useAnnounceShown(ANNOUNCE.ALERT, rename.refused ? RENAME_FAILED_NOTE : "");
   const drawn = (property: TaskProperty) => properties.includes(property);
+  const managerDrawn = drawn(TASK_PROPERTY.ASSIGNEE) && managed && task.manager !== undefined;
 
   const actions = useTaskMenuItems(tasks, task.id, task.name, {
     rename: rename.begin,
@@ -430,6 +438,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
       status: drawn(TASK_PROPERTY.STATUS),
       priority: drawn(TASK_PROPERTY.PRIORITY),
       assignee: drawn(TASK_PROPERTY.ASSIGNEE),
+      manager: managerDrawn,
     },
     opened,
   });
@@ -560,6 +569,10 @@ const TaskBoardCard = memo(function TaskBoardCard({
           {drawn(TASK_PROPERTY.ASSIGNEE) ? (
             <AssigneeChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
           ) : null}
+          {/* Note that the Manager's face stands beside the assignee's where the task is under one, and its menu sets one where it is under none. */}
+          {managerDrawn ? (
+            <ManagerChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
+          ) : null}
           {task.repository === null ||
           repositoryName === undefined ||
           !drawn(TASK_PROPERTY.REPOSITORY) ? null : (
@@ -644,10 +657,14 @@ interface ColumnHead {
 /** The value an assignee's column stands for where no one is assigned, apart from every account's id. */
 const NO_ASSIGNEE_COLUMN = "no-assignee";
 
-/** How the Board draws a person its column stands for: their face and their name, by account id. */
+/** The value a Manager's column stands for where the tasks are under none, apart from every agent's id. */
+const NO_MANAGER_COLUMN = "no-manager";
+
+/** How the Board draws a person its column stands for: their face and their name, by account id; and a Manager by its agent id. */
 interface ColumnPeople {
   readonly mark: (userId: string) => React.JSX.Element;
   readonly words: (userId: string) => string;
+  readonly manager: (agentId: string) => NamedManager | undefined;
 }
 
 /** A column's head for the value it stands for. */
@@ -684,16 +701,30 @@ function columnHead(head: TasksGroupHead, people: ColumnPeople): ColumnHead {
         };
   }
 
+  if (head.kind === TASKS_GROUP.MANAGER) {
+    const manager = head.managerAgentId === null ? undefined : people.manager(head.managerAgentId);
+
+    return head.managerAgentId === null
+      ? { mark: <UnassignedMark size={ACTOR_SIZE.MARK} decorative />, words: NO_MANAGER_WORDS }
+      : {
+          mark: <ManagerMark face={manager?.face} />,
+          words: manager?.name ?? MANAGER_WORDS,
+          masked: true,
+        };
+  }
+
   return { mark: null, words: "" };
 }
 
-/** The value a column stands for, which names it among the Board's columns: a status, a priority, or an assignee's account id, as its grouping is. */
+/** The value a column stands for, which names it among the Board's columns: a status, a priority, an assignee's account id, or a Manager's agent id, as its grouping is. */
 function columnValue(head: TasksGroupHead): string {
   if (head.kind === TASKS_GROUP.STATUS) return head.status;
 
   if (head.kind === TASKS_GROUP.PRIORITY) return head.priority;
 
   if (head.kind === TASKS_GROUP.ASSIGNEE) return head.assigneeId ?? NO_ASSIGNEE_COLUMN;
+
+  if (head.kind === TASKS_GROUP.MANAGER) return head.managerAgentId ?? NO_MANAGER_COLUMN;
 
   return head.kind;
 }
@@ -789,6 +820,12 @@ function TaskBoardColumnView({
     () => properties.filter((property) => property !== TASK_PROPERTY.ASSIGNEE),
     [properties],
   );
+
+  // Note that a card under its own Manager's column leaves its Manager's face out, as one under its assignee's leaves theirs, but on a phone, where the chip is how it moves.
+  const managedIn = (task: TaskSummary) =>
+    narrow ||
+    column.head.kind !== TASKS_GROUP.MANAGER ||
+    column.head.managerAgentId !== (task.manager?.agentId ?? null);
 
   // Note that a phone's card keeps its assignee's chip under an assignee's column, since with no drag it is how the card moves to another, and so does a card held under a column that no longer names its assignee.
   const drawn = (task: TaskSummary) =>
@@ -932,6 +969,7 @@ function TaskBoardColumnView({
                             : repositoryLabel(task.repository, repositories)
                         }
                         properties={drawn(task)}
+                        managed={managedIn(task)}
                         waiting={waitingOn.get(task.id) ?? 0}
                         subTasksFinished={subTasksOf.get(task.id)?.finished ?? 0}
                         subTasksTotal={subTasksOf.get(task.id)?.total ?? 0}
@@ -981,11 +1019,14 @@ export function TasksBoard({
   const { filter, display } = frame;
   const directory = useMemberDirectory();
 
+  const managers = useGroupedManagers(tasks.workspace?.id, listed);
+
   const people: ColumnPeople = {
     mark: (userId) => (
       <ActorMark actor={assigneeFor(userId, directory, listed)} size={ACTOR_SIZE.MARK} />
     ),
     words: (userId) => assigneeWords(userId, directory, listed),
+    manager: (agentId) => managers.named(agentId),
   };
 
   // While the page is shown each card keeps the column and the place it was first drawn in, so one a teammate's change would move stays under the reader's eye.
@@ -1000,6 +1041,7 @@ export function TasksBoard({
         readerId: tasks.me,
         personName: people.words,
         members: (directory.members ?? []).map((member) => member.userId),
+        managers: managers.grouped,
         now,
       }),
   );
