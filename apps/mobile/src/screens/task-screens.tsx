@@ -3625,31 +3625,46 @@ function InlineDescriptionSection({
   const inline = useInlineDescription(task.id, overview.workspace?.id, body, chrome);
   const openNewComment = useOpenNewComment();
   const { field } = inline;
+
+  // Note that the description's own files the task's read names are read as the read rows read them, from the service's address under the task's pictures, so a clip plays its iPhone copy; and only while the field edits, since the read rows read their own while they stand.
+  const files = useMemo(
+    () => ({ taskId: task.id, types: overview.document?.fileTypes }),
+    [task.id, overview.document?.fileTypes],
+  );
+
+  const media = useDescriptionPictures(inline.editing ? body : undefined, files);
   // Note that what an `@` offers docks over the keyboard on a pushed page, so the caret's line keeps clear of it as of the keyboard; a split view's column ends over the offer at its foot, which the field clears on its own, and no dock stands around it there.
   const room = useDockRoom();
 
   if (inline.editing) {
     return (
-      <ListSection title={WORDS.DESCRIPTION}>
-        {inline.problem === undefined ? null : <ProblemLine text={inline.problem} />}
-        <FieldRow room={inline.fieldRoom}>
-          <DocumentField
-            ref={field}
-            value={inline.draft}
-            onChange={inline.onChange}
-            repository={task.repository}
-            placeholder={DESCRIPTION_EDIT_WORDS.PLACEHOLDER}
-            editable={inline.editable}
-            onAtWord={inline.onAtWord}
-            fitsWords
-            keepClear={inline.mentions === undefined ? undefined : room}
-            opensAt={inline.opensAt}
-            onBlur={inline.onBlur}
-            onComment={(commented) => openNewComment(task.id, commented)}
-            testID={DESCRIPTION_FIELD_ID}
-          />
-        </FieldRow>
-      </ListSection>
+      <PicturesProvider
+        owner={PICTURE_OWNER.TASK}
+        ownerId={task.id}
+        kind={PRODUCT_PICTURE_KIND.DESCRIPTION}
+      >
+        <ListSection title={WORDS.DESCRIPTION}>
+          {inline.problem === undefined ? null : <ProblemLine text={inline.problem} />}
+          <FieldRow room={inline.fieldRoom}>
+            <DocumentField
+              ref={field}
+              value={inline.draft}
+              onChange={inline.onChange}
+              repository={task.repository}
+              placeholder={DESCRIPTION_EDIT_WORDS.PLACEHOLDER}
+              editable={inline.editable}
+              onAtWord={inline.onAtWord}
+              fitsWords
+              keepClear={inline.mentions === undefined ? undefined : room}
+              opensAt={inline.opensAt}
+              media={media}
+              onBlur={inline.onBlur}
+              onComment={(commented) => openNewComment(task.id, commented)}
+              testID={DESCRIPTION_FIELD_ID}
+            />
+          </FieldRow>
+        </ListSection>
+      </PicturesProvider>
     );
   }
 

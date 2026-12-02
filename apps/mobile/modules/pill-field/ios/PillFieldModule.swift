@@ -92,10 +92,14 @@ public final class PillFieldModule: Module {
     }
 
     View(DocumentFieldView.self) {
-      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onComment")
+      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onComment", "onMediaElsewhere", "onMediaFailed")
 
       Prop("value") { (view: DocumentFieldView, value: DocumentValueRecord) in
         view.take(value.lines.map(DocumentLine.init), seen: value.seen)
+      }
+
+      Prop("media") { (view: DocumentFieldView, media: [MediaRecord]?) in
+        view.takeMedia(media ?? [])
       }
 
       Prop("look") { (view: DocumentFieldView, look: LookRecord) in
