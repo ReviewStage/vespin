@@ -270,6 +270,7 @@ const IOS_PULL_REQUEST_LINE_COMMENT_PARAM = {
   PATH: "path",
   LINE: "line",
   SIDE: "side",
+  HEAD: "head",
 } as const;
 
 export function iosPullRequestLineCommentRoute(
@@ -278,13 +279,20 @@ export function iosPullRequestLineCommentRoute(
     readonly repository: string;
     readonly number: number;
   },
-  target: { readonly path: string; readonly line: number; readonly side: string },
+  target: {
+    readonly path: string;
+    readonly line: number;
+    readonly side: string;
+    readonly head: string | undefined;
+  },
 ): string {
   const query = new URLSearchParams({
     [IOS_PULL_REQUEST_LINE_COMMENT_PARAM.PATH]: target.path,
     [IOS_PULL_REQUEST_LINE_COMMENT_PARAM.LINE]: String(target.line),
     [IOS_PULL_REQUEST_LINE_COMMENT_PARAM.SIDE]: target.side,
   });
+
+  if (target.head !== undefined) query.set(IOS_PULL_REQUEST_LINE_COMMENT_PARAM.HEAD, target.head);
 
   return `${iosRepositoryPullRequestRoute(pullRequest)}/${IOS_ROUTE.PULL_REQUEST_LINE_COMMENT}?${query}`;
 }

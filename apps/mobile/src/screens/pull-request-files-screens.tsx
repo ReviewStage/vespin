@@ -346,7 +346,13 @@ export function PullRequestFileScreen() {
           }}
           onLineComment={(target) =>
             router.push(
-              onOwnTab(iosPullRequestLineCommentRoute(key, { path: file.path, ...target })),
+              onOwnTab(
+                iosPullRequestLineCommentRoute(key, {
+                  path: file.path,
+                  ...target,
+                  head: changes.headSha,
+                }),
+              ),
             )
           }
           testID="pull-request-diff"
@@ -406,6 +412,7 @@ const COMMENT_WORDS = {
   where: (name: string, line: number) => `${name} · line ${line}`,
   SENDS_AS: "Sends as",
   NO_LINE: "This line isn't in the file's diff anymore.",
+  MOVED: "The pull request changed since you picked this line. Go back and pick it again.",
 } as const;
 
 /** What each way of sending a comment is called, as its capsule says it: added to the member's pending review, as GitHub's Start a review, or sent at once. */
@@ -438,7 +445,8 @@ export function PullRequestLineCommentScreen() {
     path = "",
     line = "",
     side = "",
-  } = useLocalSearchParams<{ path: string; line: string; side: string }>();
+    head = "",
+  } = useLocalSearchParams<{ path: string; line: string; side: string; head: string }>();
 
   const router = useRouter();
   const colors = useColors();
@@ -453,13 +461,15 @@ export function PullRequestLineCommentScreen() {
   const patch = file?.patch ?? null;
   const quoted = patch === null ? undefined : diffLineText(patch, lineNumber, diffSide);
   const { name } = folderAndName(path);
-  const headSha = changes.headSha;
+  // Note that the comment is written at the head its line was picked at, and a push since leaves it unsent, because the same number may name other code by then.
+  const headSha = head === "" ? changes.headSha : head;
+  const moved = head !== "" && changes.headSha !== undefined && changes.headSha !== head;
 
   // Note that Send hands the words it took out of the field, and they go back in it where GitHub refused them, as a thread's reply does.
   const send = (typed: string) => {
     const body = typed.trim();
 
-    if (headSha === undefined || body === "" || writes.pending !== undefined) return false;
+    if (headSha === undefined || moved || body === "" || writes.pending !== undefined) return false;
 
     void writes
       .write({
@@ -498,14 +508,15 @@ export function PullRequestLineCommentScreen() {
     />
   );
 
-  const quote =
-    quoted !== undefined ? (
-      <ScriptRow name={COMMENT_WORDS.where(name, lineNumber)} script={quoted} />
-    ) : changes.files === undefined ? (
-      <EmptyState title={CHANGES_WORDS.READING} symbol={GLYPH.CHANGES} loading />
-    ) : (
-      <EmptyState title={COMMENT_WORDS.NO_LINE} symbol={GLYPH.CHANGES} />
-    );
+  const quote = moved ? (
+    <EmptyState title={COMMENT_WORDS.MOVED} symbol={GLYPH.CHANGES} />
+  ) : quoted !== undefined ? (
+    <ScriptRow name={COMMENT_WORDS.where(name, lineNumber)} script={quoted} />
+  ) : changes.files === undefined ? (
+    <EmptyState title={CHANGES_WORDS.READING} symbol={GLYPH.CHANGES} loading />
+  ) : (
+    <EmptyState title={COMMENT_WORDS.NO_LINE} symbol={GLYPH.CHANGES} />
+  );
 
   return (
     <>
@@ -526,6 +537,7 @@ export function PullRequestLineCommentScreen() {
             sendable={
               words.trim() !== "" &&
               quoted !== undefined &&
+              !moved &&
               headSha !== undefined &&
               writes.pending === undefined
             }
