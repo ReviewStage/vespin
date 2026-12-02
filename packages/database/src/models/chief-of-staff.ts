@@ -87,6 +87,27 @@ const findChiefOfStaffId = SqlSchema.findOneOption({
     ),
 });
 
+/** Any Chief of Staff serving the member, in whichever workspace. */
+const findAnyChiefOfStaffId = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(and(eq(agentTable.servesUserId, userId), CHIEF_OF_STAFF_ROW))
+        .limit(1),
+    ),
+});
+
+/** Whether a Chief of Staff serves the member in any workspace. */
+export function hasChiefOfStaff(
+  userId: string,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+  return Effect.map(findAnyChiefOfStaffId(userId), Option.isSome);
+}
+
 /** The member's name, as their starter instructions name them; none for an account that is gone. */
 const findMemberName = SqlSchema.findOneOption({
   Request: Schema.String,

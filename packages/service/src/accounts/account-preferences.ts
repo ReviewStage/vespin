@@ -33,8 +33,10 @@ import {
 import type { UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
+import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
 import { unconnectedProviders } from "../agents/coder-host/agent-runtime-choice.js";
 import { accountModelChoices } from "../agents/coder-host/start.js";
+import { afterResponse } from "../http/after-response.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -390,6 +392,11 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const row = yield* hostedStoreOrUnavailable(seams.writePreferences(userId, write));
   const answered = onboardingSurveyFrom(write.onboardingSurvey);
+
+  // Note that setup finishing makes the member's Chief of Staff in each workspace they are in, because it waits for setup, which leaves them an agent to run it on.
+  if (write.setupFinished === true) {
+    yield* afterResponse("Chiefs of Staff at setup's finish", chiefsOfStaffEnsured(userId));
+  }
 
   if (
     answered !== undefined &&

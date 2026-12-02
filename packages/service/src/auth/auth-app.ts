@@ -53,14 +53,12 @@ function bodylessAnswer(answer: Response): HttpServerResponse.HttpServerResponse
 function workspaceOfSignUp(
   count: AuthCount,
   workspaces: WorkspaceSeams,
-): Effect.Effect<void, never, ChiefOfStaffServices> {
+): Effect.Effect<void, never, DatabaseServices> {
   if (count.name !== SERVER_EVENT.ACCOUNT_SIGN_UP) return Effect.void;
-  const { userId } = count.actor;
 
+  // Note that its Chief of Staff is not made here but once setup is behind it (`chief-of-staff.ts`), when it can run its introduction.
   return catchAllButInterrupt(
-    Effect.flatMap(ensurePersonalWorkspace(userId, workspaces), (made) =>
-      Option.isSome(made) ? chiefOfStaffEnsured({ userId, workspaceId: made.value }) : Effect.void,
-    ),
+    Effect.asVoid(ensurePersonalWorkspace(count.actor.userId, workspaces)),
     (cause) => Effect.logWarning(`Workspace not made at sign-up: ${causeKind(cause)}`),
   );
 }

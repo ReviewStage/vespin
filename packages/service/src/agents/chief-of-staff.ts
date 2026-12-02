@@ -3,9 +3,11 @@ import { readAccountPreferences } from "@repo/database/models/account-store";
 import {
   type ChiefOfStaffChoice,
   ensureChiefOfStaff,
+  hasChiefOfStaff,
   type WorkspaceMembership,
 } from "@repo/database/models/chief-of-staff";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
+import { memberWorkspaceIds } from "@repo/database/models/workspace-store";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import {
@@ -66,6 +68,15 @@ function madeOn(
 const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   Effect.gen(function* () {
     const preferences = yield* readAccountPreferences(membership.userId);
+
+    // Note that nothing is made before setup is behind the member, since one made then could not run its introduction.
+    if (
+      preferences?.preferences.setupFinished !== true &&
+      !(yield* hasChiefOfStaff(membership.userId))
+    ) {
+      return Option.none<string>();
+    }
+
     const keys = yield* listAccountProviderKeyRows(membership.userId);
     const connected = new Set<string>(keys.map((key) => key.provider));
 
@@ -94,5 +105,19 @@ export function chiefOfStaffEnsured(
         : introduceMadeManager(routedSessions<TypedTurn>(userId), made.value, userId),
     ),
     (cause) => Effect.logWarning(`Chief of Staff not made: ${causeKind(cause)}`),
+  );
+}
+
+/** The member's Chief of Staff ensured in every workspace they are in (`chiefOfStaffEnsured`), one workspace after another; a failure is logged. */
+export function chiefsOfStaffEnsured(
+  userId: string,
+): Effect.Effect<void, never, ChiefOfStaffServices> {
+  return catchAllButInterrupt(
+    Effect.flatMap(memberWorkspaceIds(userId), (workspaceIds) =>
+      Effect.forEach(workspaceIds, (workspaceId) => chiefOfStaffEnsured({ userId, workspaceId }), {
+        discard: true,
+      }),
+    ),
+    (cause) => Effect.logWarning(`Chiefs of Staff not ensured: ${causeKind(cause)}`),
   );
 }
