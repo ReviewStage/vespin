@@ -16,7 +16,7 @@ import {
 } from "@repo/ui-native";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
@@ -38,6 +38,7 @@ import { holdSplash } from "../splash.js";
 import {
   keepSplitHost,
   SplitSidebarProvider,
+  showPickedPage,
   useColumnWidths,
   usePlacesStanding,
   useSplitSidebar,
@@ -124,11 +125,16 @@ function AppFrame() {
  * columns changes.
  */
 function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
-  const sidebar = useSplitSidebar();
+  const feedAlone = useFeedStandsAlone();
+  const sidebar = useSplitSidebar(feedAlone);
   const compose = useComposeAction();
   const inspector = useInspectorProps();
-  const feedAlone = useFeedStandsAlone();
   const widths = useColumnWidths(feedAlone);
+
+  // Note that the places going, as on a sign-out, put away the list or the sidebar an upright window stood over the page, since the page alone is asked for before it and after it alike, so the split view applies nothing new and an empty overlay stood over sign-in.
+  useEffect(() => {
+    if (!placesStand) showPickedPage();
+  }, [placesStand]);
 
   // Note that the split view's collapse and expand are heard by both the sidebar's standing and the inspector's thread, so each event calls both.
   const onCollapse = () => {
@@ -152,9 +158,10 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
         onExpand={onExpand}
         primaryBackgroundStyle="sidebar"
         displayModeButtonVisibility={placesStand ? "automatic" : "never"}
-        presentsWithGesture={placesStand}
+        presentsWithGesture={placesStand && sidebar.presentsWithGesture}
         topColumnForCollapsing="secondary"
         columnMetrics={widths}
+        preferredSplitBehavior={sidebar.behavior}
         preferredDisplayMode={placesStand ? sidebar.preferred : "secondaryOnly"}
       >
         {/* Note that each column is the failure notice's place for a press inside it (`FailureNoticeColumn`), the page's included (`PlacesSlot`), so a refusal stands within the column it was pressed in rather than across a column's edge. */}

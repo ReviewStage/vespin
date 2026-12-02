@@ -53,12 +53,15 @@ env:
     timeout: 30000
 # Its row's leading swipe reveals Pin, as a task row's does, and the same
 # swipe then reveals Unpin, which takes the pin back. Note that a regular
-# window, whose swipes read as taps under Maestro's driver, is left out, and
-# that each swipe is slow and short, across the first row, because the
-# driver's own swipe from the row ran most of the folded Duo's narrow window,
-# a full swipe that pins at once and leaves Pin unrevealed.
+# window, whose swipes read as taps under Maestro's driver, is left out, an
+# iPad's by its flag, since an upright one stands its empty page out of reach
+# under the list, and that each swipe is slow and short, across the first
+# row, because the driver's own swipe from the row ran most of the folded
+# Duo's narrow window, a full swipe that pins at once and leaves Pin
+# unrevealed.
 - runFlow:
     when:
+      true: ${FLOATING_TABS != 'true'}
       notVisible: "No conversation selected"
     commands:
       - swipe:

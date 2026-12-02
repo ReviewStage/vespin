@@ -64,6 +64,7 @@ import { SEARCH_FOCUS_PARAM } from "../search-field.js";
 import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSignOut } from "../sign-out.js";
+import { showPlaceList } from "../split-columns.js";
 import { useAgentRow, useAgentWindow, useTaskRow } from "../tasks/task-windows.js";
 import { useHeldTasksNamed } from "../tasks/use-found-task.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
@@ -446,7 +447,9 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
       case MENU_COMMAND.TASKS:
         return router.navigate("/tasks");
       case MENU_COMMAND.SEARCH:
-        // Note that Search is opened asking for its field's focus, since the system activates it only as its tab is tapped.
+        // Note that Search is opened asking for its field's focus, since the system activates it only as its tab is tapped, and on an upright iPad with its list brought over the page, since the field stands in the list (`showPlaceList`).
+        showPlaceList();
+
         return router.navigate({ pathname: "/search", params: { [SEARCH_FOCUS_PARAM]: "1" } });
       case MENU_COMMAND.SIDEBAR:
         return sidebar.toggle();
