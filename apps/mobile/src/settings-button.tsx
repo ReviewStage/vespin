@@ -2,11 +2,12 @@
 
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { selectAccount } from "@repo/host/app-state-reads";
-import { AccountButton, type BarAccount, WorkspaceSwitcher } from "@repo/ui-native";
+import { AccountButton, type BarAccount, useSideRail } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import { useCallback } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
+import { stackBarSwitcher } from "./stack-bar-menu.js";
 import type { SwitcherProps } from "./workspace-switcher.js";
 
 /** What the photo is heard as: where it goes, as the gear it replaced was. */
@@ -96,25 +97,26 @@ export function useSettingsAccount(): BarAccount | undefined {
  * split view: the workspace switcher, whose list holds the account and
  * opens Settings, as Notion's one workspace button does, on every tab, since
  * each acts on the chosen workspace; the account's photo, opening Settings,
- * only before the account's workspaces are read. A split view
+ * only before the account's workspaces are read. Where the window stands
+ * a side rail, as the folded iPhone Duo's, the switcher is the bar's own
+ * menu, which the rail keeps (`stackBarSwitcher`). A split view
  * stands the switcher in its list column's bar instead
  * (`screens/app-sidebar.tsx`).
  */
 export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherProps | undefined }) {
   const account = useSettingsAccount();
+  const rail = useSideRail();
 
   const lead =
     switcher !== undefined ? (
-      <WorkspaceSwitcher {...switcher} />
+      stackBarSwitcher(switcher, rail)
     ) : account !== undefined ? (
-      <AccountButton {...account} />
+      <Stack.Toolbar.View>
+        <AccountButton {...account} />
+      </Stack.Toolbar.View>
     ) : undefined;
 
   if (lead === undefined) return null;
 
-  return (
-    <Stack.Toolbar placement="left">
-      <Stack.Toolbar.View>{lead}</Stack.Toolbar.View>
-    </Stack.Toolbar>
-  );
+  return <Stack.Toolbar placement="left">{lead}</Stack.Toolbar>;
 }

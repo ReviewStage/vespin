@@ -30,9 +30,9 @@ appId: dev.vespin.ios
 - assertVisible:
     text: "${TITLE}"
     below:
-      id: "workspace-switcher"
+      text: "Workspace: .*"
     leftOf:
-      id: "workspace-switcher"
+      text: "Workspace: .*"
 - takeScreenshot: ${SHOT}-rest
 - scroll
 - scroll
@@ -42,9 +42,9 @@ appId: dev.vespin.ios
 - assertNotVisible:
     text: "${TITLE}"
     below:
-      id: "workspace-switcher"
+      text: "Workspace: .*"
     leftOf:
-      id: "workspace-switcher"
+      text: "Workspace: .*"
 # and the title still stands somewhere, so one gone outright fails. Note
 # that the tab bar's item keeps the tab's name too, so this holds only that
 # the words did not vanish, never where they stand.

@@ -75,7 +75,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/show-sidebar.yaml
 - assertVisible:
-    id: "workspace-switcher"
+    text: "Workspace: .*"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-account
 - runFlow:

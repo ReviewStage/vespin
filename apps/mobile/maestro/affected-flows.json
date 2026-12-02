@@ -45,10 +45,13 @@
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
           "apps/mobile/maestro/subflows/inbox-scope.yaml",
+          "apps/mobile/maestro/subflows/switcher.yaml",
           "apps/mobile/maestro/tasks.yaml",
           "apps/mobile/maestro/tasks-headers.yaml",
+          "apps/mobile/maestro/tasks-view.yaml",
           "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
+          "apps/mobile/src/settings-button.tsx",
           "apps/mobile/src/stack-bar-menu.tsx",
           "apps/mobile/src/tasks/use-inline-description.ts",
           "packages/ui-native/src/glass-bar.tsx",
@@ -141,7 +144,7 @@
         "apps/mobile/src/settings-button.tsx",
         "packages/ui-native/src/settings-form.tsx"
       ],
-      "flows": ["settings"]
+      "flows": ["settings", "workspace", "tasks-view"]
     },
     {
       "paths": ["packages/ui-native/src/form-rows.tsx"],
@@ -237,7 +240,8 @@
         "page-comment",
         "pull-request",
         "tasks-view",
-        "inbox-feed"
+        "inbox-feed",
+        "workspace"
       ]
     },
     {

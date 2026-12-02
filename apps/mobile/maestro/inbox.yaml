@@ -21,7 +21,7 @@ env:
 - runFlow:
     file: subflows/show-sidebar.yaml
 - assertVisible:
-    id: "workspace-switcher"
+    text: "Workspace: .*"
 # The scopes stand under the title as the system's segmented control, the
 # panel's own, Questions, Open, All, and Reminders, the account's Open
 # chosen; an iPad's narrow list column stands them as the menu picker, its
