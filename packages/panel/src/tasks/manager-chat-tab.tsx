@@ -1616,23 +1616,24 @@ function useThreadNewLine({
     },
   });
 
+  // Note that the threads page the device kept from an earlier launch may hold a mark another device has since moved, so the line waits on the service's own page, as the phone's does, and a stay that finds it kept lets go of the mark its card's press read, which that page drew.
+  const { data: threadsKept = false } = useQuery({
+    ...appStateQuery,
+    select: (state) =>
+      readerId !== undefined && state[LIVE_READ.MANAGER_THREADS][readerId]?.kept === true,
+  });
+
   // Note that each stay on the tab holds its own line, so one shown again weighs New afresh, by the threads read's mark alone, since the press's mark stood for the stay it opened, which keeps it as the tab mounts.
   const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds(), opened: opened?.mark }));
 
   if (stay.shown !== shown) setStay({ shown, holds: newLineHolds(), opened: undefined });
+  else if (threadsKept && stay.opened !== undefined) setStay({ ...stay, opened: undefined });
 
   // Note that the press's mark is let go once the tab keeps it, so the tab drawn again, as its strip's press brings it back, weighs the mark the threads read then holds.
   const takenOpening = opened?.taken;
   useEffect(() => {
     takenOpening?.();
   }, [takenOpening]);
-
-  // Note that the threads page the device kept from an earlier launch may hold a mark another device has since moved, so the line waits on the service's own page, as the phone's does.
-  const { data: threadsKept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) =>
-      readerId !== undefined && state[LIVE_READ.MANAGER_THREADS][readerId]?.kept === true,
-  });
 
   const lines = replies.map((reply) => threadLineMessage(reply.message, readerId));
   const mark = stay.opened ?? held?.mark;

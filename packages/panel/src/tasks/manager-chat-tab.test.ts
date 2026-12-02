@@ -911,57 +911,67 @@ test.each(THREAD_OPENINGS)(
   },
 );
 
-test("a thread's tab opened over the threads page the device kept takes no New from its mark, but from the service's page once it answers", async () => {
-  const thread = [
-    row("first", 1, "On it."),
-    { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
-  ];
+/** How a thread's tab opens over the threads page the device kept: by that page's mark alone, or by the mark its card's press read off it. */
+const KEPT_OPENINGS = [
+  { opening: "the kept page's mark" },
+  { opening: "its card's press", openedMark: { unread: true, readThrough: 1_500 } },
+] as const;
 
-  const [root, reply] = thread;
-  assert.ok(root !== undefined && reply !== undefined);
+test.each(KEPT_OPENINGS)(
+  "a thread's tab opened over the threads page the device kept, by $opening, takes no New from its mark, but from the service's page once it answers",
+  async (kept) => {
+    const thread = [
+      row("first", 1, "On it."),
+      { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
+    ];
 
-  /** The thread as a threads page holds it, its reply read through where `read` says. */
-  const view = (read: boolean): ManagerThreadView => ({
-    agentId: MANAGER.id,
-    rootId: "first",
-    rootSeq: 1,
-    latestSeq: 2,
-    replyCount: 1,
-    managerTitle: null,
-    managerFace: null,
-    lastActivityAt: 2_000,
-    unread: !read,
-    readThrough: read ? 2_500 : 1_500,
-    markedUnread: false,
-    remindAt: null,
-    remindThrough: null,
-    root: { ...root, agentId: MANAGER.id },
-    replies: [{ ...reply, agentId: MANAGER.id }],
-    askedEarlier: [],
-  });
+    const [root, reply] = thread;
+    assert.ok(root !== undefined && reply !== undefined);
 
-  // The phone kept the reply unread; another device has since read it.
-  const { container } = await drawChat(thread, {
-    opened: "first",
-    alone: true,
-    threads: [view(false)],
-    threadsKept: true,
-  });
-
-  act(() => {
-    const client = testQueryClientNow();
-    const document = client.getQueryData(appStateQuery.queryKey) ?? assert.fail("a document");
-
-    client.setQueryData(appStateQuery.queryKey, {
-      ...document,
-      [LIVE_READ.MANAGER_THREADS]: { [DEAN.userId]: { rows: { threads: [view(true)] } } },
+    /** The thread as a threads page holds it, its reply read through where `read` says. */
+    const view = (read: boolean): ManagerThreadView => ({
+      agentId: MANAGER.id,
+      rootId: "first",
+      rootSeq: 1,
+      latestSeq: 2,
+      replyCount: 1,
+      managerTitle: null,
+      managerFace: null,
+      lastActivityAt: 2_000,
+      unread: !read,
+      readThrough: read ? 2_500 : 1_500,
+      markedUnread: false,
+      remindAt: null,
+      remindThrough: null,
+      root: { ...root, agentId: MANAGER.id },
+      replies: [{ ...reply, agentId: MANAGER.id }],
+      askedEarlier: [],
     });
-    client.setQueryData(managerThreadsQuery(DEAN.userId).queryKey, { threads: [view(true)] });
-  });
-  await settleQueries();
 
-  assert.equal(newOver(container), undefined);
-});
+    // The phone kept the reply unread; another device has since read it.
+    const { container } = await drawChat(thread, {
+      opened: "first",
+      alone: true,
+      threads: [view(false)],
+      threadsKept: true,
+      ...("openedMark" in kept ? { openedMark: kept.openedMark } : undefined),
+    });
+
+    act(() => {
+      const client = testQueryClientNow();
+      const document = client.getQueryData(appStateQuery.queryKey) ?? assert.fail("a document");
+
+      client.setQueryData(appStateQuery.queryKey, {
+        ...document,
+        [LIVE_READ.MANAGER_THREADS]: { [DEAN.userId]: { rows: { threads: [view(true)] } } },
+      });
+      client.setQueryData(managerThreadsQuery(DEAN.userId).queryKey, { threads: [view(true)] });
+    });
+    await settleQueries();
+
+    assert.equal(newOver(container), undefined);
+  },
+);
 
 test("a chat the reader marked unread from their own last line opens with New over it", async () => {
   const { container } = await drawChat(
