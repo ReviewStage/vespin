@@ -1,7 +1,7 @@
-/** renderer-revival.test.ts -- a panel renderer that dies is stood back up after a pause, a bounded number of times before a load succeeds. */
+/** renderer-revival.test.ts -- a panel window is shown on its page's first frame, and a renderer that dies is stood back up after a pause, a bounded number of times before a load succeeds. */
 import { EventEmitter } from "node:events";
 import type { RunMode } from "@repo/host";
-import type { BaseWindow, MessageBoxOptions } from "electron";
+import type { BaseWindow, MessageBoxOptions, WebContents } from "electron";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { PanelManager, type PanelSystem } from "./panel-manager";
 import { STAND_IN_DISPLAY } from "./stand-in-display";
@@ -123,9 +123,9 @@ function drawnPanel() {
   const [window] = windows;
 
   if (window === undefined) throw new Error("The panel opened no window.");
-  window.emit("ready-to-show");
+  window.webContents.emit("did-finish-load");
 
-  return { window, gone };
+  return { window, gone, panels };
 }
 
 /** The renderer behind `window` crashes. */
@@ -143,6 +143,17 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+test("a panel window stands hidden over its loaded, empty page and is shown once its page draws its first frame", () => {
+  const { window, panels } = drawnPanel();
+  window.emit("ready-to-show");
+  expect(window.shown).toBe(false);
+
+  const page: unknown = window.webContents;
+  // SAFETY: the panel reads only which window's page is asking, which the stand-in's identity answers.
+  panels.drawn(page as WebContents);
+  expect(window.shown).toBe(true);
 });
 
 test("a panel whose renderer goes loads its page again after the pause, and says why", () => {

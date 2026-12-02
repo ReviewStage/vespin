@@ -830,15 +830,6 @@ function AppWindow(): React.JSX.Element {
   // above a phone's keyboard.
   useVisualViewport();
 
-  /** The report that the window has painted, made once, on its first frame drawn. */
-  const drawn = run !== undefined;
-  const opened = useRef(false);
-  useEffect(() => {
-    if (opened.current || !drawn) return;
-    opened.current = true;
-    appBridge().notifyReady();
-  }, [drawn]);
-
   // Escape closes the nearest thing open, a sign-in waiting on the browser first (`window-escape.ts`).
   useWindowEscape(signIn.signInWait === undefined ? undefined : signIn.cancelSignIn);
 

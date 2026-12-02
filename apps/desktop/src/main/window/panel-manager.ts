@@ -171,6 +171,8 @@ export class PanelManager {
   readonly #windows = new Map<number, BrowserWindow>();
   /** The windows hidden, minimized, or wholly covered since they last showed, the ones whose document is held. */
   readonly #hidden = new WeakSet<BrowserWindow>();
+  /** How each window not yet shown is shown once its page first draws (`drawn`). */
+  readonly #showOnDraw = new WeakMap<BrowserWindow, () => void>();
 
   readonly #material: WindowMaterial;
 
@@ -319,6 +321,21 @@ export class PanelManager {
     return count;
   }
 
+  /**
+   * Shows the panel window whose page has drawn its first frame, the first
+   * time it does, its surface or the failure drawn in its place. Note that a
+   * page that never draws leaves its window unshown until the Dock, ⌘N, or a
+   * second launch brings it forward, which shows it whatever it holds.
+   */
+  drawn(webContents: WebContents): void {
+    for (const window of this.#windows.values()) {
+      if (window.isDestroyed() || window.webContents !== webContents) continue;
+      const show = this.#showOnDraw.get(window);
+      this.#showOnDraw.delete(window);
+      show?.();
+    }
+  }
+
   /** Whether the panel window's renderer is asking. */
   owns(webContents: WebContents): boolean {
     for (const window of this.#windows.values()) {
@@ -443,10 +460,8 @@ export class PanelManager {
     };
 
     window.webContents.on("did-finish-load", drew);
-    window.once("ready-to-show", () => {
-      if (window.isDestroyed()) return;
-      drew();
-
+    // Note that the window is shown on its page's first frame drawn rather than on `ready-to-show`, which fires on the empty page before its surface draws, so a launch never stands blank.
+    this.#showOnDraw.set(window, () => {
       if (placement.zoomed) window.maximize();
 
       // A capture run is a camera, not a person: it shows the window without
