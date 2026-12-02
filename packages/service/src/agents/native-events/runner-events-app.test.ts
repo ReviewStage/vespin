@@ -109,31 +109,16 @@ import {
 } from "./runner-events-app.js";
 import { RUNNER_PICTURES_PATH, runnerPicturesApp } from "./runner-pictures-app.js";
 
-/** The attributes an error reporter is handed beside the failure it reports. */
 type ReportedAttributes = Parameters<Parameters<typeof ErrorReporter.make>[0]>[0]["attributes"];
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-/**
- * The events route, answered by its group the way a function answers it,
- * over a real dialect: a runner's batches of Claude Code's SDK messages,
- * posted under its bearer, land in the agent's transcript as the retired
- * runtime's relay wrote its own, a batch posted again changes nothing, and a wrong or
- * retired bearer is refused before anything is read. The stream is P00's
- * hermetic one, as the runner's own tests replay it
- * (`packages/agent-runner/src/testing/recorded-stream.ts`), numbered as the
- * runner posts it. Synthetic accounts, words, and ids throughout.
- */
 
 const ORIGIN = "https://app.test";
 const SESSION = "00000000-0000-4000-8000-000000000001";
 const NONCE = "a1b2c3d4e5f6";
 
-/** What the route counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
-/** The route's group over the test's database, as a fetch. */
 const standingWith = (
   options: RunnerEventsOptions,
   after:
@@ -182,10 +167,8 @@ const standingWith = (
 
 const standing = standingWith({});
 
-/** The Blob store the pictures route keeps its pictures in. */
 const blobs = memoryBlobStore();
 
-/** The pictures route over the test's store, as a function answers it: one picture's bytes posted under a bearer. */
 const keepingPictures = Effect.gen(function* () {
   const services = Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
@@ -217,7 +200,6 @@ const keepingPictures = Effect.gen(function* () {
     });
 });
 
-/** What each harness's agent is started on. */
 const HARNESS = {
   CLAUDE_CODE: {
     model: "anthropic/claude-opus-5.5",
@@ -231,7 +213,6 @@ const HARNESS = {
   },
 } as const;
 
-/** A coding agent on the harness given, on a task or in the task's workspace on none, a runner's bearer recorded for it, and the developer's lines awaiting their turns. */
 const agentOn = (
   harness: {
     readonly model: string;
@@ -290,19 +271,16 @@ const agentOn = (
     };
   });
 
-/** The agent's payer recorded on the credential of this id, as its launch records the one it chose (`turnPayerOf`). */
 const launchedOn = (
   agent: { readonly userId: string; readonly agentId: string; readonly payer: AgentPayer },
   subscriptionId: string,
 ) => recordAgentPayer(agent.userId, agent.agentId, agent.payer, subscriptionId);
 
-/** The task's status as the account reads it. */
 const taskStatusOf = (userId: string, taskId: string) =>
   Effect.map(readTask(userId, taskId), (read) => Option.getOrThrow(read).task.status);
 
 const agentWithBearer = agentOn(HARNESS.CLAUDE_CODE, ["Run the probe."]);
 
-/** The SDK messages of P00's workflow turn, in the pinned SDK's shapes, as the runner numbers and posts them. */
 function workflowTurn(lineId: string): readonly RunnerEvent[] {
   const envelope = { parent_tool_use_id: null, session_id: SESSION, uuid: randomUUID() };
 
@@ -369,18 +347,10 @@ function workflowTurn(lineId: string): readonly RunnerEvent[] {
   return messagesOfTurn.map((message, sequence) => ({ sequence, message }) as RunnerEvent);
 }
 
-/** Events renumbered as the runner would have posted them alone. */
 function renumbered(messages: readonly RunnerEvent[]): readonly RunnerEvent[] {
   return messages.map(({ message }, sequence) => ({ sequence, message }));
 }
 
-/**
- * Where P00's workflow turn falls silent, and whether its runner's heartbeats
- * hold the turn through that silence: through a call still unanswered (its
- * `Write`, before its answer), through a wait on background work after its
- * model turn (its two calls answered, then its `result` and WAITING), and,
- * with neither, never, since a harness stuck between its steps beats on.
- */
 const HEARTBEAT_SILENCES = [
   {
     name: "a call of it is still unanswered",
@@ -400,7 +370,6 @@ const HEARTBEAT_SILENCES = [
   },
 ] as const;
 
-/** The conversation's rows as a reader of the transcript sees them: each message's role and parts, and each turn's end. */
 const transcriptOf = (conversationId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -424,7 +393,6 @@ const transcriptOf = (conversationId: string) =>
     return { rows, turns: turnRows };
   });
 
-/** What the record settles a call with that its turn ended, or was canceled, before it answered. */
 const UNANSWERED = {
   ENDED: {
     reason: "The turn ended before the call answered; it may have run.",
@@ -436,7 +404,6 @@ const UNANSWERED = {
   },
 } as const;
 
-/** A part as the transcript draws it: its type, and its words, state, and output where it has them. */
 function drawn(part: StoredUIMessage["parts"][number]): readonly WireValue[] {
   const fields: WireValue[] = [part.type];
 
@@ -474,7 +441,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         const post = yield* standing;
         const agent = yield* agentWithBearer;
         const events = workflowTurn(agent.lineId);
-        // The task was marked done: its turn takes the task up again (`tasks/task-finish.ts`).
         yield* updateTask(agent.userId, agent.taskId, { status: TASK_STATUS.DONE });
 
         const first = yield* post(agent.bearer, events.slice(0, 11));
@@ -486,8 +452,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         assert.deepEqual(first.body, { applied: 11, sequence: 10 });
         assert.deepEqual(last.body, { applied: 4, sequence: 14 });
         assert.equal(reopened, TASK_STATUS.IN_PROGRESS);
-        // A model turn that ends with work still in flight leaves the agent's turn running,
-        // and the words forming after it are told through their last finished sentence.
         assert.deepEqual(
           midway.turns.map((turn) => turn.status),
           [TURN_STATUS.RUNNING],
@@ -503,7 +467,6 @@ it.layer(SUITE)("the runner events route", (it) => {
           ["step-start"],
           ["tool-read_inbox", "output-available", { status: "accepted", inbox: [] }],
           ["step-start"],
-          // P00's stream never answers these two, so the turn's end settles them as unanswered.
           ["tool-Bash", "output-available", UNANSWERED.ENDED],
           ["tool-ScheduleWakeup", "output-available", UNANSWERED.ENDED],
           ["step-start"],
@@ -570,7 +533,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         const withinInterval = told.length;
         yield* TestClock.adjust(SANDBOX_TOUCH_EVERY);
         yield* post(agent.bearer, events.slice(6, 11));
-        // The batch carrying the launch's END, past another interval, is the stop's to settle.
         yield* TestClock.adjust(SANDBOX_TOUCH_EVERY);
         yield* post(agent.bearer, events.slice(11));
 
@@ -599,7 +561,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         yield* post(agent.bearer, events);
         const silence = [];
 
-        // An hour and more of the harness saying nothing, and the runner beating.
         for (const _beat of [1, 2, 3, 4, 5, 6, 7]) {
           yield* TestClock.adjust(Duration.minutes(5));
           silence.push(yield* post(agent.bearer, []));
@@ -649,9 +610,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         const post = yield* standing;
         const agent = yield* agentWithBearer;
 
-        // A command's output may hold a NUL, and our own tool's JSON may spell one, or half an
-        // emoji a cut of its words split (STAG-3994), that its reading makes real, which no Postgres
-        // jsonb value can hold.
         const events = workflowTurn(agent.lineId).map(
           (event) =>
             // SAFETY: each event is one the pinned SDK or the runner emits, two tool answers' text alone changed.
@@ -681,8 +639,6 @@ it.layer(SUITE)("the runner events route", (it) => {
     "an event read as a value the store can never keep is passed over, the events around it land, and the batch posted again applies nothing",
     () =>
       Effect.gen(function* () {
-        // Half a character the boundary's cleaning did not foresee, as a reader would hand on a value
-        // it had not met, which Postgres refuses in a JSON value as a data exception.
         const post = yield* standingWith({
           read: (message, held) =>
             // SAFETY: the moments are the real reader's, one marked word in them replaced.
@@ -713,7 +669,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         assert.deepEqual(rows.at(-1)?.parts.map(drawn).slice(1), [
           ["tool-Write", "output-available", "File created"],
           ["step-start"],
-          // The answer passed over took its step's boundary with it, and the call stands unanswered.
           ["tool-read_inbox", "input-available"],
           ["tool-Bash", "input-available"],
         ]);
@@ -731,7 +686,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         yield* appendSessionEntries(userId, conversationId, transcript, [
           { type: "user", uuid: randomUUID(), parentUuid: null },
         ]);
-        // The line taken and the CLI's init, which names the session.
         yield* post(agent.bearer, workflowTurn(agent.lineId).slice(0, 2));
         const before = yield* holdsSession(userId, conversationId, SESSION);
 
@@ -762,7 +716,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         const agent = yield* agentWithBearer;
         const row = Option.getOrThrow(yield* readAgent(agent.userId, agent.agentId));
 
-        // Before any turn settles, the page already names who pays.
         const first = yield* transcriptPast(
           agent.target,
           CODER_TOOL_SET,
@@ -802,7 +755,6 @@ it.layer(SUITE)("the runner events route", (it) => {
 
         const wrong = yield* post(randomBytes(32).toString("base64url"), events);
         const none = yield* post(undefined, events);
-        // A newer launch in the same sandbox records the bearer its one firewall swap hands both runners.
         yield* recordAgentRunnerToken(agent.userId, agent.agentId, runnerTokenDigest(agent.bearer));
 
         const cutOff: RunnerEvent = {
@@ -815,7 +767,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         };
 
         const replaced = yield* post(agent.bearer, [cutOff], 1);
-        // The launch now recorded is admitted under the same bearer, its heartbeat taken.
         const current = yield* post(agent.bearer, [], 2);
         yield* recordAgentRunnerToken(agent.userId, agent.agentId, null);
         const retired = yield* post(agent.bearer, events);
@@ -831,7 +782,6 @@ it.layer(SUITE)("the runner events route", (it) => {
             HOSTED_HTTP_STATUS.UNAUTHORIZED,
           ],
         );
-        // The awaiting line and the turn it queued alone stand: nothing of the batch was applied.
         assert.deepEqual(
           rows.map((row) => row.turnId),
           [null],
@@ -1017,7 +967,6 @@ it.layer(SUITE)("the runner events route", (it) => {
 
         yield* post(agent.bearer, events.slice(0, turn.length));
         const idle = yield* transcriptOf(agent.target.conversationId);
-        // The warm runner beats on with no turn, and keeps nothing up.
         yield* TestClock.adjust(SANDBOX_TOUCH_EVERY);
         yield* post(agent.bearer, []);
         yield* post(agent.bearer, events.slice(turn.length));
@@ -1099,7 +1048,6 @@ it.layer(SUITE)("the runner events route", (it) => {
 
   it.effect.each([
     { status: "completed", summary: "It is in queue.ts." },
-    // A stop the agent asked for is no failure, and its summary is the task's description.
     { status: "stopped", summary: "find the queue" },
   ])(
     "a background subagent's call stays running past Claude Code's launch notice, and its task notification settles it answered: $status",
@@ -1215,14 +1163,12 @@ it.layer(SUITE)("the runner events route", (it) => {
           (message, sequence) => ({ sequence, message }) as RunnerEvent,
         );
 
-        // The next launch fails on its own, the limit having lifted: it says nothing of the old one.
         // SAFETY: each message below is one the pinned SDK or the runner emits, written in its JSON shape.
         const relaunch = [
           { type: "system", subtype: "init", ...top },
           { type: RUNNER_EVENT.END, reason: RUNNER_END.INPUT_CLOSED },
         ].map((message, index) => ({ sequence: events.length + index, message }) as RunnerEvent);
 
-        // What the turns' messages handed, which the summary may have dropped.
         yield* recordNativeTurnHanded(agent.target, {
           task: "task-key",
           spoken: true,
@@ -1244,7 +1190,6 @@ it.layer(SUITE)("the runner events route", (it) => {
           [TURN_STATUS.FAILED, "error_during_execution; rate_limit_rejected five_hour"],
           [TURN_STATUS.FAILED, "input_closed"],
         ]);
-        // The turn its plan's limit cut short failed for that limit, not as a model call that failed.
         assert.equal(
           failures.find(({ detail }) => detail?.includes("rate_limit_rejected") === true)?.failure,
           TURN_FAILURE.PLAN_LIMIT,
@@ -1258,7 +1203,6 @@ it.layer(SUITE)("the runner events route", (it) => {
           ),
           [{ tokensBefore: 1000 }],
         );
-        // Only the last turn's kind stands, so the next message says the call's words no longer hold and hands the task again.
         assert.deepEqual(yield* readNativeTurnHanded(agent.target), { spoken: true });
       }),
   );
@@ -1277,7 +1221,6 @@ it.layer(SUITE)("the runner events route", (it) => {
           toolUseId: `toolu_${requestId}`,
           toolName: "Bash",
           title: "Run git push --force?",
-          // A runner's cut inside a surrogate pair leaves half a character, which Postgres refuses in a JSON value.
           input: { command: "git push --force", note: "cut at \uD83D" },
         });
 
@@ -1395,7 +1338,6 @@ it.layer(SUITE)("the runner events route", (it) => {
           [[["pnpm", "test"], agent.agentId]],
         );
 
-        // The runner's batch posted again is no new answer, so a command the member removed meanwhile stays removed.
         yield* removeAllowedCommand(agent.userId, kept[0]?.id ?? "");
         yield* post(agent.bearer, settling);
         assert.deepEqual(yield* listAllowedCommands(agent.userId), []);
@@ -1454,7 +1396,6 @@ it.layer(SUITE)("the runner events route", (it) => {
             content: "Claude declined to answer.",
             ...top,
           },
-          // The CLI's result need not say the model turn failed.
           { type: "result", subtype: "success", is_error: false, ...top },
           { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
         ];
@@ -1478,7 +1419,6 @@ it.layer(SUITE)("the runner events route", (it) => {
             detail: "model_refusal_no_fallback cyber",
           },
         ]);
-        // The agent reads as refused, which its tab offers a continue on another model for.
         const [turn] = ended;
         assert.equal(
           agentFailureOf(turn && { ...turn, failureDetail: turn.detail }),
@@ -1604,7 +1544,6 @@ it.layer(SUITE)("the runner events route", (it) => {
                 {
                   type: "tool_use",
                   id: "toolu_look",
-                  // The server's name before its rename, which a stored transcript still holds, read as ours.
                   name: "mcp__luke__look_at_picture",
                   input: {},
                 },
@@ -1624,7 +1563,6 @@ it.layer(SUITE)("the runner events route", (it) => {
                 {
                   type: "tool_result",
                   tool_use_id: "toolu_look",
-                  // Note that the CLI writes where it saved the picture after it, as 2.1.322 does.
                   content: [
                     { type: "text", text: '{"status":"looked"}' },
                     image,
@@ -1790,7 +1728,6 @@ it.layer(SUITE)("the runner events route", (it) => {
                 },
               ],
             },
-            // Note that the CLI hands its SDK a result's _meta beside its content, as 2.1.323 does.
             tool_use_result: {
               content: [{ type: "text", text: answered }],
               _meta: { "vespin.dev/watched": { kept } },
@@ -1971,7 +1908,6 @@ it.layer(SUITE)("the runner events route", (it) => {
   );
 });
 
-/** P16's hermetic recording of app-server's stdio, as the runner's own tests play it. */
 const CODEX_RECORDING = new URL(
   "../../../../../packages/agent-runner/src/testing/app-server.jsonl",
   import.meta.url,
@@ -1979,21 +1915,12 @@ const CODEX_RECORDING = new URL(
 
 const THREAD = "00000000-0000-4000-8000-000000000002";
 
-/** One line of the recording: which phase of the probe, which way it went, and what it said. */
 interface RecordedLine {
   readonly phase: string;
   readonly direction: "client" | "server";
   readonly message: WireRecord;
 }
 
-/**
- * P16's recording cut into the launches P20's runner makes of it, each as
- * the events it posts: the notifications app-server sent, an ACCEPTED for
- * each of our lines where the runner's `turn/start` or `turn/steer` hands
- * one over, and the launch's END. The first launch runs the workflow turn
- * (steered once), the second the `sleep 600` turn it stops, and the third,
- * after a restart, the resumed thread's turn.
- */
 function codexLaunches(lineIds: readonly string[]): readonly (readonly RunnerEvent[])[] {
   // SAFETY: each line of P16's recording is one object of this shape (the runner's `fake-app-server.ts` decodes it so).
   const recorded = readFileSync(CODEX_RECORDING, "utf8")
@@ -2043,7 +1970,6 @@ function codexLaunches(lineIds: readonly string[]): readonly (readonly RunnerEve
   );
 }
 
-/** The usage the record keeps of a Codex turn: its counts, on the model the agent ran on. */
 function codexUsage(inputTokens: number, outputTokens: number) {
   const counts = {
     inputTokens,
@@ -2056,7 +1982,6 @@ function codexUsage(inputTokens: number, outputTokens: number) {
   return { ...counts, byModel: [{ model: HARNESS.CODEX.model, ...counts }] };
 }
 
-/** One notification app-server sends on the session's thread, as the runner posts it. */
 function notification(method: string, params: WireRecord): WireRecord {
   return { method, params: { threadId: THREAD, turnId: "turn-1", ...params } };
 }
@@ -2078,7 +2003,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const launches = codexLaunches(agent.lineIds);
 
         for (const events of launches) {
-          // Each launch is posted in two batches, as the runner may split it.
           const half = Math.floor(events.length / 2);
           yield* post(agent.bearer, events.slice(0, half));
           yield* post(agent.bearer, events.slice(half));
@@ -2090,7 +2014,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           rows.map((row) => row.role),
           ["user", "user", "user", "user", "assistant", "assistant", "assistant"],
         );
-        // Each line joins the turn that took it, the steered one beside the line that opened the first.
         const turnOf = rows.map((row) => row.turnId);
         assert.deepEqual(turnOf.slice(0, 4), [turnOf[4], turnOf[4], turnOf[5], turnOf[6]]);
         assert.equal(new Set(turnOf).size, 3);
@@ -2135,7 +2058,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           ["step-start"],
           ["text", "agent-probe-hermetic"],
         ]);
-        // The resumed thread reports its total again before its turn: that meters nothing.
         assert.deepEqual(
           settled
             .map((turn) => [turn.status, turn.usage, turn.failureDetail])
@@ -2375,12 +2297,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
             { explanation: null, plan: [{ step: "Read the inbox", status: "completed" }] },
           ],
           ["step-start"],
-          [
-            "tool-collabAgentToolCall",
-            // An interrupted subagent did not do its work: its call settles as an error.
-            "output-error",
-          ],
-          // The compaction item leaves its notice where it happened.
+          ["tool-collabAgentToolCall", "output-error"],
           ["data-compacted"],
           ["data-usage-limit"],
         ]);
@@ -2531,7 +2448,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         ["step-start"],
         ["tool-collabAgentToolCall", "output-available", { status: "completed" }],
       ]);
-      // The spawn settles with the task and the pair it completed with, which its start left out.
       const call = rows.at(-1)?.parts.find((part) => part.type === "tool-collabAgentToolCall");
       assert.deepEqual(call !== undefined && "input" in call ? call.input : undefined, {
         tool: "spawnAgent",
@@ -2595,7 +2511,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
     }),
   );
 
-  /** The account's ChatGPT sign-in, kept as connecting keeps it: sealed, and not yet answered. */
   const signedIn = (userId: string, at = new Date(0)) =>
     saveProviderKey(
       userId,
@@ -2607,7 +2522,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       at,
     );
 
-  /** The ChatGPT row as it stands: its status, and when a reached limit resets. */
   const planRow = (userId: string) =>
     Effect.map(listProviderKeyRows(userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH), (rows) => {
       const row: ProviderKeyRow | undefined = rows[0];
@@ -2615,7 +2529,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       return [row?.status, row?.limitResetsAt?.toISOString() ?? null] as const;
     });
 
-  /** One launch whose one turn OpenAI refused as said, numbered from `from`, with what Codex heard first. */
   const refusedLaunch = (
     lineId: string,
     from: number,
@@ -2684,7 +2597,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           .from(turns)
           .where(eq(turns.conversationId, agent.target.conversationId));
 
-        // The agent reads as refused, which its tab offers a continue on another model for.
         assert.deepEqual(ended.map(agentFailureOf), [AGENT_FAILURE.REFUSAL]);
       }),
   );
@@ -2760,7 +2672,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         yield* post(agent.bearer, signedOut);
         statuses.push(yield* planRow(agent.userId));
 
-        // A turn that ran after the refusal leaves the refusal standing: only a new sign-in mends it.
         const ranAgain = resumed.map((event, index) => ({
           ...event,
           sequence: (signedOut.at(-1)?.sequence ?? 0) + 1 + index,
@@ -2940,7 +2851,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           }),
         );
 
-        // As Codex says a plan its ChatGPT backend answers `usage_not_included` for: under a limit's word, though none resets.
         const notIncluded = yield* agentOn(HARNESS.CODEX, ["Fix the test."]);
         yield* launchedOn(notIncluded, yield* signedIn(notIncluded.userId));
         yield* post(
@@ -3009,7 +2919,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         const post = yield* standingWith({}, reporting);
 
-        // As Codex said the expired key of LUKE-WEB-2R: a connection failed, its 401 in its info.
         const expired = {
           message:
             "unexpected status 401 Unauthorized: Your API key has expired. Create a new API key to continue.",
@@ -3055,7 +2964,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           reported.map((attributes) => attributes.agentId),
           [onApp.agentId],
         );
-        // The starter's own key reads as a key to replace; Fullspin's own key refused is no key of theirs.
         const db = yield* Database;
 
         const failureOf = (conversationId: string) =>
@@ -3098,7 +3006,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const agent = yield* agentOn(HARNESS.CODEX, ["Fix the test."]);
         yield* signedIn(agent.userId);
 
-        // As OpenAI refused VESPIN-WEB-2R's turns: its JSON error, which Codex hands on as the turn's message and the runner as its end's.
         const message = JSON.stringify(
           {
             error: {
@@ -3154,7 +3061,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       }),
   );
 
-  /** The account's Claude setup-token, kept as pasting keeps it: sealed, and not yet answered. */
   const pasted = (userId: string, at = new Date(0)) =>
     saveProviderKey(
       userId,
@@ -3166,7 +3072,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       at,
     );
 
-  /** The setup-token's row as it stands: its status, and when a reached limit resets. */
   const setupTokenRow = (userId: string) =>
     Effect.map(listProviderKeyRows(userId, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN), (rows) => {
       const row: ProviderKeyRow | undefined = rows[0];
@@ -3174,12 +3079,10 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       return [row?.status, row?.limitResetsAt?.toISOString() ?? null] as const;
     });
 
-  /** Events numbered on from where the last batch left off. */
   const numberedFrom = (from: number, messagesOfLaunch: readonly unknown[]) =>
     // SAFETY: each message is one the pinned SDK or the runner emits, written in its JSON shape.
     messagesOfLaunch.map((message, index) => ({ sequence: from + index, message }) as RunnerEvent);
 
-  /** One launch whose one turn Claude Code ended in error, with what it said first. */
   const failedClaudeLaunch = (
     lineId: string,
     said: readonly WireValue[],
@@ -3249,7 +3152,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const resetsAt = Date.UTC(2026, 9, 21, 15, 40);
         const weekResetsAt = Date.UTC(2026, 9, 25, 9);
 
-        // The week's reading on every model, and one on Opus alone, which is a window of its own beside it.
         const weekOf = (rateLimitType: string, utilization: number) => ({
           type: "rate_limit_event",
           rate_limit_info: {
@@ -3297,7 +3199,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           ]),
         );
 
-        // A turn that ran after the refusal leaves it standing: only a new setup-token mends it.
         yield* launch(ran(agent.lineIds[4] ?? ""));
 
         assert.deepEqual(statuses, [
@@ -3309,7 +3210,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           [PROVIDER_KEY_STATUS.INVALID, null],
         ]);
 
-        // The usage the limit reported stays the plan's latest, in percent of its five hours beside its weeks, through the turns after it.
         const [row] = yield* listProviderKeyRows(
           agent.userId,
           PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
@@ -3366,7 +3266,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const early = yield* releaseWaitedTurns(new Date(resetsAt - 1), 1000);
         const released = yield* releaseWaitedTurns(new Date(resetsAt), 1000);
 
-        // The launch the sweep hands it on to, past the reset, handed the turn's own line again.
         const bearer = randomBytes(32).toString("base64url");
 
         const launch = Option.getOrThrow(
@@ -3467,7 +3366,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           ],
         );
 
-        // The launch on the next subscription, handed the turn's own line again.
         const bearer = randomBytes(32).toString("base64url");
 
         const launch = Option.getOrThrow(
@@ -3494,7 +3392,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const agent = yield* agentOn(HARNESS.CLAUDE_CODE, ["Run the probe."]);
         const top = { parent_tool_use_id: null, session_id: SESSION };
 
-        // As the CLI answers a resume of a session it finds nowhere it looks.
         const refused = numberedFrom(0, [
           { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
           {
@@ -3510,7 +3407,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         yield* post(agent.bearer, refused);
         const cut = yield* transcriptOf(agent.target.conversationId);
 
-        // The launch on a fresh session, handed the turn's own line again.
         const bearer = randomBytes(32).toString("base64url");
 
         const launch = Option.getOrThrow(
@@ -3601,7 +3497,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
 });
 
-/** A title model answering every call with `title`, counting the calls. */
 function scriptedTitleModel(title: string) {
   const asked = { calls: 0 };
 
@@ -3631,7 +3526,6 @@ it.layer(SUITE)("the runner events route, as it keeps an agent", (it) => {
     // SAFETY: each message is one the pinned SDK, app-server, or the runner emits, written in its JSON shape.
     messagesOfLaunch.map((message, index) => ({ sequence: from + index, message }) as RunnerEvent);
 
-  /** A model call's answer carrying the usage the Messages API counts for it. */
   const answered = (
     id: string,
     text: string,
@@ -3683,7 +3577,6 @@ it.layer(SUITE)("the runner events route, as it keeps an agent", (it) => {
           cacheWriteTokens: 10,
           systemPromptTokens: 0,
           toolDefinitionTokens: 0,
-          // The brief, "# Teammate invitations\n", is 26 bytes of JSON: seven tokens.
           briefTokens: 7,
           at: 0,
         });
@@ -3747,7 +3640,6 @@ it.layer(SUITE)("the runner events route, as it keeps an agent", (it) => {
         yield* post(agent.bearer, numbered(turn));
         const named = Option.getOrThrow(yield* readAgent(agent.userId, agent.agentId));
         const task = Option.getOrThrow(yield* readTask(agent.userId, agent.taskId)).task;
-        // The turn's end asks again, and the title now standing is kept.
         yield* post(
           agent.bearer,
           numbered([{ type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED }], turn.length),
@@ -3795,11 +3687,9 @@ it.layer(SUITE)("the runner events route, as it keeps an agent", (it) => {
   );
 });
 
-/** The CLI's words for a subagent the plan's limit stopped, which its call's error and task notification both carry, as the pinned Claude Code (2.1.304) wrote them. */
 const WORKER_LIMIT_WORDS =
   "Agent terminated early due to an API error: You've hit your session limit · resets 4am (UTC) (error type rate_limit, HTTP 429, request id req_fixture, model sent to the API: claude-opus-5-5)";
 
-/** The plan's limit as the CLI reports it, refused or lifted. */
 const claudeRateLimit = (status: "allowed" | "rejected") => ({
   type: "rate_limit_event",
   rate_limit_info: {
@@ -3811,7 +3701,6 @@ const claudeRateLimit = (status: "allowed" | "rejected") => ({
   session_id: SESSION,
 });
 
-/** A worker's call, on Claude Code, as its model asks for it. */
 const claudeWorker = (background: boolean) => ({
   type: "assistant",
   message: {
@@ -3834,7 +3723,6 @@ const claudeWorker = (background: boolean) => ({
   session_id: SESSION,
 });
 
-/** The worker's task failing, as the CLI says it: its state, then its notification. */
 const claudeWorkerFailed = [
   {
     type: "system",
@@ -3855,7 +3743,6 @@ const claudeWorkerFailed = [
   },
 ];
 
-/** The main thread going on past its worker and finishing its turn. */
 const claudeFinished = [
   {
     type: "assistant",
@@ -3867,7 +3754,6 @@ const claudeFinished = [
   { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
 ];
 
-/** A spawn on Codex, and its subagent's thread. */
 const codexSpawn = {
   type: "collabAgentToolCall",
   id: "call_spawn",
@@ -3881,13 +3767,6 @@ const codexSpawn = {
   agentsStates: {},
 };
 
-/**
- * Each way a worker the plan's usage limit stopped reaches the route, as
- * the pinned harnesses emit it: on Claude Code, the rejected limit the CLI
- * reports ahead of the worker's failure, which a background worker's task
- * notification and a foreground worker's error answer each follow; on
- * Codex, the subagent's thread failing with `usageLimitExceeded`.
- */
 const WORKERS_LIMITED = [
   {
     name: "a background worker on Claude Code",

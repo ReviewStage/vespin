@@ -179,12 +179,7 @@ function EndWords({
 
   return (
     <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.TIME }),
-        monospacedDigit(),
-        foregroundStyle(ink),
-        lineLimit(lines),
-      ]}
+      modifiers={[font({ textStyle: TYPE_ROLE.TIME }), monospacedDigit(), ...ink, lineLimit(lines)]}
     >
       {words}
     </Text>

@@ -27,16 +27,13 @@ function settings(code: string): { code: string; filename: string } {
 
 tester.run("settings-section-declared", settingsSectionDeclaredRule, {
   valid: [
-    // A head from its declaration, or a choice between two declarations' heads.
     settings(
       "function A() { return <SettingsSection {...settingsSectionHead(SECTION.MEMBERS)} action={B}>{C}</SettingsSection>; }",
     ),
     settings(
       "function A() { return <SettingsSection {...(p ? settingsSectionHead(SECTION.A, w) : settingsSectionHead(SECTION.B))}>{C}</SettingsSection>; }",
     ),
-    // An untitled section, which may wear an anchor for a row the search finds.
     settings("function A() { return <SettingsSection anchor={ROW.LEAVE}>{C}</SettingsSection>; }"),
-    // A section drawn outside the Settings pages.
     {
       code: 'function A() { return <SettingsSection title="Trigger">{C}</SettingsSection>; }',
       filename: OTHER_FILE,
@@ -53,14 +50,12 @@ tester.run("settings-section-declared", settingsSectionDeclaredRule, {
       ...settings("function A() { return <SettingsSection {...head}>{C}</SettingsSection>; }"),
       errors: [{ messageId: "otherSpread" }],
     },
-    // An anchor beside the declared head overrides the one the search lands on.
     {
       ...settings(
         "function A() { return <SettingsSection {...settingsSectionHead(SECTION.MEMBERS)} anchor={ROW.OTHER}>{C}</SettingsSection>; }",
       ),
       errors: [{ messageId: "ownAnchor" }],
     },
-    // The section imported under another name is still the section.
     {
       ...settings(
         'import { SettingsSection as Section } from "@repo/ui"; function A() { return <Section title="Run actions">{C}</Section>; }',

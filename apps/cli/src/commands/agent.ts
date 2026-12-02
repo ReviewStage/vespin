@@ -1,22 +1,3 @@
-/**
- * agent.ts -- `vespin agent start`, `continue`, `list`, `view`, `logs`, `send`, `queue`, `stop`, `update`, `rewind`, `delete`, and `wake` (`agent-lifecycle.ts`), `wait`, `checkout`, `diff` and `pr` (`agent-pull-request.ts`), `ports`, `share`, `tabs`, `forward` (`agent-forward.ts`), `shell` and `shells` (`agent-shell.ts`), and `run` (`agent-run-action.ts`): coding agents started, continued, read, followed, messaged, stopped, changed, rewound, deleted, woken, waited on, their work brought into the working folder, their pull request read and changed, the ports their sandbox listens on shared by link and served on localhost, the tabs of their cloud browser listed, opened, taken over, and handed back, and its shells attached here, and its repository's run actions run and stopped in its sandbox.
- *
- * A turn is followed on the held transcript read (`messages.agent`): asked
- * past the cursor the last answer handed back, the service holds it while
- * the agent works and nothing new was written, and answers with the new
- * messages and where the agent then stands. It is asked again on a
- * `Schedule` until the agent's status says the turn ended, which
- * `cliExitOfAgentStatus` reads into the exit code `wait` ends with. The live
- * events (`contract/live.ts`) carry no agent status, so the held read is the
- * one that answers both.
- *
- * An agent has two branches a person may mean: the one its sandbox stood on
- * as its last turn ended (`agents.read`), pushed or not, and the one it
- * pushed, as GitHub holds it (`agentPullRequests.pullRequest`). `view`
- * shows both; `checkout` takes the sandbox's, else the pushed one, and
- * refuses one GitHub does not hold yet rather than failing its fetch.
- */
-
 import { HOSTED_API_ERROR, isWireUuid } from "@repo/features";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
 import type { AgentQueue, QueuedMessage } from "@repo/features/agent-queue-wire";
@@ -56,10 +37,8 @@ import { diffCommand, prCommand } from "./agent-pull-request.js";
 import { runCommand } from "./agent-run-action.js";
 import { shellCommand, shellsCommand } from "./agent-shell.js";
 
-/** How long after a held read answers the next is asked, so a read that answers at once never spins. */
 const FOLLOW_SPACING = Duration.seconds(1);
 
-/** What a start asks of its agent beside the task: its prompt, model and effort, where it runs, and the branch its checkout is cloned at. */
 interface AgentStartChoice {
   readonly prompt?: string;
   readonly model?: string;
@@ -68,7 +47,6 @@ interface AgentStartChoice {
   readonly branch?: string;
 }
 
-/** What a continue asks of its agent beside the agent it starts from: the message a fork is cut at, a note after the replay, model and effort, and where it runs. */
 interface AgentContinueChoice {
   readonly from: AgentStartFrom;
   readonly note?: string;
@@ -77,24 +55,20 @@ interface AgentContinueChoice {
   readonly runsOn?: AgentRunsOnRequest;
 }
 
-/** An agent as a line of a table: its id, where it stands, and its title or model. */
 export function agentLines(agents: readonly AgentSummary[]): string[] {
   return columns(agents.map((agent) => [agent.id, agent.status, agent.title ?? agent.model]));
 }
 
-/** What a start says once its agent is started. */
 export function startedLines(agent: AgentSummary): string[] {
   return [`Started agent ${agent.id} on ${agent.model} (${agent.effort}).`];
 }
 
-/** What a continue says once its agent is started: the agent it continued or forked, and the new one. */
 function continuedLines(sourceId: string, forked: boolean, agent: AgentSummary): string[] {
   const how = forked ? "Forked" : "Continued";
 
   return [`${how} agent ${sourceId} as agent ${agent.id} on ${agent.model} (${agent.effort}).`];
 }
 
-/** A Start request under a key of its own, as it travels, or a usage refusal in `words` where it reads as none. */
 function admittedStart(choice: AgentStartChoice | AgentContinueChoice, words: string) {
   const admitted = agentStartRequestOnWire({ idempotencyKey: crypto.randomUUID(), ...choice });
 
@@ -103,7 +77,6 @@ function admittedStart(choice: AgentStartChoice | AgentContinueChoice, words: st
     : Effect.succeed(admitted.success);
 }
 
-/** An agent started on a task, under a key of its own, or a refusal saying why it was not. */
 export function startAgent(taskId: string, choice: AgentStartChoice) {
   return Effect.gen(function* () {
     const body = yield* admittedStart(
@@ -123,13 +96,6 @@ export function startAgent(taskId: string, choice: AgentStartChoice) {
   });
 }
 
-/**
- * An agent started from another, in that agent's own place (its task, or its
- * workspace and repository where it has none), under a key of its own, or a
- * refusal saying why it was not. With no message named it continues the
- * agent, which the service hands over and stops; with one it forks the
- * agent's transcript at that message, and the agent goes on.
- */
 function continueAgent(choice: AgentContinueChoice) {
   return Effect.gen(function* () {
     const body = yield* admittedStart(
@@ -149,7 +115,6 @@ function continueAgent(choice: AgentContinueChoice) {
   });
 }
 
-/** Where `--cloud` or `--on` says the agent runs, the device by its id or its name among the member's hosts; none for where a Start naming none runs. */
 function runsOnOf(cloud: boolean, on: Option.Option<string>) {
   return Effect.gen(function* () {
     if (cloud && Option.isSome(on)) {
@@ -186,7 +151,6 @@ function runsOnOf(cloud: boolean, on: Option.Option<string>) {
   });
 }
 
-/** The whole transcript, oldest first, of the agent or, by the call that started it, one of its workers: the newest page, and every page below it. */
 function wholeTranscript(agentId: string, worker?: string) {
   return Effect.gen(function* () {
     const { hosted } = yield* session;
@@ -200,7 +164,6 @@ function wholeTranscript(agentId: string, worker?: string) {
     };
 
     const newest = yield* page(undefined);
-    // Note that the pages are gathered newest first and laid oldest first once, rather than each prepended.
     const pages = [newest.messages];
     let before = newest.before;
 
@@ -218,7 +181,6 @@ function wholeTranscript(agentId: string, worker?: string) {
   });
 }
 
-/** One call of the agent's or its worker's transcript, by its id, printed whole: its input, and its output or its error. */
 function printWholeCall(agentId: string, worker: string | undefined, callId: string) {
   return Effect.gen(function* () {
     const { hosted } = yield* session;
@@ -246,7 +208,6 @@ function printWholeCall(agentId: string, worker: string | undefined, callId: str
   });
 }
 
-/** What a reader following a turn holds: where it stands in the transcript, how many parts of each message it printed, and the messages as they now stand. */
 interface Following {
   readonly cursor: string;
   readonly printed: ReadonlyMap<string, number>;
@@ -255,7 +216,6 @@ interface Following {
   readonly failureReason: string | undefined;
 }
 
-/** The lines a page of messages adds past what was printed of each, and how much of each is printed after them. */
 function pageLines(
   page: readonly AgentTranscriptMessage[],
   printed: ReadonlyMap<string, number>,
@@ -279,11 +239,6 @@ function pageLines(
   return { lines, printed: next };
 }
 
-/**
- * A turn followed until it ends: each held read past the cursor, its new
- * parts streamed where `print` asks, asked again on the schedule while the
- * agent works. Answers how the turn ended and the transcript as it stood.
- */
 function followTurn(agentId: string, print: boolean) {
   return Effect.gen(function* () {
     const { hosted } = yield* session;
@@ -335,7 +290,6 @@ function followTurn(agentId: string, print: boolean) {
       until: (following) => cliExitOfAgentStatus(following.status) !== undefined,
     });
 
-    // Note that a turn that had ended before the first read leaves parts the first page held back as still written, which are printed whole now.
     if (print) {
       const rest = pageLines([...settled.messages.values()], settled.printed, true);
       yield* streamLines(rest.lines);
@@ -345,7 +299,6 @@ function followTurn(agentId: string, print: boolean) {
   });
 }
 
-/** How a turn ended, in words for a person. */
 function endedWords(following: Following): string {
   if (following.status === AGENT_STATUS.COMPLETED) return "The agent's turn completed.";
 
@@ -355,7 +308,6 @@ function endedWords(following: Following): string {
   return `The agent's turn failed${reason}.`;
 }
 
-/** A turn waited on, or followed, until it ends or the timeout passes; the answer says how it ended, and the exit code too. */
 function waitOn(agentId: string, options: { readonly print: boolean; readonly timeout?: number }) {
   return Effect.gen(function* () {
     const followed = followTurn(agentId, options.print);
@@ -394,7 +346,6 @@ function waitOn(agentId: string, options: { readonly print: boolean; readonly ti
   });
 }
 
-/** Ends the command with the turn's exit code where it is not fine, its words already printed. */
 function endedWith(exit: number) {
   return exit === CLI_EXIT.OK
     ? Effect.void
@@ -445,7 +396,6 @@ const waitFlag = Flag.Boolean("wait").pipe(
   Flag.withDescription("Wait until the turn ends; the exit code says how"),
 );
 
-/** What a start's flags name beside its words: the model and effort, both or neither, where it runs, and how its turn is waited on, one way at most. */
 function startFlagsOf(flags: {
   readonly model: Option.Option<string>;
   readonly effort: Option.Option<string>;
@@ -479,7 +429,6 @@ function startFlagsOf(flags: {
   });
 }
 
-/** A started agent said in `lines`, then, with --follow or --wait, its turn followed or waited on until it ends. */
 function afterStart(
   agent: AgentSummary,
   lines: string[],
@@ -658,7 +607,6 @@ const listCommand = Command.make(
             });
 
       const { agents } = listed;
-      // A task's list, and a service before paging, name no next page.
       const nextOffset = listed.nextOffset ?? null;
       yield* answer({
         json: { agents, nextOffset },
@@ -668,7 +616,6 @@ const listCommand = Command.make(
             ? []
             : [
                 "",
-                // The next page names its workspace, so it pages the same list whatever the default.
                 `More agents stand: vespin agent list -w ${workspace?.slug ?? workspace?.id} --offset ${nextOffset}`,
               ]),
         ],
@@ -827,13 +774,11 @@ const logsCommand = Command.make(
   ]),
 );
 
-/** What a queued send came to: waiting behind the turn, or handed on at once to an agent standing idle, as the member MCP's `message_agent` says it. */
 const QUEUED_SEND = {
   QUEUED: "queued",
   HANDED_ON: "handed-on",
 } as const;
 
-/** A queued send's refusals, in words that say what to do. */
 const QUEUE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Only the member who started that agent queues to it; send without --queue to steer it instead.",
@@ -884,7 +829,6 @@ const sendCommand = Command.make(
           QUEUE_REFUSAL_WORDS,
         );
 
-        // Note that an agent standing idle is handed the message at once, so it leaves the queue the answer reads.
         const ahead = answered.queue.messages.findIndex((message) => message.id === messageId);
         const queued = ahead !== -1;
         const { paused } = answered.queue;
@@ -933,7 +877,6 @@ const sendCommand = Command.make(
   ]),
 );
 
-/** A queued message as a line of a table: its id, whether a member holds it to edit, and its words' first line. */
 function queuedRow(message: QueuedMessage): string[] {
   const [first = ""] = message.text.split("\n");
   const files = message.files === undefined ? "" : ` (+${message.files.length} files)`;
@@ -941,7 +884,6 @@ function queuedRow(message: QueuedMessage): string[] {
   return [message.id, message.editing ? "held" : "queued", `${first}${files}`];
 }
 
-/** The queue as a command answers it: its messages in the order they go, and why it stands paused. */
 const queueAnswer = (id: string, queue: AgentQueue) =>
   answer({
     json: { queue },
@@ -958,7 +900,6 @@ const queueAnswer = (id: string, queue: AgentQueue) =>
     ids: queue.messages.map((message) => message.id),
   });
 
-/** A queue change's refusals, in words that say what to do. */
 const QUEUE_CHANGE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]: "Only the member who started that agent changes its queue.",
   [HOSTED_API_ERROR.NOT_FOUND]:
@@ -967,7 +908,6 @@ const QUEUE_CHANGE_REFUSAL_WORDS = {
     "Name every message the queue holds, each once, in the order they are to go; `vespin agent queue <id>` lists them.",
 };
 
-/** One change to the agent's queue (`messages.queue`), answered with the queue as it then stands. */
 const changeQueue = (id: string, body: AgentQueueChange) =>
   Effect.gen(function* () {
     const { hosted } = yield* session;
@@ -982,7 +922,6 @@ const changeQueue = (id: string, body: AgentQueueChange) =>
     yield* queueAnswer(id, answered.queue);
   });
 
-/** A queued message's new words, which replace its own. */
 const queuedWordsFlag = Flag.String("file").pipe(
   Flag.withAlias("F"),
   Flag.withDescription("The new words, from a file or - for stdin"),
@@ -1235,7 +1174,6 @@ const portsCommand = Command.make("ports", { agent: agentArgument }, ({ agent: i
     const { hosted } = yield* session;
     const listed = yield* askService(hosted.agentPorts.list, { id });
 
-    // Note that a sandbox not running shares nothing, so its share is not read.
     const { shared } = listed.running
       ? yield* askService(hosted.agentPorts.shared, { id })
       : { shared: null };
@@ -1273,7 +1211,6 @@ const portsCommand = Command.make("ports", { agent: agentArgument }, ({ agent: i
   ]),
 );
 
-/** What a share says of the port shared now: the port and its link, or that none is. */
 function sharedLines(shared: { readonly port: number; readonly url: string } | null): string[] {
   return shared === null
     ? ["No port is shared."]
@@ -1345,19 +1282,16 @@ const shareCommand = Command.make(
   ]),
 );
 
-/** Who drives a tab, in a column's words: its agent, or a member until their takeover lapses. */
 function driverWords(tab: AgentBrowserTab): string {
   if (tab.driver === null) return "agent";
 
   return `member until ${new Date(tab.driver.heldUntil).toLocaleTimeString()}`;
 }
 
-/** A tab's row: its id, who drives it, its title, and its address; never a frame or the page's text. */
 function tabRow(tab: AgentBrowserTab): string[] {
   return [tab.id, driverWords(tab), tab.title, tab.address];
 }
 
-/** What a write answers: the tab as it then stands, in one row. */
 const tabAnswer = (tab: AgentBrowserTab) =>
   answer({ json: { tab }, lines: columns([tabRow(tab)]), ids: [tab.id] });
 
@@ -1452,7 +1386,6 @@ const tabsCommand = Command.make("tabs", { agent: agentArgument }, ({ agent: id 
   ]),
 );
 
-/** What `update` changes, each one PATCH of the agent. */
 const AGENT_CHANGE = {
   TITLE: "title",
   CHOICE: "choice",
@@ -1463,7 +1396,6 @@ const AGENT_CHANGE = {
 
 type AgentChange = (typeof AGENT_CHANGE)[keyof typeof AGENT_CHANGE];
 
-/** The change each of `update`'s flags names, as the usage refusal lists them. */
 const AGENT_CHANGE_FLAGS: Record<AgentChange, string> = {
   [AGENT_CHANGE.TITLE]: "--title",
   [AGENT_CHANGE.CHOICE]: "--model with --effort",
@@ -1472,7 +1404,6 @@ const AGENT_CHANGE_FLAGS: Record<AgentChange, string> = {
   [AGENT_CHANGE.SERVERS]: "--disabled-servers",
 };
 
-/** What `update`'s flags say, before they are read into the one change they name. */
 interface AgentUpdateFlags {
   readonly title: Option.Option<string>;
   readonly model: Option.Option<string>;
@@ -1485,15 +1416,8 @@ interface AgentUpdateFlags {
   readonly disabledServers: Option.Option<string>;
 }
 
-/** Fails `update` as a usage error, in `message`. */
 const usage = (message: string) => new CommandFailed({ exit: CLI_EXIT.USAGE, message });
 
-/**
- * The one change `update`'s flags name, as the agent's PATCH takes it, or a
- * usage refusal where they name none, several, or one half of a pair. The
- * service writes one change a call, so the command names one rather than
- * writing several that could stand half done.
- */
 function agentChangeOf(flags: AgentUpdateFlags) {
   return Effect.gen(function* () {
     const named: Record<AgentChange, boolean> = {
@@ -1545,7 +1469,6 @@ function agentChangeOf(flags: AgentUpdateFlags) {
       };
     }
 
-    // Note that an empty list switches every server back on.
     const names = Option.getOrThrow(flags.disabledServers)
       .split(",")
       .map((name) => name.trim());
@@ -1554,7 +1477,6 @@ function agentChangeOf(flags: AgentUpdateFlags) {
   });
 }
 
-/** What `update` says of the agent once its change landed. */
 function updatedLines(change: AgentChange, agent: AgentSummary): string[] {
   const name = agent.title ?? agent.model;
 
@@ -1655,7 +1577,6 @@ const updateCommand = Command.make(
   ]),
 );
 
-/** The agent group: start, continue, and the rest through tabs, with diff, pr, forward, and the shells from their own files. */
 export const agentCommand = Command.make("agent").pipe(
   Command.withDescription(
     `Start, continue, follow, message, change, stop, rewind, delete, and wake ${PRODUCT_NAME}'s coding agents`,

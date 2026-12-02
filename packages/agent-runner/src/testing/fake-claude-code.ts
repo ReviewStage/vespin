@@ -1,14 +1,3 @@
-/**
- * fake-claude-code.ts -- a scripted CLI for the runner's tests: it plays a recorded turn once the service's first message arrives, and keeps what the runner handed it.
- *
- * It stands at the process boundary the runner drives the real CLI across,
- * so a test sees what the CLI would have: the options it was started with,
- * every prompt in order, the interrupts, the model, effort, and fast mode
- * changes, the host's answer to each tool call it asked about, and
- * whether it was closed. It runs the runner's own Stop hook where the CLI
- * would, before the `result` it precedes.
- */
-
 import type {
   Options,
   PermissionResult,
@@ -19,24 +8,19 @@ import { Deferred, Effect, Exit, Layer, Queue, Stream } from "effect";
 import { ClaudeCode, type ClaudeCodeSession, type StartedClaudeCode } from "../claude-code.js";
 import type { PermissionAsk, Step, StopReport } from "./recorded-stream.js";
 
-/** An effort the CLI was set to, as `applyFlagSettings` takes it. */
 type EffortSetting = Parameters<ClaudeCodeSession["applyFlagSettings"]>[0]["effortLevel"];
 
-/** What the fake CLI was handed, in the order it was handed it. */
 interface CliRecord {
   options: Options | undefined;
   readonly prompts: SDKUserMessage[];
   interrupts: number;
   readonly models: (string | undefined)[];
   readonly efforts: EffortSetting[];
-  /** Each fast mode the flag settings were set to. */
   readonly fastModes: (boolean | null | undefined)[];
-  /** The host's answer to each tool call the CLI asked about. */
   readonly permissions: (PermissionResult | null)[];
   closed: boolean;
 }
 
-/** The runner's Stop hook, as the CLI calls it. */
 function stopHookOf(options: Options) {
   const hook = options.hooks?.Stop?.[0]?.hooks[0];
 
@@ -45,17 +29,6 @@ function stopHookOf(options: Options) {
   return hook;
 }
 
-/**
- * A fake CLI that plays `steps` once, from the service's first message. `prompted`
- * holds each prompt as the CLI reads it, for a test that must wait on one.
- * Each `result` names the prompts its turn took, as the CLI's does, but one
- * whose step says it names none. `chain`
- * is the stored session's entries, which every session it is asked for
- * reads as, or none where the read is refused; a resumed session drops a
- * prompt under a uuid its entries hold, answering nothing, as the CLI
- * (2.1.304) does. A CLI that stops `answering` records each control request
- * (a model change, an interrupt) and never answers it.
- */
 export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function* (
   steps: readonly Step[],
   chain: readonly string[] | null = [],
@@ -82,12 +55,9 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
     readonly prompt: AsyncIterable<SDKUserMessage>;
     readonly options: Options;
   }): ClaudeCodeSession => {
-    // The prompts the running turn has taken, which its `result` names.
     const taken: string[] = [];
     const held = new Set(params.options.resume === undefined ? [] : (chain ?? []));
 
-    // Note that the prompts are read for as long as the service sends them, as the
-    // CLI reads its stdin, while the script plays beside them.
     const prompts = Stream.fromAsyncIterable(params.prompt, (cause) => cause).pipe(
       Stream.filter((prompt) => prompt.uuid === undefined || !held.has(prompt.uuid)),
       Stream.tap((prompt) =>
@@ -118,9 +88,6 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
       );
     };
 
-    // The CLI asks its host where its mode would, through the callback it was handed, and goes
-    // on once the host answers. A stop withdraws the ask, as the CLI cancels its request on an
-    // interrupt, aborting the call's signal; the host's answer is still awaited, so a test reads it.
     const askHost = (ask: PermissionAsk) =>
       Effect.gen(function* () {
         if (params.options.permissionMode === "bypassPermissions") return;
@@ -146,8 +113,6 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
         return Stream.drain(Stream.fromEffect(askHost(step.askPermission)));
 
       if ("emit" in step) {
-        // Note that the message crosses as a line of JSON, which the SDK takes
-        // as an `SDKMessage` unchecked, just as it reads the CLI's stdout.
         const message: SDKMessage = JSON.parse(JSON.stringify(step.emit));
 
         if (message.type === "result" && step.namesNoPrompt !== true) {
@@ -171,7 +136,6 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
       return Stream.drain(Stream.fromEffect(runHook(step.stopHook)));
     };
 
-    // The CLI starts its first turn on the service's first message.
     const script = Stream.fromIterable<Step>([{ awaitPrompt: true }, ...steps]).pipe(
       Stream.flatMap(play),
     );
@@ -180,16 +144,12 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
       Stream.merge(script, prompts).pipe(Stream.interruptWhen(Deferred.await(closing))),
     );
 
-    // Note that the SDK hands out its own generator, whose return waits on the read under way,
-    // which a quiet CLI answers only once it writes again or is closed; so does this one.
     async function* read() {
       for await (const message of messages) yield message;
     }
 
     const sdkMessages = read();
 
-    // A request recorded, then answered, or held for good by a CLI that stopped answering: a race
-    // of nothing never settles.
     const answer = (): Promise<undefined> =>
       answering ? Promise.resolve(undefined) : Promise.race([]);
 
@@ -221,14 +181,12 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
     };
   };
 
-  // Started as the SDK starts the CLI: on its options, then handed its prompts once.
   const startup = async (options: Options): Promise<StartedClaudeCode> => {
     record.options = options;
 
     return { query: (prompt) => query({ prompt, options }) };
   };
 
-  /** Lets a script held at `untilReleased` go on. */
   const release = Deferred.succeed(released, undefined);
 
   const sessionChain = async () => {

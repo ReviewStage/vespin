@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
-import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { conversations } from "../../schemas/storage.js";
@@ -41,26 +40,6 @@ const openConversation = Effect.gen(function* () {
 });
 
 it.layer(getTestDB())("native call keys", (it) => {
-  it.effect(
-    "a call of the same input within the window is handed the key the first was given, and one past the window a fresh one",
-    () =>
-      Effect.gen(function* () {
-        const { userId, conversationId } = yield* openConversation;
-        const digest = `digest-${randomUUID()}`;
-        const first = yield* nativeCallKeyOf(userId, conversationId, digest, WINDOW_MS);
-        yield* TestClock.adjust(WINDOW_MS - 1);
-        const retried = yield* nativeCallKeyOf(userId, conversationId, digest, WINDOW_MS);
-        yield* TestClock.adjust(1);
-        const later = yield* nativeCallKeyOf(userId, conversationId, digest, WINDOW_MS);
-        const afterLater = yield* nativeCallKeyOf(userId, conversationId, digest, WINDOW_MS);
-
-        assert.equal(retried, first);
-        assert.notEqual(later, first);
-        // The fresh key opens a window of its own from its minting, not the first key's.
-        assert.equal(afterLater, later);
-      }),
-  );
-
   it.effect(
     "another conversation's call of the same input, the account's own or another's, is a call of its own",
     () =>

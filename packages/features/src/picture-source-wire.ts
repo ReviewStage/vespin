@@ -70,6 +70,21 @@ export const pictureSourceViewSchema = EffectSchema.Union([
 
 export type PictureSourceView = typeof pictureSourceViewSchema.Type;
 
+/**
+ * Where the loader reads every picture of the account's: the service's
+ * origin, under which each picture stands at its path (`picturePathOf`), and
+ * the headers its read carries; or why there is none, as for one picture.
+ */
+export const pictureHeaderViewSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    origin: EffectSchema.String,
+    headers: EffectSchema.Record(EffectSchema.String, EffectSchema.String),
+  }),
+  EffectSchema.Struct({ failure: EffectSchema.Literals(Object.values(PICTURE_SOURCE_FAILURE)) }),
+]);
+
+export type PictureHeaderView = typeof pictureHeaderViewSchema.Type;
+
 /** The service's path a picture is served under as its bytes. */
 export function picturePathOf(picture: PictureSourceParams): string {
   switch (picture.owner) {

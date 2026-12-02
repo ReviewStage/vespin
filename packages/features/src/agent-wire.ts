@@ -108,6 +108,8 @@ export const AGENT_BOUNDS = {
   MAX_LINE_ID_CHARS: 128,
   /** The most characters an agent's title may spell, generated or renamed: a tab's width of words. */
   MAX_TITLE_CHARS: 80,
+  /** The most characters a Manager's instructions may spell, trimmed: a guard against a paste gone wrong, never a limit anyone writing them meets. */
+  MAX_INSTRUCTIONS_CHARS: 20_000,
   /** The most characters the reason an agent was archived for may spell: a line of the archived agent's banner, never a report. */
   MAX_ARCHIVE_REASON_CHARS: 500,
   /** The most characters the words a workspace's agents are found by may spell. */
@@ -119,6 +121,8 @@ export const AGENT_BOUNDS = {
   MAX_SERVER_CHARS: 64,
   /** The most messages one page of a transcript carries; a page with fewer holds everything past its cursor as the transcript stood when it was read. */
   MESSAGES_PAGE: 200,
+  /** The most messages a transcript's newest page carries, the page a tab opens on, below which every page carries `MESSAGES_PAGE`; a device keeps no fewer of a transcript's newest messages than this across a launch, so the page that replaces them draws nothing above them. */
+  NEWEST_PAGE: 50,
   /**
    * The most characters a tool part's output, as JSON text, or a reasoning
    * part's words may spell on a transcript page a reader asked cut: past it
@@ -267,6 +271,19 @@ export const AGENT_KIND = {
 } as const;
 
 export type AgentKind = (typeof AGENT_KIND)[keyof typeof AGENT_KIND];
+
+/**
+ * What part a Manager plays for one member beyond the workspace's shared
+ * Managers: a member's Chief of Staff, their own Manager, which serves that
+ * member alone and is never listed among the shared ones. A Manager with no
+ * role is a shared one, and a coder never has one. The member it serves is
+ * kept by the service alone, never on the wire.
+ */
+export const MANAGER_ROLE = {
+  CHIEF_OF_STAFF: "chief_of_staff",
+} as const;
+
+export type ManagerRole = (typeof MANAGER_ROLE)[keyof typeof MANAGER_ROLE];
 
 /**
  * What outside the app an agent was started from, which a list marks it by:
@@ -1163,6 +1180,22 @@ export const agentRenameRequestSchema = EffectSchema.Struct({
 
 export type AgentRenameRequest = typeof agentRenameRequestSchema.Type;
 
+/** A Manager's instructions as its team writes them, trimmed and bounded; empty clears them. */
+export const managerInstructionsSchema = EffectSchema.Trim.check(
+  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS),
+);
+
+/**
+ * A Manager's instructions written whole (PATCH), which every turn's
+ * instructions carry from its next on; empty clears them. Refused for a
+ * coder, which keeps none.
+ */
+export const agentInstructionsRequestSchema = EffectSchema.Struct({
+  instructions: managerInstructionsSchema,
+});
+
+export type AgentInstructionsRequest = typeof agentInstructionsRequestSchema.Type;
+
 /**
  * Changing a Manager's face (PATCH), which every place it is drawn then
  * draws; refused as invalid for a coder, which wears none. A face another
@@ -1375,6 +1408,8 @@ export const agentSummarySchema = EffectSchema.Struct({
   kind: optionalReadingUnknown(EffectSchema.Literal(AGENT_KIND.MANAGER)),
   /** A Manager's face (`@repo/features/manager-face`), which the service picked as it was made; absent for a coder, and from a service older than it. */
   face: EffectSchema.optionalKey(managerFaceSchema),
+  /** The part a Manager plays for one member (`MANAGER_ROLE`), a Chief of Staff; absent for a shared Manager, a coder, and from a service older than it, as a role this build does not know reads. */
+  managerRole: optionalReadingUnknown(EffectSchema.Literals(Object.values(MANAGER_ROLE))),
   /** How far the reader read the agent (`read-mark.ts`), the service's instant: a Manager's chat, else its start; for a coder, carried by the task list's row alone (`listedAgentOf`), which the Inbox feed reads an agent that failed by; absent from a service older than it. */
   readThrough: EffectSchema.optionalKey(countedNumber),
   /** That the reader marked the agent unread (Mark as unread) and has not read it since, which reads it unread whoever wrote after `readThrough`; for a coder, carried by the task list's row alone; absent otherwise, and from a service older than it. */
@@ -1699,6 +1734,8 @@ const agentPageSchema = EffectSchema.Struct({
   repository: EffectSchema.NullOr(EffectSchema.String),
   /** Every repository it works in as `owner/name`, `repository` first and the rest it was started in after it; none for one with none, and absent from a service before it. */
   repositories: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  /** A Manager's instructions, as its team wrote them; absent where it has none, for a coder, and from a service before it. */
+  instructions: EffectSchema.optionalKey(EffectSchema.String),
   /** The branch checked out in its sandbox as its last turn ended, pushed or not; absent before a turn ends, where the checkout stood detached, and from a service before it. */
   branch: EffectSchema.optionalKey(EffectSchema.String),
 });
@@ -1825,8 +1862,8 @@ export type ListedAgent = typeof listedAgentSchema.Type;
  * a surface that draws an agent the list doesn't hold, such as one a link
  * names, draws it as it draws a listed one. Note that a page names no
  * automation by null where the list leaves the key out, and carries the run
- * that started it, its branch, and every repository it works in, which the
- * list's row doesn't.
+ * that started it, its branch, every repository it works in, and a
+ * Manager's instructions, which the list's row doesn't.
  */
 export function listedAgentOfPage(page: AgentPage): ListedAgent {
   const {
@@ -1834,6 +1871,7 @@ export function listedAgentOfPage(page: AgentPage): ListedAgent {
     origin: _origin,
     branch: _branch,
     repositories: _repositories,
+    instructions: _instructions,
     ...agent
   } = page;
 

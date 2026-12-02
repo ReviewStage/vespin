@@ -587,6 +587,7 @@ export {
   type ChipMenuGroup,
   MENU_CHIP_LOOK,
   MenuChip,
+  START_LAYOUT,
   StartPage,
   ToolChip,
 } from "./start-page.js";
@@ -723,6 +724,8 @@ export {
   rejectionWords,
   useAsyncAction,
 } from "./use-async-action.js";
+
+export { useSideRail } from "./use-side-rail.js";
 
 export { useWindowSizeClass } from "./use-window-size-class.js";
 

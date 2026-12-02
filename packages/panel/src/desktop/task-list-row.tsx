@@ -152,7 +152,7 @@ function OpenPullRequests({ task }: { task: TaskSummary }): React.JSX.Element | 
 /**
  * Draws a row of the task `handed` as the list holds it now, so a delivery
  * moving that task alone, as each turn of its agents does, draws this row and
- * not the list holding it (`useRecentTasks`, `useNamedTasksAtRest`); the task
+ * not the list holding it (`useNamedTasksAtRest`); the task
  * handed stands until the list holds it, as a row leaving or one not listed
  * yet does.
  */

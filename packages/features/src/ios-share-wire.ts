@@ -198,6 +198,33 @@ function workspaceRepositories(
   return [...new Set([...reached, ...(listed ?? [])])];
 }
 
+/** What the app reads back of the snapshot it last wrote: the account it was written for, and where a share might go then. */
+const keptDestinationsSchema = EffectSchema.Struct({
+  accountId: EffectSchema.String,
+  destinations: EffectSchema.optionalKey(
+    EffectSchema.Struct({
+      workspaceId: EffectSchema.String,
+      rows: EffectSchema.Array(shareDestinationSchema),
+    }),
+  ),
+});
+
+const decodeKeptDestinations = EffectSchema.decodeUnknownOption(
+  EffectSchema.fromJsonString(keptDestinationsSchema),
+);
+
+/** Where a share might go as the snapshot the app last wrote says, from its file's text; none where it does not read, holds none, or was written for another account than `accountId`. */
+export function snapshotDestinationsOf(
+  json: string,
+  accountId: string,
+): ShareDestinations | undefined {
+  const read = decodeKeptDestinations(json);
+
+  return Option.isSome(read) && read.value.accountId === accountId
+    ? read.value.destinations
+    : undefined;
+}
+
 /**
  * The snapshot the share sheet is drawn from: each of the account's
  * workspaces with the repositories it reaches, read from the account's

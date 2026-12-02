@@ -12,13 +12,6 @@ import { WireValueSchema } from "@repo/wire";
 import { Effect, Schema as EffectSchema, SchemaGetter, SchemaIssue } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 
-/**
- * settings.ts -- the settings writes a window asks of the host, declared.
- *
- * Each answers the settings as they then stand.
- */
-
-/** A setting and a value already parsed for it, which is the pair its field types. */
 export type SettingUpdatePayload = {
   [Field in AppSettingField]: {
     field: Field;
@@ -26,16 +19,9 @@ export type SettingUpdatePayload = {
   };
 }[AppSettingField];
 
-/** A payload this module has already read, carried on as it is. */
 const carried = <A>(): EffectSchema.Codec<A, A> =>
   EffectSchema.declare((_value): _value is A => true);
 
-/**
- * The one payload whose value is parsed by the field beside it. The parsed
- * value is what the payload carries, so the row receives the value its
- * field's own guard admitted rather than the one that arrived (a chord
- * normalized, say), and there is no second guard to disagree with this one.
- */
 const settingUpdatePayloadSchema = EffectSchema.Struct({
   field: EffectSchema.Literals(APP_SETTING_FIELDS),
   value: EffectSchema.optional(WireValueSchema),
@@ -55,7 +41,6 @@ const settingUpdatePayloadSchema = EffectSchema.Struct({
   }),
 );
 
-/** The settings writes, each answered by the settings' composer and by hand at the port (`act-port/settings-procedures.ts`), which names the asking window and applies the client's own side effects. */
 export const SETTINGS_ACTS = declaredActs({
   SETTING_UPDATE: hostAct({
     input: settingUpdatePayloadSchema,
@@ -68,7 +53,6 @@ export const SETTINGS_ACTS = declaredActs({
   SETTINGS_RESET: hostAct({
     input: EffectSchema.Struct({
       scope: EffectSchema.Literals(Object.values(SETTINGS_RESET_SCOPE)),
-      /** The group's fields the asking page does not draw, which the reset leaves as they stand. */
       kept: EffectSchema.Array(EffectSchema.Literals(APP_SETTING_FIELDS)),
     }),
     output: settingsUpdateResultSchema,

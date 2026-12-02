@@ -39,7 +39,7 @@ import { bumpedRevision, landedRevision } from "./writer.js";
 type MoveEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 /** How a queued row was settled. */
-export const JOURNAL_IMAGE_SETTLED = {
+const JOURNAL_IMAGE_SETTLED = {
   /** Its parts now name the pictures they were kept as. */
   REWRITTEN: "rewritten",
   /** A part read changed before the rewrite, so nothing was written and the row stays queued. */

@@ -4,11 +4,12 @@ import { Option } from "effect";
 import { test } from "vitest";
 import { TOOL_GATE, type ToolGate } from "../tool-catalog/gates.js";
 import { NO_EXPERIMENT_ON } from "../workspace-experiment-on.js";
-import { coderInstructions } from "./instructions.js";
+import { coderInstructions, managerInstructions } from "./instructions.js";
 
 /**
  * instructions.test.ts -- whom an agent is told it works for: a coder, the
- * developer who started it; a Manager, whichever member asked.
+ * developer who started it; a Manager, whichever member asked; and that
+ * its instructions close its lines.
  */
 
 const STARTER = "00000000-0000-4000-8000-000000000002";
@@ -42,5 +43,20 @@ test("a coder is told the developer it works for, and a Manager that it acts for
   assert.ok(manager.includes("act for whoever asked"));
   assert.ok(
     manager.includes(`Your starter set you up, and your tools act as them: userId \`${STARTER}\``),
+  );
+});
+
+test("a Manager's instructions close its lines as its team wrote them, and blank ones add nothing", () => {
+  const lines = managerInstructions(
+    { name: "Billing", repositories: ["acme/app"], instructions: "  Triage billing bugs first.\n" },
+    true,
+  );
+
+  assert.ok(lines.endsWith("\n<instructions>\nTriage billing bugs first.\n</instructions>"));
+  assert.ok(
+    !managerInstructions(
+      { name: "Billing", repositories: ["acme/app"], instructions: "  " },
+      true,
+    ).includes("<instructions>"),
   );
 });

@@ -210,11 +210,16 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Home
+# Note that My tasks is scrolled to the window's middle before its + is
+# pressed, because on the folded Duo the header stood at the window's foot,
+# its + under the floating New task round, which took the press and opened
+# New task (run 46859525145, light and dark).
 - scrollUntilVisible:
     element:
       text: "My tasks"
       childOf: "My tasks, [0-9]+"
     direction: DOWN
+    centerElement: true
 - tapOn: "New section"
 - assertVisible: "Create section"
 - waitForAnimationToEnd

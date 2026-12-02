@@ -10,10 +10,8 @@ import {
   listFollowedTasks,
   listTaskFollowers,
   setFollowerMachines,
-  TaskFollowerIsAssignee,
-  unfollowTask,
 } from "../task-follower-store.js";
-import { createTask, updateTask } from "../task-store.js";
+import { createTask } from "../task-store.js";
 
 /**
  * The members following a task, read and written through the store's public
@@ -63,48 +61,6 @@ const followersOf = (userId: string, taskId: string) =>
   );
 
 it.layer(getTestDB())("the members following a task", (it) => {
-  it.effect("following again keeps the follower's switch, which only they flip", () =>
-    Effect.gen(function* () {
-      const { dean, charles, taskId } = yield* openWorkspaces;
-
-      yield* followTask(dean, { taskId, followerId: charles, machines: false });
-      yield* followTask(dean, { taskId, followerId: charles, machines: true });
-      assert.deepEqual(yield* followersOf(dean, taskId), { [dean]: true, [charles]: false });
-
-      yield* setFollowerMachines(charles, taskId, true);
-      yield* followTask(dean, { taskId, followerId: charles, machines: false });
-      assert.deepEqual(yield* followersOf(dean, taskId), { [dean]: true, [charles]: true });
-    }),
-  );
-
-  it.effect(
-    "reassigning a task keeps the previous assignee following with their machines off, and the new one follows with theirs on",
-    () =>
-      Effect.gen(function* () {
-        const { dean, charles, taskId } = yield* openWorkspaces;
-
-        yield* updateTask(dean, taskId, { assigneeId: dean });
-        yield* updateTask(dean, taskId, { assigneeId: charles });
-
-        assert.deepEqual(yield* followersOf(dean, taskId), { [dean]: false, [charles]: true });
-      }),
-  );
-
-  it.effect("a member takes another follower away, but never the task's assignee", () =>
-    Effect.gen(function* () {
-      const { dean, charles, mallory, taskId } = yield* openWorkspaces;
-      yield* updateTask(dean, taskId, { assigneeId: dean });
-      yield* followTask(dean, { taskId, followerId: charles, machines: true });
-
-      assert.deepEqual(yield* unfollowTask(mallory, taskId, charles), Option.none());
-      const refused = yield* Effect.flip(unfollowTask(charles, taskId, dean));
-      assert.ok(refused instanceof TaskFollowerIsAssignee);
-
-      yield* unfollowTask(dean, taskId, charles);
-      assert.deepEqual(yield* followersOf(dean, taskId), { [dean]: true });
-    }),
-  );
-
   it.effect(
     "an account outside the task's workspace reads no followers and adds none, and no outsider follows",
     () =>

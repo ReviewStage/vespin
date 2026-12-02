@@ -1,7 +1,3 @@
-/**
- * checkout-diff.test.ts -- the turn diff script run by git itself in a repository of the test's own: what upstream brought in left out, the turn's own commits kept, and its counts read into the turn's summary.
- */
-
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -26,7 +22,6 @@ const GIT_ENV = {
   GIT_CONFIG_SYSTEM: "/dev/null",
 };
 
-/** Whoever commits upstream in these repositories: someone other than the checkout's own committer. */
 const UPSTREAM_COMMITTER = {
   GIT_AUTHOR_NAME: "Teammate",
   GIT_AUTHOR_EMAIL: "teammate@example.invalid",
@@ -40,30 +35,20 @@ afterEach(() => {
   for (const cwd of made.splice(0)) rmSync(cwd, { recursive: true });
 });
 
-/** A git command run in the repository as the checkout's own committer, or as `as` where given, its output trimmed. */
 function git(cwd: string, ...args: string[]): string {
   return gitAs(cwd, {}, ...args);
 }
 
-/** A git command run in the repository with `as` over the checkout's own committer, its output trimmed. */
 function gitAs(cwd: string, as: Readonly<Record<string, string>>, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", env: { ...GIT_ENV, ...as } }).trim();
 }
 
-/** Lines `1` to `count` of a file, each its own number, with line `at` spelled `words` where given. */
 function numbered(count: number, at?: { readonly line: number; readonly words: string }): string {
   return Array.from({ length: count }, (_, index) =>
     index + 1 === at?.line ? at.words : String(index + 1),
   ).join("\n");
 }
 
-/**
- * A turn during which the agent merged its upstream in: `origin/HEAD` moved
- * past the commit the turn started on, editing `upstream.txt` and the end of
- * `shared.txt`, and the agent merged it, then edited `agent.txt` and the
- * start of `shared.txt`. Answers the turn's diff of its snapshot to the
- * working tree, as the script reads it, by path and lines added.
- */
 function turnAcrossAMerge(upstreamAdds?: string) {
   const cwd = mkdtempSync(join(tmpdir(), "checkout-diff-"));
   made.push(cwd);
@@ -76,7 +61,6 @@ function turnAcrossAMerge(upstreamAdds?: string) {
   git(cwd, "commit", "--quiet", "-m", "first");
   git(cwd, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
   git(cwd, "update-ref", "refs/remotes/origin/main", "HEAD");
-  // Upstream moves on while the agent works on a branch of its own.
   git(cwd, "checkout", "--quiet", "-b", "upstream");
   write("upstream.txt", numbered(10, { line: 2, words: "from upstream" }));
   write("shared.txt", numbered(40, { line: 38, words: "from upstream" }));
@@ -90,10 +74,8 @@ function turnAcrossAMerge(upstreamAdds?: string) {
   gitAs(cwd, UPSTREAM_COMMITTER, "commit", "--quiet", "-am", "upstream");
   git(cwd, "update-ref", "refs/remotes/origin/main", "HEAD");
   git(cwd, "checkout", "--quiet", "-b", "agent", "main");
-  // The snapshot before the turn, committed on HEAD without moving it, as the runner takes one.
   const tree = git(cwd, "write-tree");
   const from = git(cwd, "commit-tree", tree, "-p", "HEAD", "-m", "The checkout before a turn");
-  // The turn: upstream merged in, then the agent's own edits, left uncommitted.
   git(cwd, "merge", "--quiet", "--no-edit", "refs/remotes/origin/main");
   write("agent.txt", numbered(10, { line: 3, words: "the agent's three" }));
   write(
@@ -104,7 +86,6 @@ function turnAcrossAMerge(upstreamAdds?: string) {
   return turnDiff(cwd, from);
 }
 
-/** The script's counts from the snapshot `from` to the working tree, each file by its path and lines added, as git prints them a file to a field. */
 function turnDiff(cwd: string, from: string) {
   const format: CheckoutDiffFormat = CHECKOUT_DIFF_FORMAT.NUMSTAT;
 
@@ -158,7 +139,6 @@ test("a turn that merged its upstream in names only the agent's own files, leavi
 });
 
 test("a file upstream added whose name reads as a pathspec is left out by its name alone, the agent's own file kept", () => {
-  // Note that `:/agent.txt` read as a pathspec names the root's `agent.txt`, the agent's.
   assert.deepEqual(turnAcrossAMerge(":/agent.txt"), [["agent.txt", 1]]);
 });
 
@@ -173,7 +153,6 @@ test("a commit the turn made that reached upstream, as an agent's push to the de
   git(cwd, "update-ref", "refs/remotes/origin/main", "HEAD");
   const tree = git(cwd, "write-tree");
   const from = git(cwd, "commit-tree", tree, "-p", "HEAD", "-m", "The checkout before a turn");
-  // The turn commits on main and pushes, so upstream moves to the turn's own commit.
   writeFileSync(
     join(cwd, "agent.txt"),
     `${numbered(10, { line: 3, words: "the agent's three" })}\n`,

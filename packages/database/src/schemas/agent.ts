@@ -14,6 +14,8 @@ import {
   type AgentSource,
   CONTEXT_WINDOW,
   type ContextWindow,
+  MANAGER_ROLE,
+  type ManagerRole,
 } from "@repo/features/agent-wire";
 import type { AutomationFiring } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
@@ -29,7 +31,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { createdAt, timestamptz } from "./_helpers.js";
+import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { accountProviderKey } from "./account-provider-key.js";
 import { organization, user } from "./auth.js";
 // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
@@ -146,6 +148,12 @@ import { task } from "./task.js";
  * column reads, or asked of a member first, which only a Claude Code agent
  * takes. Each launch reads it, so a change reaches the agent from its next
  * turn; its asks are `agent_approval`'s rows.
+ *
+ * `manager_role` is the part a Manager plays for one member
+ * (`MANAGER_ROLE`): a Chief of Staff, that member's own Manager, which
+ * `serves_user_id` names and which goes with that member's account; both
+ * null for a shared Manager and every coder. A member has at most one Chief
+ * of Staff in a workspace (`agent_chief_of_staff`).
  *
  * `idempotency_key` is the Start request's own key, unique per account, so a
  * network retry of one Start finds the agent it already made rather than
@@ -319,6 +327,14 @@ export const agentTable = pgTable(
     saidAt: timestamptz("said_at"),
     /** A Manager's face (`@repo/features/manager-face`), picked as it is made (`manager-faces.ts`); null for a coder. */
     face: jsonb("face").$type<ManagerFace>(),
+    /** The part a Manager plays for one member (`MANAGER_ROLE`), a Chief of Staff; null for a shared Manager and a coder. */
+    managerRole: text("manager_role").$type<ManagerRole>(),
+    /** The member a Chief of Staff serves, and goes with; null for every other agent. Kept by the service alone, never on the wire. */
+    servesUserId: text("serves_user_id").references((): AnyPgColumn => user.id, {
+      onDelete: "cascade",
+    }),
+    /** A Manager's instructions, as its team wrote them, which every turn's instructions carry; null for none, and for a coder. */
+    instructions: text("instructions"),
     /** When the developer archived the agent; null while it is not. */
     archivedAt: timestamptz("archived_at"),
     /** Who archived the agent, and why; null while it is not, and for an archive no one was recorded for. */
@@ -410,6 +426,10 @@ export const agentTable = pgTable(
     index("agent_on_branch")
       .on(sql`lower(${table.repository})`, table.branch)
       .where(sql`${table.branch} is not null`),
+    // One Chief of Staff per member per workspace (`MANAGER_ROLE`); every other agent stands outside it.
+    uniqueIndex("agent_chief_of_staff")
+      .on(table.organizationId, table.servesUserId)
+      .where(sql`${table.managerRole} = ${literal(MANAGER_ROLE.CHIEF_OF_STAFF)}`),
   ],
 );
 

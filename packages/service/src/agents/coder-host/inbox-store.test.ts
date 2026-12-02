@@ -23,6 +23,7 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openChiefOfStaff,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -495,6 +496,46 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         assert.deepEqual(
           waiting.items.map(({ id, taskId, waitsOn }) => ({ id, taskId, waitsOn })),
           [{ id: posted.id, taskId: null, waitsOn: userId }],
+        );
+      }),
+  );
+
+  it.effect(
+    "a member's Chief of Staff posts a thread its member reads, counts, and answers, which a teammate does none of, and which may wait on no teammate",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openUser;
+        const teammate = yield* openUser;
+        const workspaceId = yield* openWorkspace(userId);
+        yield* joinWorkspace(workspaceId, teammate);
+        const chief = yield* openChiefOfStaff(userId, workspaceId);
+        const agent: InboxAgent = { userId, taskId: null, agentId: chief.id };
+        const posted = yield* post(agent);
+
+        const seen = (reader: string) =>
+          Effect.gen(function* () {
+            return {
+              item: Option.isSome(yield* readInboxItem(reader, posted.id)),
+              agent: (yield* memberAgentInboxItems(reader, agent.agentId)).length,
+              account: (yield* accountItemIdsOf(reader, 0, 0)).items.length,
+            };
+          });
+
+        assert.deepEqual(
+          [yield* seen(userId), yield* seen(teammate)],
+          [
+            { item: true, agent: 1, account: 1 },
+            { item: false, agent: 0, account: 0 },
+          ],
+        );
+        assert.ok(Option.isNone(yield* answerDone(teammate, posted)));
+        assert.deepEqual(
+          yield* postInboxThread(agent, {
+            ...SETTINGS,
+            key: "for-teammate",
+            addresseeId: teammate,
+          }),
+          Result.fail(INBOX_POST_REFUSAL.ADDRESSEE_CANNOT_SEE),
         );
       }),
   );

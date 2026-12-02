@@ -1,14 +1,3 @@
-/**
- * allowed-commands-procedures.ts -- the shell commands a member always allows their coding agents to run unasked: listed, added by hand, edited, and removed.
- *
- * Each resolves the caller before it touches a row, and every row it
- * touches is the caller's own, so no member reads, adds to, or removes from
- * another's list, and an edit of another's command changes nothing. An add by hand names no agent and refuses one past the
- * list's bound (`allowed-commands-full`); a prefix already kept answers the
- * list as it stands. Every answer is the list as it then stands. Nothing of
- * a command is counted, traced, or logged here.
- */
-
 import {
   ALLOWED_COMMAND_ADDED,
   type AllowedCommandRow,
@@ -29,12 +18,10 @@ import {
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 
-/** What the commands' procedures reach beyond the store: who the bearer is. */
 export interface AllowedCommandsProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-/** The member's list as the wire answers it. */
 function answerOf(rows: readonly AllowedCommandRow[]): AllowedCommandsAnswer {
   return {
     commands: rows.map((row) => ({

@@ -306,6 +306,12 @@ patchedDependencies:
 # the bar stays hidden while a screen with `hidesBottomBarWhenPushed` is on
 # top (`apps/mobile/src/tab-stack.tsx`). Delete the fifth once a
 # react-native-screens release moves a tab's bar for its stack's screens.
+# And a bar menu's item is handed to native by its place alone (`menuId`),
+# which a tap hands back and JavaScript looks up among the items as they stand
+# then, so a tap on a menu still open from before an update ran whatever item
+# stood at that place now, such as Run where the reader pressed Stop; the patch
+# puts the item's title in its id, so a stale tap matches nothing. Delete the
+# sixth when a release tells a menu's items apart by more than their place.
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 #
 # `@expo/ui` 58.0.27's `Image` colors a symbol only through a `foregroundStyle`

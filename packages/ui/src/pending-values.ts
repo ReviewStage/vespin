@@ -19,7 +19,7 @@ import { Duration } from "effect";
  */
 
 /** How long a value given here may stand over a view that has not carried it. */
-export const PENDING_LIMIT = Duration.seconds(30);
+const PENDING_LIMIT = Duration.seconds(30);
 
 /** A value a press gave something, until the view answers it. */
 export interface PendingValue<V> {
@@ -118,9 +118,4 @@ export function pendingSettled<K, V>(
   }
 
   return changed ? next : held;
-}
-
-/** What each pending value draws, by what it names. */
-export function pendingShown<K, V>(held: PendingValues<K, V>): ReadonlyMap<K, V> {
-  return new Map([...held].map(([key, pending]) => [key, pending.value] as const));
 }

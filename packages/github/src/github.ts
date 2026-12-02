@@ -1,34 +1,3 @@
-/**
- * github.ts -- the `GitHub` service: every request to GitHub's API, as the App, an installation, or a member, sent through one Octokit per identity and run as an Effect.
- *
- * Octokit is the client, configured only through its documented options:
- * `@octokit/auth-app` signs the App's JWT and mints installation tokens,
- * kept in its own per-instance cache by installation, repositories, and
- * permissions, and never by member, since an installation token is the same
- * token whoever asked. `@octokit/plugin-throttling` is GitHub's request
- * guidance as Octokit implements it: requests are queued per identity
- * (`throttle.id`), one out at a time (`throttle.global`, a group of
- * `maxConcurrent: 1`, since GitHub asks for serial requests), with its
- * defaults otherwise: a second between writes and between GraphQL requests,
- * three between requests that notify, two between searches, and a GraphQL
- * `RATE_LIMITED` read even under a 200. Its rate-limit handlers hold the
- * identity (`github-rate.ts`) and answer `false`, so nothing is retried
- * inside a request and the caller reads `GitHubRateLimited`. The plugin's
- * queues are the instance's alone; the holds are every instance's, through
- * `GitHubHoldStore`, and Bottleneck's Redis clustering is not used.
- *
- * Inside the throttle's queue, so a request that waited behind a refusal is
- * not sent after it, a hook of this module's own (`conduct`) refuses a
- * request while a hold stands on its identity, reads GitHub's counters off
- * every answer for the refusal's log line, and holds for a rate-limit refusal
- * the throttle does not read as one: a 429 or a 403 with `retry-after` that
- * names neither a secondary limit nor an empty quota.
- *
- * Every request leaves through `githubFetch`, on the `HttpClient` the layer
- * was built over, under the fiber context of the call that asked; a token
- * mint the auth strategy sends on its own leaves under the layer's.
- */
-
 import { createHash } from "node:crypto";
 import { createAppAuth, type InstallationAuthOptions } from "@octokit/auth-app";
 import { Octokit, type OctokitOptions } from "@octokit/core";
@@ -74,10 +43,8 @@ import {
   refused,
 } from "./github-rate.js";
 
-/** The REST API version every request names (https://docs.github.com/en/rest/about-the-rest-api/api-versions). */
 const API_VERSION = "2022-11-28";
 
-/** The member identities an instance keeps state for, least recently used first out. */
 const MEMBERS_KEPT = 128;
 
 const STATUS = {
@@ -89,59 +56,45 @@ const STATUS = {
   FIRST_SERVER_ERROR: 500,
 } as const;
 
-/** GitHub's GraphQL error types the failure union reads. */
 const GRAPHQL_ERROR = {
   RATE_LIMITED: "RATE_LIMITED",
   NOT_FOUND: "NOT_FOUND",
   FORBIDDEN: "FORBIDDEN",
 } as const;
 
-/** The words of a rate-limit refusal that sends neither header, and of a secondary limit, as the throttle reads it. */
 const RATE_LIMIT_WORDS = /rate limit/iu;
 const SECONDARY_LIMIT_WORDS = /\bsecondary rate\b/iu;
 
-/** A `link` header naming a next page (https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api). */
 const NEXT_PAGE = /rel="next"/u;
 
-/** The header GitHub answers a token not authorized for an organization's SAML SSO with. */
 const SSO_HEADER = "x-github-sso";
 
 const GRAPHQL_RESOURCE = "graphql";
 
-/** GitHub's OAuth endpoints, on github.com rather than the API (https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens). */
 const OAUTH_BASE_URL = "https://github.com";
 const OAUTH_TOKEN_ROUTE = "POST /login/oauth/access_token";
 const REFRESH_GRANT = "refresh_token";
 
 const MintedToken = Schema.Struct({ token: Schema.String, expiresAt: Schema.String });
 
-/** The App the layer acts as. `userAgent` names the deployment to GitHub, as GitHub asks every client to. */
 export interface GitHubAppOptions {
   readonly appId: number | string;
   readonly privateKey: Redacted.Redacted<string>;
   readonly userAgent: string;
-  /**
-   * The throttle's spacing groups, where they are not the plugin's own: the
-   * plugin's documented `write`, `search`, and `notifications` options. A test
-   * hands groups with no `minTime`, since the plugin spaces on real time.
-   */
   readonly throttleGroups?: GitHubThrottleGroups;
 }
 
-/** The throttle's spacing groups, as `@octokit/plugin-throttling` takes them. */
 export interface GitHubThrottleGroups {
   readonly write?: Bottleneck.Group;
   readonly search?: Bottleneck.Group;
   readonly notifications?: Bottleneck.Group;
 }
 
-/** An installation token to hand to something outside the module, such as `git`, and when GitHub expires it. */
 export interface InstallationToken {
   readonly token: Redacted.Redacted<string>;
   readonly expiresAt: Date;
 }
 
-/** An installation token's reach: the installation, and the repositories and permissions it is minted for, all of them where left out. */
 export interface InstallationGrant {
   readonly installationId: number;
   readonly repositoryIds?: ReadonlyArray<number>;
@@ -149,50 +102,36 @@ export interface InstallationGrant {
   readonly permissions?: Readonly<Record<string, string>>;
 }
 
-/** The App's OAuth client: the credentials its user access tokens are exchanged, refreshed, and revoked under. */
 export interface GitHubOAuthClient {
   readonly clientId: string;
   readonly clientSecret: Redacted.Redacted<string>;
 }
 
-/** What a web flow's return hands back to exchange: its code, the `redirect_uri` it was asked with, and its PKCE verifier. */
 export interface GitHubWebFlowCode {
   readonly code: string;
   readonly redirectUrl: string;
   readonly codeVerifier: string;
 }
 
-/** What of a user's authorization of the App a revocation takes: one access token, or the whole grant (https://docs.github.com/en/rest/apps/oauth-applications). */
 export const AUTHORIZATION_PART = { TOKEN: "token", GRANT: "grant" } as const;
 
 export type AuthorizationPart = (typeof AUTHORIZATION_PART)[keyof typeof AUTHORIZATION_PART];
 
-/**
- * The App's OAuth endpoints under its client credentials. The token
- * endpoint answers a refusal with a 200 and an `error` in its body
- * (https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app),
- * so its answer is handed back whole for the caller to read.
- */
 export interface GitHubOAuth {
-  /** A web flow's code exchanged for a user access token. */
   readonly exchangeCode: (flow: GitHubWebFlowCode) => Effect.Effect<GitHubAnswer, GitHubFailure>;
-  /** An expiring user access token refreshed for a new pair. */
   readonly refreshToken: (
     refreshToken: Redacted.Redacted<string>,
   ) => Effect.Effect<GitHubAnswer, GitHubFailure>;
-  /** A user access token, or the grant it names, revoked. */
   readonly revoke: (
     token: Redacted.Redacted<string>,
     part: AuthorizationPart,
   ) => Effect.Effect<void, GitHubFailure>;
 }
 
-/** An answer of GitHub's, as far as its body. */
 export interface GitHubAnswer {
   readonly data: unknown;
 }
 
-/** A value a GraphQL document's variables hold. */
 export type GraphqlVariable =
   | string
   | number
@@ -201,7 +140,6 @@ export type GraphqlVariable =
   | ReadonlyArray<GraphqlVariable>
   | { readonly [name: string]: GraphqlVariable };
 
-/** The keys of a listing's page that are not its items, as Octokit's paginator leaves them out. */
 type PageMetadataKey =
   | "total_count"
   | "incomplete_results"
@@ -210,7 +148,6 @@ type PageMetadataKey =
 
 type PageData<R extends keyof PaginatingEndpoints> = PaginatingEndpoints[R]["response"]["data"];
 
-/** One item of a listing: the page's array, or the one array a wrapped page holds. */
 export type GitHubPageItem<R extends keyof PaginatingEndpoints> =
   PageData<R> extends ReadonlyArray<infer Item>
     ? Item
@@ -218,63 +155,36 @@ export type GitHubPageItem<R extends keyof PaginatingEndpoints> =
       ? Item
       : never;
 
-/** One page of a listing as the paginator answers it: its items, and the `link` naming the next. */
 interface PageOf<Item> {
   readonly data: ReadonlyArray<Item>;
   readonly headers: { readonly link?: string };
 }
 
-/** How far a listing is read: never past `maxPages`, and no further than the items read are `enough`. */
 export interface GitHubPaging<Item> {
   readonly maxPages: number;
   readonly enough?: (items: ReadonlyArray<Item>) => boolean;
 }
 
-/**
- * What a request names beside its route's own parameters: the headers it
- * adds, such as an `accept` naming one of GitHub's media types
- * (https://docs.github.com/en/rest/using-the-rest-api/getting-started-with-the-rest-api#media-types),
- * as Octokit's `headers` request option takes them; and, for an answer read
- * as bytes, such as a file's raw contents or an archive, Octokit's
- * `request.parseSuccessResponseBody: false`, which leaves a successful
- * answer's `data` its unread body stream.
- */
 export interface GitHubRequestOptions {
   readonly headers?: Readonly<Record<string, string>>;
   readonly parseSuccessResponseBody?: false;
 }
 
-/** One identity's requests to GitHub. Answers are typed by Octokit's route table and decoded by the caller. */
 export interface GitHubClient {
   readonly request: <R extends keyof Endpoints>(
     route: R,
     parameters?: Endpoints[R]["parameters"] & GitHubRequestOptions,
   ) => Effect.Effect<Endpoints[R]["response"], GitHubFailure>;
-  /**
-   * Every item of a listing, following GitHub's `link` headers, or as many
-   * as are `enough` for the caller. A listing whose `link` still names a next
-   * page after `maxPages` did not end, and fails as unreadable rather than
-   * answering the part of it read.
-   */
   readonly paginate: <R extends keyof PaginatingEndpoints>(
     route: R,
     parameters: PaginatingEndpoints[R]["parameters"] & GitHubRequestOptions,
     options: GitHubPaging<GitHubPageItem<R>>,
   ) => Effect.Effect<ReadonlyArray<GitHubPageItem<R>>, GitHubFailure>;
-  /** A GraphQL document's `data`, decoded by `schema`. */
   readonly graphql: <A>(
     document: string,
     variables: Readonly<Record<string, GraphqlVariable>>,
     schema: Schema.Decoder<A>,
   ) => Effect.Effect<A, GitHubFailure>;
-  /**
-   * A GraphQL document's `data` where GitHub answered any, decoded by
-   * `schema`, beside the errors it answered with: what a document of
-   * several parts reads, one of which may fail alone, as Octokit's
-   * `GraphqlResponseError` carries the partial `data`
-   * (https://github.com/octokit/graphql.js#partial-responses). A rate limit
-   * still fails, as `graphql` fails it.
-   */
   readonly graphqlPartial: <A>(
     document: string,
     variables: Readonly<Record<string, GraphqlVariable>>,
@@ -282,13 +192,11 @@ export interface GitHubClient {
   ) => Effect.Effect<GraphqlPartial<A>, GitHubFailure>;
 }
 
-/** One error of a GraphQL answer: GitHub's type for it, where it named one, and its words. */
 export interface GraphqlError {
   readonly type?: string;
   readonly message: string;
 }
 
-/** A GraphQL answer read as far as it went: its data, none where GitHub answered none, and its errors. */
 export interface GraphqlPartial<A> {
   readonly data: A | undefined;
   readonly errors: ReadonlyArray<GraphqlError>;
@@ -296,12 +204,6 @@ export interface GraphqlPartial<A> {
 
 const HeaderValue = Schema.Union([Schema.String, Schema.Number, Schema.Undefined]);
 
-/**
- * What an Octokit call rejects with, as far as the module reads it: a
- * `RequestError`'s status, message, and answer headers; a GraphQL answer's
- * errors, on Octokit's `GraphqlResponseError` or the throttle's own error for
- * a 200; or the module's own refusal of a held request.
- */
 const Rejection = Schema.Struct({
   message: Schema.optional(Schema.String),
   status: Schema.optional(Schema.Number),
@@ -329,16 +231,12 @@ type Rejection = typeof Rejection.Type;
 
 const decodeRejection = Schema.decodeUnknownOption(Rejection);
 
-/** What a rejection that is no object reads as: nothing GitHub said. */
 const UNREAD_REJECTION: Rejection = { message: "GitHub request failed" };
 
-/** A GraphQL error, as far as its type. */
 const TypedError = Schema.Struct({ type: Schema.String });
 
-/** A GraphQL error as far as GitHub's own words. */
 const SaidError = Schema.Struct({ message: Schema.String });
 
-/** A REST refusal's body as far as GitHub's own words: its message, and each error's, or the field and code it names. */
 const SaidRefusal = Schema.Struct({
   message: Schema.String,
   errors: Schema.optional(
@@ -352,7 +250,6 @@ const SaidRefusal = Schema.Struct({
   ),
 });
 
-/** A REST refusal's words: its message, then each error's message, or the field and code it names where it says none (`base invalid`). */
 function refusalWords(refusal: typeof SaidRefusal.Type): ReadonlyArray<string> {
   const details = (refusal.errors ?? []).flatMap((error) => {
     if (error.message !== undefined) return [error.message];
@@ -364,19 +261,15 @@ function refusalWords(refusal: typeof SaidRefusal.Type): ReadonlyArray<string> {
   return [refusal.message, ...details];
 }
 
-/** A GraphQL answer's errors where it named none. */
 const NO_GRAPHQL_ERRORS: ReadonlyArray<unknown> = [];
 
-/** A GraphQL error as a partial answer carries it. */
 const PartialError = Schema.Struct({
   type: Schema.optionalKey(Schema.String),
   message: Schema.String,
 });
 
-/** An answer's data that names errors, as GraphQL answers do. */
 const ErroredData = Schema.Struct({ errors: Schema.Array(Schema.Unknown) });
 
-/** What `conduct` is handed for one identity: run before each send, and after each answer or refusal. */
 interface Conduct {
   readonly before: () => Promise<void>;
   readonly answered: (headers: AnswerHeaders) => Promise<void>;
@@ -389,18 +282,12 @@ declare module "@octokit/core" {
   }
 }
 
-/** The per-call `request` options Octokit takes: the fetch to send on, the signal that aborts it, and whether a successful body is left unread. */
 interface CallOptions {
   readonly fetch: ReturnType<typeof githubFetch>;
   readonly signal: AbortSignal;
   readonly parseSuccessResponseBody?: false;
 }
 
-/**
- * The module's own plugin, named before the throttle so its hook runs
- * inside the throttle's queue, after the request's turn came: refuse while
- * held, and read every answer and refusal.
- */
 function conduct(octokit: Octokit, options: OctokitOptions): Record<string, never> {
   const handed = options.conduct;
 
@@ -431,7 +318,6 @@ const GitHubOctokit = Octokit.plugin(paginateRest, conduct, throttling);
 
 type GitHubOctokitInstance = InstanceType<typeof GitHubOctokit>;
 
-/** The status, headers, and message of a rejection GitHub answered, where GitHub answered one. */
 function refusalOf(
   rejection: Rejection,
 ): { status: number; headers: AnswerHeaders; message: string } | undefined {
@@ -444,7 +330,6 @@ function refusalOf(
   };
 }
 
-/** The GraphQL errors a rejection carries. */
 function graphqlErrors(rejection: Rejection): ReadonlyArray<unknown> {
   return (
     rejection.errors ??
@@ -455,12 +340,6 @@ function graphqlErrors(rejection: Rejection): ReadonlyArray<unknown> {
   );
 }
 
-/**
- * GitHub's own words for a rejection, which a caller may show the member:
- * its GraphQL errors' messages, or its REST refusal's `message`, rather than
- * Octokit's, which adds a preamble, the errors' JSON, and a documentation
- * link; Octokit's where GitHub said none.
- */
 function wordsOf(rejection: Rejection): string {
   const said = [
     ...graphqlErrors(rejection).flatMap((each) =>
@@ -478,7 +357,6 @@ function wordsOf(rejection: Rejection): string {
   return said.length > 0 ? said.join(" ") : (rejection.message ?? UNREAD_REJECTION.message ?? "");
 }
 
-/** The GraphQL error types a rejection carries. */
 function graphqlErrorTypes(rejection: Rejection): ReadonlyArray<string> {
   return graphqlErrors(rejection).flatMap((each) =>
     Option.match(Schema.decodeUnknownOption(TypedError)(each), {
@@ -488,7 +366,6 @@ function graphqlErrorTypes(rejection: Rejection): ReadonlyArray<string> {
   );
 }
 
-/** Whether a refusal is GitHub's for a rate limit, as GitHub says it is. */
 function rateLimitRefusal(status: number, headers: AnswerHeaders, message: string): boolean {
   if (status === STATUS.TOO_MANY_REQUESTS) return true;
 
@@ -501,19 +378,16 @@ function rateLimitRefusal(status: number, headers: AnswerHeaders, message: strin
   );
 }
 
-/** Whether the throttle's own handlers read the refusal, and so hold for it. */
 function throttleReads(headers: AnswerHeaders, message: string): boolean {
   return SECONDARY_LIMIT_WORDS.test(message) || String(headers["x-ratelimit-remaining"]) === "0";
 }
 
-/** The `retry-after` GitHub named, where it named one in seconds. */
 function retryAfterOf(headers: AnswerHeaders): Duration.Duration | undefined {
   const seconds = Number(headers["retry-after"]);
 
   return Number.isInteger(seconds) && seconds >= 0 ? Duration.seconds(seconds) : undefined;
 }
 
-/** What an Octokit call's rejection means, as the failure union says it. */
 function failureOf(rejection: Rejection, identity: GitHubIdentityKind, now: number): GitHubFailure {
   if (rejection.held !== undefined) {
     return new GitHubRateLimited({
@@ -533,7 +407,6 @@ function failureOf(rejection: Rejection, identity: GitHubIdentityKind, now: numb
 
   if (types.includes(GRAPHQL_ERROR.FORBIDDEN)) return new GitHubForbidden({ message });
 
-  // Note that a GraphQL answer's errors need name no type, as a refused mutation's do not.
   if (graphqlErrors(rejection).length > 0) return new GitHubRejected({ status: 200, message });
   const refusal = refusalOf(rejection);
 
@@ -546,7 +419,6 @@ function failureOf(rejection: Rejection, identity: GitHubIdentityKind, now: numb
     const exhausted = String(headers["x-ratelimit-remaining"]) === "0" && Number.isFinite(reset);
     const retryAfter = retryAfterOf(headers);
 
-    // Note that GitHub's `retry-after` is when it may be asked again too, counted from the refusal.
     const resetsAt = exhausted
       ? new Date(reset * 1000)
       : retryAfter === undefined
@@ -575,7 +447,6 @@ function failureOf(rejection: Rejection, identity: GitHubIdentityKind, now: numb
   return new GitHubRejected({ status, message });
 }
 
-/** The App's identity, an installation's, and each member's, as this instance knows them. */
 interface Identities {
   readonly app: IdentityState;
   readonly installations: Map<number, IdentityState>;
@@ -623,7 +494,6 @@ function memberIdentity(identities: Identities, digest: string): IdentityState {
   const state =
     identities.members.get(digest) ?? identityState({ kind: IDENTITY_KIND.MEMBER, digest });
 
-  // Note that a member asked again moves to the back, so the least recently asked goes first.
   identities.members.delete(digest);
   identities.members.set(digest, state);
 
@@ -635,14 +505,12 @@ function memberIdentity(identities: Identities, digest: string): IdentityState {
   return state;
 }
 
-/** What `auth-app` is asked for a grant's token. */
 function mintingFor(grant: InstallationGrant): InstallationAuthOptions {
   const minting: InstallationAuthOptions = {
     type: "installation",
     installationId: grant.installationId,
   };
 
-  // Note that the arrays are copied, because auth-app sorts what it is handed in place.
   if (grant.repositoryIds !== undefined) minting.repositoryIds = [...grant.repositoryIds];
 
   if (grant.repositoryNames !== undefined) minting.repositoryNames = [...grant.repositoryNames];
@@ -652,16 +520,10 @@ function mintingFor(grant: InstallationGrant): InstallationAuthOptions {
   return minting;
 }
 
-/** A token for the grant from the App's `auth-app`: its cached one while it has time left, else one minted as the App. */
 async function minted(app: GitHubOctokitInstance, grant: InstallationGrant, refresh = false) {
   return Schema.decodeUnknownSync(MintedToken)(await app.auth({ ...mintingFor(grant), refresh }));
 }
 
-/**
- * The installation auth strategy: each request carries a token for the
- * grant, minted and cached by the App's own `auth-app`, whose mint is sent
- * as the App, through the App's Octokit.
- */
 function installationAuth(app: GitHubOctokitInstance, grant: InstallationGrant) {
   const authenticate = () => minted(app, grant);
 
@@ -682,7 +544,6 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
   const layerContext = yield* Effect.context<GitHubHoldStore>();
   const run = Effect.runPromiseWith(layerContext);
   const identities = identitiesOf();
-  // Note that the group is the instance's, so every identity's queue is one request out at a time.
   const global = new Bottleneck.Group({ maxConcurrent: 1 });
 
   const warn = (message: string) => {
@@ -714,7 +575,6 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
 
   const throttleFor = (state: IdentityState): ThrottlingOptions => {
     const throttle: ThrottlingOptions & { global: Bottleneck.Group } = {
-      // Note that Bottleneck keys its queues by a string alone, so the identity is written as its JSON.
       id: JSON.stringify(state.identity),
       global,
       onRateLimit: (retryAfter, endpoint) =>
@@ -725,7 +585,6 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
         ),
     };
 
-    // Note that a group left out is the plugin's own, so its default spacing stands.
     if (options.throttleGroups?.write !== undefined) throttle.write = options.throttleGroups.write;
 
     if (options.throttleGroups?.search !== undefined)
@@ -748,7 +607,6 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
       throttle: throttleFor(state),
     });
 
-  /** One call on Octokit as an Effect, sent on the caller's fiber context, its rejection read as the failure union says it. */
   const sent = <A>(
     kept: Kept,
     identity: GitHubIdentityKind,
@@ -767,7 +625,6 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
       ),
     );
 
-  /** One call as an identity. */
   const called = <A>(state: IdentityState, send: (request: CallOptions) => Promise<A>) =>
     sent(state.kept, state.identity.kind, send);
 
@@ -809,7 +666,6 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
           // SAFETY: a route's parameters are the request parameters Octokit merges into its endpoint; its index signature cannot be seen through the generic `R`.
           const firstPage = octokit.request.endpoint.merge(route, parameters as RequestParameters);
 
-          // Note that the paginator sends every page as its `method`, `url`, and `headers` alone, so the call's fetch and signal ride on the request method it is handed.
           const listing = iterate(octokit.request.defaults({ request }), firstPage);
 
           for await (const page of listing) {
@@ -851,7 +707,6 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
               const errors = graphqlErrors(rejection);
               const limited = graphqlErrorTypes(rejection).includes(GRAPHQL_ERROR.RATE_LIMITED);
 
-              // Note that only an answer GitHub gave with errors is partial; a refusal or a limit fails as `graphql` fails.
               if (errors.length === 0 || limited || rejection.status !== undefined) throw error;
 
               return { data: rejection.data, errors };
@@ -872,7 +727,6 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
       ),
   });
 
-  // Note that the OAuth endpoints answer no identity's API quota, so they go outside every throttle and hold, and keep no answers.
   const oauthOctokit = new Octokit({ userAgent: options.userAgent, log });
 
   const oauth = (credentials: GitHubOAuthClient): GitHubOAuth => {
@@ -943,7 +797,6 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
         const now = yield* Clock.currentTimeMillis;
         const least = minimumLifetime === undefined ? 0 : Duration.toMillis(minimumLifetime);
 
-        // Note that a token with too little time left is minted afresh, which replaces it in the cache `asInstallation` signs from.
         const token =
           Date.parse(cached.expiresAt) - now >= least
             ? cached
@@ -961,31 +814,19 @@ const make = Effect.fnUntraced(function* (options: GitHubAppOptions) {
   });
 });
 
-/** Every request the deployment sends GitHub's API, as the App, an installation, or a member. */
 export class GitHub extends Context.Service<
   GitHub,
   {
-    /** As the App itself, by its JWT: the App's installations and their token mints. */
     readonly asApp: GitHubClient;
-    /** As one installation, by a token for the grant. */
     readonly asInstallation: (grant: InstallationGrant) => GitHubClient;
-    /** As a member, by the token the caller hands in. */
     readonly asMember: (token: Redacted.Redacted<string>) => GitHubClient;
-    /**
-     * A token for the grant to hand outside the module: the one `asInstallation`
-     * signs with, reused while it has time left, else minted as the App under
-     * the App's hold and throttle; one with less than `minimumLifetime` left
-     * is minted afresh.
-     */
     readonly installationToken: (
       grant: InstallationGrant,
       options?: { readonly minimumLifetime?: Duration.Duration },
     ) => Effect.Effect<InstallationToken, GitHubFailure>;
-    /** The App's OAuth endpoints, under the client credentials given. */
     readonly oauth: (client: GitHubOAuthClient) => GitHubOAuth;
   }
 >()("@repo/github/GitHub") {
-  /** The service for one App, built once per instance over the instance's `HttpClient` and the shared holds. */
   static readonly layer = (
     options: GitHubAppOptions,
   ): Layer.Layer<GitHub, never, HttpClient.HttpClient | GitHubHoldStore> =>

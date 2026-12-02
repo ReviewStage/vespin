@@ -54,14 +54,18 @@ import {
   Exit,
   Fiber,
   Layer,
-  Option,
   Predicate,
   Scope,
   Stream,
   SubscriptionRef,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { type AppManagerChats, type AppTranscript, OWN_TRANSCRIPT } from "./app-state.js";
+import {
+  type AppAccountPreferences,
+  type AppManagerChats,
+  type AppTranscript,
+  OWN_TRANSCRIPT,
+} from "./app-state.js";
 import type { KeptModels } from "./compose-agents.js";
 import { INBOX_CHANGE, INBOX_KEEPING, INBOX_THREAD, placedRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
@@ -98,6 +102,7 @@ import {
   WAITING,
   WORKSPACE_ID,
 } from "./testing/agents-subject.js";
+import { localPlatform, localStore } from "./testing/local-store.js";
 import type { PolledLive } from "./testing/polled-live.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 import { HELD_TRANSCRIPTS } from "./transcript-follow.js";
@@ -715,6 +720,40 @@ it.effect(
 );
 
 it.effect(
+  "the window's rows drawing messages older than the newest page told never join them after its newest, so the window stays in order and a launch keeps the newest page, while one an older page laid on the transcript is still told as it moves",
+  () =>
+    Effect.gen(function* () {
+      const { acts, held, sealTranscript, pageNow: script, pageNewest, live } = yield* subject();
+      sealTranscript(LIVE_ANSWERED);
+      pageNewest({ ...newestPage("3:0", "", "40"), messages: [said(3, "Sending the invites.")] });
+      script(pageNow("3:0", { holds: true }));
+      yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      transcriptRows(live, 3);
+      yield* settled;
+      // The reader scrolls back, and an older page lays the first message on the transcript shown.
+      yield* acts.AGENTS_TRANSCRIPT_OLDER({ ...FOLLOWED, before: "40" });
+      assert.deepEqual(ids(held().at(-1)), ["m-1", "m-3"]);
+
+      // The live read's first rows are the newest it holds, the page's message among them and two older than it.
+      const rows = [
+        windowRow(1, "Still reading the invites."),
+        windowRow(2, "Writing the invites."),
+        windowRow(3, "Sending the invites."),
+      ];
+
+      live.transcript.set({
+        window: rows.map((each) => each.row),
+        windowParts: rows.map((each) => each.part),
+      });
+      yield* nextPoll;
+
+      assert.deepEqual(ids(held().at(-1)), ["m-1", "m-3"]);
+      assert.deepEqual(held().at(-1)?.messages[0], said(1, "Still reading the invites."));
+    }),
+);
+
+it.effect(
   "a line of the developer's that lands awaiting its turn after a stopped turn is laid with the agent at work, never under the stopped turn's word",
   () =>
     Effect.gen(function* () {
@@ -1112,9 +1151,6 @@ it.effect(
     }),
 );
 
-/** The platform a local database stands on here: Node's SQLite over a disk of the test's own. */
-const localPlatform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
-
 /** Dana's local database over `stateRoot` opened as a sign-in opens it, laying back `harness`'s refused messages. */
 function signedInLocal(
   stateRoot: string,
@@ -1125,16 +1161,6 @@ function signedInLocal(
     const local = yield* localCopy(yield* sqliteBackend(stateRoot)).pipe(Scope.provide(scope));
     yield* local.open("user-dana", harness.refused);
     yield* settled;
-
-    return { local, quit: Scope.close(scope, Exit.void) };
-  });
-}
-
-/** The account's local store on `stateRoot`, not yet opened, so a composer can be handed its held reads' store before its sign-in opens it. */
-function localStore(stateRoot: string) {
-  return Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    const local = yield* localCopy(yield* sqliteBackend(stateRoot)).pipe(Scope.provide(scope));
 
     return { local, quit: Scope.close(scope, Exit.void) };
   });
@@ -2183,36 +2209,46 @@ function chatRow(seq: number) {
   };
 }
 
+/** One Manager thread the reader wrote the root of, with one reply, unread, as the threads read's rows deliver it. */
+function oneManagerThread() {
+  const root = { ...chatRow(1), authorKind: "person", authorUserId: "user-dana" };
+  const reply = { ...chatRow(2), threadRoot: root.id };
+
+  const thread = {
+    agentId: AGENT_ID,
+    rootId: root.id,
+    rootSeq: 1,
+    latestSeq: 2,
+    replyCount: 1,
+    managerTitle: "Release manager",
+    managerFace: null,
+    lastActivityAt: 2,
+    unread: true,
+    readThrough: null,
+    markedUnread: false,
+    remindAt: null,
+    remindThrough: null,
+  };
+
+  return {
+    root,
+    reply,
+    rows: {
+      threads: [thread],
+      messages: [root, reply].map((message) => ({ ...message, agentId: AGENT_ID })),
+    },
+  };
+}
+
 it.effect(
   "draws a thread's look and reminder on its row of the account's Manager threads as each is sent, before the read carries it",
   () =>
     Effect.gen(function* () {
       const { acts, asked, live, managerThreads } = yield* subject();
-      const root = { ...chatRow(1), authorKind: "person", authorUserId: "user-dana" };
-      const reply = { ...chatRow(2), threadRoot: root.id };
-
-      const thread = {
-        agentId: AGENT_ID,
-        rootId: root.id,
-        rootSeq: 1,
-        latestSeq: 2,
-        replyCount: 1,
-        managerTitle: "Release manager",
-        managerFace: null,
-        lastActivityAt: 2,
-        unread: true,
-        readThrough: null,
-        markedUnread: false,
-        remindAt: null,
-        remindThrough: null,
-      };
-
+      const { root, reply, rows } = oneManagerThread();
       const drawn = () => managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0];
 
-      live.managerThreads.set({
-        threads: [thread],
-        messages: [root, reply].map((message) => ({ ...message, agentId: AGENT_ID })),
-      });
+      live.managerThreads.set(rows);
       yield* acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
       assert.equal(drawn()?.unread, true);
@@ -2503,7 +2539,10 @@ it.effect(
       const second = yield* localStore(stateRoot);
       const after = yield* subject({ held: second.local.held });
       yield* second.local.open("user-dana", after.refused);
-      yield* after.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      const window = yield* Scope.make();
+      yield* after.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID }).pipe(
+        Scope.provide(window),
+      );
       yield* settled;
       assert.deepEqual(seqsOf(after)?.slice(0, 2), [50, 49]);
       assert.equal(opened(after)?.kept, true);
@@ -2524,7 +2563,10 @@ it.effect(
       yield* TestClock.adjust("30 seconds");
       yield* settled;
       assert.equal(opened(after)?.rows, undefined);
-      yield* TestClock.adjust("2 seconds");
+      yield* TestClock.adjust("10 seconds");
+      // Note that the window lets the chat go before the quit, as leaving it does, so its let-go keep runs on the open database.
+      yield* Scope.close(window, Exit.void);
+      yield* settled;
       yield* second.quit;
 
       const third = yield* localStore(stateRoot);
@@ -2538,6 +2580,324 @@ it.effect(
       yield* settled;
       assert.equal(opened(later)?.rows, undefined);
       yield* third.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+// Note that the regression this catches is an agent's own read kept on the phone holding the run that started it, its prompt and its webhook's payload, which no page draws from what was kept.
+it.effect(
+  "an agent's own read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, without the run that started it",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const { origin: _origin, ...withoutOrigin } = PAGE;
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID }), settled),
+      );
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      yield* after.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+
+      const tellings = after
+        .shownAgents()
+        .map((told) => (isRecord(told) ? told[AGENT_ID] : undefined));
+
+      assert.deepEqual(
+        tellings.find((read) => isRecord(read) && read.kept === true),
+        { rows: withoutOrigin, kept: true },
+      );
+      assert.deepEqual(tellings.at(-1), { rows: PAGE });
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+// Note that the regression this catches is the reader's own model pick on an agent the list doesn't hold standing as the model it replaced until the agent is read again.
+it.effect(
+  "a model choice the service took stands on an agent's own read a window holds at once, before it is read again",
+  () =>
+    Effect.gen(function* () {
+      const { acts, shownAgents } = yield* subject();
+      yield* acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+
+      yield* acts.AGENTS_CHOOSE({ agentId: AGENT_ID, model: "openai/gpt-6.1-sol", effort: "low" });
+      const told = shownAgents().at(-1);
+      const read = isRecord(told) ? told[AGENT_ID] : undefined;
+      const rows = isRecord(read) && isRecord(read.rows) ? read.rows : undefined;
+
+      assert.deepEqual(
+        [rows?.model, rows?.effort, rows?.workspaceId],
+        ["openai/gpt-6.1-sol", "low", PAGE.workspaceId],
+      );
+    }).pipe(Effect.scoped),
+);
+
+// Note that the regression this catches is a read of the agent asked before its delete, landing after it, drawing the deleted agent again in the page still standing, or that page left reading for good once that read is dropped.
+it.effect(
+  "an agent's own read asked before its delete and answered after it draws nothing of it, and stands refused for good",
+  () =>
+    Effect.gen(function* () {
+      const { acts, shownAgents, holdAgentPage } = yield* subject();
+      yield* acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+
+      const answered = yield* Deferred.make<void>();
+      holdAgentPage(Deferred.await(answered));
+      yield* Effect.forkChild(acts.AGENTS_SHOWN_FOLLOW.retry({ agentId: AGENT_ID }));
+      yield* settled;
+      yield* acts.AGENTS_DELETE({ agentId: AGENT_ID });
+      yield* Deferred.succeed(answered, undefined);
+      yield* settled;
+
+      const told = shownAgents().at(-1);
+      const read = isRecord(told) ? told[AGENT_ID] : undefined;
+
+      assert.equal(isRecord(read) ? read.rows : undefined, undefined);
+      // Note that the page still holding it stands refused for good, so it offers Try again rather than reading on with nothing to read.
+      assert.equal(isRecord(read) ? read.failed : undefined, true);
+    }).pipe(Effect.scoped),
+);
+
+// Note that the regression this catches is an agent deleted from this device still named from what the phone kept of its own read, at the next launch, offline.
+it.effect(
+  "an agent deleted lets go of what the account's local database kept of its own read, so the next launch draws none",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const first = yield* localStore(stateRoot);
+      const kept = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", kept.refused);
+      yield* Effect.scoped(
+        Effect.andThen(kept.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID }), settled),
+      );
+      yield* kept.acts.AGENTS_DELETE({ agentId: AGENT_ID });
+      yield* settled;
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      after.answerAgentPage({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* after.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+
+      assert.equal(
+        after
+          .shownAgents()
+          .some(
+            (told) =>
+              isRecord(told) && isRecord(told[AGENT_ID]) && told[AGENT_ID].rows !== undefined,
+          ),
+        false,
+      );
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+// Note that the regression this catches is a deleted agent, or one out of the account's reach, kept on the phone and named by its page for good.
+it.effect(
+  "an agent's own read the service no longer finds lets go of what the account's local database kept of it, so the next launch draws none",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const read = (harness: Effect.Success<ReturnType<typeof subject>>) => {
+        const told = harness.shownAgents().at(-1);
+        const agent = isRecord(told) ? told[AGENT_ID] : undefined;
+
+        return isRecord(agent) ? agent : undefined;
+      };
+
+      const first = yield* localStore(stateRoot);
+      const kept = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", kept.refused);
+      yield* Effect.scoped(
+        Effect.andThen(kept.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID }), settled),
+      );
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const gone = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", gone.refused);
+      gone.answerAgentPage({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* Effect.scoped(
+        Effect.andThen(gone.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID }), settled),
+      );
+      assert.equal(read(gone)?.failed, true);
+      assert.equal(read(gone)?.rows, undefined);
+      yield* second.quit;
+
+      const third = yield* localStore(stateRoot);
+      const after = yield* subject({ held: third.local.held });
+      yield* third.local.open("user-dana", after.refused);
+      after.answerAgentPage({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* after.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      assert.equal(
+        after
+          .shownAgents()
+          .some(
+            (told) =>
+              isRecord(told) && isRecord(told[AGENT_ID]) && told[AGENT_ID].rows !== undefined,
+          ),
+        false,
+      );
+      yield* third.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "the account's Manager threads read before a relaunch are drawn from the account's local database as a window holds them after, marked kept, until the service's answer takes their place",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const { root, reply, rows } = oneManagerThread();
+
+      const held = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.managerThreads().at(-1)?.["user-dana"];
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ keptManagerThreads: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.live.managerThreads.set(rows);
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined), settled),
+      );
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ keptManagerThreads: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      yield* after.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      assert.deepEqual(
+        held(after)?.rows?.threads.map((thread) => [thread.rootId, thread.replies[0]?.id]),
+        [[root.id, reply.id]],
+      );
+      assert.equal(held(after)?.kept, true);
+
+      after.live.managerThreads.set({ threads: [], messages: [] });
+      yield* nextPoll;
+      assert.deepEqual(held(after)?.rows?.threads, []);
+      assert.equal(held(after)?.kept, undefined);
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "the account's own default read before a relaunch is drawn from the account's local database once its session opens after, marked kept, until the service's answer takes its place",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const preferencesRow = (agentModel: string) => ({
+        agentModel,
+        agentEffort: "high",
+        agentContextWindow: null,
+        chaptersModel: null,
+        slackNotifications: null,
+      });
+
+      const told = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        // SAFETY: the host tells its own slices whole, as built.
+        harness.preferences().map((held) => (held as AppAccountPreferences)["user-dana"]);
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.live.preferences.set({ preferences: [preferencesRow("anthropic/claude-opus-5.5")] });
+      yield* before.open;
+      yield* settled;
+      // A default written but not yet answered is drawn at once, never kept: the device keeps only what the service answered.
+      before.holdDefault(Effect.never);
+      yield* Effect.forkChild(
+        before.acts.AGENTS_DEFAULT_WRITE({ model: "openai/gpt-6.1-luna", effort: "low" }),
+      );
+      yield* settled;
+      // The answer is kept as its stretch ends, since the session holds the read for good.
+      yield* TestClock.adjust("10 seconds");
+      yield* settled;
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      after.live.preferences.set({ preferences: [preferencesRow("openai/gpt-6.1-sol")] });
+      yield* after.open;
+      yield* settled;
+
+      const drawn = told(after).filter((read) => read?.rows !== undefined);
+      assert.deepEqual(
+        drawn.map((read) => [read?.rows?.agent?.model, read?.kept]),
+        [
+          ["anthropic/claude-opus-5.5", true],
+          ["openai/gpt-6.1-sol", undefined],
+        ],
+      );
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "the account's Manager threads held all session are kept as they last answered within a stretch, not only as they first answered",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const { root, rows } = oneManagerThread();
+      const name = { read: "managerThreads", version: 1, key: "user-dana" };
+      const store = yield* localStore(stateRoot);
+      const harness = yield* subject({ keptManagerThreads: store.local.held });
+      yield* store.local.open("user-dana", harness.refused);
+      harness.live.managerThreads.set({ threads: [], messages: [] });
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+
+      harness.live.managerThreads.set(rows);
+      yield* nextPoll;
+      yield* TestClock.adjust(Duration.seconds(10));
+      yield* settled;
+
+      const kept = yield* store.local.held?.loaded(name) ?? Effect.succeed(undefined);
+      assert.ok(kept?.includes(root.id));
+      yield* store.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "the account's Manager threads are kept as the service last answered them, never with a reminder drawn on them before the service takes it",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const { root, reply, rows } = oneManagerThread();
+      const name = { read: "managerThreads", version: 1, key: "user-dana" };
+      const store = yield* localStore(stateRoot);
+      const harness = yield* subject({ keptManagerThreads: store.local.held });
+      yield* store.local.open("user-dana", harness.refused);
+      harness.live.managerThreads.set(rows);
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+
+      yield* harness.acts.AGENTS_REMIND_THREAD({
+        agentId: AGENT_ID,
+        thread: root.id,
+        until: NOW + 60_000,
+        messageId: reply.id,
+      });
+      yield* TestClock.adjust(Duration.seconds(10));
+      yield* settled;
+
+      const kept = yield* store.local.held?.loaded(name) ?? Effect.succeed(undefined);
+      assert.ok(kept?.includes(root.id));
+      assert.ok(kept !== undefined && !kept.includes(String(NOW + 60_000)));
+      yield* store.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
 
@@ -2611,6 +2971,94 @@ it.effect(
       yield* later.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
       yield* settled;
       assert.deepEqual(idsOf(later), []);
+      assert.equal(opened(later)?.kept, undefined);
+      yield* third.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "an agent's transcript whose newest page outgrows a kept answer's room keeps none of it, so the next launch never draws part of the page the service then answers whole",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      // A newest page of 50 messages of 11,000 characters each, past a kept transcript's room of 512 KiB.
+      const page = newestPage("50:0", "", "1");
+
+      const long = {
+        ...page,
+        messages: Array.from({ length: 50 }, (_, at) => ({
+          id: `m-${at + 1}:0`,
+          role: "assistant" as const,
+          parts: [{ type: "text" as const, text: "w".repeat(11_000) }],
+        })),
+      };
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest(long);
+      before.pageNow(pageNow("50:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      after.sealTranscript(LIVE_ANSWERED);
+      after.pageNewest(OFFLINE);
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      assert.equal(opened(after)?.rows?.messages.length ?? 0, 0);
+      assert.equal(opened(after)?.kept, undefined);
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "an agent's transcript the account no longer reaches lets go of what the device kept of it, even as its window lets it go, so the next launch draws nothing of it",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest(newestPage("1:0", "Reading the invites."));
+      before.pageNow(pageNow("1:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const refused = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", refused.refused);
+      refused.sealTranscript({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* refused.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+          yield* settled;
+          assert.equal(opened(refused)?.rows?.failure?.failure, AGENT_CALL_FAILURE.NOT_FOUND);
+        }),
+      );
+      yield* settled;
+      yield* second.quit;
+
+      const third = yield* localStore(stateRoot);
+      const later = yield* subject({ held: third.local.held });
+      yield* third.local.open("user-dana", later.refused);
+      later.sealTranscript(LIVE_ANSWERED);
+      later.pageNewest(OFFLINE);
+      yield* later.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      assert.deepEqual(opened(later)?.rows?.messages, []);
       assert.equal(opened(later)?.kept, undefined);
       yield* third.quit;
     }).pipe(Effect.provide(localPlatform)),
@@ -4688,7 +5136,7 @@ it.effect(
 );
 
 it.effect(
-  "a relaunch lays the models the last launch kept as the gate opens, before the service answers, and the service's answer replaces them and is kept",
+  "a relaunch lays the models the last launch kept as a picker holds them, marked kept, before the service answers, and each answer the service gives replaces them and is kept, one while the picker still holds them among them",
   () =>
     Effect.gen(function* () {
       const claude: CatalogModel = {
@@ -4709,8 +5157,9 @@ it.effect(
       const store = new Map<string, ModelsAnswer>();
 
       const keptModels: KeptModels = {
-        read: (userId) => Effect.sync(() => Option.fromUndefinedOr(store.get(userId))),
+        loaded: (userId) => Effect.sync(() => store.get(userId)),
         keep: (userId, answer) => Effect.sync(() => void store.set(userId, answer)),
+        forget: (userId) => Effect.sync(() => void store.delete(userId)),
       };
 
       const first = yield* subject({ keptModels });
@@ -4718,6 +5167,7 @@ it.effect(
       yield* first.open;
       yield* first.acts.AGENTS_MODELS_FOLLOW.hold(undefined);
       yield* settled;
+      yield* TestClock.adjust("10 seconds");
       assert.deepEqual(store.get("user-dana"), { models: [claude] });
 
       // The next launch's service answers once let, offering another model.
@@ -4726,16 +5176,43 @@ it.effect(
       relaunched.holdModels(Deferred.await(answers));
       relaunched.answerKeys([KEPT], [gpt]);
       yield* relaunched.open;
-      // Note that the kept models stand as the gate opens, before any window holds them, so the first picker draws them.
-      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [claude] } } });
-
       yield* relaunched.acts.AGENTS_MODELS_FOLLOW.hold(undefined);
       yield* settled;
-      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [claude] } } });
+      assert.deepEqual(relaunched.models().at(-1), {
+        "user-dana": { rows: { models: [claude] }, kept: true },
+      });
 
       yield* Deferred.succeed(answers, undefined);
       yield* settled;
       assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [gpt] } } });
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(store.get("user-dana"), { models: [gpt] });
+
+      // Note that a refresh while the picker still holds them, as a window coming forward asks, is kept too, so a model the service took away stays away after a reload.
+      relaunched.answerKeys([KEPT], [claude]);
+      yield* relaunched.focus.raise;
+      yield* settled;
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(store.get("user-dana"), { models: [claude] });
+
+      // Note that a second tab keeping to the same store, as the web's tabs share the settings file, never lays an answer it read earlier over one this tab read after it, neither as its answers are kept nor as it lets them go.
+      yield* relaunched.focus.raise;
+      yield* settled;
+      yield* TestClock.adjust("3 seconds");
+      const tab = yield* subject({ keptModels });
+      tab.answerKeys([KEPT], [claude]);
+      yield* tab.open;
+      const tabHolds = yield* Scope.make();
+      yield* tab.acts.AGENTS_MODELS_FOLLOW.hold(undefined).pipe(Scope.provide(tabHolds));
+      yield* settled;
+      yield* TestClock.adjust("2 seconds");
+      relaunched.answerKeys([KEPT], [gpt]);
+      yield* relaunched.focus.raise;
+      yield* settled;
+      yield* TestClock.adjust("30 seconds");
+      assert.deepEqual(store.get("user-dana"), { models: [gpt] });
+      yield* Scope.close(tabHolds, Exit.void);
+      yield* settled;
       assert.deepEqual(store.get("user-dana"), { models: [gpt] });
     }),
 );

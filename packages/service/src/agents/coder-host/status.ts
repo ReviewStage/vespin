@@ -458,6 +458,9 @@ function summaryFields(
     title: agent.title,
     ...(agent.kind === AGENT_KIND.MANAGER ? { kind: AGENT_KIND.MANAGER } : undefined),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.managerRole != null
+      ? { managerRole: agent.managerRole }
+      : undefined),
     // Note that only a local agent says where it runs, so a sandboxed agent's summary is as it was.
     ...(agent.machine === AGENT_MACHINE.DEVICE
       ? { machine: agent.machine }
@@ -574,7 +577,7 @@ export function pageAccounts(agent: Agent): readonly string[] {
     : summaryAccounts(agent);
 }
 
-/** One agent as its own page reads it, its status read at `now`, with the agents started from it, the Mac it runs on, and every repository it works in, its own first. */
+/** One agent as its own page reads it, its status read at `now`, with the agents started from it, the Mac it runs on, every repository it works in, its own first, and a Manager's instructions. */
 export function agentPage(
   agent: Agent,
   standing: AgentTurnStanding,
@@ -596,5 +599,8 @@ export function agentPage(
     repository: agent.repository,
     repositories,
     ...(agent.branch === null ? undefined : { branch: agent.branch }),
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.instructions != null && agent.instructions !== ""
+      ? { instructions: agent.instructions }
+      : undefined),
   };
 }

@@ -4,8 +4,9 @@
  * A held read (`heldSlice`) answers what one window shows, such as a
  * Manager's chat, and lives in memory, so a launch drew none of them until
  * the service answered. A read that declares itself kept (`keptHeld`) has
- * its answer written here, trimmed to its own bound, once each answer has
- * stood a moment and again as a window lets it go; and a window
+ * its answer written here, trimmed to its own bound, at most once every ten
+ * seconds, the latest as each stretch ends, and again as a window lets it
+ * go; and a window
  * holding it where nothing stands has that answer laid first, marked kept
  * (`AppHostRead.kept`), until the service's answer takes its place, as
  * Slack opens a channel from its local store. The store is one table of the
@@ -37,8 +38,8 @@ interface HeldKeptName {
 export interface HeldKeptStore {
   /** The JSON of the answer last kept under `name`; none where none was, or it was kept at another version. */
   readonly loaded: (name: HeldKeptName) => Effect.Effect<string | undefined>;
-  /** Keeps `json` under `name` as the latest of its read, letting go of that read's answers past the newest `entries`. */
-  readonly kept: (name: HeldKeptName, json: string, entries: number) => Effect.Effect<void>;
+  /** Keeps `json` under `name` as the latest of its read, letting go of that read's answers past the newest `bound.entries`, and of `name`'s own where `json` comes to more than `bound.characters`. */
+  readonly kept: (name: HeldKeptName, json: string, bound: HeldKeptBound) => Effect.Effect<void>;
   /** Lets go of what `name`'s read kept for its key, as a thing deleted or refused for good asks. */
   readonly forgotten: (name: Omit<HeldKeptName, "version">) => Effect.Effect<void>;
 }
@@ -51,9 +52,23 @@ export interface HeldKept<Key, Rows> {
   readonly keep: (key: Key, rows: Rows) => Effect.Effect<void>;
   /** Lets go of what was kept for `key`, as a thing deleted or refused for good asks. */
   readonly forget: (key: Key) => Effect.Effect<void>;
+  /**
+   * Whether other windows keep the same keys to the same store, as the
+   * web's tabs share the settings file, so each answer is kept at once in
+   * the order it was answered and nothing as a window lets it go, which
+   * would lay one window's earlier answer over another's later one; none
+   * keeps at most every few seconds (`heldSlice`).
+   */
+  readonly shared?: boolean | undefined;
 }
 
-/** The most one kept answer may come to, in characters of JSON; a read trims its answer to fit, and one past it is not kept. */
+/** How much of one read a store keeps: its newest `entries` keys, each answer at most `characters` of JSON, one past it not kept. */
+interface HeldKeptBound {
+  readonly entries: number;
+  readonly characters: number;
+}
+
+/** The most one kept answer may come to, in characters of JSON, where its read names no room of its own; a read trims its answer to fit, and one past it is not kept. */
 export const HELD_KEPT_CHARACTERS_EACH = 256 * 1024;
 
 /** The most every kept answer may come to together, in characters of JSON, the oldest kept let go first past it. */
@@ -112,10 +127,16 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
 
         return row.json;
       }, undefined),
-    kept: ({ read, version, key }, json, entries) =>
+    kept: ({ read, version, key }, json, { entries, characters }) =>
       Effect.flatMap(Clock.currentTimeMillis, (at) =>
         tried(() => {
-          if (json.length > HELD_KEPT_CHARACTERS_EACH) return;
+          // Note that an answer past the bound lets go of the one kept before it, which would otherwise be drawn after a launch as though it were the latest.
+          if (json.length > characters) {
+            connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
+
+            return;
+          }
+
           connection
             .prepare(
               "INSERT OR REPLACE INTO held_read (read, key, version, at, json) VALUES (?, ?, ?, ?, ?)",
@@ -164,6 +185,8 @@ export function keptHeld<Key, Rows, Kept>(
     readonly read: string;
     readonly version: number;
     readonly entries: number;
+    /** The most one of its answers may come to, in characters of JSON; none takes `HELD_KEPT_CHARACTERS_EACH`. */
+    readonly characters?: number | undefined;
     readonly keyOf: (key: Key) => string;
     readonly schema: Schema.Codec<Kept, unknown>;
     readonly keptOf: (rows: Rows) => Kept;
@@ -192,7 +215,11 @@ export function keptHeld<Key, Rows, Kept>(
       Effect.suspend(() =>
         Option.match(encode(options.keptOf(rows)), {
           onNone: () => Effect.void,
-          onSome: (json) => store.kept(nameOf(key), json, options.entries),
+          onSome: (json) =>
+            store.kept(nameOf(key), json, {
+              entries: options.entries,
+              characters: options.characters ?? HELD_KEPT_CHARACTERS_EACH,
+            }),
         }),
       ),
     forget: (key) => Effect.suspend(() => store.forgotten(nameOf(key))),

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
 /**
- * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread, its chat scrolled where it was left, and its chat's box taking the caret over a thread that stood again; and its read the network cut off says so in place and opens no issue. Synthetic throughout.
+ * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a Manager the list holds draws from its row before the list says it is drawn, never read by its id; its Settings draws People on the workspace its row names while its own read fails, and its followers stand through a refused refresh unless the Manager is gone; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread, its chat scrolled where it was left, and its chat's box taking the caret over a thread that stood again; and its read the network cut off says so in place and opens no issue. Synthetic throughout.
  */
 
 import assert from "node:assert/strict";
+import { AGENT_FOLLOWER_FAILURE, MANAGER_PEOPLE_WORDS } from "@repo/features/agent-followers-view";
 import {
   AGENT_CALL_FAILURE,
   type AgentInboxMessagedView,
@@ -350,6 +351,142 @@ test("a Manager's page stands Settings as a button beside its ⋯, which opens i
   await settleQueries();
   assert.ok(document.querySelector('[role="dialog"]'), "Settings opens the Manager's card");
 });
+
+/** Answers the Manager's own read and its followers' through `page` and `followers`, every other act as the test answered it before. */
+function answerManagerReads(
+  page: () => Promise<FakeActAnswer>,
+  followers: () => Promise<FakeActAnswer>,
+): void {
+  const previous = fakeActsAnswer();
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind === ACT_KIND.AGENTS_PAGE) return page();
+
+      return request.kind === ACT_KIND.AGENTS_FOLLOWERS ? followers() : previous(request);
+    },
+  });
+}
+
+/** The Manager's page standing over its row the list holds, its Settings opened on People: the element the page is drawn in. */
+async function managerPeople(): Promise<HTMLElement> {
+  handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: {} } });
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  const manager = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const container = await mountAgentPage(history, tasks);
+
+  act(() =>
+    (
+      container.querySelector<HTMLElement>('button[aria-label="Settings"]') ??
+      assert.fail("the head stands a Settings button")
+    ).click(),
+  );
+  await settleQueries();
+  chooseSettingsSection("People");
+
+  return container;
+}
+
+/** Chooses the section of the open Settings card named `title`. */
+function chooseSettingsSection(title: string): void {
+  const dialog = document.querySelector('[role="dialog"]') ?? assert.fail("Settings stands open");
+
+  const item =
+    [...dialog.querySelectorAll<HTMLElement>("button")].find(
+      (button) => button.textContent?.trim() === title,
+    ) ?? assert.fail(`Settings lists ${title}`);
+
+  act(() => item.click());
+}
+
+/** What the open Settings card says. */
+function settingsWords(): string {
+  return document.querySelector('[role="dialog"]')?.textContent ?? "";
+}
+
+/** The Manager's followers as the service answers them: the reader alone, its owner. */
+const FOLLOWERS: FakeActAnswer = {
+  status: FAKE_ANSWER.DONE,
+  value: {
+    agentId: MANAGER.id,
+    followers: [{ userId: READER.userId, owner: true, machines: true }],
+  },
+};
+
+test("a Manager the list holds draws its own page from its row before the list says it is drawn, asking the service nothing of it", async () => {
+  handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: {} } });
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  let asked = 0;
+  answerManagerReads(
+    () => {
+      asked += 1;
+
+      return new Promise(() => undefined);
+    },
+    () => Promise.resolve(FOLLOWERS),
+  );
+  const manager = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+
+  const tasks = tasksControl({
+    shown: true,
+    workspace: ACME,
+    listedAgents: [manager],
+    agentsCarried: false,
+  });
+
+  const container = await mountAgentPage(history, tasks);
+
+  assert.ok(container.textContent?.includes(MANAGER.title ?? ""), "the Manager's own page stands");
+  assert.equal(asked, 0, "the Manager is not read by its id");
+});
+
+test("a Manager's Settings draws People on the workspace its row names while the Manager's own read fails", async () => {
+  answerManagerReads(
+    () =>
+      Promise.resolve({
+        status: FAKE_ANSWER.DONE,
+        value: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      }),
+    () => Promise.resolve(FOLLOWERS),
+  );
+  await managerPeople();
+  await settleQueries();
+
+  assert.ok(settingsWords().includes(MANAGER_PEOPLE_WORDS.ADD), "People lists the followers");
+  assert.ok(!settingsWords().includes("could not be read"), "and says nothing failed");
+});
+
+test.each([
+  { failure: AGENT_FOLLOWER_FAILURE.UNANSWERED, stand: true },
+  { failure: AGENT_FOLLOWER_FAILURE.NOT_FOUND, stand: false },
+])(
+  "a Manager's followers read once, then refused $failure, stand only while the Manager is not gone",
+  async ({ failure, stand }) => {
+    let refused = false;
+    answerManagerReads(
+      () => new Promise(() => undefined),
+      () => Promise.resolve(refused ? { status: FAKE_ANSWER.DONE, value: { failure } } : FOLLOWERS),
+    );
+    await managerPeople();
+    await settleQueries();
+    assert.ok(settingsWords().includes(MANAGER_PEOPLE_WORDS.ADD), "People lists the followers");
+
+    refused = true;
+    chooseSettingsSection("General");
+    chooseSettingsSection("People");
+    await settleQueries();
+
+    assert.equal(settingsWords().includes(MANAGER_PEOPLE_WORDS.ADD), stand, "the followers stand");
+    assert.equal(settingsWords().includes(MANAGER_PEOPLE_WORDS.UNREAD), !stand, "the read failed");
+  },
+);
 
 test("a Manager's ⋯ Change face opens its name's field with the face's picker in the bar's lead, whose colors end nothing, and a face picked there is changed with the focus back in the name", async () => {
   handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: {} } });

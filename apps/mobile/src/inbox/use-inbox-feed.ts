@@ -4,6 +4,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
+  FEED_LIST,
   type FeedEntry,
   type FeedList,
   type FeedListShown,
@@ -15,23 +16,22 @@ import {
   inboxFeedEntries,
 } from "@repo/features/inbox-feed-model";
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
+import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import {
-  INBOX_FEED,
-  type InboxFeed,
-  selectExperiment,
-  selectInboxFeed,
-} from "@repo/host/app-state-reads";
+import { selectExperiment } from "@repo/host/app-state-reads";
+import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { INBOX_WHOLE } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { EXPERIMENT } from "@repo/settings";
 import { useMinute } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
 import { useInboxShown } from "./inbox-shown.js";
+import { useInboxStanding } from "./inbox-standing.js";
 import { useChosenInbox, useInboxBadge } from "./use-inbox.js";
 import { useManagerThreads } from "./use-manager-threads.js";
 
@@ -67,35 +67,24 @@ export interface InboxFeedShown {
   readonly needing: number;
   /** How many entries the feed holds under every list, which says the feed drew though the list chosen shows none. */
   readonly held: number;
-  /** Where the Manager threads read stands, which an empty Needs you waits on before saying the reader is caught up, since a mention in a thread needs them. */
-  readonly threads: ThreadsRead;
-  /** Reads the Manager threads again after their read failed, as an empty Needs you's Try again asks it. */
-  readonly retryThreads: () => void;
   /** Every entry unread, which Mark all as read marks. */
   readonly unread: readonly PhoneFeedEntry[];
-  /** Where the account's Inbox read stands, so an empty feed says it still reads, or could not. */
-  readonly feed: InboxFeed;
-  /** Whether the Inbox's rows answered, so the feed never says it is empty before they have. */
-  readonly read: boolean;
+  /** Where what the list chosen draws from stands (`heldRead`), so an empty feed says it was never read yet, or offers Try again where that first read failed, and otherwise that it is empty. Under Needs you that is the Inbox and the Manager threads both, since a mention in a thread needs them. */
+  readonly standing: HeldStanding;
+  /** Where the Inbox alone stands, whatever the list chosen, which the launch's splash waits on, since an Inbox that drew lets it go though Needs you still waits on the Manager threads. */
+  readonly inbox: HeldStanding;
+  /** Reads again whichever first read failed, the Inbox's or the Manager threads', as an empty feed's Try again asks it. */
+  readonly retry: () => void;
   readonly readerId: string | undefined;
   /** The workspace the feed stands in, whose links its places open by. */
   readonly workspaceId: string | undefined;
 }
 
-/** Where the account's Manager threads read stands. */
-export const THREADS_READ = {
-  READING: "reading",
-  READ: "read",
-  FAILED: "failed",
-} as const;
-
-type ThreadsRead = (typeof THREADS_READ)[keyof typeof THREADS_READ];
-
 /** The feed's entries before any list narrows them, and what they were read from. */
 interface FeedEntriesRead {
   readonly entries: readonly PhoneFeedEntry[];
   readonly groupsRead: boolean;
-  readonly threads: ThreadsRead;
+  readonly threads: HeldStanding;
   readonly retryThreads: () => void;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
@@ -112,7 +101,7 @@ interface FeedEntriesRead {
 function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
   const { groups, read, chosen } = useChosenInbox(INBOX_WHOLE);
   const workspaceId = chosen?.id;
-  const { page, failed, retry: retryThreads } = useManagerThreads(on);
+  const { page, standing: threads, retry: retryThreads } = useManagerThreads(on);
   const managers = useWorkspaceManagers(workspaceId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
@@ -124,7 +113,7 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
   );
 
   // Note that the threads read spans every Manager the reader reaches, so the feed keeps the chosen workspace's alone, as its items are.
-  const threads = useMemo(() => {
+  const workspaceThreads = useMemo(() => {
     const ids = new Set(managers.map((manager) => manager.id));
 
     return (page?.threads ?? NO_THREADS).filter((thread) => ids.has(thread.agentId));
@@ -135,22 +124,16 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
       on
         ? inboxFeedEntries({
             groups,
-            threads,
+            threads: workspaceThreads,
             agents: failures ? agents : NO_THREADS,
             readerId,
             now,
           })
         : NO_THREADS,
-    [on, failures, groups, threads, agents, readerId, now],
+    [on, failures, groups, workspaceThreads, agents, readerId, now],
   );
 
-  const threadsRead = failed
-    ? THREADS_READ.FAILED
-    : page === undefined
-      ? THREADS_READ.READING
-      : THREADS_READ.READ;
-
-  return { entries, groupsRead: read, threads: threadsRead, retryThreads, readerId, workspaceId };
+  return { entries, groupsRead: read, threads, retryThreads, readerId, workspaceId };
 }
 
 /**
@@ -170,6 +153,14 @@ export function useInboxTabBadge(): number {
   if (!feedOn) return listed;
 
   return shown ? feedNeedsYouCount(entries) : 0;
+}
+
+/** Where what both `one` and `other` draw from stands: failed where either first read failed, never read where either is, else as `one` stands. */
+function bothStanding(one: HeldStanding, other: HeldStanding): HeldStanding {
+  if (one === HELD_STANDING.NEVER_FAILED || other === HELD_STANDING.NEVER_FAILED)
+    return HELD_STANDING.NEVER_FAILED;
+
+  return other === HELD_STANDING.NEVER ? other : one;
 }
 
 /** What the feed holds between deliveries: the entries it placed, the list chosen, the order it holds, and what the list shows. */
@@ -209,10 +200,19 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
     workspaceId,
   } = useFeedEntries(true, true);
 
-  const { data: feed = INBOX_FEED.READING } = useQuery({
-    ...appStateQuery,
-    select: selectInboxFeed,
-  });
+  const acts = useHostActs();
+  const inbox = useInboxStanding(read);
+  const drawnFrom = list === FEED_LIST.NEEDS_YOU ? bothStanding(inbox, threads) : inbox;
+
+  // Note that Try again reads again only what failed, the Inbox's read and the Manager threads' alike.
+  const retry = useCallback(() => {
+    if (threads === HELD_STANDING.NEVER_FAILED) retryThreads();
+
+    if (inbox === HELD_STANDING.NEVER_FAILED)
+      acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch((cause: unknown) =>
+        console.error("The Inbox was not read again.", cause),
+      );
+  }, [threads, retryThreads, inbox, acts]);
 
   const [held, setHeld] = useState<HeldFeed | undefined>(undefined);
   let standing = held;
@@ -231,14 +231,13 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
       unreads: feedUnreadCount(ordered.entries),
       needing: feedNeedsYouCount(ordered.entries),
       held: ordered.entries.length,
-      threads,
-      retryThreads,
       unread: ordered.entries.filter((entry) => entry.unread),
-      feed,
-      read,
+      standing: drawnFrom,
+      inbox,
+      retry,
       readerId,
       workspaceId,
     }),
-    [ordered, listed, threads, retryThreads, feed, read, readerId, workspaceId],
+    [ordered, listed, drawnFrom, inbox, retry, readerId, workspaceId],
   );
 }

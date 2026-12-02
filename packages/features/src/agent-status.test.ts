@@ -13,12 +13,10 @@ import { AGENT_STATUS } from "./agent-wire.js";
 
 const STARTED = 1_700_000_000_000;
 
-/** The agent read `sinceStart` after its Start. */
 function standing(sinceStart: number) {
   return { createdAt: STARTED, now: STARTED + sinceStart };
 }
 
-/** A newest turn in the state given. */
 function turn(status: string, overrides: Partial<StatusTurn> = {}): StatusTurn {
   return { status, cancelRequested: false, ...overrides };
 }
@@ -34,7 +32,6 @@ test("an agent with no turn reads starting through its grace and failed past it,
 
 test("a turn reads as its own word however long it has stood, a running one with a Stop asked reads canceled, one in a word this build does not know reads running, and the clock moves no turn", () => {
   const running = turn(TURN_STATUS.RUNNING);
-  // A day on, a turn still open reads as its row says: the minute sweep, not a reader, fails one past its deadline.
   const dayOn = standing(24 * 60 * 60 * 1_000);
   assert.equal(agentStatusAt(running, dayOn), AGENT_STATUS.RUNNING);
   assert.equal(agentStatusAt(turn(TURN_STATUS.QUEUED), dayOn), AGENT_STATUS.RUNNING);
@@ -55,7 +52,6 @@ test("a turn reads as its own word however long it has stood, a running one with
 test("a Stop is offered only on a running turn no Stop was asked of", () => {
   assert.equal(turnStoppable(turn(TURN_STATUS.RUNNING)), true);
   assert.equal(turnStoppable(turn(TURN_STATUS.RUNNING, { cancelRequested: true })), false);
-  // A turn whose line no runner took yet has nothing running for a Stop to stop.
   assert.equal(turnStoppable(turn(TURN_STATUS.QUEUED)), false);
   assert.equal(turnStoppable(undefined), false);
 });
@@ -66,7 +62,7 @@ test("an agent started blank with no turn reads completed however long ago it st
   assert.equal(statusClockEdge(undefined, { ...standing(0), blank: true }), undefined);
 });
 
-test("an agent whose first launch boots reads starting however long it boots and failed once its boot failed, and the clock moves it nowhere", () => {
+test("an agent whose first launch boots reads starting however long it boots, failed once its boot failed, and canceled once it came up with nothing handed on, as a Stop while it booted leaves it, and the clock moves it nowhere", () => {
   const longBoot = { ...standing(STARTING_GRACE_MILLIS * 3), boot: BOOT_PHASE.STARTING };
   assert.equal(agentStatusAt(undefined, longBoot), AGENT_STATUS.STARTING);
   assert.equal(
@@ -77,4 +73,7 @@ test("an agent whose first launch boots reads starting however long it boots and
     agentStatusAt(undefined, { ...standing(0), boot: BOOT_PHASE.FAILED }),
     AGENT_STATUS.FAILED,
   );
+  const stopped = { ...standing(STARTING_GRACE_MILLIS * 3), boot: BOOT_PHASE.READY };
+  assert.equal(agentStatusAt(undefined, stopped), AGENT_STATUS.CANCELED);
+  assert.equal(statusClockEdge(undefined, { ...standing(0), boot: BOOT_PHASE.READY }), undefined);
 });

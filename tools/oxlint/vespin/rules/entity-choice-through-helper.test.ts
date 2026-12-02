@@ -27,13 +27,9 @@ function mobile(code: string): { code: string; filename: string } {
 
 tester.run("entity-choice-through-helper", entityChoiceThroughHelperRule, {
   valid: [
-    // An entity's choice built by its helper carries its mark.
     mobile("const c = statusChoice(status, { on, onPress });"),
-    // A plain glyph leads a choice that names no entity, such as Group by's.
     mobile("const c = { label: 'Following', symbol: GLYPH.FOLLOW, on, onPress };"),
-    // A submenu's glyph says what the menu holds, and is no choice of it.
     mobile("const m = { label: 'Assignee', symbol: GLYPH.PERSON, choices };"),
-    // The helpers themselves draw the entity's glyph.
     {
       code: "const c = { label, symbol: STATUS_MARK_SYMBOL[status], on, onPress };",
       filename: UI_NATIVE_FILE,

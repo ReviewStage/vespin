@@ -36,29 +36,8 @@ import { useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
 import { MachineGlyph } from "./workspace-machines.js";
 
-/**
- * agent-machines.tsx -- the machines an agent may run terminal commands and computer use on: their list in its place chip's popover, and the machine a call still unanswered names.
- *
- * The agent's tools as the service answers them (`LIVE_READ.WORKSPACE_TOOLS`)
- * say where a call naming no machine would go now (`runOnMac.machine`), and
- * the machines a call may name: those of the people who let the task's
- * agents use theirs, online or not. Note that the agent itself runs
- * elsewhere, in its sandbox or on its own device, and reaches these only
- * for a call, so the popover lists them apart from where it runs, under
- * "It can also run commands on", rather than as a second place, and names
- * the default as the machine a call naming none goes to, not the only one.
- * A default that went offline stays the default and says so; a call to it
- * is refused with the reason. A pick sets the agent's default on the
- * service, which answers the agent's tools as they then stand. A local
- * agent with no default marks none, since a call naming no machine would go
- * to the one it runs on, whose own shell runs it. An agent offered no
- * `run_on_mac` lists none.
- */
-
-/** The All row's id, which no machine's id is. */
 const ALL_MACHINES_ROW = "all-machines";
 
-/** What the machine list says: its heading, each machine's uses and end, the All row, and the line under the list. */
 const MACHINE_LIST_WORDS = {
   HEADING: "It can also run commands on",
   USES_MAC: "Terminal · Computer use",
@@ -71,27 +50,17 @@ const MACHINE_LIST_WORDS = {
   REFUSED: "The default machine could not be changed.",
 } as const;
 
-/** The agent's tools as the window holds them; none before they are read, and for no agent. */
 function useAgentTools(agentId: string | undefined): WorkspaceToolsAnswer | undefined {
   return useQuery(workspaceToolsQuery(agentId)).data;
 }
 
-/** A machine a call still unanswered names, by its id and name. */
 export interface CallRouteMachine {
   readonly id: string;
   readonly name: string;
 }
 
-/** The machine a call still unanswered goes to, given the id of the machine it names, none where it names none; none where the window cannot tell. */
 export type CallRoute = (named: string | undefined) => CallRouteMachine | undefined;
 
-/**
- * Where a call the agent makes now goes, as the service routes it
- * (`machine-routing.ts`): the machine it names, found among those the agent
- * may use, or else the one a call naming none goes to now. A call naming a
- * machine the agent's tools do not list goes unnamed until it answers,
- * rather than naming the default it does not go to.
- */
 function callRouteOf(tools: WorkspaceToolsAnswer | undefined): CallRoute {
   const routed = tools?.runOnMac?.machine;
   const machines = tools?.machines ?? [];
@@ -103,18 +72,12 @@ function callRouteOf(tools: WorkspaceToolsAnswer | undefined): CallRoute {
   };
 }
 
-/** Where a call the agent makes now goes (`callRouteOf`), the same door while the agent's tools stand as they were. */
 export function useCallRoute(agentId: string | undefined): CallRoute {
   const tools = useAgentTools(agentId);
 
   return useMemo(() => callRouteOf(tools), [tools]);
 }
 
-/**
- * The agent's default machine set on the service, as a mutation of the row's
- * own: each refusal or failure said in a toast, as the mutation's options
- * hear every call, a choice a later one replaced among them.
- */
 function defaultMachineMutation(agentId: string) {
   return mutationOptions({
     ...actMutation(ACT_KIND.AGENTS_SET_DEFAULT_MACHINE),
@@ -137,24 +100,14 @@ function defaultMachineMutation(agentId: string) {
   });
 }
 
-/** A pick of the agent's default machine, as its act asks it. */
 type DefaultMachinePick = ActVariables<typeof ACT_KIND.AGENTS_SET_DEFAULT_MACHINE>;
 
-/** A pick as the window's mutations hold it: what it asked, whether it is still out, and when it was made. */
 interface PickState {
   readonly pick: DefaultMachinePick | undefined;
   readonly out: boolean;
   readonly at: number;
 }
 
-/**
- * The machine the agent's newest pick set its default to while that pick is
- * still out, read from the window's mutations (`useMutationState`), as the
- * Optimistic Updates guide reads another component's, so every surface
- * drawing the agent's row draws the pick, one mounted since among them.
- * None once the newest pick answered, so the default the service holds
- * stands then, whatever an older pick still out asked for.
- */
 function usePickedMachine(agentId: string): string | undefined {
   const picks = useMutationState<
     PickState,
@@ -178,7 +131,6 @@ function usePickedMachine(agentId: string): string | undefined {
   return newest?.out === true ? newest.pick?.machineId : undefined;
 }
 
-/** The value a row of the place popover ends in, muted: a teammate's face where the machine is theirs, then its name. */
 export function MachineValue({
   name,
   face,
@@ -202,17 +154,14 @@ export function MachineValue({
   );
 }
 
-/** How many machines the popover lists before the rest fold into the All row, which it draws only where it would fold two or more, since a row folding one is no shorter than that one. */
 const MACHINES_LISTED = 3;
 
-/** What the agent may do on a machine, by its platform: computer use only on a Mac, since only the desktop app ships its helper, and terminal commands alone where an older service names no platform. */
 function machineUses(machine: DefaultMachine): string {
   return machine.platform === DEVICE_PLATFORM.DARWIN
     ? MACHINE_LIST_WORDS.USES_MAC
     : MACHINE_LIST_WORDS.USES_OTHER;
 }
 
-/** The machines the popover lists first: the default, then those online now, each kept in the order the service answers them, the one that listened last first. */
 function machinesFirst(
   machines: readonly DefaultMachine[],
   chosenId: string | undefined,
@@ -222,25 +171,12 @@ function machinesFirst(
   return [...machines].sort((one, other) => rank(one) - rank(other));
 }
 
-/** The machines an agent may run commands on, as its place popover lists them: the rows under their heading, what a pick does, and the line that says so. */
 export interface ReachableMachines {
   readonly rows: readonly MenuRow[];
   readonly onPick: (id: string) => void;
   readonly lastLine: MenuLastLine;
 }
 
-/**
- * The machines an agent may run commands on, as its place popover lists
- * them under "It can also run commands on"; none for an agent offered no
- * `run_on_mac`, before its tools are read, or where it may reach no machine.
- * Each row names the machine with its glyph and dot, a teammate's face
- * before it, what the agent may do there under it, and at its end Default
- * where a call naming no machine goes there, else Offline where it did not
- * listen lately. The first few stand in the popover (`machinesFirst`), and
- * the rest fold into an All row whose submenu lists every one, the default
- * checked. A pick of a machine, in either, sets the agent's default, drawn
- * from the press while the service has yet to answer (`usePickedMachine`).
- */
 export function useReachableMachines(agentId: string): ReachableMachines | undefined {
   const tools = useAgentTools(agentId);
   const { mutate: setDefault } = useMutation(defaultMachineMutation(agentId));
@@ -256,7 +192,6 @@ export function useReachableMachines(agentId: string): ReachableMachines | undef
   const nameOf = (machine: DefaultMachine) =>
     machineName({ deviceId: machine.id, name: machine.name }, listed, thisMac);
 
-  // Note that only a teammate's machine wears its owner's face, since the reader's own needs no saying whose it is.
   const faceOf = (owner: DefaultMachine["owner"]) =>
     owner.userId === readerId ? undefined : (
       <ActorMark actor={personActor(owner, members, readerId, former)} size={ACTOR_SIZE.INLINE} />
@@ -325,7 +260,6 @@ export function useReachableMachines(agentId: string): ReachableMachines | undef
   return {
     rows: [...shown, ...all],
     onPick: (id) => {
-      // Note that a press on the All row opens its submenu rather than picking, so only a machine's id sets the default.
       if (machines.some((machine) => machine.id === id)) pick(id);
     },
     lastLine: { words: MACHINE_LIST_WORDS.NOTE },

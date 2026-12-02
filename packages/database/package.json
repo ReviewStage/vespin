@@ -18,6 +18,7 @@
     "./models/turn-state": "./src/models/turn-state.js",
     "./models/turn-asker": "./src/models/turn-asker.js",
     "./models/account-store": "./src/models/account-store.js",
+    "./models/chief-of-staff": "./src/models/chief-of-staff.js",
     "./models/account-allowed-commands": "./src/models/account-allowed-commands.js",
     "./models/account-sounds": "./src/models/account-sounds.js",
     "./models/account-view-choices": "./src/models/account-view-choices.js",

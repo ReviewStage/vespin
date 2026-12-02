@@ -16,20 +16,8 @@ import { ACT } from "@repo/sync";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
-/**
- * integrations.ts -- Settings' integration rows: the panel's asks of the host about the account's integrations, each plain ask and live follow declared.
- *
- * Only a panel draws Settings, so every ask is the panel's alone. A refusal
- * or a defect of the host's is drawn as the integration calls' unanswered
- * failure, or the outside MCP clients' for a revoke. Where the integrations stand, each server's
- * tools, and the outside MCP clients are live follows, each declared once
- * (`live-follow.ts`).
- */
-
-/** What the window draws for an integration ask the host could not answer. */
 const UNANSWERED = { failure: INTEGRATION_CALL_FAILURE.UNANSWERED } as const;
 
-/** The integrations' plain asks, each answered by the integrations' composer. */
 export const INTEGRATION_ACTS = declaredActs({
   INTEGRATIONS_CONNECT: hostAct({
     input: integrationProviderParamsSchema,
@@ -73,7 +61,6 @@ export const INTEGRATION_ACTS = declaredActs({
   }),
 });
 
-/** Where the account's integrations stand and the outside MCP clients it allowed, each held once for the account signed in, and each server's tools, by the server, followed while Settings draws them. */
 export const INTEGRATION_FOLLOWS = liveFollows({
   INTEGRATIONS_FOLLOW: liveFollow({
     slice: LIVE_READ.INTEGRATIONS,

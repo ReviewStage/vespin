@@ -16,7 +16,7 @@ import {
 } from "@repo/features/integration-wire";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import type { McpClientsView } from "@repo/features/mcp-client-view";
-import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
+import { type McpClientsAnswer, mcpClientsAnswerSchema } from "@repo/features/mcp-client-wire";
 import { declaredWrite, type EntityPool } from "@repo/sync";
 import { Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -31,6 +31,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -97,6 +98,8 @@ export interface IntegrationsDependencies {
   focus: WindowFocus;
   /** The sync engine's pool, which the held integrations stand in. */
   pool: EntityPool;
+  /** Where the account keeps the outside MCP clients last read across a launch; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
 }
 
 export interface IntegrationsComposer extends Composer {
@@ -111,6 +114,19 @@ export interface IntegrationsComposer extends Composer {
 }
 
 const UNANSWERED = { failure: INTEGRATION_CALL_FAILURE.UNANSWERED } as const;
+
+/** The outside MCP clients the account allowed, last read, kept in `store` under the account, so Settings › MCP & CLI draws them at once on a launch. */
+function keptMcpClients(store: HeldKeptStore): HeldKept<string, McpClientsAnswer> {
+  return keptHeld(store, {
+    read: "mcpClients",
+    version: 1,
+    entries: 1,
+    keyOf: (userId: string) => userId,
+    schema: mcpClientsAnswerSchema,
+    keptOf: (answer: McpClientsAnswer) => answer,
+    rowsOf: (answer): McpClientsAnswer => answer,
+  });
+}
 
 /** A call of the service asked behind the gate, or unanswered where the gate stands closed. */
 type Asked = <Answer>(
@@ -208,6 +224,7 @@ export function composeIntegrations(
                 : Effect.succeed(Option.some(answer)),
             ),
       tell: liveTold(kernel.emit, INTEGRATION_FOLLOWS.MCP_CLIENTS_FOLLOW),
+      kept: dependencies.held === undefined ? undefined : keptMcpClients(dependencies.held),
     });
 
     return composed(dependencies, asked, {

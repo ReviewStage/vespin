@@ -8,23 +8,6 @@ import { Schema } from "effect";
 
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
-/**
- * The product is named in one constant, `PRODUCT_NAME`
- * (`packages/features/src/product-name.ts`), so a rename is that constant and
- * not a sweep of every sentence that says it. Outside that module, an app's or
- * a package's string, template, or JSX text that spells the name is refused:
- * the words interpolate `PRODUCT_NAME`, or say what they mean without it ("The
- * service did not answer", "Couldn't reach ChatGPT"). A test, what tests share,
- * and a fixture pin what a surface says, so the rule leaves their strings be. A
- * file that cannot read the constant is named in `product-name-allowed.json`
- * with its reason.
- *
- * A comment in any of an app's or a package's source, a test's and a fixture's
- * among them, says what it means without the name too ("we", "the app", "the
- * service"), so a rename never needs a sweep of the prose either. Code a
- * comment quotes in backticks is the code's to spell, so it is left out.
- */
-
 const REPOSITORY_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -33,7 +16,6 @@ const REPOSITORY_ROOT = path.resolve(
   "..",
 );
 
-/** The module the name is spelled in, which the rule reads it from. */
 const NAME_MODULE = "packages/features/src/product-name.ts";
 
 const PRODUCT_NAME = (() => {
@@ -53,12 +35,10 @@ const ALLOWED: Readonly<Record<string, string>> = Schema.decodeUnknownSync(
   ),
 );
 
-/** Whether a file is an app's or a package's source, other than the module the name is spelled in. */
 function isSource(file: string): boolean {
   return TYPESCRIPT_SOURCE.test(file) && /^(?:apps|packages)\//u.test(file) && file !== NAME_MODULE;
 }
 
-/** Whether a file's strings are checked: its own source, never a test, what tests share, a fixture, or an allowed file. */
 function areStringsChecked(file: string): boolean {
   return (
     isSource(file) &&
@@ -68,7 +48,6 @@ function areStringsChecked(file: string): boolean {
   );
 }
 
-/** A comment's words with the code it quotes in backticks taken out. */
 function proseOf(comment: string): string {
   return comment.replace(/`[^`]*`/gu, "");
 }

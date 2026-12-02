@@ -1,5 +1,3 @@
-// automation-screens.tsx -- the Automations tab's root, under the system's segmented control moving between its automations and every run of them, as the desktop's Automations page stands its two tabs; the automations listed as the desktop lists them: the workspace's and then the reader's own, each under its owner's picture and folding with its count, each in the order View options chose, the one-time automations that ran folded under Finished, the latest first, each saying what its run started, each row opening its page, with Run now and its switch behind a swipe and a long press, then Copy link, Take over, and Delete.
-
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { CREATE_WITH_AGENT_WORDS } from "@repo/features/automation-agent-brief";
 import { firingMark } from "@repo/features/automation-firing-mark";
@@ -71,8 +69,8 @@ import {
   RowForEach,
   RowList,
   Screen,
-  StackBarMenu,
   useMinute,
+  useSideRail,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
@@ -111,36 +109,28 @@ import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { OwnTabContext, useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { WorkspaceRunsList } from "./automation-page-screens.js";
 
-/** What the list's field says before anything is typed. */
 const SEARCH_AUTOMATIONS = "Search automations";
 
-/** Where this phone keeps which of the list's groups stand folded. */
 const KEPT_FOLDS = deviceFold(VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED, "automationsFolded");
 
-/** Which of the list's groups stand folded until the reader folds or opens one: Finished alone, as the desktop's list folds it. */
 const FOLDED_AT_FIRST: readonly AutomationListGroup[] = [AUTOMATION_LIST_GROUP.FINISHED];
 
-/** What a row's long press says before its Manager's name, opening the Manager's page. */
 const OPEN_MANAGER = "Open";
 
-/** What the list says where a search keeps none. */
 const NO_MATCH = "No automations match.";
 
-/** What the bar's + is called, as the desktop's page names its act. */
 const NEW_AUTOMATION = "New automation";
 
-/** What an iPad's page column says before an automation is opened beside the list. */
 const NO_AUTOMATION_SELECTED = "No automation selected";
 
-/** What View options is called, on its button and to VoiceOver. */
 const VIEW_OPTIONS = "View options";
 
-/** Each order's glyph on Order by, the Tasks tab's own where it orders alike. */
 const ORDER_GLYPH = {
   [AUTOMATIONS_ORDER.CREATED]: GLYPH.SCHEDULE_ADD,
   [AUTOMATIONS_ORDER.UPDATED]: GLYPH.TIME,
@@ -149,7 +139,6 @@ const ORDER_GLYPH = {
   [AUTOMATIONS_ORDER.NEXT_RUN]: GLYPH.SCHEDULES,
 } as const;
 
-/** When an automation's newest run fired, at its row's end; none while it is at work, whose mark says so, or for one that never ran. */
 function lastRunWhen(automation: AutomationSummary, now: number): string | undefined {
   const run = automation.lastRun;
 
@@ -160,7 +149,6 @@ function lastRunWhen(automation: AutomationSummary, now: number): string | undef
   return sinceText(run.firedAt, now);
 }
 
-/** View options: Order by, its choice checked, then Reset view while the order is not the one the list starts in. */
 function viewMenu(order: AutomationsOrder, setOrder: (next: AutomationsOrder) => void): BarMenu {
   const changed = order !== DEFAULT_AUTOMATIONS_ORDER;
 
@@ -199,7 +187,6 @@ function viewMenu(order: AutomationsOrder, setOrder: (next: AutomationsOrder) =>
   };
 }
 
-/** Whether an automation stands among what the search's words find: its name, or what fires it. */
 function found(automation: AutomationSummary, tokens: readonly string[]): boolean {
   return matchesTokens(
     [automation.name, automationTriggerText(automation.trigger, automation.repositories ?? [])],
@@ -207,7 +194,6 @@ function found(automation: AutomationSummary, tokens: readonly string[]): boolea
   );
 }
 
-/** The tabs' scopes over either tab's list: Automations, then Runs, counting the runs still at work, as the desktop's bar counts them. */
 function automationsTabs(
   tab: AutomationsTab,
   working: number | undefined,
@@ -224,19 +210,6 @@ function automationsTabs(
   };
 }
 
-/**
- * The workspace's automations: the workspace the app works in, under the
- * system's segmented control moving between its automations, listed under
- * who owns them, and every run of them, as the desktop's page stands its
- * Automations and Runs tabs at its top; View options on the automations
- * alone, as the desktop offers it on its List tab, and search beside it. On
- * its own stack it is a place's root, an iPad's Automations place, its
- * switcher leading the bar; pushed on another tab's, as Home's Automations
- * row pushes it on an iPhone, which stands no Automations tab (round 4,
- * Nov 28, 2026), it is a page, its title inline and Back leading its bar.
- * Note that it is drawn anew for each workspace, so nothing of one
- * workspace's list stands over another's.
- */
 export function AutomationsScreen() {
   const own = useOwnTab();
   const pushed = own !== IOS_TAB.AUTOMATIONS;
@@ -248,12 +221,6 @@ export function AutomationsScreen() {
   );
 }
 
-/**
- * The Automations tab's root on an iPad: an automation opened beside its
- * list, pushed on its own stack, as Mail stands a message beside its
- * mailbox, and none before one is, New task leading its bar; the list
- * stands in the middle column (`AutomationsListColumn`).
- */
 function AutomationsPageScreen() {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
@@ -270,12 +237,10 @@ function AutomationsPageScreen() {
   );
 }
 
-/** The automations' search, held above an iPad's split view for its list column, so it outlives a turn to another place and back. */
 const AutomationsSearchContext = createContext<
   { readonly search: string; readonly setSearch: (search: string) => void } | undefined
 >(undefined);
 
-/** What an iPad's Automations holds above the system's split view: its list's search. */
 export function AutomationsSearchProvider({ children }: { readonly children: ReactNode }) {
   const [search, setSearch] = useState("");
   const held = useMemo(() => ({ search, setSearch }), [search]);
@@ -283,15 +248,6 @@ export function AutomationsSearchProvider({ children }: { readonly children: Rea
   return <AutomationsSearchContext value={held}>{children}</AutomationsSearchContext>;
 }
 
-/**
- * The automations in an iPad's middle column, beside the sidebar, under the
- * system's segmented control moving between them and every run of them, as
- * the iPhone's list stands them: the workspace's automations under who owns
- * them, or its runs, under the column's title, search, View options (on the
- * automations alone, as the desktop offers it on its List tab), and New
- * automation. Note that the sidebar holds the workspace switcher, so the
- * list's bar stands none.
- */
 export function AutomationsListColumn() {
   const held = useContext(AutomationsSearchContext);
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
@@ -312,7 +268,6 @@ export function AutomationsListColumn() {
     setTab,
   );
 
-  // Note that the column names Automations its own tab, as a tab's stack names its screens, because it stands outside every stack: a run's agent then opens on the Automations stack over the column, and Back finds Runs and its narrowing as they stood, rather than the agent's own Tasks tab taking the column away.
   return (
     <ListColumn
       view={
@@ -348,11 +303,11 @@ export function AutomationsListColumn() {
   );
 }
 
-/** The workspace's automations under the Stack's bar, on an iPhone: a tab's root, or a page `pushed` on another tab's stack, which stands no switcher, no New task, and an inline title. */
 function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const switcher = useWorkspaceSwitcher();
+  const rail = useSideRail();
   const { order, setOrder } = useAutomationsOrder();
   const [tab, setTab] = useState<AutomationsTab>(AUTOMATIONS_TAB.LIST);
   const [search, setSearch] = useState("");
@@ -384,11 +339,7 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
       </Stack.Screen>
       {pushed ? null : <SettingsBarButton switcher={switcher} />}
       <Stack.Toolbar placement="right">
-        {tab === AUTOMATIONS_TAB.LIST ? (
-          <Stack.Toolbar.View>
-            <StackBarMenu menu={menu} />
-          </Stack.Toolbar.View>
-        ) : null}
+        {tab === AUTOMATIONS_TAB.LIST ? stackBarMenu(menu, rail) : null}
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.ADD)}
           accessibilityLabel={NEW_AUTOMATION}
@@ -396,7 +347,6 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
         >
           {NEW_AUTOMATION}
         </Stack.Toolbar.Button>
-        {/* Note that New task's compose ends the bar, as every tab root's does, and a page's stands none. */}
         {pushed ? null : (
           <Stack.Toolbar.Button
             icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
@@ -433,7 +383,6 @@ function AutomationsList({
   readonly workspace: Workspace;
   readonly order: AutomationsOrder;
   readonly search: string;
-  /** The tabs' scopes, standing as the list's first row. */
   readonly tabs: ListScopes;
 }) {
   const router = useRouter();
@@ -444,7 +393,6 @@ function AutomationsList({
   const managers = useWorkspaceManagers(workspace.id);
   const [asking, setAsking] = useState<AutomationSummary | undefined>(undefined);
   const switcher = useWorkspaceSwitcher();
-  // Note that the folds are this phone's, as the desktop's list keeps its own, and Finished stands folded until one is chosen, since a one-time automation that ran is done with.
   const [folded, changeFolds] = useDeviceFold(KEPT_FOLDS, FOLDED_AT_FIRST);
 
   const fold = (group: AutomationListGroup) => ({
@@ -459,7 +407,6 @@ function AutomationsList({
   const groups = automations === undefined ? [] : automationGroups(automations, order);
   const finished = automations === undefined ? [] : finishedAutomations(automations);
 
-  // Note that a Delete asked about one deleted elsewhere since withdraws its question.
   const asked =
     asking !== undefined && read.rows?.some((each) => each.id === asking.id) === true
       ? asking
@@ -480,7 +427,6 @@ function AutomationsList({
     />
   );
 
-  // Note that the suggestions stand only once the list is read and no search narrows it, so a preset already made is never offered.
   const suggested = read.rows !== undefined && tokens.length === 0;
 
   const empty =
@@ -503,7 +449,6 @@ function AutomationsList({
       )
     ) : undefined;
 
-  // Note that with nothing listed, the suggestions stand in the empty state's place, Create with an agent first, as the desktop's list offers them under its line saying there are none.
   const offering = suggested;
 
   return (
@@ -560,7 +505,6 @@ function AutomationsList({
   );
 }
 
-/** The suggestions the workspace's experiments allow that no listed automation already stands for. */
 function useOfferedSuggestions(
   listed: readonly AutomationSummary[],
   workspaceId: string,
@@ -581,20 +525,8 @@ function useOfferedSuggestions(
   return allowed.filter((each) => !taken.has(each.preset));
 }
 
-/** No suggestions, as before the document is read. */
 const NO_SUGGESTIONS: readonly AutomationSuggestion[] = [];
 
-/**
- * The automations the list suggests under its own, as the desktop's list
- * does: Create with an agent first, which opens New task's sheet for an
- * agent that makes one from the member's words, then each preset a row
- * whose press opens New automation filled in from it, to look over and
- * Create. One fired by Sentry while the workspace
- * has none says so under its words: an owner or an admin is told to connect
- * it, which the editor's Sentry section does; a member is told whom to ask,
- * and the row takes no press. One fired by Sentry on a deployment that holds
- * no Sentry integration, or while the read is out, is not offered.
- */
 function SuggestedAutomations({
   listed,
   workspace,
@@ -635,7 +567,6 @@ function SuggestedAutomations({
     ];
   });
 
-  // Note that Create with an agent heads the suggestions, as the desktop stands it beside New automation, so an automation no preset fits is a sentence away.
   return (
     <ListSection title={AUTOMATION_SUGGESTION_WORDS.SUGGESTED}>
       <AutomationRow
@@ -651,11 +582,6 @@ function SuggestedAutomations({
   );
 }
 
-/**
- * Whose an owner's group is, as its header's picture: the workspace's tile
- * for its automations, and the reader's own photo for theirs, as the
- * desktop's groups lead with them; none before the workspaces are read.
- */
 function sectionOwner(
   owner: AutomationScope,
   switcher: ReturnType<typeof useWorkspaceSwitcher>,
@@ -669,19 +595,10 @@ function sectionOwner(
     : { person: { name: switcher.account.name, picture: switcher.account.picture } };
 }
 
-/** An automation's row id in the list. */
 function automationKey(automation: AutomationSummary): string {
   return automation.id;
 }
 
-/**
- * One automation's row: what fires it and when it runs next, the Manager its
- * runs land on and how its newest run went, and when, faded while it is off. Its swipe and long press hold
- * Run now and its switch; its long press then opens its Manager, where its
- * runs land on one, then Copy link and, for an owner or
- * an admin where its creator left, Take over; and Delete, red behind a
- * swipe from the trailing edge and last in the menu, asks first.
- */
 function AutomationListRow({
   automation,
   workspace,
@@ -693,7 +610,6 @@ function AutomationListRow({
 }: {
   readonly automation: AutomationSummary;
   readonly workspace: Workspace;
-  /** The workspace's Managers, whose face and name the row leads its last line with where its runs land on one. */
   readonly managers: readonly ListedAgent[];
   readonly acts: AutomationActs;
   readonly now: number;
@@ -705,7 +621,6 @@ function AutomationListRow({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
 
-  // Note that the Manager opens from the row's long press, as an agent's pull request does, since a row never nests a second press over its own.
   const openManager =
     manager === undefined
       ? []
