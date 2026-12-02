@@ -51,6 +51,9 @@ import {
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   BUZZ,
+  GAP_STANDING,
+  type GapCursor,
+  type GapReads,
   latestStep,
   type MediaReads,
   mediaReads,
@@ -935,6 +938,116 @@ function useOlderReads<Before extends string | number>(
     onRead: () => read(false),
     onRetry: () => read(true),
   };
+}
+
+/** How each gap's read stands, by where it is read below, for the agent whose transcript or chat they are; none read yet. */
+interface GapAsks {
+  readonly agentId: string;
+  readonly asked: ReadonlyMap<GapCursor, GapAsked>;
+}
+
+/** How a gap's read stands once asked: out, refused, or answered, after which the gap is read again only once its cursor moves or Try again asks. */
+const GAP_ASKED = {
+  READING: "reading",
+  FAILED: "failed",
+  ANSWERED: "answered",
+} as const;
+
+type GapAsked = (typeof GAP_ASKED)[keyof typeof GAP_ASKED];
+
+/**
+ * The reads of a log's gaps (`AppTranscript.gaps`, `AppManagerChat.gaps`),
+ * each by where its next page is read below, through the same read as an
+ * older page, which the host lays inside the gap it names (`withGapPage`).
+ * Note that a gap is read once for each cursor it stands at, since the
+ * host moves its cursor as a page lands inside it, and again only on Try
+ * again where a read was refused.
+ */
+function useGapReads(
+  agentId: string,
+  ask: (before: GapCursor) => Promise<AgentTranscriptOlderAnswer>,
+  what: string,
+): GapReads {
+  const [asks, setAsks] = useState<GapAsks>({ agentId, asked: new Map() });
+  const held = useRef(asks);
+
+  const settle = useCallback(
+    (before: GapCursor, asked: GapAsked) => {
+      const was = held.current;
+      const from = was.agentId === agentId ? was.asked : new Map<GapCursor, GapAsked>();
+      const next = { agentId, asked: new Map(from).set(before, asked) };
+      held.current = next;
+      setAsks(next);
+    },
+    [agentId],
+  );
+
+  const read = useCallback(
+    (before: GapCursor, again: boolean) => {
+      const was = held.current;
+      const asked = was.agentId === agentId ? was.asked.get(before) : undefined;
+
+      if (asked !== undefined && !(again && asked === GAP_ASKED.FAILED)) return;
+      settle(before, GAP_ASKED.READING);
+
+      ask(before).then(
+        (answer) => settle(before, "failure" in answer ? GAP_ASKED.FAILED : GAP_ASKED.ANSWERED),
+        (cause: unknown) => {
+          refused(what)(cause);
+          settle(before, GAP_ASKED.FAILED);
+        },
+      );
+    },
+    [agentId, ask, settle, what],
+  );
+
+  const here = asks.agentId === agentId ? asks.asked : undefined;
+
+  return useMemo(
+    () => ({
+      standing: (before: GapCursor) => {
+        const asked = here?.get(before);
+
+        return asked === GAP_ASKED.READING
+          ? GAP_STANDING.READING
+          : asked === GAP_ASKED.FAILED
+            ? GAP_STANDING.FAILED
+            : GAP_STANDING.WAITING;
+      },
+      onRead: (before: GapCursor) => read(before, false),
+      onRetry: (before: GapCursor) => read(before, true),
+    }),
+    [here, read],
+  );
+}
+
+/** The reads of an agent's transcript's gaps, or a worker's under the call that started it. */
+export function useTranscriptGaps(agentId: string, callId?: string): GapReads {
+  const acts = useHostActs();
+
+  const ask = useCallback(
+    (before: GapCursor) =>
+      acts[ACT_KIND.AGENTS_TRANSCRIPT_OLDER]({
+        ...transcriptKey(agentId, callId),
+        before: String(before),
+      }),
+    [acts, agentId, callId],
+  );
+
+  return useGapReads(agentId, ask, "Earlier messages of the transcript");
+}
+
+/** The reads of a Manager's chat's gaps, each read before the oldest message held over it. */
+export function useChatGaps(agentId: string): GapReads {
+  const acts = useHostActs();
+
+  const ask = useCallback(
+    (before: GapCursor) =>
+      acts[ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]({ agentId, before: Number(before) }),
+    [acts, agentId],
+  );
+
+  return useGapReads(agentId, ask, "Earlier messages of the Manager's chat");
 }
 
 export function useTranscriptRetry(agentId: string, callId?: string): () => void {

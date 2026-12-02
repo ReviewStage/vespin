@@ -121,6 +121,7 @@ export const RUN_PROFILE = {
   INBOX: "inbox",
   INBOX_LARGE: "inbox-large",
   INBOX_MANAGER_LONG: "inbox-manager-long",
+  INBOX_MANAGER_GAP: "inbox-manager-gap",
   INBOX_ASKS: "inbox-asks",
   TASKS_OPEN: "tasks-open",
   PERSON: "person",

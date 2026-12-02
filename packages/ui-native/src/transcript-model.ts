@@ -294,6 +294,8 @@ export const TRANSCRIPT_ITEM = {
   END: "end",
   /** The rule where a voice call into the agent began or ended, as the panel's call mark: "Call started" and when, or "Call ended" and how long it ran. */
   CALL_MARK: "call-mark",
+  /** Where messages not read stand between those held, as the panel's "Earlier messages": read a page at a time as the reader scrolls to it. */
+  GAP: "gap",
 } as const;
 
 /** Which notice a notice item draws: a quiet line led by its glyph, the card a lost connection stands in, the card a goal's verdict folds its reason in, or a usage limit's card. */
@@ -368,6 +370,7 @@ const TRANSCRIPT_PIECE = {
   END: "end",
   CALL_START: "call-start",
   CALL_END: "call-end",
+  GAP: "gap",
 } as const;
 
 type TranscriptPiece = (typeof TRANSCRIPT_PIECE)[keyof typeof TRANSCRIPT_PIECE];
@@ -800,7 +803,27 @@ export type TranscriptItem = {
       readonly deletions: number | undefined;
     }
   | { readonly kind: typeof TRANSCRIPT_ITEM.NOTICE; readonly notice: TranscriptNotice }
+  | {
+      readonly kind: typeof TRANSCRIPT_ITEM.GAP;
+      /** Where the gap's next page is read below: a transcript's cursor, or the seq of a chat's oldest message held over it. */
+      readonly before: GapCursor;
+    }
 );
+
+/** Where a gap's next page is read below, which names its read: a transcript's cursor, or a chat message's seq. */
+export type GapCursor = string | number;
+
+/** A run of a transcript's messages not read, as the host holds it (`AppTranscriptGap`): newer than the message `below` names and older than those held over it, read below `before`. */
+interface TranscriptGap {
+  readonly before: string;
+  readonly below: string;
+}
+
+/** A run of a Manager chat's messages not read, as the host holds it (`ManagerChatGap`): newer than the message of seq `below` and older than `above`, the oldest held over it, which its next page is read before. */
+interface ChatGap {
+  readonly above: number;
+  readonly below: number;
+}
 
 /** Which folds the reader turned from how they stand on their own, by their turn and then their row, which calls they opened, by the call, and which thoughts they opened (`OpenedThoughts`). */
 export interface TranscriptToggles {
@@ -864,10 +887,14 @@ interface TranscriptReading {
   readonly calls?: readonly AgentStandingCall[] | undefined;
   /** A member's name by their account, which names a teammate whose call no line of theirs has named yet; none where the members are not read. */
   readonly memberName?: ((userId: string) => string | undefined) | undefined;
+  /** The runs of messages not read between those held (`AppTranscript.gaps`), each drawn over the message held past it; none while those held run unbroken. */
+  readonly gaps?: readonly TranscriptGap[] | undefined;
 }
 
 /** How a Manager's chat is read for its list: as a transcript is, and the greeting it opens on. */
-interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "worker"> {
+interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "worker" | "gaps"> {
+  /** The runs of messages not read between those held (`AppManagerChat.gaps`), each drawn over the oldest message held past it, which opens a run of its own; none while those held run unbroken. */
+  readonly chatGaps?: readonly ChatGap[] | undefined;
   /** The greeting a Manager's chat opens on, drawn as its first bubble (`managerGreeting`); none while older pages are still unread. */
   readonly greeting?: string | undefined;
   /** The reader's messages on their way to the chat, oldest sent first, as the host draws them until their rows land (`AppManagerChat.sending`). */
@@ -2687,11 +2714,13 @@ function withCallMarks(
   itemsOf: (row: PlacedMessage, index: number) => readonly TranscriptItem[],
 ): readonly TranscriptItem[] {
   const marks = callMarksOf(placed, reading.calls ?? NO_CALLS);
+  const gaps = transcriptGapsOver(placed, reading.gaps);
 
   const at = (spans: readonly CallSpan[] | undefined, end: CallMarkEnd) =>
     (spans ?? []).map((span) => callMarkItem(span, end, reading));
 
   const rows = placed.flatMap((row, index) => [
+    ...(gaps.get(row.message.id) ?? []),
     ...at(marks.opens.get(row.message.id), CALL_ITEM.START),
     ...itemsOf(row, index),
     ...at(marks.closes.get(row.message.id), CALL_ITEM.END),
@@ -2700,6 +2729,63 @@ function withCallMarks(
   if (rows.length === 0) return rows;
 
   return [...rows, ...at(marks.opening, CALL_ITEM.START)];
+}
+
+/**
+ * A gap's row, keyed by the held message under it (`below`), which stands
+ * as the gap narrows from its newer end page by page, so the row keeps its
+ * key while each page lands under it, as the panel keys its gap.
+ */
+function gapItem(below: string, before: GapCursor): TranscriptItem {
+  return {
+    place: pieceOf(linePlace(below, below), TRANSCRIPT_PIECE.GAP),
+    depth: 0,
+    kind: TRANSCRIPT_ITEM.GAP,
+    before,
+  };
+}
+
+/** Each transcript gap's row by the message held past it, over which it stands, as the panel stands it; none for a gap whose message under it is not held, or with none held past it. */
+function transcriptGapsOver(
+  placed: readonly PlacedMessage[],
+  gaps: readonly TranscriptGap[] | undefined,
+): ReadonlyMap<string, readonly TranscriptItem[]> {
+  const over = new Map<string, TranscriptItem[]>();
+
+  for (const gap of gaps ?? []) {
+    const under = placed.findIndex(({ message }) => message.id === gap.below);
+    const past = under === -1 ? undefined : placed[under + 1];
+
+    if (past === undefined) continue;
+    over.set(past.message.id, [
+      ...(over.get(past.message.id) ?? []),
+      gapItem(gap.below, gap.before),
+    ]);
+  }
+
+  return over;
+}
+
+/** Each chat gap's row by the oldest message held over it, as the panel lays it (`messageRowsOf`), oldest gap first; none for a gap with no message held over it. */
+function chatGapsOver(
+  lines: readonly ManagerChatLine[],
+  gaps: readonly ChatGap[] | undefined,
+): ReadonlyMap<string, readonly TranscriptItem[]> {
+  const waiting = (gaps ?? []).toSorted((one, other) => one.below - other.below);
+  const over = new Map<string, readonly TranscriptItem[]>();
+
+  for (const line of lines) {
+    const under = waiting.filter((gap) => gap.below < line.message.seq);
+
+    if (under.length === 0) continue;
+    waiting.splice(0, under.length);
+    over.set(
+      line.message.id,
+      under.map((gap) => gapItem(String(gap.below), gap.above)),
+    );
+  }
+
+  return over;
 }
 
 /** The foot under a line the voice said on a call: when it was said, and its words, which Copy and Share take, as the panel's voice line ends (`VoiceLineRow`). */
@@ -3287,7 +3373,10 @@ export function managerChatItems(
     reading.newOverOwn === true ? undefined : reading.readerId,
   );
 
+  const gaps = chatGapsOver(view.top, reading.chatGaps);
+
   const items = view.top.flatMap((line) => [
+    ...(gaps.get(line.message.id) ?? []),
     ...(line === fresh ? [newRuleItem(line.message.id)] : []),
     ...chatLineItems(line, view, read, {
       reasons: reading.threadReasons ?? NO_REASONS,
@@ -3299,11 +3388,14 @@ export function managerChatItems(
   const going = sendingTo(reading.sending, undefined);
   const sending = chatSendingItems(going, view.sending.channel, reading);
 
-  // Note that the message under New opens a run of its own, under its sender's name, as the panel heads it.
+  // Note that the message under New, or under a gap, opens a run of its own, under its sender's name, as the panel heads it, since no run reads across messages not drawn.
   const runs = new Map<string, ChatRunPlace>([
     ...view.top.map(
       (line) =>
-        [line.message.id, line === fresh ? { ...line.place, opens: true } : line.place] as const,
+        [
+          line.message.id,
+          line === fresh || gaps.has(line.message.id) ? { ...line.place, opens: true } : line.place,
+        ] as const,
     ),
     ...sending.map(({ item, place }) => [item.place.message, place] as const),
   ]);

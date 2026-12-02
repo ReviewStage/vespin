@@ -32,10 +32,12 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { Predicate, Struct } from "effect";
 import { SymbolView } from "expo-symbols";
 import {
+  createContext,
   Fragment,
   memo,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -135,6 +137,7 @@ import {
   type ChatInboxReply,
   type ChatSender,
   type EndPress,
+  type GapCursor,
   type OriginPart,
   RULE_LOOK,
   type SaidCard,
@@ -242,6 +245,12 @@ const OLDER_REACH = 400;
 const OLDER_WORDS = {
   FAILED: "Earlier messages could not be read.",
   RETRY: "Try again",
+} as const;
+
+/** What a gap between the messages held says while it waits for the reader to scroll to it, and while its messages are read, as the panel's gap says them. */
+const GAP_WORDS = {
+  WAITING: "Earlier messages",
+  READING: "Reading earlier messages",
 } as const;
 
 /** How far an open call's body stands in from its row, past the row's glyph and the gap after it, so it stands under the line's words. */
@@ -2712,6 +2721,8 @@ function RowBody({
           <CallMarkRule mark={item} onOpenLink={drawing.onOpenLink} />
         </View>
       );
+    case TRANSCRIPT_ITEM.GAP:
+      return <GapRow before={item.before} />;
     case TRANSCRIPT_ITEM.NOTICE:
       // Note that a notice stands among the rows in place, between the stretches of work it parts, as the panel keeps it.
       return (
@@ -2851,6 +2862,79 @@ function OlderRow({ older }: { readonly older: OlderPages }) {
   );
 }
 
+/** How the read of a gap's messages stands: waiting for the reader to reach it, under way, or refused, when the gap offers Try again. */
+export const GAP_STANDING = {
+  WAITING: "waiting",
+  READING: "reading",
+  FAILED: "failed",
+} as const;
+
+export type GapStanding = (typeof GAP_STANDING)[keyof typeof GAP_STANDING];
+
+/** A log's gaps as the list reads them, each by where its next page is read below (`GapCursor`): how its read stands, and the read. */
+export interface GapReads {
+  readonly standing: (before: GapCursor) => GapStanding;
+  /** Reads the gap's next page, which the host lays inside it; nothing while a read of it is out, or once one was refused, until Try again. */
+  readonly onRead: (before: GapCursor) => void;
+  /** Reads it again once a read was refused, as Try again asks. */
+  readonly onRetry: (before: GapCursor) => void;
+}
+
+/** The gaps' reads, and whether the reader has scrolled the list themselves, before which no gap is read, so none is read as the log opens. */
+const GapReach = createContext<{
+  readonly reads: GapReads | undefined;
+  readonly reached: boolean;
+}>({ reads: undefined, reached: false });
+
+/**
+ * Where messages not read stand between those held, as the panel's "Earlier
+ * messages" row: its words alone, with no spinner, as the one mark of
+ * what is not read; its page read once the reader has scrolled the list and
+ * the list draws the row, within its draw distance of the screen, never as
+ * the log opens; and where the read was refused, why, with Try again. Note
+ * that its read's standing is the caller's, by the gap's cursor, never the
+ * row's own, so a cell the list hands another gap draws that gap's.
+ */
+function GapRow({ before }: { readonly before: GapCursor }) {
+  const colors = useColors();
+  const { reads, reached } = useContext(GapReach);
+  const standing = reads?.standing(before) ?? GAP_STANDING.WAITING;
+  // The reads as they stand now, which the row's reach reads without reading again as each read moves.
+  const readsNow = useRef(reads);
+  useEffect(() => {
+    readsNow.current = reads;
+  }, [reads]);
+
+  useEffect(() => {
+    if (reached) readsNow.current?.onRead(before);
+  }, [reached, before]);
+
+  if (standing === GAP_STANDING.FAILED) {
+    return (
+      <View style={styles.older}>
+        <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}>
+          {OLDER_WORDS.FAILED}
+        </Text>
+        <InlineHost matchContents>
+          <Button
+            label={OLDER_WORDS.RETRY}
+            look={BUTTON_LOOK.BORDERED}
+            onPress={() => reads?.onRetry(before)}
+          />
+        </InlineHost>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.older}>
+      <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}>
+        {standing === GAP_STANDING.READING ? GAP_WORDS.READING : GAP_WORDS.WAITING}
+      </Text>
+    </View>
+  );
+}
+
 type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHoldReaction"> & {
   /** The rows, oldest first (`transcriptItems`). */
   readonly items: readonly TranscriptItem[];
@@ -2860,6 +2944,8 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHo
   readonly empty?: EmptyStateProps | undefined;
   /** The pages older than the oldest row, read as the reader scrolls up to it; none where nothing older stands. */
   readonly older?: OlderPages | undefined;
+  /** The reads of the gaps among the rows (`TRANSCRIPT_ITEM.GAP`), each read as the reader scrolls to it; none where the log lays no gap. */
+  readonly gaps?: GapReads | undefined;
   /** A row to scroll into view, such as the call a held approval waits on or the message a link names, each ask a serial of its own so the same row is shown again. */
   readonly reveal?: TranscriptReveal | undefined;
   /** Told the rows on screen each time they change, so a page reads only what it shows, such as a pull request card's state or a picture's bytes. */
@@ -3080,6 +3166,7 @@ export function AgentTranscript({
   head,
   empty,
   older,
+  gaps,
   reveal,
   onRowsShown,
   ...drawing
@@ -3113,6 +3200,9 @@ export function AgentTranscript({
   // Whether FlashList's own autoscroll keeps the end in view as rows land; let go as the reader opens a row, until they move the list again themselves.
   const [followsEnd, setFollowsEnd] = useState(true);
   const [away, setAway] = useState(false);
+  // Whether the reader has scrolled the list themselves, before which no gap among its rows is read.
+  const [reached, setReached] = useState(false);
+  const gapReach = useMemo(() => ({ reads: gaps, reached }), [gaps, reached]);
   // The list's own width inside its view's safe area, so a wide window's rows stand centered within the reading width rather than across it.
   const [width, setWidth] = useState(0);
   const sides = Math.max(0, (width - READING_WIDTH) / 2);
@@ -3254,6 +3344,7 @@ export function AgentTranscript({
     opened.current = undefined;
     anchored.current = false;
     setFollowsEnd(true);
+    setReached(true);
   }, []);
 
   // The older pages as they stand now, which the scroll reads without being made anew for each.
@@ -3369,64 +3460,66 @@ export function AgentTranscript({
         }}
       >
         {measured ? (
-          <FlashList
-            key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
-            ref={list}
-            data={items}
-            keyExtractor={itemKey}
-            // Note that a cell is reused only for a row of its own kind, whose views it already holds.
-            getItemType={itemType}
-            // Note that each row's pictures are one set its viewer swipes through, a message's or a showing's own, since rows scrolled away are drawn no longer.
-            renderItem={renderItem}
-            // Note that a row lit as it lands is drawn again, since FlashList draws a row again only as its data or this moves.
-            extraData={landed}
-            ListHeaderComponent={
-              <>
-                {head}
-                {older === undefined ? null : <OlderRow older={older} />}
-              </>
-            }
-            // Note that the empty state is SwiftUI's, so it stands in a host of its own: mounted bare in the list's React Native view, it raises a native exception that crashes the app. The host fills the room the list leaves rather than matching its content, since the state asks for all the height it is offered, so a host sized to its content stood at no height and a brand-new agent's page was blank.
-            ListEmptyComponent={
-              empty === undefined || hasRows ? undefined : (
-                <InlineHost style={styles.emptyHost}>
-                  <EmptyState {...empty} />
-                </InlineHost>
-              )
-            }
-            ListFooterComponent={<View style={{ height: foot }} />}
-            // Note that the rows stand centered within the reading width in a wide column, the safe area's sides already left out by the view around the list.
-            contentContainerStyle={[
-              styles.content,
-              hasRows ? undefined : styles.emptyContent,
-              { paddingLeft: sides, paddingRight: sides },
-            ]}
-            contentInsetAdjustmentBehavior="automatic"
-            // Note that FlashList opens at its newest row's top, so the list asks it for an offset past that row which the scroll view clamps to the content's end, and a newest row taller than the screen opens at its end, clear of the composer, as the rest do.
-            initialScrollIndex={
-              !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
-            }
-            initialScrollIndexParams={
-              revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
-            }
-            // Note that a row the reader opened stops the autoscroll too, since FlashList scrolls to its end as the rows it opens land, whatever the list's own anchor says, which would carry the row they pressed, such as a Manager's working line over the work it opens below it, off the screen.
-            maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
-            // Note that the list stands its end clear of the keyboard with the system's own inset, moved on the keyboard's own curve, so the newest rows never sit behind it.
-            automaticallyAdjustKeyboardInsets
-            // Note that a drag lowers the keyboard under the finger, as Messages' does, since the composer docked over the list holds no key that does and the dock follows the keyboard frame by frame.
-            keyboardDismissMode="interactive"
-            onScroll={onScroll}
-            onScrollBeginDrag={onScrollBegin}
-            onContentSizeChange={onContentSize}
-            onScrollEndDrag={onDragEnd}
-            onMomentumScrollEnd={(event) => {
-              onScrollSettled(event);
-              focusSentTo();
-            }}
-            scrollEventThrottle={64}
-            onViewableItemsChanged={onShown}
-            accessibilityLabel="Transcript"
-          />
+          <GapReach value={gapReach}>
+            <FlashList
+              key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
+              ref={list}
+              data={items}
+              keyExtractor={itemKey}
+              // Note that a cell is reused only for a row of its own kind, whose views it already holds.
+              getItemType={itemType}
+              // Note that each row's pictures are one set its viewer swipes through, a message's or a showing's own, since rows scrolled away are drawn no longer.
+              renderItem={renderItem}
+              // Note that a row lit as it lands is drawn again, since FlashList draws a row again only as its data or this moves.
+              extraData={landed}
+              ListHeaderComponent={
+                <>
+                  {head}
+                  {older === undefined ? null : <OlderRow older={older} />}
+                </>
+              }
+              // Note that the empty state is SwiftUI's, so it stands in a host of its own: mounted bare in the list's React Native view, it raises a native exception that crashes the app. The host fills the room the list leaves rather than matching its content, since the state asks for all the height it is offered, so a host sized to its content stood at no height and a brand-new agent's page was blank.
+              ListEmptyComponent={
+                empty === undefined || hasRows ? undefined : (
+                  <InlineHost style={styles.emptyHost}>
+                    <EmptyState {...empty} />
+                  </InlineHost>
+                )
+              }
+              ListFooterComponent={<View style={{ height: foot }} />}
+              // Note that the rows stand centered within the reading width in a wide column, the safe area's sides already left out by the view around the list.
+              contentContainerStyle={[
+                styles.content,
+                hasRows ? undefined : styles.emptyContent,
+                { paddingLeft: sides, paddingRight: sides },
+              ]}
+              contentInsetAdjustmentBehavior="automatic"
+              // Note that FlashList opens at its newest row's top, so the list asks it for an offset past that row which the scroll view clamps to the content's end, and a newest row taller than the screen opens at its end, clear of the composer, as the rest do.
+              initialScrollIndex={
+                !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
+              }
+              initialScrollIndexParams={
+                revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
+              }
+              // Note that a row the reader opened stops the autoscroll too, since FlashList scrolls to its end as the rows it opens land, whatever the list's own anchor says, which would carry the row they pressed, such as a Manager's working line over the work it opens below it, off the screen.
+              maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
+              // Note that the list stands its end clear of the keyboard with the system's own inset, moved on the keyboard's own curve, so the newest rows never sit behind it.
+              automaticallyAdjustKeyboardInsets
+              // Note that a drag lowers the keyboard under the finger, as Messages' does, since the composer docked over the list holds no key that does and the dock follows the keyboard frame by frame.
+              keyboardDismissMode="interactive"
+              onScroll={onScroll}
+              onScrollBeginDrag={onScrollBegin}
+              onContentSizeChange={onContentSize}
+              onScrollEndDrag={onDragEnd}
+              onMomentumScrollEnd={(event) => {
+                onScrollSettled(event);
+                focusSentTo();
+              }}
+              scrollEventThrottle={64}
+              onViewableItemsChanged={onShown}
+              accessibilityLabel="Transcript"
+            />
+          </GapReach>
         ) : null}
         {react === undefined ? null : (
           <IconPickerEmojiSheet

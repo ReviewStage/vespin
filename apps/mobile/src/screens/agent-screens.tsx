@@ -161,6 +161,7 @@ import {
   useAgentMedia,
   useAgentPullRequests,
   useAgentTranscript,
+  useChatGaps,
   useFollowedAgent,
   useManagerChat,
   useManagerChatRetry,
@@ -168,6 +169,7 @@ import {
   useOlderPages,
   useSentFiles,
   useShownAgentRead,
+  useTranscriptGaps,
   useTranscriptRetry,
   useWholeParts,
 } from "../agents/use-agent.js";
@@ -890,6 +892,7 @@ const AgentConversation = memo(function AgentConversation({
             newOverOwn: chatMark.newOverOwn,
             threadReasons,
             asks: askDrawing.asks,
+            chatGaps: chatPage.gaps,
             greeting:
               shown !== undefined && chatPage.before === undefined
                 ? managerGreeting(shown.title, shown.managerRole)
@@ -959,6 +962,7 @@ const AgentConversation = memo(function AgentConversation({
             delegations,
             calls,
             memberName,
+            gaps: transcript?.gaps,
           }),
     [
       chat,
@@ -979,6 +983,7 @@ const AgentConversation = memo(function AgentConversation({
       delegations,
       calls,
       memberName,
+      transcript?.gaps,
     ],
   );
 
@@ -1086,6 +1091,8 @@ const AgentConversation = memo(function AgentConversation({
   const transcriptOlder = useOlderPages(id, chat ? undefined : transcript?.before);
   const chatOlder = useOlderChatPages(id, chat ? chatPage?.before : undefined);
   const older = chat ? chatOlder : transcriptOlder;
+  const transcriptGaps = useTranscriptGaps(id);
+  const chatGaps = useChatGaps(id);
   const transcriptRetry = useTranscriptRetry(id);
   const chatRetry = useManagerChatRetry(id);
   const retry = chat ? chatRetry : transcriptRetry;
@@ -1417,6 +1424,7 @@ const AgentConversation = memo(function AgentConversation({
               : undefined,
           }}
           older={older}
+          gaps={chat ? chatGaps : transcriptGaps}
           heldCall={approvals.heldCall}
           suggestion={suggestion}
           repository={agent?.repository}

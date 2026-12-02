@@ -439,7 +439,13 @@
         "packages/ui-native/src/message-row.tsx",
         "packages/ui-native/src/turn-end-line.tsx"
       ],
-      "flows": ["agent", "agent-description", "transcript-open", "transcript-switch"]
+      "flows": [
+        "agent",
+        "agent-description",
+        "transcript-open",
+        "transcript-switch",
+        "manager-chat-gap"
+      ]
     },
     {
       "paths": [
