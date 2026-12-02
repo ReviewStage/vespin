@@ -679,14 +679,16 @@ it.layer(SUITE)("an agent's queue", (it) => {
     agentSessions: ReturnType<typeof fakeAgentSessions>,
     texts: readonly string[],
     ending: typeof RUN_STATUS.SUCCEEDED | typeof RUN_STATUS.FAILED = RUN_STATUS.SUCCEEDED,
+    lost?: string,
   ) =>
     Effect.gen(function* () {
-      const { agent, ask, owner, other, target, writer, turnId, github } = yield* messagedAgent(
-        agentSessions,
-        {
+      const { agent, ask, owner, other, target, writer, turnId, github, sent } =
+        yield* messagedAgent(agentSessions, {
           running: true,
-        },
-      );
+        });
+
+      // A line of the owner's the turn never took, which its failure leaves for a resend.
+      if (lost !== undefined) yield* sent(lost);
 
       for (const text of texts) {
         yield* queueChanged(ask, owner, agent.id, {
@@ -899,9 +901,12 @@ it.layer(SUITE)("an agent's queue", (it) => {
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
 
-        const { other, handedOn, stored } = yield* queuedBehindEndedTurn(agentSessions, [
-          "From billing",
-        ]);
+        const { other, handedOn, stored } = yield* queuedBehindEndedTurn(
+          agentSessions,
+          ["From billing"],
+          RUN_STATUS.FAILED,
+          "Owner's own words",
+        );
 
         const sql = yield* SqlClient.SqlClient;
         yield* sql`update agent set manager_role = ${MANAGER_ROLE.CHIEF_OF_STAFF}, serves_user_id = user_id where id = ${stored.id}`;
@@ -923,6 +928,8 @@ it.layer(SUITE)("an agent's queue", (it) => {
 
         assert.equal(refused.error, HOSTED_API_ERROR.NOT_PERMITTED);
         assert.equal(handedCount(agentSessions, "From billing"), 0);
+        // Note that the refused line hands nothing at all, the owner's line its failed turn lost among it.
+        assert.equal(handedCount(agentSessions, "Owner's own words"), 1);
         yield* joinWorkspace(stored.organizationId, other);
         yield* handedOn(held, chief);
         assert.equal(handedCount(agentSessions, "From billing"), 1);
