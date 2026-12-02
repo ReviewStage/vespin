@@ -236,7 +236,7 @@ export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.
     <InboxPictures itemId={ask.item.id} control={asks.inbox.images}>
       <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
         <HeldControls ask={ask.ask} title={ask.item.title} draft={EMPTY_INBOX_DRAFT} />
-        <WaitingMarker on={ask.waitsOn.name} />
+        <WaitingMarker on={ask.waitsOn} />
       </div>
     </InboxPictures>
   );

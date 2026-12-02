@@ -67,7 +67,7 @@
  */
 
 import type { ListedAgent } from "@repo/features/agent-wire";
-import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
@@ -203,6 +203,7 @@ import {
 import { actMutation } from "../act-mutations.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { managerChatQuery } from "../live-reads.js";
@@ -266,6 +267,7 @@ import {
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
+import { useKnownNames } from "./use-known-names.js";
 import {
   type HeldTaskInboxControl,
   type InboxImageReads,
@@ -626,6 +628,27 @@ function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
   const task = useNamedTask(holderTask(holder)?.id, tasks.typedNames);
 
   return task?.name ?? holderName(holder);
+}
+
+/**
+ * The mark a card's place leads its chip with, as a mention of the same
+ * place leads with it (`entity-mark.tsx`): a task's status, an agent's
+ * harness, or a Manager's face.
+ */
+function PlaceMark({ entity, name }: { entity: Entity; name: string }): ReactNode {
+  const known = useKnownNames();
+
+  // Note that only a person's mark reads the workspace its link names, and a card's place is never a person.
+  return entityMark(entity, { name, known, workspace: "", tiles: undefined, standing: undefined });
+}
+
+/** The entity a task thread's card stands in: its task, else the agent that posted it, a taskless Manager's say. */
+function holderEntity(holder: InboxAnyHolder, agentId: string): Entity {
+  const task = holderTask(holder);
+
+  return task === undefined
+    ? { kind: ENTITY_KIND.AGENT, agentId }
+    : { kind: ENTITY_KIND.PLAN, taskId: task.id };
 }
 
 /** An agent as the task list lists it, as its name in a card names it (`lineSubject`), the agent itself kept beside, so a Manager hangs its own card (`ManagerCard`). */
@@ -1288,6 +1311,7 @@ function TaskThreadCard({
     <FeedCard
       current={current}
       place={place}
+      glyph={<PlaceMark entity={holderEntity(holder, entry.item.agentId)} name={place} />}
       onOpenPlace={openPlace}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
@@ -1808,12 +1832,16 @@ function ManagerThreadCard({
     </ManagerAsksProvider>
   );
 
+  const place =
+    thread.managerTitle ?? (manager === undefined ? "" : agentName(manager, agents.models));
+
   // Note that the words and the box stand where the Manager's own chat stands them (`AgentPlaceMentions`), so a link reads under its workspace and a pull request's chip says where it stands.
   return (
     <FeedCard
       current={current}
-      place={
-        thread.managerTitle ?? (manager === undefined ? "" : agentName(manager, agents.models))
+      place={place}
+      glyph={
+        <PlaceMark entity={{ kind: ENTITY_KIND.AGENT, agentId: thread.agentId }} name={place} />
       }
       onOpenPlace={openManager}
       unread={entry.unread}
@@ -1865,6 +1893,16 @@ function AgentFailedCard({
   return (
     <FeedCard
       place={task?.name ?? label}
+      glyph={
+        <PlaceMark
+          entity={
+            task === undefined
+              ? { kind: ENTITY_KIND.AGENT, agentId: agent.id }
+              : { kind: ENTITY_KIND.PLAN, taskId: task.id }
+          }
+          name={task?.name ?? label}
+        />
+      }
       onOpenPlace={open}
       unread={entry.unread}
       current={current}

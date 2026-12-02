@@ -96,6 +96,7 @@ import {
   Time,
   useMinute,
 } from "@repo/ui";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -198,6 +199,7 @@ import type { AgentsControl } from "./use-agents.js";
 
 /** A Manager as its chat draws it: its name over each run of its messages, and its face beside the run, none where a service older than faces answers. */
 interface ChatManagerLook {
+  readonly agentId: string;
   readonly name: string;
   readonly face: ManagerFaceValue | undefined;
 }
@@ -323,6 +325,24 @@ function ChatFace({ face }: { face: ManagerFaceValue | undefined }): ReactNode {
   );
 }
 
+/**
+ * The Manager's name over a run of its messages, as every other sender's
+ * name is drawn (`ActorRef`): washed under the pointer, hanging its card.
+ * It opens nothing, since its chat is the page it stands on.
+ */
+function ManagerName({ manager }: { manager: ChatManagerLook }): ReactNode {
+  const actor: Actor = {
+    kind: ACTOR_KIND.AGENT,
+    agentId: manager.agentId,
+    name: manager.name,
+    provider: undefined,
+    state: ACTOR_STATE.REST,
+    face: manager.face,
+  };
+
+  return <ActorRef actor={actor} nameOnly />;
+}
+
 /** Whether a turn's work stands open under the message that opens it, closed until Show work opens it. */
 function useWorkToggle(): ChatWorkToggle {
   const [shown, setShown] = useState(false);
@@ -340,7 +360,10 @@ function ManagerGreeting({
 }): ReactNode {
   return (
     <div data-manager-greeting="">
-      <ChannelMessage avatar={<ChatFace face={manager.face} />} name={manager.name}>
+      <ChannelMessage
+        avatar={<ChatFace face={manager.face} />}
+        name={<ManagerName manager={manager} />}
+      >
         <TranscriptWords text={words} />
       </ChannelMessage>
     </div>
@@ -399,7 +422,7 @@ function ManagerMessage({
           <ChannelMessage
             messageId={message.id}
             avatar={<ChatFace face={doors.manager.face} />}
-            name={doors.manager.name}
+            name={<ManagerName manager={doors.manager} />}
             at={sentTime(message.createdAt)}
             continues={!place.opens}
             open={thread.open}
@@ -1064,7 +1087,11 @@ function useManagerChatBox({
   const standing = tabTurnOf(agent, composer);
   const running = standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined;
   const name = agentName(agent, control.models);
-  const manager = useMemo(() => ({ name, face: agent.face }), [name, agent.face]);
+
+  const manager = useMemo(
+    () => ({ agentId: agent.id, name, face: agent.face }),
+    [agent.id, name, agent.face],
+  );
 
   // Note that the reader's messages on their way are placed with the rows, so each stands in the run its row will land in.
   const view = useMemo(
