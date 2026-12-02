@@ -1,32 +1,3 @@
-/**
- * relay.ts -- one tunnel: the desktop's socket piped to a bridge in the PTY of the agent's running sandbox, open until either side leaves.
- *
- * A connection reaches its agent through the one rule every agent route
- * keeps, as a Terminal's does, then opens a PTY only on a sandbox that is
- * running: a stopped one is never woken here, whatever the kind, since
- * whatever the tunnel would reach stopped with it. The mirror follows a
- * sandbox something else keeps running and waits while it is stopped. One
- * never opened is not running.
- * The bridge the socket asked for starts in that PTY (`bridge.ts`), and
- * once it says it is ready each channel frame the desktop sends goes to it
- * as one line and each line it writes comes back as one frame. A frame is
- * read only for its shape; its bytes are never read, kept, logged, or
- * counted, here or anywhere the relay writes.
- *
- * A tunnel never closes for being quiet: a hot-reload socket may carry
- * nothing for hours and still be wanted. It stays open until the desktop
- * leaves or the bridge does, which it does when its sandbox stops; what
- * keeps that sandbox up is its holds (`@repo/database`'s
- * `agent-sandbox-holds`), never the bytes crossing here.
- *
- * How the connection ended is the close code the desktop reads as the
- * tunnel's state (`@repo/features/sandbox-tunnel-wire`'s `TUNNEL_CLOSE`).
- * The connection is one span, each step to the bridge ready a span beneath
- * it, and every close but the desktop's own leaving is written on that span
- * with why (`CLOSE_WHY`) and logged as one line naming the agent; the
- * bytes the tunnel carries never are, nor a path.
- */
-
 import { TUNNEL_CLOSE, tunnelFrameSchema } from "@repo/features/sandbox-tunnel-wire";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
 import { type InteractiveShell, ptyLinesOf, type SandboxError } from "@repo/sandbox";
@@ -51,43 +22,33 @@ import { TUNNEL_BRIDGE_WORD, type TunnelBridge, tunnelBridge } from "./bridge.js
 import { MIRROR_BRIDGE_STEP, type MirrorBridgeStep } from "./mirror-bridge.js";
 
 const TUNNEL_RELAY_BOUNDS = {
-  /** How long the bridge may take to say it is ready once its PTY is open. */
   READY_TIMEOUT: Duration.seconds(15),
-  /** The PTY the bridge runs in: its size is nothing to it, and its text is UTF-8. */
   PTY: { COLS: 80, ROWS: 24, CWD: "/", ENV: ["TERM=dumb", "LANG=C.UTF-8"] },
 } as const;
 
-/** What a connection asks for: whose it is, the agent it names, and the bridge it reaches. */
 export interface TunnelAsk {
   readonly userId: string;
   readonly agentId: string;
   readonly bridge: TunnelBridge;
 }
 
-/** The agent a connection reached: the session its sandbox is tagged with, none before it ran. */
 interface TunnelAgent {
   readonly sessionId: string | undefined;
 }
 
-/** What the relay stands on: the deployment's in production, a script's in a test. */
 export interface TunnelDependencies {
-  /** The agent the account reaches by the one rule, standing; none for another workspace's, an archived agent, or no agent at all, and a failure where the store could not say. */
   readonly reach: (
     userId: string,
     agentId: string,
   ) => Effect.Effect<Option.Option<TunnelAgent>, unknown>;
-  /** A PTY minted on the running sandbox the session is tagged with, or where it stands; never a resume. */
   readonly open: (sessionId: string) => Effect.Effect<SandboxOpen, SandboxError>;
-  /** Opens the PTY's socket for the connection's scope. */
   readonly connect: (
     shell: InteractiveShell,
   ) => Effect.Effect<RelaySocket, SandboxError, Scope.Scope>;
 }
 
-/** How the relay ends its own socket to the PTY, whatever ended the pipe: the bridge ends with its input. */
 const NORMAL_CLOSE = 1000;
 
-/** Why the pipe ended, which picks the close the desktop reads. */
 const PIPE_END = {
   DEVICE_LEFT: "device-left",
   BRIDGE_LEFT: "bridge-left",
@@ -95,12 +56,10 @@ const PIPE_END = {
 
 type PipeEnd = (typeof PIPE_END)[keyof typeof PIPE_END];
 
-/** The close each end of the pipe is answered with; a desktop that left takes nothing. */
 const CLOSE_OF_END = {
   [PIPE_END.BRIDGE_LEFT]: TUNNEL_CLOSE.UNAVAILABLE,
 } as const satisfies Record<Exclude<PipeEnd, typeof PIPE_END.DEVICE_LEFT>, number>;
 
-/** Why the relay closed the desktop's socket, as its span and its log line say. */
 const CLOSE_WHY = {
   REACH_FAILED: "reach-failed",
   GONE: "gone",
@@ -115,14 +74,12 @@ const CLOSE_WHY = {
 
 type CloseWhy = (typeof CLOSE_WHY)[keyof typeof CLOSE_WHY];
 
-/** The closes that are the tunnel working as meant, logged as info; the rest are warnings. */
 const EXPECTED_CLOSES: ReadonlySet<CloseWhy> = new Set([
   CLOSE_WHY.GONE,
   CLOSE_WHY.NO_SESSION,
   CLOSE_WHY.NOT_RUNNING,
 ]);
 
-/** The spans of a connection and of each step to its bridge ready. */
 const TUNNEL_SPAN = {
   RELAY: "tunnel.relay",
   REACH: "tunnel.reach",
@@ -145,7 +102,6 @@ const readBridgeFrame = readEither(tunnelFrameSchema, { excess: EXCESS_KEYS.DROP
 const readBridgeWord = readEither(BridgeWordSchema, { excess: EXCESS_KEYS.DROP });
 const readBridgeFailed = readEither(BridgeFailedSchema, { excess: EXCESS_KEYS.DROP });
 
-/** Closes the desktop's socket with the code given, writing why on the connection's span and in one log line. */
 function closeFor(
   device: RelaySocket,
   ask: TunnelAsk,
@@ -174,7 +130,6 @@ function closeFor(
   });
 }
 
-/** The desktop's frames to the bridge, one line each, a frame of no tunnel shape dropped. */
 function deviceToBridge(device: RelaySocket, pty: RelaySocket): Effect.Effect<PipeEnd> {
   return Effect.as(
     Stream.runForEach(device.frames, (frame) => {
@@ -182,7 +137,6 @@ function deviceToBridge(device: RelaySocket, pty: RelaySocket): Effect.Effect<Pi
         return Effect.void;
       }
 
-      // Note that a line break in valid JSON stands only between its tokens, so dropping it keeps the frame one line and whole.
       const line = `${frame.text.replace(/[\r\n]/g, "")}\n`;
 
       return pty.send({ bytes: new TextEncoder().encode(line) });
@@ -191,7 +145,6 @@ function deviceToBridge(device: RelaySocket, pty: RelaySocket): Effect.Effect<Pi
   );
 }
 
-/** The bridge's lines to the desktop, one frame each, from its ready word on, the step it says it failed at kept; a line that is none of these is the PTY's own output. */
 function bridgeToDevice(
   device: RelaySocket,
   pty: RelaySocket,
@@ -215,7 +168,6 @@ function bridgeToDevice(
   );
 }
 
-/** One tunnel, from its reach to its close, everything it opens belonging to the scope it runs in. */
 export function relayTunnel(
   device: RelaySocket,
   ask: TunnelAsk,
@@ -275,7 +227,6 @@ export function relayTunnel(
         rows: TUNNEL_RELAY_BOUNDS.PTY.ROWS,
       }),
     });
-    // Note that the bridge's lines are read from its start, so its ready word is caught by the reader that then carries its frames.
     const ready = yield* Deferred.make<void>();
     const failedStep = yield* Ref.make<MirrorBridgeStep | undefined>(undefined);
 
@@ -283,7 +234,6 @@ export function relayTunnel(
       bridgeToDevice(device, pty.success, ready, failedStep),
     );
 
-    // Note that what the desktop sent before the bridge was ready waits in its socket's queue, since the PTY would echo it until raw mode.
     const notReady = yield* Effect.raceAll([
       Effect.as(Deferred.await(ready), undefined),
       Effect.as(Fiber.await(fromBridge), CLOSE_WHY.BRIDGE_LEFT),
