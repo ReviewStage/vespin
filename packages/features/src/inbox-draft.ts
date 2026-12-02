@@ -8,7 +8,6 @@ import {
   INBOX_BOUNDS,
   INBOX_FIELD,
   INBOX_REPLY,
-  INBOX_RESPONSE,
   type InboxAnswers,
   type InboxAsk,
   type InboxAsking,
@@ -18,11 +17,8 @@ import {
   type InboxFormValue,
   type InboxMessage,
   type InboxReadAsk,
-  type InboxReply,
   type InboxReplyKind,
-  type InboxResponse,
   inboxAnswersRefusal,
-  inboxReplyRefusal,
   openAskOf,
   optionsCarryMedia,
 } from "./inbox-wire.js";
@@ -53,30 +49,6 @@ export function withValue(
   return { ...draft, values: value === undefined ? others : [...others, { label, value }] };
 }
 
-function replyKindOf(
-  response: InboxResponse,
-  draft: InboxDraft,
-  press: InboxReplyKind | undefined,
-): InboxReplyKind | undefined {
-  if (press !== undefined) return press;
-
-  if (response.type === INBOX_RESPONSE.APPROVAL || response.type === INBOX_RESPONSE.TODO) {
-    return decidedOf(response, draft);
-  }
-
-  if (response.type === INBOX_RESPONSE.NONE) return INBOX_REPLY.ACKNOWLEDGED;
-
-  if (response.type === INBOX_RESPONSE.CHOICE && draft.choices.length > 0) return INBOX_REPLY.CHOSE;
-
-  if (response.type === INBOX_RESPONSE.FORM) {
-    return formSendable(response, draft) ? INBOX_REPLY.SUBMITTED : undefined;
-  }
-
-  return draft.note.trim() === "" && draft.attachments.length === 0
-    ? undefined
-    : INBOX_REPLY.ANSWERED;
-}
-
 function sentValues(form: Pick<InboxForm, "fields">, draft: InboxDraft): readonly InboxFormValue[] {
   return form.fields.flatMap((field) => {
     const held = fieldValueOf(draft, field.label);
@@ -95,40 +67,6 @@ function formFilledIn(form: Pick<InboxForm, "fields">, draft: InboxDraft): boole
   const held = new Set(draft.values.map((value) => value.label));
 
   return sentValues(form, draft).some((value) => held.has(value.label));
-}
-
-function formSendable(form: Pick<InboxForm, "fields">, draft: InboxDraft): boolean {
-  const sent = new Set(sentValues(form, draft).map((value) => value.label));
-
-  if (form.fields.every((field) => field.required !== true || sent.has(field.label))) return true;
-
-  if (draft.note.trim() !== "" || draft.attachments.length > 0) return true;
-
-  return formFilledIn(form, draft);
-}
-
-export function inboxReply(
-  response: InboxResponse,
-  draft: InboxDraft,
-  press?: InboxReplyKind,
-): InboxReply | undefined {
-  const reply = replyKindOf(response, draft, press);
-
-  if (reply === undefined) return undefined;
-  const note = draft.note.trim();
-
-  if (note.length > INBOX_BOUNDS.MAX_NOTE_CHARS) return undefined;
-
-  const answer: InboxReply = {
-    reply,
-    ...(reply === INBOX_REPLY.CHOSE ? { choices: draft.choices } : undefined),
-    ...(response.type === INBOX_RESPONSE.FORM
-      ? { values: sentValues(response, draft) }
-      : undefined),
-    ...(note === "" ? undefined : { note }),
-  };
-
-  return inboxReplyRefusal(response, answer, draft.attachments) === undefined ? answer : undefined;
 }
 
 export function inboxMissing(
@@ -156,25 +94,6 @@ export function inboxMissing(
       return first === undefined ? undefined : { kind: INBOX_MISSING.FIELD, label: first.label };
     }
   }
-}
-
-type InboxDecided = Extract<
-  InboxResponse,
-  { type: typeof INBOX_RESPONSE.APPROVAL | typeof INBOX_RESPONSE.TODO }
->;
-
-function decisionsOf(
-  response: InboxDecided,
-): readonly { readonly reply: InboxReplyKind; readonly label: string }[] {
-  const { ahead, back } = INBOX_PRESSES[response.type];
-
-  return [ahead, back];
-}
-
-function decidedOf(response: InboxDecided, draft: InboxDraft): InboxReplyKind | undefined {
-  const held = draft.choices[0];
-
-  return decisionsOf(response).find((decision) => decision.reply === held)?.reply;
 }
 
 export function withChoice(
@@ -413,17 +332,6 @@ export function answerOf(
 ): InboxMessage | undefined {
   return thread.find((message) => message.answers?.ask === messageId);
 }
-
-const INBOX_PRESSES = {
-  [INBOX_RESPONSE.APPROVAL]: {
-    back: { reply: INBOX_REPLY.DECLINED, label: "Decline" },
-    ahead: { reply: INBOX_REPLY.APPROVED, label: "Approve" },
-  },
-  [INBOX_RESPONSE.TODO]: {
-    back: { reply: INBOX_REPLY.NOT_DONE, label: "Couldn't do it" },
-    ahead: { reply: INBOX_REPLY.DONE, label: "Done" },
-  },
-} as const;
 
 export function inboxShownTicks(
   item: InboxRow,

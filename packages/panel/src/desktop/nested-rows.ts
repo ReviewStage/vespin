@@ -1,5 +1,4 @@
 import type { DrawnTaskRow } from "@repo/features/task-list-model";
-import type { TaskSummary } from "@repo/features/task-wire";
 import type { ListRowNest } from "@repo/ui";
 
 type Depth = Pick<DrawnTaskRow, "depth">;
@@ -16,7 +15,7 @@ function parentsOf(nested: readonly Depth[]): number[] {
   });
 }
 
-export function siblingsAt(nested: readonly Depth[], at: number): number[] {
+function siblingsAt(nested: readonly Depth[], at: number): number[] {
   const parents = parentsOf(nested);
   const parent = parents[at];
 
@@ -54,14 +53,4 @@ export function movedBeside(
   const beside = reached === own && to > from ? own + 1 : reached;
 
   return beside === own ? undefined : siblings[beside];
-}
-
-export function storedSlot(
-  tasks: readonly TaskSummary[],
-  nested: readonly DrawnTaskRow[],
-  at: number,
-): number {
-  const next = nested.slice(at).find(({ depth }) => depth === 0);
-
-  return next === undefined ? tasks.length : tasks.indexOf(next.task);
 }

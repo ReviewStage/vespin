@@ -38,7 +38,6 @@ import {
   inboxWaitsOn,
   openAskOf,
 } from "@repo/features/inbox-wire";
-import { markdownLink } from "@repo/features/link-grammar";
 import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -71,7 +70,6 @@ import {
   TOOLBAR_CORNERS,
   TOOLBAR_INSET,
   Toolbar,
-  Tooltip,
   useMenu,
   useMinute,
 } from "@repo/ui";
@@ -152,10 +150,8 @@ import { InboxStamp } from "./inbox-stamp.js";
 import { REPLY_SCOPE, ReplyDoorProvider } from "./reply-to-selection.js";
 import { SentWords } from "./skill-chip.js";
 import { TAB_KIND, tabLook } from "./tab-look.js";
-import { INERT_LINK_CLASS, TranscriptWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
-import { opensAsLink } from "./use-open-link.js";
 import {
   type InboxImageReads,
   type PendingInboxReply,
@@ -166,26 +162,6 @@ import {
 import type { TasksControl } from "./use-tasks-tab.js";
 
 const INBOX_PLACE = "inbox";
-
-export function LinkBlock({ url, label }: { url: string; label: string }): React.JSX.Element {
-  if (opensAsLink(url)) {
-    return (
-      <div className="m-0 select-text">
-        <TranscriptWords text={markdownLink(label, url)} asDocument />
-      </div>
-    );
-  }
-
-  return (
-    <div className="m-0 select-text">
-      <Tooltip label={url}>
-        <span className={INERT_LINK_CLASS}>
-          {label} <span className="select-text text-muted-foreground">{url}</span>
-        </span>
-      </Tooltip>
-    </div>
-  );
-}
 
 export const INBOX_PANE_ACTIONS = {
   BAR: "bar",

@@ -583,7 +583,7 @@ const VERSION_LIST = "Versions";
 
 const VERSION_LIST_PLACE = "versions";
 
-export function taskVersionSubject(
+function taskVersionSubject(
   tasks: TasksControl,
   agents: readonly AgentSummary[] | undefined,
 ): VersionSubject {

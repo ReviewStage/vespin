@@ -437,7 +437,7 @@ interface ListedCloudBrowser {
   readonly owner: CloudBrowserOwner;
 }
 
-export interface TerminalOffer {
+interface TerminalOffer {
   readonly agent: AgentSummary;
   readonly label: string;
   readonly showsOnChord: boolean;
@@ -697,7 +697,7 @@ function kindRow(tab: FixedSidePanelTab, plan: PlanStanding | undefined): MenuRo
   };
 }
 
-export function panelEntries(input: {
+function panelEntries(input: {
   panel: SidePanelControl;
   kinds: readonly FixedSidePanelTab[];
   changes?: readonly ChangesOffer[];
@@ -955,7 +955,7 @@ function terminalOffers(
 
 const noFocusMove = () => undefined;
 
-export interface DrawnTab {
+interface DrawnTab {
   tab: SidePanelTab;
   look: TabLook;
   close: () => void;
@@ -1447,7 +1447,7 @@ function PanelTabs({
   );
 }
 
-export function ActivityList({
+function ActivityList({
   strip,
   offers,
   onListed,

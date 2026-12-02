@@ -1,9 +1,13 @@
+import assert from "node:assert/strict";
 import { agentParts, WHOLE_PART } from "@repo/features/agent-parts";
+import { dockedTodos, newestTodos, taskTodos } from "@repo/features/agent-todos";
+import { CURSOR_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BRIEF,
   AGENT_SENDER,
   AGENT_STATUS,
+  type AgentTranscriptMessage,
   CHECK_SUMMARY,
   PART_CUT_FIELD,
   PULL_REQUEST_STATE,
@@ -13,7 +17,15 @@ import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-gram
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { managerChatView } from "@repo/features/manager-chat-view";
 import { PULL_REQUEST_MARK_QUEUED } from "@repo/features/pull-request-model";
-import { MESSAGE_AUTHOR, MESSAGE_CHANNEL, MESSAGE_ROLE, START_LINE_BRIEF } from "@repo/wire";
+import { TOOL_BLOCK } from "@repo/features/tool-call-block";
+import { todosListView } from "@repo/features/tool-call-model";
+import {
+  MESSAGE_AUTHOR,
+  MESSAGE_CHANNEL,
+  MESSAGE_ROLE,
+  START_LINE_BRIEF,
+  type WireRecord,
+} from "@repo/wire";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
@@ -209,6 +221,47 @@ describe("transcriptItems", () => {
       },
     ]);
     expect(stopped.filter((item) => item.kind === TRANSCRIPT_ITEM.TODOS && item.live)).toEqual([]);
+  });
+
+  it("keeps Cursor's latest checklist without counting a canceled item as done", () => {
+    const cursorWrite = (toolCallId: string, todos: readonly WireRecord[]) => ({
+      type: `tool-${CURSOR_TOOL.UPDATE_TODOS}`,
+      toolCallId,
+      state: "output-available",
+      input: { todos },
+      output: { todos, totalCount: todos.length },
+    });
+
+    const message: AgentTranscriptMessage = {
+      id: "turn",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        cursorWrite("older", [
+          { content: "Add tests", status: "inProgress" },
+          { content: "Capture an optional screenshot", status: "pending" },
+        ]),
+        cursorWrite("final", [
+          { content: "Add tests", status: "completed" },
+          { content: "Capture an optional screenshot", status: "cancelled" },
+        ]),
+      ],
+    };
+
+    const standing = newestTodos([message], taskTodos([message]));
+    assert.deepEqual(standing, {
+      callId: "final",
+      todos: [
+        { content: "Add tests", status: "done" },
+        { content: "Capture an optional screenshot", status: "canceled" },
+      ],
+    });
+    expect(dockedTodos(standing, true)).toBeUndefined();
+    const view = todosListView(standing.todos);
+    expect(view.subject).toBe("1 of 2 done");
+    expect(view.input).toEqual({
+      kind: TOOL_BLOCK.TEXT,
+      text: "- [x] Add tests\n- Capture an optional screenshot (canceled)",
+    });
   });
 
   it("draws a worker the usage limit stopped with the limit's card in its answer's place, and offers a reset only on a Codex pause still standing", () => {

@@ -298,7 +298,7 @@ export const NO_HOLDER_INBOXES: AppHolderInboxes = {
 
 type PageOwnerKind = (typeof PAGE_OWNER)[keyof typeof PAGE_OWNER];
 
-export type AppHolderPages = AppHostRead<readonly PageLine[]>;
+type AppHolderPages = AppHostRead<readonly PageLine[]>;
 
 export type AppPages = {
   readonly [Kind in PageOwnerKind]: Readonly<Record<string, AppHolderPages>>;
@@ -321,7 +321,7 @@ export type AppRepositoryPullRequestHeld<Read> = Readonly<
   Record<string, Readonly<Record<string, Readonly<Record<string, AppHostRead<Read>>>>>>
 >;
 
-export const REPOSITORY_PULL_REQUEST_PART_READ = {
+const REPOSITORY_PULL_REQUEST_PART_READ = {
   [PULL_REQUEST_PART.PULL_REQUEST]: LIVE_READ.REPOSITORY_PULL_REQUEST,
   [PULL_REQUEST_PART.CHECKS]: LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS,
   [PULL_REQUEST_PART.CONVERSATION]: LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
