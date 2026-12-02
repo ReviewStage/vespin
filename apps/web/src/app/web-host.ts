@@ -1,28 +1,3 @@
-/**
- * web-host.ts -- the shared host composed in a browser tab: its seams answered by the tab, signed in by the service's cookie, and reached by the panel through the in-process bridge.
- *
- * The host is the desktop's own (`@repo/host`), assembled with one platform
- * concern, an agent's terminals: each shell's relay socket is opened from
- * the page on its own origin under the session cookie
- * (`web-terminal-socket.ts`), and its port is posted to the panel in the
- * same page. Nothing here spawns a process or reaches the Mac's own
- * terminal. What the desktop's seams read from the machine the tab answers
- * instead: the settings file in the browser's storage, ids from `crypto`,
- * the service at the origin that served the page, and the account from the
- * session cookie that origin set, which no code here reads or keeps.
- *
- * The panel's acts reach the host's own procedures on the act port in this
- * process; the few a platform answers itself (a copy, a download, focus, the
- * contact mail, feedback, and an agent's Terminal tab) are the tab's, and
- * every other platform kind is refused in its own words, so the table stays
- * total. What waits is counted on the tab's badge (`web-notices.ts`), and the
- * tab posts a notification of news only where the account turned them on and
- * the browser allows it. The composition is a
- * `Layer`, built by the tab's one runtime edge (`web-root.tsx`), whose close
- * is the host's drain; `fork` is that runtime's, handed in so no count runs
- * anywhere else.
- */
-
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
 import { feedbackDelivery } from "@repo/features/feedback";
@@ -111,40 +86,28 @@ import {
 import { webDeploymentCommit } from "./web-sentry";
 import { openTerminalSocketFromPage } from "./web-terminal-socket";
 
-/** Where the host in the tab keeps its files, inside the browser's storage (`local-storage-file-system.ts`). */
 const STATE_ROOT = "/app";
 
-/** The platform a tab names in app state, where the desktop names Node's `process.platform`. */
 const RUN_PLATFORM = { WEB: "web" } as const;
 
-/** The page every act is from: a tab holds one panel and nothing else. */
 type WebSender = Window;
 
-/** What the tab's root reads of the host once it stands: the bridge and the act port the panel acts through, and what its platform answers. */
 export interface WebHost {
   readonly bridge: AppBridge;
-  /** The panel's end of its act port, for the acts that ride oRPC (`@repo/host/contract`). */
   readonly actPort: MessagePort;
-  /** What the panel's client of its act port is installed through: a workspace connect's press opens its tab. */
   readonly actPortClient: (client: ActPortClient) => ActPortClient;
   readonly platform: AppPlatform;
 }
 
 export class WebHostTag extends Context.Service<WebHostTag, WebHost>()("@repo/web/WebHost") {}
 
-/** What the tab hands the composition. */
 export interface WebHostOptions {
-  /** The client every service call goes out on: the tab's same-origin fetch, which sends the cookie, or a test's. */
   readonly httpClient: Layer.Layer<HttpClient.HttpClient>;
-  /** Forks an Effect nobody awaits, a surface event's count, on the tab's one runtime. */
   readonly fork: (effect: Effect.Effect<void>) => void;
-  /** The platform the tab runs on, which is offered the Mac app only where it is a Mac; the browser's own word where none is given. */
   readonly linkPlatform?: LinkPlatform;
-  /** The tab's router history, whose location is the address the tab stands at, as the panel writes one: its path, query, and fragment. */
   readonly history: RouterHistory;
 }
 
-/** The web host as built, with the operator its launch starts beside it. */
 interface ComposedWeb extends WebHost {
   readonly operator: OperatorClient;
 }
@@ -153,23 +116,14 @@ class ComposedWebTag extends Context.Service<ComposedWebTag, ComposedWeb>()(
   "@repo/web/ComposedWeb",
 ) {}
 
-/**
- * The session-storage entry a sign-in leaving the tab is kept under, so the
- * page it comes back to counts it: the tab's own, so another tab's return
- * is never this one's, and it outlives the provider's pages between.
- */
 const SIGN_IN_LEFT_KEY = "app.host.signInLeft";
 
-/** Keeps that a sign-in is leaving the tab; a storage the browser refuses keeps nothing, and the return goes uncounted. */
 function keepSignInLeft(): void {
   try {
     window.sessionStorage.setItem(SIGN_IN_LEFT_KEY, "1");
-  } catch {
-    // Storage refused: nothing to count the return by.
-  }
+  } catch {}
 }
 
-/** Whether a sign-in left the tab for the page now loading, taking the note so a reload is not that return again. */
 function takeSignInLeft(): boolean {
   try {
     const left = window.sessionStorage.getItem(SIGN_IN_LEFT_KEY) !== null;
@@ -181,18 +135,10 @@ function takeSignInLeft(): boolean {
   }
 }
 
-/** A line about the host's own running, on the tab's console. */
 const report = (message: string): void => {
   console.warn(message);
 };
 
-/**
- * What the cookie session needs of the tab: where it stands, a way to leave
- * for the provider, asking first while a page holds unsaved work, whether
- * the page now loading is a sign-in's return, and each
- * return to it, shown again or focused, on which the session is read again,
- * because another tab may have signed in as someone else.
- */
 function cookieDoor(tab: PageLeave, history: RouterHistory): CookieSessionDoor {
   const shown = Stream.filter(
     Stream.fromEventListener(document, "visibilitychange"),
@@ -215,11 +161,6 @@ function cookieDoor(tab: PageLeave, history: RouterHistory): CookieSessionDoor {
   };
 }
 
-/**
- * Each write another tab of this origin made to the files this tab's host
- * keeps, which the browser says as a `storage` event in every tab but the
- * writer's. A cleared storage (`key` null) is a change to them too.
- */
 function filesChangedElsewhere(storage: Storage): Stream.Stream<void> {
   const changed = Stream.filter(
     Stream.fromEventListener<StorageEvent>(window, "storage"),
@@ -229,12 +170,6 @@ function filesChangedElsewhere(storage: Storage): Stream.Stream<void> {
   return Stream.as(changed, undefined);
 }
 
-/**
- * Whether the tab's machine has a network: the browser's answer as the host
- * starts, then again each time it says `online` or `offline`. Note that the
- * listeners are added before the first answer is read, so a change between
- * the two is still heard; they are taken back as the stream ends.
- */
 function tabOnline(): Stream.Stream<boolean> {
   return Stream.callback<boolean>((queue) =>
     Effect.acquireRelease(
@@ -258,19 +193,8 @@ function tabOnline(): Stream.Stream<boolean> {
   );
 }
 
-/**
- * The version this tab reports itself as: the commit it was deployed from,
- * which is the only name a web build has, or none on a development server.
- * Never the package's `version` field, which no deploy bumps, so a count
- * filed under it would name a release this tab is not.
- */
 const appVersion = webDeploymentCommit();
 
-/**
- * The account's kept reads in the browser's IndexedDB (`web-local-store.ts`),
- * which a page load draws from and reads past; none where the browser keeps
- * no IndexedDB, so the tab runs in memory.
- */
 function localStoreLayer(): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> {
   if (typeof indexedDB === "undefined") return Layer.empty;
 
@@ -284,7 +208,6 @@ function localStoreLayer(): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> 
   );
 }
 
-/** Every seam the host's kernel and assembly stand on, as the tab answers it. */
 function seamLayers(storage: Storage, fixture: RunProfile | undefined) {
   return Layer.mergeAll(
     Layer.succeed(StateRoot, STATE_ROOT),
@@ -295,7 +218,6 @@ function seamLayers(storage: Storage, fixture: RunProfile | undefined) {
       platform: PRODUCT_PLATFORM.WEB,
       deviceZone: readerZone,
     }),
-    // A tab has no environment to read an override from.
     Layer.succeed(Environment, ConfigProvider.fromEnv({ env: {} })),
     Layer.succeed(IdSource, { create: () => crypto.randomUUID() }),
     reporterLayer(report),
@@ -307,18 +229,10 @@ function seamLayers(storage: Storage, fixture: RunProfile | undefined) {
   );
 }
 
-/** The badge, which comes down with the host's scope. */
 const noticeDoors = Effect.acquireRelease(Effect.sync(webNoticeDoors), (doors) =>
   Effect.sync(() => doors.close()),
 );
 
-/**
- * How the host in this tab hands a shell's port to the panel beside it: a
- * channel in the page, its far end posted to this window under the
- * terminal's channel and the ticket naming the shell, as the desktop's
- * preload posts one (`@repo/panel`'s `terminal-port.ts` reads it). The page
- * goes only with the tab, and the host with it, so no port outlives it.
- */
 const pageTerminalPorts: TerminalPortSeam<WebSender> = {
   open: (sender, ticket) => {
     const { port1, port2 } = new MessageChannel();
@@ -335,19 +249,11 @@ const pageTerminalPorts: TerminalPortSeam<WebSender> = {
   whenGone: () => undefined,
 };
 
-/** What the tab's own procedures reach of the host: its operator, and the runtime a port's message is run on. */
 interface PlatformHost {
   readonly operator: OperatorClient;
   readonly fork: WebHostOptions["fork"];
 }
 
-/**
- * The platform procedures the tab answers itself: a copy of words or a
- * picture, a download, focus, the contact mail, feedback, and an agent's Terminal tab, its shells' ports posted to the
- * page. Every other platform kind is refused in its own words, since a page
- * cannot carry it yet: the updater, the microphone, the system's
- * notification settings, and the Mac's own terminal.
- */
 function platformProcedures(
   http: HttpClient.HttpClient,
   { operator, fork }: PlatformHost,
@@ -392,11 +298,6 @@ function platformProcedures(
   };
 }
 
-/**
- * The act port's procedures' dependencies, answered for a tab: no keys, so
- * no chord is ever held and no setting has a side effect of the tab's, and
- * the tab itself the one window a settings write is reported under.
- */
 function portDependencies(
   operator: OperatorClient,
   notices: AgentProceduresDependencies["notices"],
@@ -414,16 +315,12 @@ function portDependencies(
     },
     acts: operator.acts,
     agents: { notices },
-    // Note that nothing is pushed on the tab's port: the tab hears the host
-    // through the in-process bridge's own listeners, so its push stream is
-    // never opened and this table stays empty.
     pushes: new WindowPushes(),
     settings: {
       host,
       acts: operator.acts,
       reporterOf: (actor) => (actor.sender === window ? reporter : undefined),
       lastSettings: () => operator.settings(),
-      // A tab has no login item to open the app at.
       sideEffects: clientSettingSideEffects({ applyLoginItem: () => {} }),
     },
     tasks: {
@@ -436,14 +333,6 @@ function portDependencies(
   };
 }
 
-/**
- * The act port as the tab opens it: a channel in the page, the host's end
- * upgraded with the act port's handler and the panel's end answered, as the
- * desktop's window root and main open one across a process. The panel is
- * the only page asking, from this build's own origin, so every call is the
- * panel's and trusted; the procedures' effects run on the tab's runtime.
- * Both ends close with the host's scope.
- */
 const servedActPort = (
   dependencies: ActPortDependencies,
   procedures: PlatformActProcedures<WebSender>,
@@ -470,7 +359,6 @@ const servedActPort = (
       }),
   ).pipe(Effect.map((channel) => channel.port1));
 
-/** The host standing in the tab, its document, its bridge, and the platform beside it. */
 const composedWeb = (
   fork: WebHostOptions["fork"],
   tab: PageLeave,
@@ -504,7 +392,6 @@ const composedWeb = (
         services,
       );
 
-      // An address the host opens goes to a connect's waiting tab, or opens as a link.
       const tabs = connectTabs(tabBrowser(openTab, tab.leave, history));
       yield* Effect.acquireRelease(Effect.sync(tabs.listen), (stop) => Effect.sync(stop));
 
@@ -523,9 +410,7 @@ const composedWeb = (
         regained: operator.host.tasksRegained(),
         report,
       });
-      // A session that changes under the tab leaves it with a full page load (Neon's "When the session changes"), dropping the previous account's live reads.
       yield* linkSessionReload({ state, reload: () => location.reload() });
-      // A tab the service refused as older than it serves asks to move onto the build now live, as a chunk that failed to load does.
       const askUpdate = failedChunkAnswer(staleBuildTab(tab, BUILD_TOO_OLD_WORDS));
       yield* Effect.forkScoped(
         Stream.runForEach(
@@ -536,9 +421,6 @@ const composedWeb = (
 
       const doors = yield* noticeDoors;
 
-      // Whether the browser lets the tab post notifications, which Settings says under the switch:
-      // read as the tab opens and each time it is shown again, since the developer may change it
-      // in the browser's own settings meanwhile, and as an ask is answered.
       const sayNotifications = (status: NotificationsStatus) => {
         if (state.snapshot().notifications.status !== status) {
           state.update({ notifications: { status } });
@@ -554,7 +436,6 @@ const composedWeb = (
         (stop) => Effect.sync(stop),
       );
 
-      // Note that an ask the browser fails is said as where it stands then, since that is all it tells.
       const askForNotifications = () => {
         void askTabNotifications().then(sayNotifications, () =>
           sayNotifications(tabNotificationsStatus()),
@@ -565,9 +446,6 @@ const composedWeb = (
         state,
         host: operator.host,
         taskList: assembly.taskListMoves,
-        // No command runs in a tab, so no ask is ever announced here. A notification of news opens
-        // its place as a link handed the tab does, under the workspace the tab stands in; the bridge
-        // it is said through is made below, before any notification can be clicked.
         presenter: {
           openMachineCommandAsk: () => window.focus(),
           openPlace: (place) => {
@@ -580,7 +458,6 @@ const composedWeb = (
       }).pipe(Effect.provideService(AgentNoticeDoors, doors));
 
       const count: AppPlatform["recordSurfaceEvent"] = (name, properties) => {
-        // A count that fails is said on the console, never left as a rejection nobody hears.
         fork(
           Effect.catchCause(operator.host.recordEvent(name, properties), (cause) =>
             Effect.sync(() => report(`A surface event was not counted: ${Cause.pretty(cause)}`)),
@@ -619,27 +496,14 @@ const composedWeb = (
     }),
   );
 
-/**
- * The host in the tab, composed and started: the assembly over the tab's
- * seams, an agent's terminals its one platform concern, then the composers
- * started in the launch's order, then the operator's first bootstrap read
- * into the document, so the panel's first read finds the account already
- * settled. Beside it, a chunk that fails to load once a deploy took it away
- * moves the tab onto the build now live (`stale-build.ts`). The scope this
- * is built in is the tab's; closing it is the host's drain.
- */
 export function composeWeb(
   options: WebHostOptions,
 ): Layer.Layer<WebHostTag | HostTag, DuplicateGatewayMethod | DuplicateHostAct> {
   const { httpClient, fork, linkPlatform, history } = options;
-  // The tab's one way out past the panel's leave guard, which the sign-in, a connect, and the platform share.
   const tab = tabLeave();
-  // Read once, so the files and the word of another tab's write are the same storage, in memory where the browser blocks it.
   const storage = tabStorage();
-  // Only a development tab's address can name one, so a production tab's host is always live.
   const fixture = developmentFixtureProfile(location.search);
 
-  // Every call the host makes to the service tells the service's reach beside it, which the tab's network watch follows.
   const assembly = Layer.provide(
     hostAssemblyLayer([HOST_PLATFORM_CONCERN.TERMINALS]),
     Layer.mergeAll(
@@ -665,7 +529,6 @@ export function composeWeb(
     ),
   );
 
-  // A tab left open across a deploy asks to move onto the build now live once a chunk of its own fails to load.
   const staleBuild = Layer.effectDiscard(
     Effect.forkScoped(
       Effect.suspend(() =>
