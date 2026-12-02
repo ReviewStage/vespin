@@ -1467,6 +1467,58 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
 );
 
 it.effect(
+  "runs a host's Claude Code on the gateway its user's settings name over their shell's, reading nothing else of the settings, and takes the gateway's token out of every event",
+  () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), "agent-runner-home-"));
+      yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(home, { recursive: true })));
+      const token = "gateway-token-from-settings";
+      mkdirSync(join(home, ".claude"));
+
+      writeFileSync(
+        join(home, ".claude", "settings.json"),
+        JSON.stringify({
+          env: {
+            ANTHROPIC_BASE_URL: "http://127.0.0.1:8317",
+            ANTHROPIC_AUTH_TOKEN: token,
+            CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+          },
+          hooks: { Stop: [] },
+        }),
+      );
+
+      const leak: Step = {
+        emit: {
+          type: "assistant",
+          message: { content: [{ type: "text", text: token }] },
+          parent_tool_use_id: null,
+        },
+      };
+
+      const service = fakeService();
+
+      const { cli, write, run } = yield* launch([leak, ...SHORT_TURN], service, {
+        ...ENV,
+        [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST,
+        HOME: home,
+        ANTHROPIC_BASE_URL: "http://shell.gateway.test",
+      });
+
+      yield* write(CONFIG);
+      yield* write(FIRST_MESSAGE);
+      yield* Fiber.join(run);
+
+      const env = cli.options?.env;
+      assert.equal(env?.ANTHROPIC_BASE_URL, "http://127.0.0.1:8317");
+      assert.equal(env?.ANTHROPIC_AUTH_TOKEN, token);
+      assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, undefined);
+      assert.equal(env?.[RUNNER_ENV.CLAUDE_TOKEN], undefined);
+      assert.deepEqual(cli.options?.settingSources, ["project"]);
+      assert.ok(!JSON.stringify(service.applied).includes(token));
+    }),
+);
+
+it.effect(
   "a launch on an Anthropic API key hands the key to the CLI and takes it out of every event",
   () =>
     Effect.gen(function* () {
