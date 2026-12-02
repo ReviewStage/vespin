@@ -3,10 +3,19 @@
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { AGENT_STATUS, type AgentStatus, type PullRequestState } from "@repo/features/agent-wire";
 import { markersAsNames } from "@repo/features/file-marker";
-import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
+import {
+  agentGlyphState,
+  agentStateWords,
+  GLYPH_STATE,
+  GLYPH_STATE_WORDS,
+} from "@repo/features/glyph-state";
 import { type InboxThreadMessage, needsYouWords } from "@repo/features/inbox-list-model";
 import type { ManagerFace } from "@repo/features/manager-face";
-import { MANAGER_CARD_WORDS, type ManagerCardCount } from "@repo/features/manager-overview-model";
+import {
+  MANAGER_CARD_WORDS,
+  type ManagerCardCount,
+  managerWorkingByDelegation,
+} from "@repo/features/manager-overview-model";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { cardTitle, plainWords } from "@repo/features/plain-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
@@ -756,8 +765,10 @@ function agentNodes(
  * stopped, then how long ago it last moved; and else idle, waiting on its
  * chat, since how long ago.
  */
-function managerStanding(facts: ManagerPreviewFacts, now: number): string {
+function managerStanding(facts: ManagerPreviewFacts, now: number, delegated: boolean): string {
   if (facts.archived) return MANAGER_WORDS.ARCHIVED;
+
+  if (delegated) return GLYPH_STATE_WORDS[GLYPH_STATE.WORKING];
 
   const state = agentGlyphState(facts.status);
 
@@ -800,6 +811,7 @@ function managerNodes(
   look: PreviewLook,
 ): readonly (PreviewNode | undefined)[] {
   const { startedBy } = facts;
+  const delegated = managerWorkingByDelegation(facts.status, facts.counts);
 
   return [
     row(SPACE.ROW, [
@@ -807,8 +819,10 @@ function managerNodes(
       heading(facts.name, look),
     ]),
     row(SPACE.TIGHT + 2, [
-      facts.archived ? undefined : agentStateMark(facts.status, look),
-      line(lineOf([managerStanding(facts, look.now), facts.model]), look),
+      facts.archived
+        ? undefined
+        : agentStateMark(delegated ? AGENT_STATUS.RUNNING : facts.status, look),
+      line(lineOf([managerStanding(facts, look.now, delegated), facts.model]), look),
     ]),
     startedBy === undefined
       ? undefined

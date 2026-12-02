@@ -285,7 +285,7 @@ test("Managers lists the workspace's unarchived Managers of the live list alone,
   assert.deepEqual(opened, [FRONTEND]);
 });
 
-test("a Manager's row hangs the Manager's card: where it stands, how many of the agents it started are at work, and how many of their pull requests are open", async () => {
+test("a Manager's card says Working while an agent it started is at work, even after its own turn ends", async () => {
   const running: ListedAgent = {
     ...CODER,
     id: "0a1b2c3d-0000-4000-8000-00000000000f",
@@ -337,7 +337,8 @@ test("a Manager's row hangs the Manager's card: where it stands, how many of the
 
   const words = hoveredCard(row, "[data-manager-card]");
 
-  assert.ok(words?.includes("Idle"), "the card says its Manager is idle");
+  assert.ok(words?.includes("Working"), "the card says its Manager is working");
+  assert.ok(!words?.includes("Idle"), "the card does not say its Manager is idle");
   assert.ok(words?.includes("Agents at work1"), "the card counts the one agent at work");
   assert.ok(words?.includes("Open pull requests1"), "the card counts the one open pull request");
 });

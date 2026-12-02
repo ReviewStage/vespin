@@ -6,7 +6,7 @@
  * person's cards make: its face at a card's size, livelier while it works,
  * its name, the model it runs on under it, and its corner, the run's count
  * while it works and else how long ago it last moved, after "Idle" where its
- * turn ended as a turn should, since a Manager at rest waits on its chat; then
+ * turn ended and none of the agents it started are at work; then
  * who started it, as a task's card says who created it, where others share
  * its workspace or a teammate did. Under a rule, a receipt of the counts
  * a Manager is for (`HoverCardFigures`): how many of its threads wait on the
@@ -24,15 +24,15 @@
 
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { waitsOnReaderNow } from "@repo/features/inbox-list-model";
-import { MANAGER_CARD_WORDS, managerCardCounts } from "@repo/features/manager-overview-model";
-import type { CatalogModel } from "@repo/features/models-wire";
 import {
-  HoverCard,
-  type HoverCardFigure,
-  HoverCardFigures,
-  HoverCardRule,
-  useMinute,
-} from "@repo/ui";
+  MANAGER_CARD_WORDS,
+  type ManagerCardCount,
+  managerCardCounts,
+  managerWorkingByDelegation,
+} from "@repo/features/manager-overview-model";
+import type { CatalogModel } from "@repo/features/models-wire";
+import { HoverCard, HoverCardFigures, HoverCardRule, useMinute } from "@repo/ui";
+import { ACTOR_KIND, ACTOR_STATE } from "@repo/ui/actor-model";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { inboxItemsQuery } from "../live-reads.js";
@@ -42,8 +42,10 @@ import type { AgentSubject } from "./agent-ref.js";
 import { AgentCardHead, CARD_CORNER, type CardCorner, StartedBy } from "./agent-tab-card.js";
 import { useMentionedReader } from "./mentioned-place.js";
 
-/** The corner a Manager wears: the agent's, saying "Idle" where its turn ended as a turn should and the corner names no other end. */
-function managerCorner(corner: CardCorner): CardCorner {
+/** The corner a Manager wears, with no turn timer for delegated work. */
+function managerCorner(corner: CardCorner, delegated: boolean): CardCorner {
+  if (delegated) return { kind: CARD_CORNER.WORKING, startedAt: undefined };
+
   return corner.kind === CARD_CORNER.ENDED && corner.state === undefined
     ? { ...corner, state: MANAGER_CARD_WORDS.IDLE }
     : corner;
@@ -63,7 +65,7 @@ function useWaitingOnReader(agentId: string, readerId: string | undefined): numb
  * started as the task list carries them and the pull requests their rows
  * name.
  */
-function useManagerCounts(agentId: string, waiting: number): readonly HoverCardFigure[] {
+function useManagerCounts(agentId: string, waiting: number): readonly ManagerCardCount[] {
   const { agents, agentPullRequests } = useTaskListCollections();
 
   const { data: started } = useLiveQuery((q) =>
@@ -89,7 +91,7 @@ function useManagerCounts(agentId: string, waiting: number): readonly HoverCardF
     agents: started ?? [],
     pullRequests: opened ?? [],
     waiting,
-  }).map(({ label, count }) => ({ label, figure: count }));
+  });
 }
 
 /** A Manager's card; see the module's head. `subject` is the Manager as the place names it, its summary among it. */
@@ -105,7 +107,13 @@ export function ManagerCard({
   const directory = useMemberDirectory();
   const reading = subject.read();
   const waiting = useWaitingOnReader(agentId, useMentionedReader() ?? directory.readerId);
-  const figures = useManagerCounts(agentId, waiting);
+  const counts = useManagerCounts(agentId, waiting);
+
+  const delegated =
+    subject.agent?.archivedAt === undefined &&
+    managerWorkingByDelegation(subject.agent?.status, counts);
+
+  const tile = reading.tile ?? subject.tile;
 
   // Note that a Manager its workspace shares says who started it, the reader among them, as a task's card says who created it.
   const shared = directory.members !== undefined && directory.members.length > 1;
@@ -116,9 +124,13 @@ export function ManagerCard({
       <AgentCardHead
         name={subject.name}
         models={models}
-        tile={reading.tile ?? subject.tile}
+        tile={
+          delegated && tile.kind === ACTOR_KIND.AGENT
+            ? { ...tile, state: ACTOR_STATE.WORKING }
+            : tile
+        }
         choice={reading.choice}
-        corner={managerCorner(reading.corner)}
+        corner={managerCorner(reading.corner, delegated)}
       />
       <StartedBy
         by={startedBy}
@@ -128,10 +140,13 @@ export function ManagerCard({
         at={reading.startedAt}
         models={models}
       />
-      {figures.length === 0 ? null : (
+      {counts.length === 0 ? null : (
         <>
           <HoverCardRule />
-          <HoverCardFigures label={MANAGER_CARD_WORDS.LABEL} figures={figures} />
+          <HoverCardFigures
+            label={MANAGER_CARD_WORDS.LABEL}
+            figures={counts.map(({ label, count }) => ({ label, figure: count }))}
+          />
         </>
       )}
     </HoverCard>

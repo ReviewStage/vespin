@@ -228,7 +228,14 @@ function wordsOf(node: Drawn): string[] {
 }
 
 describe("managerPreview", () => {
-  it("says a resting Manager idle since it last moved, who started it, and only its counts above none", () => {
+  it.each([
+    { counts: [], standing: "Idle · 2h · Opus 5.5", figures: [] },
+    {
+      counts: [{ label: "Agents at work", count: 3 }],
+      standing: "Working · Opus 5.5",
+      figures: ["3", "Agents at work"],
+    },
+  ])("says $standing after the Manager's own turn ends", ({ counts, standing, figures }) => {
     const HOUR = 60 * 60 * 1000;
     const now = 100 * HOUR;
 
@@ -259,17 +266,16 @@ describe("managerPreview", () => {
         movedAt: now - 2 * HOUR,
         model: "Opus 5.5",
         startedBy: { name: "Ada Lovelace", you: true, at: now - 48 * HOUR },
-        counts: [{ label: "Agents at work", count: 3 }],
+        counts,
       }),
       look,
     );
 
     expect(wordsOf(tree.root)).toEqual([
       "Frontend Manager",
-      "Idle · 2h · Opus 5.5",
+      standing,
       "Started by you · 2d ago",
-      "3",
-      "Agents at work",
+      ...figures,
     ]);
   });
 });

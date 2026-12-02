@@ -118,6 +118,17 @@ function agentAtWork(status: ListedAgent["status"]): boolean {
   return AT_WORK.has(status);
 }
 
+/** Whether a Manager whose own turn finished is still at work through the agents it started. */
+export function managerWorkingByDelegation(
+  status: ListedAgent["status"] | undefined,
+  counts: readonly ManagerCardCount[],
+): boolean {
+  return (
+    status === AGENT_STATUS.COMPLETED &&
+    counts.some(({ label, count }) => label === MANAGER_CARD_WORDS.AT_WORK && count > 0)
+  );
+}
+
 /** Whether a pull request is still open, a draft among them, as a Manager's overview and its card count it. */
 function pullRequestOpen(state: AgentPullRequest["state"]): boolean {
   return OPEN_PULL_REQUEST.has(state);
