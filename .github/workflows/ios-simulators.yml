@@ -198,12 +198,14 @@ jobs:
         with:
           xcode-version: ${{ env.XCODE_VERSION }}
       - uses: ./.github/actions/setup
+      # Note that the name says the app passed the iOS 26.5 check, so no
+      # app kept before that check ran is taken over.
       - name: Hash the app's native inputs
         id: native
         working-directory: apps/mobile
         run: |
           hash=$(pnpm exec fingerprint fingerprint:generate --platform ios | jq -r .hash)
-          echo "name=ios-simulator-app-xcode-$XCODE_VERSION-$hash" >> "$GITHUB_OUTPUT"
+          echo "name=ios-simulator-app-ios26-checked-xcode-$XCODE_VERSION-$hash" >> "$GITHUB_OUTPUT"
       # The newest app kept under that hash by a run on the base branch (a
       # pull request's base, else the branch run on), in this repository.
       # Note that only such a run is trusted, because a pull request's run,
