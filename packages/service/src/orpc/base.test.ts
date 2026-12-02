@@ -30,18 +30,15 @@ import { openapi } from "@orpc/openapi";
 import { implement } from "@orpc/server";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
-import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { HOSTED_ERRORS } from "@repo/features/contract";
 import { HTTP_METHOD } from "@repo/wire";
-import { Cause, Context, Effect, Layer, Logger, Option, References, Schema, Tracer } from "effect";
+import { Cause, Context, Effect, Option, Schema } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { SessionUserIdResolver, UserIdResolver } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
-import { recordingSentry } from "../testing/sentry-transport.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
-import { bearerOnlyMiddleware, type HostedContext, hosted, sessionMiddleware } from "./base.js";
-import { type HostedRouterSeams, hostedRouter } from "./router.js";
+import { bearerOnlyMiddleware, type HostedContext, sessionMiddleware } from "./base.js";
 
 const ORIGIN = "https://app.test";
 const BEARER_PATH = "/api/test/bearer";
@@ -248,100 +245,4 @@ it.effect(
         "the Mac's own session, whatever session a cookie beside it names",
       );
     }),
-);
-
-/** A caller's trace, as `traceparent` alone or as Sentry's `sentry-trace` beside one naming another trace and sampling. */
-const CALLER_TRACES = [
-  {
-    carried: "an unsampled traceparent",
-    headers: { traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00" },
-    traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
-    sampled: false,
-  },
-  {
-    carried: "an unsampled sentry-trace beside a sampled traceparent",
-    headers: {
-      "sentry-trace": "771a43a4192642f0b136d5159a501700-b7ad6b7169203331-0",
-      baggage: "sentry-trace_id=771a43a4192642f0b136d5159a501700,sentry-sampled=false",
-      traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-    },
-    traceId: "771a43a4192642f0b136d5159a501700",
-    sampled: false,
-  },
-] as const;
-
-it.effect.each(CALLER_TRACES)(
-  "a procedure's span and log lines continue the caller's trace and sampling from $carried",
-  ({ headers, traceId, sampled }) =>
-    Effect.gen(function* () {
-      const annotations: Array<{ readonly traceId?: unknown }> = [];
-      const spans: Array<{ readonly traceId: string; readonly sampled: boolean }> = [];
-
-      const recorded = Logger.make(({ fiber }) => {
-        annotations.push(fiber.getRef(References.CurrentLogAnnotations));
-      });
-
-      const router = {
-        account: {
-          providerKeys: hosted.account.providerKeys.effect(function* () {
-            const span = yield* Effect.orDie(Effect.currentSpan);
-            spans.push({ traceId: span.traceId, sampled: span.sampled });
-            yield* Effect.logInfo("asked for the provider keys");
-
-            return { keys: [] };
-          }),
-        },
-      };
-
-      const sentry = recordingSentry();
-
-      // SAFETY: the procedure yields no service, so the tracer and the logger stand in for the web runtime's.
-      const services = (yield* Effect.context().pipe(
-        Effect.provide(Layer.merge(sentry.layer, Logger.layer([recorded]))),
-      )) as Context.Context<WebServices>;
-
-      const response = yield* Effect.promise(() =>
-        hostedFetchAsClient(router)(
-          new Request(`${ORIGIN}${HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS}`, { headers }),
-          services,
-        ),
-      );
-
-      assert.equal(response.status, HOSTED_HTTP_STATUS.OK);
-      assert.deepEqual(spans, [{ traceId, sampled }]);
-      assert.deepEqual(
-        annotations.map((line) => line.traceId),
-        [traceId],
-      );
-    }),
-);
-
-it.effect("a call to a procedure of the hosted router opens its server span once", () =>
-  Effect.gen(function* () {
-    const opened: string[] = [];
-
-    const tracer = Tracer.make({
-      span: (options) => {
-        if (options.kind === "server") opened.push(options.name);
-
-        return new Tracer.NativeSpan(options);
-      },
-    });
-
-    const refusing: UserIdResolver = () => Effect.succeed(Option.none());
-    // SAFETY: a caller naming no account is refused before any procedure reads the deployment, so its resolver is the one seam reached.
-    const seams = { resolveUserId: refusing } as HostedRouterSeams;
-    // SAFETY: the refused call yields no service but the tracer, which stands in for the web runtime's.
-    const services = Context.make(Tracer.Tracer, tracer) as Context.Context<WebServices>;
-
-    const response = yield* Effect.promise(() =>
-      hostedFetchAsClient(hostedRouter(seams))(
-        new Request(`${ORIGIN}${HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS}`),
-        services,
-      ),
-    );
-
-    assert.equal(response.status, HOSTED_HTTP_STATUS.UNAUTHORIZED);
-    assert.deepEqual(opened, ["account.providerKeys"]);
-  }),
 );

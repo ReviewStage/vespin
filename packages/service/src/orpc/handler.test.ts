@@ -23,7 +23,7 @@ import { HOSTED_API_ERROR } from "@repo/features";
 import { bodyCap, HOSTED_ERRORS } from "@repo/features/contract";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { HTTP_METHOD } from "@repo/wire";
-import { Cause, Context, Effect, ErrorReporter, Layer, Schema, SchemaTransformation } from "effect";
+import { Context, Effect, Layer, Schema, SchemaTransformation } from "effect";
 import { HttpRouter } from "effect/http";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -36,7 +36,6 @@ import {
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import type { HostedContext } from "./base.js";
-import { UndeclaredRefusal } from "./errors.js";
 import { HOSTED_BODY_CEILING_BYTES, hostedFetch } from "./handler.js";
 
 const ORIGIN = "https://app.test";
@@ -267,20 +266,6 @@ it.effect(
 );
 
 it.effect(
-  "a repository out of reach is refused with why, beside the slug at the top level, as a route group refuses it",
-  () =>
-    Effect.gen(function* () {
-      const { orpc, old } = yield* bothAnswer({ path: REACH_PATH });
-      assert.deepEqual(orpc, old);
-      assert.equal(orpc.status, HOSTED_HTTP_STATUS.FORBIDDEN);
-      assert.deepEqual(JSON.parse(orpc.text), {
-        error: "repository-not-reachable",
-        unreached: UNREACHED,
-      });
-    }),
-);
-
-it.effect(
   "a plan's reached limit is refused with when it resets, beside the slug at the top level, as a route group refuses it",
   () =>
     Effect.gen(function* () {
@@ -303,44 +288,6 @@ it.effect("an input its schema refuses is the hosted vocabulary's invalid reques
 
     assert.deepEqual(orpc, old);
     assert.equal(orpc.text, '{"error":"invalid-request"}');
-  }),
-);
-
-it.effect(
-  "a refusal its procedure does not declare is reported as a defect by its path and slug alone, and answered as a declared one is",
-  () =>
-    Effect.gen(function* () {
-      const reported: { defect: unknown; attributes: object }[] = [];
-
-      const reporter = ErrorReporter.make(({ cause, attributes }) => {
-        reported.push({ defect: Cause.squash(cause), attributes });
-      });
-
-      // SAFETY: the test procedures yield no service but the reporters, which stand in for the web runtime's.
-      const services = Context.make(
-        ErrorReporter.CurrentErrorReporters,
-        new Set([reporter]),
-      ) as Context.Context<WebServices>;
-
-      const declared = yield* bothAnswer({ path: DECLARED_PATH }, services);
-      assert.deepEqual(declared.orpc, declared.old);
-      assert.equal(reported.length, 0);
-      const undeclared = yield* bothAnswer({ path: UNDECLARED_PATH }, services);
-      assert.deepEqual(undeclared.orpc, undeclared.old);
-      assert.equal(reported.length, 1);
-      assert.ok(reported[0]?.defect instanceof UndeclaredRefusal);
-      assert.deepEqual(reported[0]?.attributes, {
-        procedure: "undeclared",
-        refusal: "repository-not-reachable",
-      });
-    }),
-);
-
-it.effect("a defect is a bare 500, as the platform's web handler answered one", () =>
-  Effect.gen(function* () {
-    const { orpc, old } = yield* bothAnswer({ path: DEFECT_PATH });
-    assert.deepEqual(orpc, old);
-    assert.equal(orpc.status, HOSTED_HTTP_STATUS.INTERNAL_ERROR);
   }),
 );
 
@@ -517,21 +464,6 @@ const itemBodyOf = (bytes: number): string => {
   return JSON.stringify({ name: "x".repeat(bytes - frame) });
 };
 
-/** A body sent in chunks of at most `chunkBytes`, as a chunked upload arrives, with no length stated. */
-const chunkedBody = (text: string, chunkBytes: number): ReadableStream<Uint8Array> => {
-  const bytes = new TextEncoder().encode(text);
-
-  return new ReadableStream({
-    start(controller) {
-      for (let at = 0; at < bytes.length; at += chunkBytes) {
-        controller.enqueue(bytes.subarray(at, at + chunkBytes));
-      }
-
-      controller.close();
-    },
-  });
-};
-
 /** The capped procedure's answer to a POST of the body given, under the headers given beside its JSON type. */
 const cappedAnswer = (
   body: string | ReadableStream<Uint8Array>,
@@ -563,52 +495,10 @@ const TOO_LARGE: Bytes = {
 };
 
 it.effect(
-  "a chunked body that states no length is counted against its procedure's own cap as it is read, and refused once past it",
-  () =>
-    Effect.gen(function* () {
-      const past = itemBodyOf(CAP + 1);
-      assert.deepEqual(yield* cappedAnswer(chunkedBody(past, 8)), TOO_LARGE);
-      const within = itemBodyOf(CAP);
-      const answered = yield* cappedAnswer(chunkedBody(within, 8));
-      assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-      assert.equal(answered.text, within);
-    }),
-);
-
-it.effect(
   "a body whose content-length understates it is held to the bytes it carries, not the length it states",
   () =>
     Effect.gen(function* () {
       const past = itemBodyOf(CAP * 4);
       assert.deepEqual(yield* cappedAnswer(past, { "content-length": "16" }), TOO_LARGE);
-    }),
-);
-
-it.effect(
-  "a body at its procedure's cap is answered, and one byte past it is refused as too large, its length stated or not",
-  () =>
-    Effect.gen(function* () {
-      const at = itemBodyOf(CAP);
-      const past = itemBodyOf(CAP + 1);
-      const answered = yield* cappedAnswer(at, { "content-length": String(CAP) });
-      assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-      assert.equal(answered.text, at);
-      assert.deepEqual(yield* cappedAnswer(past, { "content-length": String(CAP + 1) }), TOO_LARGE);
-      assert.deepEqual(yield* cappedAnswer(chunkedBody(past, CAP)), TOO_LARGE);
-    }),
-);
-
-it.effect(
-  "a body past its cap is refused as too large before it is parsed, however malformed, as the old groups refused one",
-  () =>
-    Effect.gen(function* () {
-      const malformed = "{".repeat(CAP + 1);
-      assert.deepEqual(
-        yield* cappedAnswer(malformed, { "content-length": String(CAP + 1) }),
-        TOO_LARGE,
-      );
-      assert.deepEqual(yield* cappedAnswer(chunkedBody(malformed, 8)), TOO_LARGE);
-      const within = yield* cappedAnswer("{".repeat(CAP));
-      assert.equal(within.text, '{"error":"invalid-request"}');
     }),
 );

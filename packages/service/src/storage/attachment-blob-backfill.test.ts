@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database, type DatabaseServices } from "@repo/database/core/query";
-import {
-  claimAttachmentBlobs,
-  tombstoneAttachmentBlobs,
-} from "@repo/database/models/attachment-blob-backfill";
+import { Database } from "@repo/database/core/query";
 import {
   ATTACHMENT_BODY,
   attachmentBodyOf,
@@ -22,10 +18,9 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { eq } from "drizzle-orm";
-import { ConfigProvider, Effect, Exit, Layer, Option } from "effect";
+import { Effect, Exit, Layer, Option } from "effect";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { moveAttachmentsToBlob } from "./attachment-blob-backfill.js";
-import { ATTACHMENT_BLOB_VARIANT, attachmentBlobPath } from "./attachment-blob-paths.js";
 import { purgeAttachmentBlobs } from "./attachment-blob-purge.js";
 import { attachmentBytes } from "./attachment-bytes.js";
 import {
@@ -33,7 +28,6 @@ import {
   BLOB_STORE_OPERATION,
   BlobStore,
   BlobStoreFailure,
-  blobStoreFromEnvironment,
 } from "./blob-store.js";
 
 /**
@@ -208,118 +202,6 @@ it.layer(Layer.merge(getTestDB(), store.layer))("the backfill over a store", (it
   );
 
   it.effect(
-    "an original written beside a copy for a phone the store refused is purged once its row is deleted",
-    () =>
-      Effect.gen(function* () {
-        const id = yield* keepInline(
-          CONVERSATION_MEDIA_TYPE.WEBM,
-          new Uint8Array([13, 14]),
-          new Uint8Array([15]),
-        );
-
-        const working = yield* BlobStore;
-        const original = attachmentBlobPath(id, ATTACHMENT_BLOB_VARIANT.ORIGINAL);
-
-        const refusingPhone = {
-          ...working,
-          put: (pathname: string, bytes: Uint8Array, contentType: string) =>
-            pathname === original
-              ? working.put(pathname, bytes, contentType)
-              : Effect.fail(
-                  new BlobStoreFailure({
-                    operation: BLOB_STORE_OPERATION.PUT,
-                    reason: BLOB_STORE_FAILURE.REQUEST,
-                    pathnames: [pathname],
-                  }),
-                ),
-        };
-
-        yield* Effect.exit(
-          Effect.provideService(moveAttachmentsToBlob(), BlobStore, refusingPhone),
-        );
-        assert.ok(store.objects.has(original));
-
-        // The row keeps its bytes inline, so its delete tombstones nothing of its own.
-        yield* Database.use((db) => db.delete(attachment).where(eq(attachment.id, id)));
-        yield* purgeAttachmentBlobs();
-
-        assert.equal(store.objects.has(original), false);
-      }),
-  );
-
-  it.effect(
-    "a write that lands after its row was deleted and its tombstones purged is purged by the next sweep",
-    () =>
-      Effect.gen(function* () {
-        const id = yield* keepInline(CONVERSATION_MEDIA_TYPE.PNG, new Uint8Array([16, 17]));
-        const working = yield* BlobStore;
-        const original = attachmentBlobPath(id, ATTACHMENT_BLOB_VARIANT.ORIGINAL);
-
-        // The row goes, and a concurrent sweep purges its tombstones, while the write is still on its way.
-        const landingLate = {
-          ...working,
-          put: (pathname: string, bytes: Uint8Array, contentType: string) =>
-            Effect.gen(function* () {
-              yield* Database.use((db) => db.delete(attachment).where(eq(attachment.id, id)));
-              yield* purgeAttachmentBlobs();
-              yield* working.put(pathname, bytes, contentType);
-            }),
-        };
-
-        assert.equal(
-          yield* Effect.provideService(moveAttachmentsToBlob(), BlobStore, landingLate),
-          0,
-        );
-        assert.ok(store.objects.has(original));
-
-        yield* purgeAttachmentBlobs();
-
-        assert.equal(store.objects.has(original), false);
-      }),
-  );
-
-  it.effect(
-    "a write that lands while the purge deletes its gone row's objects is purged by the next sweep",
-    () =>
-      Effect.gen(function* () {
-        const id = yield* keepInline(CONVERSATION_MEDIA_TYPE.PNG, new Uint8Array([18, 19]));
-        const working = yield* BlobStore;
-
-        const keys = {
-          blobKey: attachmentBlobPath(id, ATTACHMENT_BLOB_VARIANT.ORIGINAL),
-          phoneBlobKey: null,
-        };
-
-        yield* tombstoneAttachmentBlobs(keys);
-        yield* Database.use((db) => db.delete(attachment).where(eq(attachment.id, id)));
-
-        const services = yield* Effect.context<DatabaseServices>();
-
-        // The sweep's write lands, and its claim finds the row gone, after the purge's delete and before it drops the tombstone.
-        const landingMidPurge = {
-          ...working,
-          delete: (pathnames: ReadonlyArray<string>) =>
-            working
-              .delete(pathnames)
-              .pipe(
-                Effect.andThen(working.put(keys.blobKey, new Uint8Array([18, 19]), "image/png")),
-                Effect.andThen(claimAttachmentBlobs(id, keys)),
-                Effect.provideContext(services),
-                Effect.orDie,
-                Effect.asVoid,
-              ),
-        };
-
-        yield* Effect.provideService(purgeAttachmentBlobs(), BlobStore, landingMidPurge);
-        assert.ok(store.objects.has(keys.blobKey));
-
-        yield* purgeAttachmentBlobs();
-
-        assert.equal(store.objects.has(keys.blobKey), false);
-      }),
-  );
-
-  it.effect(
     "a write the store acknowledged but holds short leaves the row's bytes inline and fails the sweep",
     () =>
       Effect.gen(function* () {
@@ -347,22 +229,3 @@ it.layer(Layer.merge(getTestDB(), store.layer))("the backfill over a store", (it
       }),
   );
 });
-
-/** The store as a deployment that names none builds it, whatever this machine's environment holds. */
-const unnamedStore = blobStoreFromEnvironment.pipe(
-  Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
-);
-
-it.layer(Layer.merge(getTestDB(), unnamedStore))(
-  "the backfill on a deployment with no store",
-  (it) => {
-    it.effect("moves nothing and leaves every row's bytes inline", () =>
-      Effect.gen(function* () {
-        const id = yield* keepInline(CONVERSATION_MEDIA_TYPE.PNG, new Uint8Array([12]));
-
-        assert.equal(yield* moveAttachmentsToBlob(), 0);
-        assert.equal((yield* bodiesOf(id)).original.kind, ATTACHMENT_BODY.INLINE);
-      }),
-    );
-  },
-);

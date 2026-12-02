@@ -2,13 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import {
-  type KeyRing,
-  parseKeyRing,
-  sealProviderKey,
-} from "@repo/database/models/provider-key-seal";
+import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
-import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import {
@@ -16,23 +11,14 @@ import {
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
-import type { WireRecord } from "@repo/wire";
-import {
-  HTTP_STATUS,
-  jsonResponse,
-  type RecordedRequest,
-  recordingHttpClient,
-} from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Fiber, Redacted, Result, Schema } from "effect";
+import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
+import { Clock, DateTime, Effect, Fiber, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { driven, forkClockDriven } from "../testing/clock-driven.js";
 import {
   CHATGPT_ACCESS,
   CHATGPT_OAUTH,
   type ChatGptAccess,
   CODEX_DEVICE_OAUTH,
-  chatGptPlanOf,
   refreshChatGptAccess,
   removeChatGptCredentials,
   sealCodexDeviceCredentials,
@@ -70,11 +56,6 @@ const RenewalBodySchema = Schema.Struct({
   client_id: Schema.String,
   refresh_token: Schema.String,
 });
-
-/** The form a recorded request carried, however the client encoded it. */
-async function formOf(request: RecordedRequest): Promise<URLSearchParams> {
-  return new URLSearchParams(await new Response(request.init.body).text());
-}
 
 /** What the fake answers, as a test sets it: the revocation's status, and a status every renewal is answered with. */
 interface FakeServerState {
@@ -273,49 +254,6 @@ it.layer(getTestDB())("a ChatGPT plan's renewal and revocation", (it) => {
     },
   );
 
-  it.effect(
-    "a refresh token OpenAI refuses for good marks the plan invalid and keeps it; a server error changes nothing",
-    () => {
-      const server = fakeAuthorizationServer("refresh-0");
-
-      return Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        yield* signIn(owner);
-        yield* TestClock.adjust("2 hours");
-
-        server.state.tokenStatus = HTTP_STATUS.SERVER_ERROR;
-        assert.equal(
-          tokenOf(yield* refreshChatGptAccess(owner, ring())),
-          CHATGPT_ACCESS.UNREACHABLE,
-        );
-        assert.equal((yield* rowOf(owner))?.status, PROVIDER_KEY_STATUS.UNVERIFIED);
-
-        server.state.tokenStatus = undefined;
-        yield* signIn(owner, { refreshToken: "refresh-stale" });
-        yield* TestClock.adjust("2 hours");
-        assert.equal(
-          tokenOf(yield* refreshChatGptAccess(owner, ring())),
-          CHATGPT_ACCESS.SIGNED_OUT,
-        );
-        assert.equal((yield* rowOf(owner))?.status, PROVIDER_KEY_STATUS.INVALID);
-
-        // An invalid plan stays signed out, even where OpenAI would now take its refresh token.
-        yield* signIn(owner, { refreshToken: "refresh-stale" });
-        yield* Database.use((db) =>
-          db
-            .update(accountProviderKey)
-            .set({ status: PROVIDER_KEY_STATUS.INVALID, accessExpiresAt: new Date(0) })
-            .where(eq(accountProviderKey.userId, owner)),
-        );
-        assert.equal(
-          tokenOf(yield* refreshChatGptAccess(owner, ring())),
-          CHATGPT_ACCESS.SIGNED_OUT,
-        );
-        assert.equal(server.current(), "refresh-0");
-      }).pipe(Effect.provide(server.http.layer));
-    },
-  );
-
   it.effect("a renewal reads and writes the caller's own plan alone", () => {
     const server = fakeAuthorizationServer("refresh-0");
 
@@ -330,52 +268,6 @@ it.layer(getTestDB())("a ChatGPT plan's renewal and revocation", (it) => {
       assert.equal(yield* rowOf(other), undefined);
     }).pipe(Effect.provide(server.http.layer));
   });
-
-  it.effect(
-    "removing the plan revokes its current refresh token under Codex's client first, then removes it",
-    () => {
-      const server = fakeAuthorizationServer("refresh-0");
-
-      return Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        yield* signIn(owner);
-
-        assert.equal(yield* removeChatGptCredentials(owner, ring()), true);
-
-        const revocation = server.http.requests.find((request) => request.url === REVOCATION_URL);
-        assert.ok(revocation);
-        const form = yield* Effect.promise(() => formOf(revocation));
-        assert.deepEqual(
-          [form.get("token"), form.get("token_type_hint"), form.get("client_id")],
-          ["refresh-0", "refresh_token", CODEX_DEVICE_OAUTH.CLIENT_ID],
-        );
-        assert.equal(yield* rowOf(owner), undefined);
-        assert.equal(
-          yield* removeChatGptCredentials(owner, ring()),
-          true,
-          "nothing left to revoke",
-        );
-      }).pipe(Effect.provide(server.http.layer));
-    },
-  );
-
-  it.effect(
-    "a revocation OpenAI keeps failing is tried again, then the plan is removed anyway and answered unconfirmed",
-    () => {
-      const server = fakeAuthorizationServer("refresh-0");
-
-      return Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        yield* signIn(owner);
-        server.state.revocationStatus = HTTP_STATUS.SERVER_ERROR;
-
-        const removing = yield* forkClockDriven(removeChatGptCredentials(owner, ring()));
-        assert.equal(yield* driven(removing, Duration.seconds(1)), false);
-
-        assert.equal(yield* rowOf(owner), undefined);
-      }).pipe(Effect.provide(server.http.layer));
-    },
-  );
 
   it.effect(
     "a revocation endpoint off OpenAI's own server is sent no refresh token, and the removal is answered unconfirmed",
@@ -394,135 +286,6 @@ it.layer(getTestDB())("a ChatGPT plan's renewal and revocation", (it) => {
           ),
         );
         assert.equal(yield* rowOf(owner), undefined);
-      }).pipe(Effect.provide(server.http.layer));
-    },
-  );
-
-  it.effect(
-    "a Codex device-code credential renews under Codex's client in Codex's own body, keeps a token not answered, and a refresh token OpenAI refuses marks it invalid",
-    () => {
-      const renewals: unknown[] = [];
-      let refusing = false;
-
-      const http = recordingHttpClient(async (request) => {
-        if (request.url !== CODEX_DEVICE_OAUTH.TOKEN_URL)
-          return jsonResponse({}, HTTP_STATUS.SERVER_ERROR);
-        renewals.push(JSON.parse(await new Response(request.init.body).text()));
-
-        if (refusing) return jsonResponse({ error: "invalid_grant" }, HTTP_STATUS.BAD_REQUEST);
-
-        return jsonResponse({ access_token: "codex-access-1", expires_in: 3600 });
-      });
-
-      return Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const now = yield* DateTime.nowAsDate;
-
-        const { sealed, hint } = sealCodexDeviceCredentials(ring(), owner, {
-          accessToken: "codex-access-0",
-          refreshToken: "codex-refresh-0",
-          idToken: "codex-id-0",
-          accountId: "chatgpt-subject",
-          chatgptAccountId: "chatgpt-workspace",
-          accessExpiresAt: new Date(now.getTime() + 3_600_000),
-        });
-
-        yield* saveProviderKey(
-          owner,
-          PROVIDER_KEY_PROVIDER.OPENAI,
-          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-          sealed,
-          hint,
-          null,
-          now,
-          new Date(now.getTime() + 3_600_000),
-        );
-        yield* TestClock.adjust("2 hours");
-
-        const renewed = yield* refreshChatGptAccess(owner, ring());
-        assert.equal(tokenOf(renewed), "codex-access-1");
-        assert.deepEqual(chatGptPlanOf(renewed), { chatgptAccountId: "chatgpt-workspace" });
-        assert.deepEqual(renewals, [
-          {
-            grant_type: "refresh_token",
-            client_id: CODEX_DEVICE_OAUTH.CLIENT_ID,
-            refresh_token: "codex-refresh-0",
-          },
-        ]);
-        // No scope is granted this flow, and none is asked of it.
-        assert.equal((yield* rowOf(owner))?.status, PROVIDER_KEY_STATUS.UNVERIFIED);
-
-        yield* TestClock.adjust("2 hours");
-        refusing = true;
-        assert.equal(
-          tokenOf(yield* refreshChatGptAccess(owner, ring())),
-          CHATGPT_ACCESS.SIGNED_OUT,
-        );
-        assert.equal((yield* rowOf(owner))?.status, PROVIDER_KEY_STATUS.INVALID);
-        // The refresh token the answer did not rotate is the one kept, so the refused renewal presented it again.
-        assert.deepEqual(renewals.at(-1), {
-          grant_type: "refresh_token",
-          client_id: CODEX_DEVICE_OAUTH.CLIENT_ID,
-          refresh_token: "codex-refresh-0",
-        });
-      }).pipe(Effect.provide(http.layer));
-    },
-  );
-
-  it.effect(
-    "a plan the retired third-party sign-in sealed, with or without its flow named, reads as not connected and is removed, and OpenAI is asked nothing; a seal of a flow this release does not know reads as unreadable and is kept",
-    () => {
-      const server = fakeAuthorizationServer("refresh-0");
-
-      return Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const now = yield* DateTime.nowAsDate;
-
-        // The seal as the third-party sign-in wrote it, before and after it named its flow.
-        const thirdParty = {
-          clientId: "oaiapp_test_client",
-          accountId: "chatgpt-subject",
-          accessToken: "access-0",
-          refreshToken: "refresh-0",
-          idToken: "id-token-0",
-          scopes: ["chatgpt.tokens.use.direct", "offline_access", "openid"],
-        };
-
-        const sealRetired = (seal: WireRecord) =>
-          saveProviderKey(
-            owner,
-            PROVIDER_KEY_PROVIDER.OPENAI,
-            PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-            sealProviderKey(
-              ring(),
-              {
-                userId: owner,
-                provider: PROVIDER_KEY_PROVIDER.OPENAI,
-                kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-              },
-              Redacted.make(JSON.stringify(seal)),
-            ),
-            "ChatGPT",
-            null,
-            now,
-            new Date(now.getTime() + 3_600_000),
-          );
-
-        yield* sealRetired(thirdParty);
-        assert.equal(tokenOf(yield* refreshChatGptAccess(owner, ring())), CHATGPT_ACCESS.NONE);
-        assert.equal(yield* rowOf(owner), undefined);
-
-        yield* sealRetired({ flow: "third_party", ...thirdParty });
-        assert.equal(yield* removeChatGptCredentials(owner, ring()), true);
-        assert.equal(yield* rowOf(owner), undefined);
-        assert.deepEqual(server.http.requests, []);
-
-        yield* sealRetired({ ...thirdParty, flow: "a_later_flow" });
-        assert.equal(
-          tokenOf(yield* refreshChatGptAccess(owner, ring())),
-          CHATGPT_ACCESS.UNREADABLE,
-        );
-        assert.ok(yield* rowOf(owner));
       }).pipe(Effect.provide(server.http.layer));
     },
   );

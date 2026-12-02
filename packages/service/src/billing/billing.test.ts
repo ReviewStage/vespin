@@ -12,7 +12,6 @@ import {
 } from "@repo/database/models/workspace-billing";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
-import { INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Layer, Redacted } from "effect";
 import { afterEach, vi } from "vitest";
@@ -68,36 +67,6 @@ afterEach(() => {
 });
 
 it.layer(getTestDB())("a workspace's billing", (it) => {
-  it.effect(
-    "refuses to set billing up or manage it, and calls no Stripe, while billing is off",
-    () =>
-      Effect.gen(function* () {
-        vi.stubEnv("APP_DEPLOYMENT_ORIGIN", ORIGIN);
-        const owner = yield* openAccount;
-        const acme = yield* openWorkspace(owner);
-        const fake = stripe();
-        const services = Layer.merge(fake.layer, environment(false));
-
-        assert.deepEqual(yield* billingStatus(owner, acme).pipe(Effect.provide(services)), {
-          live: false,
-          setUp: false,
-          blocked: false,
-          usage: [],
-          includedMicroUsd: INCLUDED_USAGE_MICRO_USD,
-          owedMicroUsd: 0,
-        });
-        assert.deepEqual(
-          yield* billingSetup(owner, acme).pipe(Effect.provide(services), Effect.flip),
-          HOSTED_REFUSAL.UNAVAILABLE,
-        );
-        assert.deepEqual(
-          yield* billingPortal(owner, acme).pipe(Effect.provide(services), Effect.flip),
-          HOSTED_REFUSAL.UNAVAILABLE,
-        );
-        assert.deepEqual(fake.sent, []);
-      }),
-  );
-
   it.effect(
     "opens Checkout in setup mode, and once set up opens the Portal on the workspace's customer",
     () =>

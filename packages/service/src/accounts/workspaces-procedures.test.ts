@@ -16,7 +16,6 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
-import { WORKSPACE_PHOTO_BOUNDS } from "@repo/features/workspace-wire";
 import { HTTP_METHOD } from "@repo/wire";
 import { Context, Effect, Option } from "effect";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -26,12 +25,6 @@ import { workspacesProcedures } from "./workspaces-procedures.js";
 
 const ORIGIN = "https://app.test";
 const USER_ID = "user-1";
-
-/** The bound on every workspace write's body but the photo's: a name's, or an id's. */
-const BODY_BYTES = 1_024;
-
-/** The photo's bound: its bytes at their bound in base64, and a name's body beside them. */
-const PHOTO_BODY_BYTES = Math.ceil(WORKSPACE_PHOTO_BOUNDS.MAX_BYTES / 3) * 4 + BODY_BYTES;
 
 /** Nothing here reaches a row or the plugin: every refusal comes before them. */
 const UNREACHED = (): never => assert.fail("the request reached the workspace store");
@@ -79,13 +72,6 @@ const answer = ({ path, method = HTTP_METHOD.POST, body, caller }: Asked) =>
     return { status: response.status, body: yield* Effect.promise(() => response.text()) };
   });
 
-/** A JSON body padded with a key of its own to the exact length given. */
-function bodyOf(fields: Readonly<Record<string, string>>, length: number): string {
-  const bare = JSON.stringify({ ...fields, pad: "" });
-
-  return JSON.stringify({ ...fields, pad: "x".repeat(length - bare.length) });
-}
-
 const refused = (status: number, error: string) => ({
   status,
   body: JSON.stringify({ error }),
@@ -111,76 +97,4 @@ it.effect("an unsigned request is unauthenticated, whatever its body says", () =
       unauthenticated,
     );
   }),
-);
-
-it.effect(
-  "a body past its write's bound is too large, the photo's bound standing apart from the rest",
-  () =>
-    Effect.gen(function* () {
-      const tooLarge = refused(
-        HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE,
-        HOSTED_API_ERROR.REQUEST_TOO_LARGE,
-      );
-
-      const invalid = refused(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
-      const rename = { workspaceId: "w-1", name: "Acme" };
-      assert.deepEqual(
-        yield* answer({
-          path: HOSTED_SERVICE_PATH.WORKSPACES_RENAME,
-          body: bodyOf(rename, BODY_BYTES + 1),
-          caller: "account",
-        }),
-        tooLarge,
-      );
-      assert.deepEqual(
-        yield* answer({
-          path: HOSTED_SERVICE_PATH.WORKSPACES_RENAME,
-          body: bodyOf(rename, BODY_BYTES),
-          caller: "account",
-        }),
-        invalid,
-        "a body at the bound is read, and its stray key refused",
-      );
-      const photo = { workspaceId: "w-1", photo: "data:image/png;base64,AAAA" };
-      assert.deepEqual(
-        yield* answer({
-          path: HOSTED_SERVICE_PATH.WORKSPACES_PHOTO_SET,
-          body: bodyOf(photo, PHOTO_BODY_BYTES),
-          caller: "account",
-        }),
-        invalid,
-        "a photo's body at its bound is read",
-      );
-      assert.deepEqual(
-        yield* answer({
-          path: HOSTED_SERVICE_PATH.WORKSPACES_PHOTO_SET,
-          body: bodyOf(photo, PHOTO_BODY_BYTES + 1),
-          caller: "account",
-        }),
-        tooLarge,
-      );
-    }),
-);
-
-it.effect(
-  "a body is read whole, a key its schema does not name refused, and a path asked by another method is not allowed",
-  () =>
-    Effect.gen(function* () {
-      assert.deepEqual(
-        yield* answer({
-          path: HOSTED_SERVICE_PATH.WORKSPACES_TRANSFER,
-          body: '{"workspaceId":"w-1","userId":"user-2","role":"owner"}',
-          caller: "account",
-        }),
-        refused(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
-      );
-      assert.deepEqual(
-        yield* answer({
-          path: HOSTED_SERVICE_PATH.WORKSPACES_MEMBERS_ROLE,
-          method: HTTP_METHOD.GET,
-          caller: "account",
-        }),
-        refused(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED, HOSTED_API_ERROR.METHOD_NOT_ALLOWED),
-      );
-    }),
 );

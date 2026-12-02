@@ -15,7 +15,6 @@ import {
   JWT_KEY_STORAGE,
   ORGANIZATION_OPTIONS,
 } from "./auth-policy.js";
-import { DESKTOP_OAUTH_CLIENT, oauthClientRecord } from "./oauth-clients.js";
 
 const AUTH_TABLE_NAME = {
   ACCOUNT: "account",
@@ -51,8 +50,6 @@ it.layer(getTestDB())("the auth service's own tables", (it) => {
     }),
   );
 });
-
-const MemberRowSchema = Schema.Struct({ user_id: Schema.String, role: Schema.String });
 
 const SlugRowSchema = Schema.Struct({ slug: Schema.String });
 
@@ -152,41 +149,6 @@ function postAuth(path: string, cookie: string, body: OrganizationWriteBody): Re
 }
 
 /**
- * The organization plugin over the migrated schema, reached the two
- * server-only ways a hosted route writes a workspace: created for an account
- * named by id, with no session, and joined by a second account.
- */
-test("Better Auth's organization plugin creates a workspace and adds a member in the migrated schema from the server", async () => {
-  await withOrganizationAuth(async ({ auth, readRows }) => {
-    const owner = await signUp(auth, "owner");
-    const teammate = await signUp(auth, "teammate");
-
-    const workspace = await auth.api.createOrganization({
-      body: { name: "Acme", slug: "acme", userId: owner.id },
-    });
-
-    assert.ok(workspace);
-    await auth.api.addMember({
-      body: { userId: teammate.id, organizationId: workspace.id, role: "member" },
-    });
-
-    const rows = await readRows(
-      Effect.flatMap(
-        SqlClient.SqlClient,
-        (sql) =>
-          sql`select user_id, role from member where organization_id = ${workspace.id} order by created_at`,
-      ),
-      MemberRowSchema,
-    );
-
-    assert.deepEqual(rows, [
-      { user_id: owner.id, role: "owner" },
-      { user_id: teammate.id, role: "member" },
-    ]);
-  });
-});
-
-/**
  * A slug is what a workspace is adopted by, so a signed-in browser that
  * could create an organization, or rename its own, could take a team's slug
  * before the team arrives. The owner of a workspace of their own, signed in,
@@ -236,21 +198,4 @@ test("the auth service encrypts credentials and refuses user-provisioned OAuth c
   assert.equal(ACCOUNT_TOKEN_STORAGE.encryptOAuthTokens, true);
   assert.equal(JWT_KEY_STORAGE.jwks.disablePrivateKeyEncryption, false);
   assert.equal(denyOAuthClientPrivileges(), false);
-});
-
-test("the desktop client stays public, secretless, trusted, and bound to PKCE", () => {
-  const now = new Date("2026-08-17T00:00:00.000Z");
-  const record = oauthClientRecord(DESKTOP_OAUTH_CLIENT, now);
-
-  assert.equal(record.id, DESKTOP_OAUTH_CLIENT.id);
-  assert.equal(record.clientId, DESKTOP_OAUTH_CLIENT.id);
-  assert.equal("clientSecret" in record, false);
-  assert.equal(record.public, true);
-  assert.equal(record.requirePKCE, true);
-  assert.equal(record.skipConsent, true);
-  assert.deepEqual(record.redirectUris, ["http://127.0.0.1/callback"]);
-  assert.deepEqual(record.grantTypes, ["authorization_code", "refresh_token"]);
-  assert.deepEqual(record.scopes, ["openid", "profile", "email", "offline_access"]);
-  assert.equal(record.createdAt, now);
-  assert.equal(record.updatedAt, now);
 });

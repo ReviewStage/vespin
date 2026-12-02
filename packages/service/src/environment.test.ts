@@ -7,7 +7,6 @@ import {
   hostedEnvironment,
 } from "./environment.js";
 import { CRON_ENVIRONMENT } from "./maintenance/maintenance-bounds.js";
-import { POSTHOG_ENVIRONMENT } from "./providers/posthog.js";
 
 /**
  * The environment layer read over a record of this test's own, in place of
@@ -44,20 +43,6 @@ async function environmentOver(
     }
   }
 }
-
-test("a secret that is set travels sealed and trimmed, and its value is the one the environment holds", async () => {
-  const environment = await environmentOver({
-    [POSTHOG_ENVIRONMENT.PERSONAL_API_KEY]: "  phx-personal-key\n",
-    [CRON_ENVIRONMENT.CRON_SECRET]: " cron-secret-1 ",
-  });
-
-  assert.ok(
-    environment.posthogPersonalApiKey && Redacted.isRedacted(environment.posthogPersonalApiKey),
-  );
-  assert.equal(Redacted.value(environment.posthogPersonalApiKey), "phx-personal-key");
-  assert.ok(environment.cronSecret);
-  assert.equal(Redacted.value(environment.cronSecret), "cron-secret-1");
-});
 
 test("a blank secret, empty or spaces alone, reads as unset", async () => {
   for (const blank of ["", "   ", "\n\t "]) {

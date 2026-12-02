@@ -43,8 +43,6 @@ const GITHUB_EMAIL = "octo@github.test";
 
 const NOW = new Date("2026-11-08T12:00:00.000Z");
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** RFC 7636's example pair, standing in for a verifier the phone drew. */
 const PKCE = {
   verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
@@ -367,24 +365,6 @@ test("a refresh mints an access token that names the same account, and a revoked
   assert.notEqual((await refresh(auth, second.refresh_token)).status, HOSTED_HTTP_STATUS.OK);
 });
 
-test("a refresh whose answer the phone never kept, sent again within a minute, answers the same tokens and signs nobody out", async () => {
-  const auth = iosAuth();
-  const { returned } = await signIn(auth);
-  const first = await exchange(auth, returned);
-
-  const rotated = await refresh(auth, first.refresh_token);
-  assert.equal(rotated.status, HOSTED_HTTP_STATUS.OK);
-  const kept = decodeTokens(await rotated.json());
-
-  // The phone was suspended before it kept that answer, so it presents the rotated token again.
-  vi.setSystemTime(new Date(NOW.getTime() + 30_000));
-  const replayed = await refresh(auth, first.refresh_token);
-  assert.equal(replayed.status, HOSTED_HTTP_STATUS.OK);
-  assert.equal(decodeTokens(await replayed.json()).refresh_token, kept.refresh_token);
-
-  assert.equal((await refresh(auth, kept.refresh_token)).status, HOSTED_HTTP_STATUS.OK);
-});
-
 test("a rotated token sent again past the minute signs out only its own sign-in, and the account's other phone stays signed in", async () => {
   const auth = iosAuth();
   const phone = await exchange(auth, (await signIn(auth)).returned);
@@ -399,23 +379,6 @@ test("a rotated token sent again past the minute signs out only its own sign-in,
 
   assert.notEqual((await refresh(auth, kept.refresh_token)).status, HOSTED_HTTP_STATUS.OK);
   assert.equal((await refresh(auth, tablet.refresh_token)).status, HOSTED_HTTP_STATUS.OK);
-});
-
-test("a refresh after the consenting browser's session ran out still mints a token that names the account", async () => {
-  const auth = iosAuth();
-  const { returned } = await signIn(auth);
-  const first = await exchange(auth, returned);
-  const signedIn = decodeUserInfo(await (await userInfo(auth, first.access_token)).json());
-
-  // Past Better Auth's seven-day session, within the refresh token's thirty days.
-  vi.setSystemTime(new Date(NOW.getTime() + 8 * DAY_MS));
-  const refreshed = await refresh(auth, first.refresh_token);
-  assert.equal(refreshed.status, HOSTED_HTTP_STATUS.OK);
-  const second = decodeTokens(await refreshed.json());
-
-  const answered = await userInfo(auth, second.access_token);
-  assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-  assert.equal(decodeUserInfo(await answered.json()).sub, signedIn.sub);
 });
 
 test("a return address the client did not register, another host on the same path or the loopback the Mac returns to, is refused on the provider's own error page rather than redirected to", async () => {

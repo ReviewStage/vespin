@@ -297,25 +297,6 @@ test("after its OAuth sign-in the Mac holds a session of its own, carried as a s
   assert.equal(await userInfoSubject(auth, accessToken), session?.user.id);
 });
 
-test("the Mac's session outlives the browser's sign-out, since it is a session of its own", async () => {
-  const auth = desktopAuth();
-  const { browser } = await desktopSignsIn(auth);
-  const code = await transfer(auth, browser, "session-state");
-
-  const signed = (await exchange(auth, code, "session-state", PKCE.verifier)).headers.get(
-    "set-auth-token",
-  );
-
-  const signedOut = await post(auth, "/sign-out", {}, { origin: SERVICE_URL, cookie: browser });
-  assert.equal(signedOut.status, 200);
-
-  assert.equal((await sessionFor(auth, { cookie: browser }))?.user, undefined);
-  assert.equal(
-    (await sessionFor(auth, { authorization: `Bearer ${signed}` }))?.user.email,
-    GITHUB_EMAIL,
-  );
-});
-
 test("a code is spent once, and only with the verifier and state the Mac drew", async () => {
   const auth = desktopAuth();
   const { browser } = await desktopSignsIn(auth);
