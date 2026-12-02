@@ -60,7 +60,7 @@ import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppHostRead, AppStateSnapshot } from "@repo/host/app-state";
+import type { AppHostRead } from "@repo/host/app-state";
 import {
   selectAccount,
   selectAgentDefault,
@@ -69,6 +69,7 @@ import {
   selectRunsOnPick,
   selectWorkspaceExperiment,
 } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import {
   CHOICE_MARK,
@@ -83,6 +84,7 @@ import { useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
 import { useRecentTasks } from "./task-windows.js";
 
@@ -356,32 +358,22 @@ const NO_REPOSITORIES: readonly string[] = [];
 /**
  * The repositories the workspace's GitHub reaches, followed while the
  * screen that reads them stands, as the panel's chooser follows them
- * (`TASKS_REPOSITORIES_FOLLOW`); none before a workspace is named.
+ * (`TASKS_REPOSITORIES_FOLLOW`); none before a workspace is named. Note
+ * that the list the phone kept from an earlier read stands as read, so a
+ * sheet offers it at once while the service is asked again (`useHeld`).
  */
 export function useWorkspaceRepositories(workspaceId: string | undefined): WorkspaceRepositories {
   const acts = useHostActs();
   useLiveFollow(workspaceId, (id) => acts[ACT_KIND.TASKS_REPOSITORIES_FOLLOW]({ workspaceId: id }));
-
-  const select = useMemo(() => {
-    const list = selectRepositoryList(workspaceId ?? "");
-
-    return (state: AppStateSnapshot) => list(state)?.rows;
-  }, [workspaceId]);
-
-  const failedSelect = useMemo(() => {
-    const list = selectRepositoryList(workspaceId ?? "");
-
-    return (state: AppStateSnapshot) => list(state)?.failed === true;
-  }, [workspaceId]);
-
-  const { data: rows } = useQuery({ ...appStateQuery, select });
-  const { data: failed = false } = useQuery({ ...appStateQuery, select: failedSelect });
+  const read = useHeld(useMemo(() => selectRepositoryList(workspaceId ?? ""), [workspaceId]));
+  const rows = heldValue(read);
+  const failed = read.standing === HELD_STANDING.NEVER_FAILED;
 
   return useMemo(
     () => ({
       listed: rows?.repositories.map(({ fullName }) => fullName) ?? NO_REPOSITORIES,
       read: rows !== undefined,
-      failed: failed && rows === undefined,
+      failed,
       retry: () => {
         if (workspaceId === undefined) return;
         acts[ACT_KIND.TASKS_REPOSITORIES_RETRY]({ workspaceId }).catch(

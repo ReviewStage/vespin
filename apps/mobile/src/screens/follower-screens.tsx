@@ -1,6 +1,7 @@
 // follower-screens.tsx -- Add a follower as a sheet over a task: the members of its workspace, one who already follows dimmed, a press adding the one picked and closing the sheet, as the panel's offer adds a person mentioned.
 
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
+import type { TaskSummary } from "@repo/features/task-wire";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import {
   BAR_TITLE,
@@ -15,6 +16,7 @@ import {
 } from "@repo/ui-native";
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useRef } from "react";
+import { handTask, useHandedTask } from "../tasks/handed-task.js";
 import { useFollowerOffer } from "../tasks/use-follower-offer.js";
 import { useTaskOverview } from "../tasks/use-tasks.js";
 
@@ -31,12 +33,15 @@ const WORDS = {
 /** The sheet's route, which a task's Followers sheet opens. */
 const ADD_FOLLOWER_ROUTE = "/add-follower";
 
-/** Opens Add a follower over a task, as its Followers sheet offers it. */
-export function useAddFollowerDoor(): (taskId: string) => void {
+/** Opens Add a follower over a task, as its Followers sheet offers it, handing the sheet the task as it draws it (`handTask`). */
+export function useAddFollowerDoor(): (task: TaskSummary) => void {
   const router = useRouter();
 
   return useCallback(
-    (taskId) => router.push({ pathname: ADD_FOLLOWER_ROUTE, params: { task: taskId } }),
+    (task) => {
+      handTask(task);
+      router.push({ pathname: ADD_FOLLOWER_ROUTE, params: { task: task.id } });
+    },
     [router],
   );
 }
@@ -53,7 +58,9 @@ export function useAddFollowerDoor(): (taskId: string) => void {
 export function AddFollowerScreen({ taskId }: { readonly taskId: string }) {
   const router = useRouter();
   const colors = useColors();
-  const task = useTaskOverview(taskId)?.task;
+  // Note that the sheet draws the task the Following sheet handed it until its own read holds the task, so it never says Task not found of one it was opened over.
+  const handed = useHandedTask(taskId);
+  const task = useTaskOverview(taskId)?.task ?? handed;
   const offer = useFollowerOffer(task);
   // Note that a second tap can land before the sheet has gone, so a press is read off a ref.
   const sent = useRef(false);

@@ -26,6 +26,10 @@ import {
 } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import { sameFailureFacts } from "@repo/features/failure-facts";
+import {
+  type GitHubRepositoriesAnswer,
+  githubRepositoriesAnswerSchema,
+} from "@repo/features/github-repositories-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { issueAddressOf, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
@@ -166,6 +170,7 @@ import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { heldTaskReads } from "./held-task-reads.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -457,6 +462,8 @@ export interface TasksDependencies {
   recordProductEvent: RecordProductEvent;
   /** The kinds the task list's plans and agents stand in, as the platform keeps them (`taskListKinds`); in memory where none is named. */
   taskListKinds?: TaskListKinds;
+  /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`), each workspace's repositories a sheet read among them; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
 }
 
 /** The kind each part of the task list's read counts its dropped rows as. */
@@ -716,6 +723,27 @@ function rowFollowerFields(followers: readonly RowFollower[]): Partial<PlanRow> 
   };
 }
 
+/** How many workspaces' repositories the device keeps across a launch, the most recently read first; a member works in a few. */
+const KEPT_REPOSITORY_LISTS = 20;
+
+/**
+ * Each workspace's repositories a sheet read, kept in `store` across a
+ * launch whole, as GitHub answered them, so New task's chip and New
+ * Manager's list draw at once and the ask's answer replaces them; a list
+ * past the kept bound is not kept, and reads as it did before.
+ */
+function keptRepositoryLists(store: HeldKeptStore): HeldKept<string, GitHubRepositoriesAnswer> {
+  return keptHeld(store, {
+    read: "repositoryList",
+    version: 1,
+    entries: KEPT_REPOSITORY_LISTS,
+    keyOf: (workspace: string) => workspace,
+    schema: githubRepositoriesAnswerSchema,
+    keptOf: (answer: GitHubRepositoriesAnswer) => answer,
+    rowsOf: (answer): GitHubRepositoriesAnswer => answer,
+  });
+}
+
 /**
  * How long after a resync another is let pass, so a wake that lands as
  * several events at once (resume, then unlock) seals the list again once.
@@ -944,6 +972,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (listed) =>
           listed.ok ? Effect.succeed(Option.some(listed.answer)) : unfetched(listed.cause),
       ),
+    kept: dependencies.held === undefined ? undefined : keptRepositoryLists(dependencies.held),
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
   });
 

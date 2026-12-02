@@ -5,6 +5,7 @@ import {
   FOLLOWING_WORDS,
   followerMachinesSentence,
 } from "@repo/features/task-followers-model";
+import type { TaskSummary } from "@repo/features/task-wire";
 import {
   ActionRow,
   BAR_TITLE,
@@ -22,6 +23,7 @@ import {
 } from "@repo/ui-native";
 import { Stack, useRouter } from "expo-router";
 import { useSheetAtHalf } from "../sheet-stack.js";
+import { handTask, useHandedTask } from "../tasks/handed-task.js";
 import { type FollowerFace, type TaskFollowing, useTaskFollowing } from "../tasks/use-following.js";
 import { useAddFollowerDoor } from "./follower-screens.js";
 
@@ -39,10 +41,14 @@ function whoseMachines(face: FollowerFace): string {
   return face.you ? "your" : `${face.name}’s`;
 }
 
-function useOpenFollowing(): (taskId: string) => void {
+/** Opens the Following sheet over a task, handing the sheet the task as the page draws it (`handTask`). */
+function useOpenFollowing(): (task: TaskSummary) => void {
   const router = useRouter();
 
-  return (taskId) => router.push({ pathname: FOLLOWING_ROUTE, params: { task: taskId } });
+  return (task) => {
+    handTask(task);
+    router.push({ pathname: FOLLOWING_ROUTE, params: { task: task.id } });
+  };
 }
 
 /**
@@ -51,8 +57,8 @@ function useOpenFollowing(): (taskId: string) => void {
  * don't, opening the Following sheet; none where the task carries no
  * followers.
  */
-export function useFollowingChip(taskId: string): PageFollowing | undefined {
-  const following = useTaskFollowing(taskId);
+export function useFollowingChip(task: TaskSummary): PageFollowing | undefined {
+  const following = useTaskFollowing(task.id, task);
   const open = useOpenFollowing();
 
   if (following === undefined) return undefined;
@@ -66,7 +72,7 @@ export function useFollowingChip(taskId: string): PageFollowing | undefined {
     more: Math.max(0, followers.length - FOLLOWING_FACES),
     hint: SHEET_WORDS.OPENS,
     heard: followers.map((face) => (face.you ? FOLLOWING_WORDS.YOU : face.name)).join(", "),
-    onPress: () => open(taskId),
+    onPress: () => open(following.task),
   };
 }
 
@@ -119,7 +125,8 @@ function OwnRows({ following }: { readonly following: TaskFollowing }) {
 export function TaskFollowingScreen({ taskId }: { readonly taskId: string }) {
   const colors = useColors();
   const router = useRouter();
-  const following = useTaskFollowing(taskId);
+  // Note that the sheet draws the task its page handed it until the list's own read holds the task, so it never says Task not found of one the page under it draws.
+  const following = useTaskFollowing(taskId, useHandedTask(taskId));
   const addFollower = useAddFollowerDoor();
   const half = useSheetAtHalf();
 
@@ -183,7 +190,7 @@ export function TaskFollowingScreen({ taskId }: { readonly taskId: string }) {
             <ActionRow
               label={FOLLOWING_WORDS.ADD_FOLLOWER}
               symbol={GLYPH.INVITE}
-              onPress={() => addFollower(taskId)}
+              onPress={() => addFollower(following.task)}
             />
           </ListSection>
         </SettingsForm>

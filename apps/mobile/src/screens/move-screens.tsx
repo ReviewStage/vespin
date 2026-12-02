@@ -39,6 +39,7 @@ import { chooseOver, useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
+import { handTask, useHandedTask } from "../tasks/handed-task.js";
 import { useTaskOverview } from "../tasks/use-tasks.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { selectPhotos, switcherWorkspace } from "../workspace-switcher.js";
@@ -70,7 +71,10 @@ export function useMoveTaskDoor(): (task: TaskSummary) => (() => void) | undefin
   return useCallback(
     (task) =>
       mayMoveTask(task, me) && moveTargets(workspaces, task).length > 0
-        ? () => router.push({ pathname: MOVE_ROUTE, params: { task: task.id } })
+        ? () => {
+            handTask(task);
+            router.push({ pathname: MOVE_ROUTE, params: { task: task.id } });
+          }
         : undefined,
     [router, workspaces, me],
   );
@@ -94,11 +98,13 @@ export function MoveTaskScreen({ taskId }: { readonly taskId: string }) {
   const acts = useHostActs();
   const write = useWrite();
   const overview = useTaskOverview(taskId);
+  // Note that the sheet draws the task its page handed it until its own read holds the task, so it never says Task not found of one the page under it draws.
+  const handed = useHandedTask(taskId);
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
   const [picked, setPicked] = useState<string | undefined>(undefined);
 
-  const task = overview?.task;
+  const task = overview?.task ?? handed;
   const repository = task?.repository ?? null;
   const targets = task === undefined ? [] : moveTargets(workspaces, task);
   const chosen = moveChosen(targets, picked, repository);

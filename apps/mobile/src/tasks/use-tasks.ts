@@ -102,6 +102,7 @@ import {
   selectTaskListListed,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
+import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
@@ -140,6 +141,7 @@ import {
   useTaskRow,
   useTaskRowsOf,
   useTaskWindow,
+  useTaskWindowRead,
 } from "./task-windows.js";
 import { useTreeView } from "./tree-view.js";
 import { useFollowWrite } from "./use-following.js";
@@ -1242,20 +1244,32 @@ function usePageRows(
   return { tasks, agents };
 }
 
+/** A workspace's tasks as a sheet that picks among them draws them, and whether the phone's kept rows have answered them. */
+export interface WorkspaceTasksRead {
+  readonly tasks: readonly TaskSummary[];
+  /** Whether the tasks were read, so none listed means the workspace holds none rather than that they are on their way. */
+  readonly read: boolean;
+}
+
 /**
  * Every task of `workspaceId`, whatever its status, each with the status a
  * press set over the one the list holds, as a sheet that picks among them
- * draws them (`TASK_WINDOW.WORKSPACE`); none before a workspace is named.
+ * draws them (`TASK_WINDOW.WORKSPACE`), and whether they were read; none
+ * before a workspace is named.
  */
-export function useWorkspaceTasks(workspaceId: string | undefined): readonly TaskSummary[] {
-  const tasks = useTaskWindow(
+export function useWorkspaceTasksRead(workspaceId: string | undefined): WorkspaceTasksRead {
+  const read = useTaskWindowRead(
     workspaceId === undefined ? undefined : { kind: TASK_WINDOW.WORKSPACE, workspaceId },
   );
 
+  const tasks = windowRows(read);
   const held = useHeldValue(heldStatuses);
   const writes = useHeldValue(heldWrites);
 
-  return useMemo(() => withHeld(tasks, held, writes), [tasks, held, writes]);
+  return useMemo(
+    () => ({ tasks: withHeld(tasks, held, writes), read: read.status === WINDOW_READ.ROWS }),
+    [tasks, held, writes, read.status],
+  );
 }
 
 /**

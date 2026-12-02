@@ -260,6 +260,7 @@ import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { handTask } from "../tasks/handed-task.js";
 import {
   type SectionIconAsk,
   SectionIconAsking,
@@ -621,7 +622,7 @@ function relationSubmenu(task: TaskSummary, openRelation: OpenRelation): RowSubm
       label: TASK_RELATION_VERBS[kind].choose,
       symbol: RELATION_KIND_SYMBOL[kind],
       tone: ROW_ACTION_TONE.NEUTRAL,
-      onPress: () => openRelation(task.id, kind),
+      onPress: () => openRelation(task, kind),
     })),
   };
 }
@@ -1908,11 +1909,14 @@ function taskActs(
   ];
 }
 
-/** Opens New agent on a task, as its Agents header's + does. */
+/** Opens New agent on a task, as its Agents header's + does, handing the sheet the task as the page draws it (`handTask`). */
 function useNewAgent(): (task: TaskSummary) => void {
   const router = useRouter();
 
-  return (task) => router.push({ pathname: "/start-agent", params: { task: task.id } });
+  return (task) => {
+    handTask(task);
+    router.push({ pathname: "/start-agent", params: { task: task.id } });
+  };
 }
 
 /** Opens Edit description over a task, as the panel's description opens to edit in place. */
@@ -1938,11 +1942,14 @@ export function useTaskRowDoors(): TaskRowDoors {
   return { history, moveDoor };
 }
 
-/** Opens New task as a sub-task of the task, as the panel's New sub-task opens its card. */
+/** Opens New task as a sub-task of the task, as the panel's New sub-task opens its card, handing the sheet the parent as the page draws it (`handTask`). */
 function useNewSubTask(): (task: TaskSummary) => void {
   const router = useRouter();
 
-  return (task) => router.push({ pathname: "/start-task", params: { parent: task.id } });
+  return (task) => {
+    handTask(task);
+    router.push({ pathname: "/start-task", params: { parent: task.id } });
+  };
 }
 
 /** What an agent's mark says of it: at work while it may still write, failed, or at rest. */
@@ -2052,7 +2059,7 @@ function OverviewHead({
   const { task } = overview;
   useStandingDrawnCount(task);
   const pictureOf = useMemberPictures();
-  const following = useFollowingChip(task.id);
+  const following = useFollowingChip(task);
   const members = useListedMembers(task.workspaceId);
 
   const photoOf = useMenuPhotos(
@@ -2318,7 +2325,7 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
             {
               label: RELATION_WORDS.LINK_SUB_TASK,
               symbol: GLYPH.LINK,
-              onPress: () => openRelation(task.id, TASK_RELATION_KIND.SUB_TASK),
+              onPress: () => openRelation(task, TASK_RELATION_KIND.SUB_TASK),
             },
           ],
         }}
@@ -2344,7 +2351,7 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
               (kind) => ({
                 label: TASK_RELATION_VERBS[kind].choose,
                 symbol: RELATION_KIND_SYMBOL[kind],
-                onPress: () => openRelation(task.id, kind),
+                onPress: () => openRelation(task, kind),
               }),
             ),
           }}
@@ -3028,6 +3035,7 @@ function OverviewAgents({
   readonly asking: AgentAsking;
 }) {
   const router = useRouter();
+  const newAgent = useNewAgent();
   const inboxShown = useInboxShown();
   const { task } = overview;
   const [opened, setOpened] = useState<ReadonlySet<string>>(NONE_OPEN);
@@ -3064,7 +3072,7 @@ function OverviewAgents({
           {
             label: WORDS.NEW_AGENT,
             symbol: GLYPH.ADD,
-            onPress: () => router.push({ pathname: "/start-agent", params: { task: task.id } }),
+            onPress: () => newAgent(task),
           },
         ],
       }}
