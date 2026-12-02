@@ -85,6 +85,7 @@ import {
   REVIEW_EVENT,
   REVIEWER_KIND,
 } from "@repo/features/pull-request-write-wire";
+import { agentMarkedPullRequest } from "@repo/features/task-agents-model";
 import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
@@ -834,7 +835,11 @@ export function AgentPullRequestScreen() {
   const { id = "", number = "" } = useLocalSearchParams<{ id: string; number: string }>();
   const pulled = Number(number);
   const { agent, settled } = useShownAgentRead(id);
-  const line = useAgentPullRequestLines(id).find((each) => each.number === pulled);
+  const lines = useAgentPullRequestLines(id);
+
+  // Note that two of the agent's pull requests may share the number in different repositories, so the one the list marks among them wins, open before merged, as the marked one always did.
+  const line = agentMarkedPullRequest(lines.filter((each) => each.number === pulled));
+
   const key = iosAgentPullRequestOf(agent, line, pulled);
 
   if (key === undefined) {
