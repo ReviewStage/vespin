@@ -17,8 +17,8 @@
  * A session for anyone, unasked, is what no deployment may ever answer, so
  * two guards hold this to one machine. It mounts among the local server's own
  * routes (`scripts/local-server.ts`), never under `server/routes/`, and no
- * function's bundle may reach this module: the deploy's bundle step and
- * `tests/vercel-functions.test.ts` both refuse one that does. And each request
+ * function's bundle may reach this module: the deploy's bundle step refuses
+ * one that does. And each request
  * reads the environment again and is refused wherever the local server would
  * have refused to start (`@repo/service/local/local-server-guard`), so a copy
  * mounted beside a Vercel deployment's variables, or over a database off this

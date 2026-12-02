@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import { basename, dirname, join, posix, relative, sep } from "node:path";
-import { Schema } from "effect";
 import type { BuildOptions, Metafile, Plugin } from "esbuild";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
 import type { FunctionDefinition } from "./function-durations.js";
@@ -43,7 +42,7 @@ const REQUIRE_BANNER =
  * external on its own; naming them is what lets the externals record say
  * exactly these and refuse a fourth.
  */
-export const INLINE_EXCEPTION = {
+const INLINE_EXCEPTION = {
   PG_NATIVE: "pg-native",
   BUFFERUTIL: "bufferutil",
   UTF8_VALIDATE: "utf-8-validate",
@@ -57,12 +56,9 @@ export const INLINE_EXCEPTION = {
  * its own, and runs only the one for the platform it is on, so every other is
  * stubbed rather than shipped.
  */
-export const PROFILER_BINARY = "./sentry_cpu_profiler-linux-x64-glibc-137.node";
+const PROFILER_BINARY = "./sentry_cpu_profiler-linux-x64-glibc-137.node";
 const PROFILER_BINARY_SPECIFIER = /\/sentry_cpu_profiler[^/]*\.node$/;
 const PROFILER_STUB_NAMESPACE = "profiler-binary-stub";
-
-/** Where the expected external set of every bundle is committed, compared as data. */
-export const FUNCTION_EXTERNALS_FILE = join("server", "function-externals.json");
 
 /**
  * The modules no function may carry, by their path in the web app: the local
@@ -75,22 +71,6 @@ const LOCAL_ONLY_MODULES = [join("server", "local-sign-in.ts")] as const;
 
 /** The metafile the build writes beside its bundles, for reading what actually shipped. */
 export const FUNCTION_METAFILE = join(FUNCTION_BUNDLE_DIRECTORY, "metafile.json");
-
-/** Each bundle's external imports, keyed by its file under `dist-functions/`, each set sorted. */
-const BundleExternalsSchema = Schema.Record(Schema.String, Schema.Array(Schema.String));
-
-export type BundleExternals = typeof BundleExternalsSchema.Type;
-
-const decodeBundleExternals = Schema.decodeUnknownSync(
-  Schema.fromJsonString(BundleExternalsSchema),
-);
-
-/** How one bundle's externals differ from the recorded set. */
-export interface ExternalsDrift {
-  readonly bundle: string;
-  readonly added: readonly string[];
-  readonly removed: readonly string[];
-}
 
 const DISPATCHER_NAMESPACE = "function-dispatcher";
 const DISPATCH_MODULE = join("server", "function-dispatch.ts");
@@ -337,59 +317,6 @@ export async function profilerBinaryFiles(
       .filter(([, output]) => output.imports.some((imported) => imported.path === PROFILER_BINARY))
       .map(([output]) => [join(web, output), file]),
   );
-}
-
-/** Every bundle's external imports as the metafile records them, sorted and unique, keyed by bundle. */
-export function externalsByBundle(metafile: Metafile, web: string) {
-  return Object.fromEntries(
-    Object.entries(metafile.outputs).map(([path, output]) => [
-      bundleKey(web, path),
-      [
-        ...new Set(output.imports.filter((imported) => imported.external).map((i) => i.path)),
-      ].sort(),
-    ]),
-  ) satisfies BundleExternals;
-}
-
-/** The recorded external set of every bundle, as committed. */
-export async function expectedExternals(web: string): Promise<BundleExternals> {
-  return decodeBundleExternals(await readFile(join(web, FUNCTION_EXTERNALS_FILE), "utf8"));
-}
-
-/** The committed map's text, stable under regeneration: bundles sorted, each set sorted. */
-export function externalsSource(externals: BundleExternals): string {
-  const sorted = Object.fromEntries(
-    Object.keys(externals)
-      .sort()
-      .map((bundle) => [bundle, [...(externals[bundle] ?? [])].sort()]),
-  );
-
-  return `${JSON.stringify(sorted, null, 2)}\n`;
-}
-
-/**
- * Where the bundles' externals differ from the recorded set: a bundle that
- * gained or lost an external, one no longer built, or one the record has
- * not seen. Empty when every bundle loads exactly what was recorded, which
- * is what a deploy is trusted on.
- */
-export function externalsDrift(
-  expected: BundleExternals,
-  actual: BundleExternals,
-): readonly ExternalsDrift[] {
-  const bundles = [...new Set([...Object.keys(expected), ...Object.keys(actual)])].sort();
-  const drift: ExternalsDrift[] = [];
-
-  for (const bundle of bundles) {
-    const was = new Set(expected[bundle] ?? []);
-    const is = new Set(actual[bundle] ?? []);
-    const added = [...is].filter((specifier) => !was.has(specifier)).sort();
-    const removed = [...was].filter((specifier) => !is.has(specifier)).sort();
-
-    if (added.length > 0 || removed.length > 0) drift.push({ bundle, added, removed });
-  }
-
-  return drift;
 }
 
 /** The bundles, by their output path, whose inputs include the module given, by its absolute path. */
