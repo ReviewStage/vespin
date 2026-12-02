@@ -60,7 +60,12 @@ import {
   SubscriptionRef,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { type AppManagerChats, type AppTranscript, OWN_TRANSCRIPT } from "./app-state.js";
+import {
+  type AppAccountPreferences,
+  type AppManagerChats,
+  type AppTranscript,
+  OWN_TRANSCRIPT,
+} from "./app-state.js";
 import type { KeptModels } from "./compose-agents.js";
 import { INBOX_CHANGE, INBOX_KEEPING, INBOX_THREAD, placedRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
@@ -2567,7 +2572,7 @@ it.effect(
         harness.managerThreads().at(-1)?.["user-dana"];
 
       const first = yield* localStore(stateRoot);
-      const before = yield* subject({ threadsHeld: first.local.held });
+      const before = yield* subject({ keptManagerThreads: first.local.held });
       yield* first.local.open("user-dana", before.refused);
       before.live.managerThreads.set(rows);
       yield* Effect.scoped(
@@ -2576,7 +2581,7 @@ it.effect(
       yield* first.quit;
 
       const second = yield* localStore(stateRoot);
-      const after = yield* subject({ threadsHeld: second.local.held });
+      const after = yield* subject({ keptManagerThreads: second.local.held });
       yield* second.local.open("user-dana", after.refused);
       yield* after.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
@@ -2595,6 +2600,60 @@ it.effect(
 );
 
 it.effect(
+  "the account's own default read before a relaunch is drawn from the account's local database once its session opens after, marked kept, until the service's answer takes its place",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const preferencesRow = (agentModel: string) => ({
+        agentModel,
+        agentEffort: "high",
+        agentContextWindow: null,
+        chaptersModel: null,
+        slackNotifications: null,
+      });
+
+      const told = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        // SAFETY: the host tells its own slices whole, as built.
+        harness.preferences().map((held) => (held as AppAccountPreferences)["user-dana"]);
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.live.preferences.set({ preferences: [preferencesRow("anthropic/claude-opus-5.5")] });
+      yield* before.open;
+      yield* settled;
+      // A default written but not yet answered is drawn at once, never kept: the device keeps only what the service answered.
+      before.holdDefault(Effect.never);
+      yield* Effect.forkChild(
+        before.acts.AGENTS_DEFAULT_WRITE({ model: "openai/gpt-6.1-luna", effort: "low" }),
+      );
+      yield* settled;
+      // The answer is kept as its stretch ends, since the session holds the read for good.
+      yield* TestClock.adjust("10 seconds");
+      yield* settled;
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      after.live.preferences.set({ preferences: [preferencesRow("openai/gpt-6.1-sol")] });
+      yield* after.open;
+      yield* settled;
+
+      const drawn = told(after).filter((read) => read?.rows !== undefined);
+      assert.deepEqual(
+        drawn.map((read) => [read?.rows?.agent?.model, read?.kept]),
+        [
+          ["anthropic/claude-opus-5.5", true],
+          ["openai/gpt-6.1-sol", undefined],
+        ],
+      );
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
   "the account's Manager threads held all session are kept as they last answered within a stretch, not only as they first answered",
   () =>
     Effect.gen(function* () {
@@ -2602,7 +2661,7 @@ it.effect(
       const { root, rows } = oneManagerThread();
       const name = { read: "managerThreads", version: 1, key: "user-dana" };
       const store = yield* localStore(stateRoot);
-      const harness = yield* subject({ threadsHeld: store.local.held });
+      const harness = yield* subject({ keptManagerThreads: store.local.held });
       yield* store.local.open("user-dana", harness.refused);
       harness.live.managerThreads.set({ threads: [], messages: [] });
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
@@ -2627,7 +2686,7 @@ it.effect(
       const { root, reply, rows } = oneManagerThread();
       const name = { read: "managerThreads", version: 1, key: "user-dana" };
       const store = yield* localStore(stateRoot);
-      const harness = yield* subject({ threadsHeld: store.local.held });
+      const harness = yield* subject({ keptManagerThreads: store.local.held });
       yield* store.local.open("user-dana", harness.refused);
       harness.live.managerThreads.set(rows);
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);

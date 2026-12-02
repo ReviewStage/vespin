@@ -24,17 +24,21 @@ import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  type AutomationWorkspaceRun,
+  automationWorkspaceRunSchema,
 } from "@repo/features/automation-wire";
 import { LIVE_POLL_URL, LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { entityPool } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Deferred, Duration, Effect, Exit, Fiber, Scope } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import type { AppAutomationReads } from "./app-state.js";
 import { type AutomationsClient, composeAutomations } from "./compose-automations.js";
+import type { HeldKeptStore } from "./held-kept.js";
+import { keptHeld } from "./held-kept.js";
 import { type PolledLive, polledLive } from "./testing/polled-live.js";
 import { tellingsOf } from "./testing/told-live.js";
 
@@ -194,6 +198,8 @@ type Live = {
   /** What the runs' live read answers first, and what a poll past it answers; not found, and held, where unsaid. */
   runs?: AutomationRunsLiveAnswer;
   runsPolled?: { readonly failure: typeof AUTOMATION_CALL_FAILURE.NOT_FOUND };
+  /** Whether every run of the workspace goes unanswered, as offline, so only what the device kept draws. */
+  workspaceRunsUnanswered?: boolean;
 };
 
 /** The service as a script that writes down every ask it hears, as the ask runs. */
@@ -269,6 +275,8 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
                   return live.runs ?? { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND };
                 });
           case AUTOMATION_WORKSPACE_RUNS_READ.name:
+            if (live.workspaceRunsUnanswered === true) return Effect.never;
+
             return poll !== undefined
               ? live.workspaceRuns.poll(poll.after)
               : Effect.sync(() => live.workspaceRuns.first());
@@ -281,8 +289,32 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
   return { client, asked, live, replies };
 }
 
+/** The account's kept held reads in memory, as the local database keeps them, each read's JSON by its name and then its key; one store outlives the subjects a test builds on it, as the disk outlives a launch. */
+function heldInMemory(): HeldKeptStore & {
+  readonly json: (read: string, key: string) => string | undefined;
+} {
+  const reads = new Map<string, Map<string, string>>();
+
+  return {
+    loaded: ({ read, key }) => Effect.sync(() => reads.get(read)?.get(key)),
+    kept: ({ read, key }, json) =>
+      Effect.sync(() => {
+        const keys = reads.get(read) ?? new Map<string, string>();
+        keys.set(key, json);
+        reads.set(read, keys);
+      }),
+    forgotten: ({ read, key }) => Effect.sync(() => void reads.get(read)?.delete(key)),
+    json: (read, key) => reads.get(read)?.get(key),
+  };
+}
+
 function subject(
-  options: { signedIn?: boolean; sendsNetwork?: boolean; replaceRefused?: boolean } = {},
+  options: {
+    signedIn?: boolean;
+    sendsNetwork?: boolean;
+    replaceRefused?: boolean;
+    held?: HeldKeptStore;
+  } = {},
 ) {
   return Effect.gen(function* () {
     const service = fakeService(options);
@@ -301,6 +333,7 @@ function subject(
       accountId: () => (options.signedIn === false ? undefined : ACCOUNT_ID),
       client: service.client,
       pool: yield* entityPool(),
+      held: options.held,
     }).pipe(Effect.provide(noNetwork));
 
     /** One window's hold on what `key` names, for the caller's scope. */
@@ -523,7 +556,7 @@ it.effect("two holds of a list and a remount read it once", () =>
 );
 
 it.effect(
-  "an automation deleted while its runs are held keeps them laid as they stood, and the follow ends without asking again",
+  "an automation deleted while its runs are held lets them go, laid failed, and the follow ends without asking again",
   () =>
     Effect.gen(function* () {
       const { hold, asked, toldOf, live } = yield* subject();
@@ -533,8 +566,107 @@ it.effect(
       yield* hold(RUNS);
       yield* settled;
 
-      assert.deepEqual(toldOf(LIVE_READ.AUTOMATION_RUNS), [{ [AUTOMATION_ID]: { rows: [] } }]);
+      assert.deepEqual(toldOf(LIVE_READ.AUTOMATION_RUNS), [
+        { [AUTOMATION_ID]: { rows: [] } },
+        { [AUTOMATION_ID]: { failed: true } },
+      ]);
       assert.deepEqual(asked, [["runs-live", AUTOMATION_ID, ACCOUNT_ID]], "nothing asks again");
+    }),
+);
+
+it.effect(
+  "runs a launch kept of an automation the account no longer reaches are let go, on the page and on the disk, as the service refuses them",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+      const before = yield* subject({ held });
+      before.live.runs = POLLED_RUNS;
+      const read = yield* Scope.make();
+      yield* before.hold(RUNS).pipe(Scope.provide(read));
+      yield* settled;
+      yield* Scope.close(read, Exit.void);
+      yield* settled;
+
+      // The next launch: the kept runs are laid, then the service refuses them.
+      const after = yield* subject({ held });
+      yield* after.hold(RUNS);
+      yield* settled;
+
+      const tellings = after.toldOf(LIVE_READ.AUTOMATION_RUNS);
+      assert.equal(tellings[0]?.[AUTOMATION_ID]?.kept, true, "the kept runs drew first");
+      assert.deepEqual(tellings.at(-1), { [AUTOMATION_ID]: { failed: true } });
+      assert.equal(held.json("automationRuns", AUTOMATION_ID), undefined);
+    }),
+);
+
+/** The workspace's runs kept as a launch before kept them: one of the automation the tests refuse, and one of another. */
+const KEPT_WORKSPACE_RUNS: readonly AutomationWorkspaceRun[] = [
+  { ...RUN, automation: { id: AUTOMATION_ID, name: "Refused" } },
+  {
+    ...RUN,
+    id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+    automation: { id: "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e", name: "Other" },
+  },
+];
+
+const WORKSPACE_RUNS = { kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id: WORKSPACE_ID } as const;
+
+it.effect.each([
+  { order: "held before", first: WORKSPACE_RUNS, second: RUNS },
+  { order: "laid after", first: RUNS, second: WORKSPACE_RUNS },
+])(
+  "a workspace's kept runs $order the refusal of one of its automations' runs are let go, on the page and on the disk",
+  ({ first, second }) =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+
+      yield* keptHeld(held, {
+        read: "automationWorkspaceRuns",
+        version: 1,
+        entries: 1,
+        keyOf: (workspaceId: string) => workspaceId,
+        schema: Schema.Array(automationWorkspaceRunSchema),
+        keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
+        rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
+      }).keep(WORKSPACE_ID, KEPT_WORKSPACE_RUNS);
+
+      const { hold, toldOf, live } = yield* subject({ held });
+      live.workspaceRunsUnanswered = true;
+      yield* hold(first);
+      yield* settled;
+      yield* hold(second);
+      yield* settled;
+
+      const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
+      assert.equal(drawn?.rows, undefined, "no run of the workspace stands");
+      assert.equal(held.json("automationWorkspaceRuns", WORKSPACE_ID), undefined);
+    }),
+);
+
+it.effect(
+  "an automation refused for one account lets go of no workspace's runs for the next one signed in",
+  () =>
+    Effect.gen(function* () {
+      const { hold, toldOf, live, reset, open } = yield* subject();
+      const refused = yield* Scope.make();
+      yield* hold(RUNS).pipe(Scope.provide(refused));
+      yield* settled;
+      yield* Scope.close(refused, Exit.void);
+      yield* reset;
+      yield* open;
+
+      live.workspaceRuns.set({
+        runs: [{ ...STARTING_RUN, automationId: AUTOMATION_ID, automationName: "Theirs" }],
+      });
+
+      yield* hold(WORKSPACE_RUNS);
+      yield* settled;
+
+      const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
+      assert.deepEqual(
+        drawn?.rows?.map((run) => run.automation.id),
+        [AUTOMATION_ID],
+      );
     }),
 );
 

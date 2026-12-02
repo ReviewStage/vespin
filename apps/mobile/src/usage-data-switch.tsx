@@ -1,4 +1,4 @@
-// usage-data-switch.tsx -- this device's "Share usage data" switch, as Settings › Account and setup's first step both stand it: one row writing the one setting (`APP_SETTING_SCHEMA.usageData`), and why a turn did not land.
+// usage-data-switch.tsx -- this device's "Share usage data" switch, as Settings › Account stands it: one row writing the one setting (`APP_SETTING_SCHEMA.usageData`), and why a turn did not land.
 
 import { ACT_UNREACHED_WORDS, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -12,7 +12,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useWrite } from "./use-write.js";
 
-/** The switch's name, Settings' and setup's alike. */
+/** The switch's name in Settings. */
 const USAGE_DATA_LABEL = "Share usage data";
 
 type Said = { words?: string };

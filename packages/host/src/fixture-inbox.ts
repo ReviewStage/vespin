@@ -29,6 +29,10 @@ import {
   signedInAccountId,
 } from "@repo/credentials/snapshot";
 import {
+  accountPreferencesOfLiveRows,
+  accountSoundsOfLiveRows,
+} from "@repo/features/account-preferences-live";
+import {
   AGENT_PERMISSION_MODE,
   type AgentPendingApproval,
   type AgentPermissionMode,
@@ -3656,6 +3660,13 @@ export function inboxAppState(
       },
     },
     [LIVE_READ.MODELS]: { [ADA.userId]: { rows: MODELS } },
+    // Note that the account stored no choices, so its default reads as the models' fallback, which is drawn only once the preferences are known (`selectAgentDefault`); where a run lays its own, they stand.
+    [LIVE_READ.ACCOUNT_PREFERENCES]: {
+      ...state[LIVE_READ.ACCOUNT_PREFERENCES],
+      [ADA.userId]: state[LIVE_READ.ACCOUNT_PREFERENCES][ADA.userId] ?? {
+        rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])),
+      },
+    },
     [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
@@ -4794,6 +4805,8 @@ const ANSWERS: StagedAnswers = {
     fixtureThinkingPart(agentId, messageId, index),
   // Note that a picture's source is its own `data:` address, read as its bytes are read above, since a fixture run has no service for the loader to read.
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
+  // Note that a fixture's pictures are each their own `data:` address, so the window asks for each rather than building it from the service's origin.
+  [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
   // Note that an answer to the invitations agent's held call is taken as the service takes one, the call settled as answered, though its row still holds it, so the window draws its own answer.
   [ACT_KIND.AGENTS_ANSWER_APPROVAL]: ({ approvalId, answer }) => ({

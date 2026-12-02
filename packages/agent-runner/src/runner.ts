@@ -98,6 +98,7 @@ import {
   RunnerUnconfigured,
   runsOnHost,
   toolEnvOf,
+  withUserGateway,
 } from "./launch.js";
 import { readLines } from "./lines.js";
 import { openMcpRelay } from "./mcp-relay.js";
@@ -117,6 +118,8 @@ import {
   connectionLostFailure,
   EFFORT,
   type Effort,
+  GATEWAY_CREDENTIALS,
+  GATEWAY_ENV,
   INPUT_LINE,
   INSTALLED_SKILLS,
   type InputLine,
@@ -172,11 +175,21 @@ const THINKING_DISPLAY = {
   SUMMARIZED: "summarized",
 } as const;
 
-/** The variable the CLI reads its API's base URL from, where a gateway stands in for the API. */
-const ANTHROPIC_BASE_URL = "ANTHROPIC_BASE_URL";
-
 /** The API's host where no base URL is set. */
 const ANTHROPIC_API_HOST = "api.anthropic.com";
+
+/** Where Claude Code's custom headers part: one `Name: Value` pair per line (https://code.claude.com/docs/en/llm-gateway-connect). */
+const HEADER_LINE = /\r?\n/;
+
+/** The separator between a custom header's name and its value. */
+const HEADER_COLON = ":";
+
+/**
+ * The shortest custom header value taken out of events on its own. Note that
+ * a shorter one, such as a routing header's `prod`, names no credential, and
+ * taking it out of every word that holds it would garble the transcript.
+ */
+const HEADER_SECRET_MIN_LENGTH = 16;
 
 const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(Object.values(EFFORT));
 
@@ -417,7 +430,8 @@ function queryOptions(
     // (`toolEnvOf`), less the bearer, which only the runner uses; Node
     // leaves an undefined one unset. Every command the agent runs inherits it,
     // the CLI's credential among it, which in the cloud's sandbox is a placeholder; on a host the CLI
-    // is handed none and runs on the machine's own login (`harnessEnvOf`).
+    // is handed none of the account's and runs on the machine's own login (`harnessEnvOf`), or on the
+    // LLM gateway its user's shell or settings name (`GATEWAY_ENV`, `withUserGateway`), as plain Claude Code would.
     // The first turn waits on no server of the checkout's own (`.mcp.json`), nor on an HTTP server of ours
     // no rule names, which keep connecting in the background (`CLAUDE_CODE_MCP_STARTUP_WAIT_MS`). Note that a
     // host's SDK servers are waited on whatever the wait is set to (https://code.claude.com/docs/en/agent-sdk/mcp#connection-timing).
@@ -1199,7 +1213,10 @@ const runClaudeCode = Effect.fn("agent-runner/runClaudeCode")(function* (
   }
 
   const session = started.success.query(Stream.toAsyncIterable(Stream.fromQueue(prompts)));
-  const provider = providerTargetOf(context.env[ANTHROPIC_BASE_URL] ?? ANTHROPIC_API_HOST);
+
+  const provider = providerTargetOf(
+    context.env[GATEWAY_ENV.ANTHROPIC_BASE_URL] ?? ANTHROPIC_API_HOST,
+  );
 
   const launch: Launch = {
     session,
@@ -1287,6 +1304,41 @@ const runClaudeCode = Effect.fn("agent-runner/runClaudeCode")(function* (
   return { end, failure, ...(files === undefined ? undefined : { files }) } satisfies LaunchOutcome;
 });
 
+/** The values the environment holds under the names given, each redacted; none for a name unset or empty. */
+function valuesOf(
+  env: Readonly<Record<string, string | undefined>>,
+  names: readonly string[],
+): Redacted.Redacted[] {
+  return names.flatMap((name) => {
+    const value = env[name];
+
+    return value === undefined || value === "" ? [] : [Redacted.make(value)];
+  });
+}
+
+/**
+ * The gateway credentials a host's launch runs with, its user's own, which
+ * no event the runner posts carries: each variable's whole value, and each
+ * custom header's value long enough to be a credential on its own, since a
+ * tool's output may hold one header's value without the rest of the block.
+ */
+function gatewaySecretsOf(env: Readonly<Record<string, string | undefined>>): Redacted.Redacted[] {
+  const headers = (env[GATEWAY_ENV.ANTHROPIC_CUSTOM_HEADERS] ?? "").split(HEADER_LINE);
+
+  const headerValues = headers.flatMap((line) => {
+    const colon = line.indexOf(HEADER_COLON);
+
+    return colon === -1 ? [] : [line.slice(colon + 1).trim()];
+  });
+
+  return [
+    ...valuesOf(env, GATEWAY_CREDENTIALS),
+    ...headerValues
+      .filter((value) => value.length >= HEADER_SECRET_MIN_LENGTH)
+      .map((value) => Redacted.make(value)),
+  ];
+}
+
 /**
  * One launch, from its config line to its last event. Answers why it ended;
  * fails where it never started, or where the service would not take its events.
@@ -1300,17 +1352,13 @@ export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: Run
 
   const bearer = Redacted.make(bearerValue);
 
-  const tokens = [
+  const tokens = valuesOf(input.env, [
     RUNNER_ENV.CLAUDE_TOKEN,
     RUNNER_ENV.API_KEY,
     RUNNER_ENV.OPENAI_API_KEY,
     RUNNER_ENV.CURSOR_API_KEY,
     RUNNER_ENV.GEMINI_API_KEY,
-  ].flatMap((name) => {
-    const value = input.env[name];
-
-    return value === undefined || value === "" ? [] : [Redacted.make(value)];
-  });
+  ]);
 
   const secrets = [bearer, ...tokens];
 
@@ -1376,7 +1424,15 @@ interface ReadLaunch {
  * posted. Answers why it ended; fails where the service would not take its events.
  */
 const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunch) {
-  const { config, lines, bearer, secrets, trace, input } = read;
+  const { config, lines, bearer, trace, input } = read;
+
+  const onClaudeCode =
+    (config.harness ?? RUNNER_HARNESS.CLAUDE_CODE) === RUNNER_HARNESS.CLAUDE_CODE;
+
+  // Note that a host's Claude Code reads its user's gateway from their settings too, whose credential no event carries either.
+  const env = onClaudeCode ? withUserGateway(input.env) : input.env;
+
+  const secrets = [...read.secrets, ...gatewaySecretsOf(env)];
 
   const posted = yield* openEventSink({
     url: config.eventsUrl,
@@ -1412,7 +1468,7 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     Deferred.await(refused),
   );
 
-  const context = { lines, env: harnessEnvOf(input.env), bearer, sink, cutOff, trace };
+  const context = { lines, env: harnessEnvOf(env), bearer, sink, cutOff, trace };
 
   const outcome: LaunchOutcome =
     config.harness === RUNNER_HARNESS.CODEX

@@ -20,12 +20,7 @@ import {
   iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
 import { pullRequestActivity } from "@repo/features/ios-system-activity";
-import {
-  GITHUB_PAGE,
-  gitHubPageLink,
-  pullRequestAddressOf,
-  samePullRequest,
-} from "@repo/features/link-grammar";
+import { GITHUB_PAGE, gitHubPageLink, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { formatCount } from "@repo/features/number-format";
 import { PENDING_WORD, pendingStarts, withPendingReplies } from "@repo/features/pending-review";
 import {
@@ -86,7 +81,7 @@ import {
   REVIEWER_KIND,
 } from "@repo/features/pull-request-write-wire";
 import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
-import { answerFailed, landedAnswer } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   askForName,
   BAR_PRESS_LOOK,
@@ -154,6 +149,7 @@ import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapte
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useAgentPullRequestLine } from "../tasks/task-windows.js";
 
 /** What the bar's ⋯ menu and the state chip are named, in the panel's words. */
 const MENU_WORDS = {
@@ -454,15 +450,16 @@ function pickerNote(options: ReviewOptions, offered: number, none: string): read
     onPress: () => undefined,
   });
 
-  if (answerFailed(options.read)) {
+  if (options.read.standing === HELD_STANDING.NEVER_FAILED) {
     return [
       said(REVIEW_PICKER_WORDS.FAILED, GLYPH.FAILED),
       { ...said(REVIEW_PICKER_WORDS.RETRY, GLYPH.RETRY), disabled: false, onPress: options.retry },
     ];
   }
 
-  if (landedAnswer(options.read) === undefined)
+  if (options.read.standing === HELD_STANDING.NEVER) {
     return [said(REVIEW_PICKER_WORDS.READING, GLYPH.WAIT)];
+  }
 
   return offered === 0 ? [said(none, GLYPH.NOT_FOUND)] : [];
 }
@@ -484,7 +481,7 @@ function headPickersOf(
   write: (request: PullRequestActionRequest) => void,
   busy: boolean,
 ): readonly HeadPicker[] {
-  const offered = landedAnswer(options.read);
+  const offered = heldValue(options.read);
   const labels = offered?.labels ?? [];
   const users = (offered?.users ?? []).filter((user) => user.login !== pullRequest.author?.login);
   const teams = offered?.teams ?? [];
@@ -863,9 +860,7 @@ function PullRequestPage({
   const openLink = useOpenLink(key.workspaceId);
   const agent = useFollowedAgent(id);
 
-  const listed = useAgentPullRequests(id).find(
-    (each) => each.number === key.number && samePullRequest(each.url, gitHubPullRequestUrl(key)),
-  );
+  const listed = useAgentPullRequestLine(id, gitHubPullRequestUrl(key));
 
   const parts = usePullRequestParts(key);
   const retry = usePullRequestRetry(key);
@@ -881,17 +876,23 @@ function PullRequestPage({
   const [asked, setAsked] = useState<AskedPress | undefined>(undefined);
   // The review whose words its sheet asks for, by the pull request it was asked on.
   const [writing, setWriting] = useState<ReviewWriting | undefined>(undefined);
-  const pullRequest = landedAnswer(parts.pullRequest)?.pullRequest ?? undefined;
-  const checks = landedAnswer(parts.checks)?.pullRequest?.checks;
-  const conversation = landedAnswer(parts.conversation)?.pullRequest ?? undefined;
+  const pullRequest = heldValue(parts.pullRequest)?.pullRequest ?? undefined;
+  const checks = heldValue(parts.checks)?.pullRequest?.checks;
+  const conversation = heldValue(parts.conversation)?.pullRequest ?? undefined;
   // The member's own pending review, and how many comments submitting it publishes, as the panel counts them.
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
-  // The pull request whose Discard pending review stands asked about.
-  const [discarding, setDiscarding] = useState<PullRequestKey | undefined>(undefined);
 
-  const discardAsks =
-    discarding !== undefined && sameKey(discarding, key) && pendingReview !== null;
+  // Note that Discard deletes whichever review GitHub holds pending now, so it is offered only from a conversation the service answered this session, never one the phone kept, which may name a review since submitted.
+  const discardable = parts.conversation.standing === HELD_STANDING.LIVE && pendingReview !== null;
+
+  // Note that a review submitted publishes whichever review GitHub holds pending now, its comments with it, so the Review bar and its sheet send only once the service answered the conversation this session, never over the count the phone kept.
+  const reviewing =
+    writes.pending !== undefined || parts.conversation.standing !== HELD_STANDING.LIVE;
+
+  // The pending review whose Discard stands asked about, as the conversation read it; the question goes as the conversation moves, so it never stands over another review.
+  const [discarding, setDiscarding] = useState<typeof pendingReview>(null);
+  const discardAsks = discardable && discarding !== null && discarding === pendingReview;
 
   const methods = pullRequest?.merging?.methods ?? [];
   // Note that the method chosen stands while the repository still allows it, else the first it allows, as the panel's does.
@@ -925,9 +926,15 @@ function PullRequestPage({
   const asks = asked !== undefined && asked.action === offered && sameKey(asked.on, key);
   const open = pullRequest?.state === PULL_REQUEST_STATE.OPEN;
   const inQueue = open && queued !== null;
-  // Note that a place in the queue left unread, as a read with no merge box leaves it, may be one, so Close asks of it as of one queued: only a read saying it holds it nowhere lets Close act at once, as the panel's does.
-  const mayBeQueued = inQueue || (open && pullRequest?.merging === undefined);
-  const closeAsks = closing !== undefined && sameKey(closing, key) && mayBeQueued;
+
+  // Note that a place in the queue left unread, as a read with no merge box leaves it, or read in an earlier session, as the phone kept it, may be one, so Close asks of it as of one queued: only the service's answer this session saying it holds it nowhere lets Close act at once, as the panel's does.
+  const mayBeQueued =
+    inQueue ||
+    (open &&
+      (pullRequest?.merging === undefined || parts.pullRequest.standing !== HELD_STANDING.LIVE));
+
+  // Note that a Close asked stays asked while the pull request still offers it, open, even once a later read says it holds no place in the queue, since the reader's answer to the question standing is still theirs to give: one let go with its sheet up would make its press do nothing.
+  const closeAsks = closing !== undefined && sameKey(closing, key) && open;
 
   // Note that a question is dropped as soon as the pull request no longer offers what it asks about, rather than only when its alert says it went, so it never stands again by itself the next time it offers that.
   useEffect(() => {
@@ -937,7 +944,7 @@ function PullRequestPage({
     if (closing !== undefined && !closeAsks) setClosing(undefined);
   }, [closing, closeAsks]);
   useEffect(() => {
-    if (discarding !== undefined && !discardAsks) setDiscarding(undefined);
+    if (discarding !== null && !discardAsks) setDiscarding(null);
   }, [discarding, discardAsks]);
 
   // Note that a Close that acted at once offers Reopen as its Undo, as the panel's toast does, since it can be taken back; one that may leave the queue asks first instead, since reopening does not queue it again.
@@ -1088,9 +1095,9 @@ function PullRequestPage({
       {/* Note that the review stands wherever the pull request is read, as the panel's Review press does, GitHub saying where it takes none. */}
       {pullRequest === undefined ? null : (
         <ReviewBar
-          busy={writes.pending !== undefined}
+          busy={reviewing}
           pending={pendingCount}
-          onDiscard={pendingReview === null ? undefined : () => setDiscarding(key)}
+          onDiscard={discardable ? () => setDiscarding(pendingReview) : undefined}
           onApprove={() =>
             void writes.write({
               action: PULL_REQUEST_ACTION.SUBMIT_REVIEW,
@@ -1111,8 +1118,8 @@ function PullRequestPage({
     </>
   );
 
-  // Note that the page draws at once and each part as it lands, as the panel's tab does, every part still read standing as its own skeleton; only a pull request nothing names and whose read failed stands as the failure alone, since no part has a heading to stand under.
-  const readFailed = answerFailed(parts.pullRequest);
+  // Note that the page draws at once from what the phone kept and each part as it lands, as the panel's tab does, every part never read standing as its own skeleton; only a pull request nothing names and whose read never answered stands as the failure alone, since no part has a heading to stand under.
+  const readFailed = parts.pullRequest.standing === HELD_STANDING.NEVER_FAILED;
 
   if ((title === undefined || state === undefined) && readFailed) {
     return page(
@@ -1125,7 +1132,7 @@ function PullRequestPage({
     );
   }
 
-  const reading = pullRequest === undefined && !readFailed;
+  const reading = parts.pullRequest.standing === HELD_STANDING.NEVER;
 
   const action = pullRequest === undefined ? undefined : mergeActionFor(pullRequest);
 
@@ -1368,7 +1375,7 @@ function PullRequestPage({
           mark={{ symbol: GLYPH.CHECKS, tone: STATUS_TONE.NEUTRAL }}
           title={PAGE_ROW_WORDS.CHECKS}
           count={checksRowCount(summary, checks)}
-          reading={checks === undefined && !answerFailed(parts.checks)}
+          reading={parts.checks.standing === HELD_STANDING.NEVER}
           pushes
         />
         <MarkRow
@@ -1398,7 +1405,7 @@ function PullRequestPage({
         foldable
       >
         {conversation === undefined ? (
-          answerFailed(parts.conversation) ? (
+          parts.conversation.standing === HELD_STANDING.NEVER_FAILED ? (
             <MarkRow
               id={OPENS_ROW.ON_GITHUB}
               mark={{ symbol: GLYPH.THREAD, tone: STATUS_TONE.NEUTRAL }}
@@ -1480,7 +1487,7 @@ function PullRequestPage({
               : REVIEW_ASKS[writing.event].placeholder
           }
           send={REVIEW_EVENT_WORDS[writing.event]}
-          busy={writes.pending !== undefined}
+          busy={reviewing}
           note={
             // Note that a note left by an earlier change, a merge's or an approval's, stays on the page alone; a send from the sheet clears it first, so one standing new is the sheet's own.
             writes.note === undefined || writes.note === writing.noteBefore
@@ -1516,11 +1523,11 @@ function PullRequestPage({
         destructive
         presented={discardAsks}
         onAct={() => {
-          setDiscarding(undefined);
+          setDiscarding(null);
 
           if (discardAsks) void writes.write({ action: PULL_REQUEST_ACTION.DISCARD_REVIEW });
         }}
-        onDismiss={() => setDiscarding(undefined)}
+        onDismiss={() => setDiscarding(null)}
       />
       <ConfirmAsk
         title={CLOSE_WORDS.QUESTION}

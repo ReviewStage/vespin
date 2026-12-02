@@ -78,6 +78,7 @@ import {
   ASSIGNEE_FAILED_NOTE,
   DELETE_FAILED_NOTE,
   deleteTaskWords,
+  keptStatusWords,
   MARK_FAILED_NOTES,
   PRIORITY_FAILED_NOTE,
   RENAME_FAILED_NOTE,
@@ -102,6 +103,7 @@ import {
   selectTaskListListed,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
+import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
@@ -1221,10 +1223,13 @@ interface PageRows {
 /**
  * The tasks a task's page draws, the one `taskId` names, its sub-tasks, and
  * those `related` names, newest first (`TASK_WINDOW.PAGE`), and every agent
- * on any of them, the archived among them, first started first; none of
- * either before a task is named, or while `reading` is false.
+ * on any of them, the archived among them, first started first. While
+ * `reading` is false, `task` alone, as the list holds it, with the tasks
+ * `related` names read by their keys, which builds no query over the
+ * account's rows, so the push waits on none, and no agent.
  */
 function usePageRows(
+  task: TaskSummary | undefined,
   taskId: string | undefined,
   related: readonly string[],
   reading: boolean,
@@ -1233,13 +1238,23 @@ function usePageRows(
     taskId === undefined || !reading ? undefined : { kind: TASK_WINDOW.PAGE, taskId, related },
   );
 
+  const relatedRows = useTaskRowsOf(reading ? NO_TASK_IDS : related);
   const taskIds = useIdsOf(tasks);
 
   const agents = useAgentWindow(
     taskIds.length === 0 ? undefined : { kind: AGENT_WINDOW.ON_TASKS, taskIds, archived: true },
   );
 
-  return { tasks, agents };
+  // Note that until its rows are read, the page stands on the task and the tasks it names as the list holds them, but for a sub-task among them, which would stand its Sub-tasks with that child alone until they are read.
+  const held = useMemo(
+    () =>
+      task === undefined
+        ? NO_TASKS
+        : [task, ...relatedRows.filter(({ parentTaskId }) => parentTaskId !== task.id)],
+    [task, relatedRows],
+  );
+
+  return { tasks: reading || task === undefined ? tasks : held, agents };
 }
 
 /**
@@ -1306,25 +1321,19 @@ export function useTaskOverview(
 
   // Note that the page reads only the tasks it draws, the task, its parent, its sub-tasks, and those it waits on and holds up, and only their agents and its own agents' pull requests, so a change to any other of the account's tasks or agents, as a working agent's turn makes, draws the page nothing again.
   const heldRow = useTaskRow(listedId);
-  const parentId = heldRow?.parentTaskId;
   const read = held?.document;
   const relatedDocument = read !== undefined && "task" in read ? read.task : undefined;
+  const parentId = heldRow?.parentTaskId;
+  // Note that the tasks it waits on and holds up are the row's, as the list keeps them, and the description's only from a service before rows carried them.
+  const blockedBy = heldRow?.blockedBy ?? relatedDocument?.blockedBy;
+  const blocks = heldRow?.blocks ?? relatedDocument?.blocks;
 
-  const { tasks: pageTasks, agents: listedAgents } = usePageRows(
-    taskId,
-    [
-      ...(parentId === undefined ? [] : [parentId]),
-      ...(relatedDocument?.blockedBy ?? []),
-      ...(relatedDocument?.blocks ?? []),
-    ],
-    reading,
+  const related = useMemo(
+    () => [...(parentId === undefined ? [] : [parentId]), ...(blockedBy ?? []), ...(blocks ?? [])],
+    [parentId, blockedBy, blocks],
   );
 
-  // Note that until its rows are read, the page stands on the task alone, as the list holds it.
-  const tasks = useMemo(
-    () => (reading || heldRow === undefined ? pageTasks : [heldRow]),
-    [reading, heldRow, pageTasks],
-  );
+  const { tasks, agents: listedAgents } = usePageRows(heldRow, taskId, related, reading);
 
   const pullRequests = useAgentPullRequestsOnTasks(
     taskId === undefined || !reading ? NO_TASK_IDS : [taskId],
@@ -1424,11 +1433,6 @@ export function useTasksReadStatus() {
   return status;
 }
 
-/** Whether the host has read the task list once, so a task it does not hold is one that is not there rather than one still on its way. */
-export function useTasksRead(): boolean {
-  return useTasksReadStatus() === TASKS_READ.READY;
-}
-
 /**
  * Marks the task read as it opens and seen as it is left, as the panel's
  * window does (`useTaskLooks`), so a dot the phone draws is one the phone
@@ -1450,11 +1454,13 @@ export function useTaskReadOnOpen(taskId: string | undefined): void {
   }, [acts, taskId]);
 }
 
-/** A status held for its question while the task's agents work, kept past its answer so the alert keeps its words as it goes. */
+/** A status held for its question, while the task's agents work or the list is the one the device kept, kept past its answer so the alert keeps its words as it goes. */
 interface HeldStatus {
   readonly taskId: string;
   readonly status: TaskStatus;
   readonly words: StopAgentsWords;
+  /** Whether its answer stops the task's agents, which the question draws red; not where it asks only because the list is kept. */
+  readonly stops: boolean;
   readonly presented: boolean;
   /** The drawn row that raised it, by which it stands; none where a page raised it. */
   readonly asker: RowAsker | undefined;
@@ -1466,6 +1472,8 @@ const NO_WORDS: StopAgentsWords = { title: "", body: "", verb: "" };
 /** The question a status asks first, whether it stands, and its two answers. */
 export interface StatusQuestion {
   readonly words: StopAgentsWords;
+  /** Whether its act ends or takes away something, which the system draws red. */
+  readonly destructive: boolean;
   readonly presented: boolean;
   /** The task it asks about; none before anything was asked. */
   readonly taskId: string | undefined;
@@ -1491,14 +1499,23 @@ type UseStatusAskResult = {
  * Sets a task's status as the panel does (`useStandingWrites`): Done or
  * Canceled on a task whose agents are working asks first, since it stops
  * them and the work they are in the middle of, and goes out confirmed as a
- * settle that stops them; anything else goes out at once. Answers the
- * asking `setStatus` and its question, which the screen draws, and
- * `setStatusBy`, whose question stands by the row that raised it.
+ * settle that stops them. While the task list is the one the device kept
+ * (`taskListStanding`), before the service answered it this session, any
+ * status asks first too, since the task may have moved since and a status
+ * means what it does over the one shown; once the list is live it goes out
+ * at once. Answers the asking `setStatus` and its question, which the
+ * screen draws, and `setStatusBy`, whose question stands by the row that
+ * raised it.
  */
 export function useStatusAsk(
   doors: Pick<ReadListing, "setStatus" | "workingAgents">,
 ): UseStatusAskResult {
   const [held, setHeld] = useState<HeldStatus>();
+
+  const { data: kept = false } = useQuery({
+    ...appStateQuery,
+    select: (state) => taskListStanding(state.tasks) !== HELD_STANDING.LIVE,
+  });
 
   const setStatusBy =
     (asker: RowAsker | undefined): AskingSetStatus =>
@@ -1507,7 +1524,20 @@ export function useStatusAsk(
 
       if (isTaskSettled(status) && working > 0) {
         const words = settleStopWords(status, working);
-        setHeld({ taskId, status, words, presented: true, asker });
+        setHeld({ taskId, status, words, stops: true, presented: true, asker });
+
+        return;
+      }
+
+      if (kept) {
+        setHeld({
+          taskId,
+          status,
+          words: keptStatusWords(status),
+          stops: false,
+          presented: true,
+          asker,
+        });
 
         return;
       }
@@ -1519,13 +1549,16 @@ export function useStatusAsk(
 
   const question: StatusQuestion = {
     words: held?.words ?? NO_WORDS,
+    destructive: held?.stops !== false,
     presented: held?.presented === true,
     taskId: held?.taskId,
     asker: held?.asker,
     confirm: () => {
       if (held === undefined || !held.presented) return;
       letGo();
-      doors.setStatus(held.taskId, held.status, true);
+
+      if (held.stops) doors.setStatus(held.taskId, held.status, true);
+      else doors.setStatus(held.taskId, held.status);
     },
     dismiss: letGo,
   };
@@ -1570,6 +1603,7 @@ export function useDeleteAsk(
 
   const question: StatusQuestion = {
     words: held?.words ?? NO_WORDS,
+    destructive: true,
     presented: held?.presented === true,
     taskId: held?.taskId,
     asker: held?.asker,
@@ -1623,6 +1657,7 @@ function rowQuestion(
     title: standing.words.title,
     message: standing.words.body,
     act: standing.words.verb,
+    destructive: standing.destructive,
     presented: standing.presented,
     onAct: standing.confirm,
     onDismiss: standing.dismiss,

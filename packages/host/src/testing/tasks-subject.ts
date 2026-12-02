@@ -1707,8 +1707,8 @@ export function subject(
     signedIn?: boolean;
     /** Whether the run reaches the service, which a fixture run does not. */
     sendsNetwork?: boolean;
-    /** The account signed in now, Dana's where none is named. */
-    accountId?: () => string;
+    /** The account signed in now, Dana's where none is named; nothing for a session restored before it names its id. */
+    accountId?: () => string | undefined;
     /** The pool the composer's rows stand in, a fresh one that keeps no write waiting where none is named. */
     pool?: EntityPool;
     /** The account's models asked again, as the agents' composer asks them; nothing where none is named. */
