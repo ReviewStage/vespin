@@ -330,10 +330,10 @@ export class PanelManager {
   }
 
   /**
-   * Shows the panel window whose page has drawn its first frame, the first
-   * time it does, its surface or the failure drawn in its place. A page that
-   * never says it drew is shown anyway (`FIRST_DRAW_WAIT_MS`, or at its
-   * renderer's failure).
+   * Shows the panel window whose app has drawn its first frame, the first
+   * time it does, unless something showed it first. A page that never says it
+   * drew, its first read failed and its Reload drawn among them, is shown
+   * anyway (`FIRST_DRAW_WAIT_MS`, or at its renderer's failure).
    */
   drawn(webContents: WebContents): void {
     for (const window of this.#windows.values()) {
@@ -488,6 +488,13 @@ export class PanelManager {
       // taking the keyboard from whatever else is running.
       if (this.#runMode.takesFocus) this.#focusWindow(window);
       else window.showInactive();
+    });
+    // A window shown before its page drew, as the Dock or ⌘N shows it, is the person's from then on, so its first frame shows nothing more and one they closed meanwhile stays closed.
+    window.once("show", () => {
+      if (!this.#showOnDraw.delete(window)) return;
+      clearTimeout(unseen);
+
+      if (placement.zoomed) window.maximize();
     });
     // Closing is hiding, as for any Mac app that keeps working in the
     // background: the app keeps listening for its keys, and the Dock tile, ⌘0,

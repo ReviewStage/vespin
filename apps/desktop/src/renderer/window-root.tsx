@@ -9,13 +9,7 @@
 
 import { ACT_PORT, type PreloadBridge } from "@repo/host/bridge";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import {
-  actPort,
-  appBridge,
-  installActPort,
-  installAppBridge,
-  openPushStream,
-} from "@repo/panel/app-bridge";
+import { actPort, installActPort, installAppBridge, openPushStream } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
 import { installShownFailureReporter } from "@repo/panel/failure-report";
 import { LiveReadSubscription } from "@repo/panel/live-reads";
@@ -44,16 +38,6 @@ export interface WindowTiming {
    * waits on, so the other windows' starts never mix with its.
    */
   readonly timesStart: boolean;
-}
-
-/** Tells main, once, that the window has drawn into `root`: the commit of its first surface, as a root draws into its element only as it commits. */
-function tellFirstDraw(root: Element): void {
-  const drawn = new MutationObserver(() => {
-    drawn.disconnect();
-    appBridge().notifyReady();
-  });
-
-  drawn.observe(root, { childList: true });
 }
 
 /**
@@ -102,8 +86,6 @@ export function mountWindow(
   const rootElement = document.getElementById("root");
 
   if (!rootElement) throw new Error("Renderer root element is missing");
-  // Main shows the window on its first frame drawn, its surface or the failure in its place, rather than blank before either.
-  tellFirstDraw(rootElement);
 
   // A surface that fails to render draws its Reload instead, which is no
   // first paint, so it is left untimed as it is reported: the root reports

@@ -169,6 +169,21 @@ test.each([
   expect(window.shown).toBe(true);
 });
 
+test("a panel window the Dock showed and the person closed before its page drew stays closed as the page draws", () => {
+  const { window, panels } = drawnPanel();
+  window.show();
+  window.emit("show");
+  window.shown = false;
+  window.emit("hide");
+
+  const page: unknown = window.webContents;
+  // SAFETY: the panel reads only which window's page is asking, which the stand-in's identity answers.
+  panels.drawn(page as WebContents);
+  vi.advanceTimersByTime(3_000);
+
+  expect(window.shown).toBe(false);
+});
+
 test("a panel window whose launch is quit before its page draws stays unseen while the quit tears down", () => {
   const { window } = drawnPanel();
   quit.tearingDown = true;
