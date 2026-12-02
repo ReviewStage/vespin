@@ -40,15 +40,15 @@ env:
 - assertVisible: "legacy-mailer.ts"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-files
-# Scrolled mid-list, the rows pass under the bar and its search field, which
-# the system tucks away over the list's top edge effect rather than drawing
-# a row's words through it.
+# Scrolled mid-list, the rows pass under the bar and its standing search
+# field inside the system's top edge effect, rather than a row's words drawn
+# through the field.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "magic-link.test.ts"
 - takeScreenshot: pull-request-files-scrolled
-# Back at the list's top, the bar's search field stands again.
+# Back at the list's top.
 - scrollUntilVisible:
     element: "Find a file"
     direction: UP
