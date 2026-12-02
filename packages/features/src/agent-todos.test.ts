@@ -47,6 +47,7 @@ test("Cursor's canceled item does not hide the latest list or count as completed
     state: "output-available",
     output: { todos, totalCount: todos.length },
   });
+
   const message = turn("turn", [
     cursorWrite("older", [
       { content: "Add tests", status: "inProgress" },

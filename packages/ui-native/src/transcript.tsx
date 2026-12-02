@@ -1230,6 +1230,7 @@ function TodoLine({
   const size = useScaledSize(MARK_SIZE.GLYPH);
   const look = TODO_LOOK[todo.status];
   const taken = todo.status === AGENT_TODO_STATUS.IN_PROGRESS;
+
   const settled =
     todo.status === AGENT_TODO_STATUS.DONE || todo.status === AGENT_TODO_STATUS.CANCELED;
 
