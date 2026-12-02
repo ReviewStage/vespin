@@ -102,6 +102,10 @@
       "flows": ["settings"]
     },
     {
+      "paths": ["packages/ui-native/src/form-rows.tsx"],
+      "flows": ["managers", "settings"]
+    },
+    {
       "paths": [
         "apps/mobile/src/app/(app)/settings/agents",
         "apps/mobile/src/agent-keys/",
