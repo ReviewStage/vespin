@@ -2540,6 +2540,93 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
+// Note that the regression this catches is an agent's own read kept on the phone holding the run that started it, its prompt and its webhook's payload, which no page draws from what was kept.
+it.effect(
+  "an agent's own read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, without the run that started it",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const { origin: _origin, ...withoutOrigin } = PAGE;
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID }), settled),
+      );
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      yield* after.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+
+      const tellings = after
+        .shownAgents()
+        .map((told) => (isRecord(told) ? told[AGENT_ID] : undefined));
+
+      assert.deepEqual(
+        tellings.find((read) => isRecord(read) && read.kept === true),
+        { rows: withoutOrigin, kept: true },
+      );
+      assert.deepEqual(tellings.at(-1), { rows: PAGE });
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+// Note that the regression this catches is a deleted agent, or one out of the account's reach, kept on the phone and named by its page for good.
+it.effect(
+  "an agent's own read the service no longer finds lets go of what the account's local database kept of it, so the next launch draws none",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const read = (harness: Effect.Success<ReturnType<typeof subject>>) => {
+        const told = harness.shownAgents().at(-1);
+        const agent = isRecord(told) ? told[AGENT_ID] : undefined;
+
+        return isRecord(agent) ? agent : undefined;
+      };
+
+      const first = yield* localStore(stateRoot);
+      const kept = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", kept.refused);
+      yield* Effect.scoped(
+        Effect.andThen(kept.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID }), settled),
+      );
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const gone = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", gone.refused);
+      gone.answerAgentPage({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* Effect.scoped(
+        Effect.andThen(gone.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID }), settled),
+      );
+      assert.equal(read(gone)?.failed, true);
+      assert.equal(read(gone)?.rows, undefined);
+      yield* second.quit;
+
+      const third = yield* localStore(stateRoot);
+      const after = yield* subject({ held: third.local.held });
+      yield* third.local.open("user-dana", after.refused);
+      after.answerAgentPage({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* after.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      assert.equal(
+        after
+          .shownAgents()
+          .some(
+            (told) =>
+              isRecord(told) && isRecord(told[AGENT_ID]) && told[AGENT_ID].rows !== undefined,
+          ),
+        false,
+      );
+      yield* third.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
 it.effect(
   "an agent's transcript read before a relaunch is drawn from the account's local database as a window holds it after, marked kept through a read that fails, its first newest page replaces it whole, and deleting the agent lets go of it on disk",
   () =>
