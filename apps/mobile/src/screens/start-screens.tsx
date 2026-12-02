@@ -898,6 +898,9 @@ export function NewAgentScreen({
   const start = (typed: string): boolean => {
     const asked = typed.trim();
 
+    // Note that the words are read again as Start took them, since a press landing as the last word was deleted takes an empty field, which only a fork may start on.
+    if (fork === undefined && !hasWordsOrFiles(asked, pictures.files)) return false;
+
     if (fork !== undefined) {
       return closing.go(
         () => startFork({ prompt: asked, attachments: pictures.files, picked: pick.picked }),
