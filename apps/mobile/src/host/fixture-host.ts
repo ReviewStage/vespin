@@ -228,6 +228,31 @@ const LANDED_THREADS = new WeakMap<object, number>();
 /** The runs whose account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, as `-resetCredits true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
 const RESET_CREDITS = new WeakSet<object>();
 
+/** The runs whose Teammate invitations description ends with a Mermaid diagram, as `-descriptionDiagram true` asks, by the store each stages. */
+const DESCRIPTION_DIAGRAM = new WeakSet<object>();
+
+/** The diagram `-descriptionDiagram true` ends Teammate invitations' description with: a short Mermaid flow of an invite, and a line of words under it, which a press puts the caret on with the diagram in sight above the keyboard. */
+const INVITE_DIAGRAM = [
+  "",
+  "## Flow",
+  "",
+  "```mermaid",
+  "flowchart TD",
+  "  A[Invite sent] --> B{Link opened?}",
+  "  B -->|Yes| C[Member added]",
+  "  B -->|No| D[Invite expires]",
+  "```",
+  "",
+  "Each invite takes one path through it.",
+  "",
+].join("\n");
+
+/** Each held tasks slice with the diagram laid on Teammate invitations' description, one object for each, so staging it again patches nothing. */
+const DIAGRAMMED = new WeakMap<
+  AppStateSnapshot[typeof LIVE_READ.HELD_TASK],
+  AppStateSnapshot[typeof LIVE_READ.HELD_TASK]
+>();
+
 /** Where an account owed setup stands until it moves: its first step, set up for itself. */
 const SETUP_START = setupPlaceStored({ audience: SETUP_AUDIENCE.ME, at: 0 });
 
@@ -356,6 +381,35 @@ function withInboxFeed(held: AppStateSnapshot, inboxFeed: boolean): AppStateSnap
       experiments: { ...settings.experiments, [EXPERIMENT.INBOX_FEED]: true },
     },
   };
+}
+
+/**
+ * The document as held, or, where the launch asks for a description diagram,
+ * with Teammate invitations' description ending in one, so only the flow
+ * that asks (`maestro/description-media.yaml`) sees a Mermaid fence.
+ */
+function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppStateSnapshot {
+  const tasks = held[LIVE_READ.HELD_TASK];
+  const invites = tasks[FIXTURE_IDS.TASK]?.rows;
+
+  if (!diagram || invites === undefined || !("task" in invites)) return held;
+  const laid = DIAGRAMMED.get(tasks);
+
+  if (laid !== undefined) return { ...held, [LIVE_READ.HELD_TASK]: laid };
+  const { task } = invites;
+  const body = `${task.description.body.trimEnd()}\n${INVITE_DIAGRAM}`;
+
+  const diagrammed = {
+    ...tasks,
+    [FIXTURE_IDS.TASK]: {
+      rows: { ...invites, task: { ...task, description: { ...task.description, body } } },
+    },
+  };
+
+  DIAGRAMMED.set(tasks, diagrammed);
+  DIAGRAMMED.set(diagrammed, diagrammed);
+
+  return { ...held, [LIVE_READ.HELD_TASK]: diagrammed };
 }
 
 function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateSnapshot["network"] {
@@ -582,6 +636,9 @@ function streamTurn(
  * due on the account's question in it (`maestro/message-reminder.yaml`).
  * Where `longLists`, as `-longLists true` asks, the workspace lists more
  * automations than a screen holds (`maestro/large-titles.yaml`).
+ * Where `descriptionDiagram`, as `-descriptionDiagram true` asks, Teammate
+ * invitations' description ends with a Mermaid diagram
+ * (`maestro/description-media.yaml`).
  */
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
@@ -593,6 +650,7 @@ export function stageFixture(
   inboxFeed = false,
   dueReminder = false,
   longLists = false,
+  descriptionDiagram = false,
 ): void {
   if (dueReminder && !THREAD_REMINDERS.has(state))
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -608,6 +666,8 @@ export function stageFixture(
   if (inboxFeed) INBOX_FEED_ON.add(state);
 
   if (longLists) LONG_LISTS.add(state);
+
+  if (descriptionDiagram) DESCRIPTION_DIAGRAM.add(state);
 
   const snapshot = state.snapshot();
 
@@ -675,12 +735,15 @@ export function stageFixture(
   const chosen = viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES);
 
   const staged = {
-    ...withLongLists(
-      withInboxFeed(
-        withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
-        INBOX_FEED_ON.has(state),
+    ...withDescriptionDiagram(
+      withLongLists(
+        withInboxFeed(
+          withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+          INBOX_FEED_ON.has(state),
+        ),
+        LONG_LISTS.has(state),
       ),
-      LONG_LISTS.has(state),
+      DESCRIPTION_DIAGRAM.has(state),
     ),
     tasks: listed.tasks,
     network: stagedNetwork(held, updateNeeded),
@@ -1195,7 +1258,7 @@ const REFUSED_WRITES: ReadonlyMap<
 > = new Map<PortActKind, (payload: PortActPayload<PortActKind>) => PortActResult<PortActKind>>([
   // Note that a memory's save and a version's restore are refused too, so their notices and Try again show.
   [ACT_KIND.MEMORIES_SAVE, () => MEMORY_SAVE_REFUSED],
-  [ACT_KIND.TASKS_RESTORE, () => false],
+  [ACT_KIND.TASKS_RESTORE, () => ({ restored: false })],
   // SAFETY: the payload is the kind's, which the map's key names.
   [
     ACT_KIND.TASKS_EDIT,

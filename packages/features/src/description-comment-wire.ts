@@ -205,7 +205,7 @@ const descriptionCommentPageSchema = EffectSchema.Struct({
 });
 
 /** One thread, as the window and the agents read it. */
-const descriptionCommentThreadSchema = EffectSchema.Struct({
+export const descriptionCommentThreadSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   /** A scope this build does not know reads as a block, drawn beside its words without quoting them. */
   scope: literalsReadingUnknown(

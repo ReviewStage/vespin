@@ -73,6 +73,7 @@ import {
   tasksRemoveFollowerParamsSchema,
   tasksRenameParamsSchema,
   tasksRepositoriesParamsSchema,
+  tasksRestoreAnswerSchema,
   tasksRevisionAnswerSchema,
   tasksRevisionParamsSchema,
   tasksRevisionsAnswerSchema,
@@ -113,6 +114,9 @@ const taskIdParamsSchema = EffectSchema.Struct({ taskId: exactId });
 
 /** What the window draws for a task ask the host could not answer. */
 const UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
+
+/** A restore that did not go. */
+const NOT_RESTORED = { restored: false } as const;
 
 /** What the admin dashboard draws for a read the host could not answer. */
 const ADMIN_READ_UNANSWERED = { refused: ADMIN_UNANSWERED } as const;
@@ -465,11 +469,11 @@ export const TASKS_ACTS = declaredActs({
   }),
   TASKS_RESTORE: hostAct({
     input: tasksRevisionParamsSchema,
-    output: EffectSchema.Boolean,
+    output: tasksRestoreAnswerSchema,
     refusal: "Could not restore that version on this system.",
     panelOnly: true,
     door: ACT.DOCUMENT,
-    unanswered: false,
+    unanswered: NOT_RESTORED,
   }),
   TASKS_PAGE_SOURCE: hostAct({
     input: tasksPageParamsSchema,

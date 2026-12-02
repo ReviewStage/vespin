@@ -66,7 +66,7 @@ test("an agent started blank with no turn reads completed however long ago it st
   assert.equal(statusClockEdge(undefined, { ...standing(0), blank: true }), undefined);
 });
 
-test("an agent whose first launch boots reads starting however long it boots and failed once its boot failed, and the clock moves it nowhere", () => {
+test("an agent whose first launch boots reads starting however long it boots, failed once its boot failed, and canceled once it came up with nothing handed on, as a Stop while it booted leaves it, and the clock moves it nowhere", () => {
   const longBoot = { ...standing(STARTING_GRACE_MILLIS * 3), boot: BOOT_PHASE.STARTING };
   assert.equal(agentStatusAt(undefined, longBoot), AGENT_STATUS.STARTING);
   assert.equal(
@@ -77,4 +77,7 @@ test("an agent whose first launch boots reads starting however long it boots and
     agentStatusAt(undefined, { ...standing(0), boot: BOOT_PHASE.FAILED }),
     AGENT_STATUS.FAILED,
   );
+  const stopped = { ...standing(STARTING_GRACE_MILLIS * 3), boot: BOOT_PHASE.READY };
+  assert.equal(agentStatusAt(undefined, stopped), AGENT_STATUS.CANCELED);
+  assert.equal(statusClockEdge(undefined, { ...standing(0), boot: BOOT_PHASE.READY }), undefined);
 });

@@ -49,6 +49,7 @@ import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { ActPortClient } from "@repo/host/contract";
+import { type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   BUZZ,
   buzz,
@@ -63,13 +64,12 @@ import {
   type ThreadMessage,
   useFailureNotices,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 import type { PictureOf } from "../member-pictures.js";
 import { FileGone, type ServiceFile, serviceFile } from "../service-file.js";
 import {
@@ -209,7 +209,11 @@ function keepStartDraft(taskId: string, block: StartSpan, draft: StartDraft | un
   else startDrafts.set(taskId, scopes);
 }
 
-/** The comments a task's subject holds as the host tells them: its description's own, or one of its pages' where `pageId` names one; none until a read of them first answers. */
+/**
+ * The comments a task's subject holds as the host tells them: its
+ * description's own, or one of its pages' where `pageId` names one; none
+ * until a read of them first answers, or the phone kept them.
+ */
 function heldComments(
   state: AppStateSnapshot,
   taskId: string | undefined,
@@ -225,13 +229,14 @@ function heldComments(
 
 /**
  * A task's description threads, or one of its pages' where `pageId` names
- * one, followed while `taskId` is named, the oldest started first,
- * resolved ones among them; none before the read answers.
+ * one, followed while `taskId` is named, the oldest started first, resolved
+ * ones among them, as a screen draws them (`useHeld`): those the phone kept
+ * from an earlier launch at once, then the service's in their place.
  */
-export function useTaskComments(
+export function useTaskCommentsRead(
   taskId: string | undefined,
   pageId?: string | undefined,
-): readonly DescriptionCommentThread[] {
+): HeldRead<readonly DescriptionCommentThread[]> {
   const acts = useHostActs();
   useLiveFollow(taskId === undefined ? undefined : (pageId ?? taskId), () =>
     acts[ACT_KIND.TASKS_COMMENTS_FOLLOW]({
@@ -240,25 +245,17 @@ export function useTaskComments(
     }),
   );
 
-  const { data: threads = NO_THREADS } = useQuery({
-    ...appStateQuery,
-    select: (state) => heldComments(state, taskId, pageId)?.rows,
-  });
-
-  return threads;
+  return useHeld(
+    useCallback((state: AppStateSnapshot) => heldComments(state, taskId, pageId), [taskId, pageId]),
+  );
 }
 
-/** Whether a task's description threads, or a page's where `pageId` names one, have been read once, so a thread it does not hold is one that is not there rather than one still on its way. */
-export function useTaskCommentsHeld(
+/** A task's description threads, or a page's where `pageId` names one, as `useTaskCommentsRead` holds them; none before they are held. */
+export function useTaskComments(
   taskId: string | undefined,
   pageId?: string | undefined,
-): boolean {
-  const { data: held = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => heldComments(state, taskId, pageId)?.rows !== undefined,
-  });
-
-  return held;
+): readonly DescriptionCommentThread[] {
+  return heldValue(useTaskCommentsRead(taskId, pageId)) ?? NO_THREADS;
 }
 
 /** Says on the console a comments read asked again that did not go; the page still says the read failed. */
@@ -268,37 +265,19 @@ function commentsRetryLost(cause: unknown): void {
 
 /**
  * Reads a task's description threads again, or a page's where `pageId`
- * names one, as the panel's Try again does (`TASKS_COMMENTS_RETRY`), where
- * their read failed and none are held; none otherwise, or while `taskId`
- * names no task.
+ * names one, as the panel's Try again does (`TASKS_COMMENTS_RETRY`), which
+ * a screen offers only where their read never answered and failed
+ * (`HELD_STANDING.NEVER_FAILED`).
  */
-export function useTaskCommentsRetry(
-  taskId: string | undefined,
-  pageId?: string | undefined,
-): (() => void) | undefined {
+export function useTaskCommentsRetry(taskId: string, pageId?: string | undefined): () => void {
   const acts = useHostActs();
 
-  const { data: failed = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => {
-      const held = heldComments(state, taskId, pageId);
-
-      return held?.failed === true && held.rows === undefined;
-    },
-  });
-
-  return useMemo(
-    () =>
-      !failed || taskId === undefined
-        ? undefined
-        : () => {
-            acts[ACT_KIND.TASKS_COMMENTS_RETRY]({
-              taskId,
-              ...(pageId === undefined ? undefined : { pageId }),
-            }).catch(commentsRetryLost);
-          },
-    [failed, taskId, pageId, acts],
-  );
+  return useCallback(() => {
+    acts[ACT_KIND.TASKS_COMMENTS_RETRY]({
+      taskId,
+      ...(pageId === undefined ? undefined : { pageId }),
+    }).catch(commentsRetryLost);
+  }, [taskId, pageId, acts]);
 }
 
 /** Whether a thread still stands open, rather than resolved into the description's history. */

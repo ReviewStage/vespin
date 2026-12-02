@@ -205,16 +205,13 @@ export function useOpenChatThread(agentId: string): (root: string) => void {
 }
 
 /**
- * The thread the agent's chat has open in the inspector, and how to close
- * it, for the chat's bar to offer the inspector's toggle, as an iPad's own
- * apps stand one in the content's toolbar. Note that the thread closes once
- * the chat stops standing in front, as when another page is picked, so the
- * inspector never stands beside a page it does not belong to.
+ * Closes the thread the agent's chat has open in the inspector once the chat
+ * stops standing in front, as when another page is picked, so the inspector
+ * never stands beside a page it does not belong to. Note that the thread's
+ * own close is the inspector's bar's ✕, which the system split view draws
+ * (the app's react-native-screens patch), so the chat's bar holds none.
  */
-export function useChatThreadPanel(agentId: string): {
-  readonly open: boolean;
-  readonly close: () => void;
-} {
+export function useChatThreadPanel(agentId: string): void {
   const panel = use(ThreadPanelContext);
   const focused = useIsFocused();
   const open = panel?.open?.agentId === agentId;
@@ -241,8 +238,6 @@ export function useChatThreadPanel(agentId: string): {
     },
     [close],
   );
-
-  return useMemo(() => ({ open, close }), [open, close]);
 }
 
 /** Closes nothing, where no panel stands. */

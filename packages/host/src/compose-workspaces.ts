@@ -268,7 +268,9 @@ export interface WorkspacesComposer extends Composer {
   readonly acts: HostActTable<typeof WORKSPACE_ACTS> &
     HostActTable<typeof WORKSPACE_FOLLOWS> &
     Pick<HostActTable<typeof TASKS_ACTS>, WorkspacesTasksAct>;
-  /** Follows the workspaces, and every read a window holds anew, as the account gate opening asks; GitHub's connection is read beside them where the last read is stale. */
+  /** Lays what the account's local database kept of the workspaces, and of the people and invitations a window holds, as the account gate opening asks before the task list stands; their follows start with it. */
+  laid: Effect.Effect<void>;
+  /** Follows the workspaces, and every other read a window holds anew, as the account gate opening asks once the task list stands; GitHub's connection is read beside them where the last read is stale. */
   open: Effect.Effect<void>;
   /** Drops everything held, for a sign-out. */
   reset: Effect.Effect<void>;
@@ -1766,15 +1768,19 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
     // The gate opening follows the account's workspaces, so they load after
     // a launch or a sign-in with no window asking; GitHub's connection is
     // read beside them where the last read is stale.
-    open: Effect.gen(function* () {
+    // Note that the kept workspaces, people and invitations are laid first, as small reads of the local database, so the switcher, Settings and Search draw them before the task list's far larger stand holds the gate.
+    laid: Effect.gen(function* () {
       yield* people.membersReads.held.open;
       yield* people.invitationsReads.held.open;
+
+      if (gate()) yield* list.standOnLocal;
+    }),
+    open: Effect.gen(function* () {
       yield* tokens.tokenRepositories.open;
       yield* integrated.integrations.open;
       yield* integrated.slackChannels.open;
 
       if (!gate()) return;
-      yield* list.standOnLocal;
       yield* list.followed;
       yield* github.opened;
     }),

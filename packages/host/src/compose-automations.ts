@@ -18,6 +18,12 @@ import {
   type AutomationIdParams,
   type AutomationView,
 } from "@repo/features/automation-view";
+import {
+  type AutomationRunSummary,
+  type AutomationWorkspaceRun,
+  automationRunSummarySchema,
+  automationWorkspaceRunSchema,
+} from "@repo/features/automation-wire";
 import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   declaredWrite,
@@ -26,7 +32,7 @@ import {
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Data, Effect, Result, type Scope } from "effect";
+import { Data, Effect, Result, Schema, type Scope } from "effect";
 import { Base64Url, Hex } from "effect/encoding";
 import * as HttpClient from "effect/http/HttpClient";
 import { type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
@@ -44,6 +50,7 @@ import { followAutomationRead, historyAtEdges } from "./automation-follow.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type AUTOMATION_ACTS, AUTOMATION_FOLLOWS } from "./contract/index.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
@@ -89,6 +96,8 @@ export interface AutomationsDependencies {
   client: AutomationsClient;
   /** The sync engine's pool, which a held workspace's automations stand in. */
   pool: EntityPool;
+  /** Where the account keeps each automation's and workspace's runs last read across a launch; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
 }
 
 export interface AutomationsComposer extends Composer {
@@ -109,6 +118,8 @@ type Waits = ByKind<Map<string, TxWait>>;
 /** What the composer holds for the windows: each held read, the follows' waits, and the list collections standing. */
 interface Held {
   readonly slices: ByKind<HeldSlice<string>>;
+  /** The automations whose runs the service refused this session, which the account's leaving forgets. */
+  readonly refusedHere: Set<string>;
   readonly waits: Waits;
   /** Each followed workspace's automations standing in the pool, by the workspace's id, for as long as its follow stands. */
   readonly lists: Map<string, AutomationListCollections>;
@@ -136,6 +147,59 @@ type Asked = <Answer>(
 ) => Effect.Effect<Answer | typeof UNANSWERED>;
 
 const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
+
+/** How many automations, and how many workspaces, keep their runs across a launch, the oldest kept let go first. */
+const KEPT_RUN_HISTORIES = 20;
+
+/**
+ * Each automation's runs last read, kept in `store` by the automation,
+ * whole as the service's window holds them, so its page draws its history,
+ * and its filters count it, at once on a launch while the read asks for
+ * what changed.
+ */
+function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRunSummary[]> {
+  return keptHeld(store, {
+    read: "automationRuns",
+    version: 1,
+    entries: KEPT_RUN_HISTORIES,
+    keyOf: (automationId: string) => automationId,
+    schema: Schema.Array(automationRunSummarySchema),
+    keptOf: (runs: readonly AutomationRunSummary[]) => runs,
+    rowsOf: (runs): readonly AutomationRunSummary[] => runs,
+  });
+}
+
+/**
+ * Each workspace's runs last read, kept in `store` by the workspace, whole,
+ * as an automation's are (`keptRuns`). Note that one holding a run of an
+ * automation the service refused this session (`refusedHere`) is let go
+ * rather than laid back, so a reader who lost that automation never sees
+ * its runs again; the workspace's next live answer builds its runs anew.
+ */
+function keptWorkspaceRuns(
+  store: HeldKeptStore,
+  refusedHere: ReadonlySet<string>,
+): HeldKept<string, readonly AutomationWorkspaceRun[]> {
+  const kept = keptHeld(store, {
+    read: "automationWorkspaceRuns",
+    version: 1,
+    entries: KEPT_RUN_HISTORIES,
+    keyOf: (workspaceId: string) => workspaceId,
+    schema: Schema.Array(automationWorkspaceRunSchema),
+    keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
+    rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
+  });
+
+  return {
+    ...kept,
+    loaded: (workspaceId) =>
+      Effect.flatMap(kept.loaded(workspaceId), (runs) =>
+        runs?.some((run) => refusedHere.has(run.automation.id)) === true
+          ? Effect.as(kept.forget(workspaceId), undefined)
+          : Effect.succeed(runs),
+      ),
+  };
+}
 
 /** The bytes of randomness in a webhook secret the host mints, as many as the service's own. */
 const WEBHOOK_SECRET_BYTES = 32;
@@ -192,8 +256,11 @@ function automationFollows(
   asked: Asked,
   waits: Waits,
   lists: Held["lists"],
+  refusedHere: Set<string>,
 ): AutomationFollows {
   const { kernel, client } = dependencies;
+  /** Each workspace's runs as their follow stands, by the workspace, so a refusal lets go of those holding the refused automation's runs. */
+  const workspaceRunsHeld = new Map<string, HeldAnswers<readonly AutomationWorkspaceRun[]>>();
 
   /** A live read for the account the follow started for, or refused as signed out where it started for nobody. */
   const sealed = <Answer>(
@@ -258,6 +325,18 @@ function automationFollows(
                 ),
               take,
               unanswered: answers.unanswered,
+              // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is, and so is every workspace's runs holding its runs, which the next live answer builds anew.
+              gone: () => {
+                refusedHere.add(automationId);
+
+                for (const held of workspaceRunsHeld.values()) {
+                  if (held.rows()?.some((run) => run.automation.id === automationId) === true) {
+                    held.refused();
+                  }
+                }
+
+                answers.refused();
+              },
               onTxWait: wait.onTxWait,
             }),
         ),
@@ -267,12 +346,28 @@ function automationFollows(
       const userId = dependencies.accountId();
       const wait = handing(waits[AUTOMATION_FOLLOW.WORKSPACE_RUNS], workspaceId);
 
+      // Note that the follow is known while it stands, so an automation refused meanwhile lets go of it where it holds that automation's runs.
       return Effect.scoped(
         Effect.flatMap(
-          historyAtEdges(
-            automationWorkspaceRunsOfLiveRows,
-            automationWorkspaceRunsGraceEdge,
-            answers.answered,
+          Effect.andThen(
+            Effect.acquireRelease(
+              Effect.sync(() => workspaceRunsHeld.set(workspaceId, answers)),
+              () =>
+                Effect.sync(() => {
+                  if (workspaceRunsHeld.get(workspaceId) === answers) {
+                    workspaceRunsHeld.delete(workspaceId);
+                  }
+                }),
+            ),
+            // Note that a history about to be drawn holding a refused automation's runs, as a grace's redraw of an answer from before the refusal would, is let go rather than drawn, as the rule above lets go of one held.
+            historyAtEdges(
+              automationWorkspaceRunsOfLiveRows,
+              automationWorkspaceRunsGraceEdge,
+              (runs) =>
+                runs.some((run) => refusedHere.has(run.automation.id))
+                  ? answers.refused()
+                  : answers.answered(runs),
+            ),
           ),
           (take) =>
             followAutomationRead(AUTOMATION_WORKSPACE_RUNS_READ.rows, {
@@ -286,6 +381,8 @@ function automationFollows(
                 ),
               take,
               unanswered: answers.unanswered,
+              // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is.
+              gone: () => answers.refused(),
               onTxWait: wait.onTxWait,
             }),
         ),
@@ -314,7 +411,9 @@ export function composeAutomations(
     };
 
     const lists: Held["lists"] = new Map();
-    const follows = automationFollows(dependencies, asked, waits, lists);
+    /** The automations whose runs the service refused this session: a workspace's runs holding theirs, kept, held, or about to be drawn, are let go, until a relaunch. */
+    const refusedHere = new Set<string>();
+    const follows = automationFollows(dependencies, asked, waits, lists, refusedHere);
     const follow = AUTOMATION_FOLLOWS.AUTOMATIONS_FOLLOW;
 
     // Note that each held read is keyed by one id, its slice laid whole as it moves.
@@ -332,6 +431,7 @@ export function composeAutomations(
         gate,
         follow: follows[AUTOMATION_FOLLOW.RUNS],
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_RUNS),
+        kept: dependencies.held === undefined ? undefined : keptRuns(dependencies.held),
       }),
       [AUTOMATION_FOLLOW.WORKSPACE_RUNS]: heldSlice<
         typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS,
@@ -342,10 +442,14 @@ export function composeAutomations(
         gate,
         follow: follows[AUTOMATION_FOLLOW.WORKSPACE_RUNS],
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_WORKSPACE_RUNS),
+        kept:
+          dependencies.held === undefined
+            ? undefined
+            : keptWorkspaceRuns(dependencies.held, refusedHere),
       }),
     });
 
-    return composed(dependencies, gate, asked, { slices, waits, lists });
+    return composed(dependencies, gate, asked, { slices, waits, lists, refusedHere });
   });
 }
 
@@ -354,7 +458,7 @@ function composed(
   dependencies: AutomationsDependencies,
   gate: () => boolean,
   asked: Asked,
-  { slices, waits, lists }: Held,
+  { slices, waits, lists, refusedHere }: Held,
 ): AutomationsComposer {
   const { kernel, client } = dependencies;
 
@@ -543,8 +647,13 @@ function composed(
   };
 
   const kinds = Object.values(AUTOMATION_FOLLOW);
-  // Note that the windows' holds stand through a sign-out, so a session signing in follows them anew (`open`).
-  const reset = Effect.forEach(kinds, (kind) => slices[kind].end, { discard: true });
+
+  // Note that the windows' holds stand through a sign-out, so a session signing in follows them anew (`open`), and that the automations refused are the account's that left, so the next account's runs are never let go for them.
+  const reset = Effect.andThen(
+    Effect.forEach(kinds, (kind) => slices[kind].end, { discard: true }),
+    Effect.sync(() => refusedHere.clear()),
+  );
+
   const open = Effect.forEach(kinds, (kind) => slices[kind].open, { discard: true });
 
   return { methods: {}, acts, lifetime: Effect.void, open, reset };

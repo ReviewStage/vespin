@@ -54,6 +54,7 @@ import { agentName } from "../tasks/agent-model.js";
 import { agentCardReading } from "../tasks/agent-ref.js";
 import { AgentTab } from "../tasks/agent-tab.js";
 import { AgentTabCard } from "../tasks/agent-tab-card.js";
+import { AgentTabFrame } from "../tasks/agent-tab-frame.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { DraftAgentTab } from "../tasks/draft-agent-tab.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
@@ -1064,7 +1065,7 @@ export function MainTabContent({
   switch (tab.kind) {
     case STRIP_TAB_KIND.DRAFT:
       // The tab stands for a draft the task no longer holds only until the
-      // column moves back to the task, a render away.
+      // column moves back to the task, a render away, so it draws nothing meanwhile.
       return agents.draft?.id === tab.draft ? (
         <DraftAgentTab
           key={tab.draft}
@@ -1074,14 +1075,14 @@ export function MainTabContent({
           workspaceId={workspaceId}
         />
       ) : (
-        <AgentTabSkeleton />
+        <AgentTabFrame>{null}</AgentTabFrame>
       );
     case STRIP_TAB_KIND.AGENT: {
       const agentId = tab.agent;
 
       // A Start still making its agent stands in the tab's placeholder, its log saying it starts, its key being no agent's to read.
       if (agents.start.pending?.key === agentId) {
-        return <AgentTabSkeleton key={agentId} starting />;
+        return <AgentTabSkeleton key={agentId} />;
       }
 
       // The tab follows its agent's transcript by the id alone, so a task opened
