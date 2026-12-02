@@ -102,7 +102,6 @@ import {
   selectTaskListListed,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
-import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
@@ -137,13 +136,10 @@ import { useSubTaskReads } from "./sub-task-reads.js";
 import {
   useAgentPullRequestsOnTasks,
   useAgentWindow,
-  useAgentWindowRead,
-  useDrawnPage,
   useTaskPullRequestsOf,
   useTaskRow,
   useTaskRowsOf,
   useTaskWindow,
-  useTaskWindowRead,
 } from "./task-windows.js";
 import { useTreeView } from "./tree-view.js";
 import { useFollowWrite } from "./use-following.js";
@@ -153,9 +149,6 @@ import { useWorkspaceRepositories } from "./use-start.js";
 
 /** No task named, the same array every render. */
 const NO_TASK_IDS: readonly string[] = [];
-
-/** No agent read, the same array every render. */
-const NO_AGENTS: readonly ListedAgent[] = [];
 
 /** Says on the console an act the host refused, which the next delivery of the document corrects. */
 function refused(what: string): (cause: unknown) => void {
@@ -1229,10 +1222,9 @@ interface PageRows {
  * The tasks a task's page draws, the one `taskId` names, its sub-tasks, and
  * those `related` names, newest first (`TASK_WINDOW.PAGE`), and every agent
  * on any of them, the archived among them, first started first. While
- * `reading` is false, `task` alone, as the list holds it, and no agent; once
- * it is true, until each window answers, its rows as the windows drawn now
- * last drew them (`useDrawnPage`), so the page's sections stand as its push
- * starts rather than once two reads in a row answer.
+ * `reading` is false, `task` alone, as the list holds it, with the tasks
+ * `related` names read by their keys, which builds no query over the
+ * account's rows, so the push waits on none, and no agent.
  */
 function usePageRows(
   task: TaskSummary | undefined,
@@ -1240,26 +1232,24 @@ function usePageRows(
   related: readonly string[],
   reading: boolean,
 ): PageRows {
-  const tasksRead = useTaskWindowRead(
+  const tasks = useTaskWindow(
     taskId === undefined || !reading ? undefined : { kind: TASK_WINDOW.PAGE, taskId, related },
   );
 
-  const taskIds = useIdsOf(windowRows(tasksRead));
+  const relatedRows = useTaskRowsOf(reading ? NO_TASK_IDS : related);
+  const taskIds = useIdsOf(tasks);
 
-  const agentsRead = useAgentWindowRead(
+  const agents = useAgentWindow(
     taskIds.length === 0 ? undefined : { kind: AGENT_WINDOW.ON_TASKS, taskIds, archived: true },
   );
 
-  const drawn = useDrawnPage(reading ? task : undefined, related);
+  // Note that until its rows are read, the page stands on the task and the tasks it names as the list holds them.
+  const held = useMemo(
+    () => (task === undefined ? NO_TASKS : [task, ...relatedRows]),
+    [task, relatedRows],
+  );
 
-  return useMemo(() => {
-    if (!reading) return { tasks: task === undefined ? NO_TASKS : [task], agents: NO_AGENTS };
-
-    return {
-      tasks: tasksRead.status === WINDOW_READ.ROWS ? tasksRead.rows : drawn.tasks,
-      agents: agentsRead.status === WINDOW_READ.ROWS ? agentsRead.rows : drawn.agents,
-    };
-  }, [reading, task, tasksRead, agentsRead, drawn]);
+  return { tasks: reading || task === undefined ? tasks : held, agents };
 }
 
 /**

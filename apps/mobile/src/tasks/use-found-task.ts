@@ -242,7 +242,8 @@ export function useFoundTask(named: string | undefined, workspace: string | unde
 
   if (finds && found.isPending) return SEEKING;
 
-  if (finds && found.isError) {
+  // Note that a find answered once keeps its answer where asking again fails.
+  if (finds && found.isError && found.data === undefined) {
     return {
       taskId: undefined,
       standing: HELD_STANDING.NEVER_FAILED,

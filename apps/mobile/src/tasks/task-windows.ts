@@ -12,11 +12,7 @@
  * fixture run stages the list on the document, it is read over the client's
  * copy of the host's drawing (`task-list-following.ts`). Both are asked on
  * every render, the one the host does not stand on with no query, so a
- * screen's hooks stand in one order. A kept window answers off the
- * JavaScript thread, a few frames after it is asked, so what the windows
- * drawn now last drew stands for a task and its page until their own
- * windows answer (`DrawnRows`), as a list's row hands the page it opens
- * what it already says.
+ * screen's hooks stand in one order.
  */
 
 import type { AgentStatus, ListedAgent } from "@repo/features/agent-wire";
@@ -77,39 +73,6 @@ const NONE_PENDING: ReadonlyMap<string, never> = new Map<string, never>();
 
 /** Still reading, with nothing read yet. */
 const READING = { status: WINDOW_READ.READING } as const;
-
-/** What the windows drawn now last drew of a kind, and its index, built on the first look after one of them moved (`drawnIndexOf`). */
-interface DrawnRows<Row extends { readonly id: string }> {
-  /** Each window's rows, under a token of its own, with the source it read them from. */
-  readonly windows: Map<
-    object,
-    { readonly source: TaskListRowsSource; readonly rows: readonly Row[] }
-  >;
-  /** The id of the row a row stands under, by which the index groups them: a task's parent, or an agent's task. */
-  readonly underOf: (row: Row) => string | undefined;
-  index: DrawnIndex<Row> | undefined;
-}
-
-/** The rows one source's windows drew, by their ids, and by the id of the row each stands under. */
-interface DrawnIndex<Row> {
-  readonly source: TaskListRowsSource;
-  readonly byId: ReadonlyMap<string, Row>;
-  readonly under: ReadonlyMap<string, readonly Row[]>;
-}
-
-/** The tasks the windows drawn now last drew, each under its parent. */
-const DRAWN_TASKS: DrawnRows<TaskSummary> = {
-  windows: new Map(),
-  underOf: (task) => task.parentTaskId,
-  index: undefined,
-};
-
-/** The agents the windows drawn now last drew, each under its task. */
-const DRAWN_AGENTS: DrawnRows<ListedAgent> = {
-  windows: new Map(),
-  underOf: (agent) => agent.taskId ?? undefined,
-  index: undefined,
-};
 
 /** The ids of `rows`, the same array while they name the same rows in the same order, so a window over them is not read again. */
 function useIdsOf(rows: readonly { readonly id: string }[]): readonly string[] {
@@ -358,63 +321,6 @@ function useCopiedAgents(window: AgentWindow | undefined): ReadWindow<ListedAgen
 }
 
 /**
- * Holds what a kept window last answered among the rows drawn now, from
- * the commit that drew them until it unmounts, so the page a row opens
- * finds it. Note that only a settled answer is held, since rows held over
- * a read still loading are another read's.
- */
-function useDrawnWindow<Row extends { readonly id: string }>(
-  drawn: DrawnRows<Row>,
-  read: ReadWindow<Row>,
-): void {
-  const source = useTaskListRowsSource();
-  const [token] = useState(() => ({}));
-  const rows = read.status === WINDOW_READ.ROWS && read.settled ? read.rows : undefined;
-
-  useEffect(() => {
-    if (!source.stored || rows === undefined) return;
-    drawn.windows.set(token, { source, rows });
-    drawn.index = undefined;
-  }, [drawn, token, source, rows]);
-
-  useEffect(
-    () => () => {
-      if (drawn.windows.delete(token)) drawn.index = undefined;
-    },
-    [drawn, token],
-  );
-}
-
-/** The index of what `source`'s windows drew of a kind, built anew only where a window moved since the last look. */
-function drawnIndexOf<Row extends { readonly id: string }>(
-  drawn: DrawnRows<Row>,
-  source: TaskListRowsSource,
-): DrawnIndex<Row> {
-  if (drawn.index?.source === source) return drawn.index;
-
-  const byId = new Map<string, Row>();
-  const under = new Map<string, Row[]>();
-
-  for (const window of drawn.windows.values()) {
-    if (window.source !== source) continue;
-
-    for (const row of window.rows) {
-      if (byId.has(row.id)) continue;
-      byId.set(row.id, row);
-      const parent = drawn.underOf(row);
-      const siblings = parent === undefined ? undefined : under.get(parent);
-
-      if (siblings !== undefined) siblings.push(row);
-      else if (parent !== undefined) under.set(parent, [row]);
-    }
-  }
-
-  drawn.index = { source, byId, under };
-
-  return drawn.index;
-}
-
-/**
  * The tasks `window` holds, newest started first, as a read state, drawn
  * again only as one of them moves; reading while no window is named, which
  * reads nothing.
@@ -426,8 +332,6 @@ export function useTaskWindowRead(window: TaskWindow | undefined): ReadWindow<Ta
   const kept = useKeptTasks(
     stored && window !== undefined ? (plan) => planWindowWhere(plan, window) : undefined,
   );
-
-  useDrawnWindow(DRAWN_TASKS, kept);
 
   return stored ? kept : copied;
 }
@@ -450,8 +354,6 @@ export function useAgentWindowRead(window: AgentWindow | undefined): ReadWindow<
     false,
   );
 
-  useDrawnWindow(DRAWN_AGENTS, kept);
-
   return stored ? kept : copied;
 }
 
@@ -460,16 +362,9 @@ export function useAgentWindow(window: AgentWindow | undefined): readonly Listed
   return windowRows(useAgentWindowRead(window));
 }
 
-/**
- * The task `taskId` names as the list draws it, drawn again only as it
- * moves; none where the list holds no such task, or none is named. Until
- * its own window answers, it stands as a window drawn now last drew it,
- * such as the row tapped to open its page, so the page stands in the
- * push's first frame.
- */
+/** The task `taskId` names as the list draws it, drawn again only as it moves; none where the list holds no such task, or none is named. */
 export function useTaskRow(taskId: string | undefined): TaskSummary | undefined {
-  const source = useTaskListRowsSource();
-  const { stored } = source;
+  const { stored } = useTaskListRowsSource();
   const { tasks } = useTaskListCollections();
   const copied = useTaskListRow(tasks, stored ? undefined : taskId);
 
@@ -479,40 +374,7 @@ export function useTaskRow(taskId: string | undefined): TaskSummary | undefined 
       : undefined,
   );
 
-  if (!stored) return copied;
-
-  if (kept.status === WINDOW_READ.ROWS) return kept.rows[0];
-
-  return taskId === undefined ? undefined : drawnIndexOf(DRAWN_TASKS, source).byId.get(taskId);
-}
-
-/**
- * A task's page as the windows drawn now last drew it: `task`, its
- * sub-tasks, and the tasks `related` names, and the agents on any of them;
- * what the page draws until its own windows answer. None of either for no
- * task.
- */
-export function useDrawnPage(
-  task: TaskSummary | undefined,
-  related: readonly string[],
-): { readonly tasks: readonly TaskSummary[]; readonly agents: readonly ListedAgent[] } {
-  const source = useTaskListRowsSource();
-
-  return useMemo(() => {
-    if (task === undefined) return { tasks: NO_ROWS, agents: NO_ROWS };
-
-    const tasks = drawnIndexOf(DRAWN_TASKS, source);
-    const agents = drawnIndexOf(DRAWN_AGENTS, source);
-
-    const others = [
-      ...(tasks.under.get(task.id) ?? NO_ROWS),
-      ...related.flatMap((id) => tasks.byId.get(id) ?? NO_ROWS),
-    ].filter((other, at, all) => other.id !== task.id && all.indexOf(other) === at);
-
-    const page = [task, ...others];
-
-    return { tasks: page, agents: page.flatMap(({ id }) => agents.under.get(id) ?? NO_ROWS) };
-  }, [source, task, related]);
+  return stored ? windowRows(kept)[0] : copied;
 }
 
 /**
@@ -560,14 +422,13 @@ export function useTaskRowsOf(taskIds: readonly string[]): readonly TaskSummary[
   const { tasks } = useTaskListCollections();
   const copied = useTaskListRowsOf(tasks, stored ? NO_IDS : taskIds);
 
-  const read = useKeptTasks(
-    stored && taskIds.length > 0
-      ? (plan) => planWindowWhere(plan, { kind: TASK_WINDOW.IDS, ids: taskIds })
-      : undefined,
+  const kept = windowRows(
+    useKeptTasks(
+      stored && taskIds.length > 0
+        ? (plan) => planWindowWhere(plan, { kind: TASK_WINDOW.IDS, ids: taskIds })
+        : undefined,
+    ),
   );
-
-  useDrawnWindow(DRAWN_TASKS, read);
-  const kept = windowRows(read);
 
   const ordered = useMemo(() => inKeyOrder(kept, taskIds), [kept, taskIds]);
 
@@ -580,15 +441,14 @@ export function useAgentRowsOf(agentIds: readonly string[]): readonly ListedAgen
   const { agents } = useTaskListCollections();
   const copied = useTaskListRowsOf(agents, stored ? NO_IDS : agentIds);
 
-  const read = useKeptListedAgents(
-    stored && agentIds.length > 0
-      ? (agent) => agentRowWindowWhere(agent, { kind: AGENT_WINDOW.IDS, ids: agentIds })
-      : undefined,
-    false,
+  const kept = windowRows(
+    useKeptListedAgents(
+      stored && agentIds.length > 0
+        ? (agent) => agentRowWindowWhere(agent, { kind: AGENT_WINDOW.IDS, ids: agentIds })
+        : undefined,
+      false,
+    ),
   );
-
-  useDrawnWindow(DRAWN_AGENTS, read);
-  const kept = windowRows(read);
 
   const ordered = useMemo(() => inKeyOrder(kept, agentIds), [kept, agentIds]);
 
