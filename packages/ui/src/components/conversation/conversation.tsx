@@ -181,7 +181,11 @@ export function Conversation({
     const box = list.current;
 
     if (box === null || typeof ResizeObserver === "undefined") return undefined;
-    const heard = new ResizeObserver(() => askOlder());
+
+    const heard = new ResizeObserver(() => {
+      if (box.clientHeight > 0) askOlder();
+    });
+
     heard.observe(box);
     const inside = log.current;
 
