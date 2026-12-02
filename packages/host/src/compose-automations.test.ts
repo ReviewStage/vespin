@@ -35,6 +35,7 @@ import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import type { AppAutomationReads } from "./app-state.js";
 import { type AutomationsClient, composeAutomations } from "./compose-automations.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import { type PolledLive, polledLive } from "./testing/polled-live.js";
 import { tellingsOf } from "./testing/told-live.js";
 
@@ -281,8 +282,32 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
   return { client, asked, live, replies };
 }
 
+/** The account's kept held reads in memory, as the local database keeps them, each read's JSON by its name and then its key; one store outlives the subjects a test builds on it, as the disk outlives a launch. */
+function heldInMemory(): HeldKeptStore & {
+  readonly json: (read: string, key: string) => string | undefined;
+} {
+  const reads = new Map<string, Map<string, string>>();
+
+  return {
+    loaded: ({ read, key }) => Effect.sync(() => reads.get(read)?.get(key)),
+    kept: ({ read, key }, json) =>
+      Effect.sync(() => {
+        const keys = reads.get(read) ?? new Map<string, string>();
+        keys.set(key, json);
+        reads.set(read, keys);
+      }),
+    forgotten: ({ read, key }) => Effect.sync(() => void reads.get(read)?.delete(key)),
+    json: (read, key) => reads.get(read)?.get(key),
+  };
+}
+
 function subject(
-  options: { signedIn?: boolean; sendsNetwork?: boolean; replaceRefused?: boolean } = {},
+  options: {
+    signedIn?: boolean;
+    sendsNetwork?: boolean;
+    replaceRefused?: boolean;
+    held?: HeldKeptStore;
+  } = {},
 ) {
   return Effect.gen(function* () {
     const service = fakeService(options);
@@ -301,6 +326,7 @@ function subject(
       accountId: () => (options.signedIn === false ? undefined : ACCOUNT_ID),
       client: service.client,
       pool: yield* entityPool(),
+      held: options.held,
     }).pipe(Effect.provide(noNetwork));
 
     /** One window's hold on what `key` names, for the caller's scope. */
@@ -523,7 +549,7 @@ it.effect("two holds of a list and a remount read it once", () =>
 );
 
 it.effect(
-  "an automation deleted while its runs are held keeps them laid as they stood, and the follow ends without asking again",
+  "an automation deleted while its runs are held lets them go, laid failed, and the follow ends without asking again",
   () =>
     Effect.gen(function* () {
       const { hold, asked, toldOf, live } = yield* subject();
@@ -533,8 +559,36 @@ it.effect(
       yield* hold(RUNS);
       yield* settled;
 
-      assert.deepEqual(toldOf(LIVE_READ.AUTOMATION_RUNS), [{ [AUTOMATION_ID]: { rows: [] } }]);
+      assert.deepEqual(toldOf(LIVE_READ.AUTOMATION_RUNS), [
+        { [AUTOMATION_ID]: { rows: [] } },
+        { [AUTOMATION_ID]: { failed: true } },
+      ]);
       assert.deepEqual(asked, [["runs-live", AUTOMATION_ID, ACCOUNT_ID]], "nothing asks again");
+    }),
+);
+
+it.effect(
+  "runs a launch kept of an automation the account no longer reaches are let go, on the page and on the disk, as the service refuses them",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+      const before = yield* subject({ held });
+      before.live.runs = POLLED_RUNS;
+      const read = yield* Scope.make();
+      yield* before.hold(RUNS).pipe(Scope.provide(read));
+      yield* settled;
+      yield* Scope.close(read, Exit.void);
+      yield* settled;
+
+      // The next launch: the kept runs are laid, then the service refuses them.
+      const after = yield* subject({ held });
+      yield* after.hold(RUNS);
+      yield* settled;
+
+      const tellings = after.toldOf(LIVE_READ.AUTOMATION_RUNS);
+      assert.equal(tellings[0]?.[AUTOMATION_ID]?.kept, true, "the kept runs drew first");
+      assert.deepEqual(tellings.at(-1), { [AUTOMATION_ID]: { failed: true } });
+      assert.equal(held.json("automationRuns", AUTOMATION_ID), undefined);
     }),
 );
 

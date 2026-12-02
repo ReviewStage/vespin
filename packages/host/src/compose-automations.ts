@@ -303,6 +303,8 @@ function automationFollows(
                 ),
               take,
               unanswered: answers.unanswered,
+              // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is.
+              gone: () => answers.refused(),
               onTxWait: wait.onTxWait,
             }),
         ),
@@ -331,6 +333,8 @@ function automationFollows(
                 ),
               take,
               unanswered: answers.unanswered,
+              // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is.
+              gone: () => answers.refused(),
               onTxWait: wait.onTxWait,
             }),
         ),
