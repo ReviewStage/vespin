@@ -38,7 +38,7 @@ const MINUTE = 60_000;
 /** The teammate whose line reaches the invitations agent, one of the fixture's workspace members. */
 const TEAMMATE = { userId: "user-grace", name: "Grace Hopper" } as const;
 
-/** The invitations agent's open thread asking whether to run the memberships migration on preview, by the key and the id `fixture-inbox.ts` gives it (`fixtureId(2)`), which this file cannot import, since that one imports it; its last turn's post of it stands as the ask's own card while it waits on the reader. */
+/** The invitations agent's open thread asking whether to run the memberships migration on preview, by the key and the id `fixture-inbox.ts` gives it (`fixtureId(2)`), which this file cannot import, since that one imports it; a short turn's post of it, before the account's last lines, stands as the ask's own card while it waits on the reader. */
 const PREVIEW_MIGRATION = {
   key: "preview-migration",
   id: "81e2a425-6d9f-4ab7-92df-000000000002",
@@ -393,6 +393,41 @@ function transcriptMessages(
       startedAt: startedAt + 40 * MINUTE,
       finishedAt: startedAt + 46 * MINUTE,
     },
+    {
+      id: "fixture-invites-migration",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        { type: "step-start" },
+        {
+          type: "text",
+          text: "The memberships migration is ready for preview; it needs your go-ahead first.",
+        },
+        toolPart(
+          AGENT_TOOL.POST_THREAD,
+          "fixture-invites-migration-post",
+          {
+            key: PREVIEW_MIGRATION.key,
+            title: PREVIEW_MIGRATION.title,
+            body: "The migration adds `state` to `memberships`, defaulting every row to `active`. It's safe to rerun, and preview holds no real members.",
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [
+                { label: INBOX_APPROVAL_OPTION.APPROVE },
+                { label: INBOX_APPROVAL_OPTION.DECLINE },
+              ],
+              recommended: INBOX_APPROVAL_OPTION.APPROVE,
+            },
+          },
+          {
+            status: "accepted",
+            thread: { key: PREVIEW_MIGRATION.key, id: PREVIEW_MIGRATION.id },
+            open: [],
+          },
+        ),
+      ],
+      startedAt: startedAt + 48 * MINUTE,
+      finishedAt: startedAt + 49 * MINUTE,
+    },
     asked(
       "fixture-invites-teammate",
       startedAt + 60 * MINUTE,
@@ -440,28 +475,6 @@ function transcriptMessages(
             patchText: "*** Begin Patch\n*** Update File: src/members/invite.ts\n*** End Patch",
           },
           { output: "Done." },
-        ),
-        toolPart(
-          AGENT_TOOL.POST_THREAD,
-          "fixture-invites-resend-post",
-          {
-            key: PREVIEW_MIGRATION.key,
-            title: PREVIEW_MIGRATION.title,
-            body: "The migration adds `state` to `memberships`, defaulting every row to `active`. It's safe to rerun, and preview holds no real members.",
-            ask: {
-              type: INBOX_ASK.DECIDE,
-              options: [
-                { label: INBOX_APPROVAL_OPTION.APPROVE },
-                { label: INBOX_APPROVAL_OPTION.DECLINE },
-              ],
-              recommended: INBOX_APPROVAL_OPTION.APPROVE,
-            },
-          },
-          {
-            status: "accepted",
-            thread: { key: PREVIEW_MIGRATION.key, id: PREVIEW_MIGRATION.id },
-            open: [],
-          },
         ),
         runningPart(AGENT_TOOL.BASH, "fixture-invites-resend-test", {
           command: "pnpm test src/members",
