@@ -63,7 +63,7 @@
  *   before it is written (`steer.ts`).
  */
 
-import { AGY_FOLDER } from "@repo/agent-runner/pins";
+import { AGY_FOLDER, AGY_PIN } from "@repo/agent-runner/pins";
 import {
   GEMINI_EFFORT,
   type GeminiConfig,
@@ -126,8 +126,8 @@ const FALLBACK_EFFORT: GeminiEffort = GEMINI_EFFORT.HIGH;
  * launch writes there whole.
  */
 const AGY_SIGN_IN = {
-  TOKEN: `${AGY_FOLDER.IN_HOME}/antigravity-oauth-token`,
-  AUTH_STATE: `${AGY_FOLDER.IN_HOME}/cache/acp-auth-state.json`,
+  TOKEN: `${AGY_FOLDER.IN_HOME}/${AGY_PIN.LOGIN_FILES.TOKEN}`,
+  AUTH_STATE: `${AGY_FOLDER.IN_HOME}/${AGY_PIN.LOGIN_FILES.AUTH_STATE}`,
 } as const;
 
 /** Why a launch of a workspace with Gemini off is refused. */
