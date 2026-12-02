@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "e1085da6-3867-48ed-b510-a2c04be76e7f",
-  "prevIds": ["58de5f18-6354-4cc9-bebc-b405712ad1a9"],
+  "id": "e7b51358-00ef-4c86-9f00-8e88c11f65df",
+  "prevIds": ["1f09fbc1-e8e3-4566-abac-18c801acbfd8"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -14614,6 +14614,19 @@
       "table": "task"
     },
     {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "manager_agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task"
+    },
+    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -20624,6 +20637,34 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "manager_agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "task_organization_manager",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "task"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "parent_task_id",
           "isExpression": false,
           "asc": true,
@@ -23824,6 +23865,19 @@
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "name": "task_assignee_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "task"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["manager_agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "task_manager_agent_id_agent_id_fkey",
       "entityType": "fks",
       "schema": "public",
       "table": "task"

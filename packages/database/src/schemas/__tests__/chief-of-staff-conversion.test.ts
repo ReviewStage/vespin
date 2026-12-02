@@ -20,7 +20,7 @@ import { user } from "../auth.js";
  * accounts and rows throughout; the ids are the migration's own.
  */
 
-const MIGRATION = "20261202022450_chief_of_staff_conversion";
+const MIGRATION = "20261202024301_chief_of_staff_conversion";
 
 /** The two Managers the migration converts, by the ids it names. */
 const NAMED = {
