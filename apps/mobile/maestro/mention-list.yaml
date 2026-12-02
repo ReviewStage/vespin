@@ -41,7 +41,7 @@ env:
 - takeScreenshot: mention-kind
 - eraseText: 7
 # The workspace's agents, its Managers among them, each led by its face.
-- inputText: "agents:"
+- inputText: "@agents:"
 - extendedWaitUntil:
     visible: "All kinds"
     timeout: 5000

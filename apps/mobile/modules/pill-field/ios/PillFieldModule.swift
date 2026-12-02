@@ -679,7 +679,10 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let list = OfferController()
     list.model.onPick = { [weak self] group, row in self?.offerPress(group: group, row: row) }
     list.model.onBack = { [weak self] in self?.offerPressBack() }
-    list.onLetGo = { [weak self] in self?.offerLetGo = true }
+    list.onLetGo = { [weak self] in
+      self?.offerLetGo = true
+      self?.offerHeld = nil
+    }
     return list
   }()
 
@@ -1186,6 +1189,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       offerList.hide()
     } else if first, textView.isFirstResponder {
       offerList.prepare()
+      // Note that the list is handed the tree now, so SwiftUI builds its rows before the first `@` rather than on it.
+      if offerList.model.tree == nil { offerList.model.tree = bare }
       // Note that an `@` typed before the field held what one offers stands its list now, rather than at the next key.
       followOffer(before: caretLine().before, selected: textView.selectedRange.length > 0)
     }
