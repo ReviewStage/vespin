@@ -320,7 +320,7 @@ patchedDependencies:
     hash: 3e021b5b48de4d77b2c561684810f503c93394e081747073961e42e036be882c
     path: patches/expo-symbols@58.0.4.patch
   react-native-screens@4.30.1:
-    hash: d16637d1fbecafbb4baa96cb1a5ccc3a0f2e7cd7b1aad0ec1a7778712a908845
+    hash: e0afd68ade4f36f18563117cf20207e31829a9cc5d9f56420c7f1f28146d2daa
     path: patches/react-native-screens@4.30.1.patch
   react-native-webview@14.0.1:
     hash: 984cd3ce3040732a7e8334feb352d40a93f9995592ceb0cf4641352c86199bf7
@@ -833,7 +833,7 @@ importers:
         version: 5.11.1(react-native@0.88.1)(react@19.3.0)
       react-native-screens:
         specifier: 'catalog:'
-        version: 4.30.1(patch_hash=d16637d1fbecafbb4baa96cb1a5ccc3a0f2e7cd7b1aad0ec1a7778712a908845)(react-native@0.88.1)(react@19.3.0)
+        version: 4.30.1(patch_hash=e0afd68ade4f36f18563117cf20207e31829a9cc5d9f56420c7f1f28146d2daa)(react-native@0.88.1)(react@19.3.0)
       react-native-webrtc:
         specifier: 155.0.1
         version: 155.0.1(react-native@0.88.1)
@@ -17137,7 +17137,7 @@ snapshots:
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
       react-native-drawer-layout: 4.2.12(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native@0.88.1)(react@19.3.0)
       react-native-safe-area-context: 5.11.1(react-native@0.88.1)(react@19.3.0)
-      react-native-screens: 4.30.1(patch_hash=d16637d1fbecafbb4baa96cb1a5ccc3a0f2e7cd7b1aad0ec1a7778712a908845)(react-native@0.88.1)(react@19.3.0)
+      react-native-screens: 4.30.1(patch_hash=e0afd68ade4f36f18563117cf20207e31829a9cc5d9f56420c7f1f28146d2daa)(react-native@0.88.1)(react@19.3.0)
       server-only: 0.0.1
       sf-symbols-typescript: 2.2.0
       standard-navigation: 0.0.5
@@ -19697,7 +19697,7 @@ snapshots:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
 
-  react-native-screens@4.30.1(patch_hash=d16637d1fbecafbb4baa96cb1a5ccc3a0f2e7cd7b1aad0ec1a7778712a908845)(react-native@0.88.1)(react@19.3.0):
+  react-native-screens@4.30.1(patch_hash=e0afd68ade4f36f18563117cf20207e31829a9cc5d9f56420c7f1f28146d2daa)(react-native@0.88.1)(react@19.3.0):
     dependencies:
       react: 19.3.0
       react-freeze: 1.0.4(react@19.3.0)
