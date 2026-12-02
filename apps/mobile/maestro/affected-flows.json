@@ -506,11 +506,7 @@
       "flows": ["setup"]
     },
     {
-      "paths": [
-        "apps/mobile/src/app/+native-intent.tsx",
-        "apps/mobile/src/open-link.ts",
-        "packages/features/src/ios-app-links.ts"
-      ],
+      "paths": ["apps/mobile/src/app/+native-intent.tsx", "apps/mobile/src/open-link.ts"],
       "flows": ["link-same-route", "inbox-off", "navigation"]
     },
     {
