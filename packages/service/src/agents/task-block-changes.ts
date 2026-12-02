@@ -8,6 +8,7 @@ import { readTaskHeaders } from "@repo/database/models/task-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { describeWire } from "@repo/wire/effect";
 import { Data, Effect, Option, Result, Schema } from "effect";
+import { type AnswerReach, answers } from "./answer-reach.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdsOfInput } from "./task-ref.js";
 
 /**
@@ -240,13 +241,13 @@ export const writeTaskBlocks = (userId: string, writes: TaskBlockWrites) =>
     return changed;
   });
 
-/** The tasks under these ids as the model reads them, in their order, each one the member reaches. */
-const readingsOf = (userId: string, taskIds: readonly string[]) =>
+/** The tasks under these ids as the model reads them, in their order, each one the member reaches and the caller's answer may name (`answer-reach.ts`). */
+const readingsOf = (userId: string, taskIds: readonly string[], reach: AnswerReach | undefined) =>
   Effect.map(readTaskHeaders(userId, taskIds), (headers) =>
     taskIds.flatMap((taskId): TaskBlockReading[] => {
       const header = headers.get(taskId);
 
-      if (header === undefined) return [];
+      if (header === undefined || !answers(reach, { id: taskId, ...header })) return [];
       const { name, status } = header;
 
       return [{ id: taskId, name, status }];
@@ -255,23 +256,29 @@ const readingsOf = (userId: string, taskIds: readonly string[]) =>
 
 /**
  * The task's blocks as the model reads them: the tasks it waits on and the
- * tasks that wait on it, each one the member reaches, the earliest added
- * first.
+ * tasks that wait on it, each one the member reaches and the caller's
+ * answer may name, the earliest added first.
  */
 export const taskBlockReadings = (
   userId: string,
   blocks: { readonly blockedBy?: readonly string[]; readonly blocks?: readonly string[] },
+  reach: AnswerReach | undefined,
 ) =>
   Effect.all({
-    blockedBy: readingsOf(userId, blocks.blockedBy ?? []),
-    blocks: readingsOf(userId, blocks.blocks ?? []),
+    blockedBy: readingsOf(userId, blocks.blockedBy ?? [], reach),
+    blocks: readingsOf(userId, blocks.blocks ?? [], reach),
   });
 
 /** The task's blocks as they now stand, read again after a write, as the model reads them; none where it is out of reach. */
-export const taskBlockReadingsNow = (userId: string, taskId: string) =>
+export const taskBlockReadingsNow = (
+  userId: string,
+  taskId: string,
+  reach: AnswerReach | undefined,
+) =>
   Effect.flatMap(readTaskBlocks(userId, taskId), (read) =>
     taskBlockReadings(
       userId,
       Option.getOrElse(read, () => ({ blockedBy: [], blocks: [] })),
+      reach,
     ),
   );

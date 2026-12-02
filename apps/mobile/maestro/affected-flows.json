@@ -1,7 +1,72 @@
 {
-  "$comment": "The Maestro flows a pull request's change runs, read by scripts/affected-flows.sh. A changed path takes the flows of the pattern it matches: a pattern starting with * matches a path ending in the rest, and wins over any other, which matches a path starting with it, the longest winning. A path no pattern matches runs the smoke flows, and empty flows run none. A changed flow runs itself, a changed subflow every flow that runs it, and a selection past the limit the smoke flows and the changed flows alone.",
+  "$comment": "The Maestro flows a pull request's change runs, read by scripts/affected-flows.sh. A changed path takes the flows of the pattern it matches: a pattern starting with * matches a path ending in the rest, and wins over any other, which matches a path starting with it, the longest winning. A path no pattern matches runs the smoke flows, and empty flows run none. A changed flow runs itself, a changed subflow every flow that runs it, and a selection past the limit the smoke flows, the changed flows, and an even sample of the rest by name, up to the limit.",
   "smoke": ["skeleton", "navigation", "transcript-open"],
   "limit": 8,
+  "simulators": {
+    "$comment": "The simulators a pull request's flows run on, read by scripts/affected-flows.sh --simulators, each pinned to its iOS version after an @ as scripts/simulator-screenshots.sh takes it. A simulator with no paths and no flows runs on every pull request; any other runs where a changed path matches one of its paths, as an area's paths match, or where a flow the change runs starts with one of its flows. A changed path matching a pattern under every runs them all, since a native change can break any of them; every lists what `fingerprint.config.js` and Expo's fingerprint hash as the app's native inputs.",
+    "every": [
+      "patches/",
+      "*.swift",
+      "*.m",
+      "*.mm",
+      "*.h",
+      "*.podspec",
+      "*.plist",
+      "*.entitlements",
+      "*expo-module.config.json",
+      "apps/mobile/app.config.ts",
+      "apps/mobile/fingerprint.config.js",
+      "apps/mobile/scripts/simulator-build.sh",
+      "apps/mobile/app-intents/",
+      "apps/mobile/live-activity/",
+      "apps/mobile/notification-content/",
+      "apps/mobile/notification-service/",
+      "apps/mobile/share-extension/",
+      "packages/brand/assets/",
+      "packages/ui-native/assets/"
+    ],
+    "devices": [
+      { "name": "iPhone 18 Pro@27.2" },
+      {
+        "name": "iPhone Duo@27.2",
+        "flows": ["duo-"],
+        "paths": [
+          "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
+          "packages/ui-native/src/glass-bar.tsx",
+          "packages/ui-native/src/layout-margin.ts",
+          "packages/ui-native/src/thread-page.tsx",
+          "packages/ui-native/src/use-window-size-class.ts",
+          "packages/ui-native/src/window-size-class.ts"
+        ]
+      },
+      {
+        "name": "iPad Pro 11-inch (M5)@27.2",
+        "flows": ["ipad-", "sidebar", "portrait-detail"],
+        "paths": [
+          "apps/mobile/maestro/subflows/show-sidebar.yaml",
+          "apps/mobile/maestro/subflows/tab.yaml",
+          "apps/mobile/modules/menu-commands/",
+          "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
+          "apps/mobile/src/app/(app)/_layout.tsx",
+          "apps/mobile/src/app/_layout.tsx",
+          "apps/mobile/src/menu-commands/",
+          "apps/mobile/src/screens/app-sidebar.tsx",
+          "apps/mobile/src/screens/place-columns.tsx",
+          "apps/mobile/src/sheet-stack.tsx",
+          "apps/mobile/src/sidebar-",
+          "apps/mobile/src/split-",
+          "apps/mobile/src/stack-column-bar.tsx",
+          "apps/mobile/src/surface-open.ts",
+          "apps/mobile/src/tab-",
+          "packages/ui-native/src/layout-margin.ts",
+          "packages/ui-native/src/split-view.tsx",
+          "packages/ui-native/src/thread-page.tsx",
+          "packages/ui-native/src/use-window-size-class.ts",
+          "packages/ui-native/src/window-size-class.ts"
+        ]
+      }
+    ]
+  },
   "areas": [
     {
       "paths": [
@@ -245,7 +310,7 @@
         "apps/mobile/src/new-task-draft.ts",
         "packages/ui-native/src/start-page.tsx"
       ],
-      "flows": ["new-task"]
+      "flows": ["new-task", "new-task-landscape"]
     },
     {
       "paths": [
@@ -277,7 +342,7 @@
         "packages/ui-native/src/dock-",
         "packages/ui-native/src/queued-lines.tsx"
       ],
-      "flows": ["compose", "draft-rotate", "tabs-turn-keeps"]
+      "flows": ["compose", "draft-rotate", "tabs-turn-keeps", "new-task-landscape"]
     },
     {
       "paths": [
@@ -442,7 +507,17 @@
         "apps/mobile/src/tab-",
         "packages/ui-native/src/split-view.tsx"
       ],
-      "flows": ["navigation", "portrait-detail", "related"]
+      "flows": ["navigation", "portrait-detail", "related", "sidebar"]
+    },
+    {
+      "paths": [
+        "packages/ui-native/src/list-row.tsx",
+        "packages/ui-native/src/marks.tsx",
+        "packages/ui-native/src/row-list.tsx",
+        "packages/ui-native/src/selection-ink.ts",
+        "packages/ui-native/src/workspace-switcher.tsx"
+      ],
+      "flows": ["sidebar", "skeleton", "navigation", "transcript-open"]
     },
     {
       "paths": [

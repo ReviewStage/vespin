@@ -785,6 +785,7 @@ const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
     "Canceled ones among them: each with its id, its key (such as ACME-42), its name, where it " +
     `stands (its status: ${Object.values(TASK_STATUS).join(", ")}) and how much it matters (its ` +
     "priority), who it is assigned to (its assignee's mention link, null for no one), the " +
+    "Manager it is under (its agent mention link, null for none), the " +
     "repository its agents work in (null for none yet), who started it, its followers (each " +
     "with their name and id, whether they are its assignee, and whether its " +
     "agents may use their machines; absent where the workspace keeps none), the sectionId of the " +
@@ -822,6 +823,7 @@ const MEMBER_READ_TASK_NAMING =
   "Read one task the member can open, a teammate's included, by its id in whichever of the " +
   "member's workspaces it stands, or by its key (such as ACME-42) in the workspace named: its " +
   "id, key, name, where it stands (its status) and how much it matters (its priority), " +
+  "who it is assigned to, the Manager it is under (null for none), " +
   "repository, who started it (startedBy, and startedByUserId to link them by), the brief it " +
   "was started with (null for none), the tasks it is blocked by and the tasks it blocks (each " +
   "with its id, name, and status), ";
@@ -1350,6 +1352,7 @@ const CreateTaskInputSchema = Schema.Struct({
   status: CREATE_TASK_TOOL.inputSchema.fields.status,
   priority: CREATE_TASK_TOOL.inputSchema.fields.priority,
   assignee: CREATE_TASK_TOOL.inputSchema.fields.assignee,
+  manager: CREATE_TASK_TOOL.inputSchema.fields.manager,
   parentTaskId: CREATE_TASK_TOOL.inputSchema.fields.parentTaskId,
   subTaskIds: CREATE_TASK_TOOL.inputSchema.fields.subTaskIds,
   blockedBy: CREATE_TASK_TOOL.inputSchema.fields.blockedBy,
@@ -1360,7 +1363,8 @@ const CreateTaskInputSchema = Schema.Struct({
 const MEMBER_CREATE_TASK_WORDS =
   "Make a task in a workspace the member belongs to, as the member's own sidebar New task " +
   "would: owned by them, on the repository named or none, with their brief and a description to start from where given, and no agent on it; the desktop shows it as one they made. Give " +
-  "it a status, a priority, and an assignee where the member said them. Give it a " +
+  "it a status, a priority, and an assignee where the member said them, and a manager to put " +
+  "it under one of the workspace's Managers. Give it a " +
   "parentTaskId to make it a child task of another, to any depth: a child always works in " +
   "its parent's repository, so leave repository out for one. Give it subTaskIds to make it " +
   "the parent of tasks that have none, and blockedBy and blocks for the tasks it waits on and " +
@@ -1369,7 +1373,7 @@ const MEMBER_CREATE_TASK_WORDS =
   `${WORKSPACE_WORDS} Then start an agent on it ` +
   `with ${MEMBER_MCP_TOOL.START_AGENT}'s taskId. Each call makes a task of its own, so call ` +
   "it once for each. Answers `accepted` with the task's id, key, name, status, priority, " +
-  "assignee, and repository, or `rejected` and why.";
+  "assignee, Manager, and repository, or `rejected` and why.";
 
 const MEMBER_CREATE_TASK_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.CREATE_TASK,
@@ -1417,7 +1421,7 @@ const MEMBER_UPDATE_TASK_WORDS =
   "teammate's included, as the member's own " +
   "task menu would: rename it, set or clear its repository, set where it stands (its status) " +
   "or how much it matters (its priority), assign it to a member of its workspace or to no " +
-  "one, pin or unpin it in the member's sidebar, move it into one of their sidebar sections " +
+  "one, put it under one of the workspace's Managers or none (manager), pin or unpin it in the member's sidebar, move it into one of their sidebar sections " +
   "or back out of it (sectionId), put it under a parent task or take it out from under one, " +
   "or add and take away the tasks it is blocked by and the tasks it blocks; name at least " +
   "one change, and several go in one call. Mark a task whose work is done Done, with status " +

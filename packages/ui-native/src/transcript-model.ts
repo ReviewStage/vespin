@@ -123,9 +123,11 @@ import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integ
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import {
   CHAT_THREAD_LINE,
+  type ChatAskResolve,
   type ChatThreadAsk,
   type ChatThreadReplier,
   chatAskMessage,
+  chatResolveShown,
   chatThreadLines,
   chatThreadReplies,
 } from "@repo/features/manager-chat-ask";
@@ -154,7 +156,13 @@ import { PICTURE_TYPE } from "@repo/features/picture-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { type PullRequestMarkState, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { SUGGESTION_LEAD, suggestionWords } from "@repo/features/reply-button-wire";
-import { callHeading, repliedText, WORKING_LINE, workedForText } from "@repo/features/time-format";
+import {
+  callHeading,
+  repliedText,
+  sinceText,
+  WORKING_LINE,
+  workedForText,
+} from "@repo/features/time-format";
 import {
   BLOCK_TITLE,
   COMMAND_PROMPT,
@@ -297,6 +305,8 @@ export const NOTICE_MARK = {
   GOAL_MET: "goal-met",
   GOAL_PAUSED: "goal-paused",
   GOAL_RESUMED: "goal-resumed",
+  /** A member resolved an ask of a Manager's thread without an answer. */
+  RESOLVED: "resolved",
 } as const;
 
 export type NoticeMark = (typeof NOTICE_MARK)[keyof typeof NOTICE_MARK];
@@ -3158,6 +3168,42 @@ function inboxReplyItem(
 }
 
 /**
+ * A member's resolve without an answer of an ask a Manager's thread
+ * carries, laid where it was resolved (`chatThreadLines`), as the classic
+ * thread draws it: the note the close carried, where it carried one, as its
+ * writer's message (`inboxReplyItem`), then the quiet line saying who
+ * resolved it without an answer and when (`chatResolveShown`), led by the
+ * resolve's glyph, as the classic thread's line of what happened.
+ */
+function resolvedItems(
+  item: Pick<InboxItem, "id">,
+  resolve: ChatAskResolve,
+  reading: ItemsReading,
+): readonly TranscriptItem[] {
+  const shown = chatResolveShown(resolve, {
+    agentName: "",
+    readerId: reading.readerId,
+    memberName: () => undefined,
+  });
+
+  const when = shown.at === undefined ? "" : ` · ${sinceText(shown.at, reading.now)}`;
+
+  return [
+    ...(resolve.note === undefined ? [] : [inboxReplyItem(item, resolve.note, reading)]),
+    {
+      place: pieceOf(linePlace(resolve.id, resolve.id), TRANSCRIPT_PIECE.NOTICE),
+      depth: 0,
+      kind: TRANSCRIPT_ITEM.NOTICE,
+      notice: {
+        kind: TRANSCRIPT_NOTICE.LINE,
+        mark: NOTICE_MARK.RESOLVED,
+        words: `${shown.who.name} ${shown.did}${when}`,
+      },
+    },
+  ];
+}
+
+/**
  * One thread of a Manager's chat as its page's items, as the panel's
  * thread tab draws it: the message it hangs on (`root`, by its id), alone in
  * its run, then the rule counting its replies where anyone answered, its
@@ -3195,7 +3241,9 @@ export function managerThreadItems(
   // Note that a reply after a line laid in opens its own run, since another stands between it and the run it followed.
   const opened = new Set(
     laid.flatMap((line, index) =>
-      line.kind === CHAT_THREAD_LINE.CHAT && laid[index - 1]?.kind === CHAT_THREAD_LINE.INBOX
+      line.kind === CHAT_THREAD_LINE.CHAT &&
+      laid[index - 1] !== undefined &&
+      laid[index - 1]?.kind !== CHAT_THREAD_LINE.CHAT
         ? [line.message.id]
         : [],
     ),
@@ -3204,6 +3252,9 @@ export function managerThreadItems(
   const lines = laid.flatMap((line) => {
     if (line.kind === CHAT_THREAD_LINE.INBOX)
       return [inboxReplyItem(line.item, line.message, read)];
+
+    if (line.kind === CHAT_THREAD_LINE.RESOLVED)
+      return resolvedItems(line.item, line.resolve, read);
     const reply = byId.get(line.message.id);
 
     if (reply === undefined) return [];

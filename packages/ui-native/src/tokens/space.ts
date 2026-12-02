@@ -95,6 +95,22 @@ export const COUNT_INSET = 6;
 /** How far a `KindBadge`'s fill stands past its word, in points, as Slack's APP badge stands. */
 export const BADGE_INSET = { HORIZONTAL: 6, VERTICAL: 2 } as const;
 
+/**
+ * What stands under a message's words in a Manager's chat, measured from
+ * round 4's approved Manager chat (the developer, Nov 27, 2026): its
+ * reactions' capsules, then its thread's replies line, as Slack stands them.
+ */
+export const MESSAGE_FOOT = {
+  /** Between the words and the capsules, and between two capsules, side by side or wrapped. */
+  GAP: 6,
+  /** A reaction capsule's height at the default text size: a subheadline line and its insets. */
+  CHIP_HEIGHT: 28,
+  /** A reaction capsule's emoji and count in from its ends. */
+  CHIP_INSET: 10,
+  /** Between two of a thread's repliers' faces on its replies line. */
+  FACE_GAP: 2,
+} as const;
+
 /** The least a press stands as, in points, as Apple's guidelines ask of a target, whatever size its mark is drawn at. */
 export const PRESS_SIZE = 44;
 

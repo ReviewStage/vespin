@@ -514,3 +514,35 @@ it.effect(
       });
     }),
 );
+
+it.effect(
+  "an account's database closes while a screen's live query still reads its kind, ending that query with the kind",
+  () =>
+    Effect.gen(function* () {
+      const database = yield* opened(join(yield* folder, "account.sqlite"));
+
+      const query = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const pool = yield* poolOver(() => database.collections);
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA], { cursor: { at: "1" } });
+          const collection = yield* pool.collection(STORED);
+
+          // Note that the query is left reading, as a screen mounted across a sign-out leaves it, so the kind has a dependent as its database closes.
+          const reading = createLiveQueryCollection({
+            query: (q) => q.from({ row: collection }),
+            startSync: true,
+            gcTime: 0,
+          });
+
+          yield* Effect.promise(() => reading.preload());
+          reading.subscribeChanges(() => undefined, { includeInitialState: false });
+          yield* database.close;
+
+          return reading;
+        }),
+      );
+
+      assert.equal(query.status, "cleaned-up");
+    }),
+);

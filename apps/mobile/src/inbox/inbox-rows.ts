@@ -35,6 +35,27 @@ const NOTHING_TO_HEAR = () => undefined;
 /** No write standing over any row. */
 const NONE_PENDING: ReadonlyMap<string, PlacedInboxRow> = new Map();
 
+/** The number each collection the kind's rows stood in was given as first read, kept without holding the collection. */
+const PLACES = new WeakMap<Collection<PlacedInboxRow, string>, number>();
+
+/** No collection standing yet. */
+const NO_PLACE = 0;
+
+/** The last number a collection was given. */
+let lastPlace = NO_PLACE;
+
+/** The number `collection` was given as first read, or the next one where it has none yet. */
+function placeOf(collection: Collection<PlacedInboxRow, string> | undefined): number {
+  if (collection === undefined) return NO_PLACE;
+  const given = PLACES.get(collection);
+
+  if (given !== undefined) return given;
+  lastPlace += 1;
+  PLACES.set(collection, lastPlace);
+
+  return lastPlace;
+}
+
 /** The query a screen reads `source`'s rows by, as far as `reach` reads. */
 function rowsQuery(
   q: InitialQueryBuilder,
@@ -62,6 +83,19 @@ function useStanding(source: InboxRowsSource) {
 
   // Note that `moves` is read only to read the rows again each time they move.
   return useMemo(() => (moves >= 0 ? source.standing() : undefined), [source, moves]);
+}
+
+/**
+ * Which collection the kind's rows stand in now, as a number that moves each
+ * time the pool makes it again, as a sign-in opens the account's database;
+ * none while none stands. A reader that outlives the account's database is
+ * keyed by it, because TanStack DB refuses a mounted live query that reads a
+ * second collection under an id it read before
+ * (`SourceCollectionIdReuseError`), and every account's database names the
+ * kind's collection the same.
+ */
+export function useInboxRowsPlace(): number {
+  return placeOf(useStanding(useInboxRowsSource())?.collection);
 }
 
 /**

@@ -2,7 +2,17 @@
 
 import { AGENT_KIND, type AgentKind } from "./agent-wire.js";
 import { answerOf } from "./inbox-draft.js";
-import { type InboxKnownAsk, knownAsk, readersItem } from "./inbox-list-model.js";
+import {
+  INBOX_THREAD_EVENT,
+  type InboxCloser,
+  type InboxEventNames,
+  type InboxKnownAsk,
+  type InboxThreadEventShown,
+  inboxEventShown,
+  inboxThreadEvents,
+  knownAsk,
+  readersItem,
+} from "./inbox-list-model.js";
 import {
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
@@ -40,7 +50,28 @@ export const CHAT_THREAD_LINE = {
   CHAT: "chat",
   /** A member's message on the Inbox thread of an ask one of the chat's messages carries: an answer, or a reply sent there. */
   INBOX: "inbox",
+  /** A member resolving an ask one of the chat's messages carries without an answer, which stands where an answer would. */
+  RESOLVED: "resolved",
 } as const;
+
+/**
+ * A member's resolve of an ask without an answer, as the classic Inbox's
+ * thread says it in a line of its own (`inboxThreadEvents`): keyed by the
+ * ask's message, or by the item for a close that withdrew no ask; the id of
+ * the row it stands as (`id`), which no message drawn beside it shares: the
+ * note the close carried, the message a reminder on it stands on, or, for
+ * a close that carried none, the item itself, which offers no reminder; who
+ * resolved it, where known; the note the close carried, where it carried
+ * one; and when: where the read does not say, as for a close before its
+ * time was kept, when the item was settled, or last changed.
+ */
+export interface ChatAskResolve {
+  readonly key: string;
+  readonly id: string;
+  readonly closer: InboxCloser | undefined;
+  readonly note: InboxMessage | undefined;
+  readonly at: number;
+}
 
 /** One line of a Manager's chat thread, in the order `chatThreadLines` lays them. */
 export type ChatThreadLine<Message, Item> =
@@ -50,12 +81,54 @@ export type ChatThreadLine<Message, Item> =
       /** The ask's item, whose Inbox thread the message stands on. */
       readonly item: Item;
       readonly message: InboxMessage;
+    }
+  | {
+      readonly kind: typeof CHAT_THREAD_LINE.RESOLVED;
+      /** The resolved ask's item. */
+      readonly item: Item;
+      readonly resolve: ChatAskResolve;
     };
 
-/** An ask of a Manager's chat thread as `chatThreadLines` reads it: its item, and as much of its Inbox thread as the read carries. */
+/** An ask of a Manager's chat thread as `chatThreadLines` reads it: its item, as much of its Inbox thread as the read carries, and each resolve of it without an answer that thread holds (`chatThreadAsk`). */
 export interface ChatThreadAsk<Item> {
   readonly item: Item;
   readonly thread: readonly InboxMessage[];
+  readonly resolves: readonly ChatAskResolve[];
+}
+
+/**
+ * An ask of a Manager's chat thread, `item` with as much of its Inbox
+ * thread as the read carries, its resolves read off it as the classic
+ * Inbox's thread reads them (`inboxThreadEvents`). Note that resolves that
+ * carried no note all stand as the item (`ChatAskResolve.id`), so only the
+ * latest of them is kept: each earlier one was undone by a later ask that
+ * opened the item again.
+ */
+export function chatThreadAsk<Item extends Omit<InboxItem, "thread">>(
+  item: Item,
+  thread: readonly InboxMessage[],
+): ChatThreadAsk<Item> {
+  const lines = [...inboxThreadEvents({ ...item, thread }, thread).values()].flat();
+
+  const read = lines.flatMap((line): ChatAskResolve[] =>
+    line.kind === INBOX_THREAD_EVENT.RESOLVED
+      ? [
+          {
+            key: line.key,
+            id: line.note?.id ?? item.id,
+            closer: line.closer,
+            note: line.note,
+            at: line.at ?? item.settledAt ?? item.updatedAt,
+          },
+        ]
+      : [],
+  );
+
+  const resolves = read.filter(
+    (resolve, at) => read.findLastIndex((each) => each.id === resolve.id) === at,
+  );
+
+  return { item, thread, resolves };
 }
 
 /** A chat message's ask as its message and thread draw it. */
@@ -105,11 +178,12 @@ export function chatAsksByMessage(
   return byMessage;
 }
 
-/** An Inbox message laid among a thread's chat messages: the chat message it follows, by its index, -1 for one before them all. */
-interface LaidInboxMessage<Item> {
+/** A line laid among a thread's chat messages: the chat message it follows, by its index, -1 for one before them all, and the time and id it is ordered by among the lines following that one. */
+interface LaidLine<Line> {
   readonly after: number;
-  readonly item: Item;
-  readonly message: InboxMessage;
+  readonly createdAt: number;
+  readonly id: string;
+  readonly line: Line;
 }
 
 /**
@@ -127,6 +201,9 @@ interface LaidInboxMessage<Item> {
  * `inboxMessageId`), which stands as that row: a row of `held`, every chat
  * row the reader holds of the thread, `messages` where it names none, so a
  * card that folds a reply out of `messages` draws no copy of it either.
+ * Each member's resolve of an ask without an answer is laid in the same
+ * way, where the resolve was, as an answer would be, the note it carried
+ * drawn with it rather than as a message of its own.
  *
  * Note that the chat's rows and an Inbox thread's messages are both dated by
  * the service's clock, so their `createdAt` compare; a chat row's `seq` is
@@ -150,38 +227,54 @@ export function chatThreadLines<
   const mirrored = new Set(held.flatMap((row) => row.inboxMessageId ?? []));
 
   // Note that the last chat message written by `createdAt`, its time or before, is the one it follows, never one before its ask's own message.
-  const laid = asks.flatMap(({ item, thread }): LaidInboxMessage<Item>[] => {
-    const asked = chatAskMessage(item);
+  const laid = asks.flatMap(
+    ({ item, thread, resolves }): LaidLine<ChatThreadLine<Message, Item>>[] => {
+      const asked = chatAskMessage(item);
 
-    if (asked === undefined) return [];
-    const floor = at.get(asked) ?? -1;
+      if (asked === undefined) return [];
+      const floor = at.get(asked) ?? -1;
 
-    return thread.flatMap((message) =>
-      message.author === INBOX_MESSAGE_AUTHOR.MEMBER && !mirrored.has(message.id)
-        ? [
-            {
-              after: Math.max(
-                floor,
-                messages.findLastIndex((chat) => chat.createdAt <= message.createdAt),
-              ),
-              item,
-              message,
-            },
-          ]
-        : [],
-    );
-  });
+      const afterAt = (createdAt: number) =>
+        Math.max(
+          floor,
+          messages.findLastIndex((chat) => chat.createdAt <= createdAt),
+        );
+
+      const notes = new Set(resolves.flatMap(({ note }) => (note === undefined ? [] : [note.id])));
+
+      const replies = thread.flatMap((message): LaidLine<ChatThreadLine<Message, Item>>[] =>
+        message.author === INBOX_MESSAGE_AUTHOR.MEMBER &&
+        !mirrored.has(message.id) &&
+        !notes.has(message.id)
+          ? [
+              {
+                after: afterAt(message.createdAt),
+                createdAt: message.createdAt,
+                id: message.id,
+                line: { kind: CHAT_THREAD_LINE.INBOX, item, message },
+              },
+            ]
+          : [],
+      );
+
+      const resolved = resolves.map(
+        (resolve): LaidLine<ChatThreadLine<Message, Item>> => ({
+          after: afterAt(resolve.at),
+          createdAt: resolve.at,
+          id: resolve.id,
+          line: { kind: CHAT_THREAD_LINE.RESOLVED, item, resolve },
+        }),
+      );
+
+      return [...replies, ...resolved];
+    },
+  );
 
   // Note that the lines following one chat message keep the order they were written in.
   const following = new Map<number, ChatThreadLine<Message, Item>[]>();
 
-  for (const { after, item, message } of laid.toSorted((one, other) =>
-    inboxThreadOrder(one.message, other.message),
-  )) {
-    following.set(after, [
-      ...(following.get(after) ?? []),
-      { kind: CHAT_THREAD_LINE.INBOX, item, message },
-    ]);
+  for (const { after, line } of laid.toSorted(inboxThreadOrder)) {
+    following.set(after, [...(following.get(after) ?? []), line]);
   }
 
   const inboxAfter = (index: number) => following.get(index) ?? [];
@@ -211,7 +304,29 @@ export interface ChatThreadReplies {
   readonly repliers: readonly ChatThreadReplier[];
 }
 
-/** The replier of one line of a thread; none for an Inbox message whose member's account is gone. */
+/** A resolve as a client draws it among a thread's messages, the classic Inbox's own line (`inboxEventShown`): the resolver by name, "resolved this without an answer", and when, under the resolve's own row id. */
+export function chatResolveShown(
+  resolve: ChatAskResolve,
+  names: InboxEventNames,
+): InboxThreadEventShown {
+  return inboxEventShown(
+    {
+      kind: INBOX_THREAD_EVENT.RESOLVED,
+      key: resolve.id,
+      closer: resolve.closer,
+      note: resolve.note,
+      at: resolve.at,
+    },
+    names,
+  );
+}
+
+/** When a line of a thread was written: its message's time, or its resolve's. */
+function chatThreadLineAt(line: ChatThreadLine<{ readonly createdAt: number }, unknown>): number {
+  return line.kind === CHAT_THREAD_LINE.RESOLVED ? line.resolve.at : line.message.createdAt;
+}
+
+/** The replier of one line of a thread; none for an Inbox message whose member's account is gone, or a resolve whose resolver is not named. */
 function replierOf(
   line: ChatThreadLine<
     {
@@ -222,6 +337,14 @@ function replierOf(
     unknown
   >,
 ): ChatThreadReplier | undefined {
+  if (line.kind === CHAT_THREAD_LINE.RESOLVED) {
+    const { closer } = line.resolve;
+
+    return closer?.name === undefined
+      ? undefined
+      : { kind: MANAGER_CHAT_AUTHOR.PERSON, userId: closer.userId, name: closer.name };
+  }
+
   if (line.kind === CHAT_THREAD_LINE.INBOX) {
     const { member } = line.message;
 
@@ -243,7 +366,8 @@ function replierOf(
  * its chat replies and the answers its asks were given in the Inbox, so the
  * count is what the reader finds open beside it and an answer's writer
  * stands among the faces, as Slack's thread bar counts and faces every
- * reply. `replies` are the thread's chat replies, oldest first, without its
+ * reply. A member's resolve of an ask without an answer stands where its
+ * answer would, so it counts as one and its resolver stands among them too. `replies` are the thread's chat replies, oldest first, without its
  * root, and `asks` the asks its root and replies carry, with their Inbox
  * threads.
  */
@@ -260,8 +384,10 @@ export function chatThreadReplies<
 >(replies: readonly Message[], asks: readonly ChatThreadAsk<Item>[]): ChatThreadReplies {
   // Note that a member's message there that answers nothing stands only as the chat row mirroring it, as the tab lays it.
   const lines = chatThreadLines(replies, asks).filter(
-    (line) => line.kind === CHAT_THREAD_LINE.CHAT || line.message.answers !== undefined,
+    (line) => line.kind !== CHAT_THREAD_LINE.INBOX || line.message.answers !== undefined,
   );
+
+  const times = lines.map(chatThreadLineAt);
 
   const seen = new Set<string>();
   const repliers: ChatThreadReplier[] = [];
@@ -283,8 +409,7 @@ export function chatThreadReplies<
 
   return {
     count: lines.length,
-    lastAt:
-      lines.length === 0 ? undefined : Math.max(...lines.map((line) => line.message.createdAt)),
+    lastAt: times.length === 0 ? undefined : Math.max(...times),
     repliers,
   };
 }

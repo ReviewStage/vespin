@@ -18,9 +18,11 @@ env:
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
 # Note that each launch waits up to half a minute for its first words,
 # because a loaded runner has taken longer than Maestro's own wait to bring
-# the app to the front.
+# the app to the front. The page is known by its last row, the working line,
+# since it opens at its end, which on the folded iPhone Duo's short window
+# leaves the last turn's ask above the fold (run 46764403329).
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting on you · 1 approval"
     timeout: 30000
 # The card offers Merge beside Review, which asks first. Note that the
 # transcript is dragged at three quarters across the screen rather than at
@@ -211,12 +213,28 @@ env:
 # its line, opens the agent, never the pull request.
 - tapOn: "Build teammate invitations"
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting on you · 1 approval"
     timeout: 30000
 - assertNotVisible: "Ready to merge"
-- tapOn:
-    text: "Back"
-    optional: true
+# Note that the page is gone back from by its back button's id where it has
+# one, because the folded Duo draws it as a bare chevron in its side rail,
+# which no "Back" names, so the page stayed (run 46778043561); a window that
+# draws none, as an iPad's split view, is left as it stands.
+- runFlow:
+    when:
+      visible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          id: "BackButton"
+- runFlow:
+    when:
+      notVisible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          text: "Back"
+          optional: true
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "Agents"
@@ -333,7 +351,9 @@ env:
 # now checked and its author left out, and its "+ Label" the repository's
 # labels, as the panel's pickers do.
 - tapOn: "Reviewer"
-- assertVisible: "web-team"
+# Note that a team's row is read as its name and the word "Team" under it,
+# so its name is found as where the row's words start.
+- assertVisible: "web-team.*"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-reviewer-picker
 - runFlow:

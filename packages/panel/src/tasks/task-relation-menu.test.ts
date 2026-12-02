@@ -11,6 +11,7 @@ import {
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
+import { withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import type { TaskRelationAsk, TaskRelationDoor } from "./task-relation-menu.js";
 import { TaskStandingChips } from "./task-standing.js";
@@ -81,11 +82,13 @@ function head(door: TaskRelationDoor, task: Task = TASK): (ask: TaskRelationAsk)
   return (ask) =>
     act(() =>
       root.render(
-        createElement(TaskStandingChips, {
-          task,
-          onSet: undefined,
-          relations: { ...door, ask },
-        }),
+        withQueryClient(
+          createElement(TaskStandingChips, {
+            task,
+            onSet: undefined,
+            relations: { ...door, ask },
+          }),
+        ),
       ),
     );
 }
