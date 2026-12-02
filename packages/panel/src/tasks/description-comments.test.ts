@@ -2228,17 +2228,21 @@ test("a picture a comment's words name is drawn where its marker stands, and its
       ?.click(),
   );
 
-  for (let round = 0; round < 4; round += 1) await act(() => Promise.resolve());
+  const wordsSelector = `.comment-card[data-thread="${ID.OPEN}"] .comment-entry .comment-words`;
+
+  // Note that the picture's read reaches the card on TanStack Query's notify timer, a tick after it lands, so the test waits for the picture itself.
+  await vi.waitFor(() =>
+    assert.ok(
+      container.querySelector(`${wordsSelector} button[aria-label="Open Picture 1"]`),
+      "the picture stands in the words",
+    ),
+  );
 
   const entry =
     container.querySelector(`.comment-card[data-thread="${ID.OPEN}"] .comment-entry`) ??
     assert.fail("no comment");
 
   const words = entry.querySelector(".comment-words") ?? assert.fail("no words");
-  assert.ok(
-    words.querySelector('button[aria-label="Open Picture 1"]'),
-    "the picture stands in the words",
-  );
   assert.ok(!words.textContent?.includes("[Picture 1]"));
   assert.ok(
     words.textContent?.includes("a broken source"),

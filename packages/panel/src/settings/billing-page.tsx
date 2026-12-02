@@ -120,10 +120,13 @@ function UsageSection({ status }: { status: BillingStatusAnswer }): React.JSX.El
 function StatusSection({
   workspace,
   status,
+  readFresh,
   onSetupOpened,
 }: {
   workspace: Workspace;
   status: BillingStatusAnswer;
+  /** The status read again, where the latest read failed and `status` may no longer say whether billing is set up; undefined while it stands read. */
+  readFresh: (() => Promise<BillingStatusAnswer>) | undefined;
   /** Called once Stripe's Checkout has opened, so the page reads the status until setup is recorded. */
   onSetupOpened: () => void;
 }): React.JSX.Element {
@@ -140,15 +143,18 @@ function StatusSection({
       ? undefined
       : { tone: SETTINGS_ROW_STATE.PLAIN, name: WORDS.NOT_SET_UP, line: WORDS.NOT_SET_UP_LINE };
 
+  // Note that a status whose refresh failed may still say setup is missing after Checkout saved the card, so the press reads it again first and opens the Stripe page the fresh status calls for; a read that fails again is the press's refusal.
+  let setupSent = false;
+
   const press = () =>
     void opening
-      .run(() =>
-        (status.setUp ? sendPortal({ workspaceId }) : sendSetup({ workspaceId })).then(
-          () => undefined,
-        ),
-      )
+      .run(async () => {
+        const current = readFresh === undefined ? status : await readFresh();
+        setupSent = !current.setUp;
+        await (current.setUp ? sendPortal({ workspaceId }) : sendSetup({ workspaceId }));
+      })
       .then((opened) => {
-        if (opened && !status.setUp) onSetupOpened();
+        if (opened && setupSent) onSetupOpened();
       });
 
   return (
@@ -197,7 +203,8 @@ export function BillingPage({ workspace }: { workspace: Workspace }): React.JSX.
 
   const status = billing.data;
 
-  if (billing.isError) {
+  // Note that a failed refetch (the read on regained focus) keeps the billing already drawn, so the failure stands only where nothing was ever read.
+  if (status === undefined && billing.isError) {
     return (
       <SettingsSection>
         <ReadFailed
@@ -220,6 +227,11 @@ export function BillingPage({ workspace }: { workspace: Workspace }): React.JSX.
       <StatusSection
         workspace={workspace}
         status={status}
+        readFresh={
+          billing.isError
+            ? () => billing.refetch({ throwOnError: true }).then((read) => read.data ?? status)
+            : undefined
+        }
         onSetupOpened={() => setWaitingSince(Date.now())}
       />
     </Fragment>

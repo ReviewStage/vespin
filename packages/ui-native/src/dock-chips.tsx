@@ -26,7 +26,7 @@ import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { NEW_ITEMS_TOWARD, NewItemsPill } from "./new-above.js";
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLASS_SHADOW_ROOM, GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** What a capsule whose subject is at work now is heard to stand as. */
@@ -40,9 +40,6 @@ const FILE_ADDRESS = "file://";
 
 /** How far the row stands from what it opened, and its capsules from one another. */
 const ROW_GAP = SPACE.TIGHT * 2;
-
-/** How far the row's capsules stand clear of the scroll's edge above and below, so the glass's shadow is never cut. */
-const SHADOW_ROOM = 2;
 
 /** What the press that brings the newest row into view says. */
 const JUMP_TO_LATEST = "Jump to latest";
@@ -223,7 +220,7 @@ export function DockChips({
           spacing={ROW_GAP}
           modifiers={[
             padding({
-              vertical: SHADOW_ROOM,
+              vertical: GLASS_SHADOW_ROOM,
               leading: BAR_MARGIN,
               trailing: atEnd === undefined ? BAR_MARGIN : ROW_GAP,
             }),
@@ -239,7 +236,7 @@ export function DockChips({
   return (
     <VStack spacing={ROW_GAP}>
       {landed === undefined ? null : (
-        <HStack modifiers={[padding({ vertical: SHADOW_ROOM })]}>
+        <HStack modifiers={[padding({ vertical: GLASS_SHADOW_ROOM })]}>
           <Spacer />
           <NewItemsPill
             toward={NEW_ITEMS_TOWARD.DOWN}
@@ -253,7 +250,7 @@ export function DockChips({
         <HStack spacing={0}>
           {capsules}
           {atEnd === undefined ? null : (
-            <HStack modifiers={[padding({ vertical: SHADOW_ROOM, trailing: BAR_MARGIN })]}>
+            <HStack modifiers={[padding({ vertical: GLASS_SHADOW_ROOM, trailing: BAR_MARGIN })]}>
               <JumpToLatest onPress={atEnd.onPress} />
             </HStack>
           )}
