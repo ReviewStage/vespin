@@ -181,13 +181,13 @@ export function PickOption({
 }
 
 /**
- * A menu picker's picked value as its row stands it closed: its head beside
- * its words, `GLYPH_GAP.ROW` apart, or its words alone, in `ink`. Note
- * that it stands in place of the picked option's own label, because a menu
- * picker reads that label into the system's button, which stands an image
- * flush against its words where no symbol's own margins part them, such as
- * a harness's mark or a repository's picture. A glyph stands in its tone's
- * ink where it has one, without the faint glyph a menu draws under it.
+ * A pick row's picked value as it stands closed (`MenuPickRow`'s menu
+ * label): its head beside its words, `GLYPH_GAP.ROW` apart, or its words
+ * alone, in `ink`. Note that it stands in place of the picked option's own
+ * label, because a menu picker reads that label into the system's button,
+ * which stands an image flush against its words, and this even when handed a
+ * `currentValueLabel`. A glyph stands in its tone's ink where it has one,
+ * without the faint glyph a menu draws under it.
  */
 export function PickedValue({
   label,

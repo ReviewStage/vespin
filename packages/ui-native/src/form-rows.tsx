@@ -5,6 +5,8 @@ import {
   DatePicker,
   HStack,
   Image,
+  LabeledContent,
+  Menu,
   Picker,
   SecureField,
   TextField,
@@ -21,6 +23,7 @@ import {
   frame,
   lineLimit,
   listRowBackground,
+  menuIndicator,
   pickerStyle,
   textInputAutocapitalization,
   tint,
@@ -37,7 +40,7 @@ import { dropPictures } from "./interactions.js";
 import { type ChoiceLook, MENU_ICON, markLook } from "./row-menu-model.js";
 import type { PickOption } from "./settings-form.js";
 import { toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
@@ -256,10 +259,17 @@ type PickRowProps = {
 };
 
 /**
- * A choice among many, such as a repository or a model, as the system's menu
- * picker draws it in a Form's row: its name, and what is picked at its end in
- * the muted ink, opening the menu of every option on a press, each led by
- * its glyph where it has one, as the panel's picker leads a permission mode.
+ * A choice among many, such as a repository or a model, in a Form's row: its
+ * name, and what is picked at its end in the muted ink beside the system's
+ * up-and-down chevron, opening the system's menu of every option on a press,
+ * each led by its glyph or its entity's mark where it has one, the picked one
+ * checked, as the panel's picker leads a permission mode. Note that it stands
+ * the system's `Menu` around an inline `Picker` rather than a menu-style
+ * picker, because a menu picker reads its picked value into the system's
+ * button, which stands a mark flush against its words, a harness's mark or a
+ * repository's picture with no symbol's margins worst of all; the menu's own
+ * label draws the value as `PickedValue`, its mark `GLYPH_GAP.ROW` from its
+ * words.
  */
 export function MenuPickRow({ label, options, picked, onPick }: PickRowProps) {
   const colors = useColors();
@@ -275,31 +285,40 @@ export function MenuPickRow({ label, options, picked, onPick }: PickRowProps) {
   const chosen = options.find((option) => option.id === picker.selection);
 
   return (
-    <Picker<string | null>
-      label={label}
-      {...picker}
-      currentValue={
-        chosen === undefined ? undefined : (
-          <PickedValue
-            label={chosen.label}
-            look={optionLook(chosen)}
-            ink={colors.TEXT_MUTED}
-            toneInk={toneInk}
-          />
-        )
-      }
-      modifiers={[pickerStyle("menu"), tint(colors.TEXT_MUTED), listRowBackground(colors.RAISED)]}
-    >
-      {options.map((option) => (
-        <PickedOption
-          key={option.id}
-          label={option.label}
-          value={option.id}
-          look={optionLook(option)}
-          toneInk={toneInk}
-        />
-      ))}
-    </Picker>
+    <LabeledContent label={label} modifiers={[listRowBackground(colors.RAISED)]}>
+      <Menu
+        label={
+          <HStack spacing={GLYPH_GAP.COMPACT}>
+            {chosen === undefined ? null : (
+              <PickedValue
+                label={chosen.label}
+                look={optionLook(chosen)}
+                ink={colors.TEXT_MUTED}
+                toneInk={toneInk}
+              />
+            )}
+            <Image
+              {...glyphImage(GLYPH.MENU_OPENS)}
+              color={colors.TEXT_MUTED}
+              modifiers={[font({ textStyle: "footnote", weight: "semibold" })]}
+            />
+          </HStack>
+        }
+        modifiers={[menuIndicator("hidden"), tint(colors.TEXT_MUTED)]}
+      >
+        <Picker<string | null> label={label} {...picker} modifiers={[pickerStyle("inline")]}>
+          {options.map((option) => (
+            <PickedOption
+              key={option.id}
+              label={option.label}
+              value={option.id}
+              look={optionLook(option)}
+              toneInk={toneInk}
+            />
+          ))}
+        </Picker>
+      </Menu>
+    </LabeledContent>
   );
 }
 
