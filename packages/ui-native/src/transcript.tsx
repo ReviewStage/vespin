@@ -368,23 +368,34 @@ function itemKey(item: TranscriptItem): string {
   return JSON.stringify(item.place satisfies TranscriptPlace);
 }
 
-/** The message id of the reader's own newest line, a line on its way among them; none where they sent none. */
-function newestOwnLine(items: readonly TranscriptItem[]): string | undefined {
-  return items.findLast((item) => item.kind === TRANSCRIPT_ITEM.SAID && !item.received)?.place
-    .message;
+/** The reader's own newest line, a line on its way among them: its message id, and the keys of the rows after it; none where they sent none. */
+function newestOwnLine(
+  items: readonly TranscriptItem[],
+): { readonly id: string; readonly after: readonly string[] } | undefined {
+  const at = items.findLastIndex((item) => item.kind === TRANSCRIPT_ITEM.SAID && !item.received);
+  const line = items[at];
+
+  return line === undefined
+    ? undefined
+    : { id: line.place.message, after: items.slice(at + 1).map(itemKey) };
 }
 
 /**
  * Tells `onSent` each time a line of the reader's own lands as the
  * transcript's newest, as a send of theirs does: never for the lines the
  * transcript opens on or reads in later, nor for an older line of theirs
- * becoming the newest again once a refused one is deleted.
+ * becoming the newest again once a refused one is deleted. Note that a
+ * line laid before a row the list already stood, as a gap's page lays one
+ * the reader sent elsewhere, is one read in, never one sent, so the reader
+ * stays in the history they scrolled to.
  */
 function useOwnSend(items: readonly TranscriptItem[], onSent: () => void): void {
-  const newest = newestOwnLine(items);
+  const newest = useMemo(() => newestOwnLine(items), [items]);
+  const keys = useMemo(() => items.map(itemKey), [items]);
   const hasRows = items.length > 0;
-  // The reader's lines already seen, and whether the list stood rows when it last looked, so the lines it opens on never count as sent.
-  const seen = useRef(new Set(newest === undefined ? [] : [newest]));
+  // The reader's lines already seen, the rows the list stood when it last looked, and whether it stood any, so the lines it opens on never count as sent.
+  const seen = useRef(new Set(newest === undefined ? [] : [newest.id]));
+  const held = useRef(new Set(keys));
   const stood = useRef(hasRows);
   const told = useRef(onSent);
   useEffect(() => {
@@ -392,13 +403,18 @@ function useOwnSend(items: readonly TranscriptItem[], onSent: () => void): void 
   }, [onSent]);
 
   useEffect(() => {
-    const sent = newest !== undefined && stood.current && !seen.current.has(newest);
+    const sent =
+      newest !== undefined &&
+      stood.current &&
+      !seen.current.has(newest.id) &&
+      !newest.after.some((key) => held.current.has(key));
 
-    if (newest !== undefined) seen.current.add(newest);
+    if (newest !== undefined) seen.current.add(newest.id);
+    held.current = new Set(keys);
     stood.current = hasRows;
 
     if (sent) told.current();
-  }, [newest, hasRows]);
+  }, [newest, keys, hasRows]);
 }
 
 type InsetResult = { readonly paddingLeft: number; readonly paddingRight?: number };

@@ -2745,7 +2745,7 @@ function gapItem(below: string, before: GapCursor): TranscriptItem {
   };
 }
 
-/** Each transcript gap's row by the message held past it, over which it stands, as the panel stands it; none for a gap whose message under it is not held, or with none held past it. */
+/** Each transcript gap's row by the message held past it, over which it stands, as the panel stands it; none for a gap whose message under it is not held, or with none held past it. Note that the message under it may be a line that reached a turn while it ran, which stands inside that turn (`arrived`), so the gap stands past the turn. */
 function transcriptGapsOver(
   placed: readonly PlacedMessage[],
   gaps: readonly TranscriptGap[] | undefined,
@@ -2753,7 +2753,11 @@ function transcriptGapsOver(
   const over = new Map<string, TranscriptItem[]>();
 
   for (const gap of gaps ?? []) {
-    const under = placed.findIndex(({ message }) => message.id === gap.below);
+    const under = placed.findIndex(
+      ({ message, arrived }) =>
+        message.id === gap.below || arrived.some((line) => line.id === gap.below),
+    );
+
     const past = under === -1 ? undefined : placed[under + 1];
 
     if (past === undefined) continue;
@@ -2766,11 +2770,16 @@ function transcriptGapsOver(
   return over;
 }
 
-/** Each chat gap's row by the oldest message held over it, as the panel lays it (`messageRowsOf`), oldest gap first; none for a gap with no message held over it. */
+/** A chat's gaps' rows: by the oldest message of the channel held over each, as the panel lays it (`messageRowsOf`), oldest gap first, and after the channel's newest message those with none of the channel's held over them, as where every message newer than a gap is a thread's reply. */
+interface ChatGapsPlaced {
+  readonly over: ReadonlyMap<string, readonly TranscriptItem[]>;
+  readonly after: readonly TranscriptItem[];
+}
+
 function chatGapsOver(
   lines: readonly ManagerChatLine[],
   gaps: readonly ChatGap[] | undefined,
-): ReadonlyMap<string, readonly TranscriptItem[]> {
+): ChatGapsPlaced {
   const waiting = (gaps ?? []).toSorted((one, other) => one.below - other.below);
   const over = new Map<string, readonly TranscriptItem[]>();
 
@@ -2785,7 +2794,7 @@ function chatGapsOver(
     );
   }
 
-  return over;
+  return { over, after: waiting.map((gap) => gapItem(String(gap.below), gap.above)) };
 }
 
 /** The foot under a line the voice said on a call: when it was said, and its words, which Copy and Share take, as the panel's voice line ends (`VoiceLineRow`). */
@@ -3376,7 +3385,7 @@ export function managerChatItems(
   const gaps = chatGapsOver(view.top, reading.chatGaps);
 
   const items = view.top.flatMap((line) => [
-    ...(gaps.get(line.message.id) ?? []),
+    ...(gaps.over.get(line.message.id) ?? []),
     ...(line === fresh ? [newRuleItem(line.message.id)] : []),
     ...chatLineItems(line, view, read, {
       reasons: reading.threadReasons ?? NO_REASONS,
@@ -3394,16 +3403,25 @@ export function managerChatItems(
       (line) =>
         [
           line.message.id,
-          line === fresh || gaps.has(line.message.id) ? { ...line.place, opens: true } : line.place,
+          line === fresh || gaps.over.has(line.message.id)
+            ? { ...line.place, opens: true }
+            : line.place,
         ] as const,
     ),
-    ...sending.map(({ item, place }) => [item.place.message, place] as const),
+    ...sending.map(
+      ({ item, place }, index) =>
+        [
+          item.place.message,
+          index === 0 && gaps.after.length > 0 ? { ...place, opens: true } : place,
+        ] as const,
+    ),
   ]);
 
   const drawn = inRuns(
     [
       ...greetingItems(reading.greeting, reading.managerName),
       ...items,
+      ...gaps.after,
       ...sending.map(({ item }) => item),
     ],
     reading.now,
