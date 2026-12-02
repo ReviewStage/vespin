@@ -450,10 +450,11 @@ test("a Manager the reader pinned stands under Pinned alone, leaving Managers, a
 });
 
 test("the reader's Chief of Staff, pinned before it became one, stands only as the place row at the sidebar's head, the one row marked while its chat is open", async () => {
+  const title = "Ada's Chief of Staff";
   const chief: ListedAgent = {
     ...MANAGER,
     id: "0a1b2c3d-0000-4000-8000-0000000000c5",
-    title: "Ada's Chief of Staff",
+    title,
     managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
     startedBy: { userId: ACCOUNT_ID, name: "Ada" },
   };
@@ -480,7 +481,7 @@ test("the reader's Chief of Staff, pinned before it became one, stands only as t
   await settleQueries();
 
   assert.ok(
-    !container.textContent?.includes(chief.title),
+    !container.textContent?.includes(title),
     "no row but the place row, named by its fixed name, draws the Chief of Staff",
   );
   assert.equal(
