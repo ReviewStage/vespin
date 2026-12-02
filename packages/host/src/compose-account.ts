@@ -183,6 +183,13 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
    * the same eventual guarantee the two forks this replaces already gave
    * `emitSessionReplay` and `settings.emitSettings()`.
    */
+  /**
+   * The header each picture's address was last answered with, so a renewed
+   * ask is told whether the header moved since the one its read was refused
+   * under; dropped as the account signs out, since it is that account's.
+   */
+  const answeredPictures = new Map<string, string>();
+
   const onAccountChange = /* @__PURE__ */ Effect.fnUntraced(function* (
     next: AccountSnapshot,
   ): Effect.fn.Return<void> {
@@ -210,6 +217,8 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
         : previousAccountKey !== nextAccountKey);
 
     previousAccount = next;
+
+    if (!signedIn) answeredPictures.clear();
 
     if (previousAccountKey !== nextAccountKey) settings.forgetAccountPreferenceHydration();
 
@@ -350,27 +359,39 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
    * the system's player plays, where the service keeps one; a picture is
    * answered as it is.
    *
-   * Note that a renewal that left the header as it stood, one that timed out,
-   * was refused, or waited on a closed window, answers no source rather than
-   * that header, as the account's own calls retry a 401 only on a credential
-   * that changed (`accountCall`), because the loader would read the same
-   * refusal under it and the player, already told once, would stand stuck.
+   * Note that a renewed ask is answered by whether the header moved since
+   * the one the picture was last answered with, which is the one the service
+   * refused, rather than by whether this renewal stored a pair: a renewal
+   * another call finished, or one still reading its identity that this ask
+   * joins, already moved it, so no grant is waited on; and one that left it
+   * as it stood, having timed out, been refused, or waited on a closed
+   * window, answers no source rather than that header, as the account's own
+   * calls retry a 401 only on a credential that changed (`accountCall`),
+   * because the loader would read the same refusal under it and the player,
+   * already told once, would stand stuck.
    */
   const pictureSource = (picture: PictureSourceParams): Effect.Effect<PictureSourceView> =>
     Effect.gen(function* () {
       const current = yield* resolvedCredential(session.credential);
       const read = current.authorization ?? (() => Effect.succeed(undefined));
-      const refused = picture.renew === true ? yield* read() : undefined;
+      const uri = `${serviceOrigin}${picturePathOf(picture)}`;
+      const standing = yield* read();
+      const refused = picture.renew === true ? (answeredPictures.get(uri) ?? standing) : undefined;
 
-      if (refused !== undefined) yield* Effect.ignore(current.renew?.() ?? Effect.void);
-      const authorization = yield* read();
+      // Only a header that has not moved since the refusal is renewed.
+      if (refused !== undefined && standing === refused) {
+        yield* Effect.ignore(current.renew?.() ?? Effect.void);
+      }
+
+      const authorization = refused === undefined ? standing : yield* read();
 
       if (authorization === undefined) return PICTURE_SOURCE_SIGNED_OUT;
 
       if (authorization === refused) return PICTURE_SOURCE_UNRENEWED;
+      answeredPictures.set(uri, authorization);
 
       return {
-        uri: `${serviceOrigin}${picturePathOf(picture)}`,
+        uri,
         headers: { authorization, accept: MP4_TYPE },
       };
     });

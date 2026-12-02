@@ -1,4 +1,4 @@
-// compose-account.test.ts -- session replay's answer across an account deletion and a later sign-in, and the account's access across a read and a sign-out, over the desktop's account source; and a browser tab's account steps refused rather than dying, a change during the launch's read heard, and a sign-in's count sent before the tab leaves, over the cookie source. And a picture's source asked renewed, which answers none where the renewal left the header as it stood.
+// compose-account.test.ts -- session replay's answer across an account deletion and a later sign-in, and the account's access across a read and a sign-out, over the desktop's account source; and a browser tab's account steps refused rather than dying, a change during the launch's read heard, and a sign-in's count sent before the tab leaves, over the cookie source. And a picture's source asked renewed, answered by whether the header moved since the one the picture was refused under.
 import assert from "node:assert/strict";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
@@ -276,16 +276,24 @@ it.effect(
 );
 
 it.effect(
-  "a picture's source asked renewed answers no source while the account's renewal times out, never the header the service refused, and the renewed header once it answers",
+  "a picture's source asked renewed answers no source while the account's renewal times out, the header another call renewed it to without a grant of its own, and its own renewed header once the endpoint answers",
   () => {
     /** Whether the token endpoint answers; until it does, each grant runs out its deadline and its resends their window. */
     let answering = false;
+    /** How many grants the endpoint answered, each with a pair of its own. */
+    let granted = 1;
 
-    const unanswered: typeof globalThis.fetch = (input, init) => {
+    const service: typeof globalThis.fetch = (input, init) => {
       const request = new Request(input, init);
 
-      if (answering || request.url !== `${ACCOUNT_BASE_URL}/oauth2/token`) {
-        return accountService(input, init);
+      if (request.url !== `${ACCOUNT_BASE_URL}/oauth2/token`) return accountService(input, init);
+
+      if (answering) {
+        granted += 1;
+
+        return Promise.resolve(
+          jsonResponse({ access_token: `access-${granted}`, refresh_token: `refresh-${granted}` }),
+        );
       }
 
       return new Promise((_, reject) => {
@@ -295,7 +303,7 @@ it.effect(
 
     return Effect.gen(function* () {
       // Note that the renewal runs on a flight of its own, outside this test's services, so it reaches the platform's fetch.
-      vi.spyOn(globalThis, "fetch").mockImplementation(unanswered);
+      vi.spyOn(globalThis, "fetch").mockImplementation(service);
 
       const phone = yield* signedInAccount({
         kernel: hostKernelOver({
@@ -315,34 +323,43 @@ it.effect(
         screensInProcess: true,
       });
 
-      const picture = {
-        owner: PICTURE_OWNER.AGENT,
-        agentId: "agent-1",
-        pictureId: "picture-1",
-        renew: true,
-      } as const;
+      const picture = { owner: PICTURE_OWNER.AGENT, agentId: "agent-1", pictureId: "picture-1" };
+      const uri = `${SERVICE_BASE_URL}/api/agents/agent-1/pictures/picture-1`;
 
-      const asked = yield* Effect.forkChild(phone.acts.ACCOUNT_PICTURE_SOURCE(picture));
-
-      // A minute and more passes, past every send's deadline and the resends' window.
-      for (let second = 0; second < 120 && asked.pollUnsafe() === undefined; second += 1) {
-        yield* Effect.promise(() => nextTurn());
-        yield* TestClock.adjust("1 second");
-      }
-
-      assert.deepEqual(yield* Fiber.join(asked), {
-        failure: PICTURE_SOURCE_FAILURE.UNRENEWED,
+      const under = (token: string) => ({
+        uri,
+        headers: { authorization: `Bearer ${token}`, accept: "video/mp4" },
       });
 
-      // The endpoint answers now, so the next renewal stores a new pair and the picture is read under it.
+      // A renewed ask, with a minute and more passing, past every send's deadline and the resends' window.
+      const renewed = Effect.gen(function* () {
+        const asked = yield* Effect.forkChild(
+          phone.acts.ACCOUNT_PICTURE_SOURCE({ ...picture, renew: true }),
+        );
+
+        for (let second = 0; second < 120 && asked.pollUnsafe() === undefined; second += 1) {
+          yield* Effect.promise(() => nextTurn());
+          yield* TestClock.adjust("1 second");
+        }
+
+        return yield* Fiber.join(asked);
+      });
+
+      assert.deepEqual(yield* phone.acts.ACCOUNT_PICTURE_SOURCE(picture), under("access-1"));
+      assert.deepEqual(yield* renewed, { failure: PICTURE_SOURCE_FAILURE.UNRENEWED });
+
+      // Another call renews the account while the endpoint answers, which then stops answering again.
       answering = true;
-      assert.deepEqual(yield* phone.acts.ACCOUNT_PICTURE_SOURCE(picture), {
-        uri: `${SERVICE_BASE_URL}/api/agents/agent-1/pictures/picture-1`,
-        headers: { authorization: "Bearer access-2", accept: "video/mp4" },
-      });
+      yield* phone.session.token.refreshAccount();
+      answering = false;
+      assert.deepEqual(yield* renewed, under("access-2"));
+
+      // The picture refused under that header renews it itself once the endpoint answers.
+      answering = true;
+      assert.deepEqual(yield* renewed, under("access-3"));
     }).pipe(
       Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())),
-      Effect.provideService(FetchHttpClient.Fetch, unanswered),
+      Effect.provideService(FetchHttpClient.Fetch, service),
       Effect.provide([NodeFileSystem.layer, NodePath.layer]),
     );
   },
