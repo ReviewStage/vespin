@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   CHATGPT_DEVICE_FAILURE_MESSAGE,
   CHATGPT_DEVICE_LOGIN,
+  GEMINI_PLAN_LOGIN,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -89,6 +90,18 @@ const CHATGPT_PLAN: SubscriptionKeySummary = {
   id: "chatgpt-1",
   position: 0,
   email: "ana@work.test",
+};
+
+const GEMINI_PLAN: SubscriptionKeySummary = {
+  provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+  kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+  hint: "Google AI",
+  status: PROVIDER_KEY_STATUS.UNVERIFIED,
+  addedAt: AT,
+  statusAt: AT,
+  forAgents: true,
+  id: "gemini-1",
+  position: 1,
 };
 
 /** The code a Connect Codex start hands out. */
@@ -259,6 +272,15 @@ function answer(request: AnyAct): Promise<FakeActAnswer> {
       return written(held);
     }
 
+    case ACT_KIND.GEMINI_PLAN_START:
+      return Promise.resolve(
+        done({ loginId: "gemini-login", intervalSeconds: 5, expiresAt: AT + 10 * 60 * 1000 }),
+      );
+    // Note that a Google AI plan's login waits on `agy` until it is put away, as one the member never signs in to does.
+    case ACT_KIND.GEMINI_PLAN_WAIT:
+      return new Promise(() => undefined);
+    case ACT_KIND.GEMINI_PLAN_CANCEL:
+      return Promise.resolve(done({ outcome: GEMINI_PLAN_LOGIN.CANCELED }));
     case ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT:
       return Promise.resolve(done({ ...held, resetCredit: RESET_CREDIT_OUTCOME.RESET }));
     default:
@@ -762,6 +784,31 @@ test("an account trying Cursor gets Cursor's card, its Add opening a key's paste
     question().textContent ?? "",
     /Cursor agents won't start without a Cursor API key\./u,
   );
+});
+
+test("an account with Gemini on keeps Google AI plans among its Gemini keys in one order: Add's plan starts agy's login to add one, and a plan's Reconnect starts one in its place", async () => {
+  held = {
+    keys: [
+      { ...ANTHROPIC_KEY, provider: PROVIDER_KEY_PROVIDER.GOOGLE, id: "key-google", position: 0 },
+    ],
+    subscriptions: [GEMINI_PLAN, { ...GEMINI_PLAN, id: "gemini-2", position: 2, addedAt: AT + 1 }],
+  };
+
+  const page = await mount(DESKTOP_CAPABILITIES, experimentsOn(EXPERIMENT.GEMINI));
+
+  const gemini =
+    page.querySelector(`[${SETTINGS_SEARCH_ANCHOR_ATTRIBUTE}="${SETTINGS_SECTION.GEMINI}"]`) ??
+    assert.fail("no Gemini card");
+
+  assert.deepEqual(labels(gemini), ["Gemini", KEY_NAME, "Google AI plan 1", "Google AI plan 2"]);
+
+  await add(page, "Gemini", "Google AI plan");
+  await press(credential(page, "Gemini"), "Cancel");
+  await choose(credential(page, "Google AI plan 2"), "Google AI plan 2", "Reconnect");
+  assert.deepEqual(sentOf(ACT_KIND.GEMINI_PLAN_START), [
+    { add: true },
+    { subscriptionId: "gemini-2" },
+  ]);
 });
 
 test("a saved key's row is drawn from the keys the host holds, the window asking for none of its own", async () => {

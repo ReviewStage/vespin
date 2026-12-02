@@ -1,4 +1,5 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
+import type { InboxCloser } from "@repo/features/inbox-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { type Actor, accountActor, creatorActor, personActor } from "@repo/ui/actor-model";
@@ -159,4 +160,25 @@ export function useCreator(
   const you = account?.status === ACCOUNT_STATUS.SIGNED_IN ? accountActor(account) : undefined;
 
   return creatorActor(task, { ...directory, readerId: directory.readerId ?? readerId }, you);
+}
+
+/**
+ * The closer as the wire names a member: by the name the read gives them,
+ * else the directory's, else, for the reader, by their id alone, which the
+ * line draws as You; none where nobody names them, an account since deleted.
+ */
+export function namedCloser(
+  closer: InboxCloser | undefined,
+  directory: Pick<Directory, "members" | "former" | "readerId">,
+): { readonly userId: string; readonly name: string } | undefined {
+  if (closer === undefined) return undefined;
+  const { userId } = closer;
+  const known = (each: { readonly userId: string }) => each.userId === userId;
+
+  const name =
+    closer.name ?? directory.members?.find(known)?.name ?? directory.former?.find(known)?.name;
+
+  if (name !== undefined) return { userId, name };
+
+  return userId === directory.readerId ? { userId, name: "" } : undefined;
 }

@@ -17,6 +17,7 @@
 import { knownAsk } from "@repo/features/inbox-list-model";
 import { INBOX_MESSAGE_AUTHOR, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import type { ChatAskResolve } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
@@ -34,6 +35,7 @@ import { AnsweredCard } from "./inbox-ask-controls.js";
 import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import type { MessageRemind } from "./inbox-remind.js";
+import { ResolvedComment } from "./inbox-resolved.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
@@ -254,6 +256,36 @@ export function AskAnswerMessage({
         <AnswerHead item={item} message={message} />
         {words}
       </FeedMessage>
+    </InboxPictures>
+  );
+}
+
+/**
+ * A member's resolve without an answer of an ask a Manager's thread or a
+ * feed card carries, laid where it was resolved (`chatThreadLines`), where
+ * an answer would stand (`AskAnswerMessage`), as the classic Inbox's thread
+ * draws it (`ResolvedComment`): the resolver's face and name, "resolved
+ * this without an answer" and when, and the note the close carried under
+ * it, its files read under the ask's own item.
+ */
+export function AskResolvedMessage({
+  item,
+  resolve,
+  images,
+}: {
+  item: InboxItem;
+  resolve: ChatAskResolve;
+  images: InboxImageReads;
+}): React.JSX.Element {
+  return (
+    <InboxPictures itemId={item.id} control={images}>
+      <div className="py-ui-4" data-message-id={resolve.id}>
+        <ResolvedComment closer={resolve.closer} noteId={resolve.note?.id} at={resolve.at}>
+          {resolve.note === undefined ? undefined : (
+            <MessageWords itemId={item.id} message={resolve.note} images={images} />
+          )}
+        </ResolvedComment>
+      </div>
     </InboxPictures>
   );
 }

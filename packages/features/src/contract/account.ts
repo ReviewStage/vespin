@@ -77,6 +77,7 @@ import {
   geminiPlanLoginPollAnswerSchema,
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartAnswerSchema,
+  geminiPlanLoginStartRequestSchema,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
@@ -392,6 +393,8 @@ export const accountContract = {
     .meta(
       openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.ACCOUNT_GEMINI_PLAN_LOGIN }),
     )
+    // Note that a start may send no body, as every client before the plans' shared list does.
+    .input(exactInput(EffectSchema.UndefinedOr(geminiPlanLoginStartRequestSchema)))
     .output(EffectSchema.flip(geminiPlanLoginStartAnswerSchema)),
   pollGeminiPlanLogin: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.QUOTA_EXHAUSTED))

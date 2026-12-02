@@ -74,16 +74,22 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     notVisible: "The task could not be unpinned\\..*"
     timeout: 3000
-# Done from the same menu's Status, as the panel's row menu offers it, asks
-# first in the system's alert, since the task's agent is at work and only the
-# person can decide to stop it; once confirmed, it is refused too: the task
-# stays in the list and the notice says it could not be marked done.
+# Done from the row's status ring, which opens its Status menu as the panel's
+# status chip does, asks first in the system's alert, since the task's agent
+# is at work and only the person can decide to stop it; once confirmed, it is
+# refused too: the task stays in the list and the notice says it could not be
+# marked done. Note that the ring is found inside its row, because every
+# row's ring is heard as Status, the long press menu's Status among them, and
+# a tap on Status over that menu went to the first row's ring behind it, which
+# put the menu away (run 46764081866, iPhone and Duo).
 - runFlow:
-    file: subflows/row-menu.yaml
+    file: subflows/to-row.yaml
     env:
       ROW: Weekly digest email
-      ITEM: Status
-- tapOn: "Status"
+- tapOn:
+    text: "Status"
+    childOf:
+      text: "Weekly digest email"
 - tapOn: "Done"
 - tapOn: "Stop agent"
 - extendedWaitUntil:

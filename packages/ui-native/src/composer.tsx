@@ -41,6 +41,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useWindowDimensions } from "react-native";
 import {
   useAccessibilitySize,
   useReduceMotion,
@@ -62,6 +63,7 @@ import {
   BAR_ROW_SPACING,
   BarHead,
   GlassBar,
+  useKeyboardHeight,
 } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -73,6 +75,7 @@ import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE, ROUND_EDGE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 /** The send button's round, in points. */
 const SEND_SIZE = 32;
@@ -201,8 +204,8 @@ const FIELD_ROW_GAP = BAR_FOOT_GAP;
 /** How far the field's words stand from Send's frame, which stands its round in by less than the row's spacing did. */
 const FIELD_TRAILING = SPACE.TIGHT;
 
-/** The most lines the field grows to before it scrolls its words; fewer at an accessibility size, where six of its lines with the keyboard up left the transcript over it no room. */
-const FIELD_LINES = { REGULAR: 6, LARGE: 3 } as const;
+/** The most lines the field grows to before it scrolls its words; fewer at an accessibility size, where six of its lines with the keyboard up left the transcript over it no room, and one on a box's one line (`useOneLine`), where a line more stood its row behind the keyboard. */
+const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
 
 /** What the + is named by, whether it opens one act or a menu. */
 export const ADD_LABEL = "Add";
@@ -817,7 +820,7 @@ interface ComposerParts {
 }
 
 /** The composer's pieces, the field holding its words and Send sending them. */
-function useComposerParts(props: ComposerProps): ComposerParts {
+function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts {
   const {
     placeholder,
     words: held,
@@ -861,7 +864,8 @@ function useComposerParts(props: ComposerProps): ComposerParts {
   };
 
   const empty = words.trim() === "" && !sendable;
-  const lines = useAccessibilitySize() ? FIELD_LINES.LARGE : FIELD_LINES.REGULAR;
+  const large = useAccessibilitySize();
+  const lines = oneLine ? FIELD_LINES.ONE_LINE : large ? FIELD_LINES.LARGE : FIELD_LINES.REGULAR;
 
   // Note that a press sends what the field holds, once (`pressSend`), read against the words this render drew Send over; words given back are what the field last held, never a paste, so they are read against themselves and stand as words whatever their length.
   const takeFor = (act: ComposerSend) => {
@@ -1271,6 +1275,28 @@ function PillEnd({
 }
 
 /**
+ * Whether a box stands on one line, as the pill does: in a window short of
+ * height, such as an iPhone on its side, while the keyboard stands, where
+ * about a hundred points stand between the screen's bar and the keyboard,
+ * too few for a box's field over its row. Its field holds one line and
+ * scrolls, and the capsules saying where the work runs step aside until the
+ * keyboard goes, the + and the pill's end standing beside the field. Note
+ * that it turns on the window's height and the keyboard alone, never on the
+ * text size, as iOS's vertical size class does.
+ */
+function useOneLine(props: ComposerProps): boolean {
+  const { height } = useWindowDimensions();
+  // Note that the keyboard is read from the system's own, not the dock's overlap (`useDockKeyboard`), since that is handed to the dock's content alone and the bar is not its content.
+  const keyboard = useKeyboardHeight() > 0;
+
+  return (
+    props.look === COMPOSER_LOOK.BOX &&
+    keyboard &&
+    heightClass(height) === WINDOW_SIZE_CLASS.COMPACT
+  );
+}
+
+/**
  * The field's line, the one place the field stands in either look: in the
  * pill, the + before it and the pill's end after it, laid along its last
  * line; in a box, the field alone, its row standing under the line. Note that
@@ -1317,20 +1343,25 @@ function FieldLine({
  */
 export function Composer(props: ComposerProps) {
   const { onDropPictures } = props;
-  const parts = useComposerParts(props);
+  const oneLine = useOneLine(props);
+  // Note that a box on one line stands its field in the pill's slots, the + before it and the pill's end after it, so the same `FieldLine` holds it and its keyboard.
+  const standing = oneLine ? { ...props, look: COMPOSER_LOOK.PILL } : props;
+  const parts = useComposerParts(standing, oneLine);
   // Note that a composer with no row of capsules of its own, such as a Manager thread's, stands Jump to latest in a row of its own over it while the dock's content offers it, so it stands where an agent's page stands it.
   const above = useDockAbove(props.above);
   const box = props.look === COMPOSER_LOOK.BOX;
+  // Note that a box on one line keeps a foot, empty, rather than none, since the bar stands a row with no foot in a shape of its own, and the field moved into it would be drawn anew and let go of the keyboard.
+  const row = oneLine ? null : <ComposerRow props={props} parts={parts} />;
 
   return (
     <GlassBar
       head={props.head}
       heads={props.pills !== undefined}
-      foot={box ? <ComposerRow props={props} parts={parts} /> : undefined}
+      foot={box ? row : undefined}
       above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
     >
-      <FieldLine props={props} parts={parts} />
+      <FieldLine props={standing} parts={parts} />
     </GlassBar>
   );
 }

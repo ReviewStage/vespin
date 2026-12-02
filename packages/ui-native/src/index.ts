@@ -559,6 +559,7 @@ export {
   menuOfGroups,
   menuWithout,
   PATH_PART,
+  ShowSidebarContext,
   SidebarColumn,
   SplitView,
   StackBarMenu,

@@ -175,8 +175,9 @@ export const accountChatGptDeviceLogin = pgTable("account_chatgpt_device_login",
  * `agy`'s own login, which the service runs in a short-lived sandbox of the
  * account's own, keyed by the login. An account holds one at a time: a
  * start drops the others with their sandboxes. The row holds where the login
- * runs (its sandbox and `agy`'s command), whether the code Google showed was
- * handed to `agy`, and how it settled; never the code, the address, or what
+ * runs (its sandbox and `agy`'s command), where the plan it connects lands
+ * (added, or in place of one the account holds), whether the code Google
+ * showed was handed to `agy`, and how it settled; never the code, the address, or what
  * `agy` writes, which the service reads once from the sandbox and seals
  * onto the account's `gemini_plan` row. `outcome` is null while it is
  * pending, so a poll after the one that settled it answers the same. The
@@ -196,6 +197,10 @@ export const accountGeminiPlanLogin = pgTable(
     commandId: text("command_id"),
     /** When the code Google showed was handed to `agy`; null until it was. */
     codeSentAt: timestamptz("code_sent_at"),
+    /** Whether the plan it connects is added at the bottom of the account's order rather than replacing its first; false for a start that named neither, as every client before the plans' shared list sends. */
+    adds: boolean("adds").notNull().default(false),
+    /** The account's plan it connects in place of, by its id; null where it adds one or replaces the first. */
+    replaces: text("replaces"),
     /** How the login settled; null while it is pending. */
     outcome: text("outcome").$type<GeminiPlanLoginSettled>(),
     /** When the login lapses, its sandbox with it. */

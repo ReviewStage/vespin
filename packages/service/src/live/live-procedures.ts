@@ -663,6 +663,8 @@ const syncIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 /** Where a delta read stands for its reader: the settled id, the log's window past the reader's id up to it, and whether the reader is answered whole. */
 interface DeltaStanding {
   readonly settled: number;
+  /** Whether a running transaction held the settled id back as it was read (`SyncStanding.behind`). */
+  readonly heldBack: boolean;
   readonly window: Effect.Success<ReturnType<typeof readSyncWindow>>;
   readonly whole: boolean;
   /** Why it is answered whole; none where it is answered past its id. */
@@ -694,7 +696,7 @@ function wholeBecause(standing: {
 /** Each part as read, carrying where it stands for a reader that follows it by sync id, and, past one, the ids gone from it, the snapshot left out. */
 function syncedParts<Part extends string>(
   queries: Record<Part, SealedLiveQueryWire>,
-  sync: { readonly past?: string; readonly next: string },
+  sync: { readonly past?: string; readonly next: string; readonly heldBack?: true },
   gone: ReadonlyMap<Part, readonly string[]>,
 ): Record<Part, SealedLiveQueryWire> {
   // SAFETY: every part is kept, each with where it stands beside it.
@@ -824,7 +826,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> =
     hostedStoreOrUnavailable(
       Effect.gen(function* () {
-        const { settled } = yield* syncStanding();
+        const { settled, behind } = yield* syncStanding();
 
         const window = yield* readSyncWindow({
           past: from ?? settled,
@@ -850,7 +852,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
           firstPageHeld,
         });
 
-        return { settled, window, whole: because !== undefined, because };
+        return { settled, heldBack: behind > 0, window, whole: because !== undefined, because };
       }),
     );
 
@@ -897,6 +899,8 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   }
 
   const next = String(standing.settled);
+  // Note that an answer says whether a running transaction held its settled id back, because a reader takes an id that stands still as a stall only then, not when nothing was written.
+  const heldBack = standing.heldBack ? ({ heldBack: true } as const) : undefined;
 
   if (standing.whole && paged && delta.page !== undefined) {
     return yield* pagedParts(delta.page, params, standing.settled, undefined);
@@ -908,14 +912,14 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
     if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
     const read = yield* readParts(statements.value, (sealer) => sealer.rows);
 
-    return { ...read, queries: syncedParts(read.queries, { next }, new Map()) };
+    return { ...read, queries: syncedParts(read.queries, { next, ...heldBack }, new Map()) };
   }
 
   const { read, gone } = Option.isSome(narrowed)
     ? narrowed.value
     : yield* narrowedParts<Read>(delta, params, standing.window.rows);
 
-  const queries = syncedParts(read.queries, { past: String(past), next }, gone);
+  const queries = syncedParts(read.queries, { past: String(past), next, ...heldBack }, gone);
 
   return {
     ...read,

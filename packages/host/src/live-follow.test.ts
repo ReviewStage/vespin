@@ -582,3 +582,58 @@ it.effect(
       yield* Fiber.interrupt(following);
     }),
 );
+
+it.effect.each([
+  {
+    heldBack: undefined,
+    asksWhole: false,
+    standing: "nothing held back, as a database nothing writes to",
+  },
+  { heldBack: true as const, asksWhole: true, standing: "a running transaction holding it back" },
+])(
+  "a sync id that stands still for 30 s with $standing is asked whole: $asksWhole",
+  ({ heldBack, asksWhole }) =>
+    Effect.gen(function* () {
+      const foreground = yield* testForegroundClock;
+      const asked: (string | undefined)[] = [];
+
+      const read: SealedRead<Part> = {
+        url: LIVE_POLL_URL,
+        queries: {
+          left: {
+            ...sealed("left"),
+            rows: [],
+            sync: { next: "10", ...(heldBack && { heldBack }) },
+          },
+          right: {
+            ...sealed("right"),
+            rows: [],
+            sync: { next: "10", ...(heldBack && { heldBack }) },
+          },
+        },
+      };
+
+      // Note that every poll is held its 25 s and answers with nothing moved, the settled id standing where it was.
+      const poll = (_after: string | undefined, _cursor?: string, sync?: string) =>
+        Effect.gen(function* () {
+          asked.push(sync);
+          yield* Effect.sleep(Duration.seconds(25));
+
+          return read;
+        });
+
+      const following = yield* Effect.forkChild(
+        followTakingRows<Part, unknown>({ poll }, read, Schema.Unknown, () => Effect.void),
+      ).pipe(Effect.provideService(ForegroundClock, foreground));
+
+      for (let held = 0; held < 4; held += 1) {
+        yield* settled;
+        yield* TestClock.adjust(Duration.seconds(26));
+      }
+
+      yield* settled;
+
+      assert.equal(asked.includes(undefined), asksWhole);
+      yield* Fiber.interrupt(following);
+    }),
+);

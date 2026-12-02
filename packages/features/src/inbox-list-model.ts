@@ -2481,7 +2481,10 @@ export interface InboxEventNames {
 }
 
 /** One line as a client draws it: a member's close under their name, an agent's withdrawal or replacement under the agent's, in the panel's words. */
-function eventShown(line: InboxThreadEventLine, names: InboxEventNames): InboxThreadEventShown {
+export function inboxEventShown(
+  line: InboxThreadEventLine,
+  names: InboxEventNames,
+): InboxThreadEventShown {
   const at = line.at;
   const agent = { name: names.agentName, agent: true };
 
@@ -2532,7 +2535,7 @@ export function inboxThreadEventsShown(
   for (const [after, lines] of inboxThreadEvents(item, item.thread ?? [])) {
     shown.set(
       after,
-      lines.map((line) => eventShown(line, names)),
+      lines.map((line) => inboxEventShown(line, names)),
     );
   }
 

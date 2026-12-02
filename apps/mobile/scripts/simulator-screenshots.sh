@@ -223,9 +223,11 @@ run_maestro() {
         "$3"
 }
 
-# Runs the flows under test on the booted simulator `$1`, its output under
-# `$2`. Note that a flow that fails is not run again: a second run passed a
-# flow that failed now and then, which hid the cause.
+# Runs flows on the booted simulator `$1`, its output under `$2`: those
+# named after it, each as its file under maestro/ is named, or else the flows
+# under test. Note that a flow that fails is not run again, because a second
+# run passed a flow that failed now and then, which hid the cause; the one
+# exception is a flow the app switcher hid, below.
 #
 # Note that named flows run from the whole of maestro/, through a workspace
 # config listing them, rather than as files of their own, because Maestro
@@ -234,13 +236,16 @@ run_maestro() {
 # That config starts as a copy of `maestro/config.yaml`, which a run of
 # every flow reads on its own, so named flows run under the same settings.
 run_suite() {
-    local config=()
-    if ((!all_flows)); then
+    local named=("${@:3}") config=()
+    if ((${#named[@]} == 0 && !all_flows)); then
         ((${#flows[@]} > 0)) || return 0
+        named=("${flows[@]}")
+    fi
+    if ((${#named[@]} > 0)); then
         mkdir -p "$2"
         cp "$APP_DIRECTORY/maestro/config.yaml" "$2/flows.yaml"
         printf 'flows:\n' >>"$2/flows.yaml"
-        printf '  - %s\n' "${flows[@]}" >>"$2/flows.yaml"
+        printf '  - %s\n' "${named[@]}" >>"$2/flows.yaml"
         config=(--config "$2/flows.yaml")
     fi
     maestro --udid "$1" test \
@@ -252,6 +257,70 @@ run_suite() {
         --flatten-debug-output \
         --format junit --output "$2/report.xml" \
         "$APP_DIRECTORY/maestro"
+}
+
+# Prints, one a line, each flow under the output `$1` that failed, by its
+# file under maestro/, as the suite's JUnit report names it, and a line
+# saying so where no report was written. Note that the report is read rather
+# than each flow's steps, because Maestro fails a flow whose driver dropped
+# mid-command with no step marked failed (run 46764196050's iPad navigation).
+failed_flows() {
+    if [[ ! -f "$1/report.xml" ]]; then
+        echo "no report.xml"
+        return 0
+    fi
+    grep -o '<testcase [^>]*>' "$1/report.xml" |
+        grep -v 'status="SUCCESS"' |
+        sed -E 's|.* file="([^"]*/)?([^"/]+)".*|\2|' |
+        sort || true
+}
+
+# Prints, one a line, each flow under the output `$1` whose failed step read
+# SpringBoard's app switcher (`SBSwitcherWindow`) as the screen rather than
+# the app. Note that the switcher is a simulator's state, not the app's: a
+# rotation SpringBoard follows up as an app launches leaves it in front of
+# XCTest's tree though the app stands on screen, and every launch after it,
+# a clean one included, reads it again, so one such flow failed every flow
+# after it on that simulator (run 46763338728's iPad and iPhone Duo shards,
+# 24 and 29 flows).
+switcher_hidden_flows() {
+    local hierarchy
+    for hierarchy in "$1"/debug/*/screen-hierarchy/*.json; do
+        [[ -f "$hierarchy" ]] || continue
+        if grep -q 'SBSwitcherWindow' "$hierarchy"; then
+            printf '%s.yaml\n' "$(basename "$(dirname "$(dirname "$hierarchy")")")"
+        fi
+    done | sort -u
+}
+
+# Runs once more, on the simulator `$1` rebooted in the appearance `$3`, the
+# flows under the output `$2` the app switcher hid, their output under
+# `$2/rerun`, and succeeds where they pass and every failure was one of
+# them. Note that this is the one rerun, because such a flow never reached
+# the app, so its failure says nothing of it, and a reboot is what clears the
+# switcher; a flow that failed on the app's own screen stands failed.
+rerun_switcher_hidden() {
+    local hidden failed count flow named=()
+    hidden=$(switcher_hidden_flows "$2")
+    [[ -n "$hidden" ]] || return 1
+    failed=$(failed_flows "$2")
+    count=$(printf '%s\n' "$hidden" | grep -c .)
+    echo "==> the app switcher hid $count flows; rebooting and running them again: $(printf '%s' "$hidden" | tr '\n' ' ')" >&2
+    # Note that each rerun is counted in the job's summary, by device and
+    # appearance, so a reader sees whether the switcher strands fewer flows
+    # run to run or more.
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        printf '%s, %s: the app switcher hid %s flows, run again after a reboot: %s\n\n' \
+            "$name" "$3" "$count" "$(printf '%s' "$hidden" | tr '\n' ' ')" >>"$GITHUB_STEP_SUMMARY"
+    fi
+    xcrun simctl shutdown "$1"
+    xcrun simctl bootstatus "$1" -b
+    set_appearance "$1" "$3"
+    while IFS= read -r flow; do
+        named+=("$flow")
+    done <<<"$hidden"
+    run_suite "$1" "$2/rerun" "${named[@]}" || return 1
+    [[ "$failed" == "$hidden" ]]
 }
 
 # Runs one round of the notification flow on the booted simulator `$1`, its
@@ -299,15 +368,16 @@ prune_device_logs() {
 }
 
 # Runs the flows under test on the booted simulator `$1`, from a clean app,
-# their output under `$2`, which a run before it is cleared from, then the
-# notification flow where it is under test, and fails where either failed.
+# their output under `$2`, which a run before it is cleared from, in the
+# appearance `$3`, then the notification flow where it is under test, and
+# fails where either failed.
 # Note that the notification flow runs whatever the others did, so its
 # screenshots are kept even where another flow fails.
 run_flows() {
     rm -rf "$2"
     xcrun simctl terminate "$1" "$bundle_id" 2>/dev/null || true
     local failed=0
-    run_suite "$1" "$2" || failed=1
+    run_suite "$1" "$2" || rerun_switcher_hidden "$1" "$2" "$3" || failed=1
     if ((notification)); then
         run_notification_flow "$1" "$2/notification" || failed=1
     fi
@@ -335,7 +405,7 @@ for name in "$@"; do
     for appearance in "${APPEARANCES[@]}"; do
         set_appearance "$udid" "$appearance"
         appearance_output="$device_output/$appearance"
-        if ! run_flows "$udid" "$appearance_output"; then
+        if ! run_flows "$udid" "$appearance_output" "$appearance"; then
             echo "error: the flows failed on $name in $appearance; its output is under $appearance_output" >&2
             failed=1
         fi

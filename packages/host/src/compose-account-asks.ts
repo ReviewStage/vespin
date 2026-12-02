@@ -619,7 +619,7 @@ function actsOf(
     },
     CHATGPT_DEVICE_CANCEL: (login) =>
       Effect.flatMap(asked(client.cancelChatGptDeviceLogin(login)), deviceAnswered),
-    GEMINI_PLAN_START: () => asked(client.startGeminiPlanLogin()),
+    GEMINI_PLAN_START: (start) => asked(client.startGeminiPlanLogin(start)),
     // Note that the login is asked after here until it moves past what the window draws, as Codex's is, so the address arrives and the sign-in lands on one answer each.
     GEMINI_PLAN_WAIT: ({ loginId, intervalSeconds, since }) => {
       const interval = Duration.seconds(intervalSeconds);

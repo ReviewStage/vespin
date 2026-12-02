@@ -1,42 +1,74 @@
 name: iOS simulators
 
 # The iOS app built and driven on the simulators, which only a Mac can do,
-# on every pull request that touches the app, its design system, the brand
-# assets and the pnpm patches its native build takes, or this workflow, and
-# by hand on any branch (`gh workflow run ios-simulators.yml
-# --ref <branch>`). A pull request runs only the flows its change affects,
+# on every pull request into `main` that touches the app, its design system,
+# the brand assets and the pnpm patches its native build takes, or this
+# workflow, and by hand on any branch (`gh workflow run ios-simulators.yml
+# --ref <branch>`). A pull request stacked on another's branch is checked
+# once it targets `main`, as it does when the one beneath it merges, since
+# that is the change it merges as, and a stack's every push otherwise ran a
+# run of its own against GitHub's five macOS runners at once. A pull request
+# runs only the flows its change affects, on only the simulators they need,
 # as `apps/mobile/scripts/affected-flows.sh` chooses them from what it
-# changed (`apps/mobile/maestro/affected-flows.json`), and none where it
-# changed nothing a flow covers, since every flow on every simulator takes
-# hours and each push restarts the run. Its result is reported, not
-# required: a pull request still merges on the Linux checks, which bundle
-# the app with Metro (`export:ios`), and the TestFlight build
-# (`release-ios.yml`) is the native build's gate. The repository is public,
-# so GitHub's macOS runners cost nothing.
+# changed (`apps/mobile/maestro/affected-flows.json`): the iPhone always,
+# the iPad and the Duo only where the change is theirs or touches a native
+# input, and no flow where it changed nothing a flow covers, since every
+# flow on every simulator takes hours and each push restarts the run. Its
+# result is reported, not required: a pull request still merges on the Linux
+# checks, which bundle the app with Metro (`export:ios`), and the TestFlight
+# build (`release-ios.yml`) is the native build's gate. The repository is
+# public, so GitHub's macOS runners cost nothing.
 #
 # Expo generates the native project from `apps/mobile/app.config.ts` and
 # Xcode builds it for the simulator once, in a job of its own, and Maestro
 # runs the flows under `apps/mobile/maestro/` on an iPhone, the iPhone Duo
 # as it boots, folded, and an iPad for the regular-width layout the unfolded
 # Duo shows, since no supported command folds or unfolds the Duo simulator,
-# each on iOS 27.2. Each simulator is pinned to its runtime, because a name
-# alone took the image's first device of that name, which ran iOS 27.0,
-# where the iPad hangs (STAG-7784). Note that no iOS 26 lane runs here: the
-# image carries no iOS 26 runtime, and the 26.5 one `xcodebuild` downloads
-# stalled in its first boot's data migration and failed as a malformed bundle
-# (run 46744569912), so iOS 26 is checked on the Mac mini. Each simulator's
-# flows are split into shards of at most `FLOWS_PER_SHARD`, and each shard
-# is a job of its own, on its own runner and in parallel, because every flow
-# in light and dark on one simulator takes some nine hours, past one job's
-# limit. A shard's screenshots are an
+# each on iOS 27.2, as the map's `simulators` names them. Each simulator is
+# pinned to its runtime, because a name alone took the image's first device
+# of that name, which ran iOS 27.0, where the iPad hangs (STAG-7784). Note
+# that no iOS 26 lane runs here: the image carries no iOS 26 runtime, and
+# the 26.5 one `xcodebuild` downloads stalled in its first boot's data
+# migration and failed as a malformed bundle (run 46744569912), so iOS 26's
+# launches are checked on the Mac mini. A native build is held against iOS
+# 26.5's frameworks instead (`apps/mobile/scripts/ios26-audit.sh`), and
+# fails where it imports a symbol they lack, which would stop the app at
+# launch there. Each simulator's flows are split into shards of at most
+# `FLOWS_PER_SHARD`, and each shard is a job of its own, on its own runner
+# and in parallel, because every flow in light and dark on one simulator
+# takes some nine hours, past one job's limit. A shard's screenshots are an
 # artifact of its own, `mobile-screenshots-<simulator slug>-<shard>`, which
 # `apps/mobile/AGENTS.md` says how to read. The image is GitHub's Xcode 27
 # one, whose label names the Xcode major rather than a macOS version, and
 # which carries the iOS 27.1 runtime the Duo simulator needs; the Xcode
 # point release is pinned below.
+#
+# A pull request whose native inputs match its base's skips the Xcode build:
+# the `build` job hashes them (`@expo/fingerprint`, with
+# `apps/mobile/fingerprint.config.js`), takes the simulator app its base
+# branch built from the same hash, and puts the pull request's JavaScript
+# into it (`apps/mobile/scripts/simulator-bundle.sh`), a few minutes in
+# place of some thirty. A push to `main` that touches those inputs runs the
+# `build` job alone, which builds and keeps the app for that hash where no
+# build of it is kept yet. The app is kept as an artifact rather than in the
+# Actions cache, because the pnpm stores of the pull requests fill that
+# cache past its limit, which evicts its oldest entries within hours.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - apps/mobile/**
+      - packages/brand/**
+      - packages/ui-native/**
+      - patches/**
+      - pnpm-lock.yaml
+      - .github/workflows/ios-simulators.yml
+  # Note that a pull request retargeted onto `main` is `edited`, as one
+  # whose title or description changed is, which the `shards` job skips.
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
     paths:
       - apps/mobile/**
       - packages/ui-native/**
@@ -46,7 +78,7 @@ on:
   workflow_dispatch:
     inputs:
       simulators:
-        description: The simulators to run the flows on, comma-separated, each as `xcrun simctl list devices` names it, pinned to an iOS version after an `@` (`iPhone 18 Pro@27.2`); empty runs the three a pull request runs
+        description: The simulators to run the flows on, comma-separated, each as `xcrun simctl list devices` names it, pinned to an iOS version after an `@` (`iPhone 18 Pro@27.2`); empty runs every one `apps/mobile/maestro/affected-flows.json` names
         type: string
         default: ""
       flows:
@@ -57,17 +89,27 @@ on:
 permissions:
   contents: read
 
+# Note that a push to `main` never cancels the build before it, since each
+# merge would restart a half-hour build and the busiest days would keep none;
+# only the newest push waits behind the running one. Each event queues apart,
+# because a push sharing `main`'s group with a run dispatched there by hand
+# waited out that run's hours of flows, each newer push canceling the one
+# waiting, and kept no build all the while. Note too that an edit of a pull
+# request's title or description takes a group of its own, so the run it
+# starts, which runs nothing, never cancels the pull request's run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.action == 'edited' && !github.event.changes.base && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   XCODE_VERSION: "27.2"
-  SIMULATORS: "iPhone 18 Pro@27.2,iPhone Duo@27.2,iPad Pro 11-inch (M5)@27.2"
 
 jobs:
   shards:
     name: Shards to run
+    # A pull request's edit runs nothing unless it moved the pull request
+    # onto `main`.
+    if: ${{ github.event.action != 'edited' || github.event.changes.base }}
     runs-on: ubuntu-24.04
     outputs:
       list: ${{ steps.list.outputs.list }}
@@ -80,16 +122,26 @@ jobs:
           sparse-checkout: |
             apps/mobile/maestro
             apps/mobile/scripts
+      # The flows under test, into flows.txt, and the simulators they run
+      # on, as this step's `simulators`.
       - id: flows
         env:
           FLOWS: ${{ inputs.flows }}
+          SIMULATORS: ${{ inputs.simulators }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            flows=$(git diff --name-only HEAD^1 HEAD | apps/mobile/scripts/affected-flows.sh 2> notes.txt)
+          simulators=${SIMULATORS:-$(jq -r '[.simulators.devices[].name] | join(",")' apps/mobile/maestro/affected-flows.json)}
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            flows=
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD > changed.txt
+            flows=$(apps/mobile/scripts/affected-flows.sh < changed.txt 2> notes.txt)
+            simulators=$(apps/mobile/scripts/affected-flows.sh --simulators < changed.txt 2> /dev/null)
             {
               echo "### Flows this change runs"
               echo
               echo "${flows:-None: it changed nothing a flow covers.}"
+              echo
+              echo "On: $simulators"
               echo
               sed 's/^/    /' notes.txt
             } >> "$GITHUB_STEP_SUMMARY"
@@ -100,6 +152,7 @@ jobs:
             flows=$(cd apps/mobile/maestro && ls -- *.yaml | sed '/^config\.yaml$/d; s/\.yaml$//' && echo notification)
           fi
           printf '%s\n' "$flows" | tr ',' '\n' > flows.txt
+          echo "simulators=$simulators" >> "$GITHUB_OUTPUT"
       # Each named simulator with its slug, as the screenshot script names
       # its folder (lower case, a space a hyphen, an `@` " iOS "), once for
       # each shard of the flows under test. Note that the flows are dealt
@@ -111,7 +164,7 @@ jobs:
       # three simulators.
       - id: list
         env:
-          SIMULATORS: ${{ inputs.simulators || env.SIMULATORS }}
+          SIMULATORS: ${{ steps.flows.outputs.simulators }}
           FLOWS_PER_SHARD: 20
         run: |
           list=$(jq -nc --arg simulators "$SIMULATORS" --rawfile flows flows.txt --argjson per "$FLOWS_PER_SHARD" '
@@ -133,23 +186,90 @@ jobs:
   build:
     name: Build the app for the simulator
     needs: shards
-    if: ${{ needs.shards.outputs.list != '[]' }}
+    if: ${{ needs.shards.outputs.list != '[]' || github.event_name == 'push' }}
     runs-on: xcode-27
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: ${{ env.XCODE_VERSION }}
       - uses: ./.github/actions/setup
-      - name: Generate the native project and build for the simulator
-        run: apps/mobile/scripts/simulator-build.sh "$RUNNER_TEMP/derived-data"
+      # Note that the name says the app passed the iOS 26.5 check, so no
+      # app kept before that check ran is taken over.
+      - name: Hash the app's native inputs
+        id: native
+        working-directory: apps/mobile
+        run: |
+          hash=$(pnpm exec fingerprint fingerprint:generate --platform ios | jq -r .hash)
+          echo "name=ios-simulator-app-ios26-checked-xcode-$XCODE_VERSION-$hash" >> "$GITHUB_OUTPUT"
+      # The newest app kept under that hash by a run on the base branch (a
+      # pull request's base, else the branch run on), in this repository.
+      # Note that only such a run is trusted, because a pull request's run,
+      # a fork's among them, may upload an artifact of any name it likes.
+      - name: Find the base branch's build of those inputs
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.native.outputs.name }}
+          BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=100" --jq '
+            [.artifacts[] | select((.expired | not)
+              and .workflow_run.head_branch == $ENV.BRANCH
+              and .workflow_run.head_repository_id == .workflow_run.repository_id)]
+            | first | .workflow_run.id // empty')
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ -n "$run" ]; then
+            echo "Reusing the build of $NAME from run $run"
+          else
+            echo "No build of $NAME on $BRANCH: building it"
+          fi
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        if: ${{ steps.base.outputs.run != '' && github.event_name != 'push' }}
+        with:
+          name: ${{ steps.native.outputs.name }}
+          run-id: ${{ steps.base.outputs.run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/base
       # Note that the app is handed on as a tarball, because an artifact
       # keeps neither a file's mode nor a symbolic link, and the app's
       # executable and frameworks need both.
-      - name: Pack the app
-        run: tar -czf "$RUNNER_TEMP/Vespin.app.tgz" -C "$RUNNER_TEMP/derived-data/Build/Products/Release-iphonesimulator" Vespin.app
+      - name: Put this checkout's JavaScript into the base branch's build
+        if: ${{ steps.base.outputs.run != '' && github.event_name != 'push' }}
+        run: |
+          tar -xzf "$RUNNER_TEMP/base/Vespin.app.tgz" -C "$RUNNER_TEMP/base"
+          apps/mobile/scripts/simulator-bundle.sh "$RUNNER_TEMP/base/Vespin.app" "$RUNNER_TEMP/Vespin.app"
+          tar -czf "$RUNNER_TEMP/Vespin.app.tgz" -C "$RUNNER_TEMP" Vespin.app
+      - name: Generate the native project and build for the simulator
+        if: ${{ steps.base.outputs.run == '' }}
+        run: |
+          apps/mobile/scripts/simulator-build.sh "$RUNNER_TEMP/derived-data"
+          tar -czf "$RUNNER_TEMP/Vespin.app.tgz" -C "$RUNNER_TEMP/derived-data/Build/Products/Release-iphonesimulator" Vespin.app
+      # Only on a native build, since one that took its base's app over
+      # changed no native input, and before the build is kept, so a pull
+      # request never takes over a build that failed it. Note that a
+      # failure skips the flows, since an app iOS 26 cannot launch is to be
+      # fixed first.
+      - name: Check the app against iOS 26.5's frameworks
+        if: ${{ steps.base.outputs.run == '' }}
+        run: apps/mobile/scripts/ios26-audit.sh "$RUNNER_TEMP/derived-data/Build/Products/Release-iphonesimulator/Vespin.app"
+      # Kept from a push or a run by hand, never a pull request's run, so a
+      # pull request into the branch finds it.
+      - name: Keep the build for pull requests
+        if: ${{ steps.base.outputs.run == '' && github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.native.outputs.name }}
+          path: ${{ runner.temp }}/Vespin.app.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ github.event_name != 'push' }}
         with:
           name: mobile-app
           path: ${{ runner.temp }}/Vespin.app.tgz
@@ -160,6 +280,7 @@ jobs:
   mobile:
     name: iOS app on ${{ matrix.label }} (${{ matrix.shard }}/${{ matrix.count }})
     needs: [shards, build]
+    if: ${{ needs.shards.outputs.list != '[]' }}
     runs-on: xcode-27
     strategy:
       fail-fast: false

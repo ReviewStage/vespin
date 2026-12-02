@@ -8,9 +8,10 @@ import { stackScrollEdge } from "./interactions.js";
 /** Whether the stack's bar follows a scroll. */
 export const SCROLL_BAR = {
   /**
-   * A page's own scroll, such as a tab root's feed: the stack's bar follows
-   * it, so a large title collapses into the bar as it scrolls, as Mail's
-   * does, rather than standing over what scrolls under it.
+   * A page's own scroll, such as a tab root's feed or a thread: the stack's
+   * bar follows it, so a large title collapses into the bar as it scrolls,
+   * as Mail's does, and an inline bar draws the system's scroll edge over
+   * what scrolls under it, rather than either standing over it bare.
    */
   FOLLOWS: "follows",
   /**
@@ -55,7 +56,11 @@ export function Scroll({
 }) {
   return (
     <ScrollView
-      modifiers={bar === SCROLL_BAR.FOLLOWS ? [...modifiers, stackScrollEdge()] : [...modifiers]}
+      modifiers={
+        bar === SCROLL_BAR.FOLLOWS
+          ? [...modifiers, stackScrollEdge({ inline: true })]
+          : [...modifiers]
+      }
     >
       {children}
     </ScrollView>
