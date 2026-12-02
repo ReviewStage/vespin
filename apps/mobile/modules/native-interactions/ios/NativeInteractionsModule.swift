@@ -1483,15 +1483,24 @@ private final class KeepsFieldInViewView: UIView {
     guard grew, held, under else { return }
     let target = stands.bottom - list.contentOffset.y - fieldMargin
     var moved = stands.rect.maxY - list.contentOffset.y - target
-    // Note that a floating keyboard the field was pushed past may stand over where the lift would land it, so the field is lifted over the keyboard there, which scrolls with the offset.
-    if let covering = keyboardFrame(in: list), stands.rect.intersects(covering.offsetBy(dx: 0, dy: moved)) {
-      moved = max(moved, stands.rect.maxY + fieldMargin - covering.minY)
-    }
     let top = -list.adjustedContentInset.top
     let bottom = max(top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
+    let now = list.contentOffset.y
+    var offset = min(max(now + moved, top), bottom)
+    // Note that a floating keyboard the field was pushed past may stand over where the lift would land it, which scrolls with the offset: the field is lifted over the keyboard there, or, where the end of the list holds the lift short of it, set in the room under the keyboard, as near its foot as fits.
+    if let covering = keyboardFrame(in: list), stands.rect.intersects(covering.offsetBy(dx: 0, dy: offset - now)) {
+      moved = max(moved, stands.rect.maxY + fieldMargin - covering.minY)
+      offset = min(max(now + moved, top), bottom)
+      if stands.rect.intersects(covering.offsetBy(dx: 0, dy: offset - now)) {
+        let view = list.bounds.height - list.adjustedContentInset.bottom
+        let below = min(max(stands.rect.maxY + fieldMargin - view, top), bottom)
+        if stands.rect.minY >= covering.maxY + below - now { offset = below }
+      }
+    }
     moving = true
-    list.contentOffset.y = min(max(list.contentOffset.y + moved, top), bottom)
+    list.contentOffset.y = offset
     moving = false
+    moved = offset - now
     NSLog("[Vespin] keepsFieldInView moved the offset %.1f pt to keep the focused field over the keyboard", moved)
   }
 }
