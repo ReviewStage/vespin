@@ -25,28 +25,28 @@ export const RowOnSelectionContext = createContext(false);
 /** A word's or a mark's foreground: `ink`, its own, but on the sidebar's focused selection the selection's (`prominentInk`). */
 export function useRowInk(ink: string): readonly ModifierConfig[] {
   return useContext(RowOnSelectionContext)
-    ? [prominentInk(), foregroundStyle(ink)]
+    ? [prominentInk({ color: ink })]
     : [foregroundStyle(ink)];
 }
 
 /** A mark's tint, such as a gauge's: `ink`, its own, but on the sidebar's focused selection the selection's (`prominentInk`). */
 export function useRowTint(ink: string): readonly ModifierConfig[] {
   return useContext(RowOnSelectionContext)
-    ? [prominentInk({ tint: true }), tint(ink)]
+    ? [prominentInk({ color: ink }, { tint: true })]
     : [tint(ink)];
 }
 
 /**
  * A mark's ink as an `Image` takes it: `ink` as its color, or on the
- * sidebar's selection as a modifier after the selection's ink
- * (`prominentInk`), since an image's own color stands innermost and would
- * win over the selection's.
+ * sidebar's selection as a modifier choosing between it and the
+ * selection's ink (`prominentInk`), since an image's own color stands
+ * innermost and would win over the selection's.
  */
 export function useImageInk(ink: string): {
   readonly color: { readonly color?: string };
   readonly modifiers: readonly ModifierConfig[];
 } {
   return useContext(RowOnSelectionContext)
-    ? { color: {}, modifiers: [prominentInk(), foregroundStyle(ink)] }
+    ? { color: {}, modifiers: [prominentInk({ color: ink })] }
     : { color: { color: ink }, modifiers: [] };
 }

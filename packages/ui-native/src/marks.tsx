@@ -657,8 +657,9 @@ export function NeedsYouDot({ count }: { readonly count?: number | undefined } =
       <Circle
         modifiers={[
           frame({ width: dot, height: dot }),
-          ...(onSelection ? [prominentInk()] : []),
-          foregroundStyle(colors.ATTENTION),
+          onSelection
+            ? prominentInk({ color: colors.ATTENTION })
+            : foregroundStyle(colors.ATTENTION),
           accessibilityLabel(NEEDS_YOU.LABEL),
         ]}
       />
@@ -669,10 +670,9 @@ export function NeedsYouDot({ count }: { readonly count?: number | undefined } =
   return (
     <Text
       modifiers={[
-        ...(onSelection ? [prominentInk()] : []),
         font({ textStyle: TYPE_ROLE.COUNT, weight: "semibold" }),
         monospacedDigit(),
-        foregroundStyle(colors.ON_ACCENT),
+        onSelection ? prominentInk({ color: colors.ON_ACCENT }) : foregroundStyle(colors.ON_ACCENT),
         lineLimit(1),
         fixedSize(),
         padding({ horizontal: COUNT_INSET }),

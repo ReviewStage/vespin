@@ -85,6 +85,7 @@ import {
   holdsPlace,
   rowHeard,
   rowMinHeight,
+  sidebarFocus,
   sideMargins,
   stackScrollEdge,
 } from "./interactions.js";
@@ -506,8 +507,8 @@ export function RowList({
       modifiers={[
         listStyle(look),
         scrollContentBackground("hidden"),
-        // Note that the system's sidebar list paints no ground of ours, so it stands clear on the sidebar's glass.
-        ...(sidebar ? [] : listGround(colors)),
+        // Note that the system's sidebar list paints no ground of ours, so it stands clear on the sidebar's glass; its focus state follows where the reader last tapped, so its own selection stands solid while it holds the focus and soft once another column does, as Mail's does (`sidebarFocus`).
+        ...(sidebar ? [sidebarFocus()] : listGround(colors)),
         onGeometryChange(({ width: next }) => setWidth(next)),
         ...(sides > 0 ? [sideMargins(sides)] : []),
         // Note that a row stands on its own padding down to a press's height rather than on iOS 26's taller least row; the sidebar keeps the system's sidebar metrics.

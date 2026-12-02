@@ -511,8 +511,9 @@ export function RowTime({ at, now }: { readonly at: number; readonly now: number
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        ...(onSelection ? [prominentInk()] : []),
-        foregroundStyle(system ? SECONDARY_STYLE : colors.TEXT_MUTED),
+        onSelection
+          ? prominentInk(system ? { secondary: true } : { color: colors.TEXT_MUTED })
+          : foregroundStyle(system ? SECONDARY_STYLE : colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >

@@ -57,7 +57,6 @@ import { type ColumnWidth, listColumnWidth } from "./column-width-model.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, menuActContent, menuLabel } from "./glyph-label.js";
-import { sidebarFocus } from "./interactions.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
 import { MANAGER_FACE_SEAT, ManagerFace, TaskStatusMark } from "./marks.js";
 import type { MenuLead } from "./row-menu-model.js";
@@ -748,8 +747,7 @@ export function SidebarColumn({ view }: { readonly view: ReactNode }) {
 
   return (
     // Note that the sidebar's list takes the brand's selection fill as its tint, which the system's own selection fills with, rather than the ink the screens take, which drew the selection a black capsule over its words; it is the accent in light, and in dark the light theme's darker accent, since the system draws a selected row's words white, which read on the dark accent at about 2:1 (`SELECTION_FILL`).
-    // Note that the system fills the selection with that tint only while the sidebar holds the keyboard focus, and softens it to its gray once another column does, as Mail's does; the sidebar hands the focus to the column a touch lands in, since nothing in a page of ours takes it on its own (`sidebarFocus`).
-    <Host style={{ flex: 1 }} modifiers={[tint(colors.SELECTION_FILL), sidebarFocus()]}>
+    <Host style={{ flex: 1 }} modifiers={[tint(colors.SELECTION_FILL)]}>
       {view}
     </Host>
   );
