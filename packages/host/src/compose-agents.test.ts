@@ -44,7 +44,15 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import { GATEWAY_METHOD } from "@repo/gateway";
 import { ForegroundClock } from "@repo/runtime/effect";
 import { temporaryDirectoryScoped, testForegroundClock } from "@repo/runtime/testing";
-import { type EntityPool, entityPool, type FieldChange, fieldKind, type RowKind } from "@repo/sync";
+import {
+  type EntityPool,
+  entityPool,
+  ephemeral,
+  type FieldChange,
+  fieldKind,
+  NOT_KEPT,
+  type RowKind,
+} from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -4347,6 +4355,7 @@ it.effect(
           });
 
           const old = yield* pool.stand(RETIRED_ITEMS, {
+            kept: ephemeral(NOT_KEPT.HOLDER),
             owns: true,
             redraw: () => Effect.void,
             confirmation: () => undefined,
@@ -4355,6 +4364,7 @@ it.effect(
           yield* old.answer([{ id: HELD_ITEM.id }]);
 
           const threads = yield* pool.stand(INBOX_THREAD, {
+            kept: ephemeral(NOT_KEPT.HOLDER),
             owns: true,
             redraw: () => Effect.void,
             confirmation: () => undefined,

@@ -9,7 +9,7 @@ import {
 } from "@repo/features/inbox-live";
 import { liveRowsInSlices } from "@repo/features/live-read";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
-import type { EntityPool, PoolRead } from "@repo/sync";
+import { type EntityPool, ephemeral, NOT_KEPT, type PoolRead } from "@repo/sync";
 import { Clock, Duration, Effect, Queue, RcMap, type Scope, Stream, SubscriptionRef } from "effect";
 import {
   type AccountWideReads,
@@ -219,6 +219,7 @@ export function accountInboxes(
         const lists = (id: string) => answered?.items.some((entry) => entry.id === id) === true;
 
         const beside: PoolRead<PlacedInboxFields, InboxChange> = {
+          kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => Effect.asVoid(drawn),
           confirmation: () => {
             const handed = wait;

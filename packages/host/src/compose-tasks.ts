@@ -60,7 +60,9 @@ import { pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
   DESCRIPTION_HISTORY_BOUNDS,
+  type DescriptionRevisionAnswer,
   type DescriptionRevisionsAnswer,
+  descriptionRevisionAnswerSchema,
   descriptionRevisionsAnswerSchema,
   isTaskSettled,
   startRelationsOf,
@@ -124,7 +126,10 @@ import {
   anyWrite,
   declaredWrite,
   type EntityPool,
+  ephemeral,
   type FieldChange,
+  keptOf,
+  NOT_KEPT,
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
@@ -178,7 +183,14 @@ import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import {
+  type ExperimentOn,
+  gatedKept,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { heldTaskReads } from "./held-task-reads.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -403,6 +415,8 @@ export interface TasksDependencies {
   recordProductEvent: RecordProductEvent;
   taskListKinds?: TaskListKinds;
   held?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in a workspace, behind which a task's history versions are kept; none keeps none. */
+  instant?: ExperimentOn | undefined;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -552,7 +566,7 @@ function withNewestPage(
 const NOT_RESTORED = { restored: false } as const;
 const RESTORED = { restored: true } as const;
 
-const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40 } as const;
+const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40, REVISIONS: 60 } as const;
 
 function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer) {
   const page = revisions.slice(0, DESCRIPTION_HISTORY_BOUNDS.PAGE);
@@ -574,6 +588,30 @@ function keptHistories(store: HeldKeptStore): HeldKept<string, DescriptionRevisi
     schema: descriptionRevisionsAnswerSchema,
     keptOf: keptHistoryPage,
     rowsOf: (page): DescriptionRevisionsAnswer => page,
+  });
+}
+
+/** One revision of a task's description as the version history reads it, by the task and its number. */
+interface RevisionKey {
+  readonly taskId: string;
+  readonly seq: number;
+}
+
+/**
+ * Each revision of a description read, kept in `store` under its task and
+ * number, the most recently read `KEPT_TASK_READS.REVISIONS`. Note that a
+ * revision never changes once written, so one kept is drawn in place of
+ * asking the service again for as long as it stands kept.
+ */
+function keptRevisions(store: HeldKeptStore): HeldKept<RevisionKey, DescriptionRevisionAnswer> {
+  return keptHeld(store, {
+    read: "taskRevision",
+    version: 1,
+    entries: KEPT_TASK_READS.REVISIONS,
+    keyOf: ({ taskId, seq }: RevisionKey) => JSON.stringify([taskId, seq]),
+    schema: descriptionRevisionAnswerSchema,
+    keptOf: (answer: DescriptionRevisionAnswer) => answer,
+    rowsOf: (answer): DescriptionRevisionAnswer => answer,
   });
 }
 
@@ -790,6 +828,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const linkStandings = yield* heldFetch<typeof LIVE_READ.LINK_STANDINGS, LinkStandingKey>({
+    kept: ephemeral(NOT_KEPT.PENDING),
     empty: NO_KEYS_HELD,
     path: (link) => [link.workspaceId, link.address],
     gate,
@@ -809,7 +848,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (listed) =>
           listed.ok ? Effect.succeed(Option.some(listed.answer)) : unfetched(listed.cause),
       ),
-    kept: dependencies.held === undefined ? undefined : keptRepositoryLists(dependencies.held),
+    kept: dependencies.held === undefined ? NOT_STORED : keptRepositoryLists(dependencies.held),
     refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
   });
@@ -939,8 +978,17 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     follow: followHistory,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HISTORY_FOLLOW),
-    kept: dependencies.held === undefined ? undefined : keptHistories(dependencies.held),
+    kept: dependencies.held === undefined ? NOT_STORED : keptHistories(dependencies.held),
   });
+
+  // Note that a revision is kept behind Instant surfaces in its task's workspace, or in any of the account's where the list holds no such task.
+  const revisions = keptOf(
+    gatedKept(
+      dependencies.held === undefined ? NOT_STORED : keptRevisions(dependencies.held),
+      ({ taskId }) =>
+        dependencies.instant?.(view.tasks.find((task) => task.id === taskId)?.workspaceId) === true,
+    ),
+  );
 
   const decodeBrowserTabs = Schema.decodeUnknownOption(TASK_BROWSER_TABS_READ.rows);
 
@@ -1034,10 +1082,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     follow: followPages,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PAGES_FOLLOW),
-    kept: dependencies.held === undefined ? undefined : keptPages(dependencies.held),
+    kept: dependencies.held === undefined ? NOT_STORED : keptPages(dependencies.held),
   });
 
   const heldBrowserTabs = yield* heldSlice<typeof LIVE_READ.BROWSER_TABS, BrowserTabsOwnerKey>({
+    kept: ephemeral(NOT_KEPT.PRIVATE),
     empty: NO_BROWSER_TABS,
     path: (owner) => [owner.kind, owner.id],
     gate,
@@ -2631,12 +2680,22 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         return page ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
       }),
+    // Note that a revision kept is answered without asking the service, since a revision never changes once written.
     TASKS_REVISION: (read) =>
       Effect.gen(function* () {
+        const key = { taskId: read.taskId, seq: read.seq };
+        const stored = revisions === undefined ? undefined : yield* revisions.loaded(key);
+
+        if (stored !== undefined) return stored;
+
         if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
         const revision = yield* served(client.readRevision(read.taskId, read.seq));
 
-        return revision === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { revision };
+        if (revision === undefined) return { failure: TASK_CALL_FAILURE.UNANSWERED };
+
+        if (revisions !== undefined) yield* revisions.keep(key, { revision });
+
+        return { revision };
       }),
     TASKS_PAGE_SOURCE: (read) =>
       Effect.map(

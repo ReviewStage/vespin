@@ -86,10 +86,12 @@ import {
   type Answered,
   type Confirmation,
   type EntityPool,
+  ephemeral,
   type FieldChange,
   fieldKind,
   type HeldRows,
   KEPT_BY_SCOPE,
+  NOT_KEPT,
   type PoolRead,
   type RowKind,
   scopedCollection,
@@ -622,11 +624,13 @@ export function taskListCollections(
     let coldAgentKeys: readonly string[] = [];
 
     const coldPlans: HeldRows<PlanRow> = yield* pool.stand(PLAN, {
+      kept: ephemeral(NOT_KEPT.PENDING),
       redraw: plansRedraw,
       confirmation,
     });
 
     const coldAgents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
+      kept: ephemeral(NOT_KEPT.PENDING),
       redraw: agentsRedraw,
       confirmation,
     });

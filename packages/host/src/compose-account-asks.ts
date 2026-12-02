@@ -14,16 +14,28 @@ import {
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
+import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
 import type { DevicePresenceAnswer } from "@repo/features/host-wire";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
-import { CHATGPT_DEVICE_LOGIN, type ProviderKeysAnswer } from "@repo/features/provider-key-wire";
+import {
+  CHATGPT_DEVICE_LOGIN,
+  type ProviderKeysAnswer,
+  providerKeysAnswerSchema,
+} from "@repo/features/provider-key-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
-import { declaredWrite, type EntityPool, type WriteDeclaration } from "@repo/sync";
-import { Clock, Duration, Effect, Option, Schedule, type Scope, Semaphore } from "effect";
+import {
+  declaredWrite,
+  type EntityPool,
+  ephemeral,
+  NOT_KEPT,
+  type WriteDeclaration,
+} from "@repo/sync";
+import { Clock, Duration, Effect, Option, Schedule, Schema, type Scope, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   type AccountGateDependencies,
@@ -55,7 +67,14 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import type { HeldKeptStore } from "./held-kept.js";
+import {
+  type ExperimentOn,
+  gatedKept,
+  type HeldKeeping,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
@@ -140,8 +159,8 @@ export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly modelsMoved: Effect.Effect<void>;
   readonly repositoriesMoved?: Effect.Effect<void>;
   readonly held?: HeldKeptStore | undefined;
-  /** Whether the account's Settings writes are drawn at once, as Instant surfaces asks in any of its workspaces; each waits on the service where not. */
-  readonly instant: () => boolean;
+  /** Whether Instant surfaces is on in any of the account's workspaces, behind which its Settings writes are drawn at once and the Settings reads kept here are drawn and written; each waits on the service, and nothing is kept, where not. */
+  readonly instant: ExperimentOn;
 }
 
 export type AccountAsksAgentAct =
@@ -213,6 +232,45 @@ function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
     : { keys: answer.keys, subscriptions: answer.subscriptions };
 }
 
+/** What the account's provider keys keep: the read's own summaries, a hint and a status for each, never a key, which no answer carries. */
+const keptProviderKeysSchema = Schema.Struct({
+  keys: providerKeysAnswerSchema.fields.keys,
+  subscriptions: providerKeysAnswerSchema.fields.subscriptions,
+});
+
+/** What the account's GitHub token keeps: the read's own summary, its login and a hint, never the token, which no answer carries. */
+const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fields.token });
+
+/**
+ * One Settings read of the account's kept in `store` under `read`, whole and
+ * under the account, behind Instant surfaces (`gatedKept`): each is a short
+ * answer, one per account.
+ */
+function keptAccountRead<Rows, Kept>(
+  dependencies: Pick<AccountAsksDependencies, "held" | "instant">,
+  read: string,
+  schema: Schema.Codec<Kept, unknown>,
+  keptOf: (rows: Rows) => Kept,
+  rowsOf: (kept: Kept) => Rows,
+): HeldKeeping<string, Rows> {
+  const store = dependencies.held;
+
+  return gatedKept(
+    store === undefined
+      ? NOT_STORED
+      : keptHeld(store, {
+          read,
+          version: 1,
+          entries: 1,
+          keyOf: (userId: string) => userId,
+          schema,
+          keptOf,
+          rowsOf,
+        }),
+    () => dependencies.instant(),
+  );
+}
+
 function presenceOf(answer: DevicePresenceAnswer, askedAt: number): AppDevicePresence {
   return {
     beats: answer.devices.map(({ deviceId, ageMs }) => ({ deviceId, beatAt: askedAt - ageMs })),
@@ -261,6 +319,8 @@ function liveFollows(
       gate,
       pool,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.MACHINES_FOLLOW),
+      held: dependencies.held,
+      instant: dependencies.instant,
     });
 
     const machineAsks = yield* heldMachineAsks({
@@ -303,6 +363,7 @@ function fetchedPresence(
   const { client, kernel, focus, accountId } = dependencies;
 
   return heldFetch<typeof LIVE_READ.DEVICE_PRESENCE, string>({
+    kept: ephemeral(NOT_KEPT.MOMENT),
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
     gate: gateOf(dependencies),
@@ -334,6 +395,13 @@ function fetchedReads(
     const presence = yield* fetchedPresence(dependencies, asked);
 
     const keys = yield* heldFetch<typeof LIVE_READ.PROVIDER_KEYS, string>({
+      kept: keptAccountRead(
+        dependencies,
+        "providerKeys",
+        keptProviderKeysSchema,
+        (list: AppProviderKeyList) => list,
+        (kept): AppProviderKeyList => kept,
+      ),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
@@ -356,6 +424,13 @@ function fetchedReads(
     });
 
     const token = yield* heldFetch<typeof LIVE_READ.GITHUB_TOKEN, string>({
+      kept: keptAccountRead(
+        dependencies,
+        "githubToken",
+        keptGitHubTokenSchema,
+        (held: AppGitHubToken) => held,
+        (kept): AppGitHubToken => kept,
+      ),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
@@ -370,6 +445,13 @@ function fetchedReads(
     });
 
     const commands = yield* heldFetch<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
+      kept: keptAccountRead(
+        dependencies,
+        "allowedCommands",
+        allowedCommandsAnswerSchema,
+        (list: AppAllowedCommandList) => list,
+        (kept): AppAllowedCommandList => kept,
+      ),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
