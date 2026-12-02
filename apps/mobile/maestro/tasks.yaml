@@ -101,13 +101,8 @@ env:
 # menu does, and a swipe from the trailing edge reveals Mark done; either way
 # the row leaves the list once it is pressed.
 # Note that the menu is waited for by an item only a menu stands, and its
-# Status is taken as the one nearest under its Mark as read or unread,
-# because every row's status ring is heard as Status too, and a tap on
-# Status over the menu went to the first row's ring behind it, which put the
-# menu away (run 46764081866, iPhone and Duo). Neither the last in the tree,
-# which Maestro ranks by place, so a ring under the menu stood last, nor a
-# ring found as its row's child, which went to the row's title (run
-# 46782648274), takes the menu's own.
+# Status is told from the rows' status rings, which are heard as Status too,
+# by `subflows/menu-status.yaml`.
 # Note too that a row may stand below the fold of a short window, the folded
 # iPhone Duo's, so the list is scrolled to it.
 - runFlow:
@@ -116,9 +111,8 @@ env:
       ROW: Launch checklist
       ITEM: Rename
 - takeScreenshot: tasks-menu
-- tapOn:
-    text: "Status"
-    below: "Mark as (un)?read"
+- runFlow:
+    file: subflows/menu-status.yaml
 - tapOn: "Done"
 - assertNotVisible: "Launch checklist"
 # Note that a swipe on a split view's sidebar reads as a tap under Maestro's
@@ -297,11 +291,9 @@ env:
       ROW: Weekly digest email
       ITEM: Mark as read
 # Note that Done is set from the menu's Status, since the panel's row menu
-# offers Mark done only by the row's swipe. Its Status is taken nearest
-# under Mark as read, as above, clear of the rows' rings.
-- tapOn:
-    text: "Status"
-    below: "Mark as (un)?read"
+# offers Mark done only by the row's swipe, taken as above.
+- runFlow:
+    file: subflows/menu-status.yaml
 - tapOn: "Done"
 - assertVisible: "Mark as Done?"
 - assertVisible: "Stop agent"
