@@ -86,7 +86,9 @@ import {
   REVIEWER_KIND,
 } from "@repo/features/pull-request-write-wire";
 import { agentMarkedPullRequest } from "@repo/features/task-agents-model";
+import { TASKS_READ } from "@repo/features/tasks-view";
 import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   askForName,
@@ -134,10 +136,12 @@ import {
   WordsRow,
   WriteNoteRow,
 } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { useFollowedAgent, useShownAgentRead } from "../agents/use-agent.js";
+import { appStateQuery } from "../host/app-state-query.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { usePullRequestDrawnCount } from "../pull-requests/pull-request-drawn.js";
@@ -820,6 +824,11 @@ export function PullRequestScreen() {
   return <PullRequestPage pullRequest={key} agentId={agent} />;
 }
 
+/** Whether the service has answered the task list this session, so which of an agent's pull requests it marks is the service's word, not the phone's kept rows'. */
+function selectTasksListRead(state: AppStateSnapshot): boolean {
+  return state.tasks.listStatus === TASKS_READ.READY;
+}
+
 /**
  * An agent's pull request by the agent and its number, as an older link,
  * handoff, or launch names it (`iosPullRequestRoute`): opened by its
@@ -838,8 +847,10 @@ export function AgentPullRequestScreen() {
   const { agent, settled } = useShownAgentRead(id);
   const lines = useAgentPullRequestLines(id);
 
+  const numbered = lines.filter((each) => each.number === pulled);
   // Note that two of the agent's pull requests may share the number in different repositories, so the one the list marks among them wins, open before merged, as the marked one always did.
-  const line = agentMarkedPullRequest(lines.filter((each) => each.number === pulled));
+  const line = agentMarkedPullRequest(numbered);
+  const { data: listRead } = useQuery({ ...appStateQuery, select: selectTasksListRead });
 
   const resolved = iosAgentPullRequestOf(agent, line, pulled);
 
@@ -850,8 +861,10 @@ export function AgentPullRequestScreen() {
 
   const stands = held !== undefined && held.id === id && held.number === pulled;
 
-  // Note that only a key a line named is held, as React keeps a value from the last render, since one drawn from the agent's own repository before its lines are read may yet move to the line's.
-  if (!stands && line !== undefined && resolved !== undefined) {
+  // Note that only a key a line named is held, as React keeps a value from the last render, since one drawn from the agent's own repository before its lines are read may yet move to the line's; and where the number names more than one of the agent's pull requests, only once the service answered the list, since which of them the phone's kept rows mark may have moved since.
+  const settledLine = line !== undefined && (numbered.length === 1 || listRead === true);
+
+  if (!stands && settledLine && resolved !== undefined) {
     setHeld({ id, number: pulled, key: resolved });
   }
 
