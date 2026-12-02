@@ -341,24 +341,23 @@ export function AgentRun({
   const pressed = useRef<readonly SidebarAgentEntry[]>(entries);
 
   // Note that a move counts the rows drawn, nested ones among them, so a row lands beside the top row it was let go among.
-  const moveAgent = (agentId: string | undefined, to: number) => {
-    const from = entries.findIndex((entry) => entry.agent.id === agentId);
-    const beside = from < 0 ? undefined : movedBeside(depths, from, to);
-    const by = beside === undefined ? undefined : entries[beside];
-    const fromTop = agentId === undefined ? undefined : topAt.get(agentId);
-    const toTop = by === undefined ? undefined : topAt.get(by.agent.id);
+  // Note that a move reads its rows' slots among `rows`, the rows the move was measured on, and stands the two agents it names where they stand now.
+  const moveAmong = (rows: readonly SidebarAgentEntry[], from: number, to: number) => {
+    const beside = movedBeside(rows.map(depthOf), from, to);
+    const moved = rows[from]?.agent.id;
+    const by = beside === undefined ? undefined : rows[beside]?.agent.id;
+    const fromTop = moved === undefined ? undefined : topAt.get(moved);
+    const toTop = by === undefined ? undefined : topAt.get(by);
 
     if (onMove !== undefined && fromTop !== undefined && toTop !== undefined)
       onMove(fromTop, toTop);
   };
 
   const move =
-    onMove === undefined
-      ? undefined
-      : (from: number, to: number) => moveAgent(entries[from]?.agent.id, to);
+    onMove === undefined ? undefined : (from: number, to: number) => moveAmong(entries, from, to);
 
   const drag = useRunRowDrag(
-    onMove === undefined ? undefined : (from, to) => moveAgent(pressed.current[from]?.agent.id, to),
+    onMove === undefined ? undefined : (from, to) => moveAmong(pressed.current, from, to),
     {
       onDropOut:
         onDropOut === undefined
