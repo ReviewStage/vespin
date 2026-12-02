@@ -276,6 +276,9 @@ run_maestro() {
 # after, and a failure is only said, since the suite's own launches wait as
 # they would without it. Note that it runs under the suite's watchdog
 # (`watch_suite`), so a driver that hangs here is stopped as one in a flow is.
+# Note too that a failed warm-up installs the app again where it is gone,
+# because its launch clears the app by reinstalling it, and a stop between
+# the uninstall and the install would leave the suite no app to launch.
 warm_app() {
     echo "==> warming the app's first launch at $(date -u +%H:%M:%S)" >&2
     local warm_output warm watcher status=0
@@ -289,6 +292,10 @@ warm_app() {
     wait "$watcher" 2>/dev/null || true
     if ((status != 0)); then
         echo "warning: the app's first launch was not warmed; the suite's first flow launches it cold" >&2
+        if ! xcrun simctl get_app_container "$1" "$bundle_id" >/dev/null 2>&1; then
+            xcrun simctl install "$1" "$app" ||
+                echo "warning: the app could not be installed again after the warm-up" >&2
+        fi
     fi
     rm -rf "$warm_output"
 }
