@@ -1323,6 +1323,42 @@ it.effect("a task opened again draws its held description before any read of it 
 );
 
 it.effect(
+  "a description read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, and read from the service once in its place though no save since is known",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("tasks-held-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
+
+      const quit = yield* Scope.make();
+      const first = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(quit));
+      const before = yield* subject(service, { held: first.held }).pipe(Scope.provide(quit));
+      yield* first.open("user-dana", opened).pipe(Scope.provide(quit));
+      yield* Effect.scoped(Effect.andThen(before.holdDescription(INVITES), before.settled));
+      yield* Scope.close(quit, Exit.void);
+
+      service.tasks = [task(INVITES, "Teammate invitations", "# Invites, expiring", 11)];
+      // Every read of the description is held from here, as a service that has not answered yet.
+      const answered = yield* Deferred.make<void>();
+      const { open } = service;
+      service.open = (taskId) => Effect.andThen(Deferred.await(answered), open(taskId));
+
+      const second = yield* localCopy(yield* sqliteBackend(root));
+      const after = yield* subject(service, { held: second.held });
+      yield* second.open("user-dana", opened);
+      yield* after.holdDescription(INVITES);
+      yield* after.settled;
+      assert.equal(after.description(INVITES)?.description.body, "# Invites");
+      assert.equal(after.held(INVITES)?.kept, true);
+
+      yield* Deferred.succeed(answered, undefined);
+      yield* after.settled;
+      assert.equal(after.description(INVITES)?.description.body, "# Invites, expiring");
+      assert.equal(after.held(INVITES)?.kept, undefined);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
   "an open is not queued behind the read of a task switched past, whose answer lands on that task's description alone",
   () =>
     Effect.gen(function* () {

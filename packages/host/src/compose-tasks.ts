@@ -36,6 +36,7 @@ import {
   type PageLine,
   type PageOwner,
   type PagePlace,
+  pageLineSchema,
 } from "@repo/features/page-wire";
 import { markedAs, readMarkOf } from "@repo/features/read-mark";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
@@ -53,7 +54,9 @@ import {
 import { pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
+  DESCRIPTION_HISTORY_BOUNDS,
   type DescriptionRevisionsAnswer,
+  descriptionRevisionsAnswerSchema,
   isTaskSettled,
   startRelationsOf,
   TASK_BLOCK_CHANGE,
@@ -166,6 +169,7 @@ import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { heldTaskReads } from "./held-task-reads.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -457,6 +461,8 @@ export interface TasksDependencies {
   recordProductEvent: RecordProductEvent;
   /** The kinds the task list's plans and agents stand in, as the platform keeps them (`taskListKinds`); in memory where none is named. */
   taskListKinds?: TaskListKinds;
+  /** Where the account keeps the held reads a window opened across a launch, a task's description, comments, pages, and history among them; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
 }
 
 /** The kind each part of the task list's read counts its dropped rows as. */
@@ -657,21 +663,69 @@ function relationDrawn(change: RelationChange): (row: PlanRow) => Partial<PlanRo
  * A task's newest page of history laid over the history held: the page
  * whole, then every older revision held past it, so a version history
  * scrolled back keeps what it read as saves land, and the place the next
- * older page is read from with them.
+ * older page is read from with them. Note that the held revisions are kept
+ * only where the page reaches back to them, because a page whose oldest
+ * revision is newer than every one held, as one over a history kept from an
+ * earlier launch may be, stands past revisions neither holds; the page alone
+ * is drawn then.
  */
 function withNewestPage(
   held: DescriptionRevisionsAnswer | undefined,
   page: DescriptionRevisionsAnswer,
 ): DescriptionRevisionsAnswer {
   const oldest = page.revisions.at(-1)?.seq;
+  const newest = held?.revisions[0]?.seq;
 
   if (held === undefined || oldest === undefined || page.earlier === undefined) return page;
+
+  if (newest === undefined || oldest > newest) return page;
   const older = held.revisions.filter((line) => line.seq < oldest);
 
   if (older.length === 0) return page;
   const revisions = [...page.revisions, ...older];
 
   return held.earlier === undefined ? { revisions } : { revisions, earlier: held.earlier };
+}
+
+/** How many tasks keep their history's newest page, and their pages' list, across a launch, the oldest opened let go first. */
+const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40 } as const;
+
+/** What a history keeps across a launch: its newest page alone, and where the next older page is read before it. */
+function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer) {
+  const page = revisions.slice(0, DESCRIPTION_HISTORY_BOUNDS.PAGE);
+  const oldest = page.at(-1);
+
+  if (page.length < revisions.length && oldest !== undefined) {
+    return { revisions: page, earlier: oldest.seq };
+  }
+
+  return earlier === undefined ? { revisions } : { revisions, earlier };
+}
+
+/** Each task's history a window opened, its newest page kept in `store` across a launch. */
+function keptHistories(store: HeldKeptStore): HeldKept<string, DescriptionRevisionsAnswer> {
+  return keptHeld(store, {
+    read: "taskHistory",
+    version: 1,
+    entries: KEPT_TASK_READS.HISTORIES,
+    keyOf: (taskId: string) => taskId,
+    schema: descriptionRevisionsAnswerSchema,
+    keptOf: keptHistoryPage,
+    rowsOf: (page): DescriptionRevisionsAnswer => page,
+  });
+}
+
+/** Each task's pages a window opened, their list kept in `store` across a launch, by the task. */
+function keptPages(store: HeldKeptStore): HeldKept<PageOwnerKey, readonly PageLine[]> {
+  return keptHeld(store, {
+    read: "taskPages",
+    version: 1,
+    entries: KEPT_TASK_READS.PAGES,
+    keyOf: (owner: PageOwnerKey) => owner.id,
+    schema: Schema.Array(pageLineSchema),
+    keptOf: (pages: readonly PageLine[]) => pages,
+    rowsOf: (pages): readonly PageLine[] => pages,
+  });
 }
 
 /**
@@ -1097,6 +1151,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     follow: followHistory,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HISTORY_FOLLOW),
+    kept: dependencies.held === undefined ? undefined : keptHistories(dependencies.held),
   });
 
   const decodeBrowserTabs = Schema.decodeUnknownOption(TASK_BROWSER_TABS_READ.rows);
@@ -1201,6 +1256,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     follow: followPages,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PAGES_FOLLOW),
+    kept: dependencies.held === undefined ? undefined : keptPages(dependencies.held),
   });
 
   /**
@@ -1241,6 +1297,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     accountId: dependencies.accountId,
     gate,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_COMMENTS_FOLLOW),
+    held: dependencies.held,
   });
 
   /** The windows' writes to a task's comments, each drawn over its thread at once; behind a closed gate each answers unanswered, taken back as it is drawn. */
@@ -1271,6 +1328,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       ),
     listed: asListed,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HELD_FOLLOW),
+    held: dependencies.held,
   });
 
   /** Each edit's waits for its transaction, on its task's record and on the list, by the task, a newer edit's replacing an older one's. */

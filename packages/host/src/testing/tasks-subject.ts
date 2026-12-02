@@ -121,6 +121,7 @@ import {
   type TASKS_FOLLOWS,
   WORKSPACE_ACTS,
 } from "../contract/index.js";
+import type { HeldKeptStore } from "../held-kept.js";
 import { type ActHandler, ActRefused, type HostActTable } from "../host-acts.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import { windowFocus } from "../window-focus.js";
@@ -1713,6 +1714,8 @@ export function subject(
     pool?: EntityPool;
     /** The account's models asked again, as the agents' composer asks them; nothing where none is named. */
     modelsMoved?: Effect.Effect<void>;
+    /** Where the account keeps its held reads across a launch; nothing kept where none is named. */
+    held?: HeldKeptStore;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1779,6 +1782,7 @@ export function subject(
       focus,
       pool,
       offlineRefused: { clear: () => undefined },
+      held: options.held,
     }).pipe(Effect.provide(noNetwork));
 
     // Note that the workspaces are composed beside the tasks as the host composes them (`compose-host.ts`).

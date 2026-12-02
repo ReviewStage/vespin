@@ -20,6 +20,7 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   AskNote,
   AttachedPictures,
@@ -67,8 +68,7 @@ import {
   useCommentReply,
   useCommentSettle,
   useCommentStart,
-  useTaskComments,
-  useTaskCommentsHeld,
+  useTaskCommentsRead,
   useTaskCommentsRetry,
 } from "../tasks/use-comments.js";
 import { useStandingPageThread } from "../tasks/use-page-comments.js";
@@ -298,10 +298,23 @@ export function useCommentDraftsSignOut(signedIn: boolean): void {
   }, [signedIn]);
 }
 
+/** The block a new comment's route names, by its Markdown offsets and the words it quotes; none where the route names no offsets. */
+function routedBlock(from: string, to: string, quote: string): StartSpan | undefined {
+  const start = Number(from);
+  const end = Number(to);
+
+  if (from === "" || to === "" || !Number.isInteger(start) || !Number.isInteger(end)) {
+    return undefined;
+  }
+
+  return { from: start, to: end, quote };
+}
+
 /**
- * What a new comment's page shows where it has no block to answer: the
- * spinner while the description is first read, its failure with Try again
- * where the read failed, and that the block has no words once it's read.
+ * What a new comment's page shows where it has no block to answer: that the
+ * block has no words where the description is held and holds none there,
+ * its failure with Try again where it was never read and its read failed,
+ * and the spinner while it is first read with no block the route names.
  */
 function BlockState({ overview }: { readonly overview: TaskOverview | undefined }) {
   if (overview?.document !== undefined) {
@@ -327,25 +340,28 @@ function BlockState({ overview }: { readonly overview: TaskOverview | undefined 
 /**
  * What a thread's page draws where it holds no thread: the task's own
  * missing state while the task is not held (`TaskMissing`); reading while
- * its comments are on their way; their read's failure with Try again; and
- * Comment not found only once they are read and hold no such thread, so a
- * thread opened from a link never says it is gone before its read lands.
+ * its comments are on their way, those the phone kept among them, since a
+ * thread started since they were kept is not among them; their read's
+ * failure with Try again where none were ever held; and Comment not found
+ * only once the service answered them with no such thread, so a thread
+ * opened from a link never says it is gone before its read lands.
  */
 function ThreadMissing({
   taskId,
   pageId,
   overview,
+  comments,
 }: {
   readonly taskId: string;
   readonly pageId: string | undefined;
   readonly overview: TaskOverview | undefined;
+  readonly comments: HeldRead<readonly DescriptionCommentThread[]>;
 }) {
-  const held = useTaskCommentsHeld(overview?.task.id, pageId);
-  const retry = useTaskCommentsRetry(overview?.task.id, pageId);
+  const retry = useTaskCommentsRetry(taskId, pageId);
 
   if (overview === undefined) return <TaskMissing taskId={taskId} notFound={WORDS.NOT_FOUND} />;
 
-  if (retry !== undefined) {
+  if (comments.standing === HELD_STANDING.NEVER_FAILED) {
     return (
       <EmptyState
         title={COMMENTS_UNREAD}
@@ -356,7 +372,9 @@ function ThreadMissing({
     );
   }
 
-  if (!held) return <EmptyState title={READING_COMMENTS} symbol={GLYPH.COMMENT} loading />;
+  if (comments.standing !== HELD_STANDING.LIVE) {
+    return <EmptyState title={READING_COMMENTS} symbol={GLYPH.COMMENT} loading />;
+  }
 
   return <EmptyState title={WORDS.NOT_FOUND} symbol={GLYPH.NOT_FOUND} />;
 }
@@ -432,8 +450,8 @@ function CommentThread({
   const overview = useTaskOverview(taskId);
   // Note that a link opens on the tabs under the sheet, closing it, since a push from inside the sheet would stand the tabs again inside it.
   const openLink = useOpenLink(overview?.task.workspaceId, LINK_OPENS.OUT_OF_SHEET);
-  const threads = useTaskComments(overview?.task.id, pageId);
-  const thread = threads.find((each) => each.id === id);
+  const comments = useTaskCommentsRead(overview?.task.id, pageId);
+  const thread = heldValue(comments)?.find((each) => each.id === id);
   const reply = useCommentReply(taskId, id);
   const media = useCommentMedia(overview?.task.id, thread);
   const settle = useCommentSettle(taskId);
@@ -623,7 +641,7 @@ function CommentThread({
       )}
       {thread === undefined ? (
         <Screen clear={half}>
-          <ThreadMissing taskId={taskId} pageId={pageId} overview={overview} />
+          <ThreadMissing taskId={taskId} pageId={pageId} overview={overview} comments={comments} />
         </Screen>
       ) : threadOpen(thread) || editing !== undefined ? (
         <GlassDock bar={<Composer {...composer} />}>
@@ -654,10 +672,11 @@ function CommentThread({
  * this screen's place at once, as a document's comment opens its thread.
  * A send the service refused opens the field again on its words, with why
  * in its head, where the thread still stands, and says why in the failure
- * notice anywhere else. The block is kept as it stood
- * when the screen first found it, so an edit elsewhere in the description
- * never takes the field away; where the route names no block of the
- * description as read, it says so.
+ * notice anywhere else. The heading and the field stand from the first
+ * frame on the words the route names, before the description is read. The
+ * block is kept as it stood when the screen first found it, so an edit
+ * elsewhere in the description never takes the field away; where the
+ * description held names no such block, it says so.
  */
 export function NewCommentScreen() {
   const {
@@ -722,8 +741,16 @@ function NewComment({
         : selectedSpans.get(selected),
   );
 
+  const routed = useMemo(() => routedBlock(from, to, quote), [from, to, quote]);
+
   if (held === undefined && found !== undefined) setHeld({ text: body, block: found });
-  const block = held?.block;
+
+  // Note that the page and its field stand on the block the route names from the first frame, and the description held, kept or read, only measures it to send, so a description that no longer holds it says so.
+  const block =
+    held?.block ??
+    (overview?.document === undefined && overview?.documentRetry === undefined
+      ? routed
+      : undefined);
 
   // Note that the words selected are let go of as this screen goes, sent, closed, or replaced by their thread, since it took them into its own state as it stood; a refused send reopens on `refusedBlocks` instead.
   useEffect(
@@ -783,7 +810,8 @@ function NewComment({
     autoFocus: true,
     words: start.words,
     onWords: start.onWords,
-    sendable: start.sendable,
+    // Note that Send stands dimmed only while the description is first read, which measures the block it sends.
+    sendable: start.sendable && held !== undefined,
     onSend: send,
     head: fieldHead(start.pictures, startNote),
     dictation: startDictated.dictation,

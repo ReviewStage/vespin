@@ -566,8 +566,12 @@ its messages' words and the names of their files (never a file itself), as the
 Inbox last showed them, so it can draw your Inbox at once when it opens. It
 also keeps the newest messages of the Manager chats and agent transcripts you
 opened most recently, up to 40 of each, as they last showed them, the commands
-and tools an agent ran and what they answered among them, so one opens at once
-while the app asks for what changed. All
+and tools an agent ran and what they answered among them, and, for the tasks
+you opened most recently, each one's description, up to 40, its description's
+comment threads, up to 40, its pages' titles, up to 40, who saved the newest 50
+versions of its description and when, up to 20, and the comment threads of the pages
+you opened most recently, up to 20, as they last showed them, so one opens at
+once while the app asks for what changed. All
 of it is in a local database kept for each account you sign in with,
 `local.sqlite`, which only your user account on the Mac can read. It is not
 encrypted under a key of Vespin's own: like the rest of your files, it is

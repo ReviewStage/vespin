@@ -1,10 +1,14 @@
 import { TASK_COMMENTS_READ, threadsOfLiveRows } from "@repo/features/description-comment-live";
-import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
+import {
+  type DescriptionCommentThread,
+  descriptionCommentThreadSchema,
+} from "@repo/features/description-comment-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { COMMENT_SUBJECT, type TasksCommentsFollow } from "@repo/features/tasks-view";
 import { type EntityPool, fieldKind, type HeldRows } from "@repo/sync";
-import { Data, Effect } from "effect";
+import { Data, Effect, Schema } from "effect";
 import { type AppDescriptionComments, NO_DESCRIPTION_COMMENTS } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -36,7 +40,9 @@ import {
  * the moment it is asked, and stands until that subject's read carries its
  * transaction, through the wait its follow hands, or is taken back where
  * the service refused it. Nothing is drawn of a subject until its read
- * first answers.
+ * first answers, but the threads kept from an earlier launch: each subject
+ * a window opened keeps its threads on disk (`held-kept.ts`), drawn as a
+ * window holds it until its read first answers in their place.
  */
 
 /** A thread as the pool holds it: the wire's thread and the task it is on, by which a subject's read knows a thread made under it. */
@@ -85,6 +91,63 @@ export interface DescriptionCommentReadsDependencies {
   /** Whether the account gate stands open, so a follow may read. */
   readonly gate: () => boolean;
   readonly tell: (held: AppDescriptionComments) => void;
+  /** Where the account keeps each subject's threads a window opened across a launch; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
+}
+
+/** How many tasks' description threads, and how many pages' threads, keep their last read across a launch, the oldest opened let go first. */
+const KEPT_THREADS = { DESCRIPTION: 40, PAGE: 20 } as const;
+
+/** The threads of one subject as they are kept across a launch. */
+const keptThreadsSchema = Schema.Array(descriptionCommentThreadSchema);
+
+/** The threads of one kind of subject, kept in `store` under `read`, by the id `idOf` names it by. */
+function keptThreadsOf(
+  store: HeldKeptStore,
+  read: string,
+  entries: number,
+  idOf: (subject: CommentSubjectKey) => string,
+): HeldKept<CommentSubjectKey, readonly DescriptionCommentThread[]> {
+  return keptHeld(store, {
+    read,
+    version: 1,
+    entries,
+    keyOf: idOf,
+    schema: keptThreadsSchema,
+    keptOf: (threads: readonly DescriptionCommentThread[]) => threads,
+    rowsOf: (threads): readonly DescriptionCommentThread[] => threads,
+  });
+}
+
+/**
+ * Each subject's threads a window opened, kept in `store` across a launch:
+ * a description's under its task, and a page's under the page, each read
+ * apart, so neither's keys are built of the other's.
+ */
+function keptThreads(
+  store: HeldKeptStore,
+): HeldKept<CommentSubjectKey, readonly DescriptionCommentThread[]> {
+  const description = keptThreadsOf(
+    store,
+    "descriptionComments",
+    KEPT_THREADS.DESCRIPTION,
+    (subject) => subject.taskId,
+  );
+
+  const page = keptThreadsOf(
+    store,
+    "pageComments",
+    KEPT_THREADS.PAGE,
+    (subject) => subject.pageId ?? subject.taskId,
+  );
+
+  const kindOf = (subject: CommentSubjectKey) =>
+    subject.pageId === undefined ? description : page;
+
+  return {
+    loaded: (subject) => kindOf(subject).loaded(subject),
+    keep: (subject, threads) => kindOf(subject).keep(subject, threads),
+  };
 }
 
 /**
@@ -183,5 +246,6 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
     gate: dependencies.gate,
     follow,
     tell: dependencies.tell,
+    kept: dependencies.held === undefined ? undefined : keptThreads(dependencies.held),
   });
 }

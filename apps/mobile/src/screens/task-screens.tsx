@@ -125,6 +125,7 @@ import { taskKey } from "@repo/features/workspace-key";
 import { managerChatUnread } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   AGENT_ROW_STATE,
@@ -276,6 +277,7 @@ import {
   threadsOnBlocks,
   useCommentSettle,
   useTaskComments,
+  useTaskCommentsRead,
   useTaskCommentsRetry,
   wordsMarkedOnBlocks,
 } from "../tasks/use-comments.js";
@@ -409,6 +411,9 @@ const STATUS_ORDER: readonly TaskStatus[] = [
 
 /** What parts who created a task from when, on its page. */
 const LINE_PART = " · ";
+
+/** No comment threads held yet. */
+const NO_COMMENTS: readonly DescriptionCommentThread[] = [];
 
 /** No parent's sub-tasks stand open, as a section opens. */
 const NONE_OPEN: ReadonlySet<string> = new Set();
@@ -3449,16 +3454,18 @@ export function CommentRow({
  * lists them: the open ones, each a thread's row its list opens, and, where
  * any are resolved, a last row that shows the resolved ones in their place
  * and back, as the panel's Show resolved comments does. Nothing while none
- * stands, and a row that reads them again where their read failed.
+ * stands, and a row that reads them again where their read never answered
+ * and failed, with none kept.
  */
 function OverviewComments({
   overview,
-  threads,
+  comments,
 }: {
   readonly overview: TaskOverview;
-  readonly threads: readonly DescriptionCommentThread[];
+  readonly comments: HeldRead<readonly DescriptionCommentThread[]>;
 }) {
   const taskId = overview.task.id;
+  const threads = heldValue(comments) ?? NO_COMMENTS;
   const now = useMinute();
   const pictureOf = useMemberPictures();
   const retry = useTaskCommentsRetry(taskId);
@@ -3486,7 +3493,7 @@ function OverviewComments({
 
   const showingResolved = listed === resolved && resolved.length > 0;
 
-  if (retry !== undefined) {
+  if (comments.standing === HELD_STANDING.NEVER_FAILED) {
     return (
       <ListSection title={WORDS.COMMENTS}>
         <ReadFailedRow words={WORDS.COMMENTS_UNREAD} onRetry={retry} />
@@ -3794,7 +3801,8 @@ function OverviewPage({
   useNoteOpened({ kind: SEARCH_FOUND_KIND.TASKS, id: task.id, workspaceId: task.workspaceId });
   const described = drawn === DESCRIPTION_DRAWN.WHOLE;
 
-  const threads = useTaskComments(task.id);
+  const comments = useTaskCommentsRead(task.id);
+  const threads = heldValue(comments) ?? NO_COMMENTS;
   const editDoor = useEditDescriptionDoor();
 
   // Note that a tap on the words edits the description in place, as the desktop's and Notion's are edited, but for a description too long to lay out whole on each key, which a tap opens in the sheet; the door says whether it may be edited at all.
@@ -3848,7 +3856,7 @@ function OverviewPage({
           onPressBlock={inSheet}
         />
       )}
-      {described ? <OverviewComments overview={overview} threads={threads} /> : null}
+      {described ? <OverviewComments overview={overview} comments={comments} /> : null}
     </RowList>
   );
 }

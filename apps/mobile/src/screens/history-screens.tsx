@@ -19,6 +19,7 @@ import { dayAndTimeText } from "@repo/features/time-format";
 import { readingWords, showMoreWords, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -231,19 +232,21 @@ function History({ taskId: id }: { readonly taskId: string }) {
   };
 
   const now = useMinute();
-  const revisions = history.page?.revisions ?? [];
-  const earlier = history.page?.earlier;
+  const page = heldValue(history.read);
+  const revisions = page?.revisions ?? [];
+  const earlier = page?.earlier;
   const newest = revisions[0]?.seq;
 
+  // Note that the versions draw from what the phone kept of them at once, so only a history it never read stands reading, and only one whose read then failed offers Try again.
   const body =
-    history.read === HISTORY_READ.FAILED ? (
+    history.read.standing === HELD_STANDING.NEVER_FAILED ? (
       <EmptyState
         title={VERSION_HISTORY_WORDS.UNREAD}
         symbol={GLYPH.FAILED}
         readFailed
         retry={history.retry}
       />
-    ) : history.read === HISTORY_READ.READING ? (
+    ) : history.read.standing === HELD_STANDING.NEVER ? (
       <EmptyState title={readingWords("the version history")} symbol={HISTORY_SYMBOL} loading />
     ) : revisions.length === 0 ? (
       <EmptyState title={VERSION_HISTORY_WORDS.NONE} symbol={HISTORY_SYMBOL} />
@@ -464,14 +467,14 @@ function Version({
   return (
     <>
       <Stack.Screen options={{ title: name }} />
-      {/* Note that Restore says what it does in words, as Pages' does, and stands dimmed on the description as it stands, heard as already current, as the panel keeps it, rather than vanishing. */}
+      {/* Note that Restore says what it does in words, as Pages' does, and stands dimmed on the description as it stands, heard as already current, as the panel keeps it, rather than vanishing; it restores by the version's number alone, so it stands from the first frame, before the version's words are read. */}
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           tintColor={colors.TEXT}
           accessibilityLabel={
             current ? VERSION_HISTORY_WORDS.ALREADY_CURRENT : VERSION_HISTORY_WORDS.RESTORE
           }
-          disabled={current || read === undefined || restoring}
+          disabled={current || restoring}
           onPress={restore}
         >
           {RESTORE_BAR}

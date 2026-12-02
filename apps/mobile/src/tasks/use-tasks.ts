@@ -102,6 +102,7 @@ import {
   selectTaskListListed,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldRead, heldValue as valueHeld } from "@repo/host/held-read";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
@@ -1292,22 +1293,22 @@ export function useTaskOverview(
   useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_HELD_FOLLOW]({ taskId: id }));
   useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
 
+  // Note that the description and the pages draw from what the phone kept of them at once, and the service's answer replaces it in place (`heldRead`).
   const { data: held } = useQuery({
     ...appStateQuery,
     select: (state) =>
       taskId === undefined
         ? undefined
         : {
-            document: state[LIVE_READ.HELD_TASK][taskId]?.rows,
-            documentFailed: state[LIVE_READ.HELD_TASK][taskId]?.failed === true,
-            pages: state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId]?.rows,
+            document: heldRead(state[LIVE_READ.HELD_TASK][taskId]),
+            pages: valueHeld(heldRead(state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId])),
           },
   });
 
   // Note that the page reads only the tasks it draws, the task, its parent, its sub-tasks, and those it waits on and holds up, and only their agents and its own agents' pull requests, so a change to any other of the account's tasks or agents, as a working agent's turn makes, draws the page nothing again.
   const heldRow = useTaskRow(listedId);
   const parentId = heldRow?.parentTaskId;
-  const read = held?.document;
+  const read = held === undefined ? undefined : valueHeld(held.document);
   const relatedDocument = read !== undefined && "task" in read ? read.task : undefined;
 
   const { tasks: pageTasks, agents: listedAgents } = usePageRows(
@@ -1366,11 +1367,11 @@ export function useTaskOverview(
       .map((agent) => ({ ...agentLine(agent, waiting.byAgent, pullRequests), waiting: 0 }));
 
     const listedWaiting = agents.reduce((sum, line) => sum + line.waiting, 0);
-    const document = held?.document;
+    const document = held === undefined ? undefined : valueHeld(held.document);
 
-    // Note that a read that failed with a document still held keeps drawing it, as the panel does, so Try again stands only where nothing is.
+    // Note that a read that failed with a document still held, kept or read, keeps drawing it, as the panel does, so Try again stands only where nothing ever was.
     const documentRetry =
-      held?.documentFailed === true && document === undefined
+      held?.document.standing === HELD_STANDING.NEVER_FAILED
         ? () => {
             acts[ACT_KIND.TASKS_HELD_RETRY]({ taskId: task.id }).catch(documentRetryLost);
           }

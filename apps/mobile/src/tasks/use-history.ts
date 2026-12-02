@@ -6,7 +6,9 @@
  * each older page read (`TASKS_REVISIONS`) after it, so a save lands at the
  * head of the list as it lands. A version is read once by its number
  * (`TASKS_REVISION`), and a restore (`TASKS_RESTORE`) arrives in the document
- * as any other save does, at the head of the history.
+ * as any other save does, at the head of the history. The history draws at
+ * once from what the phone kept of it from an earlier launch, its newest
+ * page, and the service's answer replaces it in place (`useHeld`).
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
@@ -14,13 +16,15 @@ import type { DescriptionRevisionsAnswer } from "@repo/features/task-wire";
 import type { TasksRevisionAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectTaskHistory } from "@repo/host/app-state-reads";
+import { type HeldRead, heldValue } from "@repo/host/held-read";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 
-/** Where a read of the history, or of an older page of it, stands. */
+/** Where a read of an older page of the history stands. */
 export const HISTORY_READ = {
   READING: "reading",
   READY: "ready",
@@ -31,10 +35,9 @@ type HistoryRead = (typeof HISTORY_READ)[keyof typeof HISTORY_READ];
 
 /** One task's history as its list draws it. */
 export interface TaskHistory {
-  readonly read: HistoryRead;
-  /** The revisions read, newest first, and where the next older page is read before; none until read. */
-  readonly page: DescriptionRevisionsAnswer | undefined;
-  /** Reads the history again after its read failed. */
+  /** The revisions held, newest first, and where the next older page is read before: kept or read, or why there are none yet. */
+  readonly read: HeldRead<DescriptionRevisionsAnswer>;
+  /** Reads the history again after its read failed with none held. */
   readonly retry: () => void;
   /** Where the older page's read stands, none before one is asked. */
   readonly older: HistoryRead | undefined;
@@ -69,24 +72,14 @@ export function useTaskHistory(taskId: string): TaskHistory {
   const [older, setOlder] = useState<HistoryRead | undefined>(undefined);
   useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_HISTORY_FOLLOW]({ taskId: id }));
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectTaskHistory(taskId), [taskId]),
-  });
+  const read = useHeld(useMemo(() => selectTaskHistory(taskId), [taskId]));
 
   const { data: readerId } = useQuery({
     ...appStateQuery,
     select: (state) => signedInAccountId(state.account),
   });
 
-  const page = held?.rows;
-
-  const read =
-    page !== undefined
-      ? HISTORY_READ.READY
-      : held?.failed === true
-        ? HISTORY_READ.FAILED
-        : HISTORY_READ.READING;
+  const page = heldValue(read);
 
   // Note that the page lands in the history the host holds, so only whether it landed is kept here.
   const readOlder = () => {
@@ -102,7 +95,6 @@ export function useTaskHistory(taskId: string): TaskHistory {
 
   return {
     read,
-    page,
     retry: () => void acts[ACT_KIND.TASKS_HISTORY_RETRY]({ taskId }).catch(retryLost),
     older,
     readOlder,
