@@ -464,11 +464,17 @@ export interface TranscriptReads {
 export interface HeldTranscript {
   readonly rows: () => AppTranscript | undefined;
   readonly answered: (rows: AppTranscript) => Effect.Effect<void>;
+  /** Rows laid from what stands rather than from a page the service answered, which stand as the kept window while that is what they were laid over (`HeldAnswers.redrawn`). */
+  readonly redrawn: (rows: AppTranscript) => Effect.Effect<void>;
 }
 
 /** A transcript's rows as its slice holds them, laid there as they are told. */
 export function heldTranscript(answers: HeldAnswers<AppTranscript>): HeldTranscript {
-  return { rows: answers.rows, answered: (rows) => Effect.sync(() => answers.answered(rows)) };
+  return {
+    rows: answers.rows,
+    answered: (rows) => Effect.sync(() => answers.answered(rows)),
+    redrawn: (rows) => Effect.sync(() => answers.redrawn(rows)),
+  };
 }
 
 /**
@@ -584,7 +590,13 @@ export function keptTranscripts(store: HeldKeptStore): HeldKept<TranscriptKey, A
   return {
     loaded: (key) => (key.callId === undefined ? kept.loaded(key.agentId) : Effect.undefined),
     keep: (key, rows) => (key.callId === undefined ? kept.keep(key.agentId, rows) : Effect.void),
+    forget: (key) => (key.callId === undefined ? kept.forget(key.agentId) : Effect.void),
   };
+}
+
+/** Whether a transcript's read says the account no longer reaches it, which lets go of what the device kept of it at once (`heldSlice`'s `denied`). */
+export function transcriptDenied(rows: AppTranscript): boolean {
+  return rows.failure?.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 }
 
 /**
@@ -668,7 +680,7 @@ function forgetCursor(held: HeldTranscript): Effect.Effect<void> {
     if (rows?.cursor === undefined) return Effect.void;
     const { cursor: _cursor, ...rest } = rows;
 
-    return held.answered(rest);
+    return held.redrawn(rest);
   });
 }
 
@@ -684,7 +696,7 @@ function letGo(held: HeldTranscript): Effect.Effect<void> {
 
     if (rows?.word?.caughtUp !== true) return Effect.void;
 
-    return held.answered({ ...rows, word: { ...rows.word, caughtUp: false } });
+    return held.redrawn({ ...rows, word: { ...rows.word, caughtUp: false } });
   });
 }
 
@@ -729,8 +741,15 @@ export function followTranscript<Key>(
       /** The follow's newest page's read, once it was laid, which every page read after it carries. */
       let newest: AppTranscriptNewestRead | undefined;
 
+      // Note that a page that could not be read is laid over what stands as it stood, a window kept from an earlier launch still kept, while one the account no longer reaches is the service's word and replaces it (`keptTranscripts`' `denied`).
       const tell = (page: AgentTranscriptPage, read?: AppTranscriptRead) =>
-        Effect.suspend(() => held.answered(toldTranscript(held.rows(), page, revision, read)));
+        Effect.suspend(() => {
+          const told = toldTranscript(held.rows(), page, revision, read);
+
+          return "failure" in page && page.failure !== AGENT_CALL_FAILURE.NOT_FOUND
+            ? held.redrawn(told)
+            : held.answered(told);
+        });
 
       /** A page read now: what the service answered, and the read's times as it is laid, with the longest the process stood still since the follow began, where its platform hears that, and the newest page's read before it. */
       const timed = <Answer>(read: Effect.Effect<Answer>) =>

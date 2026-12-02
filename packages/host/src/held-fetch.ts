@@ -108,6 +108,10 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
   readonly every?: Duration.Input;
   /** What the read keeps of its answers across a launch (`heldSlice`'s `kept`); none keeps nothing past the session. */
   readonly kept?: HeldKept<Key, AppHostReads[Slice]> | undefined;
+  /** Whether an answer says the read was refused for good, which lets go of the device's kept copy at once (`heldSlice`'s `denied`); none says none does. */
+  readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
+  /** Whether what failed beneath an ask says it was refused for good, a thing deleted or no longer reached, which lets go of what the key held, its kept copy among it, at once (`HeldAnswers.refused`); none says none does. */
+  readonly refuses?: ((cause: FailureFacts) => boolean) | undefined;
   readonly tell: (slice: AppState[Slice]) => void;
 }): Effect.Effect<HeldFetch<Key, AppHostReads[Slice]>, never, Scope.Scope> {
   return Effect.gen(function* () {
@@ -161,7 +165,9 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
               // Note that an answer asked before a write that answered the read whole is older than what that write laid.
               if (loop.overtaken) loop.overtaken = false;
               else if (Option.isSome(rows)) answers.answered(rows.value);
-              else answers.unanswered(Result.isFailure(fetched) ? fetched.failure : undefined);
+              else if (Result.isFailure(fetched) && options.refuses?.(fetched.failure) === true) {
+                answers.refused(fetched.failure);
+              } else answers.unanswered(Result.isFailure(fetched) ? fetched.failure : undefined);
             }).pipe(Effect.ensuring(landed(landing)));
           });
 
@@ -186,6 +192,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
       follow,
       tell: options.tell,
       kept: options.kept,
+      denied: options.denied,
     });
 
     /** The keys a window holds that `named` picks. */

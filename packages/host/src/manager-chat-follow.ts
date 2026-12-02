@@ -246,6 +246,7 @@ function keptChats(
         page === undefined ? undefined : drawn(agentId, page),
       ),
     keep: kept.keep,
+    forget: kept.forget,
   };
 }
 
@@ -315,18 +316,28 @@ function followChat(
   /** Whether that account still stands signed in behind an open gate. */
   const stands = () => dependencies.gate() && dependencies.accountId() === userId;
 
+  /** Whether the service last refused the chat for good: an agent the account no longer reaches, or one that is no Manager. */
+  let refused = false;
+
   return pushLive({
     seal: (poll, after) =>
       dependencies.gate() && userId !== undefined
-        ? Effect.map(dependencies.seal({ agentId, userId }, poll, after), (sealed) =>
-            sealedOrGone(sealed, stands()),
-          )
+        ? Effect.map(dependencies.seal({ agentId, userId }, poll, after), (sealed) => {
+            refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+
+            return sealedOrGone(sealed, stands());
+          })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: pageOfRows,
+    // Note that a chat refused for good lets go of what the device kept of it, so a Manager deleted, or one the account no longer reaches, is never drawn again; and that the first page over a chat kept from an earlier launch takes its place whole, since a message of the kept page may since have been edited or let go, and only the service's pages say where the next older one stands.
     publish: (page, cause) =>
       Effect.sync(() => {
-        if (page === undefined) return answers.unanswered(cause);
-        answers.answered(drawn(agentId, withNewestPage(answers.rows(), page)));
+        if (page === undefined) {
+          return refused ? answers.refused(cause) : answers.unanswered(cause);
+        }
+
+        const held = answers.kept() ? undefined : answers.rows();
+        answers.answered(drawn(agentId, withNewestPage(held, page)));
       }),
   });
 }

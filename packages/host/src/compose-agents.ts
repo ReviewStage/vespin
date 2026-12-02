@@ -224,6 +224,7 @@ import {
   keptTranscripts,
   type TranscriptFollows,
   TranscriptKey,
+  transcriptDenied,
   transcriptFollows,
   windowsPage,
   withOlderPage,
@@ -639,6 +640,7 @@ export function composeAgents(
       pause: true,
       budget: { reads: HELD_TRANSCRIPTS, bytes: HELD_BYTES, bytesEach: HELD_BYTES_EACH },
       kept: dependencies.held === undefined ? undefined : keptTranscripts(dependencies.held),
+      denied: transcriptDenied,
     });
 
     const accountWide = accountWideReads();
@@ -1423,6 +1425,9 @@ function composed(
 
         if (!("deleted" in answer)) return { refused: answer };
         yield* kept.forget(keptOfAgent(agentId));
+        // Note that what the device kept of the agent's transcript and chat goes with it, so a link to it never draws the messages deleted.
+        yield* transcriptSlice.forget(new TranscriptKey({ agentId, callId: undefined }));
+        yield* managerChats.forget(agentId);
 
         return { answer, txid: answer.txid };
       }),

@@ -4,8 +4,9 @@
  * A held read (`heldSlice`) answers what one window shows, such as a
  * Manager's chat, and lives in memory, so a launch drew none of them until
  * the service answered. A read that declares itself kept (`keptHeld`) has
- * its answer written here, trimmed to its own bound, once each answer has
- * stood a moment and again as a window lets it go; and a window
+ * its answer written here, trimmed to its own bound, at most once every ten
+ * seconds, the latest as each stretch ends, and again as a window lets it
+ * go; and a window
  * holding it where nothing stands has that answer laid first, marked kept
  * (`AppHostRead.kept`), until the service's answer takes its place, as
  * Slack opens a channel from its local store. The store is one table of the
@@ -39,6 +40,8 @@ export interface HeldKeptStore {
   readonly loaded: (name: HeldKeptName) => Effect.Effect<string | undefined>;
   /** Keeps `json` under `name` as the latest of its read, letting go of that read's answers past the newest `entries`. */
   readonly kept: (name: HeldKeptName, json: string, entries: number) => Effect.Effect<void>;
+  /** Lets go of what `name`'s read kept for its key, as a thing deleted or refused for good asks. */
+  readonly forgotten: (name: Omit<HeldKeptName, "version">) => Effect.Effect<void>;
 }
 
 /** What a held read keeps of its answers, and how a kept one is laid back (`heldSlice`'s `kept`). */
@@ -47,6 +50,8 @@ export interface HeldKept<Key, Rows> {
   readonly loaded: (key: Key) => Effect.Effect<Rows | undefined>;
   /** Keeps `rows` as `key`'s latest answer. */
   readonly keep: (key: Key, rows: Rows) => Effect.Effect<void>;
+  /** Lets go of what was kept for `key`, as a thing deleted or refused for good asks. */
+  readonly forget: (key: Key) => Effect.Effect<void>;
 }
 
 /** The most one kept answer may come to, in characters of JSON; a read trims its answer to fit, and one past it is not kept. */
@@ -111,7 +116,13 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
     kept: ({ read, version, key }, json, entries) =>
       Effect.flatMap(Clock.currentTimeMillis, (at) =>
         tried(() => {
-          if (json.length > HELD_KEPT_CHARACTERS_EACH) return;
+          // Note that an answer past the bound lets go of the one kept before it, which would otherwise be drawn after a launch as though it were the latest.
+          if (json.length > HELD_KEPT_CHARACTERS_EACH) {
+            connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
+
+            return;
+          }
+
           connection
             .prepare(
               "INSERT OR REPLACE INTO held_read (read, key, version, at, json) VALUES (?, ?, ?, ?, ?)",
@@ -139,6 +150,10 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
           }
         }, undefined),
       ),
+    forgotten: ({ read, key }) =>
+      tried(() => {
+        connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
+      }, undefined),
   };
 }
 
@@ -187,5 +202,6 @@ export function keptHeld<Key, Rows, Kept>(
           onSome: (json) => store.kept(nameOf(key), json, options.entries),
         }),
       ),
+    forget: (key) => Effect.suspend(() => store.forgotten(nameOf(key))),
   };
 }

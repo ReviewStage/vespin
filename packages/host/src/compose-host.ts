@@ -157,6 +157,8 @@ function keptModelsOf(settings: SettingsComposer): KeptModels {
     loaded: (userId) =>
       settings.store.keptModels(userId).pipe(Effect.orElseSucceed(() => undefined)),
     keep: (userId, answer) => Effect.ignore(settings.store.keepModels(userId, answer)),
+    // Note that the models are the account's own, which no refusal takes away, and the settings file lets them go at sign-out.
+    forget: () => Effect.void,
   };
 }
 
