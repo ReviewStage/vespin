@@ -1,5 +1,3 @@
-// inbox-item-box.tsx -- the Inbox's own box over one thread read whole, as it stands away from the thread's page: its open ask's controls inside it, the reader's replies that did not go over them, and the ask's option files, its pictures and recordings drawn from the service's address, docked over a Manager chat thread or at an Inbox feed card's foot.
-
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { holderRepository, holderTask, holderWorkspaceId } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
@@ -20,18 +18,6 @@ import {
   undeliveredLineOf,
 } from "./inbox-ask.js";
 
-/**
- * The Inbox's own box over the thread `listed` holds, as a Manager chat
- * thread's box holds its ask (`ChatAskBox`) and a feed card's foot holds its
- * thread's box: its open ask's controls over the field, so Send answers
- * through the Inbox with the note beside it; the reader's replies that did
- * not go over the ask with Retry, Edit, and Delete, since neither place
- * draws the thread's own foot; and its draft and sends the thread's one hold
- * (`useThreadAnswer`), so a reply here and one on the thread's page go as
- * one box's. Docked, it marks the thread read as it stands, as opening it in
- * the Inbox does; at a card's foot (`inCard`) it was only glanced at, so it
- * marks nothing read and nods to nothing.
- */
 export function InboxItemBox({
   listed,
   readerId,
@@ -41,7 +27,6 @@ export function InboxItemBox({
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly agentName: string;
-  /** Whether it stands at an Inbox feed card's foot rather than docked over a screen. */
   readonly inCard?: boolean | undefined;
 }) {
   const { holder, item } = listed;
@@ -55,7 +40,6 @@ export function InboxItemBox({
 
   useReadOnOpen(inCard ? undefined : listed);
 
-  // Note that only the ask's option files are read here, since what holds the box draws the thread's own messages.
   const media = useMemo(() => openAskMedia(item), [item]);
 
   const { sourceOf, retry } = useThreadMedia(item.id, media);
@@ -82,7 +66,6 @@ export function InboxItemBox({
     repository: holderRepository(holder),
   };
 
-  // Note that the ask's option pictures and recordings read their own sources under the thread, as its page's do.
   return (
     <PicturesProvider
       owner={PICTURE_OWNER.INBOX}
