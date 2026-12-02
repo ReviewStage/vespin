@@ -35,6 +35,7 @@
           "apps/mobile/maestro/answer.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
+          "apps/mobile/maestro/page-comment.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
           "apps/mobile/maestro/subflows/inbox-scope.yaml",
