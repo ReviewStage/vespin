@@ -68,7 +68,7 @@ import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /**
@@ -452,8 +452,11 @@ function StartSheetPage(props: StartPageProps) {
           alignment="leading"
           spacing={SPACE.ROW}
           modifiers={[
-            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            padding({ horizontal: SPACE.EDGE, top: SPACE.ROW, bottom: room + keyboard }),
+            // Note that the words stand in the reading width's column, centered in a wide window, as the capsules docked under them do (`GlassDock`), so the + stands under the words' first letter rather than in from them.
+            padding({ horizontal: SPACE.EDGE }),
+            frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
+            frame({ maxWidth: Number.POSITIVE_INFINITY }),
+            padding({ top: SPACE.ROW, bottom: room + keyboard }),
             ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
           ]}
         >
