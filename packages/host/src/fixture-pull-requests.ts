@@ -55,8 +55,8 @@ import type {
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
-  RepositoryReviewOptionsAnswerView,
   RepositoryPullRequestViewedAnswerView,
+  RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import {
   FILE_VIEWED_STATE,
@@ -447,7 +447,7 @@ function pendingDraft(id: string, path: string, line: number, body: string, ago:
   };
 }
 
-/** The review bot's thread on the ready pull request's resend, on the line that renews an expired invitation, so a file's diff stands a thread under its line. */
+/** The review bot's thread on the ready pull request's resend, on the line that renews an expired invitation, so a file's diff stands a thread under its line; resolved, so the ready pull request still reads Ready to merge with nothing unresolved, as the failing one alone stands a thread open. */
 const RESEND_THREAD = {
   path: "src/invites/resend.ts",
   line: 16,
@@ -457,7 +457,7 @@ const RESEND_THREAD = {
   side: DIFF_SIDE.RIGHT,
   startSide: null,
   diffHunk: "",
-  resolved: false,
+  resolved: true,
   outdated: false,
   comments: [
     {
