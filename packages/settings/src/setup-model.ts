@@ -72,12 +72,16 @@ export type SetupGate = (typeof SETUP_GATE)[keyof typeof SETUP_GATE];
  * workspace, whose teammates' tasks it holds, which is asked for an agent
  * alone. Finished is the account's, so it holds on every machine, and so is
  * where setup stands: once setup has started on any machine it stands until
- * finished, whatever it has connected or made meanwhile. Until the account's
+ * finished, whatever it has connected or made meanwhile. A place the device
+ * kept stands at once, before the account's preferences are read again, as
+ * every screen draws what it kept (`@repo/host/held-read`): a device clears
+ * them at sign-out, so a kept place is the account's own, and a finish on
+ * another machine lets the app in as its read lands. Until the account's
  * preferences are read, which say whether it started or finished on another
  * machine, its workspaces, which say whether a team invited it, and the
- * agent's read answer, a new account waits on them rather than glimpsing
- * setup or the app, even with an agent connected; one a team invited is let
- * in meanwhile, since most have an agent.
+ * agent's read answer, a new account with nothing kept waits on them rather
+ * than glimpsing setup or the app, even with an agent connected; one a team
+ * invited is let in meanwhile, since most have an agent.
  */
 export function setupGate(account: {
   readonly id: string | undefined;
@@ -86,7 +90,7 @@ export function setupGate(account: {
   readonly finished: boolean;
   /** Whether the account's preferences were read, so `finished` and `started` speak for every machine. */
   readonly accountRead: boolean;
-  /** Whether setup started for the account, on any machine. */
+  /** Whether setup started for the account, on any machine, as its kept place says or as it stood here. */
   readonly started: boolean;
   /** Whether the account belongs to a team's workspace; nothing while its workspaces are still read. */
   readonly invited: boolean | undefined;
@@ -95,7 +99,7 @@ export function setupGate(account: {
 }): SetupGate {
   if (account.id === undefined || account.finished) return SETUP_GATE.NONE;
 
-  if (account.started) return account.accountRead ? SETUP_GATE.OWED : SETUP_GATE.WAIT;
+  if (account.started) return SETUP_GATE.OWED;
 
   if (account.agent === true) {
     return account.fresh && !account.accountRead ? SETUP_GATE.WAIT : SETUP_GATE.NONE;
