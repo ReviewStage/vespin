@@ -370,8 +370,9 @@ const PENDING_CHOICE = sql`(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY
  * from its row in `agent_sandbox`, on its agent's topic. Note that its read mark is the reader's look at a
  * Manager's chat (`agent_read`), else its start, beside the instant it last
  * said something there (`said_at`), and never marked unread by hand;
- * that a Manager carries the face it wears (`face`), which a coder's row
- * holds none of;
+ * that a Manager carries the face it wears (`face`) and the part it plays
+ * for one member (`managerRole`), which a coder's row holds none of, while
+ * the member a Chief of Staff serves stays off the wire;
  * and that the Mac's last beat is not read,
  * because a beat wakes nothing (`deviceSync`) and a window judges a Mac by
  * its own presence read.
@@ -397,6 +398,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         title: agentTable.title,
         kind: agentTable.kind,
         face: agentTable.face,
+        managerRole: agentTable.managerRole,
         brief: sql<
           AgentRow["brief"]
         >`case when ${agentTable.prompt} is not null then ${AGENT_BRIEF.PROMPT} when ${agentTable.descriptionSnapshot} is not null then ${AGENT_BRIEF.DESCRIPTION} else ${AGENT_BRIEF.BLANK} end`,
