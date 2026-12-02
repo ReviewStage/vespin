@@ -35,7 +35,6 @@ import {
   Screen,
   useColors,
   useFailureNotices,
-  useMinute,
   VERSION_WRITER,
   VersionRow,
   type VersionWriter,
@@ -216,7 +215,6 @@ function History({ taskId: id }: { readonly taskId: string }) {
     ];
   };
 
-  const now = useMinute();
   const page = heldValue(history.read);
   const revisions = page?.revisions ?? [];
   const earlier = page?.earlier;
@@ -248,7 +246,6 @@ function History({ taskId: id }: { readonly taskId: string }) {
                 name={revisionWriterName(line.lastEdit, history.readerId)}
                 summary={revisionSummary(line)}
                 at={line.lastEdit.at}
-                now={now}
                 current={line.seq === newest}
                 first={line.seq === newest}
                 menu={versionMenu(line.seq, line.seq === newest)}

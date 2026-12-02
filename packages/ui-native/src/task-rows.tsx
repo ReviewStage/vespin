@@ -51,7 +51,7 @@ import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import type { RowQuestion } from "./asks.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button, type ReactionPill, ReactionPills } from "./button.js";
 import { font } from "./font.js";
@@ -81,6 +81,7 @@ import {
 import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import type { MarkedWords } from "./markdown-model.js";
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
+import { useAgeWhile } from "./minute.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 import type { PictureRef } from "./picture-source.js";
@@ -836,7 +837,6 @@ type VersionRowProps = {
   readonly summary: string;
   /** When it was last saved. */
   readonly at: number;
-  readonly now: number;
   /** Whether it is the description as it stands, which its line says first. */
   readonly current: boolean;
   /** Whether it heads its list, which then draws no hairline over it, as a plain list in Mail or Files begins. */
@@ -858,7 +858,6 @@ export function VersionRow({
   name,
   summary,
   at,
-  now,
   current,
   first,
   onPress,
@@ -867,6 +866,8 @@ export function VersionRow({
   const colors = useColors();
   const inset = useRowInset();
   const said = current ? `${VERSION_HISTORY_WORDS.CURRENT} · ${summary}` : summary;
+  // Note that the row's time moves on natively (`RowTime`), so the row reads its age only while VoiceOver reads what it is heard as, turning as its drawn time turns.
+  const now = useAgeWhile(at, useVoiceOver());
 
   const placed = [
     ...rowPlacement(colors, inset),
