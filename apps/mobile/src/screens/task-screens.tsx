@@ -1828,13 +1828,18 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   // Note that a list still reading or that failed says so in the system's empty view, as the Inbox's does, rather than a bare list.
   const unread = treeEmpty(tree) ? notRead(read, onRefresh) : undefined;
 
-  // Note that an iPhone keeps Automations' row over the reading or failed state too, since it is its one way to Automations.
+  // Note that an iPhone keeps Automations' row over the reading or failed state too, since it is its one way to Automations, and Unread's Managers, read apart from the tasks, so a failed read of the tasks hides none of them.
   if (unread !== undefined) {
     return APP_SIDEBAR ? (
       unread
     ) : (
-      <RowList look={look} onRefresh={onRefresh} empty={unread}>
-        <AutomationsRowSection />
+      <RowList look={look} onSelect={open} onRefresh={onRefresh} empty={unread}>
+        <PartedSections>
+          <AutomationsRowSection />
+          {home.unread.length === 0 ? null : (
+            <UnreadSection unread={home.unread} listing={listing} hold={hold} />
+          )}
+        </PartedSections>
       </RowList>
     );
   }
