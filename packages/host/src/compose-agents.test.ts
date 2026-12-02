@@ -2592,6 +2592,15 @@ it.effect(
       yield* settled;
       yield* Scope.close(page, Exit.void);
       yield* settled;
+
+      // Note that a link to the deleted agent opened offline, before any answer says it is gone, draws and keeps nothing of it.
+      after.pageNewest(OFFLINE);
+      const reopened = yield* Scope.make();
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED).pipe(Scope.provide(reopened));
+      yield* settled;
+      assert.deepEqual(idsOf(after) ?? [], []);
+      yield* Scope.close(reopened, Exit.void);
+      yield* settled;
       yield* second.quit;
 
       const third = yield* localStore(stateRoot);
