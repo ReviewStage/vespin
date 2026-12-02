@@ -63,7 +63,7 @@ function FeedCardFrame({
       inert={inert}
     >
       <div
-        className={`ui-feed-card isolate rounded-card ${washed ? "bg-attention-wash" : ""} ${current ? "shadow-selected-edge" : ""}`}
+        className={`ui-feed-card relative isolate rounded-card ${washed ? "bg-attention-wash" : ""}`}
         aria-current={current ? "true" : undefined}
       >
         <div
@@ -74,6 +74,13 @@ function FeedCardFrame({
         <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap px-card-head-inline pt-ui-2 pb-card-head-block">
           {children}
         </div>
+        {/* Note that the keyboard's ring is drawn over the head and body, since the head's band is opaque and would cover an inset ring on the card itself. */}
+        {current ? (
+          <span
+            className="ui-feed-card-edge pointer-events-none absolute inset-0 z-3 rounded-card shadow-selected-edge"
+            aria-hidden="true"
+          />
+        ) : null}
       </div>
     </Card>
   );
