@@ -63,68 +63,18 @@ import { listedAgentOf } from "./side-panel.js";
 import { tabCard } from "./tab-card.js";
 import { PullRequestLine, RepositoryDetail } from "./task-card.js";
 
-/**
- * sidebar-pinned-tab.tsx -- a tab pinned to the sidebar, or an agent on a task pinned as its tab: its row under Pinned, its Unpin, and its menu.
- *
- * A fixed tab, a file's, or an agent's Changes pinned from its menu in a
- * task's side panel, and an agent on a task
- * the reader pinned on the account, from its tab's menu in the task's
- * column or anywhere else the agent is drawn, stands under Pinned beside
- * the pinned tasks, as a row in the task rows' own shape: the tab's glyph,
- * an agent's its harness's mark wearing where it stands as its tab does,
- * and its name on one line, cut short with a fade as a tab is. Its hover card
- * is a task card (`task-card.tsx`), drawn from its rows: the tab's whole
- * name after its glyph, then what it is pinned on, the task, which opens it, and its repository, which opens on GitHub, and for an agent's pin or
- * its Changes' the pull request it opened, as the task list holds it, which opens in its Pull request tab where the window lists it and on GitHub otherwise.
- * A Changes pin on the open task, whose
- * agent it still holds, hangs the Changes tab's own card instead (`tabCard`),
- * from the pull request the tab reads, and keeps the card above only for the
- * pins that cannot read it. A press opens what it is pinned on, the task
- * where it is not the open one, and the tab in its
- * column: an agent's in the task's column, any other in the side panel,
- * opening either where it is closed. The row it opened from is
- * then the one the sidebar marks, in its task's row's place, for as long
- * as the task stays open, whichever of the task's tabs is shown, until the
- * task's own row is pressed or another task opens. Its Unpin stands at the row's end while it is hovered or
- * reached from the keyboard, in the task rows' Pin and Archive style, and
- * part of the row to its card, as theirs are, and
- * a menu, opened by its ⋯, a right-click, a long press, or the menu key,
- * a finger's row drawing neither its ⋯ nor its Unpin, as a task's row,
- * offers Unpin, the
- * pin's own keeping, first, as a tab's keeping leads its tab's menu, then,
- * for an agent's pin, the agent's one menu (`agent-actions.tsx`'s
- * `agentMenuGroups`): the whole of it while its task is open, whose agents
- * the window reads, Copy link, the transcript's two copies, Rename, which
- * turns the row into its name's field, Archive, and Permanently delete, and
- * Copy link alone for another task's, whose agent the window reads only as
- * far as its task's row names it.
- *
- * A pin outlives what it opens only on the open task's word: an agent the
- * task's agents no longer hold, or its Changes, leaves the row dimmed,
- * opening nothing, with a quiet note on its
- * card, until it is unpinned. Another task's pins are never gone, since
- * nothing of that task is read but its row; a pin is named as its tab is
- * now, from that row where it is another task's (`namedPin`), and by the
- * label it was pinned under where nothing the window reads names it.
- */
-
-/** What a pin's Unpin button says and wears, as the pin's menu does. */
 const UNPIN = commandHead(PANEL_COMMAND.UNPIN_TAB);
 
-/** What a pin's card says once its task no longer holds what it opens. */
 const GONE_NOTE = "No longer on this task";
 
-/** What a pin's row stands on: the task it is of. */
 export interface PinnedOn {
   readonly task: TaskSummary;
 }
 
-/** The task a pin is of. */
 function pinTaskId(pin: SidebarPin): string {
   return pin.task;
 }
 
-/** Whether the open task has said the pin's agent, or the agent of its Changes, is gone from it; another task's pins, an agent page's, a file's, and a fixed tab's never are. */
 function pinGone(pin: SidebarPin, tasks: TasksControl, control: AgentsControl): boolean {
   if (pinTaskId(pin) !== tasks.activeTaskId) return false;
   const agentId = pinAgentId(pin);
@@ -135,15 +85,6 @@ function pinGone(pin: SidebarPin, tasks: TasksControl, control: AgentsControl): 
   return agents !== undefined && !agents.some((agent) => agent.id === agentId);
 }
 
-/**
- * What a pin's glyph is drawn from, as its tab's look (`tab-look.tsx`): its
- * kind, the Plan's its task's status, a file's path, or an agent's as its
- * tab wears it, where it stands included, wherever the window last read the
- * agent (`agent`), and otherwise at rest in the harness it ran in when it
- * was pinned. A Changes pin wears its pull request's mark for where the
- * task's row last read it (`pullRequest`), and a gray icon only where the
- * row holds none.
- */
 function pinSubject(
   pin: SidebarPin,
   on: PinnedOn,
@@ -151,26 +92,17 @@ function pinSubject(
   pullRequest: PinnedPullRequest | undefined,
 ): TabSubject {
   const plan = { name: on.task.name, status: on.task.status };
-  // An agent's pin is named as it was pinned, at rest in the harness it was pinned in where its task's row does not say.
   const standing = agent ?? (isAgentPin(pin) ? { model: pin.model } : undefined);
 
   return stripTabLook(pin.tab, { plan, pullRequest, agent: { name: pin.label, agent: standing } });
 }
 
-/** What a pin's pull request is drawn and named from: its task's line for it, its number, title, and where it stands. */
 type PinnedPullRequest = TaskPullRequestLine;
 
-/** The pull request a pin of a Pull request tab shows, by its repository and number; none for any other pin. */
 function pinnedAddress({ tab }: SidebarPin): NumberedAddress | undefined {
   return Predicate.isString(tab) || tab.kind !== STRIP_TAB_KIND.CHANGES ? undefined : tab.changes;
 }
 
-/**
- * The open task's agent whose listed pull request a pin of a Pull request
- * tab shows, and that pull request as the list carries it, which its card
- * draws; none for any other pin, a pin of another task, whose agents the
- * window does not read, or a pull request none of the task's agents opened.
- */
 function openListedOf(
   pin: SidebarPin,
   tasks: TasksControl,
@@ -183,13 +115,6 @@ function openListedOf(
   return listedAgentOf(agents, address);
 }
 
-/**
- * The pull request a pin of a Pull request tab shows, as the window last
- * read it from GitHub: the task's line for it (`useTaskPullRequests`), its
- * repository and number matched. Nothing for any other pin, or where the
- * task's lines name none; the pin then keeps the label and the gray icon it
- * was pinned with.
- */
 function pinPullRequest(
   pin: SidebarPin,
   onTask: readonly TaskPullRequestLine[],
@@ -205,13 +130,6 @@ function pinPullRequest(
   });
 }
 
-/**
- * A pin as the sidebar names it, as the tab itself is named now: an
- * agent's by the agent's name where the window reads the agent
- * (`pinAgent`), and a Changes tab's by its pull request's number and
- * title. Note that the label it was pinned under is what it falls back to,
- * because an archived or gone agent is read nowhere.
- */
 function namedPin<Pin extends SidebarPin>(
   pin: Pin,
   agent: AgentSummary | undefined,
@@ -223,7 +141,6 @@ function namedPin<Pin extends SidebarPin>(
   return pullRequest === undefined ? pin : { ...pin, label: pullRequestLabelOf(pullRequest) };
 }
 
-/** The agent a pin of an agent's tab is of; none for any other pin, a Pull request tab's among them, which is no agent's. */
 function pinAgentId({ tab }: SidebarPin): string | undefined {
   if (Predicate.isString(tab)) return undefined;
 
@@ -238,16 +155,10 @@ function pinAgentId({ tab }: SidebarPin): string | undefined {
   }
 }
 
-/** Unpin, the pin's own keeping, which leads its menu as a tab's keeping leads a tab's. */
 function unpinItem(onUnpin: () => void): MenuAction {
   return commandAction(PANEL_COMMAND.UNPIN_TAB, onUnpin, undefined);
 }
 
-/**
- * The agent an agent's pin opens, as the open task's own agents read it,
- * whose whole menu the pin then offers; none for another task's pin, or an
- * agent the open task no longer holds.
- */
 function openAgentOf(
   pin: SidebarPin,
   tasks: TasksControl,
@@ -258,12 +169,6 @@ function openAgentOf(
   return agents.agents?.find((each) => each.id === pin.tab.agent);
 }
 
-/**
- * The agent an agent's pin opens, as the window last read it: the open
- * task's own list where the pin is on it, else the agent as the list
- * followed live holds it (`listed`), on the pin's task and unarchived. Nothing for any other pin, or an agent
- * neither names.
- */
 function pinAgent(
   pin: SidebarPin,
   on: PinnedOn,
@@ -279,12 +184,6 @@ function pinAgent(
   return listed?.taskId === on.task.id && listed.archivedAt === undefined ? listed : undefined;
 }
 
-/**
- * The pull request of `agentId`, as the task list holds it
- * (`useListedPullRequest`), so a pin's card asks the service nothing;
- * nothing where the agent opened none, or before the list first answers
- * live.
- */
 function PinPullRequest({ agentId }: { agentId: string }): React.JSX.Element | null {
   const pullRequest = useListedPullRequest(agentId);
 
@@ -298,11 +197,6 @@ function PinPullRequest({ agentId }: { agentId: string }): React.JSX.Element | n
   );
 }
 
-/**
- * The card the Pull request tab itself hangs (`tabCard`), for a pin of a
- * Pull request tab one of the open task's agents opened; none otherwise,
- * where the pin hangs its own card.
- */
 function pinChangesCard(
   pin: SidebarPin,
   tasks: TasksControl,
@@ -326,18 +220,10 @@ function pinChangesCard(
   });
 }
 
-/** What a pin's card names it as pinned on: the task under its plan's glyph. */
 function pinnedOnLook(on: PinnedOn) {
   return { glyph: <PlanGlyph status={on.task.status} />, label: on.task.name };
 }
 
-/**
- * The card a pin's row hangs, a task card's own rows: the tab's name after
- * its glyph as its row draws it, wrapped to two lines, then what it is
- * pinned on, the task or the agent, and its repository, each opening where
- * it says, a note where the task no longer holds the tab, and under a rule
- * an agent's pull request.
- */
 function PinnedTabCard({
   pin,
   on,
@@ -392,32 +278,20 @@ function PinnedTabCard({
   );
 }
 
-/** What a pin's row draws, beyond its menu: its glyph and name, the card it hangs, and where it opens. */
 interface PinnedRowDrawn {
   pin: SidebarPin;
-  /** Where the row stands among the pins, where Pinned nests child tasks under its plans. */
   nest: ListRowNest | undefined;
-  /** Where it stands in a run drawing only the rows near the view (`VirtualRows`); none where its list draws every row. */
   place: VirtualRowPlace | undefined;
   card: React.ReactNode;
   glyph: React.JSX.Element;
-  /** Whether the open task no longer holds what the pin opens, which dims the row and opens nothing. */
   gone: boolean;
   current: boolean;
   inSight: boolean;
   tasks: TasksControl;
   onOpen: () => void;
-  /** Takes the row out of Pinned: a tab's pin on this Mac, an agent's on the account. */
   onUnpin: () => void;
 }
 
-/**
- * A pin's row, in the task rows' own shape, with the menu given and, while a
- * Rename is open, its name's field in its title's place. Note that the row
- * only says it is unavailable rather than being disabled, because a
- * disabled button hears no right-click, and its menu's Unpin is what is
- * left to do with it.
- */
 function PinnedTabRow({
   drawn,
   groups,
@@ -428,11 +302,8 @@ function PinnedTabRow({
 }: {
   drawn: PinnedRowDrawn;
   groups: readonly (readonly MenuEntry[])[];
-  /** Opens what the pin opens in a tab of its own, which a middle-click takes, where its menu offers the same; none elsewhere. */
   openInTab?: (() => void) | undefined;
-  /** The field the row's name is edited in, in its title's place while a Rename is open. */
   editor?: React.ReactNode;
-  /** What stands under the title: a refused rename's note. */
   description?: React.ReactNode;
   rowRef?: ((press: HTMLElement | null) => void) | undefined;
 }): React.JSX.Element {
@@ -501,21 +372,12 @@ function PinnedTabRow({
   );
 }
 
-/**
- * The row of an agent's pin on the open task, whose agent the window reads
- * whole: Unpin, then the agent's one menu over the doors a row has, with the
- * transcript's two copies the pin offered before it, read whole from the
- * service under the pin's label, and no terminal, which a sidebar row has
- * none of. Its Rename turns the row into its name's field, as the sidebar's
- * agent rows do.
- */
 function PinnedAgentRow({
   agent,
   agents,
   drawn,
 }: {
   agent: AgentSummary;
-  /** The open task's agents, which the pinned one is among. */
   agents: AgentsControl;
   drawn: PinnedRowDrawn;
 }): React.JSX.Element {
@@ -569,7 +431,6 @@ function PinnedAgentRow({
   );
 }
 
-/** One tab pinned to the sidebar, on a task the sidebar lists, or an agent on a listed task pinned as its tab. */
 export function SidebarPinnedTab({
   tasks,
   pin: kept,
@@ -584,28 +445,19 @@ export function SidebarPinnedTab({
 }: {
   tasks: TasksControl;
   pin: SidebarPin;
-  /** Whether the open place was opened from this pin, which the sidebar marks in its place. */
   current: boolean;
-  /** What the tab is pinned on, whose name the row's card carries. */
   on: PinnedOn;
-  /** Where the pin's row stands among its siblings, in a list that nests rows, which a reader hears with its level; none in a list that nests none. */
   nest?: ListRowNest | undefined;
-  /** Where it stands in a run drawing only the rows near the view (`VirtualRows`); none where its list draws every row. */
   place?: VirtualRowPlace | undefined;
-  /** Whether the sidebar is in sight: folded away, its menu stands over nothing. */
   inSight: boolean;
   onOpen: () => void;
-  /** Opens what the tab is pinned on, as its own row does. */
   onOpenHolder: () => void;
-  /** Takes the row out of Pinned: a tab's pin on this Mac, an agent's on the account. */
   onUnpin: () => void;
 }): React.JSX.Element {
   const livePullRequest = pinPullRequest(kept, useTaskPullRequests(on.task.id));
-  // Note that the pinned agent is read by its id alone, so a step of any other agent's turn draws the row nothing.
   const pinnedAgentId = isAgentPin(kept) && tasks.agentsCarried ? kept.tab.agent : undefined;
   const listedAgent = useTaskListRow(useTaskListCollections().agents, pinnedAgentId);
 
-  // Note that only a pin of the open task's agent, or of its pull request, reads the open task's agents' rows, so a step of their turns draws no other pin.
   const ofOpenAgents =
     pinTaskId(kept) === tasks.activeTaskId &&
     (pinAgentId(kept) !== undefined || pinnedAddress(kept) !== undefined);
@@ -617,7 +469,6 @@ export function SidebarPinnedTab({
   const gone = pinGone(pin, tasks, agents);
   const taskId = pinTaskId(pin);
 
-  // Note that a pin may be another task's, whose people its own Pull request tab read.
   const changesPeople = useChangesPeople(pinnedAddress(pin));
 
   const changesCard = pinChangesCard(pin, tasks, agents, gone, changesPeople, (agentId) => {
@@ -656,7 +507,6 @@ export function SidebarPinnedTab({
   const open = openAgentOf(pin, tasks, agents);
 
   if (open !== undefined) return <PinnedAgentRow agent={open} agents={agents} drawn={drawn} />;
-  // Another task's agent is read only as far as its task's row names it, so its pin offers its link alone beside Unpin.
   const linked = isAgentPin(pin) ? agentPlace(pin.tab.agent) : undefined;
   const links = linked === undefined ? [] : linkItemsOf(linked);
 

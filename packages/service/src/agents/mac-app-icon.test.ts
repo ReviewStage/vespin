@@ -1,13 +1,3 @@
-/**
- * mac-app-icon.test.ts -- an app's icon for a reader off the Mac, over a real dialect: asked of the account's own Mac where nothing fresh is kept, and answered from what is kept otherwise.
- *
- * A miss with a Mac of the account listening queues one command for the
- * one app, which the Mac's answer settles, and the icon it drew is answered
- * and kept; a read of the same app then answers it without asking any Mac.
- * A miss with no Mac listening queues nothing and answers no icon.
- * Synthetic accounts and icons throughout.
- */
-
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
@@ -36,7 +26,6 @@ const account = (userId: string) =>
     yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
   });
 
-/** Waits until an icon's command waits for the account's Macs. */
 const untilQueued = (userId: string) =>
   Effect.gen(function* () {
     while (!(yield* machineCommandsWaiting(userId, new Date(0), ICON_KINDS)))

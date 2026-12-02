@@ -12,13 +12,6 @@ import { withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl, tasksControl } from "../testing/tasks-control.js";
 import { MainTabBars } from "./main-tabs.js";
 
-/**
- * agent-history.test.ts -- the task's agents' tab bar: its "+" opens a New
- * agent at once, with no menu between, as ⌘T's ask does, and its History lists the task's
- * agents whose tabs are closed and those archived, never one whose tab is
- * open, a press on a row opening that agent. Synthetic throughout.
- */
-
 const ignore = () => undefined;
 
 const roots: Root[] = [];
@@ -28,7 +21,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** An agent on the task, named by its title. */
 function agent(id: string, title: string): AgentSummary {
   return {
     id,
@@ -46,7 +38,6 @@ const OPEN = agent("agent-open", "Invite flow");
 const CLOSED = agent("agent-closed", "Expiry job");
 const ARCHIVED = agent("agent-archived", "Old onboarding copy");
 
-/** The bar of a task holding the three agents, the tabs of `openAgents` open, `OPEN`'s alone unless named, ⌘T asking where `asked` says; every tab chosen and agent opened recorded. */
 async function mount(
   asked = false,
   openAgents: readonly string[] = [OPEN.id],
@@ -101,7 +92,6 @@ async function mount(
   return { chosen, opened };
 }
 
-/** The button named `label`, wherever the window draws it. */
 function button(label: string): HTMLButtonElement {
   return (
     document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ??

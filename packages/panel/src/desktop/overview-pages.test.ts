@@ -10,19 +10,8 @@ import { copyingInto, fakeAppPlatform, QUIET_PANEL } from "../testing/app-platfo
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { OverviewPages } from "./overview-pages.js";
 
-/**
- * overview-pages.test.ts -- a task's pages stand as rows of their own list in
- * its Overview: a row's ⋯ offers the page's Copy link, and the pages are
- * chosen together by their boxes, a row chosen among several opening every
- * chosen page in a tab of its own where the window opens tabs, and copying
- * every chosen page's link, a line each, both in the order the group lists
- * them.
- * Synthetic pages throughout.
- */
-
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 
-/** A page of the task, by its newest version. */
 function page(id: string, title: string): PageLine {
   return { id, title, version: 1, at: 1 };
 }
@@ -32,10 +21,8 @@ const MOCKUP = page("3c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e52", "Invite email mockup
 
 let root: Root | undefined;
 
-/** What the window handed main's clipboard. */
 let copied: string[] = [];
 
-/** The links the window opened in tabs of their own, as a browser's does. */
 let tabbed: string[] = [];
 
 beforeEach(() => {
@@ -56,7 +43,6 @@ afterEach(() => {
 
 type MountResult = { host: HTMLElement; opened: string[] };
 
-/** The task's Pages group over `pages`, its links written under a workspace, every page opened recorded. */
 function mount(pages: readonly PageLine[]): MountResult {
   const opened: string[] = [];
   const host = document.createElement("div");
@@ -82,7 +68,6 @@ function mount(pages: readonly PageLine[]): MountResult {
   return { host, opened };
 }
 
-/** The menu standing open, its items' words. */
 function menuItems(): HTMLElement[] {
   const menu = document.querySelector('[role="menu"]:not([data-leaving])');
 
@@ -106,7 +91,6 @@ test("a page's ⋯ offers Copy link, and pages chosen together open in tabs of t
   assert.equal(copied.length, 1);
   assert.match(copied[0] ?? "", new RegExp(FUNNEL.id, "u"));
 
-  // Note that the later page is chosen first, so the order is the group's and not the choosing's.
   const chooseBoth = () => {
     for (const title of [MOCKUP.title, FUNNEL.title]) {
       const box = rowOf(title).querySelector<HTMLElement>('[role="checkbox"]');

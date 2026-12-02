@@ -154,18 +154,45 @@ export function Conversation({
   const nearTop = useRef(onNearTop);
   nearTop.current = onNearTop;
 
-  const askOlder = useCallback(() => {
-    const element = list.current;
+  const keepsToEnd = useRef(stuck);
+  keepsToEnd.current = stuck;
 
-    if (element === null) return;
-    const top = element.scrollTop;
+  const askOlder = useCallback(
+    (scrolled = false) => {
+      const element = list.current;
 
-    if (top >= 0 && top <= element.clientHeight * NEAR_TOP_SCREENS) nearTop.current?.();
-  }, [list]);
+      if (element === null) return;
+
+      const top =
+        keepsToEnd.current && !scrolled
+          ? element.scrollHeight - element.clientHeight
+          : element.scrollTop;
+
+      if (top >= 0 && top <= element.clientHeight * NEAR_TOP_SCREENS) nearTop.current?.();
+    },
+    [list],
+  );
 
   useLayoutEffect(() => {
     askOlder();
   }, [askOlder]);
+
+  useEffect(() => {
+    const box = list.current;
+
+    if (box === null || typeof ResizeObserver === "undefined") return undefined;
+
+    const heard = new ResizeObserver(() => {
+      if (box.clientHeight > 0) askOlder();
+    });
+
+    heard.observe(box);
+    const inside = log.current;
+
+    if (inside !== null) heard.observe(inside, { box: "border-box" });
+
+    return () => heard.disconnect();
+  }, [list, askOlder]);
 
   const onScroll = useCallback(
     (event: UIEvent<HTMLDivElement>) => {
@@ -173,7 +200,7 @@ export function Conversation({
       const up = element.scrollTop < lastTop.current;
       lastTop.current = element.scrollTop;
 
-      if (up) askOlder();
+      if (up) askOlder(true);
     },
     [askOlder],
   );

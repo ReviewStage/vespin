@@ -1,4 +1,3 @@
-/** preview-relay.test.ts -- broken HTTP streams close both sides of the sandbox's relay. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomInt } from "node:crypto";
@@ -27,8 +26,6 @@ async function streamingRelay(t: TestContext) {
   });
   let port: number;
 
-  // Note that the relay listens 32,768 above the port, so this range keeps it over
-  // Linux's ephemeral ports (32768-60999), where another test's connection may hold it.
   for (;;) {
     port = randomInt(28_232, 32_768);
     server.listen(port, "127.0.0.1");

@@ -3,24 +3,14 @@ import { shareSections, shareToLabel } from "./ios-share-page-model.js";
 import { SHARE_DESTINATION_KIND, type ShareDestination } from "./ios-share-wire.js";
 import { TASK_STATUS } from "./task-wire.js";
 
-/**
- * ios-share-page-model.test.ts -- the share page lists the newest of every
- * kind under Recent and each kind's rest under its heading, never one twice;
- * a search drops Recent and narrows every kind by its rows' words; and the
- * "To" capsule names one place, or counts several. Synthetic rows.
- */
-
-/** A task row last changed at `at`. */
 function task(id: string, at: number, name = `Task ${id}`): ShareDestination {
   return { kind: SHARE_DESTINATION_KIND.TASK, id, name, status: TASK_STATUS.TODO, at };
 }
 
-/** A Manager last moved at `at`. */
 function manager(id: string, at: number): ShareDestination {
   return { kind: SHARE_DESTINATION_KIND.MANAGER, id, name: `Manager ${id}`, at };
 }
 
-/** An agent on `taskName`, last moved at `at`. */
 function agent(id: string, at: number, taskName: string): ShareDestination {
   return { kind: SHARE_DESTINATION_KIND.AGENT, id, name: `Agent ${id}`, task: taskName, at };
 }

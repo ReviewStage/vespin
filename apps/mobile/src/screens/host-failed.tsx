@@ -1,5 +1,3 @@
-// host-failed.tsx -- what the app shows in place of its screens when its host could not start, with Try again.
-
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { EmptyState, GLYPH, Screen } from "@repo/ui-native";
 
