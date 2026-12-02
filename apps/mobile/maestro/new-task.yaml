@@ -16,6 +16,11 @@ env:
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+# Note that the list settles before New task is pressed, because a press on
+# the floating round right after launch, while the Inbox's rows still
+# landed, reached the app and opened nothing (run 46764196050, iPhone 18
+# Pro, dark).
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - assertVisible: "ada/relay"
@@ -52,6 +57,7 @@ env:
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Audit the invite emails for broken links."
@@ -85,6 +91,7 @@ env:
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Show who sent each pending invite."
@@ -141,6 +148,7 @@ env:
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - runFlow:
