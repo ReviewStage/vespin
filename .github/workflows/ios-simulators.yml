@@ -79,9 +79,12 @@ permissions:
 
 # Note that a push to `main` never cancels the build before it, since each
 # merge would restart a half-hour build and the busiest days would keep none;
-# only the newest push waits behind the running one.
+# only the newest push waits behind the running one. Each event queues apart,
+# because a push sharing `main`'s group with a run dispatched there by hand
+# waited out that run's hours of flows, each newer push canceling the one
+# waiting, and kept no build all the while.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
