@@ -1726,10 +1726,11 @@ export function ConnectionRow({
   );
 }
 
-/** Where an automation's row stands: a card's row of a form, as Settings and an automation's page list them, or a row of a tab's plain list, on the list's own ground. */
+/** Where an automation's row stands: a card's row of a form, as Settings and an automation's page list them, a row of a tab's plain list, on the list's own ground, or a row of a list whose pick opens beside it, as an iPad's Automations opens an automation in its page column, with no chevron, since nothing is pushed over the list. */
 export const AUTOMATION_ROW_LOOK = {
   FORM: "form",
   LIST: "list",
+  BESIDE: "beside",
 } as const;
 
 type AutomationRowLook = (typeof AUTOMATION_ROW_LOOK)[keyof typeof AUTOMATION_ROW_LOOK];
@@ -1783,7 +1784,7 @@ type AutomationRowProps = {
   readonly when?: string | undefined;
   /** Whether its words stand muted, as an automation turned off does. */
   readonly faded?: boolean | undefined;
-  /** Opens it: an automation's page, or a run's agent, the chevron at its end; none for a run that started no agent, which takes no press. */
+  /** Opens it: an automation's page, or a run's agent, the chevron at its end but where it opens beside the list (`AUTOMATION_ROW_LOOK.BESIDE`); none for a run that started no agent, which takes no press. */
   readonly onPress?: (() => void) | undefined;
   /** Its acts, such as Run now and Turn off, behind a swipe from the leading edge, the first run by a full swipe, and in the menu a long press opens; none for none. */
   readonly acts?: readonly RowAction[] | undefined;
@@ -1905,12 +1906,14 @@ export function AutomationRow({
           )
         }
       />
-      {onPress === undefined ? null : <GoesMark goes={PUSH_ROW_GOES.PAGE} />}
+      {onPress === undefined || look === AUTOMATION_ROW_LOOK.BESIDE ? null : (
+        <GoesMark goes={PUSH_ROW_GOES.PAGE} />
+      )}
     </HStack>
   );
 
   const placed = [
-    listRowBackground(look === AUTOMATION_ROW_LOOK.LIST ? "clear" : colors.RAISED),
+    listRowBackground(look === AUTOMATION_ROW_LOOK.FORM ? colors.RAISED : "clear"),
     accessibilityElement("combine"),
     accessibilityLabel(title),
     ...selection.heard,

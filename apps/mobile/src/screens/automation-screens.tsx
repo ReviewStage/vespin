@@ -76,7 +76,7 @@ import {
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Stack, useRouter } from "expo-router";
+import { type NativeStackNavigationProp, Stack, useNavigation, useRouter } from "expo-router";
 import {
   type ComponentProps,
   createContext,
@@ -89,7 +89,11 @@ import {
 } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { newAutomationRoute } from "../automations/automation-editor-route.js";
-import { automationRoute, CREATE_WITH_AGENT_ROUTE } from "../automations/automation-routes.js";
+import {
+  AUTOMATIONS_ROUTE,
+  automationRoute,
+  CREATE_WITH_AGENT_ROUTE,
+} from "../automations/automation-routes.js";
 import {
   AUTOMATION_SUGGESTIONS,
   type AutomationSuggestion,
@@ -114,7 +118,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { TabColumns } from "../split-columns.js";
+import { showPickedPage, TabColumns } from "../split-columns.js";
 import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
@@ -273,14 +277,15 @@ function listedAutomation(
  * asked on it, stands in until the answer is known; and, as the root first
  * opens in a workspace or once the one it stood on is gone, the one changed
  * latest (`latestAutomation`), which it then stands on in its place, held as
- * that one was. Note that what it holds belongs to one workspace, so a
+ * that one was; and how to stand it on another, as a pick in the list column
+ * does (`useRootPick`). Note that what it holds belongs to one workspace, so a
  * switch to another, even one with no automations, opens anew on the
  * switch back.
  */
 function useOpenedAutomation(
   workspaceId: string | undefined,
   rows: readonly AutomationSummary[] | undefined,
-): AutomationSummary | undefined {
+) {
   const [held, hold] = useState<OpenedAutomation>(() => nothingOpened(workspaceId));
   const [lastDrawn, keepLastDrawn] = useState<AutomationSummary | undefined>(undefined);
   const own = held.workspaceId === workspaceId ? held : nothingOpened(workspaceId);
@@ -301,15 +306,79 @@ function useOpenedAutomation(
     if (opened !== undefined) keepLastDrawn(opened);
   }, [opened]);
 
-  return shown;
+  const open = (id: string) => hold({ workspaceId, opened: id });
+
+  return { shown, open };
+}
+
+/** The Automations root's own navigation, whose stack tells when its transition in ends. */
+type RootNavigation = NativeStackNavigationProp<Record<string, undefined>>;
+
+/** The pick of an iPad's Automations root while it stands (`useRootPick`), which its list column hands a picked automation to. */
+let rootPick: ((id: string) => void) | null = null;
+
+/**
+ * Hands an automation picked in an iPad's list column to the Automations
+ * root, which stands it as its page, as Mail's message list replaces the
+ * message, so it stands with no Back to the one before; false where no root
+ * stands to take it.
+ */
+function pickOnRoot(id: string): boolean {
+  if (rootPick === null) return false;
+
+  rootPick(id);
+
+  return true;
+}
+
+/**
+ * The Automations root's pick, kept for its list column while the root
+ * stands: the automation picked becomes the one it stands on, the root first
+ * gone back to where a page stands pushed over it, such as a run's agent,
+ * and the page brought forward where an upright window stands the list over
+ * it. Note that the automation is opened only once the root's transition in
+ * has ended, as a split view's pick under a pushed page is
+ * (`useSplitSelection`), because a page swapped while the pop still covered
+ * it crashed inside SwiftUI's own List as the pop drew it again.
+ */
+function useRootPick(open: (id: string) => void): void {
+  const router = useRouter();
+  const navigation = useNavigation<RootNavigation>();
+
+  const pick = (id: string) => {
+    if (navigation.isFocused()) {
+      open(id);
+    } else {
+      const stop = navigation.addListener("transitionEnd", (event) => {
+        if (event.data.closing) return;
+
+        stop();
+        open(id);
+      });
+
+      router.dismissTo(AUTOMATIONS_ROUTE);
+    }
+
+    showPickedPage();
+  };
+
+  // Note that the pick is kept as the root draws, its latest kept after each draw, and let go as it leaves, so a pick never reaches a root that is gone.
+  useEffect(() => {
+    rootPick = pick;
+
+    return () => {
+      if (rootPick === pick) rootPick = null;
+    };
+  });
 }
 
 /**
  * The Automations tab's root on an iPad: the automation it opened on, at
  * first the one changed latest (`useOpenedAutomation`), as Mail and Notes
  * open on their newest, so an upright iPad's page, standing alone at its
- * full width, never stands empty; an automation picked in the list pushed
- * over it on the tab's own stack; and none while the workspace holds none,
+ * full width, never stands empty; an automation picked in the list standing
+ * in its place (`useRootPick`), with no Back to the one before, as Mail's
+ * message list replaces the message; and none while the workspace holds none,
  * or before its automations are read, the column's lead (Show Sidebar and
  * New task where no list stands beside it) leading its bar. The list stands
  * in the middle column (`AutomationsListColumn`).
@@ -320,7 +389,9 @@ function AutomationsPageScreen() {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const read = useWorkspaceAutomations(chosen?.id);
-  const latest = useOpenedAutomation(chosen?.id, read.rows);
+  const { shown: latest, open } = useOpenedAutomation(chosen?.id, read.rows);
+
+  useRootPick(open);
 
   if (chosen !== undefined && latest !== undefined) {
     // Note that the page is drawn anew for each workspace, as the list is, and for each build of the column after a turn (`useSplitBuild`).
@@ -403,6 +474,7 @@ export function AutomationsListColumn() {
                 order={order}
                 search={search}
                 tabs={tabs}
+                beside
               />
             )}
           </OwnTabContext>
@@ -501,12 +573,15 @@ function AutomationsList({
   order,
   search,
   tabs,
+  beside = false,
 }: {
   readonly workspace: Workspace;
   readonly order: AutomationsOrder;
   readonly search: string;
   /** The tabs' scopes, standing as the list's first row. */
   readonly tabs: ListScopes;
+  /** Whether a pick opens beside the list, as an iPad's list column stands it, the root standing the automation as its page, rather than pushed over the list. */
+  readonly beside?: boolean;
 }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -537,11 +612,15 @@ function AutomationsList({
       ? asking
       : undefined;
 
-  const open = (automation: AutomationSummary) =>
+  const open = (automation: AutomationSummary) => {
+    if (beside && pickOnRoot(automation.id)) return;
+
     router.push(onOwnTab(automationRoute(automation.id)));
+  };
 
   const row = (automation: AutomationSummary) => (
     <AutomationListRow
+      beside={beside}
       automation={automation}
       workspace={workspace}
       managers={managers}
@@ -755,6 +834,7 @@ function automationKey(automation: AutomationSummary): string {
  * swipe from the trailing edge and last in the menu, asks first.
  */
 function AutomationListRow({
+  beside,
   automation,
   workspace,
   managers,
@@ -763,6 +843,8 @@ function AutomationListRow({
   onOpen,
   onAskDelete,
 }: {
+  /** Whether its pick opens beside the list, so it ends in no chevron. */
+  readonly beside: boolean;
   readonly automation: AutomationSummary;
   readonly workspace: Workspace;
   /** The workspace's Managers, whose face and name the row leads its last line with where its runs land on one. */
@@ -803,7 +885,7 @@ function AutomationListRow({
 
   return (
     <AutomationRow
-      look={AUTOMATION_ROW_LOOK.LIST}
+      look={beside ? AUTOMATION_ROW_LOOK.BESIDE : AUTOMATION_ROW_LOOK.LIST}
       title={automation.name}
       line={automationPhoneLine(automation, now)}
       standing={automationRunStanding(automation.lastRun)}

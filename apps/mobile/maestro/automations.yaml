@@ -1,4 +1,4 @@
-# automations.yaml -- the Automations tab on the Inbox fixture: the workspace's automations, the workspace's first and Ada's own after, each with what fires it and how its newest run went; View options' Order by; a row's long press with Run now, its switch, Copy link and Delete; Finished folded at first and opened; an automation's page with its switch, Run now, what fires it and its next runs, its prompt, where it runs, who it is for, its runs, and its ⋯; a run opening the agent it started on the tab, Back returning to the page; and the Runs tab of the segmented control atop the list, the workspace's runs, narrowed to the ones that failed.
+# automations.yaml -- the Automations tab on the Inbox fixture: the workspace's automations, the workspace's first and Ada's own after, each with what fires it and how its newest run went; View options' Order by; a row's long press with Run now, its switch, Copy link and Delete; Finished folded at first and opened; an automation's page with its switch, Run now, what fires it and its next runs, its prompt, where it runs, who it is for, its runs, and its ⋯, on an iPad standing as the page itself with no Back; a run opening the agent it started on the tab, Back returning to the page; and the Runs tab of the segmented control atop the list, the workspace's runs, narrowed to the ones that failed.
 #
 # Launched on the host's Inbox fixture, whose workspace holds three
 # automations and their runs (`@repo/host/fixture-inbox`'s
@@ -121,9 +121,30 @@ env:
     id: "BackButton"
 - waitForAnimationToEnd
 - assertVisible: "Recent runs"
-- tapOn:
-    id: "BackButton"
-- waitForAnimationToEnd
+# A compact window's automation page was pushed over the list, and Back
+# returns to it; an iPad's stands as the root's page beside the list, with
+# no Back, as Mail's message stands, and upright its list, stepped aside as
+# the automation opened, comes back over it by the page's Show Sidebar.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn:
+          id: "BackButton"
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertNotVisible:
+          id: "BackButton"
+      - runFlow:
+          when:
+            notVisible: "Runs.*"
+            visible: "Show Sidebar"
+          commands:
+            - tapOn: "Show Sidebar"
+            - waitForAnimationToEnd
 # The workspace's runs, every automation's, on the Runs segment atop the list, its count saying how many still work, narrowed to the ones that failed.
 - tapOn: "Runs.*"
 - waitForAnimationToEnd
