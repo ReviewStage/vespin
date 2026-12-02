@@ -538,6 +538,15 @@ function toldTranscript(
 const KEPT_TRANSCRIPTS = 40;
 
 /**
+ * The most one transcript's kept page may come to, in characters of JSON:
+ * twice a kept answer's room, since a newest page of 50 messages, cut as a
+ * window reads them, came to 136 KB at the median and 299 KB at p90 over
+ * Managers on Dec 2, 2026, and a page past it is kept not at all; every
+ * kept answer together still stands under the store's one total.
+ */
+const KEPT_TRANSCRIPT_CHARACTERS = 512 * 1024;
+
+/**
  * What an agent's own transcript keeps across a launch: its newest page
  * whole, as many of its newest messages as the service's newest page
  * carries (`AGENT_BOUNDS.NEWEST_PAGE`), never its cursor, its word on the
@@ -547,7 +556,7 @@ const KEPT_TRANSCRIPTS = 40;
  * a window holding fewer would have the page draw older messages, and the
  * work a Manager's chat folds over them, above what was drawn; and that a
  * page past a kept answer's room is kept not at all
- * (`HELD_KEPT_CHARACTERS_EACH`), so a launch then draws the page whole as it
+ * (`KEPT_TRANSCRIPT_CHARACTERS`), so a launch then draws the page whole as it
  * lands rather than part of it first.
  */
 function keptMessages({ messages }: AppTranscript): AgentOlderAnswer {
@@ -566,6 +575,7 @@ export function keptTranscripts(store: HeldKeptStore): HeldKept<TranscriptKey, A
     read: "transcript",
     version: 1,
     entries: KEPT_TRANSCRIPTS,
+    characters: KEPT_TRANSCRIPT_CHARACTERS,
     keyOf: (agentId: string) => agentId,
     schema: agentOlderAnswerSchema,
     keptOf: keptMessages,

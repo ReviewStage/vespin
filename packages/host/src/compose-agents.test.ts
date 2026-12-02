@@ -2792,7 +2792,7 @@ it.effect(
       const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
         harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
 
-      // A newest page of 50 messages of 6,000 characters each, past a kept answer's room of 256 KiB.
+      // A newest page of 50 messages of 11,000 characters each, past a kept transcript's room of 512 KiB.
       const page = newestPage("50:0", "", "1");
 
       const long = {
@@ -2800,7 +2800,7 @@ it.effect(
         messages: Array.from({ length: 50 }, (_, at) => ({
           id: `m-${at + 1}:0`,
           role: "assistant" as const,
-          parts: [{ type: "text" as const, text: "w".repeat(6_000) }],
+          parts: [{ type: "text" as const, text: "w".repeat(11_000) }],
         })),
       };
 
