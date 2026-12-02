@@ -711,6 +711,9 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   /// The height last told while the field grows to its words.
   private var toldHeight: CGFloat?
 
+  /// The height the field was last laid out at, so a change of it is seen.
+  private var laidHeight: CGFloat = 0
+
   /// A focus asked for before the field stood in a window, as a page's list builds its rows only once they come in sight, laid once it does.
   private var focusWhenShown: (() -> Void)?
 
@@ -809,6 +812,12 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     // Note that words laid out at another width wrap anew, so they are laid out whole again.
     if textView.frame.width != bounds.width { laidWhole = false }
     textView.frame = bounds
+    // Note that a field grown to its words keeps the caret's line in sight as it grows around it, because a press opens the field at words low on the page before its height, and each picture's size, reaches the page: the caret's line was revealed in a field still short, then pushed below the keyboard as it grew. The page lays out the new height first, so the caret is brought back once this layout ends.
+    let resized = bounds.height != laidHeight
+    laidHeight = bounds.height
+    if resized, fitsWords, textView.isFirstResponder {
+      DispatchQueue.main.async { [weak self] in self?.keepCaretClear() }
+    }
     tellHeight()
     media.reckonNear()
     let line = ceil(bodyFont().lineHeight)
