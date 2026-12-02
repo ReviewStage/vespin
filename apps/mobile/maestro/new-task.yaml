@@ -33,9 +33,17 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: new-task-typed
 # The keyboard is lowered by a drag on the page under the words
-# (`StartPage`), the capsules docked at the sheet's foot.
-- runFlow:
-    file: subflows/lower-keyboard.yaml
+# (`StartPage`), the capsules docked at the sheet's foot. Note that the drag
+# is made a quarter of the way down the window, as new-agent.yaml's is,
+# rather than at its middle, where `lower-keyboard.yaml` drags, because on
+# the folded iPhone Duo the capsules docked on the keyboard reach the
+# window's middle, and a drag on them left the keyboard up (run
+# 46764081866).
+- swipe:
+    start: "50%, 25%"
+    end: "50%, 15%"
+    duration: 400
+- waitForAnimationToEnd
 # The repository's capsule, which says the one picked, opens a menu of what
 # the workspace's GitHub reaches.
 - tapOn: "ada/relay"
@@ -74,8 +82,11 @@ env:
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Audit the invite emails for broken links."
-- runFlow:
-    file: subflows/lower-keyboard.yaml
+- swipe:
+    start: "50%, 25%"
+    end: "50%, 15%"
+    duration: 400
+- waitForAnimationToEnd
 # A relation is picked from the docked + menu: Task relation, its kind,
 # then the task it names; it then stands over the words as a capsule.
 - tapOn:
@@ -164,8 +175,10 @@ env:
 - waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
-- runFlow:
-    file: subflows/lower-keyboard.yaml
+- swipe:
+    start: "50%, 25%"
+    end: "50%, 15%"
+    duration: 400
 - waitForAnimationToEnd
 - takeScreenshot: new-task-add
 - tapOn:
