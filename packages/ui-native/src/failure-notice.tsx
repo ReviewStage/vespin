@@ -121,6 +121,8 @@ export interface FailureNotices {
   readonly online: () => void;
   /** Lets every notice go, its Try again or Undo with it, as the account it was said for is signed out or changed. */
   readonly clear: () => void;
+  /** The column of an iPad's split view a press last landed in, for a write to read as it starts and hand its notice (`NoticeAsk`'s `column`), so a press elsewhere while it waits on the service never moves it; none where no column stands. */
+  readonly pressedColumn: () => string | undefined;
 }
 
 const Notices = createContext<FailureNotices | undefined>(undefined);
@@ -413,14 +415,15 @@ export function FailureNoticeProvider({
   const notices = useMemo<FailureNotices>(
     () => ({
       say: (asked) => {
-        // Note that the notice takes the column pressed last rather than the one its write was built in, because an iPad's lists are read above the split view (`SidebarTasksProvider`), so the hook that writes stands in no column, while the press that asked for it landed in one.
-        const placed = { ...asked, column: pressed.current };
+        // Note that the notice takes the column of the press that asked for it, the one its write read as it started or else the one pressed last, rather than the one its write was built in, because an iPad's lists are read above the split view (`SidebarTasksProvider`), so the hook that writes stands in no column, while the press that asked for it landed in one.
+        const placed = { ...asked, column: "column" in asked ? asked.column : pressed.current };
         setState((was) => noticeAsked(was, placed));
 
         return () => setState((was) => noticeWithdrawn(was, placed));
       },
       online: () => setState(noticeOnline),
       clear: () => setState(noticeCleared),
+      pressedColumn: () => pressed.current,
     }),
     [],
   );
@@ -456,7 +459,7 @@ export function FailureNoticeProvider({
 
   const top = layers.at(-1);
   const { shown } = state;
-  // Note that a notice said in a column that no longer stands, such as one folded away as the window turned, stands over the root, across the window, as one said in no column does.
+  // Note that a notice said in a column that no longer stands, such as one folded away as the window turned or the list column the Inbox feed narrows to no width, stands over the root, across the window, as one said in no column does.
   const columnStands = shown?.column !== undefined && columns.has(shown.column);
 
   const stage = useMemo<NoticeStage>(
@@ -519,7 +522,8 @@ export function FailureNoticeLayer({
  * it, under its bar, so the notice stands within that column, never across
  * its neighbor's edge, as a column's own words stand (STAG-7984). A notice
  * a sheet stands over draws in the sheet, and one asked by no column's
- * press, or one whose column no longer stands, over the root.
+ * press, or one whose column no longer stands or stands at no width, over
+ * the root.
  */
 export function FailureNoticeColumn({ children }: { readonly children: ReactNode }) {
   const stage = useContext(Stage);
@@ -528,12 +532,18 @@ export function FailureNoticeColumn({ children }: { readonly children: ReactNode
   if (stage === undefined) throw new Error("A column drew a notice place outside its provider.");
 
   const { standColumn, pressIn, top, shown, gone } = stage;
+  // Whether the column stands at any width, since the split view keeps a column it narrows to none mounted, as the list beside the Inbox feed.
+  const [wide, setWide] = useState(false);
 
-  useEffect(() => standColumn(column), [standColumn, column]);
+  useEffect(() => (wide ? standColumn(column) : undefined), [wide, standColumn, column]);
 
   // Note that the column hears a touch landing anywhere inside it, a SwiftUI list's included, since React Native's touch handler sees every touch on its surface, so it never takes the press from what is pressed.
   return (
-    <View style={styles.layer} onTouchStart={() => pressIn(column)}>
+    <View
+      style={styles.layer}
+      onTouchStart={() => pressIn(column)}
+      onLayout={(event) => setWide(event.nativeEvent.layout.width > 0)}
+    >
       {children}
       <NoticeBanner
         notice={top === undefined && shown?.column === column ? shown : undefined}
