@@ -175,6 +175,7 @@ import {
   tasksOfWrites,
   writeTaskBlocks,
 } from "./task-block-changes.js";
+import { managerIdOf, managerMentionOf, TASK_MANAGER_INPUT } from "./task-manager.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdOfInput } from "./task-ref.js";
 import { cutText } from "./text-cut.js";
 import {
@@ -331,13 +332,22 @@ export const UPDATE_TASK_REFUSAL = {
     "repository as owner/name or null, pinned, a sectionId or null, a status " +
     `(${Object.values(TASK_STATUS).join(", ")}), a priority ` +
     `(${Object.values(TASK_PRIORITY).join(", ")}), an assignee as a member's mention link or ` +
-    "null, a parentTaskId or null, or tasks to add to or take away from its blockedBy or blocks.",
+    "null, a manager as a Manager's agent mention link or null, a parentTaskId or null, or " +
+    "tasks to add to or take away from its blockedBy or blocks.",
   NO_TASK:
     "Not run: no task of your workspace has that id, so it is none you can change; " +
     `${AGENT_TOOL.LIST_TASKS} names them.`,
   NOT_MEMBER:
     "Not run: that assignee is no member of the task's workspace, or names no person; name a " +
     `member by the mention link ${AGENT_TOOL.LIST_TASKS} hands you, or null for no one.`,
+  NOT_MANAGER:
+    "Not run: that manager is no unarchived Manager of the task's workspace, or names no agent; " +
+    `name a Manager by the agent mention link ${AGENT_TOOL.LIST_AGENTS} or ` +
+    `${AGENT_TOOL.LIST_TASKS} hands you, or null for none.`,
+  NOT_MEMBER_OR_MANAGER:
+    "Not run: that assignee is no member of the task's workspace, or that manager is no " +
+    "unarchived Manager of it; name each by the mention link the reads hand you, or null for " +
+    "none.",
   NOT_REACHABLE:
     "Not run: the GitHub installation connected to the workspace does not reach that " +
     "repository; name one it reaches, or null for none.",
@@ -994,6 +1004,7 @@ const UPDATE_TASK_INPUT = Schema.Struct({
   status: Schema.optionalKey(describeWire(taskStatusSchema, "Where the task now stands.")),
   priority: Schema.optionalKey(describeWire(taskPrioritySchema, TASK_PRIORITY_WORDS)),
   assignee: Schema.optionalKey(TASK_ASSIGNEE_INPUT),
+  manager: Schema.optionalKey(TASK_MANAGER_INPUT),
   sectionId: Schema.optionalKey(
     describeWire(
       Schema.NullOr(wireUuidSchema),
@@ -1168,8 +1179,10 @@ export const UPDATE_TASK_TOOL = {
     "on it, as advice, never a lock. Both tasks must be in your workspace, a task never blocks " +
     "itself, and a block that would close a cycle is refused. A child task works in its parent's " +
     "repository, so a parent working in another is refused, as is one under which the task would " +
-    "descend from itself. Answers the task as it now stands, `already` true where every change " +
-    "named already stood. Then say which tasks you changed and how.",
+    "descend from itself. A task's Manager stands apart from its assignee: name another Manager " +
+    "to hand the task to it, or null to take it from under its Manager. Answers the task as it " +
+    "now stands, `already` true where every change named already stood. Then say which tasks " +
+    "you changed and how.",
   inputSchema: UPDATE_TASK_INPUT,
 } as const;
 
@@ -1459,7 +1472,8 @@ export const LIST_TASKS_TOOL = {
   description:
     "List the tasks of your workspace, started by any member, the Done and Canceled ones " +
     "among them: each with its id, its key (such as ACME-42), its name, status, priority, " +
-    "assignee's mention link, repository, who started it, whether it is the task you work on, " +
+    "assignee's mention link, the mention link of the Manager it is under (null for none), " +
+    "repository, who started it, whether it is the task you work on, " +
     "its followers (each with their name and id, and whether its agents may use their machines), " +
     "and the sectionId of the sidebar section the developer you work for keeps it in, the newest " +
     `first and at most ${TASKS_LIST_LIMIT} a page, with nextOffset where more stand; and beside ` +
@@ -2875,14 +2889,16 @@ function archiverOf(caller: AgentCaller, reason: string | undefined): StoredArch
 }
 
 /**
- * A task's key, where it stands, how much it matters, and who it is assigned
- * to, as every task tool answers them: its key drawn from its workspace's
- * name as the member reads it (`workspace-key.ts`), and its assignee by their
- * mention link under the workspace's step (`task-assignee.ts`); null for any
- * a service before them left out, and for a task no one is assigned to.
+ * A task's key, where it stands, how much it matters, who it is assigned
+ * to, and the Manager it is under, as every task tool answers them: its key
+ * drawn from its workspace's name as the member reads it
+ * (`workspace-key.ts`), its assignee by their mention link and its Manager
+ * by its agent mention link under the workspace's step (`task-assignee.ts`,
+ * `task-manager.ts`); null for any a service before them left out, for a
+ * task no one is assigned to, and for one under no Manager.
  */
 export function taskStandingOf(
-  task: Pick<TaskSummary, "number" | "status" | "priority" | "assignee">,
+  task: Pick<TaskSummary, "number" | "status" | "priority" | "assignee" | "manager">,
   naming: { readonly step: string; readonly name: string },
 ) {
   return {
@@ -2890,6 +2906,7 @@ export function taskStandingOf(
     status: task.status ?? null,
     priority: task.priority ?? null,
     assignee: assigneeMentionOf(task, naming.step),
+    manager: managerMentionOf(task, naming.step),
   };
 }
 
@@ -2980,7 +2997,9 @@ function changesStand(stored: StoredTask, changes: TaskChanges): boolean {
     (changes.pinned === undefined || changes.pinned === (task.pinnedAt !== undefined)) &&
     (changes.status === undefined || changes.status === task.status) &&
     (changes.priority === undefined || changes.priority === task.priority) &&
-    (changes.assigneeId === undefined || changes.assigneeId === (task.assignee?.userId ?? null))
+    (changes.assigneeId === undefined || changes.assigneeId === (task.assignee?.userId ?? null)) &&
+    (changes.managerAgentId === undefined ||
+      changes.managerAgentId === (task.manager?.agentId ?? null))
   );
 }
 
@@ -3015,13 +3034,26 @@ function switchRefusalWords(refusal: HostedRefusal): string {
   }
 }
 
-/** A change's refusal in the model's words (`taskChangeAsked`, `taskChangeWritten`): a task gone, an assignee who is no member, a repository its tree holds, or the repository's own. */
-function changeRefusalWords(refusal: HostedRefusal): string {
+/** What of a change `taskChangeAsked` refuses as invalid: the assignee, the Manager, or both where the call named both. */
+interface ChangeRefusable {
+  readonly assigneeNamed: boolean;
+  readonly managerNamed: boolean;
+}
+
+/** The words a change refused as invalid reads as: the one of assignee and Manager the call named, or both. */
+function invalidChangeWords({ assigneeNamed, managerNamed }: ChangeRefusable): string {
+  if (managerNamed && assigneeNamed) return UPDATE_TASK_REFUSAL.NOT_MEMBER_OR_MANAGER;
+
+  return managerNamed ? UPDATE_TASK_REFUSAL.NOT_MANAGER : UPDATE_TASK_REFUSAL.NOT_MEMBER;
+}
+
+/** A change's refusal in the model's words (`taskChangeAsked`, `taskChangeWritten`): a task gone, an assignee who is no member or a Manager the workspace does not admit, a repository its tree holds, or the repository's own. */
+function changeRefusalWords(refusal: HostedRefusal, named: ChangeRefusable): string {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
       return UPDATE_TASK_REFUSAL.NO_TASK;
     case HOSTED_API_ERROR.INVALID_REQUEST:
-      return UPDATE_TASK_REFUSAL.NOT_MEMBER;
+      return invalidChangeWords(named);
     case HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED:
       return UPDATE_TASK_REFUSAL.TREE_REPOSITORY;
     default:
@@ -3052,6 +3084,7 @@ export function runUpdateTask(
     taskId: taskRef,
     sectionId,
     assignee,
+    manager,
     archived,
     parentTaskId: parentRef,
     blockedBy,
@@ -3072,7 +3105,23 @@ export function runUpdateTask(
     return Effect.succeed(agentToolRejected(UPDATE_TASK_REFUSAL.NOT_MEMBER));
   }
 
-  const changes = assigneeId === undefined ? named : { ...named, assigneeId };
+  const managerAgentId =
+    manager === undefined ? undefined : manager === null ? null : managerIdOf(manager);
+
+  if (manager !== undefined && managerAgentId === undefined) {
+    return Effect.succeed(agentToolRejected(UPDATE_TASK_REFUSAL.NOT_MANAGER));
+  }
+
+  const changes = {
+    ...named,
+    ...(assigneeId === undefined ? undefined : { assigneeId }),
+    ...(managerAgentId === undefined ? undefined : { managerAgentId }),
+  };
+
+  const refusable = {
+    assigneeNamed: Predicate.isString(assigneeId),
+    managerNamed: Predicate.isString(managerAgentId),
+  };
 
   if (
     Object.keys(changes).length === 0 &&
@@ -3139,7 +3188,7 @@ export function runUpdateTask(
             );
 
       if (confirmed !== undefined && Result.isFailure(confirmed)) {
-        return agentToolRejected(changeRefusalWords(confirmed.failure));
+        return agentToolRejected(changeRefusalWords(confirmed.failure, refusable));
       }
 
       const stands =
@@ -3167,7 +3216,8 @@ export function runUpdateTask(
                 archiverOf(caller, undefined),
               ).pipe(
                 Effect.mapError(
-                  (refusal) => new TaskChangeRefused({ words: changeRefusalWords(refusal) }),
+                  (refusal) =>
+                    new TaskChangeRefused({ words: changeRefusalWords(refusal, refusable) }),
                 ),
               );
 

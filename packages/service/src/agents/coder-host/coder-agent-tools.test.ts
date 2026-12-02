@@ -66,6 +66,7 @@ import {
   joinWorkspace,
   leaveWorkspace,
   openHostedStoreTestDatabase,
+  openManagerAgent,
   openRunningTurn,
   openWorkspace,
   startTask,
@@ -3311,6 +3312,7 @@ test("create_task makes a task in the caller's workspace for the member the agen
     status: TASK_STATUS.TODO,
     priority: TASK_PRIORITY.NONE,
     assignee: null,
+    manager: null,
     name,
     repository: RELAY_FULL_NAME,
   });
@@ -3509,7 +3511,7 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
 });
 
-test("a Manager's create_task in a turn a teammate opened starts the task for them, assigned to them, its owner following nothing", async () => {
+test("a Manager's create_task in a turn a teammate opened starts the task for them, assigned to them and under the Manager, its owner following nothing", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const alice = agents.caller.userId;
   const bob = agents.teammates.userId;
@@ -3519,7 +3521,11 @@ test("a Manager's create_task in a turn a teammate opened starts the task for th
     Effect.gen(function* () {
       yield* (yield* Database)
         .update(agentTable)
-        .set({ kind: AGENT_KIND.MANAGER, taskId: null })
+        .set({
+          kind: AGENT_KIND.MANAGER,
+          taskId: null,
+          face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
+        })
         .where(eq(agentTable.id, manager.id));
       yield* openRunningTurn(manager, [{ member: bob }]);
     }),
@@ -3539,6 +3545,12 @@ test("a Manager's create_task in a turn a teammate opened starts the task for th
   assert.deepEqual(
     [stored.ownerId, stored.task.assignee?.userId, stored.task.origin],
     [bob, bob, { actor: DESCRIPTION_ACTOR.AGENT, agentId: manager.id }],
+  );
+  // A task a Manager makes naming no Manager is its own, and the answer names it by its agent link.
+  assert.equal(stored.task.manager?.agentId, manager.id);
+  assert.ok(
+    isWireString(made.task.manager) && made.task.manager.endsWith(`/agent/${manager.id})`),
+    JSON.stringify(made),
   );
   const followers = Option.getOrThrow(await database.run(listTaskFollowers(bob, made.task.id)));
   assert.deepEqual(
@@ -5678,6 +5690,72 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
     Option.getOrThrow(await database.run(readTask(caller.userId, filed.id))).task.assignee,
     undefined,
   );
+});
+
+test("update_task puts a task under a Manager by its agent link, which read_task and list_tasks answer back, and refuses any agent that is no Manager of the workspace", async () => {
+  const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const alice = agents.caller.userId;
+  const release = await database.run(openManagerAgent(alice, workspaceId));
+  const foreign = await database.run(openManagerAgent(alice, elsewhere));
+
+  const agentLink = (agentId: string) =>
+    `https://vespin.dev/workspace-${workspaceId}/agent/${agentId}`;
+
+  const taskOf = (answer: WireRecord) =>
+    isRecord(answer.task) ? answer.task : assert.fail(JSON.stringify(answer));
+
+  const put = taskOf(
+    await call(
+      AGENT_TOOL.UPDATE_TASK,
+      { taskId: tasks.invitations, manager: `[@Release](${agentLink(release.id)})` },
+      "call-put",
+    ),
+  );
+
+  assert.ok(
+    isWireString(put.manager) && put.manager.endsWith(`(${agentLink(release.id)})`),
+    JSON.stringify(put),
+  );
+  assert.equal(
+    Option.getOrThrow(await database.run(readTask(alice, tasks.invitations))).task.manager?.agentId,
+    release.id,
+  );
+
+  // The link a read hands back is the one a call may name.
+  assert.equal(
+    taskOf(await call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations })).manager,
+    put.manager,
+  );
+  const listed = await call(AGENT_TOOL.LIST_TASKS, {});
+  assert.ok(Array.isArray(listed.tasks), JSON.stringify(listed));
+  assert.deepEqual(
+    listed.tasks
+      .filter((each) => isRecord(each) && each.id === tasks.invitations)
+      .map((each) => (isRecord(each) ? each.manager : undefined)),
+    [put.manager],
+  );
+
+  // A coding agent, another workspace's Manager, and words naming no agent are each no Manager of this one.
+  for (const manager of [
+    agentLink(agents.teammates.id),
+    agentLink(foreign.id),
+    "Release, please",
+  ]) {
+    assert.deepEqual(await call(AGENT_TOOL.UPDATE_TASK, { taskId: tasks.invitations, manager }), {
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason: UPDATE_TASK_REFUSAL.NOT_MANAGER,
+    });
+  }
+
+  const cleared = await call(
+    AGENT_TOOL.UPDATE_TASK,
+    { taskId: tasks.invitations, manager: null },
+    "call-clear",
+  );
+
+  assert.deepEqual([cleared.already, taskOf(cleared).manager], [false, null]);
 });
 
 test("list_workspace_members answers the members of the agent's own workspace alone, each by a mention link update_task takes as its assignee", async () => {
