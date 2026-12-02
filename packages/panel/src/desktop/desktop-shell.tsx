@@ -590,9 +590,12 @@ function usePlaceCommands(
     pastGate && tasks.signedIn
       ? () => {
           if (chief !== undefined) {
-            // Note that a chat the move opens takes the caret as its box mounts, and one already standing at the ask.
-            overTasks(openChief);
-            askChiefComposer();
+            // Note that the box is asked for the caret only once the move lands, after Leave where a page held it,
+            // so a question standing a while leaves the ask whole for the chat the move opens.
+            tasks.placeLeave.arrive(openChief, () => {
+              onTabChange(PANEL_TAB.TASKS);
+              askChiefComposer();
+            });
 
             return;
           }
