@@ -227,9 +227,13 @@ function ChoiceWords({
         >
           <ReplayWords masked={option.replayMasked}>{words(option.label)}</ReplayWords>
           {!compact || option.state === undefined || option.state === null ? null : (
-            <span className="ui-choice-state ms-icon-gap text-caption text-muted-foreground">
-              {option.state}
-            </span>
+            <>
+              {/* Note that the margin spaces the words only visually, so a hidden space keeps the label and its state apart in the accessible name. */}
+              <span className="sr-only">{"\u00a0"}</span>
+              <span className="ui-choice-state ms-icon-gap text-caption text-muted-foreground">
+                {option.state}
+              </span>
+            </>
           )}
           {hung === undefined || hung === null ? null : (
             <span className="ui-choice-after ms-icon-gap inline-flex align-baseline">{hung}</span>
