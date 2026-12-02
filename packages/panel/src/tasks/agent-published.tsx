@@ -157,7 +157,7 @@ export function LinesChanged({
   );
 }
 
-export function PublishedRow({
+function PublishedRow({
   pullRequest,
   branch,
   doors,

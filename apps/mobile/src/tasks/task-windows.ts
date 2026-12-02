@@ -314,28 +314,6 @@ export function useTaskRow(taskId: string | undefined): TaskSummary | undefined 
   return stored ? windowRows(kept)[0] : copied;
 }
 
-export interface TaskRowRead {
-  readonly row: TaskSummary | undefined;
-  readonly answered: boolean;
-}
-
-export function useTaskRowRead(taskId: string | undefined): TaskRowRead {
-  const { stored } = useTaskListRowsSource();
-  const { tasks } = useTaskListCollections();
-  const copied = useTaskListRow(tasks, stored ? undefined : taskId);
-
-  const kept = useKeptTasks(
-    stored && taskId !== undefined
-      ? (plan) => planWindowWhere(plan, { kind: TASK_WINDOW.IDS, ids: [taskId] })
-      : undefined,
-  );
-
-  return {
-    row: stored ? windowRows(kept)[0] : copied,
-    answered: taskId !== undefined && (!stored || kept.status === WINDOW_READ.ROWS),
-  };
-}
-
 export function useAgentRow(agentId: string | undefined): ListedAgent | undefined {
   const { stored } = useTaskListRowsSource();
   const { agents } = useTaskListCollections();

@@ -1,5 +1,5 @@
 import { type LINK_DESTINATION, type LinkDestination, linkOf } from "./link-grammar.js";
-import { isLinkHome, LINK_HOME_PATTERN } from "./link-home.js";
+import { isLinkHome } from "./link-home.js";
 import { insideCode } from "./mention-link.js";
 import { parsedUrl } from "./parsed-url.js";
 
@@ -12,11 +12,6 @@ const INBOX_STEP = "inbox";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 const HOLDER_ID = /^[A-Za-z0-9_-]{1,200}$/u;
-
-const ADDRESS_IN_TEXT = new RegExp(
-  `${LINK_HOME_PATTERN}\\/[^\\s/()]{1,200}\\/(?:plan|task|agent)\\/[^\\s/()]{1,200}\\/${INBOX_STEP}\\/([0-9a-f-]{36})\\/${FILES_STEP}\\/([0-9a-f-]{36})(?![\\w-])`,
-  "gu",
-);
 
 const MAX_ADDRESS_CHARS = 1_024;
 
@@ -96,16 +91,6 @@ export function inboxAttachmentOf(address: string): InboxAttachmentRef | undefin
   if (!UUID.test(itemId) || !UUID.test(attachmentId)) return undefined;
 
   return { itemId, attachmentId };
-}
-
-export function inboxAttachmentIdsIn(text: string, itemId: string): readonly string[] {
-  const named = new Set<string>();
-
-  for (const [, item, attachment] of text.matchAll(ADDRESS_IN_TEXT)) {
-    if (item === itemId && attachment !== undefined && UUID.test(attachment)) named.add(attachment);
-  }
-
-  return [...named];
 }
 
 export function inboxPictureDestination(destination: string): string {

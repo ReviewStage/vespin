@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import { basename, dirname, join, posix, relative, sep } from "node:path";
-import { Schema } from "effect";
 import type { BuildOptions, Metafile, Plugin } from "esbuild";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
 import type { FunctionDefinition } from "./function-durations.js";
@@ -17,35 +16,19 @@ const FUNCTION_BUNDLE_TARGET = "node24";
 const REQUIRE_BANNER =
   'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);';
 
-export const INLINE_EXCEPTION = {
+const INLINE_EXCEPTION = {
   PG_NATIVE: "pg-native",
   BUFFERUTIL: "bufferutil",
   UTF8_VALIDATE: "utf-8-validate",
 } as const;
 
-export const PROFILER_BINARY = "./sentry_cpu_profiler-linux-x64-glibc-137.node";
+const PROFILER_BINARY = "./sentry_cpu_profiler-linux-x64-glibc-137.node";
 const PROFILER_BINARY_SPECIFIER = /\/sentry_cpu_profiler[^/]*\.node$/;
 const PROFILER_STUB_NAMESPACE = "profiler-binary-stub";
-
-export const FUNCTION_EXTERNALS_FILE = join("server", "function-externals.json");
 
 const LOCAL_ONLY_MODULES = [join("server", "local-sign-in.ts")] as const;
 
 export const FUNCTION_METAFILE = join(FUNCTION_BUNDLE_DIRECTORY, "metafile.json");
-
-const BundleExternalsSchema = Schema.Record(Schema.String, Schema.Array(Schema.String));
-
-export type BundleExternals = typeof BundleExternalsSchema.Type;
-
-const decodeBundleExternals = Schema.decodeUnknownSync(
-  Schema.fromJsonString(BundleExternalsSchema),
-);
-
-export interface ExternalsDrift {
-  readonly bundle: string;
-  readonly added: readonly string[];
-  readonly removed: readonly string[];
-}
 
 const DISPATCHER_NAMESPACE = "function-dispatcher";
 const DISPATCH_MODULE = join("server", "function-dispatch.ts");
@@ -253,50 +236,6 @@ export async function profilerBinaryFiles(
       .filter(([, output]) => output.imports.some((imported) => imported.path === PROFILER_BINARY))
       .map(([output]) => [join(web, output), file]),
   );
-}
-
-export function externalsByBundle(metafile: Metafile, web: string) {
-  return Object.fromEntries(
-    Object.entries(metafile.outputs).map(([path, output]) => [
-      bundleKey(web, path),
-      [
-        ...new Set(output.imports.filter((imported) => imported.external).map((i) => i.path)),
-      ].sort(),
-    ]),
-  ) satisfies BundleExternals;
-}
-
-export async function expectedExternals(web: string): Promise<BundleExternals> {
-  return decodeBundleExternals(await readFile(join(web, FUNCTION_EXTERNALS_FILE), "utf8"));
-}
-
-export function externalsSource(externals: BundleExternals): string {
-  const sorted = Object.fromEntries(
-    Object.keys(externals)
-      .sort()
-      .map((bundle) => [bundle, [...(externals[bundle] ?? [])].sort()]),
-  );
-
-  return `${JSON.stringify(sorted, null, 2)}\n`;
-}
-
-export function externalsDrift(
-  expected: BundleExternals,
-  actual: BundleExternals,
-): readonly ExternalsDrift[] {
-  const bundles = [...new Set([...Object.keys(expected), ...Object.keys(actual)])].sort();
-  const drift: ExternalsDrift[] = [];
-
-  for (const bundle of bundles) {
-    const was = new Set(expected[bundle] ?? []);
-    const is = new Set(actual[bundle] ?? []);
-    const added = [...is].filter((specifier) => !was.has(specifier)).sort();
-    const removed = [...was].filter((specifier) => !is.has(specifier)).sort();
-
-    if (added.length > 0 || removed.length > 0) drift.push({ bundle, added, removed });
-  }
-
-  return drift;
 }
 
 export function bundlesReaching(

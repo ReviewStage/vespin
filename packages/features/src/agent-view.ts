@@ -1023,22 +1023,6 @@ const agentOverviewPullRequestAnswerViewSchema = answerView(
 export type AgentOverviewPullRequestAnswerView =
   typeof agentOverviewPullRequestAnswerViewSchema.Type;
 
-const agentOverviewChecksAnswerViewSchema = answerView(agentPullRequestsContract.overviewChecks, {
-  as: AGENT_NOT_FOUND_RENAMES,
-});
-
-export type AgentOverviewChecksAnswerView = typeof agentOverviewChecksAnswerViewSchema.Type;
-
-const agentOverviewConversationAnswerViewSchema = answerView(
-  agentPullRequestsContract.overviewConversation,
-  {
-    as: AGENT_NOT_FOUND_RENAMES,
-  },
-);
-
-export type AgentOverviewConversationAnswerView =
-  typeof agentOverviewConversationAnswerViewSchema.Type;
-
 const agentWorkspaceToolsAnswerViewSchema = answerView(agentsContract.workspaceTools);
 
 export type AgentWorkspaceToolsAnswerView = typeof agentWorkspaceToolsAnswerViewSchema.Type;
@@ -1270,8 +1254,6 @@ export const agentPartParamsSchema = EffectSchema.Struct({
   index: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
   callId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
-
-export type AgentPartParams = typeof agentPartParamsSchema.Type;
 
 export const agentPartViewSchema = answerView(messagesContract.agentPart);
 

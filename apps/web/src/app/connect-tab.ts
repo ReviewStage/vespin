@@ -47,7 +47,7 @@ import {
 } from "../connect-return";
 
 /** What a connect reaches of a tab it opened: whether it is still open, its close, its address replaced, and its own session storage, which it keeps through the provider and back. */
-export interface ConnectTab {
+interface ConnectTab {
   readonly closed: boolean;
   readonly close: () => void;
   readonly location: { readonly replace: (url: string) => void };
