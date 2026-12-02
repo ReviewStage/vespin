@@ -1,5 +1,3 @@
-// manager-screens.tsx -- a Manager's overview, pushed from its chat: what it is doing at a glance, the agents it started, and the pull requests they opened, as the desktop's page stands them beside the chat.
-
 import { iosAgentRoute, iosRepositoryPullRequestRoute } from "@repo/features/ios-app-links";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import {
@@ -36,7 +34,6 @@ import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/
 import { agentLine, useWaiting } from "../tasks/use-tasks.js";
 import { TaskAgentRow, useAgentRowAsk } from "./task-screens.js";
 
-/** What the page and its sections are called, in the desktop overview's words. */
 const OVERVIEW_WORDS = {
   TITLE: "Overview",
   COUNTS: "At a glance",
@@ -48,17 +45,14 @@ const OVERVIEW_WORDS = {
   FAILED: readFailedWords("the Manager"),
 } as const;
 
-/** What stands between the counts in their line. */
 const COUNT_PART = " · ";
 
-/** What the counts line names each count, as the desktop's does. */
 const COUNT_NOUN = {
   WORKING: { one: "agent working", many: "agents working" },
   OPEN: { one: "pull request open", many: "pull requests open" },
   DONE: { one: "done this week", many: "done this week" },
 } as const;
 
-/** The counts line: its agents at work, its pull requests open, and its tasks done this week. */
 function countsWords(overview: ReturnType<typeof managerOverview>): string {
   return [
     countWords(overview.working, COUNT_NOUN.WORKING),
@@ -67,7 +61,6 @@ function countsWords(overview: ReturnType<typeof managerOverview>): string {
   ].join(COUNT_PART);
 }
 
-/** A pull request's row: its state's glyph, its title, and its number at the line's end, a press opening it on its own screen, or on GitHub where its address names no pull request. */
 function PullRequestRow({
   each,
   onOpen,
@@ -88,20 +81,6 @@ function PullRequestRow({
   );
 }
 
-/**
- * A Manager's overview, named by the route's `id`: one line counting its
- * agents at work, its pull requests open, and its tasks done this week, then
- * the agents it started, those at work first, each the row a task's Agents
- * lists, opening its page, and the pull requests they opened, the open ones
- * first, each opening its own screen. Everything is read from what the phone
- * already holds of the task list (`@repo/features/manager-overview-model`),
- * as the desktop's overview reads what its window follows, so it reads
- * nothing of its own and draws what it keeps whether or not the Manager
- * itself is named yet, in the workspace the chat that pushed it names. Only with nothing kept does its list stand one state
- * in place: nothing started, reading the Manager, or, once every read that
- * could name it failed, that it could not be read, with Try again. A pull
- * reads the list again.
- */
 export function ManagerOverviewScreen() {
   const { id = "", workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
@@ -109,9 +88,7 @@ export function ManagerOverviewScreen() {
   const colors = useColors();
   const now = useMinute();
   const { agent: manager, failed, retry } = useShownAgentRead(id);
-  // The agents it started and the tasks they are on, the tasks it made, and their pull requests, each a window of the list rather than the whole of it.
   const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: id });
-  // Note that the chat that pushed the overview names the Manager's workspace, which places it while the Manager itself is unread, never an agent it started, which moves with its task to another workspace.
   const workspaceId = manager?.workspaceId ?? workspace;
 
   const workedOn = useMemo(
@@ -155,7 +132,6 @@ export function ManagerOverviewScreen() {
   const openPullRequest = ({ pullRequest, agent }: ManagerPullRequest) => {
     const named = pullRequestAddressOf(pullRequest.url);
 
-    // Note that a line whose address names no pull request of GitHub's opens it there, as Safari reads it.
     if (named === undefined) {
       openInSafari(pullRequest.url);
 
@@ -196,7 +172,6 @@ export function ManagerOverviewScreen() {
     failed,
   });
 
-  // Note that a Try again reads the list again beside the Manager's own read, since either may name it.
   const tryAgain = () => {
     retry();
     void refreshTasks();

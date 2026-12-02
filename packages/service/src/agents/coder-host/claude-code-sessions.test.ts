@@ -4469,6 +4469,47 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a warm runner whose Manager's instructions changed since its launch is ended and relaunched for the next message, which its new launch is handed",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const sequence = { next: 1 };
+        const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        sequence.next = 2;
+        // A member writes the instructions while the runner stands warm.
+        const instructions = "Triage billing bugs first.";
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ instructions })
+          .where(eq(agentTable.id, agent.id));
+
+        const sent = yield* sentAndDelivered(
+          sessions,
+          opened.sessionId,
+          { ...agent, instructions },
+          "Start on billing.",
+        );
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        const [first, second] = api.commands;
+        assert.ok(first !== undefined && second !== undefined);
+        assert.notEqual(first.exitCode, null);
+        assert.ok(JSON.stringify(yield* handedLines(userId, second)).includes("Start on billing."));
+      }),
+  );
+
+  it.effect(
     "a message sent while another call holds the lease waits on it where the warm runner was launched in another mode, and goes to a launch in the agent's mode",
     () =>
       Effect.gen(function* () {

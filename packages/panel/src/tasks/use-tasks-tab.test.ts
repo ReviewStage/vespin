@@ -278,6 +278,16 @@ interface Standing {
 }
 
 /**
+ * The Board's doors held by a part under the tab, as the sidebar's `SidebarDoors` holds them, so their effects run
+ * before the tab's own, as the window's do.
+ */
+function BoardDoorProbe({ tasks }: { tasks: TasksControl }): null {
+  boardDoor = useBoardDoor(tasks);
+
+  return null;
+}
+
+/**
  * Mounts the hook alone over what the panel would hand it, and the descriptions the
  * host holds on the window's document, keeping every act it told, in order;
  * `answers` answers the acts it names, an act-port kind among them. A press is answered and kept as an asked act is, and stays
@@ -545,7 +555,6 @@ function mount(
     listedNow = useNamedTasks(control.typedNames, NAMED_ORDER.PINNED_FIRST, control.workspace?.id);
     everyNow = useNamedTasks(control.typedNames, NAMED_ORDER.PINNED_FIRST);
     // The routed places' doors, and how they stand, as the window's surfaces hold them.
-    boardDoor = useBoardDoor(control);
     adminDoor = useAdminDoor(control);
     automationsDoor = useAutomationsDoor(control);
     inboxDoor = useInboxDoor(control);
@@ -573,6 +582,7 @@ function mount(
     return createElement(
       Fragment,
       null,
+      createElement(BoardDoorProbe, { tasks: control }),
       held.history
         ? createElement(WindowHistoryProbe, {
             tasks: control,
@@ -4154,6 +4164,23 @@ test("the Board stands in the plan's place over the Inbox, which it puts away", 
 
   assert.equal(views?.board, true);
   assert.equal(inboxNow().open, false);
+});
+
+test("the Board pressed before the workspaces are read opens once one is listed, unless the window moved first", () => {
+  const early = mount({ shown: true, tasks: { ...TWO_WORKSPACES, workspaces: [] } });
+  act(() => boardDoor?.open());
+  early.stand({ tasks: TWO_WORKSPACES });
+  const opened = early.at();
+  closeWindow();
+
+  const moved = mount({ shown: true, tasks: { ...TWO_WORKSPACES, workspaces: [] } });
+  act(() => boardDoor?.open());
+  act(() => moved.control().onSelect("notes"));
+  const elsewhere = moved.at();
+  moved.stand({ tasks: TWO_WORKSPACES });
+
+  assert.equal(opened, "/personal/tasks");
+  assert.equal(moved.at(), elsewhere, "a press the window moved past is dropped");
 });
 
 test("Home from an open plan leaves it, and from Home only puts the page in its place away, asking the host nothing", async () => {

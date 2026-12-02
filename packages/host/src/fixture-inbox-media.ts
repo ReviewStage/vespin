@@ -1,6 +1,3 @@
-// fixture-inbox-media.ts -- the bytes of the Inbox fixture's one recorded thread: a still of the invite page, a screenshot of its settings, a short recording of the flow, as its WebM and its MP4 copy, and the test plan as a PDF, in base64, so a fixture run draws a picture, plays a video, and opens a PDF with no network.
-
-/** A still of the invite page, a PNG of the test card at 320 by 180. */
 export const FIXTURE_PICTURE_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAIAAABqhmJGAAAACXBIWXMAAAABAAAAAQBPJcTWAAAQAElEQVR4nO3dCXxU1b0H" +
   "8HPv7FtmyTDJTCbJkARIIBPCvgiCilsrxeJeqq36+mmrde2rtk8fm7S21odVP1otttbaVrSttaKiIouobCEQAiF7Mtn3STL7" +
@@ -108,7 +105,6 @@ export const FIXTURE_PICTURE_PNG =
   "gwADIGAQYAAEDAIMgIBBgAEQMAgwAAIGAQZAwCDAAAgYBBgAAYMAAyBgEGAABAwCDICAQYABEDAIMAACBgEGQMAgwAAIGAQY" +
   "AAGDAAMgYBBgAAQMAgyAgEGAARAwCDAAAgYBBkDAIMAACBgEGAAB+3+0+x4w3RMrUQAAAABJRU5ErkJggg==";
 
-/** A screenshot of the invite settings, a PNG at 390 by 560 drawn for the fixture, its words large enough for Live Text to read, so the picture viewer holds a second picture to swipe to and words to select. */
 export const FIXTURE_SCREENSHOT_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAYYAAAIwCAMAAAC1JTwiAAAAYFBMVEX////6//////L8/P75+fz5+fv++OT2/P3y8vfy8u7n+Pzl" +
   "5er468/w1KXT3+jWxrm03/afxuHYpnKopKe9fVGVe3Zxnc1pfaNybnlAbKm1ZSi4ZR21ZR1pPSwpNFgcIjI9rtieAAAejElEQVR4" +
@@ -218,7 +214,6 @@ export const FIXTURE_SCREENSHOT_PNG =
   "YIABAzDAgAEYYMAADDBgAAYYMAADDBiAAQYMwAADBmCAAQMwwIABGGDAAAwwYIABAzDAgAEYYMAADDBgAAYYMAADDBiAAQYMwAAD" +
   "BmCAAQMwwIABGGDPt/8Dl0E5tcINiakAAAAASUVORK5CYII=";
 
-/** An app's icon as a Mac answers one for the computer tool: a mail app's envelope, a PNG at 64 by 64. */
 export const FIXTURE_APP_ICON_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACfklEQVR42uWb124TYRSE50kgEGqAQIBAgECA0Ot7AKKKKqpo" +
   "oooqehVVVAGPwEOQ3rvTG3eDbMkbUmQ89i7+s2ek79Le883a/n2xB0gx23/8pksgyGz7PsjxSNriW78NMgykJv91gGFCkt/y" +
@@ -231,7 +226,6 @@ export const FIXTURE_APP_ICON_PNG =
   "ZKiAw5W0iFfAtEMVtIhXwNSDFbTIsCfGpxwopyVG7Qtk7y+nJcbcGsneV0YLJNwbmry3jGEmqc2xSXtKGUak3cGs3aUMEylt" +
   "j2btKmEYSHuHeOLOEo5HAt0on7DjF10iVY8/Cl/a18kWQLwAAAAASUVORK5CYII=";
 
-/** A two-second recording of the flow, a VP9 WebM at 192 by 108, as an agent's browser records one. */
 export const FIXTURE_VIDEO_WEBM =
   "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAB5SEU2bdLpNu4tTq4QVSalmU6yBoU27i1Or" +
   "hBZUrmtTrIHYTbuMU6uEElTDZ1OsggElTbuMU6uEHFO7a1Osgh487AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
@@ -343,7 +337,6 @@ export const FIXTURE_VIDEO_WEBM =
   "V4ZZWpfujtduTu8LdSauloJxaxU9pJUVDPtr2apbwICuvixL6CExM2ETpSgBun3mZYaCtxscoF6gUZ8t7A3mTmiUSJCePgtr" +
   "1/VpQ3T4ws+kOR2AHFO7a5G7j7OBALeK94EB8YIBq/CBAw==";
 
-/** The recording's MP4 copy, an H.264 MP4 at 192 by 108, as the service keeps one beside a recording for a reader that plays MP4, the iOS app's. */
 export const FIXTURE_VIDEO_MP4 =
   "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAOFbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAA" +
   "AQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
@@ -479,7 +472,6 @@ export const FIXTURE_VIDEO_MP4 =
   "cEOT9PwQQQT0AX8AWpy1PP1Bgt+tQXH62/RIxWEQYdJoSyTw4bE+KYCISifBXe4E1i1eq+EAxFMmCnkzgbsIhOXPef/MpSbD" +
   "7RjGbb7UnpX/1QHCgUsiIA==";
 
-/** The test plan the agent followed, a one-page PDF of its steps in Helvetica, as an agent attaches a document to a thread. */
 export const FIXTURE_PLAN_PDF =
   "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUg" +
   "L1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAg" +

@@ -1,5 +1,3 @@
-// document-blocks.test.ts -- a document read as blocks is written back byte for byte where nothing changed, prints again only the block that did, and each block the editor draws prints and reads back as the same content.
-
 import { describe, expect, it } from "vitest";
 import {
   BLOCK_KIND,
@@ -19,7 +17,6 @@ import { mentionPill } from "./pill-words.js";
 
 const { STRONG, EMPHASIS, CODE } = INLINE_MARK;
 
-/** A numbered list with bullets under its first item and a numbered run under a bullet, as an agent nests a plan's steps. */
 const NESTED: BlockContent = {
   kind: BLOCK_KIND.ORDERED_LIST,
   start: 1,
@@ -44,7 +41,6 @@ const NESTED: BlockContent = {
   ],
 };
 
-/** An agent-written description: a heading, a paragraph, a table, a Mermaid diagram, HTML, and a list. */
 const DOCUMENT = [
   "# Invites",
   "",
@@ -66,12 +62,10 @@ const DOCUMENT = [
   "",
 ].join("\n");
 
-/** Words with marks, as a run reads. */
 function words(text: string, ...marks: InlineMark[]): InlineRun {
   return { kind: INLINE_RUN.WORDS, text, marks };
 }
 
-/** Each block as read, handed back untouched with where it came from. */
 function untouched(markdown: string): readonly EditedBlock[] {
   return documentBlocks(markdown).map((block, index) => ({ ...block, from: index }));
 }

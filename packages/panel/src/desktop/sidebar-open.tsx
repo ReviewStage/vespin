@@ -1,17 +1,3 @@
-/**
- * sidebar-open.tsx -- what of the task opening the sidebar shows, read by each part that shows it, so an open draws only what it moves.
- *
- * Opening a task moves the Tasks tab twice: the press names the task bound
- * for, and the landing brings its document, its agents, and its column's
- * and side panel's tabs. The sidebar's column lays out its lists from none
- * of those but the task open where a fold or a finished run would leave it
- * out; the open row's mark, a pinned tab on show, and an unread mark read
- * the rest. So the column is handed the tab with those fields held
- * (`useHeldSidebarTasks`), and they reach the parts that show them through
- * a store each part reads its own answer of (`useSidebarOpen`), a part drawn
- * again only where its answer moved, the column among them.
- */
-
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
 import { Struct } from "effect";
@@ -30,11 +16,6 @@ import type { SidebarPin, SidePanelControl } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import type { OpenedTask } from "./task-actions.js";
 
-/**
- * The fields of the Tasks tab that move as a task opens, which the column
- * is handed held (`useHeldSidebarTasks`): the press moves the task bound
- * for and the place the router stands, and the landing the rest.
- */
 const OPENING_FIELDS = [
   "boundFor",
   "taskView",
@@ -47,48 +28,29 @@ const OPENING_FIELDS = [
 
 type OpeningField = (typeof OPENING_FIELDS)[number];
 
-/**
- * The Tasks tab as the sidebar's column is handed it: every field but those
- * that move as a task opens, and of the side panel and the agents only what
- * stands across an open, the pins and the models' names.
- */
 export type SidebarTasksControl = Omit<TasksControl, OpeningField> & {
   readonly sidePanel: Pick<SidePanelControl, "pins" | "onPlacePins" | "onUnpin">;
   readonly agents: Pick<TaskAgentsControl, "models">;
 };
 
-/** What of the task opening the sidebar's parts show, as the tab last said it. */
 export interface SidebarOpen {
-  /** The tab whole, as last drawn: the task bound for, which its row is marked for, and the open task's column and side panel tabs, which a pinned tab is on show for. */
   readonly tasks: TasksControl;
-  /** The open task and its agents, as its row reads them (`openedTaskOf`), one object while neither moves. */
   readonly opened: OpenedTask | undefined;
-  /** The plan the window's look names (`useTaskLooks`), never unread while it does. */
   readonly watched: string | undefined;
 }
 
-/**
- * How the column marks a row against the task opening, drawn from what the
- * column alone knows: whether its open row is marked at all, the pin the
- * open task was opened from, and whether the window is staged.
- */
 export interface OpenMarks {
-  /** Whether a task is the one open, as its row's drafts are in reach. */
   readonly current: (open: SidebarOpen, taskId: string) => boolean;
-  /** Whether a row is the one the sidebar marks: the pin the open task was opened from, else the open task's own row. */
   readonly marked: (open: SidebarOpen, taskId: string, pin: SidebarPin | undefined) => boolean;
-  /** Whether a task is unread, as its row's weight says (`unreadWatching`). */
   readonly unread: (open: SidebarOpen, task: TaskSummary) => boolean;
 }
 
-/** Where the sidebar's parts read the task opening, and how they hear it move. */
 interface OpenStore {
   readonly now: () => SidebarOpen;
   readonly subscribe: (heard: () => void) => () => void;
   readonly set: (open: SidebarOpen) => void;
 }
 
-/** An answer not yet read, which no answer is the same as. */
 const UNREAD = Symbol("unread");
 
 function openStore(first: SidebarOpen): OpenStore {
@@ -112,7 +74,6 @@ function openStore(first: SidebarOpen): OpenStore {
 
 const SidebarOpenContext = createContext<OpenStore | undefined>(undefined);
 
-/** The tab as the column reads it: every field but those that move as a task opens, and of those only the parts that stand. */
 function heldOf(tasks: TasksControl): SidebarTasksControl {
   const opening: readonly string[] = OPENING_FIELDS;
   const held = Object.fromEntries(Object.entries(tasks).filter(([key]) => !opening.includes(key)));
@@ -126,7 +87,6 @@ function heldOf(tasks: TasksControl): SidebarTasksControl {
   };
 }
 
-/** Whether two of the column's tabs read the same: every field the same one, and of the side panel and the agents the parts it reads. */
 function sameHeld(was: SidebarTasksControl, now: SidebarTasksControl): boolean {
   const keys = Struct.keys(now);
 
@@ -143,12 +103,10 @@ function sameHeld(was: SidebarTasksControl, now: SidebarTasksControl): boolean {
   );
 }
 
-/** Whether two of what the task opening says say the same. */
 function sameOpen(was: SidebarOpen, now: SidebarOpen): boolean {
   return was.tasks === now.tasks && was.opened === now.opened && was.watched === now.watched;
 }
 
-/** The store the sidebar's parts read the task opening from; only the sidebar draws them (`SidebarOpenProvider`). */
 function useOpenStore(): OpenStore {
   const store = useContext(SidebarOpenContext);
 
@@ -157,7 +115,6 @@ function useOpenStore(): OpenStore {
   return store;
 }
 
-/** The open task and its agents, one object while neither moves, so a row reading it is drawn again only as they do. */
 function useOpenedTask(tasks: Pick<TasksControl, "region" | "agents">): OpenedTask | undefined {
   const { region, agents } = tasks;
   const task = region.kind === TASK_REGION.READY ? region.task : undefined;
@@ -165,11 +122,6 @@ function useOpenedTask(tasks: Pick<TasksControl, "region" | "agents">): OpenedTa
   return useMemo(() => (task === undefined ? undefined : { task, agents }), [task, agents]);
 }
 
-/**
- * The tab as the sidebar's column is handed it (`SidebarTasksControl`),
- * one object while every field it reads stands as it was, so the column
- * holds as a task opens.
- */
 export function useHeldSidebarTasks(tasks: TasksControl): SidebarTasksControl {
   const held = useRef<SidebarTasksControl | undefined>(undefined);
   const now = heldOf(tasks);
@@ -179,13 +131,6 @@ export function useHeldSidebarTasks(tasks: TasksControl): SidebarTasksControl {
   return held.current;
 }
 
-/**
- * Hands what of the task opening `tasks` says, and the plan `watched`, to
- * every part under it that reads it (`useSidebarOpen`). Note that it is
- * said as the commit that moved it lands, before the frame is painted, so
- * the rows it moves are drawn in a commit of their own and the column
- * around them is not.
- */
 export function SidebarOpenProvider({
   tasks,
   watched,
@@ -205,11 +150,6 @@ export function SidebarOpenProvider({
   return <SidebarOpenContext value={store}>{children}</SidebarOpenContext>;
 }
 
-/**
- * A part's own answer of the task opening, drawn again only as it moves:
- * `select` asked anew of each move, and its answer kept while `same` says
- * it is the one before.
- */
 export function useSidebarOpen<Answer>(
   select: (open: SidebarOpen) => Answer,
   same: (was: Answer, now: Answer) => boolean = Object.is,

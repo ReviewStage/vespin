@@ -3,24 +3,11 @@ import { Data, type Effect, Result, type Scope, Struct } from "effect";
 import type { HOST_ACTS } from "./contract/index.js";
 import type { HostMethodTable } from "./gateway-door.js";
 
-/** One concern of the host: the Gateway methods it answers, and its own lifecycle. */
 export interface Composer {
-  /** The methods this concern answers, a row write's only from its write declaration. Disjoint from every other composer's. */
   readonly methods: HostMethodTable;
-  /**
-   * What this concern begins — timers, subscriptions, loops, stores — in the
-   * scope its lifetime is: running it is the concern started, and the
-   * finalizers it registers are the whole of its stop, so closing that scope
-   * is the stop and there is no handle to hand back.
-   */
   readonly lifetime: Effect.Effect<void, never, Scope.Scope>;
 }
 
-/**
- * A method two composers claim. Which concern answers a method is a fact
- * about the split, never about the order the merge happened to fold it in,
- * so the fold refuses rather than letting the last writer win.
- */
 export class DuplicateGatewayMethod extends Data.TaggedError("DuplicateGatewayMethod")<{
   readonly method: GatewayMethod;
 }> {
@@ -29,7 +16,6 @@ export class DuplicateGatewayMethod extends Data.TaggedError("DuplicateGatewayMe
   }
 }
 
-/** An act two composers claim, refused for the reason a method two claim is. */
 export class DuplicateHostAct extends Data.TaggedError("DuplicateHostAct")<{
   readonly act: keyof typeof HOST_ACTS;
 }> {
@@ -38,13 +24,10 @@ export class DuplicateHostAct extends Data.TaggedError("DuplicateHostAct")<{
   }
 }
 
-/** A composer's act table, as the fold reads it: handlers by act name. */
 export type ActClaims = Partial<Record<keyof typeof HOST_ACTS, ClaimedHandler>>;
 
-/** A handler a composer claims an act by: a declared act's function, or a live follow's hold (`LiveFollowHandler`). */
 type ClaimedHandler = ((...args: never[]) => void) | { readonly hold: (...args: never[]) => void };
 
-/** The tables merged into one, as the intersection their keys are disjoint for. */
 export type Folded<Tables extends readonly object[]> = Tables extends readonly [
   infer First,
   ...infer Rest extends readonly object[],
@@ -52,10 +35,6 @@ export type Folded<Tables extends readonly object[]> = Tables extends readonly [
   ? First & Folded<Rest>
   : unknown;
 
-/**
- * The tables folded into one, or `refused` for the first key two of them
- * claim. A key a table leaves undefined is no claim, so a partial table folds.
- */
 function foldClaims<Key extends string, Handler, E>(
   tables: readonly Partial<Record<Key, Handler>>[],
   refused: (key: Key) => E,
@@ -76,7 +55,6 @@ function foldClaims<Key extends string, Handler, E>(
   return Result.succeed(merged);
 }
 
-/** The one method table, folded from the composers' own and the host's, or the first method two of them claim. */
 export function foldMethods(
   tables: readonly GatewayMethodTable[],
 ): Result.Result<GatewayMethodTable, DuplicateGatewayMethod> {
@@ -86,7 +64,6 @@ export function foldMethods(
   );
 }
 
-/** The one act table, folded from the composers' own, or the first act two of them claim. */
 export function foldActs<const Tables extends readonly ActClaims[]>(
   tables: Tables,
 ): Result.Result<Folded<Tables>, DuplicateHostAct> {

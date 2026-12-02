@@ -4,13 +4,6 @@ import { AGENT_KIND, AGENT_STATUS } from "./agent-wire.js";
 import { dmsListOf } from "./dms-list-model.js";
 import { MANAGER_SORT } from "./workspace-managers-model.js";
 
-/**
- * dms-list-model.test.ts -- the DMs list as the iOS app's DMs tab stands
- * it: Managers and the reader's agents once each, unread first, then the
- * pinned in pin order, then the reader's sort, and the badge's count of
- * the unread. Synthetic ids; each agent's settle time is when it last moved.
- */
-
 function agent(
   id: string,
   fields: {
@@ -55,12 +48,10 @@ test("leads with the unread, then the pinned in pin order, then the rest by name
   const zulu = agent("coder-zulu", { movedAt: 8, title: "Zulu" });
   const alpha = agent("coder-alpha", { movedAt: 1, title: "Alpha" });
   const archived = agent("coder-archived", { movedAt: 9, archivedAt: 9, markedUnread: true });
-  // Note that a Manager the reader started stands nowhere while the workspace's Managers list holds it not, as with Managers turned off.
   const hidden = agent("manager-hidden", { manager: true, movedAt: 9, saidAt: 9, readThrough: 1 });
 
   const list = dmsListOf({
     managers: [saidUnread, saidRead],
-    // Note that the reader started the read Manager too, which is listed once.
     started: [saidRead, hidden, asking, marked, pinnedFirst, pinnedSecond, zulu, alpha, archived],
     pins: [
       { agentId: "coder-pinned-b", taskId: "task-1", pinnedAt: 10, pinPosition: "a1" },

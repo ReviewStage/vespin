@@ -103,7 +103,6 @@ import { CommandPalette } from "./command-palette.js";
 import { DesktopTasks } from "./desktop-tasks.js";
 import { ListedAutomations } from "./listed-automations.js";
 
-/** Where the palette sent the window: each tab and each Settings page it asked for, in order. */
 interface Sent {
   tabs: PanelTab[];
   views: SettingsView[];
@@ -111,10 +110,8 @@ interface Sent {
 
 const roots: Root[] = [];
 
-/** The task list's collections a case stands rows on, the window's own where it stands none. */
 let listed: StandingTaskList | undefined;
 
-/** The router of the window each palette opened by `openPalette` stands under, the latest last. */
 const windows: TestWindowRouter[] = [];
 
 beforeEach(installScrollIntoView);
@@ -128,22 +125,18 @@ afterEach(() => {
   document.head.innerHTML = "";
 });
 
-/** The palette's props as the window hands them, beside an agent's page where one tells its workspace, and the routed place it stands on. */
 type WindowPaletteProps = Omit<Parameters<typeof CommandPalette>[0], "links"> & {
   place?: RoutedPlace | undefined;
 };
 
-/** The palette offering the links at hand through the window's own Copy link, over task collections holding every task its tab holds, or what a case stood on them (`listed`). */
 function LinkedPalette({ place, ...props }: WindowPaletteProps): React.JSX.Element {
   const links = useCopyLink(props.tasks, undefined, true, SHELL_ROOM.WIDE, undefined, place);
 
   const palette = createElement(CommandPalette, { ...props, links });
 
-  // The window's task collections hold every task the tab holds, as its root feeds them beside the tab, or what a case stood on them.
   return listed === undefined ? overEveryTask(props.tasks, palette) : listed.provide(palette);
 }
 
-/** The palette as the window draws it, under a window's router standing at `at`, `/app` unless said, whose place its links read, an Inbox item there standing where `held` says. */
 function WindowPalette({
   at = "/app",
   held,
@@ -166,20 +159,15 @@ function WindowPalette({
   );
 }
 
-/** The palette over a window on its Tasks tab, opened by ⌘K's command, every page it opens recorded. */
 function openPalette(
   tasks: TasksControl = tasksControl(),
   readFiles: (taskId: string) => Promise<TasksTreeAnswer> = () =>
     Promise.reject(new Error("no repository is open")),
   capabilities: readonly HostCapability[] = DESKTOP_CAPABILITIES,
   tab: PanelTab = PANEL_TAB.TASKS,
-  /** The routed place the window stands on, which offers its own links. */
   place?: RoutedPlace,
-  /** The address the window's router stands at, which a place the router alone stands, a person's page, is read from. */
   at = "/app",
-  /** Where the Inbox item its address names stands, as the door that chose it held it. */
   held?: InboxChoice,
-  /** The stage's room, a phone's drawing the palette as Search's page. */
   room: ShellRoom = SHELL_ROOM.WIDE,
 ): Sent {
   const sent: Sent = { tabs: [], views: [] };
@@ -207,7 +195,6 @@ function openPalette(
     held,
   });
 
-  // The repository's files are read whole through the act port, by the plan they stand on.
   fakeActPort({
     ...fakeActPortCalls(),
     [ACT_KIND.TASKS_TREE]: (payload) => readFiles("taskId" in payload ? payload.taskId : ""),
@@ -221,14 +208,12 @@ function openPalette(
   return sent;
 }
 
-/** The window's look at `looked`, as its shell takes one while the plan is on screen, and none while it is covered. */
 function Looker({ looked }: { looked: typeof DOCUMENT_TASK | undefined }): null {
   useTaskLooks(looked, undefined);
 
   return null;
 }
 
-/** The palette over `DOCUMENT_TASK` drawn, looked at or covered as `looked` says, redrawn by the answer, over `tasks` where it is given. */
 function paletteOverTask(): (
   looked: typeof DOCUMENT_TASK | undefined,
   over?: TasksControl,
@@ -271,14 +256,12 @@ function paletteOverTask(): (
     );
 }
 
-/** The rows ⌘K lists for "mark", the palette opened afresh. */
 function markRows(): string[] {
   act(() => {
     assert.ok(runAppCommand(APP_COMMAND.COMMAND_PALETTE), "⌘K is offered");
   });
   type("mark");
 
-  // Note that the Keyboard shortcuts page's own U row is found by the word too, and is no mark of the plan's.
   return rows().filter(
     (row) => /^Mark as (un)?read/u.test(row) && !row.endsWith("· Keyboard shortcuts"),
   );
@@ -303,12 +286,9 @@ test("⌘K marks the task on screen unread, and offers no mark for a task Settin
   draw(DOCUMENT_TASK);
   assert.deepEqual(markRows(), ["Mark as unread"]);
   press("Mark as unread");
-  // Note that the plan on screen is looked at as it opens, so the mark by hand is the newest asked,
-  // which reaches the act port a few steps after the press, as its mutation sends it.
   await vi.waitFor(() => assert.equal(marks.at(-1), `unread:${DOCUMENT_TASK.id}`));
 });
 
-/** Whether the palette stands where a reader meets it: its card drawn, and hidden by nothing around it. */
 function paletteShown(): boolean {
   const card = document.querySelector('[role="dialog"][aria-label="Command palette"]');
 
@@ -322,7 +302,6 @@ function field(): HTMLInputElement {
   return input;
 }
 
-/** The options of the radio group named Filter. */
 function filterOptions(): HTMLButtonElement[] {
   const group = document.querySelector('[role="radiogroup"][aria-label="Filter"]');
   assert.ok(group, "the filters are drawn");
@@ -338,8 +317,6 @@ function chooseFilter(name: string): void {
 
 function type(words: string): void {
   const input = field();
-  // Note that the value goes in through the prototype's setter, because React
-  // tracks the field's own and would read a change made there as none.
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   act(() => {
     setValue?.call(input, words);
@@ -347,7 +324,6 @@ function type(words: string): void {
   });
 }
 
-/** The words a reader hears in a part of a row: its text but for a mark hidden from a screen reader, a workspace's tile's letter among them. */
 function heard(node: Node): string {
   if (node instanceof Element && node.getAttribute("aria-hidden") === "true") return "";
 
@@ -356,7 +332,6 @@ function heard(node: Node): string {
   return [...node.childNodes].map(heard).join("");
 }
 
-/** Each row the palette lists, as its name, the muted words after it, and a task's key at its end. */
 function rows(): string[] {
   return [...document.querySelectorAll('[role="option"]')].map((row) =>
     [
@@ -369,7 +344,6 @@ function rows(): string[] {
   );
 }
 
-/** Presses the row listed as exactly these words. */
 function press(listed: string): void {
   const at = rows().indexOf(listed);
   const row = document.querySelectorAll<HTMLElement>('[role="option"]')[at];
@@ -377,7 +351,6 @@ function press(listed: string): void {
   act(() => row.click());
 }
 
-/** The Settings pages by their names, in the order the palette lists them: Account's own page is Account, and the Workspace page, whose head names the listed workspace, is Workspace here. */
 const SETTINGS_PAGES = [
   "Account",
   "Preferences",
@@ -423,8 +396,6 @@ test("a page is found by its name, above every setting the query finds", () => {
 
   type("settings");
 
-  // Note that the Settings shortcut's own row scores higher on the word than
-  // any page does, and the pages still come first.
   assert.deepEqual(rows().slice(0, SETTINGS_PAGES.length + 1), [
     ...SETTINGS_PAGES,
     "Settings · Keyboard shortcuts",
@@ -459,7 +430,6 @@ test("a key typed in ⌘K stands in its field at once, and the rows are ranked f
   chooseFilter("Settings");
   const before = rows();
 
-  // Note that the key goes in outside `act`, which would draw the ranking's own render with it, so the paint the key gets is the one read.
   const input = field();
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   flushSync(() => {
@@ -479,7 +449,6 @@ test("a Return pressed before the rows are ranked for the words typed chooses th
   key({ key: "ArrowDown" });
   key({ key: "ArrowDown" });
 
-  // Note that the key and the Return go in outside `act`, which would draw the ranking's own render between them.
   const input = field();
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   flushSync(() => {
@@ -495,7 +464,6 @@ test("a Return pressed before the rows are ranked for the words typed chooses th
   await act(() => Promise.resolve());
 
   assert.deepEqual(before, { tabs: [], views: [] }, "nothing chosen from the earlier rows");
-  // Note that choosing the page is what opens Settings on it (`settings-link.ts`).
   assert.deepEqual(sent, { tabs: [], views: [SETTINGS_VIEW.INTEGRATIONS] });
 });
 
@@ -503,7 +471,6 @@ test("a Return held for its words is let go once other words are typed before th
   const sent = openPalette();
   chooseFilter("Settings");
 
-  // Note that the keys and the Return go in outside `act`, which would draw the ranking's own render between them.
   const input = field();
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
 
@@ -532,17 +499,14 @@ test("choosing a page opens Settings on that page", () => {
 
   press("Integrations");
 
-  // Note that choosing the page is what opens Settings on it (`settings-link.ts`).
   assert.deepEqual(sent, { tabs: [], views: [SETTINGS_VIEW.INTEGRATIONS] });
   assert.equal(paletteShown(), false, "the palette closed");
 });
 
-/** The filter standing checked. */
 function chosenFilter(): string | null | undefined {
   return filterOptions().find((each) => each.getAttribute("aria-checked") === "true")?.textContent;
 }
 
-/** Presses a key in the search field, answering whether the field kept it for itself. */
 function key(init: KeyboardEventInit): boolean {
   const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
   act(() => {
@@ -557,7 +521,6 @@ const RIGHT = { key: "ArrowRight", code: "ArrowRight" } as const;
 const BACK = { key: "[", code: "BracketLeft", metaKey: true } as const;
 const FORWARD = { key: "]", code: "BracketRight", metaKey: true } as const;
 
-/** The footer's hints, each its keys and then its words: the hints along the foot, the last thing the palette draws. */
 function footer(): (string | null)[] {
   return [...(document.querySelector("[cmdk-root]")?.lastElementChild?.children ?? [])].map(
     (hint) => hint.textContent,
@@ -646,7 +609,6 @@ test("a press on a filter chooses it and leaves the caret in the field, no filte
   assert.equal(field().value, "invite");
 });
 
-/** Where the row chosen stands in the list, the one Return opens. */
 function chosenRowAt(): number {
   return [...document.querySelectorAll('[role="option"]')].findIndex(
     (row) => row.getAttribute("aria-selected") === "true",
@@ -677,11 +639,9 @@ test("a filter chosen, and ⌘K run again, choose the first row wherever the arr
 
 test("in a row too narrow for every filter, the filter a key chooses is scrolled into view along the row alone", async () => {
   openPalette();
-  // Note that the field takes focus once the card is no longer hidden, a beat after the palette opens.
   await vi.waitFor(() => assert.ok(document.activeElement === field(), "the field takes focus"));
   const bar = document.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Filter"]');
   assert.ok(bar);
-  // Note that the test lays the row out itself, a hundred pixels wide with each filter fifty, because jsdom lays nothing out.
   Object.defineProperty(bar, "clientWidth", { configurable: true, value: 100 });
   filterOptions().forEach((option, at) => {
     Object.defineProperty(option, "offsetLeft", { configurable: true, value: at * 50 });
@@ -714,7 +674,6 @@ test("the footer names the keys that step the filters now: ← → while the fie
   assert.deepEqual(footer(), ["↑↓ Select", "⏎ Open", "←→ Filter"]);
 });
 
-/** Offers the Inbox and Tasks, which open places, and Show my tasks, which no menu offers and so wears no glyph of its own. */
 function OffersPlaces(): null {
   useAppCommand(APP_COMMAND.INBOX, () => undefined);
   useAppCommand(APP_COMMAND.TASKS, () => undefined);
@@ -723,7 +682,6 @@ function OffersPlaces(): null {
   return null;
 }
 
-/** The palette over a window offering `OffersPlaces`'s commands. */
 function openPaletteOverPlaces(): void {
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
@@ -763,7 +721,6 @@ test("the field asks to search Vespin under All, and the kind under its filter",
   assert.equal(field().placeholder, "Search commands");
 });
 
-/** A window offering Automations and Settings, the places a phone's Search page goes to, and New task, its run recorded. */
 function OffersGoTo({ ran }: { ran: string[] }): null {
   useAppCommand(APP_COMMAND.AUTOMATIONS, () => undefined);
   useAppCommand(APP_COMMAND.SETTINGS, () => undefined);
@@ -777,7 +734,6 @@ test("on a phone the palette is Search's page: Go to before anything is typed, a
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
   act(() => root.render(withQueryClient(createElement(OffersGoTo, { ran: started }))));
-  // Note that the row opens New task's card itself, since the window's ⌘N messages the reader's Chief of Staff.
   const tasks = tasksControl({ newTask: newTaskControl({ onOpen: () => started.push("door") }) });
 
   openPalette(
@@ -809,7 +765,6 @@ test("on a phone the palette is Search's page: Go to before anything is typed, a
   assert.deepEqual(started, ["door"]);
 });
 
-/** A workspace, a task in it, and that task's agent, which a phone's Search lists under Recent once its page stands. */
 const RECENT_WORKSPACE = {
   id: "workspace-acme",
   name: "Acme",
@@ -839,10 +794,8 @@ const RECENT_AGENT: ListedAgent = {
   turnId: null,
 };
 
-/** The agent's Recent row: its name, and its task's beside it. */
 const RECENT_AGENT_ROW = "Invoice export · Billing usage alerts";
 
-/** A phone's Search page over the workspace, signed in as `me`, the agent's page standing where `agentId` names it, and the window as `more` says. */
 function openPhoneSearch(
   me: string,
   agentId: string | undefined,
@@ -881,7 +834,6 @@ test("on a phone an agent whose page stood is listed under Recent, beside its ta
 });
 
 test("a phone's Recent keeps an agent's tab only while its task's page stands, not the tab its column keeps chosen beneath another place", () => {
-  // Note that Lin signs in, so no Recent another case kept under Ada's account stands.
   openPhoneSearch("user-lin", undefined, {
     activeTaskId: RECENT_TASK.id,
     mainTabs: { ...tasksControl().mainTabs, tab: agentTab(RECENT_AGENT.id) },
@@ -897,7 +849,6 @@ test("⌘K's Agents lists the workspace's Managers first, then its agents beside
     taskId: null,
     kind: AGENT_KIND.MANAGER,
     title: "Relay Manager",
-    // Note that the agent moved after the Manager, so only its tier puts the Manager first.
     createdAt: 0,
   };
 
@@ -945,7 +896,6 @@ test("a phone's Recent is the account's: another account signed in on the window
   assert.ok(!rows().includes(RECENT_AGENT_ROW), "Grace's Recent lists none of Ada's");
 });
 
-/** The window behind the palette, running the menu bar's commands, its Back and Forward recorded. */
 function MenuWindow({ moves }: { moves: string[] }): null {
   useMenuCommands(true);
   useAppCommand(APP_COMMAND.BACK, () => moves.push("back"));
@@ -1106,7 +1056,6 @@ test("an agent's card in ⌘K names the automation that started it, the listed w
     [AUTOMATION_FOLLOW.WORKSPACE]: () => ({ rows: [automation] }),
   });
 
-  // The agent the automation's run started, on the open plan, as the list followed live holds it.
   const run = {
     id: "agent-7",
     taskId: "plan-1",
@@ -1142,7 +1091,6 @@ test("an agent's card in ⌘K names the automation that started it, the listed w
     listedAgents: [listedAgent(run)],
   });
 
-  /** The words "Started by" says on the agent's row's card in ⌘K. */
   const startedBy = async (): Promise<string | null | undefined> => {
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);
@@ -1188,7 +1136,6 @@ test("an agent's card in ⌘K names the automation that started it, the listed w
 
     assert.ok(row, "the agent is listed");
 
-    // Note that the card names the automation once the workspace's automations reach their query, each rest drawing it afresh.
     const words = await vi.waitFor(() => {
       restOn(row);
 
@@ -1246,7 +1193,6 @@ test("an agent's Pull request row is named as its tab is, by its pull request's 
     changedFiles: 4,
   };
 
-  // The plan, its line for the agent's pull request, which its row is offered from, and the agent's pull request, as the list followed live holds them.
   listed = standingTaskList({
     tasks: [plan],
     taskPullRequests: [
@@ -1345,7 +1291,6 @@ test("while an agent's page holds the side panel, ⌘K offers none of the open p
   assert.equal(notice, "Open a task with a repository to search its files.");
 });
 
-/** The palette over the plan with a repository, or over the Inbox in front of it with `chosen` chosen there, each file it opens recorded. */
 async function paletteOverPanel(inbox: { chosen: InboxChoice | undefined } | undefined): Promise<{
   opened: string[];
   pulls: string[];
@@ -1384,7 +1329,6 @@ async function paletteOverPanel(inbox: { chosen: InboxChoice | undefined } | und
     changedFiles: 4,
   };
 
-  // The plan, its line for the agent's pull request, which its row is offered from, and the agent's pull request, as the list followed live holds them.
   listed = standingTaskList({
     tasks: [plan],
     taskPullRequests: [
@@ -1433,7 +1377,6 @@ async function paletteOverPanel(inbox: { chosen: InboxChoice | undefined } | und
   const pulls = rows().filter((row) => row.startsWith("#42"));
   chooseFilter("Files");
   type("accept");
-  // Note that the files land through a query, so they are looked for once the palette no longer reads them.
   await vi.waitFor(() => assert.notEqual(emptyLine(), "Reading the repository's files"));
 
   if (rows().includes("accept.ts")) press("accept.ts");
@@ -1441,7 +1384,6 @@ async function paletteOverPanel(inbox: { chosen: InboxChoice | undefined } | und
   return { opened, pulls };
 }
 
-/** The plan's line for a pull request its agent opened, as the task list carries it. */
 function taskLineOf(number: number, repository: string, agentId: string): TaskPullRequestLine {
   return {
     number,
@@ -1455,7 +1397,6 @@ function taskLineOf(number: number, repository: string, agentId: string): TaskPu
   };
 }
 
-/** The Pull request row of the plan's agent, as `paletteOverPanel` finds it by its number. */
 const PULL = `#42 Export invoices as CSV · Invoice export · ${DOCUMENT_TASK.name}`;
 
 test("over the Inbox with nothing chosen, whose side panel has no task, ⌘K offers none of the plan's files behind it; on the plan, or over an item of it, a file or a pull request found opens", async () => {
@@ -1513,7 +1454,6 @@ test("a file found wears its type's look, hangs the file's card, and opens throu
   await vi.waitFor(() => assert.deepEqual(rows(), ["accept.ts · src/invites"]));
 
   const row = document.querySelector<HTMLElement>('[role="option"]');
-  // Note that the icon is drawn once the file tree bundle it rides in has landed in the row.
   await vi.waitFor(() =>
     assert.equal(
       row?.querySelector(".ui-combobox-option-glyph svg")?.outerHTML,
@@ -1584,7 +1524,6 @@ test("a task's row ends as its sidebar row does, who is on it then an agent at w
   );
   chooseFilter("Tasks");
 
-  /** Each row's end, its marks in order: the face's kind, then how its agents stand. */
   const ends = () =>
     [...document.querySelectorAll('[role="option"] .ui-combobox-option-hint')].map((hint) =>
       [...hint.querySelectorAll(".actor-mark, .task-agents-mark")].map(
@@ -1642,7 +1581,6 @@ test("an agent pressed on a task's card in ⌘K over Settings leaves the palette
     },
   };
 
-  // The task and its agent, as the list followed live holds them.
   listed = standingTaskList({
     tasks: [task],
     taskAgents: [
@@ -1876,7 +1814,6 @@ test("a task wears who is on it at its row's end, a teammate by face, no one on 
     });
 
   assert.deepEqual(rows(), ["Retry budget · relay", "Rate limits · relay", "Cache keys · relay"]);
-  // Charles is on Retry budget, Dean, the reader, on Rate limits, though Charles made it, and no one on Cache keys.
   assert.deepEqual(marks(), [["person", "C"], null, ["unassigned", ""]]);
 
   const hints = [...document.querySelectorAll('[role="option"]')].map(
@@ -1892,7 +1829,6 @@ test("a task wears who is on it at its row's end, a teammate by face, no one on 
   ]);
   type("priya");
   assert.deepEqual(rows(), ["Cache keys · relay · Priya Raman"]);
-  // A query the task's own words answer leaves the name unsaid, and letters in order find no task.
   type("retry");
   assert.deepEqual(rows(), ["Retry budget · relay"]);
   type("chrls");
@@ -1939,7 +1875,6 @@ test("Search lists the pinned tasks first, the newest pinned first whenever each
     ...(pinnedAt === undefined ? undefined : { pinnedAt }),
   });
 
-  // Note that the task pinned last was started first, so the order the list was started in would stand it second.
   openPalette(
     tasksControl({
       tasks: [
@@ -1961,7 +1896,6 @@ test("Search lists the pinned tasks first, the newest pinned first whenever each
 test("a task a coding agent made says who in its detail and is found by it, but wears who is on it rather than its maker", () => {
   const dean = { userId: "user-dean", name: "Dean Stratakos" };
 
-  // Note that each is started after the next, as the list the host hands lists them newest started first.
   const task = (id: string, createdAt: number, origin?: TaskSummary["origin"]) => ({
     id,
     workspaceId: "workspace-personal",
@@ -1999,7 +1933,6 @@ test("a task a coding agent made says who in its detail and is found by it, but 
   assert.deepEqual(rows(), ["Invite emails · relay · by Agent"]);
 });
 
-/** Offers ⌘K's own Show my tasks, as the sidebar does while it would change the list, and records each run. */
 function OffersMyTasks({ ran }: { ran: string[] }): null {
   useAppCommand(APP_COMMAND.SHOW_MY_TASKS, () => ran.push("show my tasks"));
 
@@ -2022,7 +1955,6 @@ test("a command ⌘K alone offers, the sidebar's Show my tasks, is listed by its
   assert.deepEqual(ran, ["show my tasks"]);
 });
 
-/** Offers two commands whose only key is Esc, as Settings and an agent's threads do while they stand, and records each run. */
 function OffersEscapes({ ran }: { ran: string[] }): null {
   useAppCommand(APP_COMMAND.EXIT_SETTINGS, () => ran.push("exit settings"));
   useAppCommand(APP_COMMAND.EXIT_AGENT_THREADS, () => ran.push("back to transcript"));
@@ -2044,7 +1976,6 @@ test("a command whose only key is Esc is no row in ⌘K, though it is still offe
   assert.ok(appCommandOffered(APP_COMMAND.EXIT_SETTINGS), "Exit settings is still offered");
 });
 
-/** The chord's glyphs at the end of the palette's row listed as exactly these words, or nothing where it prints none. */
 function rowChord(listed: string): string | null {
   const row = document.querySelectorAll('[role="option"]')[rows().indexOf(listed)];
   assert.ok(row, `${listed} is listed`);
@@ -2052,7 +1983,6 @@ function rowChord(listed: string): string | null {
   return row.querySelector(".ui-shortcut")?.textContent ?? null;
 }
 
-/** The chord's glyphs at the end of the open menu's item that says exactly these words, or nothing where it prints none. */
 function itemChord(label: string): string | null {
   const item = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find(
     (each) => each.querySelector(".ui-menu-item-label")?.textContent === label,
@@ -2064,7 +1994,6 @@ function itemChord(label: string): string | null {
 }
 
 test("a task's command wears the same chord in ⌘K as in the open task's Plan tab ⋯, ⌘K saying a chord several things share by its table's words, and Mark done wearing none", async () => {
-  // The task's own workspace is the one listed, whose Descriptions names ⌥⌘C's row.
   const listed = {
     id: DOCUMENT_TASK.workspaceId,
     name: "Personal",
@@ -2093,7 +2022,6 @@ test("a task's command wears the same chord in ⌘K as in the open task's Plan t
       ),
     ),
   );
-  // The document arrives a few microtasks after the window first draws.
   await settle();
   openPalette(tasks, undefined, DESKTOP_CAPABILITIES, PANEL_TAB.TASKS);
   type("permanently delete");
@@ -2106,7 +2034,6 @@ test("a task's command wears the same chord in ⌘K as in the open task's Plan t
     assert.ok(runAppCommand(APP_COMMAND.COMMAND_PALETTE), "⌘K closes");
   });
 
-  // The task's menu is its name's right-click in the topbar; Mark done is the details' status chip's there, and a row's.
   openTaskMenu(host);
   assert.equal(deleteKeys, "⌘⌫");
   assert.equal(itemChord("Permanently delete"), deleteKeys);
@@ -2140,7 +2067,6 @@ test("an agent tab's right-click words and keys Close and Show terminal as ⌘K 
       ),
     ),
   );
-  // The document arrives a few microtasks after the window first draws.
   await settle();
   openPalette(tasks);
   type("close tab");
@@ -2164,7 +2090,6 @@ test("an agent tab's right-click words and keys Close and Show terminal as ⌘K 
   assert.equal(itemChord("Show terminal"), terminalKeys);
 });
 
-/** Main's clipboard, keeping each copy the window asks of it. */
 function installClipboard(): string[] {
   const copied: string[] = [];
   fakeAppPlatform({ ...QUIET_PANEL, ...copyingInto(copied) });
@@ -2172,7 +2097,6 @@ function installClipboard(): string[] {
   return copied;
 }
 
-/** The toasts the window raises, drawn as the window draws them. */
 function drawToasts(): void {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -2182,10 +2106,8 @@ function drawToasts(): void {
 
 const LINKED_AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 
-/** One of its workers' tab in the side panel, which a link names under the agent. */
 const LINKED_WORKER = subagentTab("call-1", { agent: LINKED_AGENT, task: "Read the logs" });
 
-/** A task drawn in Acme, its agent's tab chosen in the work column and the agent named. */
 const ON_AGENT_TAB: TasksControl = tasksControl({
   page: TASKS_PAGE.TASK,
   activeTaskId: DOCUMENT_TASK.id,
@@ -2405,25 +2327,21 @@ test("People lists the listed workspace's members as every people menu does, the
   assert.equal(card?.querySelector(".ui-hover-card-name")?.textContent, "Charles Pan");
   act(() => row.click());
   assert.deepEqual(opened, ["user-charles"]);
-  // A routed place standing, Settings or Admin, is left for the page.
   assert.deepEqual(sent.tabs, [PANEL_TAB.TASKS]);
 });
 
-/** What the list says where no row stands: its notice, or "No results match". */
 function emptyLine(): string | undefined {
   return (
     document.querySelector(".ui-note-line, [cmdk-list] [role=alert]")?.textContent ?? undefined
   );
 }
 
-/** Lets every promise settled so far run its continuations. */
 async function settle(): Promise<void> {
   await act(async () => {
     for (let tick = 0; tick < 8; tick += 1) await Promise.resolve();
   });
 }
 
-/** A window whose workspace's people the host holds as `members` once held, every other act refused. */
 function membersAnswer(members: readonly WorkspaceMember[]): void {
   fakeAppBridge({});
   fakeActPort({});
@@ -2467,7 +2385,6 @@ test("under All, a query nothing else matches says the repository's files are st
   await settle();
 
   assert.deepEqual(rows(), []);
-  // Note that the Inbox's search of the service is out until typing pauses and it lands, which says the Inbox is read first.
   await vi.waitFor(() => assert.equal(emptyLine(), "Reading the repository's files"));
   assert.equal(document.querySelector(".ui-note-line")?.getAttribute("role"), "status");
 
@@ -2567,7 +2484,6 @@ test("People says the members are being read until they answer, and a refused re
   fakeAppBridge({});
   const reads = handHostReads({});
   fakeActPort({
-    // Note that Try again stands the read unread until the host reads it again, as the host does.
     [ACT_KIND.WORKSPACE_MEMBERS_RETRY]: ({ workspaceId }) => {
       reads.deliverMembers({ [workspaceId]: {} });
 
@@ -2637,7 +2553,6 @@ test("Tasks says a refused list with a Retry that reads it again", () => {
   assert.deepEqual(retried, [1]);
 });
 
-/** The palette over the task given, on the test's Query client holding the window's state as handed, under a window's router standing at `at`, `/app` unless said, an Inbox item there standing where `held` says, whose path it answers. */
 async function paletteUnderState(
   tasks: TasksControl,
   at = "/app",
@@ -2777,7 +2692,6 @@ test('over an Inbox item of the open task, ⌘K\'s "This task" lists the pages t
 test("with a task on screen, ⌘K offers its Version history, Cancel task, and Change repository, each running on it what its ⋯ item runs", async () => {
   const task = { ...DOCUMENT_TASK, repository: "acme/relay" };
   const ran: string[] = [];
-  // Cancel task leaves on the act port as the task's status, which the service keeps.
   fakeActPort({
     ...fakeActPortCalls(),
     [ACT_KIND.TASKS_SET_STANDING]: ({ taskId, status }) => {
@@ -2825,7 +2739,6 @@ test("with a task on screen, ⌘K offers its Version history, Cancel task, and C
       ),
     ),
   );
-  // The document arrives a few microtasks after the window first draws.
   await settle();
 
   for (const command of ["Version history", "Cancel task", "Change repository"]) {
@@ -2844,7 +2757,6 @@ test("with a task on screen, ⌘K offers its Version history, Cancel task, and C
   ]);
 });
 
-/** The open task's page in `room`, its panel on the plan, beside the palette, the plan looked at as the window's shell looks at it. */
 function paletteBesideTask(room: ShellRoom): HTMLElement {
   const base = tasksControl();
 
@@ -2926,7 +2838,6 @@ test("on a phone ⌘K's Rename task opens the task's name in the head's field", 
   assert.ok(document.activeElement === field, "the caret is in the head's field");
 });
 
-/** The words at the end of the row listed as exactly `listed`, as a reader hears them; empty where it draws none. */
 function endWordsOf(listed: string): string {
   const row = document.querySelectorAll('[role="option"]')[rows().indexOf(listed)];
   assert.ok(row, `${listed} is listed`);
@@ -3014,7 +2925,6 @@ test("⌘K's Automations lists the workspace's automations by name and what fire
   assert.equal(windowPath(), `/${ACME.id}/automation/${automation.id}`);
 });
 
-/** The agent asking the Inbox's questions below, as its task's list sums it up. */
 const ASKER = {
   id: "5b0e1d2c-0000-4000-8000-0000000000a1",
   title: "Rotate secrets",
@@ -3023,8 +2933,6 @@ const ASKER = {
   status: AGENT_STATUS.RUNNING,
 } as const;
 
-/** A task holding Inbox items, its agent summed up so each item's tile names it. */
-/** The listed workspace the Inbox's task is in. */
 const ROTATION_HOME = {
   id: "workspace-personal",
   name: "Personal",
@@ -3043,7 +2951,6 @@ const ROTATION: TaskSummary = {
   agents: { total: 1, working: 1, pullRequestTotal: 0 },
 };
 
-/** An open item of the agent's, its thread one message of the agent's words. */
 function askedItem(id: string, title: string, said: string, updatedAt: number): InboxItem {
   return {
     id,
@@ -3074,7 +2981,6 @@ const ROTATE = askedItem(
   3_000,
 );
 
-/** An item settled after the open one was asked, so it is the newer of the two. */
 const PREVIEWS: InboxItem = {
   ...askedItem(
     "a1b2c3d4-0000-4000-8000-000000000012",
@@ -3086,7 +2992,6 @@ const PREVIEWS: InboxItem = {
   settledAt: 9_000,
 };
 
-/** A Manager of the listed workspace, an agent on no task, as the list followed live holds it. */
 const RELEASE_MANAGER = listedAgent(
   {
     id: "5b0e1d2c-0000-4000-8000-0000000000a2",
@@ -3101,7 +3006,6 @@ const RELEASE_MANAGER = listedAgent(
   { workspaceId: ROTATION_HOME.id },
 );
 
-/** A Manager's open thread, on no task. */
 const CUT_RELEASE: InboxItem = {
   ...askedItem(
     "a1b2c3d4-0000-4000-8000-000000000013",
@@ -3112,12 +3016,10 @@ const CUT_RELEASE: InboxItem = {
   agentId: RELEASE_MANAGER.id,
 };
 
-/** The task's items as the feed holds them, with the Manager's where given, or why it holds none. */
 type FedInbox =
   | { readonly items: readonly InboxItem[]; readonly managers?: readonly InboxItem[] }
   | { readonly failure: string };
 
-/** The account's feed holding the items given on the listed workspace's task and the Manager's, or refused. */
 function fedOf(inbox: FedInbox): AppHostRead<AppInboxItems> {
   if ("failure" in inbox) return { failed: true };
 
@@ -3131,7 +3033,6 @@ function fedOf(inbox: FedInbox): AppHostRead<AppInboxItems> {
   };
 }
 
-/** The palette over a window whose listed workspace's task holds the items the account's feed holds as `inbox` says, main's word of it last changed at `changed`; how the feed moves, and where the window stands, which an Inbox item it opens takes it. */
 function paletteOverInbox(inbox: FedInbox, changed = 9_000) {
   const held = {
     ...stateWith({}, {}).inbox,
@@ -3139,7 +3040,6 @@ function paletteOverInbox(inbox: FedInbox, changed = 9_000) {
   };
 
   const { deliverItems: deliver } = handHostReads({ items: fedOf(inbox), inbox: held });
-  // Note that the list followed live holds the Manager, which names its threads.
   listed = standingTaskList({ tasks: [ROTATION], taskAgents: [RELEASE_MANAGER] });
   const tasks = tasksControl({ tasks: [ROTATION], workspace: ROTATION_HOME });
   writeExperiments({}, { inbox: held });
@@ -3367,13 +3267,11 @@ test("a key pressed in the search field is timed under ⌘K's own keystroke span
 });
 
 test("with a task open and nothing typed, ⌘K lists the task's commands first, then Go to, then the window's own", async () => {
-  // The bridge is handed first, since each tree's subscription reads the bridge standing as it mounts.
   handState(NO_EXPERIMENTS);
   const places = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(places);
   act(() => places.render(withQueryClient(createElement(OffersPlaces))));
   paletteOverTask()(DOCUMENT_TASK);
-  // The document arrives a few microtasks after the window first draws.
   await settle();
   act(() => {
     assert.ok(runAppCommand(APP_COMMAND.COMMAND_PALETTE), "⌘K is offered");
@@ -3419,7 +3317,6 @@ test("with files open and nothing typed, Files lists them first, in the strip's 
         { path: opened, range: undefined, opened: 1, browsedOn: "plan-1" },
         { path: moved, range: undefined, opened: 2, browsedOn: "plan-1" },
       ],
-      // The later tab was moved before the earlier one in the strip, which leaves the files held as they were.
       order: [fileTab(moved), fileTab(opened)],
     },
   });

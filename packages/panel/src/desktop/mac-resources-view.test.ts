@@ -6,7 +6,6 @@ import { macResourcesView } from "./mac-resources-view.js";
 
 const MB = 1_000_000;
 
-/** Main with a shell and its busy command under it, a renderer beside main, and the host with its agent. */
 const PROCESSES: readonly MacProcess[] = [
   {
     pid: 10,

@@ -1,7 +1,3 @@
-/**
- * pr.ts -- `vespin pr`: any pull request of a repository the workspace reaches, read by its link or as `owner/name#number`, each subcommand in a file of its own.
- */
-
 import { Command } from "effect/cli";
 import { chaptersCommand } from "./pr-chapters.js";
 import { viewCommand } from "./pr-view.js";

@@ -15,22 +15,28 @@
  * An address names an item by its id alone. Where it stands, on the task
  * whose side panel stands beside it, is what the door that chose it said, held by item for as long as the window lives;
  * an item no door chose here, as a reloaded address names one, is found as
- * a link naming it by its id alone is (`inboxItemHomeQueryOptions`).
+ * a link naming it by its id alone is: among the Inbox's rows the device
+ * keeps, at once (`keptItemHome`), and only where none holds it, as an
+ * older item a link names, by asking the service (`inboxItemHomeQueryOptions`).
  */
 
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxItemHome } from "@repo/features/inbox-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
+import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type NavigateOptions, useNavigate, useRouter } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
 // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { ROUTED_PLACE, useWindowPlace } from "./places/routed-places.js";
 import { useTaskListCollections, useTaskListRow } from "./task-list-collections.js";
 import { inboxItemHomeQueryOptions } from "./tasks/agent-reads.js";
 import type { InboxChoice, TasksControl } from "./tasks/use-tasks-tab.js";
+import { appStateIn, appStateQuery } from "./use-app-state.js";
 
 /** The Inbox's routes by id. */
 const INBOX_LEAF = {
@@ -58,7 +64,7 @@ export interface InboxRoute {
   readonly listAddress: string | undefined;
   /** Opens the list at `at`, nothing chosen, as a visit, or in the step's place where `replace`. */
   readonly onOpen: (at: InboxAt, replace?: boolean) => void;
-  /** Where the item `itemId` stands, as a door chose it or the service found it; none where neither has said. */
+  /** Where the item `itemId` stands, as a door chose it, the Inbox's kept rows hold it, or the service found it; none where none has said. */
   readonly choiceOf: (itemId: string) => InboxChoice | undefined;
   /** Chooses `chosen` at `at`; where none is named, in the Inbox standing. Either way an item of another task than the one the list is narrowed to widens it. */
   readonly onChoose: (chosen: InboxChoice, at?: InboxAt) => void;
@@ -113,8 +119,49 @@ function beingFound(choice: InboxChoice): boolean {
   return !("taskId" in choice) && choice.opened !== true;
 }
 
-/** The item `itemId` under the task the service says it stands on. */
-function choiceAt(itemId: string, home: InboxItemHome): InboxChoice {
+/** Where an item stands as the window needs it to choose it: the agent that posted it, and its task, none for a thread on no task. */
+export type ItemHome = Pick<InboxItemHome, "agentId" | "taskId">;
+
+/** Where `itemId` stands among one slice of kept items, by the task each stands on and on no task by its agent; none where the slice holds it nowhere. */
+function homeAmong(items: AppInboxItems | undefined, itemId: string): ItemHome | undefined {
+  for (const [taskId, held] of Object.entries(items?.[INBOX_SCOPE_KIND.TASK] ?? {})) {
+    const item = held.find((each) => each.id === itemId);
+
+    if (item !== undefined) return { agentId: item.agentId, taskId };
+  }
+
+  for (const held of Object.values(items?.agents ?? {})) {
+    const item = held.find((each) => each.id === itemId);
+
+    if (item !== undefined) return { agentId: item.agentId, taskId: null };
+  }
+
+  return undefined;
+}
+
+/**
+ * Where the item `itemId` stands among the Inbox's rows the window holds,
+ * kept on the device from a launch before or answered since: the account's
+ * feed, and the older items read past it; none where neither holds it, or
+ * no document stands yet. Note that a link or a notification naming an item
+ * by its id alone opens on this at once, since the feed holds every item
+ * that waits and the latest settled ones, so only an older item asks the
+ * service where it stands.
+ */
+export function keptItemHome(
+  document: AppStateSnapshot | undefined,
+  itemId: string,
+): ItemHome | undefined {
+  if (document === undefined) return undefined;
+
+  return (
+    homeAmong(document[LIVE_READ.INBOX_ITEMS].rows, itemId) ??
+    homeAmong(document[LIVE_READ.INBOX_OLDER].rows, itemId)
+  );
+}
+
+/** The item `itemId` under the task it stands on, as the device keeps it or the service says. */
+function choiceAt(itemId: string, home: ItemHome): InboxChoice {
   const { taskId } = home;
 
   return taskId === null
@@ -124,26 +171,39 @@ function choiceAt(itemId: string, home: InboxItemHome): InboxChoice {
 
 /**
  * The item `itemId` where nothing the window chose holds it: where the
- * service says it stands, or missing where it says nothing, waiting on it
- * meanwhile. Note that it is the same choice on every draw while what was
- * found stands, because the Inbox knows the window's choice by its identity
- * (`use-inbox-listing.ts`'s `useChoiceFirst`): a new one each draw reads as
- * the window choosing again, and drops every row's press made over it.
+ * Inbox's kept rows say it stands, at once; else where the service says,
+ * asked only once the document stands holding no row of it, or missing
+ * where it says nothing, waiting on it meanwhile. Note that it is the same
+ * choice on every draw while what was found stands, because the Inbox knows
+ * the window's choice by its identity (`use-inbox-listing.ts`'s
+ * `useChoiceFirst`): a new one each draw reads as the window choosing
+ * again, and drops every row's press made over it.
  */
 function useFoundChoice(itemId: string | undefined, held: boolean): InboxChoice | undefined {
   const asked = itemId !== undefined && !held;
-  const home = useQuery({ ...inboxItemHomeQueryOptions(itemId ?? ""), enabled: asked });
+
+  // Note that a row held nowhere is null, apart from no document yet, so the service is asked only once the device's rows are known to lack it.
+  const select = useCallback(
+    (document: AppStateSnapshot) => (asked ? (keptItemHome(document, itemId) ?? null) : undefined),
+    [asked, itemId],
+  );
+
+  const { data: kept } = useQuery({ ...appStateQuery, select });
+  const unkept = asked && kept === null;
+  const home = useQuery({ ...inboxItemHomeQueryOptions(itemId ?? ""), enabled: unkept });
   const { isPending, data } = home;
 
   return useMemo(() => {
     if (!asked) return undefined;
 
+    if (kept !== undefined && kept !== null) return choiceAt(itemId, kept);
+
     // Note that an item still being found is chosen without being opened, so its pane waits rather than saying it is missing.
-    if (isPending) return { itemId };
+    if (!unkept || isPending) return { itemId };
     const found = data === undefined || "failure" in data ? undefined : data;
 
     return found === undefined ? { itemId, opened: true } : choiceAt(itemId, found);
-  }, [asked, itemId, isPending, data]);
+  }, [asked, itemId, kept, unkept, isPending, data]);
 }
 
 /** The Inbox as the router stands it, left by the window's routed exit, and kept standing by its stay where a leave was asked of it before a door asked for the place standing (`places/routed-exits.ts`). */
@@ -216,6 +276,9 @@ export function useInboxRoute(): InboxRoute {
       const chosen = choices.state.get(itemId);
 
       if (chosen !== undefined) return chosen;
+      const kept = keptItemHome(appStateIn(queryClient), itemId);
+
+      if (kept !== undefined) return choiceAt(itemId, kept);
       const home = queryClient.getQueryData(inboxItemHomeQueryOptions(itemId).queryKey);
 
       return home === undefined || "failure" in home ? undefined : choiceAt(itemId, home);

@@ -9,17 +9,14 @@ import {
   SWIFT_UI_MODULE,
 } from "../shared/scroll-bar-guard.ts";
 
-/** The axes a horizontal scroll names, the one way SwiftUI's scroll may draw outside `Scroll`. */
 const HORIZONTAL = "horizontal";
 
-/** The name an import specifier names on the module's side. */
 function importedName(specifier: ESTree.ImportSpecifier): string {
   return specifier.imported.type === "Identifier"
     ? specifier.imported.name
     : String(specifier.imported.value);
 }
 
-/** An element's attribute by name, or undefined where it hands none. */
 function attributeOf(
   element: ESTree.JSXOpeningElement,
   name: string,
@@ -30,7 +27,6 @@ function attributeOf(
   );
 }
 
-/** Whether a scroll runs sideways: its `axes` the literal "horizontal". */
 function runsSideways(element: ESTree.JSXOpeningElement): boolean {
   const value = attributeOf(element, "axes")?.value;
   if (value === undefined || value === null) return false;
@@ -42,7 +38,6 @@ function runsSideways(element: ESTree.JSXOpeningElement): boolean {
   );
 }
 
-/** Whether a node calls `name` anywhere within it, such as a modifier in a list's array, spread on a condition or not. */
 function callsWithin(node: ESTree.Node, name: string): boolean {
   if (node.type === "CallExpression" && calleeName(node.callee) === name) return true;
 
@@ -53,17 +48,6 @@ function callsWithin(node: ESTree.Node, name: string): boolean {
   });
 }
 
-/**
- * In the iOS app, every SwiftUI scroll says whether the stack's bar follows
- * it: a vertical `ScrollView` draws only through `@repo/ui-native`'s
- * `Scroll`, whose `bar` is required (`SCROLL_BAR.FOLLOWS` for a page's own
- * scroll, `SCROLL_BAR.APART` for one in a sheet or inside another), and a
- * `List` carries `stackScrollEdge()`. The regression it catches is #11429's:
- * the Activity feed scrolled in a bare `ScrollView` the bar never followed,
- * so the tab's large title stood over its cards instead of collapsing
- * (STAG-6580). Note that a sideways scroll is left alone, since no bar
- * follows one.
- */
 export const scrollNamesBarRule = defineRule({
   meta: {
     type: "problem",

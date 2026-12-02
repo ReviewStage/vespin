@@ -1,7 +1,3 @@
-/**
- * github.test.ts -- the GitHub service over a fake HttpClient: what it sends, what a refusal holds, and conditional requests.
- */
-
 import { generateKeyPairSync } from "node:crypto";
 import { assert, describe, it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
@@ -26,11 +22,9 @@ const { privateKey } = generateKeyPairSync("rsa", {
 
 const Repository = Schema.Struct({ full_name: Schema.String });
 
-/** Whose fiber context a request went out under: the layer's, unless a caller names itself. */
 const CALLER_HEADER = "x-test-caller";
 const Caller = Context.Reference<string>("github.test/Caller", { defaultValue: () => "layer" });
 
-/** One request the fake was sent, whose context it went out under, and the signal that aborts it. */
 interface Sent {
   readonly method: string;
   readonly url: string;
@@ -41,7 +35,6 @@ interface Sent {
 
 type Answer = (sent: Sent) => Response | Promise<Response>;
 
-/** The holds as one shared store would keep them, in memory, keyed by the scope's own fields. */
 function memoryHoldStore(): Layer.Layer<GitHubHoldStore> {
   const holds = new Map<string, GitHubHold>();
   const keyOf = (scope: GitHubRateScope) => JSON.stringify(scope);
@@ -72,14 +65,12 @@ function memoryHoldStore(): Layer.Layer<GitHubHoldStore> {
   );
 }
 
-/** A JSON body GitHub answers with, as the fakes here write them. */
 type AnswerBody = Readonly<Record<string, string | Readonly<Record<string, string>>>>;
 
 function json(body: AnswerBody, status = 200, headers: Record<string, string> = {}): Response {
   return Response.json(body, { status, headers });
 }
 
-/** A mint of an installation token, answered for whichever installation asked. */
 function minted(sent: Sent): Response | undefined {
   const mint = /\/app\/installations\/(\d+)\/access_tokens$/u.exec(sent.url);
 
@@ -96,7 +87,6 @@ function minted(sent: Sent): Response | undefined {
   );
 }
 
-/** The service over a fake that records what it was sent and answers by `answer`. */
 function harness(answer: Answer) {
   const sent: Sent[] = [];
 
@@ -116,7 +106,6 @@ function harness(answer: Answer) {
     return minted(request) ?? answer(request);
   });
 
-  // Note that the client marks each request with the `Caller` of the fiber context it runs under.
   const http = Layer.effect(
     HttpClient.HttpClient,
     Effect.gen(function* () {
@@ -137,7 +126,6 @@ function harness(answer: Answer) {
     throttleGroups: { write: new Bottleneck.Group({ maxConcurrent: 1 }) },
   }).pipe(Layer.provide(Layer.mergeAll(http, memoryHoldStore())));
 
-  /** The requests sent for the repository, as each installation or member asked them. */
   const reads = () => sent.filter((request) => request.url === REPOSITORY_URL);
 
   return { sent, reads, layer };
@@ -195,7 +183,6 @@ describe("GitHub", () => {
     return Effect.gen(function* () {
       const github = yield* GitHub;
       yield* github.installationToken(installation(4));
-      // Five minutes before the fake's expiry: too little for ten minutes, enough for four.
       yield* TestClock.setTime(
         Date.parse("2099-01-01T00:00:00Z") - Duration.toMillis(Duration.minutes(5)),
       );

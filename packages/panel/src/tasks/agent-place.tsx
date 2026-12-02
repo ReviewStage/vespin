@@ -46,47 +46,8 @@ import {
   useSandboxState,
 } from "./sandbox-place.js";
 
-/**
- * agent-place.tsx -- the chip an agent's message box wears saying where the agent runs: its device by name, or the cloud.
- *
- * It is a start's Runs on chip as the agent keeps it (`runs-on.tsx`): the
- * same toolbar chip, the same glyph by the device's platform, and the same
- * name every list of machines gives it (`machine-name.ts`), This Mac among
- * them, so an agent reads alike before and after it starts.
- *
- * An agent in a sandbox says "Cloud" alone beside the cloud glyph, which
- * wears a dot for where its sandbox stands, and a press opens its popover,
- * "Where this agent works": where it runs, and the machines it may also run
- * commands on (`CloudChip`).
- *
- * An agent on a device names its device, and where it may also run
- * commands on other machines, a press opens the same popover, "Where this
- * agent works", over the same rows (`MacChip`). Where it offers
- * none, it ends in no chevron and takes no press (`StaticChip`), and a
- * rest on it, or a tap under a finger, hangs a card saying where the agent
- * runs and whether the device is online. Either way a reader hears "Runs
- * on:" before its words.
- *
- * While a device has not beaten lately, asleep or with the app closed,
- * judged from how long ago the service says it last beat, the label adds
- * that it is offline ("Charles's MacBook Pro · Offline"), as the Runs on
- * chips do, its glyph in the attention tone, since the agent's messages
- * wait for it to come back. The glyph wears the device's standing dot
- * (`runs-on.tsx`'s `DeviceStandingGlyph`). The beat comes from the window's shared presence
- * read (`device-presence.ts`), so a device that keeps beating never reads
- * offline for want of a read; where that read fails and the beat held is
- * old, the label says it cannot check rather than that the device is away.
- * A device the read does not name is a teammate's, which the window cannot
- * speak for, so its label is its name alone. Nothing is drawn for an agent
- * on a device the service no longer names, since it is neither in the cloud
- * nor anywhere that can be named. In a box too narrow for its words, the
- * chip draws its glyph alone in a square and keeps the words for a reader.
- */
-
-/** What a reader hears before the name, which the glyph says to the eye. */
 const RUNS_ON = "Machine: ";
 
-/** What a device the label names is said to be, where it is not simply there. */
 const STANDING_WORDS = {
   [DEVICE_STANDING.OFFLINE]: RUNS_ON_WORDS.OFFLINE,
   [DEVICE_STANDING.UNKNOWN]: RUNS_ON_WORDS.UNKNOWN,
@@ -94,7 +55,6 @@ const STANDING_WORDS = {
   [DEVICE_STANDING.FAILED]: RUNS_ON_WORDS.FAILED,
 } as const;
 
-/** The label's words, by where the device stands. */
 function macWords(name: string, standing: DeviceStanding | undefined): string {
   if (standing === undefined || standing === DEVICE_STANDING.ONLINE) return name;
 
@@ -103,10 +63,8 @@ function macWords(name: string, standing: DeviceStanding | undefined): string {
   return `${name} · ${STANDING_WORDS[standing]}`;
 }
 
-/** What the card says under its head of an agent on a device. */
 const DEVICE_NOTE = "This agent runs on this machine. Set when it was started.";
 
-/** What a place chip's popover says: its title, its facts' labels, and its rows' labels. */
 const PLACE_WORDS = {
   TITLE: "Where this agent works",
   STATUS: "Status",
@@ -115,16 +73,8 @@ const PLACE_WORDS = {
   RUNS_IN: "Agent runs in",
 } as const;
 
-/** The Agent runs in row's id, which no place's id is. */
 const RUNS_IN_ROW = "runs-in";
 
-/**
- * The place popover's rows: the Agent runs in row, then the machines the
- * agent may also run commands on, where it may reach any
- * (`useReachableMachines`), under their heading and over the line that says
- * what a pick does, the popover standing wide to give the machines' names
- * and uses room.
- */
 function placeMenu(runsIn: MenuRow, reachable: ReachableMachines | undefined): ChipPopoverMenu {
   if (reachable === undefined) return { rows: [runsIn], noMatch: RUNS_ON_WORDS.NO_MATCH };
 
@@ -137,7 +87,6 @@ function placeMenu(runsIn: MenuRow, reachable: ReachableMachines | undefined): C
   };
 }
 
-/** A cloud agent's facts: its sandbox's state, and where the service says it, its size. */
 function cloudFacts(
   state: ReturnType<typeof useSandboxState>,
   vcpus: number | undefined,
@@ -161,21 +110,10 @@ function cloudFacts(
   ];
 }
 
-/** The Agent runs in row: where the agent runs, its glyph wearing its dot and its name at its end. */
 function runsInRow(icon: ReactNode, end: ReactNode): MenuRow {
   return { id: RUNS_IN_ROW, label: PLACE_WORDS.RUNS_IN, icon, end };
 }
 
-/**
- * A cloud agent's chip: the cloud glyph wearing its sandbox's dot, neutral
- * while off, starting while it boots, and complete while it runs
- * (`sandbox-place.tsx`), beside "Cloud" alone, the state said to a reader
- * and in the popover, never in a hint on the chip. A press opens its
- * popover (`@repo/ui`'s `ChipPopover`), headed "Where this agent works":
- * the sandbox's Status, CPU, and Memory, then Agent runs in, its glyph
- * wearing its dot and its name at the row's end (`runsInRow`), and under
- * it the machines the agent may also run commands on (`placeMenu`).
- */
 function CloudChip({
   agentId,
   sandbox,
@@ -184,7 +122,6 @@ function CloudChip({
 }: {
   agentId: string;
   sandbox: AgentSummary["sandbox"];
-  /** The vCPUs its sandbox opens with, which the popover names with their memory; none from a service older than it. */
   vcpus: number | undefined;
   narrow: boolean;
 }): React.JSX.Element {
@@ -218,7 +155,6 @@ export function AgentPlace({
   narrow = false,
 }: {
   agent: Pick<AgentSummary, "id" | "mac" | "machine" | "sandbox" | "sandboxVcpus" | "startedBy">;
-  /** Whether the box is too narrow for the chip's words, so it draws its glyph alone. */
   narrow?: boolean;
 }): React.JSX.Element | null {
   if (agent.machine !== AGENT_MACHINE.DEVICE) {
@@ -237,15 +173,6 @@ export function AgentPlace({
   return <MacChip agentId={agent.id} mac={agent.mac} owner={agent.startedBy} narrow={narrow} />;
 }
 
-/**
- * The chip of an agent on a device: where it may also run commands on
- * other machines (`agent-machines.tsx`), a press opens its popover, headed "Where this agent works" as the Cloud chip's
- * is, with no facts, since the Agent runs in row's dot says whether the
- * device is online; otherwise the static chip and its card, the glyph, the
- * words a reader hears after "Machine:", and the card's head and note.
- * Note that an offline device keeps no attention tone on the popover's
- * chip, since a control takes none; its words still say it is offline.
- */
 function PlaceChip({
   glyph,
   face,
@@ -257,14 +184,11 @@ function PlaceChip({
   narrow,
 }: {
   glyph: ReactNode;
-  /** A teammate's face beside the chip's glyph, where the machine is theirs; none on the card, whose head names the machine alone. */
   face?: ReactNode;
   words: string;
-  /** The card's line under its head: whose machine it is where it is a teammate's, else whether it is online. */
   sub: ReactNode;
   note: string;
   quiet?: boolean;
-  /** The machines the agent may also run commands on, where it may reach any. */
   reachable: ReachableMachines | undefined;
   narrow: boolean;
 }): React.JSX.Element {
@@ -277,7 +201,6 @@ function PlaceChip({
     </HoverCard>
   );
 
-  // Note that the face stands beside the glyph as a sibling, so the chip sizes the glyph as it sizes every other.
   const chipGlyph =
     face === undefined ? (
       glyph
@@ -313,7 +236,6 @@ function PlaceChip({
   );
 }
 
-/** The chip of an agent on a device, held against the window's clock, so a Mac that goes quiet reads offline without another read. */
 function MacChip({
   agentId,
   mac,
@@ -322,7 +244,6 @@ function MacChip({
 }: {
   agentId: string;
   mac: NonNullable<AgentSummary["mac"]>;
-  /** Whose machine it is: the agent's starter, since an agent runs on its starter's own machine. */
   owner: AgentSummary["startedBy"];
   narrow: boolean;
 }): React.JSX.Element {
@@ -331,7 +252,6 @@ function MacChip({
   const ownerActor = usePerson(owner);
   const thisMac = useThisMac();
   const reachable = useReachableMachines(agentId);
-  // Note that the clock only redraws the label as a beat ages, since the standing is read off the book's own monotonic clock.
   useSecond();
   const standing = presenceStanding(presence, mac.deviceId);
 
@@ -342,7 +262,6 @@ function MacChip({
 
   const name = machineName({ deviceId: mac.deviceId, name: mac.name }, [], thisMac);
 
-  // Note that the glyph names no platform, because the agent's own record names none.
   const glyph =
     standing === undefined ? (
       <DeviceGlyph device={undefined} />
@@ -350,7 +269,6 @@ function MacChip({
       <DeviceStandingGlyph device={undefined} standing={standing} hinted={false} />
     );
 
-  // Note that a teammate's machine wears its owner's face beside its glyph, as a machine of theirs does in the machine list; the reader's own needs no saying whose it is.
   const teammate = owner !== undefined && readerId !== undefined && owner.userId !== readerId;
 
   return (

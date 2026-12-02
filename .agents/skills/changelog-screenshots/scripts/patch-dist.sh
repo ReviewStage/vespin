@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# patch-dist.sh -- local-only edits to the built main bundle in $SHOTS_WORKTREE:
-# state kept under --user-data-dir, so a Vespin already running never holds the
-# single-instance lock against the shot, and every window resized to
-# $APP_SHOT_SIZE and focused a few seconds in, because the traffic lights only
-# draw in color on the key window. $APP_SHOT_ZOOM (default 1) makes the
-# window that many times larger and zooms its page to match, so the layout is
-# the same $APP_SHOT_SIZE points drawn with that many times the pixels: a
-# close-up's capture, sharp where a crop of a plain one would be enlarged.
-
 worktree=${SHOTS_WORKTREE:-$HOME/Developer/changelog-shots}
 main="$worktree/apps/desktop/dist/main.js"
 sed -i '' -E 's/const stateRoot = (import_node_path[0-9]*\.default\.join\([a-z0-9_]+\.getPath\("appData"\), appName[0-9]*\));/const stateRoot = process.argv.find((a) => a.startsWith("--user-data-dir="))?.slice(16) ?? \1;/' "$main"
@@ -17,7 +8,6 @@ if ! grep -q 'startsWith("--user-data-dir=")' "$main"; then
     printf 'error: stateRoot was not patched, so a shot would share a running Vespin'"'"'s state; adapt the pattern to this release\n' >&2
     exit 1
 fi
-# Note that we let every window grow past the screen, because macOS clamps a zoomed window's height to the display otherwise.
 if ! grep -q 'enableLargerThanScreen: true' "$main"; then
     sed -i '' -E 's/new (import_electron[0-9]*)\.BrowserWindow\(\{/new \1.BrowserWindow({ enableLargerThanScreen: true, /g' "$main"
     sed -i '' -E 's/new (import_electron[0-9]*)\.BrowserWindow\(([A-Za-z_$][A-Za-z_$0-9]*)\)/new \1.BrowserWindow({ ...\2, enableLargerThanScreen: true })/g' "$main"

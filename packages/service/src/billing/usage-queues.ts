@@ -1,40 +1,3 @@
-/**
- * usage-queues.ts -- sandbox usage charged to the ledger and sent to Metronome through two Vercel Queues topics, as sandboxes are opened and deleted, with no sweep.
- *
- * Each open of a sandbox we bill a workspace for books a check of it
- * (`bookSandboxUsageCheck`), published before the open and delayed past the
- * sandbox's idle stop (`SANDBOX_IDLE` and `SANDBOX_USAGE_CHECK.STOP_MARGIN`);
- * an open whose check the queue did not take is refused, so no sandbox runs
- * that nothing will charge. The check's consumer reads that sandbox's
- * sessions by name and charges those that ended with their figures in
- * (`sandbox-session-charges.ts`), then publishes every charge of that
- * sandbox still unsent to be sent, whatever it found, so a send a delete
- * failed to publish is published again by the sandbox's next check. Where a
- * session is still up, or stopped with its figures not yet answered, it
- * books itself again `CHECK_AGAIN` on; a sandbox gone took its sessions with
- * it, which were charged as it was deleted, and its check books nothing
- * more. A check is published under its
- * sandbox's name and the span of `CHECK_AGAIN` it falls due in, so the
- * checks every open and every check again book for one sandbox fall into one
- * message a span.
- *
- * Every charge, the check's and those a delete records
- * (`endedSessionsChargedOnDelete`), publishes its ledger ids, not yet sent,
- * to the usage-sends topic, `METRONOME.INGEST_BATCH` to a message, whose
- * consumer sends them (`usage-sending.ts`): a failure Metronome may answer
- * otherwise later fails the delivery, which the queue makes again after
- * `USAGE_SEND.FAILED_AGAIN`. A send is idempotent, reading only what is still
- * unsent, so a message twice is harmless and none is keyed.
- *
- * The queues are Vercel Queues on production and on a Preview, whose own
- * database records its sandboxes' owners and whose Metronome is the
- * sandbox account it is tested against. Anywhere else, as the local server, each message is handed in
- * this process to the same consumer, on a fiber of its own over the services
- * the queues were built on, and delivered again after a failure as the
- * queue would. A test runs with neither, publishing nothing, unless it
- * provides `UsageQueues` itself.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { unsentSandboxChargeIds } from "@repo/database/models/usage-charges";
 import { causeKind, failureKind } from "@repo/runtime/effect";
@@ -63,62 +26,50 @@ import { chargedSessions, figuresAwaited } from "./sandbox-session-charges.js";
 import { SANDBOX_USAGE_CHECK, USAGE_SEND } from "./usage-queue-bounds.js";
 import { sendUsageCharges } from "./usage-sending.js";
 
-/** What a delivery of either queue runs against: the ledger, the sandboxes' sessions, and Metronome. */
 export type UsageQueueServices =
   | DatabaseServices
   | Sandbox
   | BillingEnvironment
   | HttpClient.HttpClient;
 
-/** A usage message the queue did not take: a check, which refuses its open, or a send, which leaves its charges unsent. */
 class UsageNotPublished extends Data.TaggedError("UsageNotPublished")<{
   readonly topic: string;
   readonly reason: string;
 }> {}
 
 interface UsageQueuesService {
-  /** A check of the named sandbox published, delayed by the wait given. */
   readonly check: (
     sandboxName: string,
     delay: Duration.Duration,
   ) => Effect.Effect<void, UsageNotPublished>;
-  /** The ledger's charges named published to be sent. */
   readonly send: (chargeIds: readonly string[]) => Effect.Effect<void, UsageNotPublished>;
 }
 
-/** A check's message as the queue carries it: the sandbox it reads, and nothing of its workspace. */
 const CheckMessageSchema = Schema.Struct({ sandboxName: Schema.String });
 
-/** A send's message as the queue carries it: the ledger's ids, and nothing of what they cost. */
 const SendMessageSchema = Schema.Struct({ chargeIds: Schema.Array(Schema.String) });
 
-/** How long after an open its sandbox's first check comes: once it must have stopped, left idle, and had its figures answered. */
 const FIRST_CHECK = Duration.sum(SANDBOX_IDLE, SANDBOX_USAGE_CHECK.STOP_MARGIN);
 
-/** The queues that publish nothing, as a test has them. */
 const NOTHING_PUBLISHED: UsageQueuesService = {
   check: () => Effect.void,
   send: () => Effect.void,
 };
 
-/** The queues one runtime publishes usage to: none by default, as a test has them. */
 export const UsageQueues = Context.Reference<UsageQueuesService>("@repo/service/UsageQueues", {
   defaultValue: () => NOTHING_PUBLISHED,
 });
 
-/** How long a check's message is kept: its delay, then `RETAINED_PAST_DUE` of deliveries again. */
 function checkRetentionOf(delay: Duration.Duration): Duration.Duration {
   return Duration.sum(delay, SANDBOX_USAGE_CHECK.RETAINED_PAST_DUE);
 }
 
-/** The key a check is published under: its sandbox, and the span of `CHECK_AGAIN` it falls due in, so checks due together are one message. */
 function checkKey(sandboxName: string, dueAt: number): string {
   const span = Math.floor(dueAt / Duration.toMillis(SANDBOX_USAGE_CHECK.CHECK_AGAIN));
 
   return JSON.stringify([sandboxName, span]);
 }
 
-/** A send to the topic, bounded by the wait given, failed as not published where it failed or stalled. */
 const published = <A>(topic: string, wait: Duration.Duration, sent: () => Promise<A>) =>
   Effect.tryPromise(sent).pipe(
     Effect.timeoutOption(wait),
@@ -130,7 +81,6 @@ const published = <A>(topic: string, wait: Duration.Duration, sent: () => Promis
     ),
   );
 
-/** On Vercel: each message sent to its topic, a check delayed and keyed, a send at once. */
 const vercelQueues: UsageQueuesService = {
   check: (sandboxName, delay) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -161,13 +111,11 @@ const vercelQueues: UsageQueuesService = {
     ),
 };
 
-/** The charges named published to be sent, where there are any. */
 const sendPublished = (chargeIds: readonly string[]) =>
   chargeIds.length === 0
     ? Effect.void
     : Effect.flatMap(UsageQueues, (queues) => queues.send(chargeIds));
 
-/** Whether a session is still to be charged by a later check: up, or stopped with its figures not yet answered and still waited on. */
 function stillOpen(session: SandboxSession, now: number): boolean {
   if (session.ended === undefined) return true;
 
@@ -177,13 +125,6 @@ function stillOpen(session: SandboxSession, now: number): boolean {
   return now - stoppedAt < Duration.toMillis(SANDBOX_USAGE_CHECK.FIGURES_AWAITED_LONGEST);
 }
 
-/**
- * One delivery of the named sandbox's check: its sessions that ended with
- * their figures in charged, every charge of the sandbox still unsent
- * published to be sent, and the check booked again where one is still to be charged. A session
- * whose figures were waited on past `FIGURES_AWAITED_LONGEST` is logged and
- * let go. A failure is the caller's, which leaves the message to come again.
- */
 export const consumeSandboxUsageCheck = (sandboxName: string) =>
   Effect.gen(function* () {
     const sessions = yield* (yield* Sandbox).sessionsOf(sandboxName);
@@ -193,7 +134,6 @@ export const consumeSandboxUsageCheck = (sandboxName: string) =>
       sessions.filter((session) => session.ended !== undefined && !figuresAwaited(session)),
     );
 
-    // Note that every unsent charge of the sandbox is published, not only this delivery's, because a delete's publish that failed has no other way back.
     yield* sendPublished(yield* unsentSandboxChargeIds(sandboxName));
     const open = sessions.filter((session) => stillOpen(session, now));
     const givenUp = sessions.filter(figuresAwaited).length - open.filter(figuresAwaited).length;
@@ -211,19 +151,9 @@ export const consumeSandboxUsageCheck = (sandboxName: string) =>
     return { ...run, open: open.length };
   }).pipe(Effect.annotateLogs({ sandboxName }));
 
-/**
- * A check of the named sandbox booked for once it must have stopped, as it
- * is opened; an open whose check the queue did not take is the caller's to
- * refuse, so no sandbox runs that nothing will charge.
- */
 export const bookSandboxUsageCheck = (sandboxName: string) =>
   Effect.flatMap(UsageQueues, (queues) => queues.check(sandboxName, FIRST_CHECK));
 
-/**
- * A message's deliveries in this process, as the queue would make them: the
- * delay slept out, then handed to the consumer, and handed again after a
- * failure until its retention has passed.
- */
 const deliveredInProcess = <R>(
   delivery: Effect.Effect<unknown, unknown, R>,
   delay: Duration.Duration,
@@ -254,7 +184,6 @@ const deliveredInProcess = <R>(
     }
   });
 
-/** Off Vercel: each message delivered in this process, on a fiber of its own over the services given, its own publishes back into these queues. */
 function inProcessQueues(services: Context.Context<UsageQueueServices>): UsageQueuesService {
   const queues: UsageQueuesService = {
     check: (sandboxName, delay) =>
@@ -284,7 +213,6 @@ function inProcessQueues(services: Context.Context<UsageQueueServices>): UsageQu
   return queues;
 }
 
-/** The queues as the deployment's environment names them: Vercel's on production and on a Preview, this process's anywhere else. */
 export const usageQueuesFromEnvironment = Layer.effect(
   UsageQueues,
   Effect.gen(function* () {
@@ -304,15 +232,6 @@ export const usageQueuesFromEnvironment = Layer.effect(
   ),
 );
 
-/**
- * `EndedSessionsOnDelete` as the deployment answers it: the sessions charged
- * over the database the deployment reads and their unsent charges published
- * to be sent, a failure of either logged and let be, so a delete never waits
- * on more than the ledger's write and a publish nor fails for them. A
- * charge whose publish failed is published again by the sandbox's next
- * check, booked at its open; a session it missed goes uncharged, since that
- * check finds the sandbox gone.
- */
 export const endedSessionsChargedOnDelete = Layer.effect(
   EndedSessionsOnDelete,
   Effect.gen(function* () {
@@ -334,12 +253,6 @@ export const endedSessionsChargedOnDelete = Layer.effect(
   }),
 );
 
-/**
- * The check consumer's route handler over the services the function's
- * runtime handed it: each delivery acknowledged once its sandbox is read and
- * charged, one that does not decode dropped, and a failure left for the
- * queue to deliver again after `SANDBOX_USAGE_CHECK.FAILED_AGAIN`.
- */
 export function sandboxUsageChecksHandler(
   services: Context.Context<UsageQueueServices>,
 ): (request: Request) => Promise<Response> {
@@ -367,13 +280,6 @@ export function sandboxUsageChecksHandler(
   );
 }
 
-/**
- * The send consumer's route handler over the services the function's
- * runtime handed it: each delivery acknowledged once its charges are sent or
- * set aside, one that does not decode dropped, and a failure Metronome may
- * answer otherwise later left for the queue to deliver again after
- * `USAGE_SEND.FAILED_AGAIN`.
- */
 export function usageSendsHandler(
   services: Context.Context<UsageQueueServices>,
 ): (request: Request) => Promise<Response> {

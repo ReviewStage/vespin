@@ -1,15 +1,3 @@
-/**
- * env.ts -- `vespin env list`, `set`, and `delete`: the environment variables of the workspace the command acts in, which every cloud agent its members start is handed.
- *
- * Each is one `workspaceEnvironment` procedure, as Settings › Cloud environment
- * calls it: `list` reads the names to any member, and `set` and `delete`
- * write as an owner or admin, which the service holds. A value goes in
- * once, read by `set` from stdin alone (`readSecret`), never from an
- * argument a shell would keep in its history, and never comes out: every
- * answer is the names as they then stand, each with when it was last set.
- * A name is checked against the service's own rule before anything is read.
- */
-
 import { HOSTED_API_ERROR } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
@@ -25,13 +13,11 @@ import { resolveWorkspace } from "../workspace.js";
 
 const isVariableName = Schema.is(workspaceVariableNameSchema);
 
-/** The words a write refused for want of a role says, naming who may make it. */
 const NOT_PERMITTED_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Only the workspace's owners and admins set and delete its environment variables.",
 } as const;
 
-/** The variable a `NAME` argument names, checked as the service checks one, or a usage failure saying how one is spelled. */
 const variableName = (name: string) =>
   isVariableName(name)
     ? Effect.succeed(name)
@@ -46,7 +32,6 @@ const NAME_ARGUMENT = Argument.String("name").pipe(
   Argument.withDescription("The variable's name, such as DATABASE_URL"),
 );
 
-/** The workspace's names as an answer prints them, with a line a person reads first. */
 function namesAnswer(
   workspaceId: string,
   found: WorkspaceEnvironmentAnswer,
@@ -156,7 +141,6 @@ const deleteCommand = Command.make(
   ]),
 );
 
-/** The env group: list, set, and delete. */
 export const envCommand = Command.make("env").pipe(
   Command.withDescription("List, set, and delete the workspace's environment variables"),
   Command.withSubcommands([listCommand, setCommand, deleteCommand]),
