@@ -743,6 +743,70 @@ it.effect(
 );
 
 it.effect(
+  "a write that cannot wait, asked behind a write on its keys still waiting, goes only once that one reaches the service",
+  () =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+      const reachable = { now: false };
+
+      const resolve: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+        kind: ROW,
+        keys: (row) => [row.id],
+        change: (row) => () => ({ name: row.name }),
+        send: (row) =>
+          Effect.sync(() => {
+            sent.push(row.name);
+
+            return reachable.now
+              ? { answer: "resolved", txid: undefined }
+              : { refused: "not resolved", unanswered: true as const };
+          }),
+        queue: {
+          name: "resolve",
+          input: Schema.Struct({ id: Schema.String, name: Schema.String, runs: Schema.Number }),
+          queued: () => "waits",
+        },
+      };
+
+      // As an Undo of an Inbox Resolve is: sent at once, never kept to wait.
+      const takeBack: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+        kind: ROW,
+        keys: (row) => [row.id],
+        change: (row) => () => ({ name: row.name }),
+        send: (row) =>
+          Effect.sync(() => {
+            sent.push(row.name);
+
+            return { answer: "taken back", txid: undefined };
+          }),
+      };
+
+      const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+      yield* pool.write(resolve, { id: "2", name: "Deploy resolved", runs: 0 });
+      yield* pool.write(resolve, { id: "1", name: "Triage resolved", runs: 0 });
+      yield* settled;
+
+      const undo = yield* Effect.forkChild(
+        pool.write(takeBack, { id: "1", name: "Triage open", runs: 0 }),
+      );
+
+      yield* settled;
+      const whileWaiting = [...sent];
+      reachable.now = true;
+      yield* pool.resend;
+      yield* Fiber.join(undo);
+      yield* settled;
+
+      assert.ok(!whileWaiting.includes("Triage open"), `sent ${whileWaiting.join(", ")}`);
+      assert.deepEqual(sent.slice(whileWaiting.length), [
+        "Deploy resolved",
+        "Triage resolved",
+        "Triage open",
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "a write asked while an earlier one on its keys is in flight is sent behind it, with no resend asked, where that one comes back unanswered",
   () =>
     Effect.gen(function* () {
