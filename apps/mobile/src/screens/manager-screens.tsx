@@ -97,13 +97,13 @@ function PullRequestRow({
  * already holds of the task list (`@repo/features/manager-overview-model`),
  * as the desktop's overview reads what its window follows, so it reads
  * nothing of its own and draws what it keeps whether or not the Manager
- * itself is named yet. Only with nothing kept does its list stand one state
+ * itself is named yet, in the workspace the chat that pushed it names. Only with nothing kept does its list stand one state
  * in place: nothing started, reading the Manager, or, once every read that
  * could name it failed, that it could not be read, with Try again. A pull
  * reads the list again.
  */
 export function ManagerOverviewScreen() {
-  const { id = "" } = useLocalSearchParams<{ id: string }>();
+  const { id = "", workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const colors = useColors();
@@ -111,8 +111,8 @@ export function ManagerOverviewScreen() {
   const { agent: manager, failed, retry } = useShownAgentRead(id);
   // The agents it started and the tasks they are on, the tasks it made, and their pull requests, each a window of the list rather than the whole of it.
   const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: id });
-  // Note that the agents it started stand in its workspace, so they place it while the Manager itself is unread.
-  const workspaceId = manager?.workspaceId ?? listedAgents[0]?.workspaceId;
+  // Note that the chat that pushed the overview names the Manager's workspace, which places it while the Manager itself is unread, never an agent it started, which moves with its task to another workspace.
+  const workspaceId = manager?.workspaceId ?? workspace;
 
   const workedOn = useMemo(
     () => [...new Set(listedAgents.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))],
