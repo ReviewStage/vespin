@@ -658,16 +658,24 @@ export function longPressTree(
  * it (`rowMenu`), as a row's and a section header's are, so the content holds
  * no view of an item nobody opened; a press comes back as the item's place.
  * SwiftUI or React Native views are held through `HeldSwiftMenu` and
- * `HeldMenu`. The content alone where it offers nothing.
+ * `HeldMenu`. The content alone where it offers nothing. With `ground`, the
+ * content stands on it, rounded, and lifts as that one rounded card, as
+ * Messages lifts a bubble and Slack a message's row. Note that the system
+ * lifts the content as it draws, and that content of no ground of its own,
+ * such as a message's words, lifted see-through: shrunk and moved beside the
+ * menu, the page behind it read through its words.
  */
 export function LongPressMenu({
   groups,
   title,
+  ground,
   children,
 }: {
   readonly groups: readonly LongPressGroup[];
   /** What heads the menu, such as when a message was sent, as Messages heads a held message's menu by its time; none where it says nothing over its acts. */
   readonly title?: string | undefined;
+  /** The color the content stands on while lifted, the page's own so it shows nothing at rest; none for content that draws its own, such as a picture. */
+  readonly ground?: string | undefined;
   readonly children: ReactElement;
 }) {
   const colors = useColors();
@@ -676,9 +684,17 @@ export function LongPressMenu({
   if (filledGroups(groups).length === 0) return children;
 
   const tree = longPressTree(groups, title, colors, dark);
+  const card = SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.CARD });
 
   return (
-    <HStack modifiers={[rowMenu(tree, false, (path) => menuPressAt(groups, path)?.())]}>
+    <HStack
+      modifiers={[
+        ...(ground === undefined
+          ? []
+          : [background(ground, card), SwiftModifiers.contentShape(card, "contextMenuPreview")]),
+        rowMenu(tree, false, (path) => menuPressAt(groups, path)?.()),
+      ]}
+    >
       {children}
     </HStack>
   );

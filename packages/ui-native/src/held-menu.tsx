@@ -432,6 +432,7 @@ export function MessageMenu({
 }) {
   const [selecting, setSelecting] = useState(false);
   const acts = useMessageActs(words, link, more, () => setSelecting(true));
+  const ground = useMessageGround();
 
   if (selecting)
     return (
@@ -446,6 +447,7 @@ export function MessageMenu({
       groups={groups}
       title={at === undefined ? undefined : dayAndTimeText(at)}
       width={width}
+      ground={ground}
     >
       {children}
     </HeldMenu>
@@ -559,6 +561,15 @@ export function useKeeping(): Keeping | undefined {
   return useContext(KeepingDoor);
 }
 
+/**
+ * What a held message lifts on: its page's own ground, so it shows nothing
+ * at rest and, lifted, stands as one card over the dimmed page rather than
+ * see-through over the words behind it.
+ */
+export function useMessageGround(): string {
+  return useColors().GROUND;
+}
+
 /** A held thing's act as the long press menu takes it: red where it takes something away for good. */
 function heldItem(act: HeldAct): RowAction {
   return {
@@ -578,6 +589,7 @@ export function HeldSwiftMenu({
   acts,
   title,
   groups = [],
+  ground,
   children,
 }: {
   readonly acts: readonly HeldAct[];
@@ -585,10 +597,12 @@ export function HeldSwiftMenu({
   readonly title?: string | undefined;
   /** Groups the menu holds after the held thing's own acts, each set apart by a divider, such as a comment's Add reaction. */
   readonly groups?: readonly LongPressGroup[] | undefined;
+  /** What it lifts on (`LongPressMenu`'s `ground`), such as a message's page (`useMessageGround`); none for a thing that draws its own. */
+  readonly ground?: string | undefined;
   readonly children: ReactElement;
 }) {
   return (
-    <LongPressMenu groups={[acts.map(heldItem), ...groups]} title={title}>
+    <LongPressMenu groups={[acts.map(heldItem), ...groups]} title={title} ground={ground}>
       {children}
     </LongPressMenu>
   );
@@ -610,6 +624,7 @@ export function HeldMenu({
   groups: own = [],
   title,
   width: known,
+  ground,
   children,
 }: {
   readonly acts: readonly HeldAct[];
@@ -619,6 +634,8 @@ export function HeldMenu({
   readonly title?: string | undefined;
   /** The width the held views stand in where the caller knows it before they are laid out, as a transcript's row does, so they are bounded from their first frame; else the width the menu measures where it stands. */
   readonly width?: number | undefined;
+  /** What the views lift on (`LongPressMenu`'s `ground`), such as a message's page (`useMessageGround`); none for views that draw their own, such as a picture. */
+  readonly ground?: string | undefined;
   readonly children: ReactElement;
 }) {
   const [measured, setWidth] = useState<number | undefined>(undefined);
@@ -632,7 +649,7 @@ export function HeldMenu({
   return (
     <View style={styles.host} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       <InlineHost matchContents={{ vertical: true }} style={styles.host}>
-        <HeldSwiftMenu acts={acts} groups={groups} title={title}>
+        <HeldSwiftMenu acts={acts} groups={groups} title={title} ground={ground}>
           <HostedViews matchContents={{ vertical: true }}>
             <View style={width === undefined ? undefined : { width }}>{children}</View>
           </HostedViews>
@@ -662,7 +679,11 @@ export function CardMenu({
   readonly children: ReactElement;
 }) {
   return (
-    <HeldMenu acts={useMessageActs(words, link, [], undefined)} width={width}>
+    <HeldMenu
+      acts={useMessageActs(words, link, [], undefined)}
+      width={width}
+      ground={useMessageGround()}
+    >
       {children}
     </HeldMenu>
   );
@@ -681,6 +702,7 @@ export function CopyWordsMenu({
 }) {
   const [selecting, setSelecting] = useState(false);
   const acts = useMessageActs(words, undefined, [], () => setSelecting(true));
+  const ground = useMessageGround();
 
   if (selecting)
     return (
@@ -690,7 +712,7 @@ export function CopyWordsMenu({
     );
 
   return (
-    <HeldMenu acts={acts} width={width}>
+    <HeldMenu acts={acts} width={width} ground={ground}>
       {children}
     </HeldMenu>
   );
@@ -709,7 +731,11 @@ export function CopyWordsSwiftMenu({
 }) {
   // Note that a message SwiftUI draws offers no Select text, since a SwiftUI line under a menu selects no span of its words in place.
   return (
-    <HeldSwiftMenu acts={useMessageActs(words, undefined, [], undefined)} groups={groups}>
+    <HeldSwiftMenu
+      acts={useMessageActs(words, undefined, [], undefined)}
+      groups={groups}
+      ground={useMessageGround()}
+    >
       {children}
     </HeldSwiftMenu>
   );
