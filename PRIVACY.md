@@ -578,7 +578,10 @@ you opened most recently, up to 20 of each: what fired each run, with the title,
 branch and link of the GitHub event, the first line and link of the Slack
 message, or the title and link of the Sentry issue that fired it, when it fired
 and settled, how it stands, and its agent's title, whether or not it started an
-agent. All
+agent.
+It keeps, the same way, what Settings last showed of your workspaces' memories
+and skills, your machines, and the apps you let in over MCP, so those pages open
+at once too. All
 of it is in a local database kept for each account you sign in with,
 `local.sqlite`, which only your user account on the Mac can read. It is not
 encrypted under a key of Vespin's own: like the rest of your files, it is

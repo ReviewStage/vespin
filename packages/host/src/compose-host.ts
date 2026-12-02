@@ -462,6 +462,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         accountId,
         focus,
         pool,
+        held: local?.held,
         client: new HostedIntegrationsClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -648,6 +649,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         account,
         accountId,
         pool,
+        held: local?.held,
         client: new HostedInstalledSkillClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,

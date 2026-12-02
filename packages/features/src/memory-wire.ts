@@ -90,7 +90,7 @@ const memoryManagerSourceSchema = EffectSchema.Struct({
 });
 
 /** One memory as a member of its workspace sees it. */
-const memorySummarySchema = EffectSchema.Struct({
+export const memorySummarySchema = EffectSchema.Struct({
   id: memoryIdSchema,
   text: EffectSchema.String,
   /** The member whose words it holds: who kept it, or last corrected it; null once that account is gone. */

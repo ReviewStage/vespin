@@ -11,6 +11,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type INSTALLED_SKILL_ACTS, INSTALLED_SKILL_FOLLOWS } from "./contract/index.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -64,6 +65,8 @@ export interface InstalledSkillsDependencies {
   client: InstalledSkillsClient;
   /** The sync engine's pool, which each held workspace's skills stand in. */
   pool: EntityPool;
+  /** Where the account keeps each workspace's skills last read across a launch; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
 }
 
 export interface InstalledSkillsComposer extends Composer {
@@ -124,6 +127,7 @@ export function composeInstalledSkills(
       gate,
       pool: dependencies.pool,
       tell: liveTold(kernel.emit, INSTALLED_SKILL_FOLLOWS.INSTALLED_SKILLS_FOLLOW),
+      held: dependencies.held,
     });
 
     return composed(dependencies, gate, http, skills);
