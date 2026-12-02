@@ -4,7 +4,7 @@ import { LINK_PAGE } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAppSettingsView, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   APP_SETTING_SCHEMA,
   SETUP_AUDIENCE,
@@ -55,6 +55,7 @@ import {
   letGoNewTaskAfterSetup,
   SETUP_STEP_ROUTE,
   type SetupPlaceRead,
+  useLivePlace,
   useSetupPlace,
 } from "../setup/setup-place.js";
 import { useSurvey } from "../setup/use-survey.js";
@@ -362,7 +363,10 @@ function SurveyStep({ read, at, forward }: StepProps) {
  * place, so a reload or another device never makes it again, moves the phone
  * to it, and goes on; once made, the step coming back shows it and goes on.
  * Its teammates are invited from Workspace settings, as New workspace leaves
- * them. A refusal says why under the name and keeps the step.
+ * them. A refusal says why under the name and keeps the step. Note that
+ * Create waits on the account's preferences being read this launch, since a
+ * step drawn from the place the phone kept may not know of a workspace
+ * another device made meanwhile, and a second Create would make another.
  */
 function TeamStep({ read, at, forward }: StepProps) {
   const acts = useHostActs();
@@ -371,6 +375,7 @@ function TeamStep({ read, at, forward }: StepProps) {
   const [name, setName] = useState("");
   const create = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const { team } = read.place;
+  const placeRead = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data?.accountRead;
 
   const make = () => {
     void create.run(() => {
@@ -417,7 +422,7 @@ function TeamStep({ read, at, forward }: StepProps) {
       press={{
         label: create.running ? WORDS.CREATING : WORDS.CREATE,
         onPress: make,
-        disabled: name.trim() === "" || create.running,
+        disabled: name.trim() === "" || create.running || placeRead !== true,
       }}
     >
       <ListSection title={WORDS.WORKSPACE} footer={create.refusal} footerTone={FOOTER_TONE.FAILURE}>
@@ -551,6 +556,7 @@ export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
   const read = useSetupPlace();
   const finish = useFinishSetup();
   const at = read.steps.indexOf(step);
+  useLivePlace(step);
 
   // Note that the place is read as the step comes into focus, not as it was when the screen first drew, since a step under another stood while that one moved the place on.
   const keep = useEffectEvent(() => {
