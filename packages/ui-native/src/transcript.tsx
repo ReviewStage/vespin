@@ -2915,6 +2915,7 @@ export function AgentTranscript({
     );
   };
   const timeline = useRef<string[]>([]);
+  const pinned = useRef<string[]>([]);
   const snap = (why: string) => {
     const at = list.current;
     const fio = at?.getFirstItemOffset?.() ?? -1;
@@ -2922,7 +2923,9 @@ export function AgentTranscript({
     const cch = at?.getChildContainerDimensions?.()?.height ?? -1;
     const abs = at?.getAbsoluteLastScrollOffset?.() ?? -1;
     const line = `${why} off${Math.round(Number(dbg.current.off ?? 0))} abs${Math.round(abs)} fio${Math.round(fio)} win${Math.round(win)} cch${Math.round(cch)} m${Math.round(Math.max(0, win - cch - fio))} cs${dbg.current.csize ?? "?"} a${anchored.current ? 1 : 0}`;
-    timeline.current = [...timeline.current.slice(-13), line];
+    // Note that the open's own snapshots are pinned, so the drags after it never push them out.
+    if (why === "tap" || why.startsWith("t+")) pinned.current = [...pinned.current, line];
+    else timeline.current = [...timeline.current.slice(-9), line];
     note("tl", timeline.current.length);
   };
   const ends = (why: string) =>
@@ -3245,7 +3248,7 @@ export function AgentTranscript({
         />
       ) : null}
       <Text
-        accessibilityLabel={`DBG ${dbgText} || ${timeline.current.join(" | ")}`}
+        accessibilityLabel={`DBG ${dbgText} || ${[...pinned.current, ...timeline.current].join(" | ")}`}
         pointerEvents="none"
         style={{
           position: "absolute",
@@ -3257,7 +3260,7 @@ export function AgentTranscript({
           backgroundColor: "rgba(255,255,200,0.9)",
         }}
       >
-        {`${dbgText}\n${timeline.current.join("\n")}`}
+        {`${dbgText}\n${[...pinned.current, "--", ...timeline.current].join("\n")}`}
       </Text>
       {react === undefined ? null : (
         <IconPickerEmojiSheet
