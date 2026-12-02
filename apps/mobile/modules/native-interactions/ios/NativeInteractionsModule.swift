@@ -1128,7 +1128,6 @@ private final class HoldsPlaceView: UIView {
       },
     ]
     mark()
-    NSLog("[Vespin] holdsPlace watches a list, %@", shape(of: found))
   }
 
   /// The offset at which the list stands at its very top, under its bar.
@@ -1214,15 +1213,7 @@ private final class HoldsPlaceView: UIView {
     moving = true
     list.contentOffset.y = min(max(list.contentOffset.y + moved, top), bottom)
     moving = false
-    NSLog("[Vespin] holdsPlace moved the offset %.1f pt for rows above, %@", moved, shape(of: list))
-  }
-
-  /// How the hold reads the list, for the simulator's log: by its rows' keys or by its cell, and the list's sections, rows and keys.
-  private func shape(of list: UICollectionView) -> String {
-    let way = kept != nil && keyedRows(of: list) != nil ? "by key" : "by cell"
-    let sections = list.numberOfSections
-    let first = sections > 0 ? list.numberOfItems(inSection: 0) : 0
-    return "\(way): \(sections) sections, \(first) rows in the first, \(rows?.count ?? -1) keys after \(rows?.lead ?? -1)"
+    NSLog("[Vespin] holdsPlace moved the offset %.1f pt for rows above", moved)
   }
 }
 
