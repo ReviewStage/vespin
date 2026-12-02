@@ -270,6 +270,29 @@ run_maestro() {
         "$3"
 }
 
+# Launches the app once on the booted simulator `$1` and waits out its first
+# draw, through maestro/warm/app-launch.yaml, whose header says why, before
+# a suite runs on it. Its output goes to a temporary directory, removed
+# after, and a failure is only said, since the suite's own launches wait as
+# they would without it. Note that it runs under the suite's watchdog
+# (`watch_suite`), so a driver that hangs here is stopped as one in a flow is.
+warm_app() {
+    echo "==> warming the app's first launch at $(date -u +%H:%M:%S)" >&2
+    local warm_output warm watcher status=0
+    warm_output=$(mktemp -d)
+    run_maestro "$1" "$warm_output" "$APP_DIRECTORY/maestro/warm/app-launch.yaml" >&2 &
+    warm=$!
+    watch_suite "$warm" "$warm_output" "$1" &
+    watcher=$!
+    wait "$warm" || status=$?
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    if ((status != 0)); then
+        echo "warning: the app's first launch was not warmed; the suite's first flow launches it cold" >&2
+    fi
+    rm -rf "$warm_output"
+}
+
 # Runs flows on the booted simulator `$1`, its output under `$2`: those
 # named after it, each as its file under maestro/ is named, or else the flows
 # under test. Note that a flow that fails is not run again, because a second
@@ -296,6 +319,7 @@ run_suite() {
         config=(--config "$2/flows.yaml")
     fi
     mkdir -p "$2"
+    warm_app "$1"
     # Note that Maestro runs in the background under `watch_suite`, its
     # console kept beside its output as well as printed, since the console
     # alone says each flow as it finishes, which a rerun after a hang reads.
