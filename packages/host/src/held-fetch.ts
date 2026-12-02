@@ -65,6 +65,8 @@ export interface HeldFetch<Key, Rows> {
   readonly answered: (key: Key, rows: Rows) => Effect.Effect<void>;
   /** The rows `key` holds now, kept or answered; none where it holds none. */
   readonly rowsOf: (key: Key) => Rows | undefined;
+  /** Lets go of everything `key` holds, its kept copy on disk among it, as a delete asks (`heldSlice`'s `forget`). */
+  readonly forget: (key: Key) => Effect.Effect<void>;
   /** Follows every held key anew, as the account gate opening asks. */
   readonly open: Effect.Effect<void>;
   /** Lets every key go and tells none held: the session ended. */
@@ -247,6 +249,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
           if (loop.asking) loop.overtaken = true;
         }),
       rowsOf: slice.rowsOf,
+      forget: slice.forget,
       open: slice.open,
       end: slice.end,
     };

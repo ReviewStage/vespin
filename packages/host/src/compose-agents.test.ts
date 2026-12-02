@@ -2617,6 +2617,43 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+// Note that the regression this catches is an agent deleted from this device still named from what the phone kept of its own read, at the next launch, offline.
+it.effect(
+  "an agent deleted lets go of what the account's local database kept of its own read, so the next launch draws none",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const first = yield* localStore(stateRoot);
+      const kept = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", kept.refused);
+      yield* Effect.scoped(
+        Effect.andThen(kept.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID }), settled),
+      );
+      yield* kept.acts.AGENTS_DELETE({ agentId: AGENT_ID });
+      yield* settled;
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      after.answerAgentPage({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* after.acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+
+      assert.equal(
+        after
+          .shownAgents()
+          .some(
+            (told) =>
+              isRecord(told) && isRecord(told[AGENT_ID]) && told[AGENT_ID].rows !== undefined,
+          ),
+        false,
+      );
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
 // Note that the regression this catches is a deleted agent, or one out of the account's reach, kept on the phone and named by its page for good.
 it.effect(
   "an agent's own read the service no longer finds lets go of what the account's local database kept of it, so the next launch draws none",

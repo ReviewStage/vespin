@@ -1532,9 +1532,10 @@ function composed(
 
         if (!("deleted" in answer)) return { refused: answer };
         yield* kept.forget(keptOfAgent(agentId));
-        // Note that what the device kept of the agent's transcript and chat goes with it, so a link to it never draws the messages deleted.
+        // Note that what the device kept of the agent's transcript, chat, and own read goes with it, so a link to it never draws the messages deleted, or names the agent.
         yield* transcriptSlice.forget(new TranscriptKey({ agentId, callId: undefined }));
         yield* managerChats.forget(agentId);
+        yield* shownAgents.forget(agentId);
 
         return { answer, txid: answer.txid };
       }),
