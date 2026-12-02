@@ -1260,19 +1260,6 @@ interface SectionStart {
   readonly pick: (section: string | undefined) => void;
 }
 
-/**
- * Keeps `words` back as `workspaceId`'s New task draft, without the
- * repository the service refused, where a start from the list the phone
- * kept was refused, so New task opens on them again for another repository;
- * nothing where a newer draft was saved since, which stands.
- */
-function keptBackOnRefusal(workspaceId: string | undefined, words: string): void {
-  if (workspaceId === undefined || savedNewTaskDraft(workspaceId) !== undefined) return;
-  const kept = wordsWithoutMarkers(words).trim();
-
-  if (kept !== "") saveNewTaskDraft(workspaceId, { words: kept });
-}
-
 /** New task's draft as it is kept: where its pictures are held, and what lets it go once the task starts. */
 interface KeptNewTask {
   /** Where its pictures are held; none where no draft is kept. */
@@ -1435,13 +1422,10 @@ export function NewTaskScreen({
   const drafted = hasWordsOrFiles(prompt.trim(), pictures.files) && !pictures.opening;
   // Note that a draft kept closes the sheet at once, as the panel's New task closes with no question; one kept nowhere asks first.
   const kept = useKeptWords(drafted && keeping.pictures === undefined);
-  const closing = useClosingStart(kept, setNote, LANDING.TASK);
-  const { starting } = closing;
+  const { starting, go } = useClosingStart(kept, setNote, LANDING.TASK);
 
   const place = { repository: repository.picked, relation: relation.relation };
   const tree = inTree(relation.relation) ? relation.task : undefined;
-  // Note that a start naming a repository from the list the phone kept, before the service answered it this session, may be refused for one the member no longer reaches, so its words are kept back as the workspace's draft if it is (`keptBackOnRefusal`).
-  const fromKept = tree === undefined && place.repository !== undefined && !repository.live;
   // Note that a `/` offers the skills, and an `@` the files, of the repository the task starts in, its tree's where it joins one, as the panel's New task reads them.
   const skillsRepository = tree === undefined ? repository.picked : (tree.repository ?? undefined);
 
@@ -1498,7 +1482,7 @@ export function NewTaskScreen({
     // Note that a start a picture past its bound refuses keeps the draft, since the sheet stays with it.
     if (pictures.refusal === undefined) keeping.forget();
 
-    return closing.go(
+    return go(
       () =>
         startTask({
           prompt: asked,
@@ -1506,10 +1490,6 @@ export function NewTaskScreen({
           picked: pick.picked,
           runsOn,
           ...place,
-        }).then((answer) => {
-          if (fromKept && "refused" in answer) keptBackOnRefusal(workspaceId, words);
-
-          return answer;
         }),
       pictures.refusal,
       words,
@@ -1520,7 +1500,7 @@ export function NewTaskScreen({
   const talk = useNewAgentTalk(
     () =>
       new Promise<VoiceCallInto | undefined>((called) =>
-        closing.go(
+        go(
           // Note that a task made whose agent was refused is said as a refusal, with Try again, since Talk has no agent to call without one.
           () =>
             startTask({
