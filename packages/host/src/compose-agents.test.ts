@@ -2478,7 +2478,7 @@ it.effect(
 );
 
 it.effect(
-  "a Manager's chat read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, until the service's answer takes its place",
+  "a Manager's chat read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, its first page taking its place whole, and a refusal for good lets go of it on screen and on disk",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
@@ -2489,10 +2489,12 @@ it.effect(
       const seqsOf = (harness: Effect.Success<ReturnType<typeof subject>>) =>
         opened(harness)?.rows?.messages.map((message) => message.seq);
 
+      const OFFLINE_FACTS = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK };
+
       const first = yield* localStore(stateRoot);
       const before = yield* subject({ held: first.local.held });
       yield* first.local.open("user-dana", before.refused);
-      before.live.managerChat.set({ messages: chatRows(3, 1) });
+      before.live.managerChat.set({ messages: chatRows(50, 1) });
       yield* Effect.scoped(
         Effect.andThen(before.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID }), settled),
       );
@@ -2503,19 +2505,44 @@ it.effect(
       yield* second.local.open("user-dana", after.refused);
       yield* after.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
       yield* settled;
-      assert.deepEqual(seqsOf(after), [3, 2, 1]);
+      assert.deepEqual(seqsOf(after)?.slice(0, 2), [50, 49]);
       assert.equal(opened(after)?.kept, true);
 
-      after.live.managerChat.set({ messages: chatRows(4, 1) });
+      // Note that the statement reads one row past a page of 50, which says an older page stands below `seq` 3, so none of the kept copies of 2 and 1 stands under it.
+      after.live.managerChat.set({ messages: chatRows(52, 2) });
       yield* nextPoll;
-      assert.deepEqual(seqsOf(after), [4, 3, 2, 1]);
+      assert.deepEqual(seqsOf(after)?.at(-1), 3);
+      assert.equal(opened(after)?.rows?.before, 3);
       assert.equal(opened(after)?.kept, undefined);
+
+      // Note that a refusal during a poll is read on the next sealing, after the follow's rest.
+      after.live.managerChat.refuse({
+        failure: AGENT_CALL_FAILURE.NOT_FOUND,
+        cause: OFFLINE_FACTS,
+      });
+      yield* nextPoll;
+      yield* TestClock.adjust("30 seconds");
+      yield* settled;
+      assert.equal(opened(after)?.rows, undefined);
+      yield* TestClock.adjust("2 seconds");
       yield* second.quit;
+
+      const third = yield* localStore(stateRoot);
+      const later = yield* subject({ held: third.local.held });
+      yield* third.local.open("user-dana", later.refused);
+      later.live.managerChat.refuse({
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+        cause: OFFLINE_FACTS,
+      });
+      yield* later.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      assert.equal(opened(later)?.rows, undefined);
+      yield* third.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
 
 it.effect(
-  "an agent's transcript read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, and its first newest page replaces it whole",
+  "an agent's transcript read before a relaunch is drawn from the account's local database as a window holds it after, marked kept through a read that fails, its first newest page replaces it whole, and deleting the agent lets go of it on disk",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
@@ -2538,9 +2565,13 @@ it.effect(
       const second = yield* localStore(stateRoot);
       const after = yield* subject({ held: second.local.held });
       yield* second.local.open("user-dana", after.refused);
-      const answered = yield* Deferred.make<void>();
-      after.holdNewest(Deferred.await(answered));
       after.sealTranscript(LIVE_ANSWERED);
+      after.pageNewest(OFFLINE);
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      assert.deepEqual(idsOf(after), ["m-1:0"]);
+      assert.equal(opened(after)?.kept, true);
+
       // Note that the newest page meets the kept window, so only a page that replaces it whole still names where the older page is read below.
       after.pageNewest({
         ...newestPage("2:0", "Sending the invites.", "9"),
@@ -2550,17 +2581,25 @@ it.effect(
         ],
       });
       after.pageNow(pageNow("2:0", { holds: false }));
-      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
-      yield* settled;
-      assert.deepEqual(idsOf(after), ["m-1:0"]);
-      assert.equal(opened(after)?.kept, true);
-
-      yield* Deferred.succeed(answered, undefined);
+      yield* TestClock.adjust("30 seconds");
       yield* settled;
       assert.deepEqual(idsOf(after), ["m-1:0", "m-2:0"]);
       assert.equal(opened(after)?.rows?.before, "9");
       assert.equal(opened(after)?.kept, undefined);
+      yield* after.acts.AGENTS_DELETE({ agentId: AGENT_ID });
+      yield* settled;
       yield* second.quit;
+
+      const third = yield* localStore(stateRoot);
+      const later = yield* subject({ held: third.local.held });
+      yield* third.local.open("user-dana", later.refused);
+      later.sealTranscript(LIVE_ANSWERED);
+      later.pageNewest(OFFLINE);
+      yield* later.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      assert.deepEqual(idsOf(later), []);
+      assert.equal(opened(later)?.kept, undefined);
+      yield* third.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
 
