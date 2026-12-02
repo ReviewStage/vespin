@@ -342,8 +342,8 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
 +/**
 + * Vespin: the inspector's own bar, its one bar, titled and closed as an iPad's
 + * apps stand a thread beside its conversation: "Thread" inline, never large,
-+ * and the system's close item at its trailing edge, which hides the column,
-+ * so `didHideColumn:` tells JavaScript as a drag that hides it does. Note that
++ * and the system's close item at its trailing edge, which asks JavaScript to
++ * hide the column, as a drag that hides it tells JavaScript. Note that
 + * the bar is UIKit's, since the column's React Native content stands bare in
 + * it, and the same item serves the column standing beside the page and
 + * presented over it.
@@ -358,10 +358,10 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
 +                                                                          action:@selector(vespinCloseInspector)];
 +}
 +
-+/** Vespin: hides the inspector from its bar's close item. */
++/** Vespin: hides the inspector from its bar's close item, through JavaScript's `showInspector`, since the hide it made in code never reached JavaScript through `didHideColumn:`, which left JavaScript holding it shown, so a thread picked next never showed it again. */
 +- (void)vespinCloseInspector
 +{
-+  [self maybeHideInspector];
++  [[self reactEventEmitter] emitOnHideInspector];
 +}
 +
  /**
