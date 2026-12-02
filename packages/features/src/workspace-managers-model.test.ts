@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { it, test } from "vitest";
-import { AGENT_KIND, AGENT_STATUS } from "./agent-wire.js";
+import { AGENT_KIND, AGENT_STATUS, MANAGER_ROLE } from "./agent-wire.js";
 import {
   agentPinsWith,
+  chiefOfStaffOf,
   MANAGER_SORT,
   type ManagerSort,
   managersAmongRows,
@@ -28,6 +29,7 @@ function agent(
     readonly taskId?: string | null;
     readonly workspaceId?: string;
     readonly archivedAt?: number;
+    readonly chiefOfStaffFor?: string;
   },
 ) {
   return {
@@ -37,6 +39,12 @@ function agent(
     workspaceId: fields.workspaceId ?? HERE,
     ...(fields.manager === false ? undefined : { kind: AGENT_KIND.MANAGER }),
     ...(fields.archivedAt === undefined ? undefined : { archivedAt: fields.archivedAt }),
+    ...(fields.chiefOfStaffFor === undefined
+      ? undefined
+      : {
+          managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+          startedBy: { userId: fields.chiefOfStaffFor, name: "Member" },
+        }),
   };
 }
 
@@ -48,12 +56,29 @@ test("lists the workspace's unarchived Managers alone, newest started first", ()
     agent("elsewhere", { createdAt: 6, workspaceId: "workspace-other" }),
     agent("coder", { createdAt: 7, manager: false }),
     agent("on-a-task", { createdAt: 8, taskId: "task-1" }),
+    agent("chief-of-staff", { createdAt: 9, chiefOfStaffFor: "member-ada" }),
   ];
 
   assert.deepEqual(
     workspaceManagersOf(listed, HERE).map((each) => each.id),
     ["newer", "older"],
   );
+});
+
+test("finds the Chief of Staff serving a member in a workspace, and none for a member it does not serve", () => {
+  const listed = [
+    agent("shared", { createdAt: 1 }),
+    agent("adas-elsewhere", {
+      createdAt: 2,
+      workspaceId: "workspace-other",
+      chiefOfStaffFor: "member-ada",
+    }),
+    agent("deans", { createdAt: 3, chiefOfStaffFor: "member-dean" }),
+    agent("adas", { createdAt: 4, chiefOfStaffFor: "member-ada" }),
+  ];
+
+  assert.equal(chiefOfStaffOf(listed, HERE, "member-ada")?.id, "adas");
+  assert.equal(chiefOfStaffOf(listed, HERE, "member-grace"), undefined);
 });
 
 /** Three Managers whose name, start, and last move each order them apart: Charlie started first and moved last; Bravo, at work, started last. */
