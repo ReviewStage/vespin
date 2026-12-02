@@ -2542,11 +2542,13 @@ it.effect(
 
       // The service refuses the workspace for good: what the device kept of it goes.
       const refusal = { _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: HOSTED_API_ERROR.NOT_FOUND };
+
       const third = yield* launch({
         ok: false,
         failure: TASK_CALL_FAILURE.UNANSWERED,
         cause: refusal,
       });
+
       assert.equal(third.lists().at(-1)?.rows, undefined);
       yield* third.store.quit;
 
