@@ -381,6 +381,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   keptModels?: KeptModels;
   /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`), each Manager's chat a window opened among them; none keeps nothing past the session. */
   held?: HeldKeptStore | undefined;
+  /** Where the account keeps its Manager threads' newest page across a launch: the phone's store alone for now, since the desktop's panel draws the threads read with no standing of its own and would take a kept page's marks as the service's; none keeps nothing past the session. */
+  keptManagerThreads?: HeldKeptStore | undefined;
   /**
    * Where the account keeps the pull requests' parts and chapters across a
    * launch, on a platform whose screens draw a kept read as kept (the
@@ -761,6 +763,7 @@ export function composeAgents(
       gate,
       now: dependencies.kernel.now,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
+      held: dependencies.keptManagerThreads,
     });
 
     const managerThreadsHold = yield* accountHeld(managerThreads, dependencies.accountId);

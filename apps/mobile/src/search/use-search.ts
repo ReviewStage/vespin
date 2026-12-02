@@ -32,7 +32,7 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import { isManager } from "@repo/features/workspace-managers-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { INBOX_FEED } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
@@ -189,7 +189,7 @@ export function useSearchFound(typed: string): SearchFound {
     query,
   ]);
 
-  const inboxReading = inboxShown && inbox.feed === INBOX_FEED.READING;
+  const inboxReading = inboxShown && inbox.held === HELD_STANDING.NEVER;
   // Note that the Inbox found nothing says so only once the service's search of the words has answered too, as ⌘K waits on it, since an older item comes only with it.
   const inboxSearching = inboxShown && inbox.searching;
   const peopleReading = members.members === undefined && !members.failed;

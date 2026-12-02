@@ -1551,6 +1551,7 @@ export function subject(
     keptWords?: KeptWords;
     keptModels?: KeptModels;
     held?: HeldKeptStore;
+    keptManagerThreads?: HeldKeptStore;
     /** Whether the task list may be read outside of, which a page of older items draws its tasks into; true from the start. */
     readableOutside?: () => boolean;
     /** The platform's loop stalls, provided beside the composer as it is built, as the desktop's main provides them; none where the platform hears none. */
@@ -1585,6 +1586,7 @@ export function subject(
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
       held: options.held,
+      keptManagerThreads: options.keptManagerThreads,
       recordProductEvent: () => undefined,
       account,
       accountId,

@@ -69,6 +69,13 @@ export function heldRead<Rows>(read: AppHostRead<Rows> | undefined): HeldRead<Ro
     : { standing: HELD_STANDING.NEVER_FAILED, cause: read.cause };
 }
 
+/** Whether `standing` holds a value to draw, kept or live. */
+export function standingHolds(
+  standing: HeldStanding,
+): standing is typeof HELD_STANDING.KEPT | typeof HELD_STANDING.LIVE {
+  return standing === HELD_STANDING.KEPT || standing === HELD_STANDING.LIVE;
+}
+
 /**
  * Where the account's task list stands, as `heldRead` says a held read
  * stands, its agents and pull requests with it, since one follow reads

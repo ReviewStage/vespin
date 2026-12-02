@@ -566,14 +566,17 @@ its messages' words and the names of their files (never a file itself), as the
 Inbox last showed them, so it can draw your Inbox at once when it opens. It
 also keeps the newest messages of the Manager chats and agent transcripts you
 opened most recently, up to 40 of each, as they last showed them, the commands
-and tools an agent ran and what they answered among them, and, for the tasks
-you opened most recently, each one's description, up to 40, its description's
+and tools an agent ran and what they answered among them; for the tasks you
+opened most recently, each one's description, up to 40, its description's
 comment threads, up to 40, its pages' titles, up to 40, who saved the newest 50
 versions of its description and when, up to 20, and the comment threads of the pages
-you opened most recently, up to 20, as they last showed them, so one opens at
-once while the app asks for what changed, and the view choices you last made on any
-device (how Tasks are grouped and filtered, and how Managers and DMs are
-sorted), so those lists stand as you left them from the first moment. It also
+you opened most recently, up to 20; and (on the iPhone) the newest page of the
+Manager chat threads you are in, each thread's Manager, its first message and
+latest replies, and your read marks and reminders on it; all as they last showed
+them, so one opens at once while the app asks for what changed, and the view choices
+you last made on any device (how Tasks are grouped and filtered, and how
+Managers and DMs are sorted), so those lists stand as you left them from the
+first moment. It also
 keeps your account's settings as last read (your default model, where your
 agents run, your chapters model, your Slack notifications switch, and your
 sounds' names), so New task and New Manager start on your own default at once.

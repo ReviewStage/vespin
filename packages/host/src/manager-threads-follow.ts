@@ -14,6 +14,10 @@
  * (`markingThread`, `remindingThread`), as the service will write it, so it
  * stands before the read carries it; one the service refused is put back by
  * the page read again (`redrawn`).
+ *
+ * The page is kept across a launch where the account keeps held reads
+ * (`keptHeld`), so a launch draws the threads' cards and mentions from what
+ * the device kept, and the service's page replaces them in place.
  */
 
 import type { FailureFacts } from "@repo/features/failure-facts";
@@ -22,11 +26,13 @@ import {
   MANAGER_THREADS_READ,
   type ManagerThreadsPageView,
   managerThreadsPageOf,
+  managerThreadsPageViewSchema,
 } from "@repo/features/manager-threads-live";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
 import { Effect, Option, Schema, type Scope } from "effect";
 import type { AppManagerThreads } from "./app-state.js";
 import { NO_KEYS_HELD } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
 import { pushedFailure, pushLive } from "./live-push.js";
@@ -54,6 +60,8 @@ export interface ManagerThreadsFollowDependencies {
   /** Epoch milliseconds now, which a look is drawn through. */
   readonly now: () => number;
   readonly tell: (held: AppManagerThreads) => void;
+  /** Where the account keeps its held reads' last answers across a launch, its threads' page among them; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
 }
 
 /** A look at one thread, or Mark unread from one of its messages, as the window names it: its Manager, its root's id, and the mark it asks. */
@@ -95,6 +103,19 @@ function sealedOrGone(
   stands: boolean,
 ): SealedRead<ThreadsPart> | LiveFailure {
   return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
+}
+
+/** The account's newest page kept in `store` across a launch, whole, under the account's own database, which holds no other account's. */
+function keptThreads(store: HeldKeptStore): HeldKept<string, ManagerThreadsPageView> {
+  return keptHeld(store, {
+    read: "managerThreads",
+    version: 1,
+    entries: 1,
+    keyOf: (userId: string) => userId,
+    schema: managerThreadsPageViewSchema,
+    keptOf: (page: ManagerThreadsPageView) => page,
+    rowsOf: (page): ManagerThreadsPageView => page,
+  });
 }
 
 /** Follows `userId`'s newest page of threads live until let go, each page told through `answers`, and unanswered where a page could not be read; one held for an account no longer signed in reads nothing. */
@@ -190,6 +211,7 @@ export function heldManagerThreads(
       gate: dependencies.gate,
       follow: (userId, answers) => followThreads(dependencies, userId, answers),
       tell: dependencies.tell,
+      kept: dependencies.held === undefined ? undefined : keptThreads(dependencies.held),
     });
 
     const drawing = (change: (page: ManagerThreadsPageView) => ManagerThreadsPageView) =>
