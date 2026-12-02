@@ -29,7 +29,8 @@ env:
 # tagged; a pick lights Send, which sends it with the note typed, and the
 # thread reads it answered at once: the options gone from the box and
 # standing at the head of the reply under "You", the pick checked and taking
-# no press, as the panel's answered card.
+# no press, as the panel's answered card, and the rule under the ask's
+# message counting that one reply.
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -47,6 +48,7 @@ env:
 - assertVisible: "Both, Recommended.*"
 - assertVisible: "The member who sent it"
 - assertNotVisible: "Add a note"
+- assertVisible: "1 reply"
 - waitForAnimationToEnd
 - takeScreenshot: answer-decide-sent
 
