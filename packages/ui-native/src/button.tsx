@@ -63,7 +63,7 @@ import { ROW_ACTION_TONE } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, type StatusTone, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
 /** How a button stands: filled for the one act a screen is for, outlined beside it, words alone, or Liquid Glass over content. */
 export const BUTTON_LOOK = {
@@ -75,6 +75,38 @@ export const BUTTON_LOOK = {
 } as const;
 
 export type ButtonLook = (typeof BUTTON_LOOK)[keyof typeof BUTTON_LOOK];
+
+/** How a press in a native stack's bar stands (expo-router's `Stack.Toolbar.Button` and `Stack.Toolbar.Menu`): the bar's own glass, or the system's prominent bar button filled in the accent, for a page's one main act, such as a pull request's Review. */
+export const BAR_PRESS_LOOK = {
+  PLAIN: "plain",
+  PROMINENT: "prominent",
+} as const;
+
+export type BarPressLook = (typeof BAR_PRESS_LOOK)[keyof typeof BAR_PRESS_LOOK];
+
+/** The props a native stack bar's press takes for its look. */
+export type BarPress = {
+  readonly variant: BarPressLook;
+  readonly tintColor?: string;
+  readonly style?: { readonly color: string } & (typeof BAR_TITLE)["SCREEN"];
+};
+
+/**
+ * A native stack bar's press in its look, spread onto the bar's button or
+ * menu. Note that a prominent one's words stand in the brand's ink on the
+ * accent rather than the system's white, as a filled `Button`'s do, since
+ * white on the dark theme's lighter copper reads at under 3:1; they are set
+ * as the bar's title is, since naming a label's color names its face too.
+ */
+export function barPress(look: BarPressLook, colors: BrandColors): BarPress {
+  return look === BAR_PRESS_LOOK.PROMINENT
+    ? {
+        variant: look,
+        tintColor: colors.ACCENT,
+        style: { ...BAR_TITLE.SCREEN, color: colors.ON_ACCENT },
+      }
+    : { variant: look };
+}
 
 /** How big a button is drawn: a capsule inside a list row, a row's, or a screen's own act. */
 export const BUTTON_SIZE = {
