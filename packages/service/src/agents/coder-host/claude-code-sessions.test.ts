@@ -203,10 +203,11 @@ import {
   SESSION_SEND_OUTCOME,
 } from "../sessions/agent-sessions.js";
 import { WORKSPACE_DRIVE, WorkspaceDriveFills, workspaceDriveName } from "../workspace-drive.js";
-import { consumeWorkspaceDriveBuild } from "../workspace-drive-builds.js";
+import { consumeWorkspaceDriveBuild, WorkspaceDriveBuilds } from "../workspace-drive-builds.js";
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
 import { turnPayerOf } from "./agent-runtime-choice.js";
+import { managerFirstBootHeld } from "./boot.js";
 import { CODER } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { reconcileAgent } from "./reconcile.js";
@@ -5290,6 +5291,56 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const api = runnerSandboxApi();
         const { agent, sessions, http } = yield* repositoryAgent(api, ownInstallation());
         const answer = yield* builtFor(agent, sessions, http);
+
+        assert.deepEqual(answer, { acknowledged: true });
+        assert.deepEqual(yield* workspaceDriveRepositories(agent.organizationId), [RELAY_FOLDER]);
+        assert.equal(
+          mountedDrive(api, sandboxOfAgent(api, agent))?.forkedFrom,
+          workspaceDriveName(agent.organizationId),
+        );
+        assert.notEqual(Option.getOrThrow(yield* agentBootOf(agent.id)).phase, BOOT_PHASE.BUILDING);
+      }),
+  );
+
+  it.effect(
+    "a Manager in no repository whose workspace's drive misses the workspace's repositories is held as its first words open it, and its build fills them and boots it on a fork of the drive",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+
+        const { agent, sessions, http } = yield* repositoryAgent(api, ownInstallation(), {
+          manager: true,
+        });
+
+        const published: string[] = [];
+
+        const fills = Layer.succeed(WorkspaceDriveFills, {
+          run: rootRunner,
+          image: Effect.succeed(IMAGE),
+        });
+
+        const held = yield* managerFirstBootHeld(sessions, agent).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              http,
+              fills,
+              Layer.succeed(WorkspaceDriveBuilds, {
+                publish: (built) => Effect.sync(() => void published.push(built.workspaceId)),
+              }),
+            ),
+          ),
+        );
+
+        assert.equal(held, true);
+        assert.deepEqual(published, [agent.organizationId]);
+        assert.equal(Option.getOrThrow(yield* agentBootOf(agent.id)).phase, BOOT_PHASE.BUILDING);
+        // The build lands later than the hold, so the session its boot claims is newer than the hold's.
+        yield* TestClock.adjust(Duration.seconds(30));
+
+        const answer = yield* consumeWorkspaceDriveBuild(agent.organizationId, () =>
+          Effect.succeed(sessions),
+        ).pipe(Effect.provide(Layer.mergeAll(http, fills)));
 
         assert.deepEqual(answer, { acknowledged: true });
         assert.deepEqual(yield* workspaceDriveRepositories(agent.organizationId), [RELAY_FOLDER]);

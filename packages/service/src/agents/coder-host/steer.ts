@@ -88,6 +88,7 @@ import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
 import { chatOfLine } from "./manager-chat-line.js";
+import { ManagerFirstBoot } from "./manager-first-boot.js";
 import { harnessOf, nativeRuntimeOfSession } from "./native-runtime.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { failedCallRefusal, NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
@@ -702,6 +703,16 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     const queued = yield* heldWhileBooting(userId, agent, steered);
 
     if (queued !== undefined) return queued;
+
+    // A Manager's first words wait while its workspace's drive is built, as a Start's first line does (`manager-first-boot.ts`).
+    if (
+      (yield* Effect.fromResult(read.sessionId)) === undefined &&
+      (yield* (yield* ManagerFirstBoot).held(agentSessions, agent))
+    ) {
+      const held = yield* heldWhileBooting(userId, agent, steered);
+
+      if (held !== undefined) return held;
+    }
 
     // Note that a switch waiting on the turn under way is read off the routing row this send reads anyway, so a
     // send to an agent never switched reads nothing more; the words wait for the harness it switches to.
