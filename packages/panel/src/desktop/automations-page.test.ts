@@ -61,13 +61,6 @@ import { restOn } from "../testing/hint-rest.js";
 import { newTaskControl, tasksControl } from "../testing/tasks-control.js";
 import { keepViewChoices } from "../testing/view-choices.js";
 
-/**
- * automations-page.test.ts -- the Automations page as the window draws it: the listed workspace's automations, the workspace's before the personal ones, each naming its owner, an automation turned off saying so, a failed run marked, a switch's write taken in place, a read that did not land said with a retry, and an automation's editor, its schedule, its prompt, and the agent its runs go to.
- *
- * The window, its fakes, and the helpers both files read stand in `testing/automations-page.ts`.
- */
-
-/** Each row's name and owner, top to bottom. */
 function rows(page: HTMLElement): string[][] {
   return automationRows(page).map((row) => [
     row.querySelector(".automation-row-name")?.textContent ?? "",
@@ -75,8 +68,6 @@ function rows(page: HTMLElement): string[][] {
   ]);
 }
 
-/** The button named, wherever it is drawn. */
-/** What a reader names `control` by: the elements its `aria-labelledby` lists, itself among them, in order. */
 function nameOf(control: HTMLElement): string {
   const ids = (control.getAttribute("aria-labelledby") ?? "").split(" ");
 
@@ -86,7 +77,6 @@ function nameOf(control: HTMLElement): string {
     .trim();
 }
 
-/** The servers chip, found as a reader names it: by its hidden field name, then its own face. */
 function serversChip(root: ParentNode = document): HTMLButtonElement | undefined {
   return [...root.querySelectorAll<HTMLButtonElement>("button[aria-labelledby]")].find((each) => {
     const [fieldName] = (each.getAttribute("aria-labelledby") ?? "").split(" ");
@@ -97,7 +87,6 @@ function serversChip(root: ParentNode = document): HTMLButtonElement | undefined
   });
 }
 
-/** The option of the list standing open whose words are `words`. */
 function optionWords(words: string): HTMLElement {
   const found = [...document.querySelectorAll<HTMLElement>("[role=option]")].find(
     (each) => each.textContent === words,
@@ -108,7 +97,6 @@ function optionWords(words: string): HTMLElement {
   return found;
 }
 
-/** The button of the dialog standing whose words are `name`. */
 function dialogButton(name: string): HTMLButtonElement {
   const found = [
     ...document.querySelectorAll<HTMLButtonElement>(
@@ -121,12 +109,10 @@ function dialogButton(name: string): HTMLButtonElement {
   return found;
 }
 
-/** The toolbar's crumbs' words, in order. */
 function crumbs(page: HTMLElement): string {
   return page.querySelector(".automation-toolbar nav")?.textContent ?? "";
 }
 
-/** The page's headings: an automation's page has one, its name, written in its title. */
 function headings(page: HTMLElement): string[] {
   return [...page.querySelectorAll("h1")].map(
     (each) => each.querySelector("input")?.value ?? each.textContent?.trim() ?? "",
@@ -135,7 +121,6 @@ function headings(page: HTMLElement): string[] {
 
 type BarResult = { banner: HTMLElement; parts: Element[] };
 
-/** The window's bar over `page`, its parts in the order they stand, each by its text. */
 function bar(page: HTMLElement): BarResult {
   const banner = page.querySelector<HTMLElement>("header") ?? assert.fail("no bar");
 
@@ -459,7 +444,6 @@ test("while the list is first read it stands as quiet rows under its toolbar, sa
 });
 
 test("with no workspace listed the list and a linked automation stand as quiet blocks, never as empty or gone", async () => {
-  // Note that the tasks are read apart from the workspaces, so a listed task list says nothing of them.
   const page = mount(tasksControl({ workspace: undefined, listRead: true, listFailed: false }));
   await settle();
   assert.equal(
@@ -764,7 +748,6 @@ test("a row's Delete withdrawn deletes nothing and leaves the row standing", asy
   assert.ok(rows(page).some(([name]) => name === SWEEP.name));
 });
 
-/** The leave dialog's question, while it stands. */
 function leaveAsked(): string | undefined {
   return [...document.querySelectorAll("[role=dialog], [role=alertdialog]")]
     .map((dialog) => dialog.textContent ?? "")
@@ -777,7 +760,6 @@ test("the way back leaves a page with nothing unsaved for the list, and asks fir
 
   type(page.querySelector("input[aria-label='Automation name']"), "Sweep");
   act(() => button("Automations").click());
-  // Note that the way out is the router's move, which asks a turn later, once its blocker holds it.
   await settle();
   assert.equal(world.places.length, 1, "the unsaved draft stands");
   assert.match(leaveAsked() ?? "", /Your changes to this automation are lost\./u);
@@ -861,7 +843,6 @@ test("the Owner row stands in a shared workspace, and not in the account's perso
   assert.equal(personal.querySelector("button[aria-label^='Owner: ']") === null, true);
 });
 
-/** The groups of the editor's form, by their titles, top to bottom. */
 function formGroups(page: HTMLElement): string[] {
   return [...page.querySelectorAll(".automation-form section[aria-labelledby] h2")].map(
     (title) => title.textContent ?? "",
@@ -1046,7 +1027,6 @@ test("the Runs panel's edge resizes it within its bounds, and the width stands o
   window.localStorage.clear();
 });
 
-/** The pill the pointer resting on `element` raises, or nothing where it raises none. */
 function pillOver(element: Element): string | undefined {
   restOn(element);
   const pill = document.querySelector('[role="tooltip"]:not([inert])')?.textContent ?? undefined;
@@ -1069,7 +1049,6 @@ test("an automation's toolbar too narrow for its acts' words beside its name fol
       return { name, pill: pillOver(press) };
     });
 
-  // A 760 window's toolbar, past the traffic lights.
   const narrow = layContainersAt({ "automation-toolbar": 570 }, { only: ["./desktop.css"] });
 
   try {
@@ -1188,7 +1167,6 @@ test("with no workspace listed because the workspaces could not be read, the lis
   await settle();
   assert.equal(world.tasksRefreshes, 1);
 
-  // The read Retry asked for lands, listing the workspace, whose automations are then read.
   render(tasksControl({ workspace: WORKSPACE }));
   await settle();
   assert.deepEqual(listed(), [WORKSPACE.id]);
@@ -1205,7 +1183,6 @@ test("with no workspace listed because the workspaces could not be read, the lis
   await settle();
   assert.equal(world.tasksRefreshes, 2);
 
-  // Nothing stands behind the link, so its way back opens the list under the workspace its address names.
   act(() => button("Automations").click());
   await settle();
   assert.equal(world.pageRouter?.history.location.pathname, `/${WORKSPACE.id}/automations`);
@@ -1286,7 +1263,6 @@ test("the way back asks before it leaves a new page whose schedule was changed, 
   assert.ok(leaveAsked(), "the leave question stands");
 });
 
-/** A new automation's page, named and given its prompt, ready to have its schedule picked. */
 async function mountNewScheduled(): Promise<HTMLElement> {
   const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
   await settle();
@@ -1309,7 +1285,6 @@ test("a schedule repeated weekly is saved on Monday at nine, as its day and time
   });
 });
 
-/** The button of the suggestion named under the list, none where it is not suggested. */
 function suggestion(page: HTMLElement, name: string): HTMLButtonElement | undefined {
   return [...page.querySelectorAll<HTMLButtonElement>("[aria-label='Suggested'] button")].find(
     (each) => each.textContent?.startsWith(name),
@@ -1414,10 +1389,8 @@ test("a new automation started from Memory digest is made every Monday at nine i
   assert.match(made.action.prompt, /forget_memory/u);
 });
 
-/** The listed workspace as one of its admins reads it, who may connect its integrations. */
 const ADMINISTERED = { ...WORKSPACE, role: WORKSPACE_ROLE.ADMIN };
 
-/** The workspace's Sentry once an install landed on it. */
 const SENTRY_INSTALLED = {
   configured: true,
   installations: [{ installationId: "a1b2c3d4-0000-4000-8000-000000000002" }],
@@ -1432,7 +1405,6 @@ test("Investigate Sentry alerts asks for Sentry while the workspace has none, Co
   assert.equal(asked?.disabled, true, "a member cannot connect it");
   act(() => world.root?.unmount());
   document.body.innerHTML = "";
-  // A window of its own follows the workspace's integrations afresh.
   world.integrationsFollowed.clear();
 
   const admin = mount(tasksControl({ workspace: ADMINISTERED }));
@@ -1517,7 +1489,6 @@ test("a new automation started from Triage a red main or Investigate Sentry aler
   );
 });
 
-/** The Nightly sweep's page, standing on a schedule of Wednesdays at 07:30 Tokyo time. */
 async function mountWeeklySweep(): Promise<HTMLElement> {
   world.standing = [
     {
@@ -1557,7 +1528,6 @@ test("a schedule's time is written in its field, and a time that cannot be read 
   type(field(), "soon");
   assert.equal(button("Save").disabled, false, "words that are no time are unsaved work");
 
-  // Note that "2" reads as 2:00 AM and moves the schedule before the colon after it makes the words unreadable.
   type(field(), "2");
   type(field(), "2:");
   assert.equal(field().getAttribute("aria-invalid"), "true");
@@ -1655,7 +1625,6 @@ test("Escape while writing the prompt lets go of the caret and reaches the windo
   pressEscape({});
   window.removeEventListener("keydown", listen);
 
-  // Note that both reach the window marked taken, so neither leaves the page.
   assert.deepEqual(reached, [true, true]);
   assert.equal(document.activeElement === prompt, false);
   assert.equal(prompt.textContent, "Triage the issues opened overnight.");
@@ -1713,7 +1682,6 @@ test("the repository chosen first is not said again among the others its runs wo
 
   act(() => page.querySelector<HTMLButtonElement>(".repository-chip .ui-chip")?.click());
   await settle();
-  // The repository's row names it, then its owner after it.
   act(() => optionWords("webacme").click());
   await settle();
 
@@ -1798,7 +1766,6 @@ test("the agent a same-agent automation was saved with is not offered once its r
 
   act(() => page.querySelector<HTMLButtonElement>(".repository-chip .ui-chip")?.click());
   await settle();
-  // The repository's row names it, then its owner after it.
   act(() => optionWords("webacme").click());
   await settle();
   assert.equal(picked(page, "Agent"), "Started by its first run");
@@ -1829,7 +1796,6 @@ test("Same agent saves with none chosen, its first run starting one, or with one
   assert.equal(picked(page, "Agent"), "CI digest");
   act(() => button("Save").click());
   await settle();
-  // A picked agent is let go again, for the next run to start one.
   pick(page, "Agent", "Started by its first run");
   assert.equal(picked(page, "Agent"), "Started by its first run");
   act(() => button("Save").click());
@@ -1851,12 +1817,10 @@ test("Same agent saves with none chosen, its first run starting one, or with one
   ]);
 });
 
-/** Whether the picker named wears a glyph before its name, a chip's chevron not being one. */
 function chipWearsGlyph(page: HTMLElement, label: string): boolean {
   return picker(page, label).querySelector(".ui-chip-name")?.previousElementSibling != null;
 }
 
-/** The Agent picker's rows, each as its glyph, its name, and its detail beside it, and the marks at its end. */
 function agentRows(): {
   glyph: boolean;
   name: string | null;
@@ -1868,7 +1832,6 @@ function agentRows(): {
       option.querySelector(".ui-combobox-option-glyph svg, .ui-combobox-option-glyph img") !== null,
     name: option.querySelector(".ui-combobox-option-label")?.textContent ?? null,
     detail: option.querySelector(".ui-combobox-option-detail")?.textContent ?? null,
-    // Note that the hint's marks stand inside the replay mark its menu draws them under, so a mark is a child of that mark, or of the hint where none stands.
     ends: [...(option.querySelector(".ui-combobox-option-hint")?.children ?? [])]
       .flatMap((mark) =>
         mark.matches("[data-replay-mask], [data-replay-unmask]") ? [...mark.children] : [mark],
@@ -1941,7 +1904,6 @@ test("the Agent picker's rows each hang their agent's card while the pointer res
   await settle();
   act(() => picker(page, "Agent").click());
 
-  // The first row chooses none, so the agent's is the second.
   restOn(document.querySelectorAll("[role=option]")[1] ?? assert.fail("the menu lists the agent"));
   const card = document.querySelector(".ui-tooltip-card") ?? assert.fail("the row hangs a card");
   assert.equal(card.querySelector(".ui-hover-card-name")?.textContent, "CI digest");
