@@ -1223,15 +1223,20 @@ export function selectAgentPinned(agentId: string): (state: AppStateSnapshot) =>
 /**
  * The model and effort an agent starts on where its Start names none, as the
  * panel's model chip reads it: the account's stored default, else the
- * catalog's fallback once the models are read; none before either is read.
+ * catalog's fallback once the models are read and the account is known to
+ * have stored none; none before then, so nothing starts on the fallback while
+ * the account's own choice is on its way.
  */
 export function selectAgentDefault(state: AppStateSnapshot): ModelChoice | undefined {
   const accountId = signedInAccountId(state.account);
 
   if (accountId === undefined) return undefined;
-  const stored = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.rows?.agent;
+  const preferences = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId];
 
-  return agentDefaultOf(stored, state[LIVE_READ.MODELS][accountId] ?? {});
+  // Note that the fallback is the default only once the account's own choice is known absent, so nothing starts on it while the preferences are still on their way; a read that failed falls back, as one that answered none does.
+  if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
+
+  return agentDefaultOf(preferences?.rows?.agent, state[LIVE_READ.MODELS][accountId] ?? {});
 }
 
 /** Where the account's last Start chose to run an agent, which New task's Runs on starts on (`runs-on-pick.ts`), as a `select`; none before the preferences are read, or where no Start named a place. */
