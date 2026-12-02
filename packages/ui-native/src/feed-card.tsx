@@ -195,7 +195,7 @@ export function FeedList<Entry>({
     <PictureSetProvider>
       {/* Note that the pill stands over the list rather than in it, so it moves no card as it comes and goes. */}
       <Overlay alignment="top">
-        {/* Note that the feed is its page's own scroll, so the stack's bar follows it and the Activity tab's large title collapses as its cards scroll (STAG-6580). */}
+        {/* Note that the feed is its page's own scroll, so the stack's bar follows it, inline bar or large (`inline`): the Activity tab's large title collapses as its cards scroll (STAG-6580), and an iPad's inline title stands over the cards' scroll edge. */}
         {/* Note that the list is drawn anew as the way up to cards landed above is pressed (`useListNewAbove`'s `drawn`), since a `List` takes no scroll of ours and stands at its top as it is drawn. */}
         <List
           key={landed.drawn}
@@ -203,7 +203,7 @@ export function FeedList<Entry>({
             listStyle("plain"),
             scrollContentBackground("hidden"),
             background(colors.GROUND),
-            stackScrollEdge(),
+            stackScrollEdge({ inline: true }),
             holdsPlace(shown ? { keys, lead: scopes === undefined ? 0 : 1 } : undefined),
             landed.scroll,
             ...(onRefresh === undefined ? [] : [refreshable(onRefresh)]),
