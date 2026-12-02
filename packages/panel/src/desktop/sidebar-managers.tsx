@@ -1,38 +1,37 @@
 /**
- * sidebar-managers.tsx -- the workspace's Managers in the sidebar, under Pinned and above Tasks: one flat list of agent rows, each opening the Manager's own page.
+ * sidebar-managers.tsx -- the workspace's Managers in the sidebar, under Pinned and the reader's sections, each with the agents working under it nested beneath; and Other agents after them, the open agents under no Manager the reader sees.
  *
  * A Manager is an agent on no task that its workspace shares, so every
  * member's stands here, as the live task list carries them
  * (`workspace-managers.ts`), its archived ones left out. Each is an agent's
- * row as every list of agents draws it (`AgentListRow`), its menu the
- * agent's own, its press opening its page (`/<workspace>/agent/<id>`), saying
- * nothing of where it runs (`runsOn`), chosen with no other (`choosable`),
- * and the row of the page standing open marked as the sidebar marks its open
- * task. Its head wears the Manager's glyph (`GLYPH.MANAGER`) as Pinned's
- * wears the pin, and folds it as Pinned's does, kept across launches, the
- * open Manager's row still standing under the fold; its + opens New Manager
- * (`new-manager-dialog.tsx`), and its View options' Sort by lists the
- * Managers by recent activity, name, or date created, kept per workspace on
- * the account, so every device lists them alike (`manager-sort.ts`), newest started first until one is chosen. A Manager the reader pinned,
- * from its row's menu, stands under Pinned alone, not here, until Unpin, drawn as the
- * same row (`SidebarManagerRow`, `useManagersByPin`) among the pinned
- * tasks, and dragged among them (`sidebar-entries.tsx`); and one the reader
- * put in one of their sections, from its row's Move to section or by a
- * drag, stands in that section alone, among its tasks, until it is taken
- * out, dragged back here or onto Tasks, as a task leaves Tasks for a
- * section. While the reader keeps sections, a row here is dragged into one,
- * or into Pinned, which pins it, as a row of Tasks is. It stands
- * while the reader is signed in, and says so where it holds none; until the live list carries its agents it stands as
- * its head alone.
+ * row (`SidebarManagerRow`), its press opening its page, folding the open
+ * agents that work under it (`@repo/features/sidebar-agents-model`), every
+ * member's alike. Its head wears the Manager's glyph (`GLYPH.MANAGER`) and
+ * folds the section, kept across launches, the open Manager still standing
+ * under the fold; its + opens New Manager (`new-manager-dialog.tsx`), its
+ * New section names a section of the reader's own at the foot of the
+ * sections, and its View options' Sort by lists the Managers by recent
+ * activity, name, or date created, kept per workspace on the account, so
+ * every device lists them alike (`manager-sort.ts`), newest started first
+ * until one is chosen. A Manager the reader pinned stands under Pinned
+ * alone, its agents nested under it there, until Unpin; one put in one of
+ * the reader's sections stands there alone, until it is dragged back here.
+ * It stands while the reader is signed in, and says so where it holds none.
+ *
+ * Other agents, at the end, holds the open agents working under no Manager
+ * the reader sees: none at all, an archived one, or another member's Chief
+ * of Staff, which only that member sees. It stands only while it holds one,
+ * and folds as Managers does.
  */
 
 import type { ListedAgent } from "@repo/features/agent-wire";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { NEW_SECTION } from "@repo/features/task-sections-model";
 import type { TaskAgentPin } from "@repo/features/task-wire";
 import { TERM } from "@repo/features/words";
 import {
   MANAGER_SORT,
   MANAGER_SORT_WORDS,
-  type PinnedManager,
   pinnedManagersOf,
   sortedManagers,
 } from "@repo/features/workspace-managers-model";
@@ -42,38 +41,28 @@ import {
   GroupAction,
   GroupHeader,
   IconButton,
-  LIST_DENSITY,
-  List,
-  type ListRowNest,
   NOTE_LINE_LOOK,
   NoteLine,
   PlusIcon,
   Tooltip,
   useMenu,
 } from "@repo/ui";
-import { ArrowUpDownIcon, GLYPH, SlidersHorizontalIcon } from "@repo/ui/icons";
+import { ArrowUpDownIcon, FolderPlusIcon, GLYPH, SlidersHorizontalIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useQuery } from "@tanstack/react-query";
-import { type RefObject, useMemo, useRef } from "react";
-import { useCoarsePointer } from "../coarse-pointer.js";
+import { type RefObject, useContext, useMemo, useRef } from "react";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { useSteadyDoor } from "../steady-door.js";
 import { type ManagerSortControl, useManagerSort } from "../tasks/manager-sort.js";
-import {
-  sameForManagers,
-  useManagerAgents,
-  useWorkspaceManagers,
-} from "../tasks/workspace-managers.js";
+import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectFixtureStaged } from "../use-app-state.js";
 import { ActionMenu, type MenuSubmenu } from "./action-menu.js";
-import { AGENT_ROW_LOOK } from "./agent-list-row.js";
 import type { FoldedGroups } from "./folded-groups.js";
-import { ManagerRow } from "./manager-row.js";
 import { NEW_MANAGER, useNewManagerDialog } from "./new-manager-dialog.js";
+import { AgentRun, SidebarAgentGroupsContext, standsUnderFold } from "./sidebar-agent-rows.js";
 import { sidebarHead } from "./sidebar-fold.js";
-import { type SidebarTasksControl, useSidebarOpen } from "./sidebar-open.js";
-import { useRowDrag } from "./use-row-drag.js";
+import type { SidebarTasksControl } from "./sidebar-open.js";
+import type { SidebarRunsPlace } from "./sidebar-run.js";
 
 /** What the section is called, on its head and its list alike. */
 const MANAGERS_HEAD = "Managers";
@@ -83,12 +72,6 @@ const VIEW_OPTIONS = "View options";
 
 /** The submenu that chooses how the Managers are sorted. */
 const SORT_BY = "Sort by";
-
-/** No Manager pinned, the same array every render. */
-const NO_MANAGERS: readonly PinnedManager[] = [];
-
-/** No Manager listed, the same array every render. */
-const NO_LISTED: readonly ListedAgent[] = [];
 
 /** The zone Managers is as a drop zone, which takes a Manager out of every section. */
 export const MANAGERS_DROP_ZONE = "managers";
@@ -106,137 +89,12 @@ function useListedManagers(tasks: SidebarTasksControl): ReturnType<typeof useWor
   };
 }
 
-/** The workspace's Managers by the reader's pins: those pinned, which Pinned draws among its pins, and the rest, which the reader's sections may keep. */
-export interface ManagersByPin {
-  /** Each with where its pin stands (`pinnedManagersOf`). */
-  readonly pinned: readonly PinnedManager[];
-  /** Those no pin holds (`sectionedTasks`). */
-  readonly unpinned: readonly ListedAgent[];
-}
-
-/** No Manager, pinned or not, while signed out or the list is still read. */
-const NO_MANAGERS_BY_PIN: ManagersByPin = { pinned: NO_MANAGERS, unpinned: NO_LISTED };
-
-/** The workspace's Managers split by `taskAgentPins`, the reader's pins of agents, read once for Pinned and the sections alike; none while signed out. */
-export function useManagersByPin(
-  tasks: SidebarTasksControl,
-  taskAgentPins: readonly TaskAgentPin[],
-): ManagersByPin {
-  const { managers } = useListedManagers(tasks);
-
-  return useMemo(() => {
-    if (managers === undefined) return NO_MANAGERS_BY_PIN;
-    const pinned = pinnedManagersOf(managers, taskAgentPins);
-    const pinnedIds = new Set(pinned.map((each) => each.agent.id));
-
-    return { pinned, unpinned: managers.filter((agent) => !pinnedIds.has(agent.id)) };
-  }, [managers, taskAgentPins]);
-}
-
-/** Where the Managers section's rows go once dragged out of it, while the reader keeps sections. */
-export interface ManagersDrops {
-  /** Hears a Manager's row let go over a section, by its id, or Pinned, at the place among its rows it lands at. */
-  readonly onDropOut: (agentId: string, zone: string, at: number) => void;
+/** Where a row dragged out of Managers or Other agents goes, while the reader keeps sections. */
+export interface AgentDrops {
+  /** Hears an agent's row let go over a section, by its id, or Pinned, at the place among its rows it lands at. */
+  readonly onDropOut: (agent: ListedAgent, zone: string, at: number) => void;
   /** Hears a row lifted into a drag and that drag ended, while which an empty Pinned stands to take it. */
   readonly onCarried: (carried: boolean) => void;
-}
-
-/**
- * One Manager as a row of agents, an `AgentListRow` saying nothing of where
- * it runs and chosen with no other, its press opening its page, and marked
- * where its page stands open: how the Managers section draws each of its
- * rows, and how a list of the sidebar's that mixes Managers among its own
- * rows draws one in its run (`place`, `nest`), as Pinned does.
- */
-export function SidebarManagerRow({
-  agent,
-  tasks,
-  shown,
-  place,
-  nest,
-  onOpen,
-}: {
-  agent: ListedAgent;
-  tasks: SidebarTasksControl;
-  /** Whether the row is in sight, which its menu asks on. */
-  shown: boolean;
-  /** Where it stands in its list's run, where the list draws only the rows near the view (`SidebarRun`). */
-  place?: VirtualRowPlace | undefined;
-  /** Where it stands among the rows nested beside it, in a list that nests them. */
-  nest?: ListRowNest | undefined;
-  onOpen: (agentId: string) => void;
-}): React.JSX.Element {
-  const more = !useCoarsePointer();
-  // Note that the row acts through the window's agents control as it stands, which moves as a task opens, so it reads it itself rather than the sidebar handing it on (`sidebar-open.tsx`).
-  const agents = useManagerAgents(useSidebarOpen((open) => open.tasks.agents, sameForManagers));
-  // Note that the press stands across draws, because the column hands one made anew on each, and the row holds while what it is handed does (`ManagerRow`).
-  const open = useSteadyDoor(onOpen);
-
-  return (
-    <ManagerRow
-      agent={agent}
-      agents={agents}
-      me={tasks.me}
-      shown={shown}
-      more={more}
-      current={agent.id === tasks.agentView.agentId}
-      chosen={undefined}
-      place={place}
-      nest={nest}
-      look={AGENT_ROW_LOOK.SIDEBAR}
-      onOpen={open}
-    />
-  );
-}
-
-/** Managers' rows, each a `SidebarManagerRow` in a list of its own: the Managers section's, sorted as the reader chose, so a row is dragged only out of them, into a section or Pinned, and the open one standing under a folded head. */
-export function ManagerRows({
-  managers,
-  tasks,
-  shown,
-  drops,
-  onOpen,
-}: {
-  managers: readonly ListedAgent[];
-  tasks: SidebarTasksControl;
-  /** Whether the rows are in sight, which their menus ask on. */
-  shown: boolean;
-  /** Where a row dragged out goes; none while the reader keeps no sections. */
-  drops: ManagersDrops | undefined;
-  onOpen: (agentId: string) => void;
-}): React.JSX.Element {
-  const drag = useRowDrag(undefined, {
-    onDropOut:
-      drops === undefined
-        ? undefined
-        : (from, zone, at) => {
-            const agent = managers[from];
-
-            if (agent !== undefined) drops.onDropOut(agent.id, zone, at);
-          },
-    onCarried: drops?.onCarried,
-  });
-
-  return (
-    <ReplayMask>
-      <List
-        label={MANAGERS_HEAD}
-        density={LIST_DENSITY.DENSE}
-        joinsWalk
-        onPointerDown={drops === undefined ? undefined : drag}
-      >
-        {managers.map((agent) => (
-          <SidebarManagerRow
-            key={agent.id}
-            agent={agent}
-            tasks={tasks}
-            shown={shown}
-            onOpen={onOpen}
-          />
-        ))}
-      </List>
-    </ReplayMask>
-  );
 }
 
 /** The Managers head's View options: a button dropping the window's menu, whose Sort by chooses how the Managers are sorted. */
@@ -307,38 +165,32 @@ function NewManagerCard({
   return newManager.dialog;
 }
 
-/** The Managers section; see the module's head. Nothing while signed out. */
-export function SidebarManagers({
-  tasks,
-  taskAgentPins,
-  sectioned,
-  drops,
-  folds,
-  inSight,
-  onOpen,
-}: {
-  tasks: SidebarTasksControl;
-  /** The reader's pins of agents, whose Managers stand under Pinned alone. */
-  taskAgentPins: readonly TaskAgentPin[];
-  /** The Managers standing in one of the reader's sections, which stand there alone. */
-  sectioned: ReadonlySet<string>;
-  /** Where a row dragged out goes, and whether the section takes one dropped on it; none while the reader keeps no sections. */
-  drops: ManagersDrops | undefined;
-  folds: FoldedGroups;
-  /** Whether the sidebar is in sight, which its rows' menus ask on. */
-  inSight: boolean;
-  /** Opens a Manager's page, the sidebar put away where it floats. */
-  onOpen: (agentId: string) => void;
-}): React.JSX.Element | null {
+/** No Manager, the same list each time. */
+const NO_TOPS: readonly ListedAgent[] = [];
+
+/** The Managers the section lists and how they are sorted, read once by the column, which walks them too. */
+export interface ManagerTops {
+  /** Whether the reader is signed in, while which the section stands. */
+  readonly listed: boolean;
+  /** The workspace's Managers; none while the live list carries no agents yet. */
+  readonly managers: readonly ListedAgent[] | undefined;
+  /** Those no pin and no section of the reader's holds, in the order the reader chose. */
+  readonly sorted: readonly ListedAgent[];
+  readonly sorting: ManagerSortControl;
+}
+
+/** The Managers the section lists (`ManagerTops`): a pinned Manager stands under Pinned alone, as a pinned agent does, and returns here on Unpin; and one in a section stands there alone. */
+export function useManagerTops(
+  tasks: SidebarTasksControl,
+  taskAgentPins: readonly TaskAgentPin[],
+  sectioned: ReadonlySet<string>,
+): ManagerTops {
   const { listed, managers } = useListedManagers(tasks);
-  const askNewManager = useRef<() => void>(() => undefined);
   const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
   const sorting = useManagerSort(tasks.workspace?.id, staged);
-  const phone = usePhoneRoom();
 
-  // Note that a pinned Manager stands under Pinned alone, as a pinned task does, and returns here on Unpin; and one in a section stands there alone, as a task leaves Tasks for one.
   const sorted = useMemo(() => {
-    if (managers === undefined) return undefined;
+    if (managers === undefined) return NO_TOPS;
     const pinned = new Set(pinnedManagersOf(managers, taskAgentPins).map((each) => each.agent.id));
 
     return sortedManagers(
@@ -347,17 +199,63 @@ export function SidebarManagers({
     );
   }, [managers, taskAgentPins, sectioned, sorting.sort]);
 
+  return { listed, managers, sorted, sorting };
+}
+
+/** The Managers section; see the module's head. Nothing while signed out. */
+export function SidebarManagers({
+  tasks,
+  tops,
+  drops,
+  folds,
+  inSight,
+  runs,
+  newSection,
+  onOpen,
+}: {
+  tasks: SidebarTasksControl;
+  /** The Managers it lists, and how they are sorted (`useManagerTops`). */
+  tops: ManagerTops;
+  /** Where a row dragged out goes, and whether the section takes one dropped on it; none while the reader keeps no sections. */
+  drops: AgentDrops | undefined;
+  folds: FoldedGroups;
+  /** Whether the sidebar is in sight, which its rows' menus ask on. */
+  inSight: boolean;
+  runs: SidebarRunsPlace;
+  /** New section on its head, which names a new section of the reader's own; none while the reader keeps none here. */
+  newSection:
+    | { readonly ref: RefObject<HTMLButtonElement | null>; readonly onAsk: () => void }
+    | undefined;
+  /** Opens a Manager's page, the sidebar put away where it floats. */
+  onOpen: (agentId: string) => void;
+}): React.JSX.Element | null {
+  const { listed, managers, sorted, sorting } = tops;
+  const askNewManager = useRef<() => void>(() => undefined);
+  const phone = usePhoneRoom();
+  const groups = useContext(SidebarAgentGroupsContext);
+
   if (!listed) return null;
 
   const folded = folds.managersFolded;
   const shown = tasks.shown && inSight;
-  const openId = tasks.agentView.agentId;
-  const listedManagers = sorted ?? [];
-  // The open Manager's row stands under the head while the section is folded, as Pinned's and Following's open rows do.
-  const standing = listedManagers.filter((agent) => agent.id === openId);
 
-  const rows = (drawn: readonly ListedAgent[]) => (
-    <ManagerRows managers={drawn} tasks={tasks} shown={shown} drops={drops} onOpen={onOpen} />
+  // The open Manager's row, and the Manager of the agent the window shows, stand under the head while the section is folded, as Pinned's open rows do.
+  const standing = sorted.filter((agent) => standsUnderFold(agent, groups));
+
+  const rows = (tops: readonly ListedAgent[], drawnFolded: boolean) => (
+    <ReplayMask>
+      <AgentRun
+        tops={tops}
+        tasks={tasks}
+        shown={shown}
+        runs={runs}
+        drops={false}
+        onMove={undefined}
+        onDropOut={drawnFolded ? undefined : drops?.onDropOut}
+        onCarried={drops?.onCarried}
+        folded={drawnFolded}
+      />
+    </ReplayMask>
   );
 
   return (
@@ -371,14 +269,14 @@ export function SidebarManagers({
           {
             folded,
             onToggle: folds.toggleManagers,
-            count: listedManagers.length,
+            count: sorted.length,
             noun: TERM.MANAGER,
           },
           phone,
         )}
         glyph={<GLYPH.MANAGER />}
         label={MANAGERS_HEAD}
-        standing={standing.length === 0 ? undefined : rows(standing)}
+        standing={standing.length === 0 ? undefined : rows(standing, true)}
         actions={
           <>
             <Tooltip label={NEW_MANAGER}>
@@ -389,6 +287,17 @@ export function SidebarManagers({
                 onClick={() => askNewManager.current()}
               />
             </Tooltip>
+            {newSection === undefined ? null : (
+              <Tooltip label={NEW_SECTION}>
+                <IconButton
+                  ref={newSection.ref}
+                  icon={<FolderPlusIcon />}
+                  label={NEW_SECTION}
+                  size={BUTTON_SIZE.COMPACT}
+                  onClick={newSection.onAsk}
+                />
+              </Tooltip>
+            )}
             <ManagerViewOptions shown={shown} control={sorting} />
           </>
         }
@@ -396,9 +305,82 @@ export function SidebarManagers({
         {managers?.length === 0 ? (
           <NoteLine look={NOTE_LINE_LOOK.ROWS}>No Managers yet.</NoteLine>
         ) : null}
-        {listedManagers.length === 0 ? null : rows(listedManagers)}
+        {sorted.length === 0 ? null : rows(sorted, false)}
       </GroupHeader>
       <NewManagerCard tasks={tasks} asking={askNewManager} onOpen={onOpen} />
+    </nav>
+  );
+}
+
+/** What Other agents is called, on its head and its list alike. */
+const OTHER_AGENTS_HEAD = "Other agents";
+
+/** The key Other agents' fold is kept under among the Managers' (`FoldedGroups.folded`), which no agent's id or repository's name takes. */
+export const OTHER_AGENTS_FOLD = "other-agents";
+
+/** Other agents; see the module's head. Nothing while it holds none. */
+export function OtherAgents({
+  agents,
+  tasks,
+  drops,
+  folds,
+  inSight,
+  runs,
+}: {
+  /** The open agents under no Manager the reader sees (`SidebarAgentGroups`'s other). */
+  agents: readonly ListedAgent[];
+  tasks: SidebarTasksControl;
+  drops: AgentDrops | undefined;
+  folds: FoldedGroups;
+  inSight: boolean;
+  runs: SidebarRunsPlace;
+}): React.JSX.Element | null {
+  const phone = usePhoneRoom();
+  const groups = useContext(SidebarAgentGroupsContext);
+
+  if (agents.length === 0) return null;
+  const folded = folds.folded(OTHER_AGENTS_FOLD);
+  const shown = tasks.shown && inSight;
+  const standing = agents.filter((agent) => standsUnderFold(agent, groups));
+
+  const rows = (tops: readonly ListedAgent[], drawnFolded: boolean) => (
+    <ReplayMask>
+      <AgentRun
+        tops={tops}
+        tasks={tasks}
+        shown={shown}
+        runs={runs}
+        drops={false}
+        onMove={undefined}
+        onDropOut={drawnFolded ? undefined : drops?.onDropOut}
+        onCarried={drops?.onCarried}
+        folded={drawnFolded}
+      />
+    </ReplayMask>
+  );
+
+  return (
+    <nav
+      className="sidebar-group"
+      aria-label={OTHER_AGENTS_HEAD}
+      data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
+    >
+      <GroupHeader
+        {...sidebarHead(
+          {
+            folded,
+            onToggle: () => folds.toggle(OTHER_AGENTS_FOLD),
+            count: agents.length,
+            noun: TERM.AGENT,
+          },
+          phone,
+        )}
+        glyph={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
+        label={OTHER_AGENTS_HEAD}
+        standing={standing.length === 0 ? undefined : rows(standing, true)}
+      >
+        {rows(agents, false)}
+      </GroupHeader>
     </nav>
   );
 }

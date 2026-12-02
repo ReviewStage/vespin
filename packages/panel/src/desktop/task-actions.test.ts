@@ -1115,7 +1115,7 @@ test("a sidebar row's Change repository searches the workspace's repositories be
   assert.deepEqual(asked, { opened: [], changed: [], deleted: [], renamed: [] }, "no task opens");
 });
 
-test("the open task's topbar and its sidebar row offer the one menu, Status, Priority, Assignee, Version history, and Change repository among it, Choose a repository on a task with none, the topbar's printing the chords that act on the open task; another task's row prints only U, S, and P, which act on the focused row", () => {
+test("the open task's topbar and its sidebar row offer the one menu, Status, Priority, Assignee, Version history, and Change repository among it, Choose a repository on a task with none, the topbar's printing the chords that act on the open task; another task's row prints only U and S, which act on the focused row", () => {
   const { tasks, asked } = openTab({ [TASK.id]: "acme/app", [OTHER.id]: "acme/app" });
 
   const standing = tasksControl({
@@ -1128,7 +1128,6 @@ test("the open task's topbar and its sidebar row offer the one menu, Status, Pri
     ["Copy description", "⌥⌘C"],
     ["Version history", "⌥⇧⌘H"],
     ["Mark as unread", "U"],
-    ["Pin", "P"],
     ["Permanently delete", "⌘⌫"],
   ]);
   const topbar = menuItems().map(itemLabel);
@@ -1174,7 +1173,6 @@ test("the open task's topbar and its sidebar row offer the one menu, Status, Pri
     [
       ["Mark as unread", "U"],
       ["Status", "S"],
-      ["Pin", "P"],
     ],
     "no chord but the focused row's letters acts on a task that is not open",
   );

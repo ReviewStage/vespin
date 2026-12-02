@@ -115,7 +115,7 @@ async function firstOpened(app: ElectronApplication): Promise<string> {
  * own fresh member past setup with one task: the journey's browser is signed
  * in as them (`signedIn`), the app's authorize goes on to its loopback
  * (`withoutLoginPrompt`), then on through the hand-off that gives the app its
- * session, and the window lists the member's task. The browser half runs in
+ * session, and the window's Tasks page lists the member's task. The browser half runs in
  * the journey's page, held to loopback like every other, and the app itself
  * stands behind `refusingProxy`, so neither reaches past this machine.
  */
@@ -158,6 +158,8 @@ test("the packaged app signs in on a fresh profile and shows the task list", asy
 
     await expect(signIn).toBeHidden({ timeout: 60_000 });
     expect(signedIn.taskId).toBeDefined();
+    // The sidebar lists agents, and the seeded task has none, so it stands on the Tasks page.
+    await window.getByRole("button", { name: "Tasks", exact: true }).click();
     await expect(window.getByText(TASK_NAME).first()).toBeVisible();
   } finally {
     await app?.close();

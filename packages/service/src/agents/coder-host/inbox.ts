@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -64,6 +65,7 @@ import {
   INBOX_POST_REFUSAL,
   type InboxAgent,
   type InboxBodyPicture,
+  type InboxPosters,
   type InboxPostRefusal,
   type InboxStoreEffect,
   type InboxThreadPage,
@@ -76,6 +78,7 @@ import {
 import { pushThreadPost, pushThreadSettled } from "../../push/inbox-pushes.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import { type AnswerReach, agentAnswerReach, answerableAgents } from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
 import {
@@ -1387,6 +1390,30 @@ function orUnavailable<A>(
   );
 }
 
+/** The reach of the agent's answers (`answer-reach.ts`), as it reads itself; none where it no longer does. */
+const selfReach = (agent: ThreadPoster) =>
+  Effect.map(readAgent(agent.userId, agent.agentId), Option.map(agentAnswerReach));
+
+/** The posters a read of threads beyond the agent's own keeps to, under its reach: the store filters by them before its settled bound. */
+function postersOf(reach: AnswerReach): InboxPosters {
+  return {
+    ownAgentId: reach.ownAgentId,
+    ownTaskId: reach.ownTaskId,
+    ...(reach.scope === undefined ? undefined : { token: { ...reach.scope } }),
+  };
+}
+
+/** Whether the agent's answer may name the other agent and its task (`answerableAgents`), as the member it acts for reads it. */
+const answersAgent = (agent: ThreadPoster, reach: AnswerReach, agentId: string) =>
+  Effect.gen(function* () {
+    if (agentId === agent.agentId) return true;
+    const other = yield* readVisibleAgent(agent.userId, agentId);
+
+    if (Option.isNone(other)) return false;
+
+    return (yield* answerableAgents(reach, agent.userId, [other.value])).length > 0;
+  });
+
 /** A list's answer: its threads one line each, as the agent reads them. */
 function listedOf(read: readonly InboxItem[], agent: ThreadPoster): InboxListResult {
   return { status: ACTION_RESULT_STATUS.ACCEPTED, threads: rowsOf(read, agent.agentId) };
@@ -1415,9 +1442,14 @@ export function listThreads(
         return listedOf(yield* agentInboxItems(agent, status), agent);
       }
 
-      if ("agentId" in of) {
-        return listedOf(yield* agentReachedInboxItems(reader, of, status), agent);
-      }
+      // A list beyond the agent's own names only threads the readers of its transcript all see.
+      const reach = yield* selfReach(agent);
+
+      if (Option.isNone(reach)) return listedOf([], agent);
+      const reached = { ...reader, posters: postersOf(reach.value) };
+
+      if ("agentId" in of)
+        return listedOf(yield* agentReachedInboxItems(reached, of, status), agent);
 
       // A task named by its key is read in the agent's workspace alone.
       const task = yield* taskIdOfInput(
@@ -1430,7 +1462,7 @@ export function listThreads(
       if (Result.isFailure(task)) return inboxRejected(task.failure);
 
       return listedOf(
-        yield* agentReachedInboxItems(reader, { taskId: task.success }, status),
+        yield* agentReachedInboxItems(reached, { taskId: task.success }, status),
         agent,
       );
     }),
@@ -1467,6 +1499,16 @@ export function readThread(
 
       if (Option.isNone(stored) || Option.isNone(page))
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
+
+      // A thread the readers of the agent's transcript could not all see reads as none.
+      const reach = yield* selfReach(agent);
+
+      if (
+        Option.isNone(reach) ||
+        !(yield* answersAgent(agent, reach.value, stored.value.item.agentId))
+      ) {
+        return inboxRejected(INBOX_REFUSAL.NO_THREAD);
+      }
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,

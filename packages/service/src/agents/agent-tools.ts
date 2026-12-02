@@ -133,6 +133,7 @@ import { taskChangeAsked, taskChangeSettled, taskChangeWritten } from "../tasks/
 import { followerReadingsOf } from "../tasks/task-following.js";
 import { archivedAgent, changedAgent } from "./agent-change.js";
 import { agentStarterName, startsFromAgent } from "./agent-reach.js";
+import { answerableAgents, answerableTaskIds, answerReachOf } from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue.js";
 import {
   forwardedImageRefusalWords,
@@ -1723,6 +1724,24 @@ export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
     });
   });
 
+/**
+ * An agent of the caller's workspace under the id, with its task, as a read
+ * answers it: `workspaceAgentOf`'s, where the caller's answer may name it
+ * and its task (`answer-reach.ts`); nothing for one the readers of a coding
+ * agent's transcript could not all see.
+ */
+export const answerableAgentOf = (caller: AgentCaller, agentId: string) =>
+  Effect.gen(function* () {
+    const found = yield* workspaceAgentOf(caller, agentId);
+
+    if (Option.isNone(found)) return found;
+    const reach = answerReachOf(callerAgent(caller));
+
+    const named = yield* answerableAgents(reach, callerUserId(caller), [found.value.agent]);
+
+    return named.length === 0 ? Option.none() : found;
+  });
+
 /** Whether the task named is one of the caller's workspace, as its member reads both now. */
 const taskOfCallerWorkspace = (caller: AgentCaller, taskId: string) =>
   Effect.gen(function* () {
@@ -1987,12 +2006,15 @@ export function runListAgents(
 
       if (Result.isFailure(listedTask)) return agentToolRejected(listedTask.failure);
 
-      const { agents, taskOf, nextOffset } = yield* workspaceAgentsOf(
-        userId,
-        workspace.value,
-        callerAgent(caller),
-        { ...narrowed.success, taskId: listedTask.success },
-      );
+      const listed = yield* workspaceAgentsOf(userId, workspace.value, callerAgent(caller), {
+        ...narrowed.success,
+        taskId: listedTask.success,
+      });
+
+      // Note that the page keeps its offsets, so one cut short by an agent left out still names the next.
+      const { taskOf, nextOffset } = listed;
+      const reach = answerReachOf(callerAgent(caller));
+      const agents = yield* answerableAgents(reach, userId, listed.agents);
 
       const standing = yield* standingsOf(agents);
       const newest = yield* newestJournalsOf(agents);
@@ -2230,7 +2252,7 @@ export function queueRecord(queue: AgentQueue): WireRecord {
 /** The agent as the list reads it, read through the caller's workspace, and its queue; none where the caller cannot see it. */
 const agentStandingOf = (caller: AgentCaller, agentId: string) =>
   Effect.gen(function* () {
-    const found = yield* workspaceAgentOf(caller, agentId);
+    const found = yield* answerableAgentOf(caller, agentId);
 
     if (Option.isNone(found)) return Option.none();
     const { agent, task } = found.value;
@@ -2930,18 +2952,14 @@ interface TaskUpdateAnswered {
 
 /**
  * The Managers of these tasks the caller's answer may name
- * (`answerableManagers`): for a coding agent, whose transcript its
- * workspace's members read, only those every member sees; for a member's
- * own call, every one.
+ * (`answerableManagers`): for a coding agent, only those every member who
+ * reads its transcript sees; for a member's own call, every one.
  */
 export function answerableManagersOf(
   caller: AgentCaller,
   tasks: readonly Pick<TaskSummary, "manager">[],
 ) {
-  return answerableManagers(
-    callerAgent(caller) === undefined ? undefined : callerUserId(caller),
-    tasks,
-  );
+  return answerableManagers(callerAgent(caller), tasks);
 }
 
 /** A task's change as the model reads it: the task as it now stands, its parent and its blocks where the call named them, and whether every change named already stood before the call. */
@@ -2954,7 +2972,8 @@ export const taskUpdateAnswer = (
     const userId = callerUserId(caller);
     const { step, name } = yield* workspaceNamingOf(userId, task.workspaceId);
     const managers = yield* answerableManagersOf(caller, [task]);
-    const blocks = blocksNamed ? yield* taskBlockReadingsNow(userId, task.id) : undefined;
+    const reach = answerReachOf(callerAgent(caller));
+    const blocks = blocksNamed ? yield* taskBlockReadingsNow(userId, task.id, reach) : undefined;
 
     const answer: WireRecord = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -3729,10 +3748,18 @@ export function runListTasks(
       const ownTask = callerTask(caller);
       const userId = callerUserId(caller);
       const listed = yield* listTasks(userId);
+      const reach = answerReachOf(callerAgent(caller));
+
+      // A task of another workspace, or one the readers of a coding agent's transcript could not all see, is none it lists.
+      const answerable = yield* answerableTaskIds(
+        reach,
+        userId,
+        listed.filter((task) => task.workspaceId === workspace.value).map((task) => task.id),
+      );
 
       const matching = listed.filter(
         (task) =>
-          task.workspaceId === workspace.value &&
+          answerable.has(task.id) &&
           (words === undefined || task.name.toLowerCase().includes(words)) &&
           (asked.success.status === undefined || task.status === asked.success.status) &&
           (assigned === undefined || (task.assignee?.userId ?? null) === assigneeId),
@@ -3927,7 +3954,14 @@ interface PageStanding {
 const pageStandingOf = (caller: AgentCaller, taskId: string) =>
   Effect.gen(function* () {
     if (!(yield* taskOfCallerWorkspace(caller, taskId))) return Option.none<PageStanding>();
-    const names = yield* taskNamesOf(callerUserId(caller), [taskId]);
+    const userId = callerUserId(caller);
+    const reach = answerReachOf(callerAgent(caller));
+
+    if (!(yield* answerableTaskIds(reach, userId, [taskId])).has(taskId)) {
+      return Option.none<PageStanding>();
+    }
+
+    const names = yield* taskNamesOf(userId, [taskId]);
 
     return Option.some<PageStanding>({
       task: { id: taskId, name: names.get(taskId)?.name ?? null },

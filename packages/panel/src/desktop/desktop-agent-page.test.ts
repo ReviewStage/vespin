@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread, its chat scrolled where it was left, and its chat's box taking the caret over a thread that stood again. Synthetic throughout.
+ * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread, its chat scrolled where it was left, and its chat's box taking the caret over a thread that stood again; and its read the network cut off says so in place and opens no issue. Synthetic throughout.
  */
 
 import assert from "node:assert/strict";
@@ -17,6 +17,7 @@ import {
   AGENT_STATUS,
   type ListedAgent,
 } from "@repo/features/agent-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { EVERYONES, INBOX_SHOW } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
@@ -30,6 +31,7 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace } from "@repo/features/manager-face";
+import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW, type TasksSkillsParams } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
@@ -52,6 +54,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { appBridge } from "../app-bridge.js";
 import { runAppCommand } from "../app-commands.js";
+import { installShownFailureReporter } from "../failure-report.js";
 import { RoutedExitsProvider } from "../places/routed-exits.js";
 import { type MessageReveal, MessageRevealProvider } from "../tasks/message-links.js";
 import { useSidePanel } from "../tasks/use-side-panel.js";
@@ -69,7 +72,7 @@ import {
   installEditorLayout,
   typeInComposer,
 } from "../testing/composer.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { ACME, menuItem, READER, SHOW_KEY, TEAMMATE, WHOSE_KEY } from "../testing/desktop-inbox.js";
 import { overListedTasks } from "../testing/desktop-sidebar.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
@@ -1519,4 +1522,55 @@ test("a Manager's lone thread waiting on its box to show leaves the caret in Fin
   arriving = false;
   await settleFrames();
   assert.ok(document.activeElement === find, "Find keeps the caret");
+});
+
+test("an agent's page whose read the network cut off, as a page torn down mid-read, says it in place and opens no issue", async () => {
+  const issues: unknown[] = [];
+
+  const recording: ShownFailureSentry = {
+    captureException: (error) => {
+      issues.push(error.message);
+
+      return "";
+    },
+    logger: { warn: () => undefined, error: () => undefined },
+    getActiveSpan: () => undefined,
+    getCurrentScope: () => ({
+      getPropagationContext: () => ({ traceId: "0af7651916cd43dd8448eb211c80319c" }),
+    }),
+  };
+
+  const previous = fakeActsAnswer();
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind !== ACT_KIND.AGENTS_PAGE) return previous(request);
+
+      // What the read answers when every fetch of the page fails with no status: `account-call.ts`'s network fault, as `hosted-link.ts` carries it.
+      return Promise.resolve({
+        status: FAKE_ANSWER.DONE,
+        value: {
+          failure: AGENT_CALL_FAILURE.UNANSWERED,
+          cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: "network", errorName: "TypeError" },
+        },
+      });
+    },
+  });
+
+  const uninstall = installShownFailureReporter(
+    (report) => sendShownFailure(recording, report),
+    testQueryClientNow(),
+  );
+
+  try {
+    const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+    const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [] });
+    const container = await mountAgentPage(history, tasks);
+
+    assert.ok(container.querySelector("[role='alert']"), "the page says its read failed");
+  } finally {
+    uninstall();
+  }
+
+  assert.deepEqual(issues, []);
 });

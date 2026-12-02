@@ -3,6 +3,8 @@
 # Launched on the host's Inbox fixture, whose account allowed two apps
 # (`@repo/host/fixture-inbox`), so no server is reached.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -18,6 +20,18 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Vespin MCP & CLI"
+# Note that on an iPad the row can stand on screen below the form sheet's
+# foot, where a tap lands on the dimmed page behind it and puts Settings away
+# (run 46763338728), so there the sheet's list is drawn up inside the sheet.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "50%, 70%"
+          end: "50%, 40%"
+          duration: 600
+      - waitForAnimationToEnd
 - tapOn: "Vespin MCP & CLI"
 - waitForAnimationToEnd
 - assertVisible: "Claude Code"
