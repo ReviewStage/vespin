@@ -573,7 +573,7 @@ export interface HeldRows<Key, Rows> {
    * stands laid until one holds it and lets it go, or the session ends.
    */
   readonly lay: (key: Key, rows: Rows) => void;
-  /** Lets go of what the device kept of `key`'s read, and of the rows a key let go lately still holds, as a thing deleted asks; a key a window holds stands until its follow answers. */
+  /** Lets go of what the device kept of `key`'s read, and of the rows it holds in memory, as a thing deleted asks, keeping nothing more of it for the session. */
   readonly forget: (key: Key) => Effect.Effect<void>;
 }
 
@@ -671,7 +671,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     const keeping = yield* Queue.unbounded<{ readonly key: Key; readonly forget: boolean }>();
     /** Each key's keep waiting out its stretch (`KEEP_EVERY`), which keeps the answer standing as it ends. */
     const settling = yield* FiberMap.make<Key>();
-    /** The keys whose kept copy was let go for good, as a thing deleted asks, which keep nothing more until a window holds them anew. */
+    /** The keys whose kept copy was let go for good, as a thing deleted asks, which keep nothing more for the session, since what was deleted never answers again. */
     const forgotten = MutableHashMap.empty<Key, true>();
     /** How many bytes of JSON each key let go came to as it was let go. */
     const sizes = MutableHashMap.empty<Key, number>();
@@ -810,7 +810,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           MutableHashMap.remove(sizes, key);
 
           if (keptAnswers === undefined) return yield* reads.hold(key);
-          MutableHashMap.remove(forgotten, key);
 
           if (readOf(key)?.rows === undefined) {
             const rows = yield* keptAnswers.loaded(key);
@@ -833,11 +832,15 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         MutableHashMap.remove(sizes, key);
         lay(key, readOf(key)?.kept === true ? { rows, kept: true } : { rows });
       },
-      // Note that a key forgotten while a window still holds it keeps nothing more, its let-go keep and any page still on its way among it, so a page closing after the delete never writes back what was deleted.
+      // Note that a key forgotten keeps nothing more, its let-go keep and any page still on its way among it, and draws nothing of what it held, so neither a page closing after the delete nor a link opening it again before any answer says it is gone draws or writes back what was deleted.
       forget: (key) =>
         Effect.andThen(
           Effect.andThen(
-            Effect.sync(() => MutableHashMap.set(forgotten, key, true)),
+            Effect.sync(() => {
+              MutableHashMap.set(forgotten, key, true);
+              MutableHashMap.remove(sizes, key);
+              lay(key, undefined);
+            }),
             forgetNow(key),
           ),
           reads.drop((other) => Equal.equals(other, key)),
