@@ -118,8 +118,15 @@ const RUN_GAP = SPACE.TIGHT * 2;
 /** How far a message's words stand in from the page's edge: past the writer's face, under the name, where a row's words start. */
 const WORDS_INSET = SPACE.EDGE + MARK_SIZE.WRITER + WRITER_GAP;
 
-/** The id of the room at the thread's foot, which Jump to latest scrolls to (`scrollPosition`). */
-const THREAD_END = "thread-end";
+/**
+ * The SwiftUI ids of the page's pieces that are no message, beside each run's, which is its first message's id: what the page's scroll position reads where the reader stands, and the room at the thread's foot, which Jump to latest scrolls to (`scrollPosition`).
+ * Note that every piece of the page's stack carries one, because a scroll position binding reads only the pieces that do, so with the foot's room the only one it held "thread-end" while the reader read back, and Jump to latest writing it again moved nothing.
+ */
+const THREAD_TARGET = {
+  HEAD: "thread-head",
+  MORE: "thread-more",
+  END: "thread-end",
+} as const;
 
 const styles = StyleSheet.create({
   words: { paddingLeft: WORDS_INSET, paddingRight: SPACE.EDGE },
@@ -994,7 +1001,7 @@ export function ThreadPage(props: ThreadPageProps) {
 
   const jumpToLatest = useCallback(() => {
     setAway(false);
-    position.value = THREAD_END;
+    position.value = THREAD_TARGET.END;
   }, [position]);
 
   // Note that the reader's own send brings them to the thread's foot, where their reply lands, as Slack's does, the foot then keeping to it as it is drawn; the sends made before the page opened move nothing.
@@ -1053,32 +1060,41 @@ export function ThreadPage(props: ThreadPageProps) {
               alignment="leading"
               spacing={SPACE.EDGE}
               modifiers={[
+                // Note that the stack itself is the scroll's target layout, before the frames wrap it, so its pieces are the targets the scroll position reads, rather than the frames' one child.
+                scrollTargetLayout(),
                 // Note that a wide window centers the thread's column at the reading width, as Mail centers a message, rather than running its lines across the screen.
                 frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
                 frame({ maxWidth: Number.POSITIVE_INFINITY }),
-                scrollTargetLayout(),
                 // Note that a message landing, a reply's included, comes in on the system's default spring, as Messages' bubbles do; with Reduce Motion on it stands at once.
                 ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
               ]}
             >
-              <ThreadHead
-                title={title}
-                quoted={quoted}
-                standing={standing}
-                gone={gone}
-                path={pathInHead ? pathTitle : undefined}
-              />
-              {excerpt === undefined ? null : (
-                <HostedViews matchContents={{ vertical: true }}>
-                  <View style={[styles.excerpt, bound]}>{excerpt}</View>
-                </HostedViews>
-              )}
-              {(opening ?? []).map((event) => (
-                <EventLine key={event.key} event={event} now={drawing.now} />
-              ))}
+              {/* Note that the heading, what the thread is on, and what happened before its messages stand as one piece of the page, spaced as the page spaces its pieces, so one id names them. */}
+              <VStack alignment="leading" spacing={SPACE.EDGE} modifiers={[id(THREAD_TARGET.HEAD)]}>
+                <ThreadHead
+                  title={title}
+                  quoted={quoted}
+                  standing={standing}
+                  gone={gone}
+                  path={pathInHead ? pathTitle : undefined}
+                />
+                {excerpt === undefined ? null : (
+                  <HostedViews matchContents={{ vertical: true }}>
+                    <View style={[styles.excerpt, bound]}>{excerpt}</View>
+                  </HostedViews>
+                )}
+                {(opening ?? []).map((event) => (
+                  <EventLine key={event.key} event={event} now={drawing.now} />
+                ))}
+              </VStack>
               {/* Note that a run's messages stand under its first one's head, and a line of what happened after a message ends its run, so it stands between runs. */}
               {shown.map((run) => (
-                <VStack key={run[0]?.id} alignment="leading" spacing={RUN_GAP}>
+                <VStack
+                  key={run[0]?.id}
+                  alignment="leading"
+                  spacing={RUN_GAP}
+                  modifiers={run[0] === undefined ? [] : [id(run[0].id)]}
+                >
                   {run.map((message, index) => (
                     <VStack key={message.id} alignment="leading" spacing={SPACE.EDGE}>
                       <MessageView message={message} head={index === 0} {...drawing} />
@@ -1090,7 +1106,12 @@ export function ThreadPage(props: ThreadPageProps) {
                 </VStack>
               ))}
               {more === undefined ? null : (
-                <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
+                <HStack
+                  modifiers={[
+                    padding({ leading: WORDS_INSET, trailing: SPACE.EDGE }),
+                    id(THREAD_TARGET.MORE),
+                  ]}
+                >
                   <Button
                     onPress={more.onPress}
                     modifiers={[buttonStyle("plain"), accessibilityAddTraits(["isLink"])]}
@@ -1107,7 +1128,7 @@ export function ThreadPage(props: ThreadPageProps) {
                   <Spacer />
                 </HStack>
               )}
-              <Spacer modifiers={[frame({ height: endRoom }), id(THREAD_END)]} />
+              <Spacer modifiers={[frame({ height: endRoom }), id(THREAD_TARGET.END)]} />
             </VStack>
           </Scroll>
           {foot}

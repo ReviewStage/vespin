@@ -1,4 +1,4 @@
-# thread-latest.yaml -- a long Inbox thread read back from its newest message holds the reader where they read and offers Jump to latest at the end of the row over its composer, as an agent's transcript does, which takes them back to the newest message, as a reply they send does.
+# thread-latest.yaml -- a long Inbox thread read back from its newest message holds the reader where they read and offers Jump to latest at the end of the row over its composer, as an agent's transcript does, which takes them back to the newest message, as a reply they send does; in an iPad's split view, whose detail column docks no composer, it offers none.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -10,9 +10,9 @@ env:
 # reached. "What the expired invite page says" is the fixture's long thread,
 # eight messages, taller than a phone's window (`@repo/host/fixture-inbox`).
 # Note that an iPad's window holds the whole thread at the default text size,
-# so nothing scrolls and no way back ever stands; there it is launched at the
-# second accessibility size (AX2), at which the thread runs taller than the
-# window.
+# so nothing scrolls; there it is launched at the second accessibility size
+# (AX2), at which the thread runs taller than the window, so reading back is
+# real there too.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -40,7 +40,7 @@ env:
 - waitForAnimationToEnd
 # The thread opens at its newest message, offering no way back.
 - assertNotVisible: "Jump to latest"
-# Two drags down the thread read back toward its first message, and the way back stands once the scroll settles.
+# Two drags down the thread read back toward its first message.
 - swipe:
     start: "50%, 30%"
     end: "50%, 75%"
@@ -49,44 +49,60 @@ env:
     end: "50%, 75%"
 - waitForAnimationToEnd:
     timeout: 5000
-- extendedWaitUntil:
-    visible: "Jump to latest"
-    timeout: 5000
-- takeScreenshot: thread-latest-back
-# The way back takes the reader to the newest message, and stands no more.
-- tapOn: "Jump to latest"
-- waitForAnimationToEnd:
-    timeout: 5000
-- assertVisible: ".*runs long on a phone.*"
-- extendedWaitUntil:
-    notVisible: "Jump to latest"
-    timeout: 5000
-- takeScreenshot: thread-latest
-# Read back again, a reply sent from the box brings the reader to the
-# thread's foot, where it lands, as Slack does.
-- swipe:
-    start: "50%, 30%"
-    end: "50%, 75%"
-- swipe:
-    start: "50%, 30%"
-    end: "50%, 75%"
-- waitForAnimationToEnd:
-    timeout: 5000
-- extendedWaitUntil:
-    visible: "Jump to latest"
-    timeout: 5000
-- tapOn:
-    id: "composer-field"
-- waitForAnimationToEnd
-- inputText: "Ship the shorter label."
-- assertVisible:
-    text: "Send"
-    enabled: true
-- tapOn: "Send"
-- extendedWaitUntil:
-    visible: "Ship the shorter label."
-    timeout: 5000
-- extendedWaitUntil:
-    notVisible: "Jump to latest"
-    timeout: 5000
-- takeScreenshot: thread-latest-sent
+# An iPad's thread stands in the split view's detail column, whose composer
+# stands at the column's foot rather than in a dock, so nothing offers Jump to
+# latest there (`useOfferLatest`), however far back the reader stands.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertVisible: ".*page needs words.*"
+      - assertNotVisible: "Jump to latest"
+      - takeScreenshot: thread-latest-column
+# A compact window docks the composer, and the way back stands once the
+# scroll settles.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Jump to latest"
+          timeout: 5000
+      - takeScreenshot: thread-latest-back
+      # The way back takes the reader to the newest message, and stands no more.
+      - tapOn: "Jump to latest"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible: ".*runs long on a phone.*"
+      - extendedWaitUntil:
+          notVisible: "Jump to latest"
+          timeout: 5000
+      - takeScreenshot: thread-latest
+      # Read back again, a reply sent from the box brings the reader to the
+      # thread's foot, where it lands, as Slack does.
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 75%"
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 75%"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - extendedWaitUntil:
+          visible: "Jump to latest"
+          timeout: 5000
+      - tapOn:
+          id: "composer-field"
+      - waitForAnimationToEnd
+      - inputText: "Ship the shorter label."
+      - assertVisible:
+          text: "Send"
+          enabled: true
+      - tapOn: "Send"
+      - extendedWaitUntil:
+          visible: "Ship the shorter label."
+          timeout: 5000
+      - extendedWaitUntil:
+          notVisible: "Jump to latest"
+          timeout: 5000
+      - takeScreenshot: thread-latest-sent
