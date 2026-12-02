@@ -28,11 +28,25 @@ export function writeAppGroupFile(name: AppGroupFile, json: string): void {
 export function readAppGroupFile(name: AppGroupFile): string | undefined {
   const file = groupFile(name);
 
-  return file?.exists === true ? file.textSync() : undefined;
+  if (file?.exists !== true) return undefined;
+
+  // Note that an extension may remove the file between the check and the read, as the share sheet does before it keeps a new draft, which reads as no file.
+  try {
+    return file.textSync();
+  } catch {
+    return undefined;
+  }
 }
 
 export function removeAppGroupFile(name: AppGroupFile): void {
   const file = groupFile(name);
 
-  if (file?.exists === true) file.delete();
+  if (file?.exists !== true) return;
+
+  // Note that an extension may remove the file between the check and the delete, which leaves it removed as asked.
+  try {
+    file.delete();
+  } catch {
+    return;
+  }
 }
