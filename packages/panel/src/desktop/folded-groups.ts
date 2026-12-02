@@ -26,12 +26,15 @@ import {
 } from "../view-choices.js";
 
 /**
- * folded-groups.ts -- which of the sidebar's groups the developer folded, Managers, Pinned, Following, the Tasks head's, and the repositories', kept on this device, what the Inbox lists kept on the account, and how wide its list stands kept on this Mac.
+ * folded-groups.ts -- which of the sidebar's groups the developer folded, Managers, Pinned, each Manager's agents and Other agents, kept on this device, what the Inbox lists kept on the account, and how wide its list stands kept on this Mac.
  *
  * A fold is how this device's sidebar stands, as a window's sizes are, so it
  * is kept in the window's own storage (`use-kept.ts`) and never on the
  * account: a group folded on the Mac stands open on the web and the iPhone
- * until folded there. A group is kept by its repository's full name, and
+ * until folded there. A Manager's agents are kept folded by the Manager's
+ * id, and Other agents under a key of its own, among the groups once kept
+ * by repository (`folded`), so a repository's fold left from before stands
+ * for nothing. A group is kept by its repository's full name, and
  * the tasks with no repository by null. A repository whose last task goes
  * leaves its entry behind: it is a few bytes, and a task on it later comes
  * back folded as it was left. Pinned is kept under a key of its own, since

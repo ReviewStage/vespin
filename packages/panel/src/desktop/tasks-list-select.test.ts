@@ -123,15 +123,6 @@ const readStanding = Schema.decodeUnknownOption(
   Schema.Struct({ taskId: Schema.String, status: Schema.optionalKey(Schema.String) }),
 );
 
-/** A section write's payload, read back as far as a task's place goes. */
-const readPlaces = Schema.decodeUnknownOption(
-  Schema.Struct({
-    writes: Schema.Array(
-      Schema.Struct({ taskId: Schema.String, sectionId: Schema.NullOr(Schema.String) }),
-    ),
-  }),
-);
-
 /** A delete's payload, read back as far as its task goes. */
 const readDelete = Schema.decodeUnknownOption(Schema.Struct({ taskId: Schema.String }));
 
@@ -141,7 +132,6 @@ const roots: Root[] = [];
 let asked: [string, string | undefined][] = [];
 
 /** Each place in a section the service was asked to put a task, as task id and section, in order. */
-let placed: [string, string | null][] = [];
 
 /** Each task the service was asked to delete, in order. */
 let deleted: string[] = [];
@@ -151,7 +141,6 @@ const refusing = new Set<string>();
 
 beforeEach(() => {
   asked = [];
-  placed = [];
   deleted = [];
   refusing.clear();
   window.localStorage.clear();
@@ -195,16 +184,9 @@ async function mountPage(held?: TasksPageHeld): Promise<{
     return Promise.resolve(true);
   };
 
-  // Note that the status and section writes and deletes are sent on their mutations, which reach the act port, each answered as kept.
+  // Note that the status writes and deletes are sent on their mutations, which reach the act port, each answered as kept.
   fakeActPort({
     [ACT_KIND.TASKS_SET_STANDING]: keepStanding,
-    [ACT_KIND.TASKS_WRITE_SECTION]: (payload) => {
-      const places = Option.getOrUndefined(readPlaces(payload))?.writes ?? [];
-
-      for (const place of places) placed.push([place.taskId, place.sectionId]);
-
-      return Promise.resolve(true);
-    },
     [ACT_KIND.TASKS_DELETE]: (payload) => {
       const doomed = Option.getOrUndefined(readDelete(payload));
 
@@ -444,7 +426,7 @@ test("right-clicking a task chosen among several offers the bar's acts under how
   rightClick(page, "ACME-42");
   assert.deepEqual(openMenu(), {
     heading: "2 tasks",
-    items: ["Status", "Move to section", "Permanently delete"],
+    items: ["Status", "Permanently delete"],
   });
   choose("Status");
   choose("Done");
@@ -483,14 +465,19 @@ test("right-clicking a task outside the selection offers that task's own menu, a
   const menu = openMenu();
   assert.equal(menu.heading, undefined);
   assert.ok(menu.items.includes("Rename"), "the task's own menu offers Rename");
-  choose("Move to");
-  choose("Launch");
+  choose("Permanently delete");
+
+  const question = document.querySelector<HTMLElement>('[role="alertdialog"]');
+
+  const confirm = [...(question?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+    (button) => button.textContent?.startsWith("Permanently delete") === true,
+  );
+
+  assert.ok(confirm, "the task's own question offers Permanently delete");
+  act(() => confirm.click());
   await settle();
 
-  assert.deepEqual(
-    placed.map(([taskId]) => taskId),
-    ["t-36"],
-  );
+  assert.deepEqual(deleted, ["t-36"]);
   assert.deepEqual(chosen(page), ["ACME-42", "ACME-39"], "the selection stands");
 });
 
@@ -542,26 +529,6 @@ test("Status sets every task chosen at the status picked, under one toast", asyn
     ["t-36", TASK_STATUS.IN_PROGRESS],
   ]);
   assert.match(newestToastSays() ?? "", /2 tasks moved to In progress/u);
-});
-
-test("Move to section keeps every task chosen in the section picked, and its Undo takes them out again", async () => {
-  const { page, hold } = await mountPage();
-  commandClick(page, "ACME-39");
-  commandClick(page, "ACME-42");
-
-  act(() => barButton(page, "Move to section").click());
-  choose("Launch");
-  await settle();
-  hold(TASKS, sectionsHolding(["t-42", "t-39"]));
-
-  assert.deepEqual(groups(page)[0], ["Launch", ["ACME-39", "ACME-42"]]);
-  assert.match(newestToastSays() ?? "", /2 tasks moved to Launch/u);
-  act(() => newestToastAction()?.click());
-  await settle();
-  assert.deepEqual(placed.slice(-2), [
-    ["t-39", null],
-    ["t-42", null],
-  ]);
 });
 
 test("the bar's Permanently delete asks first, naming how many, and deletes only the tasks chosen once answered", async () => {

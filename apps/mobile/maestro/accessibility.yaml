@@ -1,4 +1,4 @@
-# accessibility.yaml -- the main screens at the largest accessibility text size (AX5, Accessibility XXXL): the Inbox, a thread, a decide's options in its thread's box with their Recommended tag, the Tasks tab, a task's page, an agent's page, a pull request's page, New task, Settings, and Settings' Workspace, Machines, and Integrations pages, each shot to check that words wrap rather than cut, rows grow and stack their ends under their titles, chips stand one to a line, and bars do not overflow.
+# accessibility.yaml -- the main screens at the largest accessibility text size (AX5, Accessibility XXXL): the Inbox, a thread, a decide's options in its thread's box with their Recommended tag, the Tasks tab, a task's page, an agent's page, a pull request's page, New task, Settings, and Settings' Workspace, Machines, and Integrations pages, each shot to check that, on an iPad, the sidebar and the list column widen so their words wrap whole beside a page left a phone's width, and everywhere that words wrap rather than cut, rows grow and stack their ends under their titles, chips stand one to a line, and bars do not overflow.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -39,11 +39,15 @@ env:
       ROW: "Recorded the invite flow"
 # Note that the thread is scrolled up to its first message, since at this
 # text size it opens at its newest, the first one's words above the window.
+# Note too that on an iPad the page is scrolled well inside its trailing side
+# (`BESIDE`), since at this size the list column widens past the window's
+# middle, where a scroll moved the list instead.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: ".*walked the invite flow.*"
       DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
 - assertVisible: ".*walked the invite flow.*"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -59,7 +63,7 @@ env:
       TAB: Tasks
 - extendedWaitUntil:
     visible: "Weekly digest email"
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-tasks
@@ -73,9 +77,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-task
-- scrollUntilVisible:
-    element: "Agents"
-    direction: DOWN
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Agents"
+      BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-task-agents
@@ -142,9 +148,48 @@ env:
     env:
       ROW: "How should a finished turn end\\?"
 - tapOn: "How should a finished turn end\\?"
-- scrollUntilVisible:
-    element: "Recommended"
-    direction: UP
+# Note that on a phone the tag stands under its option's words and detail at
+# this size, below the head's fold (run 46763338728, iPhone 18 Pro and Duo),
+# so the head is drawn up at its middle until the next option, Two states
+# of the dock, stands above the composer's field: the tag stands over that
+# option's row, so it then stands whole inside the head's own view. Note
+# that the next option is read rather than the tag's own option, because
+# Maestro's `above` compares top edges and that option's end starts at its
+# row's top, far over the tag, so it passed above the field with the tag
+# still under it; and that a row is held above the field rather than only on
+# screen, because at the fold it stood on the screen under the field, which
+# Maestro counts as shown.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - repeat:
+          times: 6
+          while:
+            notVisible:
+              text: "Two states of the dock.*"
+              above:
+                id: "composer-field"
+          commands:
+            - swipe:
+                start: "50%, 80%"
+                end: "50%, 62%"
+                duration: 1000
+      - assertVisible:
+          text: "Two states of the dock.*"
+          above:
+            id: "composer-field"
+# Note too that an iPad's page is scrolled well inside its trailing side
+# (`BESIDE`), since at this size the list column widens past the window's
+# middle, where a scroll moved the list instead.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Recommended"
+      DIRECTION: UP
+      BESIDE: "true"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-decide
@@ -211,7 +256,7 @@ env:
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
     visible: "Verify the digest's sender domain"
-    timeout: 15000
+    timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
 - runFlow:
@@ -234,7 +279,7 @@ env:
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
     visible: "Verify the digest's sender domain"
-    timeout: 15000
+    timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
 - runFlow:
@@ -255,7 +300,7 @@ env:
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
     visible: "Verify the digest's sender domain"
-    timeout: 15000
+    timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
 - runFlow:

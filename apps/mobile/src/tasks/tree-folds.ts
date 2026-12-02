@@ -29,7 +29,6 @@ const FOLD = {
   PINNED: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED, "sidebarPinnedFolded"),
   FOLLOWING: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_FOLLOWING_FOLDED, "sidebarFollowingFolded"),
   TASKS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_TASKS_FOLDED, "sidebarTasksFolded"),
-  MANAGERS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_MANAGERS_FOLDED, "sidebarManagersFolded"),
   SECTIONS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_FOLDED_SECTIONS, "sidebarFoldedSections"),
   GROUPS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS, "sidebarFoldedGroups"),
   OPENED: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_OPENED_TASKS, "sidebarOpenedTasks"),
@@ -38,12 +37,10 @@ const FOLD = {
 /** No group folded, and no parent opened. */
 const NONE: readonly never[] = [];
 
-/** What the tree holds of its own reading: the groups folded shut, Managers among them, and the parents opened. */
+/** What the tree holds of its own reading: the groups folded shut and the parents opened. */
 export interface TreeHold {
   readonly folded: (group: TaskTreeGroup) => boolean;
   readonly setFolded: (group: TaskTreeGroup, folded: boolean) => void;
-  readonly managersFolded: boolean;
-  readonly setManagersFolded: (folded: boolean) => void;
   /** Whether My tasks stands folded, the sidebar's Tasks head, which folds the member's sections and the groups under it together. */
   readonly tasksFolded: boolean;
   readonly setTasksFolded: (folded: boolean) => void;
@@ -73,7 +70,6 @@ export function useTreeHold(): TreeHold {
   const [pinned, changePinned] = useDeviceFold(FOLD.PINNED, false);
   const [following, changeFollowing] = useDeviceFold(FOLD.FOLLOWING, false);
   const [tasks, changeTasks] = useDeviceFold(FOLD.TASKS, false);
-  const [managers, changeManagers] = useDeviceFold(FOLD.MANAGERS, false);
   const [sections, changeSections] = useDeviceFold(FOLD.SECTIONS, NONE);
   const [groups, changeGroups] = useDeviceFold(FOLD.GROUPS, NONE);
   const [opened, changeOpened] = useDeviceFold(FOLD.OPENED, NONE);
@@ -125,8 +121,6 @@ export function useTreeHold(): TreeHold {
   return {
     folded,
     setFolded,
-    managersFolded: managers,
-    setManagersFolded: (shut) => changeManagers(() => shut),
     tasksFolded: tasks,
     setTasksFolded: keepTasks,
     opened: openedSet,

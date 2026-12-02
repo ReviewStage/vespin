@@ -311,10 +311,17 @@ index 0f3d4634c3fcfb4361000f4266a9ad5be8aa822b..5c014b36ae491a7dc1a5f3aba22a311f
  /**
   * A list component that renders its children using a native SwiftUI `List`.
 diff --git a/build/swift-ui/List/index.js b/build/swift-ui/List/index.js
-index 35e91fc87448e062bc43cec99c3e82a8b2b517b5..9d743fc2bac2e3812a3d59203a38bb5f7072222c 100644
+index 35e91fc87448e062bc43cec99c3e82a8b2b517b5..5dd6fdf102f0f3999347ad37881c0e82d8e6d1f8 100644
 --- a/build/swift-ui/List/index.js
 +++ b/build/swift-ui/List/index.js
-@@ -10,7 +10,8 @@ function transformListProps(props) {
+@@ -1,5 +1,6 @@
+ import { jsx as _jsx } from "react/jsx-runtime";
+ import { requireNativeView } from 'expo';
++import { useRef } from 'react';
+ import { createViewModifierEventListener } from '../modifiers/utils';
+ import { ListForEach } from './ListForEach';
+ export { ListForEach } from './ListForEach';
+@@ -10,15 +11,32 @@ function transformListProps(props) {
          modifiers,
          ...modifiers ? createViewModifierEventListener(modifiers) : undefined,
          ...restProps,
@@ -323,7 +330,31 @@ index 35e91fc87448e062bc43cec99c3e82a8b2b517b5..9d743fc2bac2e3812a3d59203a38bb5f
 +        onEditingChange: ({ nativeEvent: { editing, selection } })=>props?.onEditingChange?.(editing, selection)
      };
  }
++// Whether two selections name the same rows in the same order.
++function sameSelection(a, b) {
++    if (a === b) return true;
++    if (a === undefined || b === undefined || a.length !== b.length) return false;
++    return a.every((value, index)=>value === b[index]);
++}
++// Counts every change of the selection React hands the list, so the native list takes each one, even one that returns to a value it held before (a tapped row handed back and then none) before SwiftUI read the first.
++function useSelectionRevision(selection) {
++    const last = useRef({ selection, revision: 0 });
++    if (!sameSelection(last.current.selection, selection)) {
++        last.current = { selection, revision: last.current.revision + 1 };
++    }
++    return last.current.revision;
++}
  /**
+  * A list component that renders its children using a native SwiftUI `List`.
+  */ export function List(props) {
+     const { children, ...nativeProps } = props;
++    const selectionRevision = useSelectionRevision(nativeProps.selection);
+     return /*#__PURE__*/ _jsx(ListNativeView, {
+         ...transformListProps(nativeProps),
++        selectionRevision,
+         children: children
+     });
+ }
 diff --git a/build/swift-ui/Toolbar/index.d.ts b/build/swift-ui/Toolbar/index.d.ts
 index aeb1191459d01444aadc4ccbc78d77592347a02b..a338ed8bcff89448528ff11efd8dfb79187e7865 100644
 --- a/build/swift-ui/Toolbar/index.d.ts
@@ -619,13 +650,15 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..474c462fe54f6aab8eedbc717f8fabda
                let url = URL(string: url),
                let data = try? Data(contentsOf: url),
 diff --git a/ios/ListView.swift b/ios/ListView.swift
-index bb93701e0b8b3e92d0e57490eedd8e0e5048ff7f..6deb490e1bfb0ec626fa760cdffdee49483121bb 100644
+index bb93701e0b8b3e92d0e57490eedd8e0e5048ff7f..5272dd651725a95f1d2436044617be4da519fbf7 100644
 --- a/ios/ListView.swift
 +++ b/ios/ListView.swift
-@@ -5,13 +5,17 @@ import SwiftUI
+@@ -5,13 +5,19 @@ import SwiftUI
  
  final class ListProps: UIBaseViewProps {
    @Field var selection: [Either<String, Double>]?
++  // How many times React changed the selection it hands the list, so a change that returns to an earlier value before SwiftUI reads the props, such as a row handed back and then none in two quick renders, still reaches the list's own selection, which comparing the selection alone would miss.
++  @Field var selectionRevision: Double = 0
 +  // Whether the list stands in edit mode, handed as a binding the system may write, so a two-finger drag down the rows can switch it on as Mail's does; nil leaves edit mode to the environment.
 +  @Field var editing: Bool?
    var onSelectionChange = EventDispatcher()
@@ -640,22 +673,24 @@ index bb93701e0b8b3e92d0e57490eedd8e0e5048ff7f..6deb490e1bfb0ec626fa760cdffdee49
  
    var body: some View {
      list
-@@ -21,7 +25,32 @@ struct ListView: ExpoSwiftUI.View {
+@@ -21,15 +27,40 @@ struct ListView: ExpoSwiftUI.View {
  
    @ViewBuilder
    private var list: some View {
 -    if props.selection != nil {
 +    if props.selection != nil, props.editing != nil {
-+      List(selection: $selection) {
-+        Children()
-+      }
+       List(selection: $selection) {
+         Children()
+       }
 +      .environment(\.editMode, $editMode)
-+      .onAppear {
-+        selection = Self.getHashableSetFromEither(props.selection)
+       .onAppear {
+         selection = Self.getHashableSetFromEither(props.selection)
 +        editMode = props.editing == true ? .active : .inactive
-+      }
-+      .onChange(of: props.selection) { newValue in
-+        selection = Self.getHashableSetFromEither(newValue)
+       }
+-      .onChange(of: props.selection) { newValue in
+-        selection = Self.getHashableSetFromEither(newValue)
++      .onChange(of: props.selectionRevision) { _ in
++        selection = Self.getHashableSetFromEither(props.selection)
 +      }
 +      .onChange(of: props.editing) { newValue in
 +        editMode = newValue == true ? .active : .inactive
@@ -671,10 +706,18 @@ index bb93701e0b8b3e92d0e57490eedd8e0e5048ff7f..6deb490e1bfb0ec626fa760cdffdee49
 +        handleEditingChange(editing: newMode == .active)
 +      }
 +    } else if props.selection != nil {
-       List(selection: $selection) {
-         Children()
++      List(selection: $selection) {
++        Children()
++      }
++      .onAppear {
++        selection = Self.getHashableSetFromEither(props.selection)
++      }
++      .onChange(of: props.selectionRevision) { _ in
++        selection = Self.getHashableSetFromEither(props.selection)
        }
-@@ -53,7 +82,25 @@ struct ListView: ExpoSwiftUI.View {
+       .onChange(of: selection) { newSelection in
+         handleSelectionChange(selection: newSelection)
+@@ -53,7 +84,25 @@ struct ListView: ExpoSwiftUI.View {
        }
        return nil
      }

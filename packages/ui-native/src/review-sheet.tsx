@@ -29,7 +29,8 @@ const REVIEW_SHEET_WORDS = { CANCEL: "Cancel" } as const;
  * its grabber, which drags to the whole: what the review says of the pull
  * request as its title ("Request changes"), where it goes and on which pull
  * request under it, the field for its words, and the one wide press named
- * for what it sends, dimmed until there are words and while it is out,
+ * for what it sends, dimmed while it is out and, unless its words are
+ * `optional`, until there are words,
  * Cancel under it; why the last send did not go stands over the press, its
  * words kept. What it says is laid from the sheet's top, so the half
  * height shows it all. Note that it stands in a host of its own, the size of
@@ -43,6 +44,7 @@ export function ReviewSheet({
   placeholder,
   send,
   busy,
+  optional = false,
   note,
   onSend,
   onDismiss,
@@ -57,6 +59,8 @@ export function ReviewSheet({
   readonly send: string;
   /** Whether a change is out, which holds the press. */
   readonly busy: boolean;
+  /** Whether it sends with no words, as a Comment does while the member's pending comments are what it publishes. */
+  readonly optional?: boolean | undefined;
   /** Why the last send did not go, in GitHub's words where it said some; the words stay in the field. */
   readonly note?: string | undefined;
   /** Sends the review with its words, trimmed. */
@@ -136,7 +140,7 @@ export function ReviewSheet({
                 label={send}
                 size={BUTTON_SIZE.LARGE}
                 wide
-                disabled={body === "" || busy}
+                disabled={(body === "" && !optional) || busy}
                 onPress={() => onSend(body)}
               />
               <Button

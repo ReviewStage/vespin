@@ -8,7 +8,7 @@
  * made here is drawn at once over the host's read (`VIEW_CHOICE_WRITE`),
  * under the id of the row standing in its place or one minted here, and a
  * workspace with none kept lists its Managers newest started first
- * (`DEFAULT_MANAGER_SORT`).
+ * (`DEFAULT_MANAGER_SORT`), and its DMs most recently moved first.
  */
 
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
@@ -25,9 +25,12 @@ export interface ManagerSortControl {
   readonly onSort: (sort: ManagerSort) => void;
 }
 
-/** The sort of `workspaceId`'s Managers, the account's, and the press that keeps another on the account; the default, holding no read, where no workspace's Managers are listed. */
-export function useManagerSort(workspaceId: string | undefined): ManagerSortControl {
+/** The sort of `workspaceId`'s Managers, the account's, and the press that keeps another on the account; `fallback` where none is kept, as the DMs list stands its rows most recently moved first, and where no workspace's Managers are listed, holding no read. */
+export function useManagerSort(
+  workspaceId: string | undefined,
+  fallback: ManagerSort = DEFAULT_MANAGER_SORT,
+): ManagerSortControl {
   const { value, choose } = useViewChoice(VIEW_CHOICE_KEY.MANAGER_SORT, workspaceId, SORT_REFUSED);
 
-  return { sort: Option.getOrElse(value, () => DEFAULT_MANAGER_SORT), onSort: choose };
+  return { sort: Option.getOrElse(value, () => fallback), onSort: choose };
 }

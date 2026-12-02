@@ -101,14 +101,14 @@ export interface TaskListView {
 }
 
 /** What the Tasks head says for Me, Following, and Anyone; a member's list is called by their name (the panel's `tasksHeadWords`). */
-export const TASKS_HEAD_WORDS = {
+const TASKS_HEAD_WORDS = {
   [ASSIGNED_TO.ME]: "My tasks",
   [ASSIGNED_TO.FOLLOWING]: "Tasks I follow",
   [ASSIGNED_TO.ANYONE]: "Everyone's tasks",
 } as const;
 
 /** What the Tasks head says for one teammate's list, by their name. */
-export function memberTasksHead(name: string): string {
+function memberTasksHead(name: string): string {
   return `${name}'s tasks`;
 }
 
@@ -739,7 +739,7 @@ export function unheldSubTaskParents(tasks: readonly TaskSummary[]): readonly st
 }
 
 /** `held`, each parent's count among `parents` read beside the service's on its row (`countBeside`). */
-export function servedCounts(
+function servedCounts(
   parents: readonly { readonly id: string; readonly subTasks?: ChildTaskCount | undefined }[],
   held: ReadonlyMap<string, ChildTaskCount>,
 ): ReadonlyMap<string, ChildTaskCount> {

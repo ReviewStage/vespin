@@ -110,6 +110,8 @@ export const GLYPH = {
   /** The Activity tab and place, which the Inbox's threads stand in, under a bell as Slack's Activity stands. */
   ACTIVITY: lucide(LUCIDE_SYMBOL.BELL),
   INBOX: lucide(LUCIDE_SYMBOL.INBOX),
+  /** The DMs tab and place, the reader's Managers and agents, under two speech bubbles as Slack's DMs stand. */
+  DMS: lucide(LUCIDE_SYMBOL.MESSAGES_SQUARE),
   TASK: lucide(LUCIDE_SYMBOL.LIST_TODO),
   SEARCH: system("magnifyingglass"),
   NEW_TASK: system("square.and.pencil"),

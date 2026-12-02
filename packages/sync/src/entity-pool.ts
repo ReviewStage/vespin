@@ -107,8 +107,15 @@
  * same transaction as its rows, as a mark of the collection's
  * (`SyncedCollection.mark`), rather than to the rows store, which hears
  * nothing of it.
+ *
+ * A kind may name the fields its reads filter by (`RowKind.indexed`), each
+ * indexed on its collection as the collection is made: in memory, and,
+ * where the kind is kept on disk, in its database too, as TanStack's
+ * persistence mirrors a collection's index, so a read by one of them finds
+ * its rows by the index rather than by reading every row kept.
  */
 
+import { BasicIndex } from "@tanstack/db";
 import {
   Deferred,
   Effect,
@@ -150,12 +157,17 @@ export interface StoredKind {
   readonly version: number;
 }
 
+/** A field a kind's rows are indexed by, read off the row as its collection's index reads it. */
+type IndexedField<Row extends object> = Parameters<RowCollection<Row, string>["createIndex"]>[0];
+
 /** A kind of row, as the client that reads it declares it. */
 export interface RowKind<Row extends object, Change> {
   /** The row's key, its entity id. */
   readonly key: (row: Row) => string;
   /** That its rows are kept on disk whole where the store has the account's database open; none keeps them in memory alone. */
   readonly stored?: StoredKind;
+  /** The fields its reads filter its rows by, each indexed on its collection, and in its database where it is kept on disk; none indexes nothing. */
+  readonly indexed?: readonly IndexedField<Row>[];
   /**
    * The row as `change` leaves it: a row, `ROW_GONE`, or `undefined` to leave
    * it alone; `row` is none where no read has answered the key.
@@ -1790,6 +1802,11 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
           Scope.provide(place.scope)(
             Effect.gen(function* () {
               const synced = yield* syncedCollection(kind.key, place.keep);
+
+              for (const field of kind.indexed ?? []) {
+                synced.collection.createIndex(field, { indexType: BasicIndex });
+              }
+
               // Note that every kind holds its drawn rows in a collection, made once with it, wherever its rows are held, so a screen whose query lays the writes over the kind's rows itself reads one overlay, as a phone whose database would not open reads its kind from memory.
               const drawn = yield* syncedCollection(kind.key);
 

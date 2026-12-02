@@ -48,6 +48,7 @@ import {
   rotationEffect,
   scrollContentBackground,
   scrollDismissesKeyboard,
+  scrollEdgeEffectStyle,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { searchTokens } from "@repo/features/search-tokens";
@@ -82,6 +83,7 @@ import {
   headerMenu,
   holdsPlace,
   rowHeard,
+  rowMinHeight,
   sideMargins,
   stackScrollEdge,
 } from "./interactions.js";
@@ -115,6 +117,7 @@ import {
   PRESS_SIZE,
   READING_WIDTH,
   ROW_INSET,
+  ROW_MIN_HEIGHT,
   SPACE,
 } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
@@ -244,6 +247,8 @@ type RowListProps = {
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
   /** Whether its rows stand still on the screen as rows land above them (`holdsPlace`), for a list that grows at its top while it is read, such as the Inbox. */
   readonly holdsRows?: boolean | undefined;
+  /** Whether a search field stands in the bar over it (`hideWhenScrolling` off), as a pull request's Find a file does, so its top edge is the system's hard one, which hides the rows scrolled under the field's glass where the soft one let their words show through in dark. */
+  readonly searchStands?: boolean | undefined;
   /**
    * The rows it lists, by their keys, first to last, newest first, where rows
    * land at its top while the reader reads further down, as a page of runs or
@@ -392,6 +397,7 @@ export function RowList({
   empty,
   onChooseStart,
   holdsRows = false,
+  searchStands = false,
   newAbove,
   children,
 }: RowListProps) {
@@ -503,12 +509,15 @@ export function RowList({
         ...(sidebar ? [] : listGround(colors)),
         onGeometryChange(({ width: next }) => setWidth(next)),
         ...(sides > 0 ? [sideMargins(sides)] : []),
+        // Note that a row stands on its own padding down to a press's height rather than on iOS 26's taller least row; the sidebar keeps the system's sidebar metrics.
+        ...(sidebar ? [] : [rowMinHeight(ROW_MIN_HEIGHT)]),
         // Note that a page's sections stand as close as the system lets them, since its small headers already part them.
         ...(look === LIST_LOOK.DETAIL ? [listSectionSpacing("compact")] : []),
         // Note that a scroll lowers the keyboard a search raised, as the system's own lists of results do.
         scrollDismissesKeyboard("immediately"),
         // Note that the stack's bar follows the list, so a tab root's large title collapses as it scrolls. Its top edge effect is the system's automatic one, as the HIG asks: soft where nothing pins, and the more opaque edge under a plain list's pinned section header, which the system draws attached to the bar, as Contacts' and Music's are. A forced soft edge left a pinned header standing over the rows under it.
         stackScrollEdge(),
+        ...(searchStands ? [scrollEdgeEffectStyle("hard", "top")] : []),
         ...(holds ? [holdsPlace()] : []),
         ...(newAbove === undefined ? [] : [landed.scroll]),
         ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),
@@ -766,7 +775,16 @@ function progressKey({ done, total }: SectionProgress): number {
   return ((done + total) * (done + total + 1)) / 2 + total;
 }
 
-/** A section's header: its title, and in a caption its count, then at its trailing end its fold chevron where it folds, as its look (`SECTION_LOOK`) stands them. */
+/**
+ * A section's header: its title, and in a caption its count, then at its
+ * trailing end its fold chevron where it folds, as its look
+ * (`SECTION_LOOK`) stands them. Past the accessibility sizes its title takes
+ * the header's whole width, and its count and chevron stand on a line under
+ * it, as a row's end stands under its title there, so a narrow column wraps
+ * the title between its words rather than breaking one letter by letter
+ * ("Man/ager/s"); a head in the system's sidebar list stands its count
+ * under its title too (`countUnder`), the system drawing its chevron.
+ */
 function GroupHeader({
   title,
   count,
@@ -781,6 +799,7 @@ function GroupHeader({
   look,
   sidebar,
   folded,
+  endRoom,
 }: {
   readonly title: string;
   readonly count: number | undefined;
@@ -796,6 +815,8 @@ function GroupHeader({
   /** Whether it heads a section of the system's sidebar list, which sets its words in the system's own sidebar header and draws the fold's chevron itself. */
   readonly sidebar: boolean;
   readonly folded: boolean | undefined;
+  /** Whether a + stands over the header's trailing end (`ListSection`), whose room the line under the title keeps clear past the accessibility sizes. */
+  readonly endRoom: boolean;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
@@ -878,17 +899,78 @@ function GroupHeader({
   // Note that at an accessibility size a sidebar head's count stands under its title, as a row's end stands under its title there, so the title keeps the room its words wrap in rather than breaking a word letter by letter.
   const countUnder = sidebar && stacked;
 
+  const chevronMark =
+    folded === undefined ? null : (
+      <Image
+        {...glyphImage(GLYPH.UNFOLDED)}
+        size={chevron}
+        color={colors.TEXT_MUTED}
+        modifiers={[
+          rotationEffect(folded ? FOLD_TURN.FOLDED : FOLD_TURN.OPEN),
+          ...(reduceMotion ? [] : [animation(Animation.default, folded)]),
+        ]}
+      />
+    );
+
+  const toned =
+    mark === undefined ? null : (
+      <ToneGlyph glyph={mark.symbol} tone={mark.tone} textStyle={textStyle} hidden />
+    );
+
+  const whole = [
+    SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+    accessibilityElement("combine"),
+    accessibilityAddTraits(["isHeader"]),
+  ];
+
+  if (stacked && !sidebar) {
+    // Note that the line under the title starts where the title does, past what leads it, and stands as tall as the + over its end, so the + never reaches up beside the title's last line.
+    const under =
+      leadColumn !== undefined
+        ? leadWidth + SPACE.ROW
+        : lead === null
+          ? 0
+          : glyphSize + GLYPH_GAP.REGULAR;
+
+    const endLine = toned !== null || figures !== null || chevronMark !== null || endRoom;
+
+    // Note that the stacked header takes the column's whole width, as the row it stands in does, so its press answers across its blank run even with no line under its title, and its title wraps at that width.
+    return (
+      <VStack
+        alignment="leading"
+        spacing={SPACE.TIGHT}
+        modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }), ...whole]}
+      >
+        <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE.ROW}>
+          {leadColumn === undefined ? (
+            lead
+          ) : (
+            <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
+          )}
+          {words}
+        </HStack>
+        {endLine ? (
+          <HStack
+            spacing={GLYPH_GAP.REGULAR}
+            modifiers={[
+              padding({ leading: under, trailing: endRoom ? ADD_TARGET.WIDTH : 0 }),
+              frame({ minHeight: endRoom ? ADD_TARGET.HEIGHT : 0 }),
+            ]}
+          >
+            {toned}
+            {figures}
+            <Spacer />
+            {chevronMark}
+          </HStack>
+        ) : null}
+      </VStack>
+    );
+  }
+
   // Note that the header's whole row takes a press, its blank run after the count among it, since a plain button otherwise answers only where it draws.
   // Note that the header is heard as one heading, its title and count together, so VoiceOver's Headings rotor moves from section to section.
   return (
-    <HStack
-      spacing={GLYPH_GAP.REGULAR}
-      modifiers={[
-        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        accessibilityElement("combine"),
-        accessibilityAddTraits(["isHeader"]),
-      ]}
-    >
+    <HStack spacing={GLYPH_GAP.REGULAR} modifiers={whole}>
       {/* Note that over rows on a lead column, what leads the title stands centered in that column and the title past it where a row's title starts, so a header's icon and words line up with its rows' marks and titles at every text size; a header with no mark, such as My tasks, keeps the column empty, so its title still starts where its rows' do. */}
       <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE.ROW}>
         {leadColumn === undefined ? (
@@ -905,25 +987,13 @@ function GroupHeader({
           words
         )}
       </HStack>
-      {mark === undefined ? null : (
-        <ToneGlyph glyph={mark.symbol} tone={mark.tone} textStyle={textStyle} hidden />
-      )}
+      {toned}
       {/* Note that a sidebar head's count stands at its end, in the trailing column its rows' counts stand in, before its + and the system's chevron, as Notes counts a folder before its chevron. */}
       {sidebar ? <Spacer /> : null}
       {countUnder ? null : figures}
       {sidebar ? null : <Spacer />}
       {/* Note that the fold chevron stands at the header's trailing end, as Mail's mailboxes, Files' sidebar and Reminders' groups fold, and as a parent row's disclosure stands its own. It is one glyph turned as the section folds, as Mail turns its own, so the turn reads as motion and no frame of it stands between two glyphs, where swapping the open glyph for the folded one crossfaded them. */}
-      {folded === undefined ? null : (
-        <Image
-          {...glyphImage(GLYPH.UNFOLDED)}
-          size={chevron}
-          color={colors.TEXT_MUTED}
-          modifiers={[
-            rotationEffect(folded ? FOLD_TURN.FOLDED : FOLD_TURN.OPEN),
-            ...(reduceMotion ? [] : [animation(Animation.default, folded)]),
-          ]}
-        />
-      )}
+      {chevronMark}
     </HStack>
   );
 }
@@ -1151,6 +1221,8 @@ export function ListSection({
 
   // Note that a header holding none shows no count, as Mail's groups stand, rather than a 0 beside its title.
   const shown = count === 0 ? undefined : count;
+  const words = more ?? act;
+  const loneAdd = add !== undefined && words === undefined;
 
   const label =
     title === undefined ? undefined : (
@@ -1169,6 +1241,7 @@ export function ListSection({
         sidebar={sidebar}
         // Note that in the system's sidebar list the system draws the fold's chevron itself (`isExpanded`), so the head draws none.
         folded={folds && !sidebar ? folded : undefined}
+        endRoom={loneAdd && stacked && !sidebar}
       />
     );
 
@@ -1228,8 +1301,7 @@ export function ListSection({
       <HStack modifiers={[dropLink(onDropLink)]}>{pressed}</HStack>
     );
 
-  // Note that a lone + stands over the header's trailing end rather than beside it, so its 44 pt target lays out nothing and the header keeps its title's height, as a section with no + does; a press is taken across the whole of the overlay's own frame, where a target padded back to its glyph's height answered only inside it. The header keeps the +'s width clear at its end, so a long title or count at a large text size wraps before it rather than running under it. A section with words beside its +, such as Show all, stands them in a row after the header, since their width is the words'.
-  const words = more ?? act;
+  // Note that a lone + stands over the header's trailing end rather than beside it, so its 44 pt target lays out nothing and the header keeps its title's height, as a section with no + does; a press is taken across the whole of the overlay's own frame, where a target padded back to its glyph's height answered only inside it. The header keeps the +'s width clear at its end, so a long title or count at a large text size wraps before it rather than running under it. Past the accessibility sizes the + stands at the end of the line under the title, which keeps its room (`GroupHeader`'s `endRoom`), so the title has the whole width to wrap in. A section with words beside its +, such as Show all, stands them in a row after the header, since their width is the words'.
 
   // Note that in the system's sidebar list the + stands after the head's count, in a slot every counted head keeps, the + or its room alike, so the counts, the +s and the system's chevrons each stand in one column down the sidebar, as Mail's counts stand; at an accessibility size, where the count stands under the title, a head with no + keeps no room for one.
   // Note too that the + stands over its room rather than in the row, as the lone + stands elsewhere, so its 44 pt target lays out nothing and a head with a + stands as tall as one without.
@@ -1256,9 +1328,11 @@ export function ListSection({
       </HStack>
     ) : add === undefined && words === undefined ? (
       dropped
-    ) : words === undefined && add !== undefined ? (
-      <Overlay alignment="trailing">
-        <HStack modifiers={[padding({ trailing: ADD_TARGET.WIDTH })]}>{dropped}</HStack>
+    ) : loneAdd ? (
+      <Overlay alignment={stacked ? "bottomTrailing" : "trailing"}>
+        <HStack modifiers={[padding({ trailing: stacked ? 0 : ADD_TARGET.WIDTH })]}>
+          {dropped}
+        </HStack>
         <Overlay.Content>
           <SectionAddButton add={add} />
         </Overlay.Content>

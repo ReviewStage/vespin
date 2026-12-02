@@ -185,6 +185,7 @@ export const keptTasksFilterSchema = Schema.Struct({
   status: Schema.optionalKey(Schema.Array(Schema.Literals(Object.values(TASK_STATUS)))),
   priority: Schema.optionalKey(Schema.Array(Schema.Literals(TASK_PRIORITY_ORDER))),
   assignee: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
+  manager: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
   creator: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
   follower: Schema.optionalKey(Schema.Array(Schema.String)),
   madeBy: Schema.optionalKey(Schema.Array(Schema.Literals(TASK_MAKER_ORDER))),
@@ -212,6 +213,7 @@ export const tasksListFoldsSchema = Schema.Struct({
   priority: Schema.optionalKey(Schema.Array(Schema.Literals(TASK_PRIORITY_ORDER))),
   repository: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
   assignee: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
+  manager: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
   creator: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
 });
 

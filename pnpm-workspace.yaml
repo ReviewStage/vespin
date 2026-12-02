@@ -15,7 +15,7 @@ catalog:
   react: 19.2.8
   react-dom: 19.2.8
   ws: 8.21.3
-  ai: 7.0.186
+  ai: 7.0.187
   drizzle-orm: 1.0.0-rc.4
   drizzle-kit: 1.0.0-rc.4
   vitest: 5.1.2
@@ -43,8 +43,8 @@ catalog:
   "@fontsource-variable/geist": 5.3.0
   "@fontsource-variable/geist-mono": 5.3.0
   "@sentry/esbuild-plugin": 5.4.1
-  "@sentry/node": 11.7.0
-  "@sentry/profiling-node": 11.7.0
+  "@sentry/node": 11.9.0
+  "@sentry/profiling-node": 11.9.0
   "@tailwindcss/node": 4.3.5
   "@tailwindcss/vite": 4.3.5
   "@tanstack/db": 1.0.0-rc.1.5
@@ -57,7 +57,7 @@ catalog:
   "@tanstack/db-sqlite-persistence-core": 1.0.0-rc.1.5
   "@tanstack/expo-db-sqlite-persistence": 1.0.0-rc.1.5
   "@tanstack/react-db": 1.0.0-rc.1.5
-  "@tanstack/react-query": 5.106.1
+  "@tanstack/react-query": 5.108.4
   "@types/hast": 3.0.5
   "@types/mdast": 4.0.4
   "@types/pg": 8.23.1
@@ -326,8 +326,14 @@ patchedDependencies:
 # family's weight a step heavier under Bold Text (`font` reading SwiftUI's
 # `legibilityWeight`, in a modifier and in a joined Text alike), since Bold
 # Text thickens the system's faces on its own but never an embedded one, such
-# as the app's Geist. And it keeps each item of a recycled `List.ForEach` in
-# the pooled slot it held while it stays in the window, however its index or
+# as the app's Geist. And it has a `List` take every selection React hands
+# it, however soon one returns to an earlier value (`selectionRevision`,
+# counted in `build/swift-ui/List/index.js`, which `ios/ListView.swift` takes
+# the selection on), because comparing the selection alone missed a pick
+# list's echo, the row tapped and then none landing in one pass, so the row
+# stood selected natively and a tap that ticked it again reached nothing
+# (STAG-8936, `share-page.yaml`). And it keeps each item of a recycled
+# `List.ForEach` in the pooled slot it held while it stays in the window, however its index or
 # the pool's size moves (`assignSlotIds` in `build/recycling/`), handing the
 # slots to native in their ids' order, so no slot that stayed is ever moved and
 # detached, with native finding a row's slot by its key (the pool's
@@ -344,8 +350,9 @@ patchedDependencies:
 # 58.0.29 changes none of the files it patches. Delete it when an `@expo/ui`
 # release offers a tinted image, a layered one, a photo and an emoji a menu
 # keeps, a catalog image and inks on an empty state, a list's edit mode as a
-# binding, a toolbar spacer, a custom face that answers Bold Text, and
-# recycled rows that keep their slots by item.
+# binding, a toolbar spacer, a custom face that answers Bold Text, a list
+# that takes every selection handed it, and recycled rows that keep their
+# slots by item.
   "@expo/ui@58.0.27": patches/@expo__ui@58.0.27.patch
 #
 # `@shopify/flash-list` 2.3.2 keeps a reader's place as rows above them change

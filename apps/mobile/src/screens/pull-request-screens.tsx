@@ -40,6 +40,7 @@ import {
   checksCountOf,
   checksSummaryOf,
   conversationCount,
+  DISCARD_REVIEW_WORDS,
   descriptionFolds,
   isLivePullRequest,
   isMergeWrite,
@@ -57,6 +58,7 @@ import {
   PULL_REQUEST_STATE_LABEL,
   PULL_REQUEST_TITLE_WORDS,
   type PullRequestStateAction,
+  pendingCommentsWords,
   pullRequestStateActions,
   QUEUE_WARNING,
   QUEUED_LABEL,
@@ -66,6 +68,7 @@ import {
   REVIEW_SUBMIT_WORDS,
   REVIEW_WORDS,
   reviewersOf,
+  reviewSubmitLead,
   STACK_WORDS,
   stackPlaceOf,
   THREAD_ACT_WORDS,
@@ -86,8 +89,10 @@ import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
 import { answerFailed, landedAnswer } from "@repo/host/app-state-reads";
 import {
   askForName,
+  BAR_PRESS_LOOK,
   BAR_TITLE,
   BUZZ,
+  barPress,
   buzz,
   CHECK_SUMMARY_LOOK,
   ConfirmAsk,
@@ -601,7 +606,7 @@ interface StateChange {
 /** The heading of a pull request's description, as the task page heads its own. */
 const DESCRIPTION_WORDS = "Description";
 
-/** A review that asks for its words: what it says of the pull request, and the field's prompt. Note that every review the phone sends holds no comments on lines, so GitHub asks words of a Comment as of Request changes. */
+/** A review that asks for its words: what it says of the pull request, and the field's prompt. Note that GitHub asks words of a Comment as of Request changes unless it publishes the member's pending comments, where the sheet takes a Comment with none (`optional`). */
 const REVIEW_ASKS = {
   [REVIEW_EVENT.REQUEST_CHANGES]: { placeholder: REVIEW_SUBMIT_WORDS.CHANGES_PLACEHOLDER },
   [REVIEW_EVENT.COMMENT]: { placeholder: "Write your review comment" },
@@ -625,31 +630,53 @@ interface ReviewWriting {
  * press, then Request changes… and Comment…, which open the sheet for
  * their words (`onWords`). It stands at the bar's trailing end, a dimmed
  * button rather than the menu while a change is out, since the bar's menu
- * draws no change to its `disabled` once shown.
+ * draws no change to its `disabled` once shown. Either stands as the bar's
+ * prominent press, filled in copper, since the bar's plain glass left
+ * the page's one act all but unseen (STAG-8906). While the member holds a
+ * pending review, it names how many comments wait ("Review · 2"), heard in
+ * words, and its menu ends in Discard pending review…, which asks first
+ * (`onDiscard`), as the panel's Finish your review offers Discard.
  */
 function ReviewBar({
   busy,
+  pending,
   onApprove,
   onWords,
+  onDiscard,
 }: {
   readonly busy: boolean;
+  /** How many comments the member's pending review holds. */
+  readonly pending: number;
   readonly onApprove: () => void;
   readonly onWords: (event: WordedReview) => void;
+  /** Asks to discard the member's pending review; none while they hold none. */
+  readonly onDiscard: (() => void) | undefined;
 }) {
+  const look = barPress(BAR_PRESS_LOOK.PROMINENT, useColors());
+
+  const label =
+    pending === 0 ? REVIEW_SUBMIT_WORDS.REVIEW : `${REVIEW_SUBMIT_WORDS.REVIEW} · ${pending}`;
+
+  const heard =
+    pending === 0
+      ? REVIEW_SUBMIT_WORDS.REVIEW
+      : `${REVIEW_SUBMIT_WORDS.REVIEW}, ${pendingCommentsWords(pending)}`;
+
   return (
     <Stack.Toolbar placement="bottom">
       <Stack.Toolbar.Spacer />
       {busy ? (
         <Stack.Toolbar.Button
+          {...look}
           disabled
-          accessibilityLabel={REVIEW_SUBMIT_WORDS.REVIEW}
+          accessibilityLabel={heard}
           onPress={() => undefined}
         >
-          {REVIEW_SUBMIT_WORDS.REVIEW}
+          {label}
         </Stack.Toolbar.Button>
       ) : (
-        <Stack.Toolbar.Menu accessibilityLabel={REVIEW_SUBMIT_WORDS.REVIEW}>
-          <Stack.Toolbar.Label>{REVIEW_SUBMIT_WORDS.REVIEW}</Stack.Toolbar.Label>
+        <Stack.Toolbar.Menu {...look} accessibilityLabel={heard}>
+          <Stack.Toolbar.Label>{label}</Stack.Toolbar.Label>
           <Stack.Toolbar.MenuAction onPress={onApprove}>
             {REVIEW_EVENT_WORDS[REVIEW_EVENT.APPROVE]}
           </Stack.Toolbar.MenuAction>
@@ -659,6 +686,11 @@ function ReviewBar({
           <Stack.Toolbar.MenuAction onPress={() => onWords(REVIEW_EVENT.COMMENT)}>
             {`${REVIEW_EVENT_WORDS[REVIEW_EVENT.COMMENT]}…`}
           </Stack.Toolbar.MenuAction>
+          {onDiscard === undefined ? null : (
+            <Stack.Toolbar.MenuAction destructive onPress={onDiscard}>
+              {DISCARD_REVIEW_WORDS.MENU}
+            </Stack.Toolbar.MenuAction>
+          )}
         </Stack.Toolbar.Menu>
       )}
     </Stack.Toolbar>
@@ -851,6 +883,15 @@ function PullRequestPage({
   const pullRequest = landedAnswer(parts.pullRequest)?.pullRequest ?? undefined;
   const checks = landedAnswer(parts.checks)?.pullRequest?.checks;
   const conversation = landedAnswer(parts.conversation)?.pullRequest ?? undefined;
+  // The member's own pending review, and how many comments submitting it publishes, as the panel counts them.
+  const pendingReview = conversation?.pendingReview ?? null;
+  const pendingCount = pendingReview?.comments ?? 0;
+  // The pull request whose Discard pending review stands asked about.
+  const [discarding, setDiscarding] = useState<PullRequestKey | undefined>(undefined);
+
+  const discardAsks =
+    discarding !== undefined && sameKey(discarding, key) && pendingReview !== null;
+
   const methods = pullRequest?.merging?.methods ?? [];
   // Note that the method chosen stands while the repository still allows it, else the first it allows, as the panel's does.
   const method = chosen !== undefined && methods.includes(chosen) ? chosen : methods[0];
@@ -893,6 +934,9 @@ function PullRequestPage({
   useEffect(() => {
     if (closing !== undefined && !closeAsks) setClosing(undefined);
   }, [closing, closeAsks]);
+  useEffect(() => {
+    if (discarding !== undefined && !discardAsks) setDiscarding(undefined);
+  }, [discarding, discardAsks]);
 
   // Note that a Close that acted at once offers Reopen as its Undo, as the panel's toast does, since it can be taken back; one that may leave the queue asks first instead, since reopening does not queue it again.
   const close = () =>
@@ -1043,6 +1087,8 @@ function PullRequestPage({
       {pullRequest === undefined ? null : (
         <ReviewBar
           busy={writes.pending !== undefined}
+          pending={pendingCount}
+          onDiscard={pendingReview === null ? undefined : () => setDiscarding(key)}
           onApprove={() =>
             void writes.write({
               action: PULL_REQUEST_ACTION.SUBMIT_REVIEW,
@@ -1424,8 +1470,13 @@ function PullRequestPage({
           key={writing.opening}
           presented
           title={REVIEW_EVENT_WORDS[writing.event]}
-          lead={`#${key.number} ${title ?? ""} · ${REVIEW_SUBMIT_WORDS.LEAD}`}
-          placeholder={REVIEW_ASKS[writing.event].placeholder}
+          lead={`#${key.number} ${title ?? ""} · ${reviewSubmitLead(pendingCount)}`}
+          optional={writing.event === REVIEW_EVENT.COMMENT && pendingCount > 0}
+          placeholder={
+            writing.event === REVIEW_EVENT.COMMENT && pendingCount > 0
+              ? REVIEW_SUBMIT_WORDS.OPTIONAL_PLACEHOLDER
+              : REVIEW_ASKS[writing.event].placeholder
+          }
           send={REVIEW_EVENT_WORDS[writing.event]}
           busy={writes.pending !== undefined}
           note={
@@ -1455,6 +1506,19 @@ function PullRequestPage({
           if (asked !== undefined && asks) void writes.write(asked.request);
         }}
         onDismiss={() => setAsked(undefined)}
+      />
+      <ConfirmAsk
+        title={DISCARD_REVIEW_WORDS.QUESTION}
+        message={DISCARD_REVIEW_WORDS.MESSAGE}
+        act={DISCARD_REVIEW_WORDS.ACT}
+        destructive
+        presented={discardAsks}
+        onAct={() => {
+          setDiscarding(undefined);
+
+          if (discardAsks) void writes.write({ action: PULL_REQUEST_ACTION.DISCARD_REVIEW });
+        }}
+        onDismiss={() => setDiscarding(undefined)}
       />
       <ConfirmAsk
         title={CLOSE_WORDS.QUESTION}

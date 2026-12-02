@@ -70,6 +70,7 @@ import {
   BILLING,
   type CommentPart,
   EDITED_AT,
+  FAKE_MANAGER,
   type FakeService,
   fakeService,
   followSettled,
@@ -2610,6 +2611,39 @@ it.effect(
         [undefined],
       );
       assert.equal(openAssignee(), undefined);
+    }),
+);
+
+it.effect(
+  "a plan's Manager set on the service lands in the list and the open document by its name and face, and null puts it under none",
+  () =>
+    Effect.gen(function* () {
+      const invites = task(INVITES, "Teammate invitations", "# Teammate invitations", 10);
+      const { call, last, listed, openTask, description } = yield* subject(fakeService([invites]));
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+      yield* openTask(INVITES);
+      const rollout = { agentId: "00000000-0000-4000-8000-00000000aaaa", ...FAKE_MANAGER };
+
+      const managed = yield* call("TASKS_SET_STANDING", {
+        taskId: INVITES,
+        managerAgentId: rollout.agentId,
+        manager: rollout,
+      });
+
+      assert.deepEqual(managed, true);
+      assert.deepEqual(
+        last()?.tasks.map((each) => each.manager),
+        [rollout],
+      );
+      assert.deepEqual(description(INVITES)?.manager, rollout);
+
+      yield* call("TASKS_SET_STANDING", { taskId: INVITES, managerAgentId: null });
+      assert.deepEqual(
+        last()?.tasks.map((each) => each.manager),
+        [undefined],
+      );
+      assert.equal(description(INVITES)?.manager, undefined);
     }),
 );
 

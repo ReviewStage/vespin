@@ -528,8 +528,11 @@ export const taskUpdateRequestSchema = EffectSchema.Struct({
 
 export type TaskUpdateRequest = typeof taskUpdateRequestSchema.Type;
 
-/** What a change of where a task stands names: its status, its priority, who it is assigned to (null for no one), or any of them. */
-export type TaskStanding = Pick<TaskUpdateRequest, "status" | "priority" | "assigneeId">;
+/** What a change of where a task stands names: its status, its priority, who it is assigned to (null for no one), the Manager it is under (null for none), or any of them. */
+export type TaskStanding = Pick<
+  TaskUpdateRequest,
+  "status" | "priority" | "assigneeId" | "managerAgentId"
+>;
 
 /** Whether a block change adds the block or takes it away. */
 export const TASK_BLOCK_CHANGE = {

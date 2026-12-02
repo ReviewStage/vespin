@@ -47,8 +47,9 @@ import { MANAGER_FACE_SIZE, ManagerFace } from "./manager-face.js";
  * Enter presses the first found. With nothing searched the Characters tab
  * offers Recent, the faces this window picked last in the colors they were
  * picked in, then every character; the Icons tab the section picker's
- * glyphs, Suggested then every other by name (`IconPickerGlyphs`), Lucide
- * loaded the first time they are shown; the Emoji tab every emoji under its
+ * glyphs, Suggested, led by the face's own glyph in its color where it
+ * wears one, then every other by name (`IconPickerGlyphs`), Lucide loaded
+ * the first time they are shown; the Emoji tab every emoji under its
  * Unicode group, loaded the first time it is shown.
  *
  * A character is drawn in gray but the one chosen, in its color, as a

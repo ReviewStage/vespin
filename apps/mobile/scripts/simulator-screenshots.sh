@@ -144,8 +144,11 @@ simulator_is_ipad() {
 }
 
 # Prints `false` where the simulator of udid `$1` has no Dynamic Island, by
-# its device type as `simulator_is_ipad` reads it: an iPad, an iPhone SE, or
-# an iPhone of the "e" line, which keep a notch; else `true`. Note that the
+# its device type as `simulator_is_ipad` reads it: an iPad, an iPhone SE, an
+# iPhone of the "e" line, which keep a notch, or the iPhone Duo, whose folded
+# window stands its status in a rail at its side with no island, so a long
+# press where the island would stand opened the Lock Screen's wallpaper
+# instead (live-activity, run 46763338728); else `true`. Note that the
 # iPhones before the 14 Pro have none either, but no lane runs one.
 simulator_has_island() {
     xcrun simctl list devices --json |
@@ -154,7 +157,7 @@ simulator_has_island() {
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
           const found = Object.values(devices).flat().find((device) => device.udid === udid);
           const type = found?.deviceTypeIdentifier ?? "";
-          process.stdout.write(String(!/\.iPad|\.iPhone-SE|\.iPhone-\d+e$/.test(type)));
+          process.stdout.write(String(!/\.iPad|\.iPhone-SE|\.iPhone-\d+e$|Duo/.test(type)));
         ' "$1"
 }
 
@@ -176,10 +179,26 @@ APPEARANCES=(light dark)
 # minute, so this script runs as few `maestro test`s as it can.
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 
-# Boots the simulator `$1` and hands it the app.
+# A suite is taken as hung once its Maestro log has said nothing for this
+# many seconds, once Maestro logs the simulator unreachable, or once one flow
+# has run this long. Note that the XCUITest driver can stop answering in the
+# middle of a flow, and Maestro then waits on it with no clock of its own: an
+# iPad's driver never answered the `isScreenStatic` after a tap, Maestro said
+# "Device became unreachable" seven minutes in and waited on, and the lane
+# stood 46 minutes until the job was canceled (run 46822594837). A healthy
+# log goes no more than a minute or two quiet, its longest wait two minutes
+# (inbox.yaml's Quick Look), so five minutes' silence is a hang; and the
+# slowest flow that passed ran 20 minutes on a loaded runner (agent.yaml, run
+# 46763338728), so the flow's own clock stops at 45.
+MAESTRO_SILENT_SECONDS=300
+MAESTRO_FLOW_SECONDS=2700
+
+# Boots the simulator `$1`, hands it the app, and warms its notification
+# stack (`warm_notifications`).
 prepare_simulator() {
     xcrun simctl bootstatus "$1" -b
     xcrun simctl install "$1" "$app"
+    warm_notifications "$1"
 }
 
 # Sets the simulator `$1`'s appearance to `$2`. Note that the simulator's own
@@ -189,23 +208,51 @@ set_appearance() {
     xcrun simctl ui "$1" appearance "$2"
 }
 
-# Lets the app notify on the simulator `$1`. Note that Maestro's
-# `permissions: notifications: allow` sets nothing: Maestro 2.12.1 leaves
-# notifications out of what it hands its pinned applesimutils, so `simctl
-# push` is refused ("Source is not authorized"). Its applesimutils, or one on
-# the path, is called here instead.
+# Sets the app's notification permission on the simulator `$1` to `$2`
+# (`YES`, or `unset` for one never asked). Note that Maestro's
+# `permissions: notifications: allow` grants nothing ahead: Maestro 2.12.1
+# leaves notifications out of what it hands its pinned applesimutils, and
+# only has its iOS driver tap the prompt's Allow once it rises, so `simctl
+# push` is refused ("Source is not authorized"), and `simctl privacy` names no
+# notifications service. Its applesimutils, or one on the path, is called
+# here instead.
 #
 # Note that Maestro unpacks its applesimutils under ~/.maestro/deps only as
 # its command line starts, so a run of the notification flow alone, with no
 # other flow before it, starts Maestro once here for it.
-allow_notifications() {
+set_notifications() {
     local applesimutils="$HOME/.maestro/deps/applesimutils"
     [[ -x "$applesimutils" ]] || maestro --version >/dev/null
     [[ -x "$applesimutils" ]] || applesimutils=$(command -v applesimutils) || {
-        echo "error: no applesimutils to let the app notify; Maestro's install keeps one under ~/.maestro/deps" >&2
+        echo "error: no applesimutils to set the app's notifications; Maestro's install keeps one under ~/.maestro/deps" >&2
         return 1
     }
-    "$applesimutils" --byId "$1" --bundle "$bundle_id" --setPermissions notifications=YES
+    "$applesimutils" --byId "$1" --bundle "$bundle_id" --setPermissions "notifications=$2"
+}
+
+# Lets the app notify on the simulator `$1`.
+allow_notifications() {
+    set_notifications "$1" YES
+}
+
+# Warms the notification stack of the simulator `$1`, booted and holding the
+# app: the app is let notify and handed one push, then installed afresh with
+# its permission unset, as a fresh install stands. Note that on the first
+# suite after a boot, usernotificationsd never answered the app's first read
+# of its notification settings, so light's sign-in.yaml drew no ask, while
+# the same read answered in dark, after the notification rounds had pushed
+# to the app (STAG-8992). The push here has the daemon serve the app once
+# before any flow reads it. A push that fails is only said, since the suite
+# can still pass without it.
+warm_notifications() {
+    echo "==> warming the notification stack at $(date -u +%H:%M:%S)" >&2
+    if ! { allow_notifications "$1" &&
+        xcrun simctl push "$1" "$bundle_id" "$APP_DIRECTORY/maestro/notification/ask.apns"; }; then
+        echo "warning: no push reached the app; its notification stack is not warmed" >&2
+    fi
+    xcrun simctl uninstall "$1" "$bundle_id" || true
+    xcrun simctl install "$1" "$app" || return 1
+    set_notifications "$1" unset
 }
 
 # Runs the Maestro flow or flows at `$3` on the simulator `$1`, its output
@@ -248,15 +295,58 @@ run_suite() {
         printf '  - %s\n' "${named[@]}" >>"$2/flows.yaml"
         config=(--config "$2/flows.yaml")
     fi
-    maestro --udid "$1" test \
-        ${config[@]+"${config[@]}"} \
-        --env "FLOATING_TABS=$floating_tabs" \
-        --env "DYNAMIC_ISLAND=$dynamic_island" \
-        --test-output-dir "$2" \
-        --debug-output "$2/debug" \
-        --flatten-debug-output \
-        --format junit --output "$2/report.xml" \
-        "$APP_DIRECTORY/maestro"
+    mkdir -p "$2"
+    # Note that Maestro runs in the background under `watch_suite`, its
+    # console kept beside its output as well as printed, since the console
+    # alone says each flow as it finishes, which a rerun after a hang reads.
+    # Note too that Maestro and the `tee` that keeps its console run as one
+    # background pipeline, which is waited on whole, so the console is
+    # written out to its last line before anything reads it.
+    {
+        maestro --udid "$1" test \
+            ${config[@]+"${config[@]}"} \
+            --env "FLOATING_TABS=$floating_tabs" \
+            --env "DYNAMIC_ISLAND=$dynamic_island" \
+            --test-output-dir "$2" \
+            --debug-output "$2/debug" \
+            --flatten-debug-output \
+            --format junit --output "$2/report.xml" \
+            "$APP_DIRECTORY/maestro" 2>&1 | tee "$2/console.log"
+    } &
+    local suite=$! watcher status=0
+    watch_suite "$suite" "$2" "$1" &
+    watcher=$!
+    wait "$suite" || status=$?
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    return "$status"
+}
+
+# Watches the suite Maestro runs as the process `$1` on the simulator `$3`,
+# its output under `$2`, and stops it once it hangs (`MAESTRO_SILENT_SECONDS`
+# and `MAESTRO_FLOW_SECONDS`), naming the flow it hung in, as Maestro's log
+# names it, in `$2/hung`. Maestro and the `xcodebuild` that runs its driver on
+# that simulator are stopped; the reboot after it stops the driver itself.
+watch_suite() {
+    local log="$2/debug/maestro.log" flow="" current started=$SECONDS quiet
+    while kill -0 "$1" 2>/dev/null; do
+        sleep 10
+        [[ -f "$log" ]] || continue
+        current=$(grep -o 'Running flow .*' "$log" | tail -n 1 || true)
+        if [[ "$current" != "$flow" ]]; then
+            flow=$current
+            started=$SECONDS
+        fi
+        quiet=$(($(date +%s) - $(stat -f %m "$log")))
+        if grep -q 'Device became unreachable' "$log" ||
+            ((quiet > MAESTRO_SILENT_SECONDS || SECONDS - started > MAESTRO_FLOW_SECONDS)); then
+            printf '%s\n' "${flow#Running flow }" >"$2/hung"
+            echo "==> Maestro hung in ${flow#Running flow } on $3 (quiet ${quiet}s); stopping it" >&2
+            pkill -f "maestro.*--udid $3" || true
+            pkill -f "xcodebuild.*$3" || true
+            return 0
+        fi
+    done
 }
 
 # Prints, one a line, each flow under the output `$1` that failed, by its
@@ -315,12 +405,78 @@ rerun_switcher_hidden() {
     fi
     xcrun simctl shutdown "$1"
     xcrun simctl bootstatus "$1" -b
+    warm_notifications "$1" || return 1
     set_appearance "$1" "$3"
     while IFS= read -r flow; do
         named+=("$flow")
     done <<<"$hidden"
     run_suite "$1" "$2/rerun" "${named[@]}" || return 1
     [[ "$failed" == "$hidden" ]]
+}
+
+# Prints, one a line, each flow the suite runs where no flows are named to
+# it, by its file under maestro/: those --flows named, or else every flow at
+# maestro/'s top, as `run_suite` and Maestro choose them, so a rerun after a
+# hang knows which were left.
+suite_flows() {
+    if ((!all_flows)); then
+        printf '%s\n' "${flows[@]}"
+        return 0
+    fi
+    local flow
+    for flow in "$APP_DIRECTORY"/maestro/*.yaml; do
+        [[ "$(basename "$flow")" == "config.yaml" ]] || basename "$flow"
+    done
+}
+
+# Prints, one a line, each flow the suite under `$1` finished, by its file
+# under maestro/, its result `$2` (`Passed`, `Failed`, or both as a pattern)
+# as its console said it.
+finished_flows() {
+    grep -oE "\[($2)\] [A-Za-z0-9_-]+" "$1/console.log" 2>/dev/null |
+        sed -E 's/^\[[A-Za-z]+\] //; s/$/.yaml/' |
+        sort -u || true
+}
+
+# Runs once more, on the simulator `$1` rebooted in the appearance `$3`, the
+# flow the suite under the output `$2` hung in and every flow it never
+# reached, their output under `$2/after-hang`, and succeeds where they pass
+# and no flow it finished before the hang failed. Note that this is an
+# infrastructure rerun, as the switcher's is, not a test's: a hung driver
+# says nothing of the app, and only a reboot clears it, so a flow that hangs
+# again on the fresh simulator stands failed.
+rerun_hung() {
+    [[ -f "$2/hung" ]] || return 1
+    local hung finished failed flow left=()
+    hung=$(cat "$2/hung")
+    finished=$(finished_flows "$2" 'Passed|Failed')
+    failed=$(finished_flows "$2" 'Failed')
+    while IFS= read -r flow; do
+        grep -qxF "$flow" <<<"$finished" || left+=("$flow")
+    done < <(suite_flows)
+    echo "==> Maestro hung in $hung; rebooting and running it and the ${#left[@]} flows left again" >&2
+    # Note that each hang is counted in the job's summary, as the switcher's
+    # reruns are, so a reader sees whether drivers hang more often.
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        printf '%s, %s: Maestro hung in %s, run again after a reboot with the %s flows left\n\n' \
+            "$name" "$3" "$hung" "${#left[@]}" >>"$GITHUB_STEP_SUMMARY"
+    fi
+    # Note that each step of the reboot is checked, because this runs under
+    # `||`, where a failed command does not stop the script, and a shutdown
+    # that failed would leave the hung simulator booted for the rerun.
+    xcrun simctl shutdown "$1" || return 1
+    xcrun simctl bootstatus "$1" -b || return 1
+    warm_notifications "$1" || return 1
+    set_appearance "$1" "$3" || return 1
+    ((${#left[@]} > 0)) || return 1
+    if ! run_suite "$1" "$2/after-hang" "${left[@]}"; then
+        if [[ -f "$2/after-hang/hung" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            printf '%s, %s: Maestro hung again, in %s; failed\n\n' \
+                "$name" "$3" "$(cat "$2/after-hang/hung")" >>"$GITHUB_STEP_SUMMARY"
+        fi
+        return 1
+    fi
+    [[ -z "$failed" ]]
 }
 
 # Runs one round of the notification flow on the booted simulator `$1`, its
@@ -377,9 +533,27 @@ run_flows() {
     rm -rf "$2"
     xcrun simctl terminate "$1" "$bundle_id" 2>/dev/null || true
     local failed=0
-    run_suite "$1" "$2" || rerun_switcher_hidden "$1" "$2" "$3" || failed=1
+    # Note that the app's notification permission is unset before a suite
+    # that follows the notification rounds, because the grant they set
+    # outlives Maestro's clear, which reinstalls the app, so the next
+    # appearance's sign-in.yaml found its prompt already allowed
+    # (STAG-5095). The first suite needs none here, since the warm-up after
+    # boot unsets the grant it took (`warm_notifications`).
+    if ((granted)); then
+        set_notifications "$1" unset || failed=1
+    fi
+    # Note that a hung suite is rerun from its hang, and any other failure
+    # is read for the app switcher, below.
+    if ! run_suite "$1" "$2"; then
+        if [[ -f "$2/hung" ]]; then
+            rerun_hung "$1" "$2" "$3" || failed=1
+        else
+            rerun_switcher_hidden "$1" "$2" "$3" || failed=1
+        fi
+    fi
     if ((notification)); then
         run_notification_flow "$1" "$2/notification" || failed=1
+        granted=1
     fi
     prune_device_logs "$2"
     return "$failed"
@@ -387,6 +561,9 @@ run_flows() {
 
 failed=0
 for name in "$@"; do
+    # Whether the notification rounds have granted the app's notifications on
+    # this simulator, which the next suite takes back first.
+    granted=0
     # Note that the workflow names each simulator's artifact by this slug.
     slug=$(printf '%s' "$name" | sed 's/@/ iOS /' | tr '[:upper:] ' '[:lower:]-')
     udid=$(simulator_udid "$name")
@@ -410,6 +587,12 @@ for name in "$@"; do
             failed=1
         fi
     done
+    # Note that the last rounds' grant is taken back before the simulator is
+    # shut down, because a named simulator is booted again by the next run,
+    # whose first suite leaves the grant alone.
+    if ((granted)); then
+        set_notifications "$udid" unset || failed=1
+    fi
     xcrun simctl shutdown "$udid"
     udid=""
 done
