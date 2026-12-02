@@ -3,7 +3,7 @@
   "smoke": ["skeleton", "navigation", "transcript-open"],
   "limit": 8,
   "simulators": {
-    "$comment": "The simulators a pull request's flows run on, read by scripts/affected-flows.sh --simulators, each pinned to its iOS version after an @ as scripts/simulator-screenshots.sh takes it. A simulator with no paths and no flows runs on every pull request; any other runs where a changed path matches one of its paths, as an area's paths match, or where a flow the change runs starts with one of its flows. A changed path matching a pattern under every runs them all, since a native change can break any of them.",
+    "$comment": "The simulators a pull request's flows run on, read by scripts/affected-flows.sh --simulators, each pinned to its iOS version after an @ as scripts/simulator-screenshots.sh takes it. A simulator with no paths and no flows runs on every pull request; any other runs where a changed path matches one of its paths, as an area's paths match, or where a flow the change runs starts with one of its flows. A changed path matching a pattern under every runs them all, since a native change can break any of them; every lists what `fingerprint.config.js` and Expo's fingerprint hash as the app's native inputs.",
     "every": [
       "patches/",
       "*.swift",
@@ -14,7 +14,16 @@
       "*.plist",
       "*.entitlements",
       "*expo-module.config.json",
-      "apps/mobile/app.config.ts"
+      "apps/mobile/app.config.ts",
+      "apps/mobile/fingerprint.config.js",
+      "apps/mobile/scripts/simulator-build.sh",
+      "apps/mobile/app-intents/",
+      "apps/mobile/live-activity/",
+      "apps/mobile/notification-content/",
+      "apps/mobile/notification-service/",
+      "apps/mobile/share-extension/",
+      "packages/brand/assets/",
+      "packages/ui-native/assets/"
     ],
     "devices": [
       { "name": "iPhone 18 Pro@27.2" },
@@ -38,6 +47,7 @@
           "apps/mobile/modules/menu-commands/",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
           "apps/mobile/src/app/(app)/_layout.tsx",
+          "apps/mobile/src/app/_layout.tsx",
           "apps/mobile/src/menu-commands/",
           "apps/mobile/src/screens/app-sidebar.tsx",
           "apps/mobile/src/screens/place-columns.tsx",

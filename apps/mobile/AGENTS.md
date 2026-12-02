@@ -97,11 +97,12 @@ Revyl or any other cloud device service, and never dispatch
   puts the checkout's JavaScript into it (`scripts/simulator-bundle.sh`), a
   few minutes in place of some thirty; a push to `main` that touches those
   inputs builds and keeps that app for a 90-day artifact where none of that
-  hash is kept yet. A native build is then held against what iOS 26.5's
-  SwiftUI, SwiftUICore and UIKit export (`scripts/ios26-audit.sh`, from the
-  lists under `scripts/ios26-exports/`), and fails, skipping the flows,
-  where a binary imports one of their symbols strongly that iOS 26.5 lacks,
-  since the app would stop at launch there. It then runs the flows on the
+  hash is kept yet. A native build is held, before it is kept, against
+  what iOS 26.5's SwiftUI, SwiftUICore and UIKit export
+  (`scripts/ios26-audit.sh`, from the lists under `scripts/ios26-exports/`),
+  and fails, skipping the flows and keeping nothing, where a binary imports
+  one of their symbols strongly that iOS 26.5 lacks, since the app would
+  stop at launch there. It then runs the flows on the
   simulators the map's `simulators` names, each on iOS 27.2 and pinned to
   its runtime by an `@` after its name (`iPhone 18 Pro@27.2`), which
   `scripts/simulator-screenshots.sh` takes: on a pull request, the iPhone 18
@@ -110,7 +111,9 @@ Revyl or any other cloud device service, and never dispatch
   and layout code, `ipad-` flows), the iPhone Duo as it boots only where one
   is the Duo's (the fold and the tab rail, `duo-` flows), and all three
   where a native input changed (`patches/`, Swift or Objective-C, a
-  podspec, a plist, an entitlement, `app.config.ts`), as
+  podspec, a plist, an entitlement, `app.config.ts`, `simulator-build.sh`,
+  an extension's folder, the native assets: what `fingerprint.config.js`
+  hashes), as
   `scripts/affected-flows.sh --simulators` reads them; by hand, all three,
   or those its `simulators` input names. A change only the iPad or the Duo
   draws adds its paths to that simulator's in the map. No iOS 26 lane runs
