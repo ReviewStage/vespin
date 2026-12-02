@@ -123,7 +123,10 @@ tree at that step under `debug/<flow>/screen-hierarchy/` and Maestro's log
 under `debug/<flow>/logs/`, beside the simulator's own logs for a flow that
 failed; a passed flow's are deleted, since they made the artifact too large
 to upload in time. A failed flow is not run again, so a pass is a
-pass. The notification flow, whose push Maestro cannot
+pass, but for one whose failed step read SpringBoard's app switcher
+(`SBSwitcherWindow`) as the screen rather than the app: the script
+reboots the simulator and runs those once more, under
+`<light|dark>/rerun/`, since such a flow never reached the app. The notification flow, whose push Maestro cannot
 send, runs apart: the script installs the app afresh, lets it notify through
 the applesimutils Maestro installs (Maestro's own `permissions` cannot grant
 notifications), runs `maestro/notification/background.yaml`, pushes
