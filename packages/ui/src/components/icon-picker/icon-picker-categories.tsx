@@ -5,34 +5,15 @@ import { ROVING_ORIENTATION, useRovingKeys } from "../roving-keys/roving-keys.js
 import { Tooltip } from "../tooltip/hint.js";
 import { standGridStop } from "./icon-picker-frame.js";
 
-/**
- * icon-picker-categories.tsx -- an icon picker's category bar, as Slack's emoji picker draws one: a glyph for each group of its grid across the band under its head, a press jumping the grid to the group, the group in view underlined as the grid scrolls.
- *
- * The bar stands in the picker's band (`icon-picker-frame.ts`), outside the
- * grid, so its buttons are never the grid's choices: Enter in the search,
- * the arrows, and the grid's one tab stop pass it by. It is one tab stop of
- * its own, a toolbar walked with ← and →, on the group in view. A group is in
- * view from the moment its top reaches the grid's top, where its name then
- * stands (`IconPickerGroup`), and the last is once the grid is scrolled to
- * its end, short as it may be; a press marks the group pressed in view at
- * once and makes its first choice the grid's tab stop, so Tab from the bar
- * enters the group pressed, as ↓ does from any of its glyphs. Each glyph
- * says its group's name in the hint over it.
- */
-
-/** What the bar is called for a reader. */
 const BAR_LABEL = "Emoji categories";
 
-/** How near, in pixels, a group's top counts as at the grid's top, or the grid's end as reached, since a scroll stops on a fraction of one. */
 const AT_EDGE = 1;
 
-/** One group the bar offers: its name and the glyph it wears. */
 export interface IconPickerCategory {
   readonly name: string;
   readonly glyph: ComponentType;
 }
 
-/** The group in view in `scroller`: the last whose top has reached its top, or the last of all once it is scrolled to its end. */
 function groupInView(scroller: HTMLElement, groups: readonly (HTMLElement | null)[]): number {
   if (scroller.scrollTop <= 0) return 0;
 
@@ -49,7 +30,6 @@ function groupInView(scroller: HTMLElement, groups: readonly (HTMLElement | null
   );
 }
 
-/** Scrolls `scroller` at once so `group`'s top stands at its top, and makes the group's first choice the grid's tab stop. */
 function jumpTo(scroller: HTMLElement, group: HTMLElement): void {
   const by = group.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
   const first = group.querySelector("button");
@@ -59,12 +39,6 @@ function jumpTo(scroller: HTMLElement, group: HTMLElement): void {
   if (first !== null) standGridStop(scroller, first);
 }
 
-/**
- * The bar; see the module's head. `groups` holds each category's box in the
- * grid, in the bar's order, which `scroller` scrolls. Note that it hears the
- * scroll and draws itself alone, once a frame at most, so the grid's some
- * two thousand choices are never drawn again as the group in view changes.
- */
 export function IconPickerCategories({
   categories,
   groups,
@@ -117,7 +91,6 @@ export function IconPickerCategories({
       aria-label={BAR_LABEL}
       className="ui-icon-picker-categories flex justify-between border-b border-border px-card-inset-snug pt-control-gap"
       onKeyDown={(event) => {
-        // ↓ enters the grid at the group in view's first choice.
         if (event.key !== "ArrowDown") {
           roving.onKeyDown(event);
 

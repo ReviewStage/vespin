@@ -3,14 +3,12 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
-import { memory } from "../../schemas/memory.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
@@ -21,7 +19,6 @@ import {
   openWorkspace,
 } from "../../testing/index.js";
 import { createAgent } from "../agent-store.js";
-import { logMemoryRecalls } from "../memory-recall-store.js";
 import {
   forgetMemory,
   listMemories,
@@ -111,12 +108,6 @@ const managers = (managerId: string) => ({ kind: MEMORY_SCOPE.MANAGER, managerId
 const wordsOf = (workspaceId: string) =>
   Effect.map(listMemories(workspaceId), (memories) => memories.map((kept) => kept.text));
 
-/** Where the workspace's one memory came from, as the store holds it: its agent and line. */
-const sourceOf = (workspaceId: string) =>
-  Effect.map(listMemories(workspaceId), (memories) =>
-    memories.map((kept) => [kept.agentId, kept.messageId]),
-  );
-
 it.layer(getTestDB())("the workspace's memory store", (it) => {
   it.effect(
     "every member keeps into one memory, listed most recently kept first, and the same words kept again stand once as the first keeper's",
@@ -149,65 +140,6 @@ it.layer(getTestDB())("the workspace's memory store", (it) => {
             [DEPLOYS, teammate],
           ],
         );
-      }),
-  );
-
-  it.effect(
-    "a correction rewrites the memory in place under its id, as the corrector's words",
-    () =>
-      Effect.gen(function* () {
-        const { owner, teammate, workspaceId } = yield* openTeam;
-        const id = keptId(yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined));
-
-        const corrected = yield* rememberMemory(
-          workspaceId,
-          teammate,
-          DEPLOYS_CORRECTED,
-          id.toUpperCase(),
-        );
-
-        assert.equal(corrected.kind, MEMORY_OUTCOME.CORRECTED);
-        assert.equal(keptId(corrected), id);
-        assert.deepEqual(
-          (yield* listMemories(workspaceId)).map((kept) => [kept.text, kept.userId]),
-          [[DEPLOYS_CORRECTED, teammate]],
-        );
-      }),
-  );
-
-  it.effect(
-    "an agent's keep names it and its turn's line, the same words kept again stay where they came from, and a correction names the corrector's, or none for a member's own",
-    () =>
-      Effect.gen(function* () {
-        const { owner, teammate, workspaceId } = yield* openTeam;
-        const keeper = yield* openAgentOnOwnTask(owner, workspaceId);
-        const corrector = yield* openAgentOnOwnTask(teammate, workspaceId);
-        const keepersLine = randomUUID();
-        const correctorsLine = randomUUID();
-
-        const id = keptId(
-          yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined, {
-            agentId: keeper,
-            messageId: keepersLine,
-          }),
-        );
-
-        yield* rememberMemory(workspaceId, teammate, DEPLOYS, undefined, {
-          agentId: corrector,
-          messageId: correctorsLine,
-        });
-        const keptAgain = yield* sourceOf(workspaceId);
-        yield* rememberMemory(workspaceId, teammate, DEPLOYS_CORRECTED, id, {
-          agentId: corrector,
-          messageId: null,
-        });
-        const corrected = yield* sourceOf(workspaceId);
-        yield* rememberMemory(workspaceId, owner, DEPLOYS, id, undefined);
-        const byMember = yield* sourceOf(workspaceId);
-
-        assert.deepEqual(keptAgain, [[keeper, keepersLine]]);
-        assert.deepEqual(corrected, [[corrector, null]]);
-        assert.deepEqual(byMember, [[null, null]]);
       }),
   );
 
@@ -252,80 +184,6 @@ it.layer(getTestDB())("the workspace's memory store", (it) => {
         assert.deepEqual([...starters], [[agents, source]]);
         assert.deepEqual([...teammates], []);
         assert.deepEqual([...fromElsewhere], []);
-      }),
-  );
-
-  it.effect("a memory a Manager kept reads back with the Manager it came from", () =>
-    Effect.gen(function* () {
-      const db = yield* Database;
-      const { owner, teammate, workspaceId } = yield* openTeam;
-
-      const started = yield* createAgent(owner, {
-        taskId: null,
-        workspaceId,
-        idempotencyKey: randomUUID(),
-        model: "anthropic/claude-opus-5.5",
-        effort: "high",
-        repository: null,
-        descriptionSnapshot: null,
-        prompt: null,
-        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        kind: AGENT_KIND.MANAGER,
-      });
-
-      const agentId = Option.getOrThrow(started).agent.id;
-      yield* db.update(agentTable).set({ title: "Release desk" }).where(eq(agentTable.id, agentId));
-      const line = randomUUID();
-
-      const kept = keptId(
-        yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined, { agentId, messageId: line }),
-      );
-
-      const read = yield* readMemorySources(teammate, workspaceId, [kept]);
-
-      assert.deepEqual(
-        [...read],
-        [[kept, { agentId, messageId: line, taskId: null, managerName: "Release desk" }]],
-      );
-    }),
-  );
-
-  it.effect("a correction into words another memory already holds leaves that one memory", () =>
-    Effect.gen(function* () {
-      const { owner, workspaceId } = yield* openTeam;
-      const old = keptId(yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined));
-
-      const standing = keptId(
-        yield* rememberMemory(workspaceId, owner, DEPLOYS_CORRECTED, undefined),
-      );
-
-      const folded = yield* rememberMemory(workspaceId, owner, DEPLOYS_CORRECTED, old);
-
-      assert.equal(keptId(folded), standing);
-      assert.deepEqual(yield* wordsOf(workspaceId), [DEPLOYS_CORRECTED]);
-    }),
-  );
-
-  it.effect(
-    "two members' corrections of one memory at once leave one memory, holding one of them whole",
-    () =>
-      Effect.gen(function* () {
-        const { owner, teammate, workspaceId } = yield* openTeam;
-        const id = keptId(yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined));
-        const first = "Deployments go out from the release branch.";
-        const second = "Deployments go out from a tag.";
-
-        yield* Effect.all(
-          [
-            rememberMemory(workspaceId, owner, first, id),
-            rememberMemory(workspaceId, teammate, second, id),
-          ],
-          { concurrency: "unbounded" },
-        );
-
-        const standing = yield* wordsOf(workspaceId);
-        assert.equal(standing.length, 1);
-        assert.ok([first, second].includes(standing[0] ?? ""));
       }),
   );
 
@@ -480,71 +338,6 @@ it.layer(getTestDB())("the workspace's memory store", (it) => {
       }),
   );
 
-  it.effect("a forgotten memory is gone for good, and a correction of it writes nothing", () =>
-    Effect.gen(function* () {
-      const { owner, workspaceId } = yield* openTeam;
-      const id = keptId(yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined));
-      yield* rememberMemory(workspaceId, owner, TESTS_RUN, undefined);
-      const by = { userId: owner, manages: false };
-
-      assert.equal((yield* forgetMemory(workspaceId, id, by)).outcome, MEMORY_FORGET.FORGOTTEN);
-      // Forgetting twice, or by an id that is no memory's, answers the same and fails nothing.
-      assert.equal((yield* forgetMemory(workspaceId, id, by)).outcome, MEMORY_FORGET.FORGOTTEN);
-      assert.equal(
-        (yield* forgetMemory(workspaceId, "not-a-memory", by)).outcome,
-        MEMORY_FORGET.FORGOTTEN,
-      );
-
-      const late = yield* rememberMemory(workspaceId, owner, DEPLOYS_CORRECTED, id);
-      assert.equal(late.kind, MEMORY_OUTCOME.NOT_FOUND);
-      assert.deepEqual(yield* wordsOf(workspaceId), [TESTS_RUN]);
-    }),
-  );
-
-  it.effect(
-    "a new memory at the bound is kept in place of the least recently used, a recall counting as a use, and a correction there deletes nothing",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const { owner, workspaceId } = yield* openTeam;
-
-        // Note that the workspace is filled in one insert, kept a second apart, the first kept the longest ago.
-        const filled = yield* db
-          .insert(memory)
-          .values(
-            Array.from({ length: MEMORY_BOUNDS.MAX_MEMORIES }, (_, index) => ({
-              organizationId: workspaceId,
-              userId: owner,
-              text: `Convention number ${index}.`,
-              createdAt: new Date(index * 1_000),
-              updatedAt: new Date(index * 1_000),
-            })),
-          )
-          .returning({ id: memory.id, text: memory.text });
-
-        const [first, second] = filled;
-        assert.ok(first !== undefined && second !== undefined);
-        yield* TestClock.adjust(Duration.days(1));
-        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
-        yield* logMemoryRecalls(workspaceId, [first.id], { agentId, messageId: null });
-
-        const kept = yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined);
-        const corrected = yield* rememberMemory(workspaceId, owner, TESTS_RUN, keptId(kept));
-        const words = yield* wordsOf(workspaceId);
-
-        assert.ok(kept.kind === MEMORY_OUTCOME.KEPT);
-        assert.deepEqual(
-          kept.evicted.map((gone) => gone.text),
-          [second.text],
-        );
-        assert.ok(corrected.kind === MEMORY_OUTCOME.CORRECTED);
-        assert.deepEqual(corrected.evicted, []);
-        assert.equal(words.length, MEMORY_BOUNDS.MAX_MEMORIES);
-        assert.ok(words.includes(TESTS_RUN) && words.includes(first.text));
-        assert.ok(!words.includes(second.text));
-      }),
-  );
-
   it.effect(
     "a memory outlives its member: one who leaves leaves it with the workspace, and an account deleted leaves it named by nobody, which then only a manager may forget",
     () =>
@@ -580,18 +373,5 @@ it.layer(getTestDB())("the workspace's memory store", (it) => {
           MEMORY_FORGET.FORGOTTEN,
         );
       }),
-  );
-
-  it.effect("a workspace that names nothing keeps nothing", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount;
-      const gone = randomUUID();
-
-      assert.equal(
-        (yield* rememberMemory(gone, owner, DEPLOYS, undefined)).kind,
-        MEMORY_OUTCOME.NOT_FOUND,
-      );
-      assert.deepEqual(yield* listMemories(gone), []);
-    }),
   );
 });

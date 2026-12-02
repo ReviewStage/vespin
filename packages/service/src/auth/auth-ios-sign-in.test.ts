@@ -20,21 +20,6 @@ import type { UserInfoEndpoint } from "./bearer-callers.js";
 import { IOS_OAUTH_CLIENT, oauthClientRecord } from "./oauth-clients.js";
 import { OFFLINE_TOKEN_ROTATION, offlineTokensOutliveSession } from "./offline-tokens.js";
 
-/**
- * The iPhone's OAuth sign-in, end to end on one Better Auth configured as
- * `auth.ts` configures what the phone reaches, over an in-memory database,
- * with GitHub a fake behind `fetch`: the phone authorizes as the `ios`
- * client with a PKCE challenge, the browser signs in through GitHub, and
- * the provider returns the code to the one universal link the client
- * registers, which the phone exchanges with its verifier. The tokens name
- * the account at userinfo, and on the account routes' own read of a bearer
- * (`bearer.ts`'s `requestUserId`, which every write the phone makes
- * resolves its caller through), a refresh mints another, even once the
- * consenting browser's session would have run out, and a revocation ends
- * one; and no return address but the registered one is redirected to.
- * Synthetic accounts throughout.
- */
-
 const SERVICE_URL = "https://vespin.dev";
 
 const GITHUB_CODE = "github-code-under-test";
@@ -45,16 +30,13 @@ const NOW = new Date("2026-11-08T12:00:00.000Z");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** RFC 7636's example pair, standing in for a verifier the phone drew. */
 const PKCE = {
   verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
   challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
 } as const;
 
-/** The most redirects the provider sends the browser through on its own origin before the return. */
 const MOST_HOPS = 3;
 
-/** The provider's own error page, where an authorization that names no registered return is sent instead of the return it asked for. */
 const ERROR_PAGE = `${SERVICE_URL}/api/auth/error`;
 
 const decodeStarted = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }));
@@ -94,7 +76,6 @@ function iosAuth() {
     socialProviders: {
       github: { clientId: "vespin-github", clientSecret: "github-secret", scope: ["read:user"] },
     },
-    // The plugins `auth.ts` installs that this flow reaches, in its order.
     plugins: [
       jwt(JWT_KEY_STORAGE),
       oauthProvider({
@@ -116,7 +97,6 @@ function json(body: WireValue): Response {
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 }
 
-/** GitHub's token endpoint and the two profile reads. */
 function fakeGitHub(input: string | URL | Request): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : input);
 
@@ -135,7 +115,6 @@ function fakeGitHub(input: string | URL | Request): Promise<Response> {
   throw new Error(`this test reaches no network: ${url.href}`);
 }
 
-/** The `name=value` pairs a browser would send back from a response's cookies. */
 function cookiesFrom(response: Response): string {
   return response.headers
     .getSetCookie()
@@ -173,7 +152,6 @@ function post(
   );
 }
 
-/** A form posted to the provider's token or revocation endpoint, as the phone posts one: no cookie, no origin. */
 function form(auth: Auth, path: string, body: Readonly<Record<string, string>>): Promise<Response> {
   return auth.handler(
     new Request(`${SERVICE_URL}/api/auth${path}`, {
@@ -184,7 +162,6 @@ function form(auth: Auth, path: string, body: Readonly<Record<string, string>>):
   );
 }
 
-/** The phone's authorization as `ASWebAuthenticationSession` opens it, returning to `redirectUri`. */
 function authorize(auth: Auth, redirectUri: string): Promise<Response> {
   const query = new URLSearchParams({
     response_type: "code",
@@ -199,11 +176,6 @@ function authorize(auth: Auth, redirectUri: string): Promise<Response> {
   return navigate(auth, `${SERVICE_URL}/api/auth/oauth2/authorize?${query}`);
 }
 
-/**
- * The phone's sign-in: authorize, the sign-in page's social start, GitHub's
- * return, and the redirects back to the universal link. Answers the
- * browser's session cookie and the return's address.
- */
 async function signIn(auth: Auth): Promise<{ browser: string; returned: URL }> {
   const loginPage = location(await authorize(auth, IOS_OAUTH_CALLBACK_URL));
 
@@ -222,7 +194,6 @@ async function signIn(auth: Auth): Promise<{ browser: string; returned: URL }> {
   const browser = cookiesFrom(landed);
   let next = location(landed);
 
-  // Note that the return is on the service's own origin, so the hops end at its path rather than off the origin.
   for (let hop = 0; !next.href.startsWith(IOS_OAUTH_CALLBACK_URL) && hop < MOST_HOPS; hop += 1) {
     next = location(await navigate(auth, next, browser));
   }
@@ -230,7 +201,6 @@ async function signIn(auth: Auth): Promise<{ browser: string; returned: URL }> {
   return { browser, returned: next };
 }
 
-/** The phone's exchange of the code it was returned, with its verifier. */
 async function exchange(auth: Auth, returned: URL) {
   const tokens = await form(auth, "/oauth2/token", {
     grant_type: "authorization_code",
@@ -317,7 +287,6 @@ it.effect(
       const { browser, returned } = yield* Effect.promise(() => signIn(auth));
       const tokens = yield* Effect.promise(() => exchange(auth, returned));
 
-      // The auth service's own endpoint, called in process as `bearer.ts` calls it.
       const userInfo: UserInfoEndpoint = (input) =>
         Effect.tryPromise(async () => {
           // SAFETY: Better Auth hands back its parsed userinfo answer as structured-clone data; the wire guard reads the selected field.
@@ -376,7 +345,6 @@ test("a refresh whose answer the phone never kept, sent again within a minute, a
   assert.equal(rotated.status, HOSTED_HTTP_STATUS.OK);
   const kept = decodeTokens(await rotated.json());
 
-  // The phone was suspended before it kept that answer, so it presents the rotated token again.
   vi.setSystemTime(new Date(NOW.getTime() + 30_000));
   const replayed = await refresh(auth, first.refresh_token);
   assert.equal(replayed.status, HOSTED_HTTP_STATUS.OK);
@@ -407,7 +375,6 @@ test("a refresh after the consenting browser's session ran out still mints a tok
   const first = await exchange(auth, returned);
   const signedIn = decodeUserInfo(await (await userInfo(auth, first.access_token)).json());
 
-  // Past Better Auth's seven-day session, within the refresh token's thirty days.
   vi.setSystemTime(new Date(NOW.getTime() + 8 * DAY_MS));
   const refreshed = await refresh(auth, first.refresh_token);
   assert.equal(refreshed.status, HOSTED_HTTP_STATUS.OK);

@@ -115,7 +115,7 @@ function mount(
                 : createElement(WorkspaceSwitcher, {
                     tasks: { ...tasksControl(), ...tasks },
                     inSight,
-                    newTask: { home: false, onOpen: () => undefined },
+                    newTask: { onOpen: () => undefined },
                     admin: { onOpen: () => undefined, onPreload: () => undefined },
                   }),
             ),

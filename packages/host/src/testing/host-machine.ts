@@ -15,17 +15,9 @@ import {
 } from "../effect/seams.js";
 import { runModeFor } from "../run-mode.js";
 
-/**
- * host-machine.ts -- every seam a host stands on whatever it was built with, the kernel over them, for a test that assembles the host.
- *
- * The account source is each test's own, so none of the desktop's source's
- * seams are here. A fixture run sends nothing and reaches no network; a run
- * that sends asks the service a test answers.
- */
 export function machineOver(
   stateRoot: string,
   options: {
-    /** Where the run sends, the service a test answers it from; a fixture run, which sends nothing, where none is given. */
     readonly service?: Layer.Layer<HttpClient.HttpClient>;
   } = {},
 ) {

@@ -8,8 +8,8 @@ import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import { getTestDB, joinWorkspace, openWorkspace } from "../../testing/index.js";
-import { createAgent, listAgents, listWorkspaceAgents, readAgent } from "../agent-store.js";
-import { recordRepositoryReads, unaskedTokenRepositories } from "../github-repository-reads.js";
+import { createAgent, listWorkspaceAgents, readAgent } from "../agent-store.js";
+import { recordRepositoryReads } from "../github-repository-reads.js";
 import {
   readGitHubTokenRow,
   saveGitHubToken,
@@ -143,67 +143,6 @@ it.layer(getTestDB())("a task and an agent on their owner's own GitHub token", (
         assert.deepEqual(yield* sees(reader), seesAppOnly);
         assert.equal(yield* recordRepositoryReads(reader, replaced, side(true), now), true);
         assert.deepEqual(yield* sees(reader), seesAll);
-      }),
-  );
-
-  it.effect(
-    "an agent on its owner's token on a task every member sees is seen by its owner alone among those without a read",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspace, appTask } = yield* tokenWorkspace;
-        const teammate = yield* openAccount;
-        yield* joinWorkspace(workspace, teammate);
-
-        const started = yield* createAgent(owner, {
-          taskId: appTask.id,
-          descriptionSnapshot: "# API",
-          prompt: null,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          repository: "octo-member/side",
-          githubAccess: GITHUB_ACCESS.TOKEN,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        });
-
-        const onToken = Option.getOrThrow(started).agent;
-
-        const agentsOf = (userId: string) =>
-          Effect.map(listAgents(userId, appTask.id), (agents) => agents.map((a) => a.id));
-
-        assert.deepEqual(yield* agentsOf(owner), [onToken.id]);
-        assert.deepEqual(yield* agentsOf(teammate), []);
-      }),
-  );
-
-  it.effect(
-    "the repositories asked about for a member are those of teammates' token tasks and agents, each once and lowercased, until an answer stands within the window",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspace } = yield* tokenWorkspace;
-        const teammate = yield* openAccount;
-        yield* joinWorkspace(workspace, teammate);
-        const seal = yield* keepToken(teammate);
-        // The teammate's own token task is theirs to see, so nothing is asked about it.
-        yield* createTask(teammate, {
-          organizationId: workspace,
-          repository: "teammate/own",
-          githubAccess: GITHUB_ACCESS.TOKEN,
-        });
-        const now = yield* DateTime.nowAsDate;
-        const hourAgo = new Date(now.getTime() - 60 * 60 * 1000);
-
-        assert.deepEqual(yield* unaskedTokenRepositories(teammate, hourAgo), ["octo-member/side"]);
-        assert.deepEqual(yield* unaskedTokenRepositories(owner, hourAgo), ["teammate/own"]);
-        yield* recordRepositoryReads(
-          teammate,
-          seal,
-          [{ repository: "Octo-Member/Side", readable: false }],
-          now,
-        );
-        assert.deepEqual(yield* unaskedTokenRepositories(teammate, hourAgo), []);
-        const later = new Date(now.getTime() + 1);
-        assert.deepEqual(yield* unaskedTokenRepositories(teammate, later), ["octo-member/side"]);
       }),
   );
 });

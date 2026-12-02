@@ -204,8 +204,6 @@ function workspaceHeadGroups(
 
 /** What New task's glyph at the row's end is drawn with and opens. */
 export interface WorkspaceRowNewTask {
-  /** Whether Home's composer is in sight, New task's words standing there. */
-  readonly home: boolean;
   readonly onOpen: () => void;
 }
 
@@ -253,7 +251,7 @@ function WorkspaceHead({
       >
         <WorkspaceHeadName workspace={listed} />
       </NavItem>
-      <NewTaskButton tasks={tasks} home={newTask.home} onNewTask={newTask.onOpen} />
+      <NewTaskButton tasks={tasks} onNewTask={newTask.onOpen} />
       {menu.drawn === undefined ? null : (
         <ActionMenu
           label={WORKSPACE_SWITCHER_WORDS.HEAD_MENU}
@@ -320,7 +318,7 @@ export function WorkspaceSwitcherSkeleton({
       <NavItem disabled aria-label={WORKSPACE_SWITCHER_WORDS.UNREAD}>
         <WorkspaceHeadNameSkeleton />
       </NavItem>
-      <NewTaskButton tasks={tasks} home={newTask.home} onNewTask={newTask.onOpen} />
+      <NewTaskButton tasks={tasks} onNewTask={newTask.onOpen} />
     </HeadRow>
   );
 }

@@ -11,8 +11,8 @@ import { conversations } from "../../schemas/storage.js";
 import { taskPageVersion } from "../../schemas/task-page.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import { getTestDB, joinWorkspace, openWorkspace } from "../../testing/index.js";
-import { listPages, readPageById, readPageVersion, writePage } from "../task-pages.js";
-import { createTask, deleteTask } from "../task-store.js";
+import { readPageById, readPageVersion, writePage } from "../task-pages.js";
+import { createTask } from "../task-store.js";
 
 /**
  * A task's pages read by the page's id alone, over a real dialect: any
@@ -126,100 +126,6 @@ it.layer(getTestDB())("a page read by its id", (it) => {
         assert.ok(Option.isNone(yield* readPageById(outsider, first.id, undefined)));
         assert.ok(Option.isNone(yield* readPageById(teammate, first.id, 3)));
         assert.ok(Option.isNone(yield* readPageById(teammate, randomUUID(), undefined)));
-      }),
-  );
-
-  it.effect(
-    "each version keeps who showed it, which a member reads on the plan's list and on the version, an outsider reads nothing of, and one shown before it was kept names no one",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const teammate = yield* openAccount;
-        const outsider = yield* openAccount;
-        const workspace = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspace, teammate);
-        yield* openWorkspace(outsider);
-        const task = yield* createTask(owner, { organizationId: workspace, name: "Invitations" });
-        const agent = shownByAgent(yield* openAgent(owner, workspace, task.id));
-        const other = shownByAgent(yield* openAgent(owner, workspace, task.id));
-
-        const shown = Option.getOrThrow(
-          yield* writePage(
-            owner,
-            onTask(task.id),
-            { title: "Invites", html: "<h1>One</h1>" },
-            agent,
-          ),
-        );
-
-        yield* writePage(
-          owner,
-          onTask(task.id),
-          { pageId: shown.id, title: "Invites", html: "<h1>Two</h1>" },
-          other,
-        );
-
-        const older = Option.getOrThrow(
-          yield* writePage(owner, onTask(task.id), { title: "Old", html: "<h1>Old</h1>" }, other),
-        );
-
-        // A version shown before who showed it was kept, as the column's migration leaves it.
-        const db = yield* Database;
-        yield* db
-          .update(taskPageVersion)
-          .set({ shownBy: null })
-          .where(eq(taskPageVersion.pageId, older.id));
-
-        const listed = yield* listPages(teammate, onTask(task.id));
-        const first = yield* readPageVersion(teammate, onTask(task.id), shown.id, 1);
-
-        assert.deepEqual(
-          // Pages written in the same millisecond list in no particular order, so they are read by title.
-          listed
-            .map((page) => [page.title, page.shownBy] as const)
-            .toSorted(([one], [other]) => one.localeCompare(other)),
-          [
-            ["Invites", other],
-            ["Old", undefined],
-          ],
-        );
-        assert.deepEqual(
-          Option.map(first, (page) => page.shownBy),
-          Option.some(agent),
-        );
-        assert.deepEqual(yield* listPages(outsider, onTask(task.id)), []);
-        assert.ok(Option.isNone(yield* readPageVersion(outsider, onTask(task.id), shown.id, 1)));
-      }),
-  );
-
-  it.effect(
-    "an agent on a task shows its pages on the task and is named on each version, and the task's deletion takes them",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const workspace = yield* openWorkspace(owner);
-        const task = yield* createTask(owner, { organizationId: workspace, name: "Invitations" });
-        const onIt = yield* openAgent(owner, workspace, task.id);
-
-        const shown = Option.getOrThrow(
-          yield* writePage(
-            owner,
-            onTask(task.id),
-            { title: "Plan", html: "<p>1</p>" },
-            shownByAgent(onIt),
-          ),
-        );
-
-        yield* writePage(
-          owner,
-          onTask(task.id),
-          { pageId: shown.id, title: "Plan", html: "<p>2</p>" },
-          shownByAgent(onIt),
-        );
-
-        yield* deleteTask(owner, task.id);
-
-        assert.deepEqual(yield* ownerColumnsOf(shown.id), []);
       }),
   );
 

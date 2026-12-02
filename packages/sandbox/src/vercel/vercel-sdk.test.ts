@@ -1,7 +1,3 @@
-/**
- * vercel-sdk.test.ts -- `Sandbox` as Vercel answers it, against a scripted fake of Vercel behind the SDK's `fetch`: what a failure says (the call, Vercel's status and error or the cause's, every token-shaped run redacted) and which of the package's failures Vercel's answer is; and what the adapter decides beside the SDK: a get-or-create hands a sandbox it created to its setup, resizes a stopped one alone, and meets its name taken with the sandbox holding it, a create refuses it as taken, a sandbox or a snapshot already gone reads as gone, a delete wakes nothing, a touch lengthens a running session alone, by the rule `TOUCH` sets, and the project's sessions are read back only as far as asked.
- */
-
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Layer, Predicate } from "effect";
@@ -25,10 +21,8 @@ const REFUSAL = { code: "bad_request", message: "Invalid request: the fixture's 
 const SECRET_ENV = "fixture-secret-env-value";
 const CREATED_AT = Date.UTC(2026, 10, 5);
 
-/** Vercel's answer for a snapshot past its expiration, as it answered on Nov 8, 2026, naming no code of its own. */
 const SNAPSHOT_EXPIRED = { code: "bad_request", message: "Snapshot expired or deleted." } as const;
 
-/** A sandbox as Vercel's list names it, up in the session it runs. */
 const RUNNING_SANDBOX = {
   name: NAME,
   status: "running",
@@ -36,7 +30,6 @@ const RUNNING_SANDBOX = {
   createdAt: CREATED_AT,
 } as const;
 
-/** A create of the fixture's sandbox, with a secret in its environment. */
 const CREATE_ASK = {
   name: NAME,
   from: { image: "agent-image:fixture" },
@@ -45,7 +38,6 @@ const CREATE_ASK = {
   env: { SECRET: SECRET_ENV },
 } as const;
 
-/** Each call made through the SDK's statics, as a caller asks it. */
 const CALLS: readonly {
   readonly call: SandboxCall;
   readonly ask: (api: SandboxService) => Effect.Effect<unknown, SandboxError>;
@@ -57,12 +49,10 @@ const CALLS: readonly {
   { call: SANDBOX_CALL.SESSIONS, ask: (api) => api.sessionsOf(NAME) },
 ];
 
-/** An error body Vercel answers a refused call with. */
 type RefusalBody = { readonly code?: string; readonly message: string };
 
 type Responder = (url: string, init: RequestInit) => Response | Promise<Response>;
 
-/** `Sandbox` under the fixture's token, or the reader given, the SDK sending through the responder given. */
 function apiOver(respond: Responder, readToken?: () => Promise<string>) {
   const under = Layer.mergeAll(
     FetchHttpClient.layer,
@@ -73,12 +63,10 @@ function apiOver(respond: Responder, readToken?: () => Promise<string>) {
   return Effect.provide(Effect.service(Sandbox), Layer.provide(vercelSandboxLayer, under));
 }
 
-/** The failure's line, where it is one that carries one. */
 function detailOf(failure: SandboxError): string | undefined {
   return Predicate.isTagged(failure, "SandboxUnavailable") ? failure.detail : undefined;
 }
 
-/** The figures Vercel lists of a session beside its size and place, some only once it ended. */
 interface ListedFigures {
   readonly startedAt?: number;
   readonly stoppedAt?: number;
@@ -131,7 +119,6 @@ it.effect("a secret Vercel or a cause echoes back is redacted from the detail", 
       Response.json({ error: { code: "bad_request", message: echoed } }, { status: 400 }),
     );
 
-    // Note that the cause is an abort, because the SDK tries any other failure to connect again on a real timer.
     const throwing = yield* apiOver(() => {
       throw Object.assign(new Error(echoed), { name: "AbortError" });
     });
@@ -226,12 +213,10 @@ it.effect(
       );
       assert.equal(setUpOnFound, 0);
       assert.deepEqual(setUp, [SESSION, SESSION]);
-      // Each open first looks for a stopped sandbox to resize, which resumes nothing.
       assert.deepEqual(gets, ["false", "true", "false", "true", "false", "true", "true"]);
       assert.equal(refused._tag, "SandboxNameTaken");
       assert.equal(refused.call, SANDBOX_CALL.CREATE);
 
-      // A drive still attached is the create's refusal, joined to no sandbox and set up nowhere.
       standing = false;
       taken = "drive_attached";
       const attached = yield* Effect.flip(api.getOrCreate(CREATE_ASK, onCreate));
@@ -318,7 +303,6 @@ it.effect(
     }),
 );
 
-/** A stopped sandbox as Vercel's list names it. */
 const STOPPED_SANDBOX = { ...RUNNING_SANDBOX, status: "stopped" } as const;
 
 it.effect(
@@ -355,19 +339,15 @@ it.effect(
     }),
 );
 
-/** Vercel's answer to a lookup and to a delete, as `@vercel/sandbox` reads them. */
 const sandboxAnswer = (method: string) =>
   Response.json(
     method === "DELETE" ? sandboxDeleted(STOPPED_SANDBOX) : sandboxFound(STOPPED_SANDBOX),
   );
 
-/** Whether a call was one on a drive. */
 const onDrive = (url: URL) => url.pathname.includes("/drives/");
 
-/** Whether a call was a list of sessions. */
 const onSessions = (url: URL) => url.pathname.endsWith("/v2/sandboxes/sessions");
 
-/** A page of one session of the fixture's sandbox, as the list answers it, in the status given. */
 const sessionListed = (status: string) =>
   Response.json({
     sessions: [
@@ -397,7 +377,6 @@ it.effect(
         if (onDrive(at))
           return Response.json(driveAnswered({ id: "drv_own", name: `${NAME}-drive` }));
 
-        // The read beside the lookup still sees the session stopping, and the read after sees it stopped.
         if (onSessions(at)) {
           reads += 1;
 
@@ -479,7 +458,6 @@ it.effect(
         const method = init.method ?? "GET";
         const { pathname } = new URL(url);
 
-        // The path as Vercel's REST reference spells it, past the SDK's own prefix.
         if (method !== "GET") writes.push(`${method} ${pathname.replace(/^\/api/u, "")}`);
 
         if (onDrive(new URL(url))) {
@@ -493,7 +471,6 @@ it.effect(
         }
 
         if (onSessions(new URL(url))) {
-          // The session is still stopping at the first read, and stopped by the next.
           const listed = sessionListed(status);
           status = "stopped";
 
@@ -508,14 +485,15 @@ it.effect(
       });
 
       const deleted = yield* Effect.forkChild(
-        api.delete(NAME).pipe(
-          Effect.provideService(EndedSessionsOnDelete, (sessions) =>
-            // Each session is named with how many writes came before it, so it is seen handed on before either delete.
-            Effect.sync(() =>
-              handed.push(...sessions.map((each) => `${each.id} after ${writes.length}`)),
+        api
+          .delete(NAME)
+          .pipe(
+            Effect.provideService(EndedSessionsOnDelete, (sessions) =>
+              Effect.sync(() =>
+                handed.push(...sessions.map((each) => `${each.id} after ${writes.length}`)),
+              ),
             ),
           ),
-        ),
       );
 
       yield* TestClock.adjust(Duration.seconds(1));
@@ -590,11 +568,8 @@ it.effect(
       const touchedAt = (since: number) =>
         Effect.andThen(TestClock.setTime(CREATED_AT + since), api.touch(NAME));
 
-      // Ends at 5:00; touched at 0:20 it would end at 5:20, too little to extend.
       yield* touchedAt(Duration.toMillis(Duration.seconds(20)));
-      // Touched at 2:00, it ends at 7:00.
       yield* touchedAt(minutes(2));
-      // Touched a minute short of 24 hours, it ends at 24 hours, and touched again, stays there.
       yield* touchedAt(minutes(24 * 60 - 1));
       yield* touchedAt(minutes(24 * 60 - 1) + 1);
       status = "stopped";
@@ -614,7 +589,6 @@ it.effect(
       const now = CREATED_AT + hours(72);
       const asked: (string | null)[] = [];
 
-      /** A session as Vercel lists it, created `ago` hours before now, with the figures it answers once ended. */
       const listed = (id: string, status: string, ago: number, more: ListedFigures = {}) => ({
         id,
         sourceSandboxName: `agent-sandbox-${id}`,

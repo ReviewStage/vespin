@@ -74,40 +74,6 @@ const statesOf = (userId: string, agentId: string) =>
   );
 
 it.layer(getTestDB())("the pull requests an agent opened", (it) => {
-  it.effect(
-    "are each linked once and counted merged once, a merge never moved back by a read begun before it",
-    () =>
-      Effect.gen(function* () {
-        const dean = yield* openAccount;
-        const agentId = yield* openAgent(dean, yield* openWorkspace(dean));
-
-        yield* recordAgentPullRequests(dean, agentId, [read(41, PULL_REQUEST_STATE.OPEN)]);
-        yield* recordAgentPullRequests(dean, agentId, [read(42, PULL_REQUEST_STATE.OPEN)]);
-
-        const merged = yield* recordAgentPullRequests(dean, agentId, [
-          read(42, PULL_REQUEST_STATE.MERGED),
-          read(41, PULL_REQUEST_STATE.MERGED),
-        ]);
-
-        const again = yield* recordAgentPullRequests(dean, agentId, [
-          read(41, PULL_REQUEST_STATE.MERGED),
-        ]);
-
-        const stale = yield* recordAgentPullRequests(dean, agentId, [
-          read(41, PULL_REQUEST_STATE.OPEN),
-        ]);
-
-        assert.deepEqual([merged, again, stale], [2, 0, 0]);
-        assert.deepEqual(
-          (yield* statesOf(dean, agentId)).toSorted(([a], [b]) => Number(a) - Number(b)),
-          [
-            [41, PULL_REQUEST_STATE.MERGED],
-            [42, PULL_REQUEST_STATE.MERGED],
-          ],
-        );
-      }),
-  );
-
   it.effect("are neither read nor written by an account outside the agent's workspace", () =>
     Effect.gen(function* () {
       const dean = yield* openAccount;

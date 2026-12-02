@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { inboxPushOfRequest, inboxPushResponseOf } from "./inbox-push-wire.js";
 
-/**
- * Where a tap or an action on a notification takes the app, and what it
- * sends there, read from the request as `expo-notifications` hands it over:
- * a push's payload written as the service sends it, Apple's `aps` and all,
- * and the share sheet's local notification. Synthetic ids throughout.
- */
-
 const APS = { alert: { title: "Which queue?" }, "mutable-content": 1, badge: 2 };
 
 const DECIDE = {
@@ -40,12 +33,10 @@ const RUN_FAILED = {
   turnId: "turn-3",
 };
 
-/** A delivered push's request: its whole payload on the trigger, and its content's data read from the payload's absent `body`. */
 function pushed<Payload>(payload: Payload) {
   return { content: { data: null }, trigger: { type: "push", payload } };
 }
 
-/** A local notification's request, posted with no trigger, its payload as its content's data. */
 function posted<Data>(data: Data) {
   return { content: { data }, trigger: { class: "UNNotificationTrigger", type: "unknown" } };
 }

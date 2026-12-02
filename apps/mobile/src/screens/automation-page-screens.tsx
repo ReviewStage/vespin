@@ -1,5 +1,3 @@
-// automation-page-screens.tsx -- one automation's page, as the desktop's editor reads it: its switch and Run now, what fires it and when it runs next, its prompt, where its runs work and land, who it is for and who made it, and its newest runs, each opening the agent it started; its ⋯ runs it, turns it, copies its link, takes it over, and deletes it.
-
 import { firingMark } from "@repo/features/automation-firing-mark";
 import {
   AUTOMATIONS_TABS_HEARD,
@@ -93,21 +91,16 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
 
-/** The bar's title before the automation is read: none, since its name comes with it. */
 const NO_BAR_TITLE = "";
 
-/** How many of its runs the page lists, newest first, as the panel's history first shows a page of them. */
 const RECENT_RUNS = 10;
 
-/** How many of a schedule's next runs the page lists under what fires it, as the desktop's editor says them. */
 const NEXT_RUNS_SHOWN = 3;
 
-/** Says first what is said of the switch's row under its name: when it runs next, where it says. */
 function switchDetail(automation: AutomationSummary, now: number): string | undefined {
   return automation.enabled ? automationNextText(automation, now) : undefined;
 }
 
-/** Whom an automation is for, as a line opens: "For Acme", "Just for you". */
 function ownerLine(automation: AutomationSummary, workspace: Workspace): string {
   const words = automationOwnerFor(
     automationOwner(automation),
@@ -118,7 +111,6 @@ function ownerLine(automation: AutomationSummary, workspace: Workspace): string 
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
-/** The repositories its runs work in, the first named first, or None. */
 function repositoryValue(automation: AutomationSummary): string {
   const repositories = automation.repositories ?? [];
 
@@ -127,7 +119,6 @@ function repositoryValue(automation: AutomationSummary): string {
     : repositories.join(", ");
 }
 
-/** Where its runs land: a new agent each run, or the same agent, started by its first run where none stands yet. */
 function targetValue(automation: AutomationSummary): string {
   const target = automation.target;
 
@@ -138,7 +129,6 @@ function targetValue(automation: AutomationSummary): string {
     : AUTOMATION_PHONE_WORDS.SAME_AGENT;
 }
 
-/** The model a run's new agent starts on, and its effort, or the account's default as it stands when a run starts. */
 function modelValue(automation: AutomationSummary): string {
   const choice = automation.action.choice;
 
@@ -147,12 +137,10 @@ function modelValue(automation: AutomationSummary): string {
     : `${modelLabel(choice.model)} · ${effortLabel(choice.effort)}`;
 }
 
-/** A switch's standing as a value row says it. */
 function onOff(on: boolean): string {
   return on ? AUTOMATION_PHONE_WORDS.YES : AUTOMATION_PHONE_WORDS.NO;
 }
 
-/** The page's ⋯: Edit, Run now and its switch, then Copy link, then Take over where the reader may, then Delete in red, which asks first. */
 function automationMenu(
   automation: AutomationSummary,
   workspace: Workspace,
@@ -215,18 +203,12 @@ function automationMenu(
   };
 }
 
-/**
- * One automation's page, by the id it is opened with, in the workspace the
- * app works in: the automation once the list holds it, the reading state
- * before, and that it is gone once the list holds it no more.
- */
 export function AutomationPageScreen({ automationId }: { readonly automationId: string }) {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
 
   if (chosen === undefined) return null;
 
-  // Note that the page is drawn anew for each workspace, so nothing of one workspace's automation stands over another's.
   return <AutomationPage key={chosen.id} workspace={chosen} automationId={automationId} />;
 }
 
@@ -295,7 +277,6 @@ function AutomationDetail({
       <Stack.Screen options={{ title: automation.name }} />
       <Stack.Toolbar placement="right">
         {stackBarMenu(menu, rail)}
-        {/* Note that Edit stands as a glyph before ⋯, as a page's main act stands in its bar; it is written after ⋯ because a right bar's first item stands at its edge. */}
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.EDIT)}
           tintColor={colors.TEXT}
@@ -397,7 +378,6 @@ function AutomationDetail({
           setAsking(false);
           acts.remove(automation);
 
-          // Note that the page gives way to the list it stood over as the deletion goes, rather than saying the automation is gone.
           if (router.canGoBack()) router.back();
         }}
       />
@@ -405,7 +385,6 @@ function AutomationDetail({
   );
 }
 
-/** Opens the agent a run started on the tab the page stands on, so Back returns to the runs; a run that started no agent takes no press. */
 function useOpenRunAgent(): (run: AutomationRunSummary) => (() => void) | undefined {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -417,7 +396,6 @@ function useOpenRunAgent(): (run: AutomationRunSummary) => (() => void) | undefi
   };
 }
 
-/** One run's row: what fired it, how it went, and when, opening its agent. */
 function AutomationRunRow({
   run,
   now,
@@ -439,7 +417,6 @@ function AutomationRunRow({
   );
 }
 
-/** The automation's newest runs, each with how it went and when it fired, opening the agent it started, and All runs under them where it made more. */
 function RecentRuns({
   automationId,
   now,
@@ -488,12 +465,6 @@ function RecentRuns({
   );
 }
 
-/**
- * Every run an automation made, newest first, its name in the bar, each run
- * opening the agent it started. Note that the rows go through `RowForEach`,
- * which mounts only those near the screen, so a history of thousands of runs
- * opens as fast as one of ten.
- */
 export function AutomationRunsScreen({ automationId }: { readonly automationId: string }) {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
@@ -539,21 +510,10 @@ export function AutomationRunsScreen({ automationId }: { readonly automationId: 
   );
 }
 
-/** A run's row id in its list. */
 function runKey(run: AutomationRunSummary): string {
   return run.id;
 }
 
-/**
- * Every run of the workspace's automations, newest first, as the desktop's
- * Runs tab lists them, under the Automations tab's own scopes (`tabs`): All,
- * Running, and Failed as a second row of scopes under them, as the desktop
- * stands Runs shown beside its tabs, each counting what it keeps, each run
- * named by its automation over what fired it and how it went, opening its
- * agent, or its automation where it started none; a search keeps the runs
- * of the automations it finds. Note that the rows go through `RowForEach`,
- * so a long history opens at once.
- */
 export function WorkspaceRunsList({
   read,
   tabs,
@@ -578,7 +538,6 @@ export function WorkspaceRunsList({
 
   const kept = useMemo(() => (runs === undefined ? [] : shownRuns(runs, shown)), [runs, shown]);
 
-  // Note that a run that starts stands at the top, so the list holds a reader scrolled down it where they read and says how many started, a change of which runs it shows or of the search counting none.
   const newAbove = useMemo(
     () => ({ keys: kept.map(runKey), narrowing: [shown, search] }),
     [kept, shown, search],

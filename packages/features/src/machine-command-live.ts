@@ -1,12 +1,3 @@
-/**
- * machine-command-live.ts -- the commands the account's agents queued for its Mac, as the Mac follows them over the service's held poll: the read declared, and the commands as the Mac claims them.
- *
- * The service answers one statement, the commands of the kinds the Mac runs
- * that no Mac of the account has claimed yet. The Mac claims each it hears
- * of (`machine-command-wire.ts`), on the service's clock, so a command left
- * waiting too long is refused there.
- */
-
 import { itemKind } from "@repo/wire";
 import { Schema } from "effect";
 import {
@@ -27,15 +18,6 @@ import {
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber } from "./service-wire.js";
 
-/**
- * The commands of the kinds a Mac runs that no Mac of the account has
- * claimed yet, of those the device it joined as may claim (`device`), or
- * those queued for no device where it names none: one part, each the command of its kind, and when it was
- * queued in epoch milliseconds, the earliest queued first, so the Mac
- * claims them in the order they were asked for. The kinds are the read's
- * query as the Mac spells them (`machineCommandKindsQuery`). Note that a column
- * its kind leaves null is read past, as every key a struct does not name is.
- */
 export const MACHINE_COMMANDS_READ = liveRead({
   name: "macCommands",
   path: HOSTED_SERVICE_PATH.LIVE_MACHINE_COMMANDS,
@@ -49,7 +31,6 @@ export const MACHINE_COMMANDS_READ = liveRead({
     commands: liveRows({
       row: Schema.Struct({
         id: Schema.String,
-        /** What the command does; a kind this build does not know is what the row is (`itemKind`), so the row is left out, never run as another command. */
         kind: itemKind(Schema.Literals(Object.values(MACHINE_COMMAND_KIND))),
         command: Schema.String,
         timeoutSeconds: Schema.Number,
@@ -66,7 +47,6 @@ export const MACHINE_COMMANDS_READ = liveRead({
 
 export type MachineCommandsLiveAnswer = LiveReadAnswer<typeof MACHINE_COMMANDS_READ>;
 
-/** The unclaimed commands, the earliest queued first, so the Mac claims them in the order they were asked for. */
 export function machineCommandsOfLiveRows(
   rows: typeof MACHINE_COMMANDS_READ.rows.Type,
 ): readonly MachineCommand[] {

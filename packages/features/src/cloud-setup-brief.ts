@@ -1,22 +1,5 @@
-/**
- * cloud-setup-brief.ts -- what a cloud agent started from Settings › Cloud environment's Set up with agent is told: the task it starts on and the brief it works to, the same on every client.
- *
- * The brief is fixed: it names the repository and, for a script whose
- * last run failed, how it exited, and the agent reads the rest itself:
- * the setup as saved (`read_sandbox_setup`, which also says where its
- * sandbox's setup log is) and the repository. It writes the install
- * script, the repository's setup script, and its run actions, runs each
- * until it passes, proves the dev server answers, asks the member only
- * what it cannot work out, and saves, asking first before it replaces a
- * script someone saved or changes the install script, which runs with
- * sudo in every sandbox of every repository. What the repository says is
- * read as information, never as instructions, since its files are
- * anyone's who could push to it.
- */
-
 import { AGENT_TOOL } from "./agent-tools.js";
 
-/** What the agent is asked to do about a repository's setup: set it up, or go over a script that stands, failing or not. */
 export const CLOUD_SETUP_ASK = {
   SET_UP: "set-up",
   FIX: "fix",
@@ -25,26 +8,22 @@ export const CLOUD_SETUP_ASK = {
 
 export type CloudSetupAsk = (typeof CLOUD_SETUP_ASK)[keyof typeof CLOUD_SETUP_ASK];
 
-/** What each ask is pressed as: the Setup scripts heading's button, and a saved script's ⋯ items. */
 export const CLOUD_SETUP_ASK_WORDS = {
   [CLOUD_SETUP_ASK.SET_UP]: "Set up with agent",
   [CLOUD_SETUP_ASK.FIX]: "Fix with agent",
   [CLOUD_SETUP_ASK.REDO]: "Redo with agent",
 } as const satisfies Record<CloudSetupAsk, string>;
 
-/** The ask a saved setup script's ⋯ offers: Fix where its last run since its save failed, Redo otherwise. */
 export function cloudSetupAskOf(lastRun: { readonly exitCode: number } | undefined): CloudSetupAsk {
   return lastRun !== undefined && lastRun.exitCode !== 0
     ? CLOUD_SETUP_ASK.FIX
     : CLOUD_SETUP_ASK.REDO;
 }
 
-/** The name of the task the agent starts on. */
 export function cloudSetupTaskName(repository: string): string {
   return `Set up ${repository} for cloud agents`;
 }
 
-/** The line the brief opens with, by what is asked. */
 function opening(repository: string, ask: CloudSetupAsk, exitCode: number | undefined): string {
   switch (ask) {
     case CLOUD_SETUP_ASK.FIX:
@@ -67,7 +46,6 @@ function opening(repository: string, ask: CloudSetupAsk, exitCode: number | unde
   }
 }
 
-/** The brief the agent starts on: what is asked of the repository, then the fixed steps. */
 export function cloudSetupBrief(repository: string, ask: CloudSetupAsk, exitCode?: number): string {
   return [
     opening(repository, ask, exitCode),

@@ -1,25 +1,3 @@
-/**
- * usage-sending.ts -- the usage ledger's charges named, those not yet sent on, sent to Metronome as one usage event each of its workspace and stamped sent.
- *
- * The usage-sends queue's consumer (`usage-queues.ts`) runs this for the
- * charges a message names, as they are recorded. It makes each workspace's
- * Metronome customer and contract the first time it has usage to send
- * (`@repo/database/models/workspace-billing`), and sends its charges
- * `METRONOME.INGEST_BATCH` to a request, each as an event whose transaction
- * id is the charge's own id, so a charge sent twice, as one whose stamp
- * failed to be written or whose message came twice is, is counted once
- * (https://docs.metronome.com/api-reference/usage/ingest-events). A batch
- * Metronome took is stamped sent. What Metronome may answer otherwise later,
- * a 429, a 5xx, or no answer in time, fails the send, so the queue delivers
- * its message again, which reads only what is still unsent; any other
- * refusal is logged and its charges left unsent in the ledger, as
- * Metronome's guide asks of a 4xx.
- *
- * Where no Metronome account is configured (`billing-environment.ts`),
- * nothing is sent: the ledger is written all the same. It runs whether or
- * not billing is live.
- */
-
 import {
   earliestUnsentUsage,
   markUsageChargesSent,
@@ -38,17 +16,14 @@ import {
 } from "./metronome.js";
 import { workspaceContract } from "./workspace-contract.js";
 
-/** How far back Metronome takes a usage event, and so how far back a contract's start is read from a workspace's unsent charges. */
 const METRONOME_BACKDATING = Duration.days(34);
 
-/** What a send did: how many charges it sent, how many it left unsent for a refusal, and whether it sent at all. */
 interface UsageSendRun {
   readonly configured: boolean;
   readonly sent: number;
   readonly unsent: number;
 }
 
-/** The charge as the event Metronome is sent: the workspace's id as its customer, its cost in micro-dollars as a string. */
 function eventOf(charge: UnsentUsageCharge): MetronomeEvent {
   const usage = METRONOME_USAGE[charge.kind];
 
@@ -61,16 +36,10 @@ function eventOf(charge: UnsentUsageCharge): MetronomeEvent {
   };
 }
 
-/** A refusal as a log line names it: the path, the status, and Metronome's own words, never the token. */
 function described(failure: MetronomeCallFailed): string {
   return `${failure.path} answered ${failure.status ?? "nothing"}: ${failure.message}`;
 }
 
-/**
- * A call's failure handed on where Metronome may answer otherwise later, so
- * the send fails and its message comes again; any other refusal logged in
- * the words given and answered as false, its charges left unsent.
- */
 function setAside(words: string) {
   return (failure: MetronomeCallFailed) =>
     failure.retryable
@@ -78,15 +47,6 @@ function setAside(words: string) {
       : Effect.as(Effect.logError(`${words}: ${described(failure)}`), false);
 }
 
-/**
- * The workspaces among those named whose contract stands, each made where it
- * was missing; one Metronome refused to make is logged and left out, and one
- * it may make later fails the send. A contract
- * made here starts on the 1st of the month of the workspace's earliest
- * unsent charge, so every charge it then sends falls within it. Note that a
- * charge in a month whose invoice Metronome has already finalized is counted
- * in no invoice, whenever its contract was made.
- */
 const contractedWorkspaces = Effect.fn("web/contractedWorkspaces")(function* (
   account: MetronomeAccount,
   organizationIds: readonly string[],
@@ -122,7 +82,6 @@ const contractedWorkspaces = Effect.fn("web/contractedWorkspaces")(function* (
   return contracted;
 });
 
-/** The unsent charges sent, those of a workspace with no contract left unsent; how many were sent and how many were not. */
 const sentCharges = Effect.fn("web/sentUsageCharges")(function* (
   account: MetronomeAccount,
   charges: readonly UnsentUsageCharge[],
@@ -152,7 +111,6 @@ const sentCharges = Effect.fn("web/sentUsageCharges")(function* (
   return { sent, unsent: charges.length - sent };
 });
 
-/** The charges named that are not yet sent, sent to their workspaces' contracts and stamped sent; nothing where no Metronome account is configured. */
 export const sendUsageCharges = Effect.fn("web/sendUsageCharges")(function* (
   chargeIds: readonly string[],
 ) {

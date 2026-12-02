@@ -1,9 +1,3 @@
-/**
- * workspace-sandbox-size.test.ts -- a workspace's sandbox size as its members choose it: an owner or admin chooses it, and a member who is neither is refused.
- *
- * Synthetic accounts and workspaces throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -14,7 +8,6 @@ import { Effect } from "effect";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { chooseSandboxSize, readSandboxSize } from "./workspace-sandbox-size.js";
 
-/** A new account, answering its id. */
 const signedUp = Effect.gen(function* () {
   const id = `user-${randomUUID()}`;
   yield* Database.use((db) => db.insert(user).values({ id, name: id, email: `${id}@app.test` }));

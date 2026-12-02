@@ -9,11 +9,6 @@ import {
   treeOrder,
 } from "./changed-files.js";
 
-/**
- * changed-files.test.ts -- a pull request's files are listed in the tree's order, a filter keeps those whose path holds it, and what is rarely read starts folded.
- */
-
-/** A changed file at `path`, modified by a one-line patch unless `overrides` say otherwise. */
 function changed(path: string, overrides: Partial<AgentChangedFile> = {}): AgentChangedFile {
   return {
     path,
@@ -91,7 +86,6 @@ test("a path names its file by the folder it stands in and its name, a file at t
 });
 
 test("a file's diff on GitHub is the Files changed tab at the anchor of its path's SHA-256", async () => {
-  // The SHA-256 of "README.md", worked out apart from the code with `printf README.md | sha256sum`.
   assert.equal(
     await gitHubFileDiffLink("https://github.com/acme/relay/pull/42/", "README.md"),
     "https://github.com/acme/relay/pull/42/files#diff-b335630551682c19a781afebcf4d07bf978fb1f8ac04c6bf87428ed5106870f5",

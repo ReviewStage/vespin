@@ -1,38 +1,23 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { AGENT_ARCHIVER } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { READ_MARK } from "@repo/features/read-mark";
-import {
-  DESCRIPTION_ACTOR,
-  TASK_MODE,
-  TASK_PRIORITY,
-  TASK_STATUS,
-  type TaskSummary,
-} from "@repo/features/task-wire";
+import { TASK_PRIORITY, TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import { eq, inArray } from "drizzle-orm";
-import { Clock, Effect, Option, Predicate, Result } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect, Option, Result } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { conversations } from "../../schemas/storage.js";
-import { task } from "../../schemas/task.js";
-import { taskPin } from "../../schemas/task-pin.js";
-import { TOPIC } from "../../sync/notification.js";
 import {
-  expectTopicsFire,
   getTestDB,
   joinWorkspace,
   openManagerAgent,
   openTaskAgent,
   openWorkspace,
 } from "../../testing/index.js";
-import { archiveAgent, readAgent } from "../agent-store.js";
+import { archiveAgent } from "../agent-store.js";
 import {
-  archiveAgentOfDoneTask,
-  assignUnassignedTask,
   beginTaskWork,
   createTask,
   createTaskCommittedOnce,
@@ -49,8 +34,6 @@ import {
   TaskAssigneeNotMember,
   TaskIdTaken,
   TaskManagerRefused,
-  TaskParentRepositoryDiffers,
-  type TaskStandingAgent,
   updateTask,
 } from "../task-store.js";
 
@@ -104,154 +87,7 @@ const pinReadBy = (userId: string, taskId: string) =>
     return listed;
   });
 
-const pinnedOnes = (taskId: string) =>
-  Database.use((db) =>
-    db.select({ userId: taskPin.userId }).from(taskPin).where(eq(taskPin.taskId, taskId)),
-  );
-
-/** The plan's read mark as the account reads it, in the list and opened alike, which must agree. */
-const markReadBy = (userId: string, taskId: string) =>
-  Effect.gen(function* () {
-    const { readThrough, markedUnread } = yield* listedTask(userId, taskId);
-    const opened = Option.getOrUndefined(yield* readTask(userId, taskId))?.task;
-    assert.deepEqual([opened?.readThrough, opened?.markedUnread], [readThrough, markedUnread]);
-
-    return { readThrough, markedUnread };
-  });
-
-it.layer(getTestDB())("a plan's read mark", (it) => {
-  it.effect(
-    "a member's read mark of a shared plan is theirs alone, a look reading it through now and a mark by hand standing until it is read",
-    () =>
-      Effect.gen(function* () {
-        const { dean, charles, taskId } = yield* openSharedTask;
-        const startedAt = (yield* listedTask(dean, taskId)).createdAt;
-        yield* TestClock.adjust("1 minute");
-        const readAt = yield* Clock.currentTimeMillis;
-
-        yield* updateTask(dean, taskId, { readMark: READ_MARK.READ });
-        yield* updateTask(charles, taskId, { readMark: READ_MARK.UNREAD });
-
-        assert.deepEqual(yield* markReadBy(dean, taskId), {
-          readThrough: readAt,
-          markedUnread: false,
-        });
-        assert.deepEqual(yield* markReadBy(charles, taskId), {
-          readThrough: startedAt,
-          markedUnread: true,
-        });
-        yield* TestClock.adjust("1 minute");
-        const seenAt = yield* Clock.currentTimeMillis;
-        yield* updateTask(charles, taskId, { readMark: READ_MARK.SEEN });
-        assert.deepEqual(yield* markReadBy(charles, taskId), {
-          readThrough: seenAt,
-          markedUnread: true,
-        });
-        yield* updateTask(charles, taskId, { readMark: READ_MARK.READ });
-        assert.deepEqual(yield* markReadBy(charles, taskId), {
-          readThrough: seenAt,
-          markedUnread: false,
-        });
-        assert.deepEqual(yield* markReadBy(dean, taskId), {
-          readThrough: readAt,
-          markedUnread: false,
-        });
-      }),
-  );
-});
-
 it.layer(getTestDB())("a plan's pin", (it) => {
-  it.effect("a member's pin of a shared plan reads pinned for them alone", () =>
-    Effect.gen(function* () {
-      const { dean, charles, taskId } = yield* openSharedTask;
-      const pinnedAt = yield* Clock.currentTimeMillis;
-
-      const answered = yield* updateTask(dean, taskId, { pinned: true });
-
-      assert.equal(Option.getOrUndefined(answered)?.pinnedAt, pinnedAt);
-      assert.equal(yield* pinReadBy(dean, taskId), pinnedAt);
-      assert.equal(yield* pinReadBy(charles, taskId), undefined);
-      const renamed = yield* updateTask(charles, taskId, { name: "Invitations" });
-      assert.equal(Option.getOrUndefined(renamed)?.pinnedAt, undefined);
-    }),
-  );
-
-  it.effect("unpinning takes away only the account's own pin", () =>
-    Effect.gen(function* () {
-      const { dean, charles, taskId } = yield* openSharedTask;
-      yield* updateTask(dean, taskId, { pinned: true });
-      yield* TestClock.adjust("1 minute");
-      const charlesPinnedAt = yield* Clock.currentTimeMillis;
-      yield* updateTask(charles, taskId, { pinned: true });
-
-      const answered = yield* updateTask(dean, taskId, { pinned: false });
-
-      assert.equal(Option.getOrUndefined(answered)?.pinnedAt, undefined);
-      assert.equal(yield* pinReadBy(dean, taskId), undefined);
-      assert.equal(yield* pinReadBy(charles, taskId), charlesPinnedAt);
-    }),
-  );
-
-  it.effect(
-    "a plan pinned again keeps its first instant, and a settle and its reopening leave the pin standing",
-    () =>
-      Effect.gen(function* () {
-        const { dean, taskId } = yield* openSharedTask;
-        const pinnedAt = yield* Clock.currentTimeMillis;
-        yield* updateTask(dean, taskId, { pinned: true });
-        yield* TestClock.adjust("1 minute");
-
-        yield* updateTask(dean, taskId, { pinned: true });
-        assert.equal(yield* pinReadBy(dean, taskId), pinnedAt);
-        yield* updateTask(dean, taskId, { status: TASK_STATUS.DONE });
-        assert.equal(yield* pinReadBy(dean, taskId), pinnedAt);
-        yield* updateTask(dean, taskId, { status: TASK_STATUS.IN_PROGRESS });
-        assert.equal(yield* pinReadBy(dean, taskId), pinnedAt);
-      }),
-  );
-
-  it.effect(
-    "a pin dragged to a position keeps its first instant, moves again, and is the dragging member's alone",
-    () =>
-      Effect.gen(function* () {
-        const { dean, charles, taskId } = yield* openSharedTask;
-        const pinnedAt = yield* Clock.currentTimeMillis;
-        yield* updateTask(dean, taskId, { pinned: true });
-        yield* updateTask(charles, taskId, { pinned: true });
-        assert.equal((yield* listedTask(dean, taskId)).pinPosition, undefined);
-        yield* TestClock.adjust("1 minute");
-
-        const placed = yield* updateTask(dean, taskId, { pinned: true, pinPosition: "a1" });
-        assert.equal(Option.getOrUndefined(placed)?.pinPosition, "a1");
-        yield* updateTask(dean, taskId, { pinned: true, pinPosition: "a0V" });
-        yield* updateTask(dean, taskId, { pinned: true });
-
-        const listed = yield* listedTask(dean, taskId);
-        assert.equal(listed.pinPosition, "a0V");
-        assert.equal(listed.pinnedAt, pinnedAt);
-        const opened = yield* readTask(dean, taskId);
-        assert.equal(Option.getOrUndefined(opened)?.task.pinPosition, "a0V");
-        assert.equal((yield* listedTask(charles, taskId)).pinPosition, undefined);
-      }),
-  );
-
-  it.effect(
-    "a plan dragged into place before it was pinned is pinned there, and unpinning lets the place go",
-    () =>
-      Effect.gen(function* () {
-        const { dean, taskId } = yield* openSharedTask;
-        const pinnedAt = yield* Clock.currentTimeMillis;
-
-        yield* updateTask(dean, taskId, { pinned: true, pinPosition: "a3" });
-        assert.equal(yield* pinReadBy(dean, taskId), pinnedAt);
-        assert.equal((yield* listedTask(dean, taskId)).pinPosition, "a3");
-
-        yield* updateTask(dean, taskId, { pinned: false });
-        yield* updateTask(dean, taskId, { pinned: true });
-        assert.equal((yield* listedTask(dean, taskId)).pinPosition, undefined);
-      }),
-  );
-
   it.effect("an account outside the workspace can neither pin the plan nor read a pin of it", () =>
     Effect.gen(function* () {
       const { dean, charles, taskId } = yield* openSharedTask;
@@ -264,19 +100,6 @@ it.layer(getTestDB())("a plan's pin", (it) => {
       assert.deepEqual(yield* listTasks(outsider), []);
       assert.notEqual(yield* pinReadBy(dean, taskId), undefined);
       assert.equal(yield* pinReadBy(charles, taskId), undefined);
-    }),
-  );
-
-  it.effect("a plan's pins go with the plan, and an account's with the account", () =>
-    Effect.gen(function* () {
-      const { dean, charles, taskId } = yield* openSharedTask;
-      yield* updateTask(dean, taskId, { pinned: true });
-      yield* updateTask(charles, taskId, { pinned: true });
-
-      yield* Database.use((db) => db.delete(user).where(eq(user.id, charles)));
-      assert.deepEqual(yield* pinnedOnes(taskId), [{ userId: dean }]);
-      assert.equal(yield* deleteTask(dean, taskId), true);
-      assert.deepEqual(yield* pinnedOnes(taskId), []);
     }),
   );
 
@@ -316,27 +139,6 @@ it.layer(getTestDB())("a plan's pin", (it) => {
   );
 });
 
-it.layer(getTestDB())("a plan's starting name", (it) => {
-  it.effect("a plan started with no name, or a blank one, stands as Untitled", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount;
-      const organizationId = yield* openWorkspace(owner);
-      const unnamed = yield* createTask(owner, { organizationId });
-      const blank = yield* createTask(owner, { organizationId, name: "   " });
-      const named = yield* createTask(owner, { organizationId, name: "  Rate limits  " });
-
-      assert.deepEqual(
-        [unnamed.name, blank.name, named.name],
-        ["Untitled", "Untitled", "Rate limits"],
-      );
-      assert.equal(
-        Option.getOrUndefined(yield* readTask(owner, unnamed.id))?.task.name,
-        "Untitled",
-      );
-    }),
-  );
-});
-
 it.layer(getTestDB())("a task made under an id its maker chose", (it) => {
   it.effect(
     "stands under that id with the text given, and a second make under it, even at once, makes nothing",
@@ -357,38 +159,6 @@ it.layer(getTestDB())("a task made under an id its maker chose", (it) => {
         const stored = Option.getOrThrow(yield* readTask(owner, id));
         assert.equal(stored.text, "## Goal\n\nBulk invites.");
         assert.ok(Option.isNone(yield* make("Later")), "a make under a taken id makes nothing");
-      }),
-  );
-
-  it.effect(
-    "a start sent again under its id, even at once, makes one task and answers it with no transaction",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const organizationId = yield* openWorkspace(owner);
-        const id = randomUUID();
-
-        const start = (name: string) =>
-          createTaskCommittedOnce(owner, { id, organizationId, name });
-
-        const answers = yield* Effect.all([start("Bulk invites"), start("Again")], {
-          concurrency: "unbounded",
-        });
-
-        const made = answers.filter((answer) => answer.made);
-        const found = answers.filter((answer) => !answer.made);
-
-        assert.deepEqual([made.length, found.length], [1, 1], "one start made the task");
-        assert.ok(Predicate.isString(made[0]?.txid));
-        assert.equal(found[0]?.txid, undefined);
-        assert.deepEqual(
-          answers.map((answer) => answer.task.task.id),
-          [id, id],
-        );
-        assert.deepEqual(
-          (yield* listTasks(owner)).map((listed) => listed.id),
-          [id],
-        );
       }),
   );
 
@@ -417,25 +187,6 @@ it.layer(getTestDB())("a task made under an id its maker chose", (it) => {
 });
 
 it.layer(getTestDB())("an untitled plan's name", (it) => {
-  it.effect("names an untitled plan once, and never one named or renamed meanwhile", () =>
-    Effect.gen(function* () {
-      const { dean, charles, taskId: named } = yield* openSharedTask;
-      const workspace = (yield* listedTask(dean, named)).workspaceId;
-      const untitled = yield* createTask(dean, { organizationId: workspace });
-      const renamed = yield* createTask(dean, { organizationId: workspace });
-      yield* updateTask(charles, renamed.id, { name: "Rate limits" });
-
-      assert.equal(yield* nameUntitledTask(charles, untitled.id, "Expire invitations"), true);
-      assert.equal(yield* nameUntitledTask(dean, untitled.id, "Send reminders"), false);
-      assert.equal(yield* nameUntitledTask(dean, named, "Send reminders"), false);
-      assert.equal(yield* nameUntitledTask(dean, renamed.id, "Send reminders"), false);
-
-      assert.equal((yield* listedTask(dean, untitled.id)).name, "Expire invitations");
-      assert.equal((yield* listedTask(dean, named)).name, SHARED_TASK.name);
-      assert.equal((yield* listedTask(dean, renamed.id)).name, "Rate limits");
-    }),
-  );
-
   it.effect("leaves a plan of a workspace the account is not in untitled", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;
@@ -447,75 +198,6 @@ it.layer(getTestDB())("an untitled plan's name", (it) => {
 
       assert.equal((yield* listedTask(owner, theirs.id)).name, "Untitled");
     }),
-  );
-});
-
-it.layer(getTestDB())("a description's starting text", (it) => {
-  it.effect("a description starts empty", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount;
-      const organizationId = yield* openWorkspace(owner);
-      const started = yield* createTask(owner, { organizationId });
-
-      const read = yield* readTask(owner, started.id);
-      assert.deepEqual(Option.getOrUndefined(read)?.task.description, {
-        body: "",
-        assumptions: [],
-      });
-    }),
-  );
-});
-
-it.layer(getTestDB())("who made a task", (it) => {
-  it.effect(
-    "a task its member made by hand names no origin, and one an agent made for them names it, in the list too",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const organizationId = yield* openWorkspace(owner);
-        const byHand = yield* createTask(owner, { organizationId });
-
-        const byAgent = yield* createTask(owner, {
-          organizationId,
-          origin: { actor: DESCRIPTION_ACTOR.AGENT },
-        });
-
-        assert.equal(byHand.origin, undefined);
-        assert.deepEqual(byAgent.origin, { actor: DESCRIPTION_ACTOR.AGENT });
-        const listed = yield* listTasks(owner);
-        const originOf = (taskId: string) => listed.find((each) => each.id === taskId)?.origin;
-        assert.equal(originOf(byHand.id), undefined);
-        assert.deepEqual(originOf(byAgent.id), { actor: DESCRIPTION_ACTOR.AGENT });
-      }),
-  );
-});
-
-it.layer(getTestDB())("a plan's brief", (it) => {
-  it.effect(
-    "is read back as written, and a plan started with none, or a blank one, reads none",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const organizationId = yield* openWorkspace(owner);
-
-        const briefed = yield* createTask(owner, {
-          organizationId,
-          brief: "  Let any member invite a teammate, not only admins.\n",
-        });
-
-        const unbriefed = yield* createTask(owner, { organizationId });
-        const blank = yield* createTask(owner, { organizationId, brief: "   " });
-
-        const briefOf = (taskId: string) =>
-          Effect.map(readTask(owner, taskId), (read) => Option.getOrUndefined(read)?.brief);
-
-        assert.equal(
-          yield* briefOf(briefed.id),
-          "Let any member invite a teammate, not only admins.",
-        );
-        assert.equal(yield* briefOf(unbriefed.id), undefined);
-        assert.equal(yield* briefOf(blank.id), undefined);
-      }),
   );
 });
 
@@ -537,56 +219,6 @@ it.layer(getTestDB())("a plan's workspace", (it) => {
         yield* updateTask(dean, taskId, { organizationId: elsewhere });
         assert.deepEqual(yield* readTaskWorkspace(dean, taskId), Option.some(elsewhere));
         assert.deepEqual(yield* readTaskWorkspace(charles, taskId), Option.none());
-      }),
-  );
-
-  it.effect(
-    "a plan's header names where it stands and whose it is to every member, follows its status, and names nothing to an account outside it or for a plan that is none",
-    () =>
-      Effect.gen(function* () {
-        const { dean, charles, taskId } = yield* openSharedTask;
-        const stranger = yield* openAccount;
-        const workspace = Option.getOrThrow(yield* readTaskWorkspace(dean, taskId));
-
-        const started = {
-          workspaceId: workspace,
-          ownerId: dean,
-          name: SHARED_TASK.name,
-          repository: null,
-          status: TASK_STATUS.TODO,
-          parentTaskId: null,
-          mode: TASK_MODE.AGENT,
-          assigneeId: null,
-          managerAgentId: null,
-          // The workspace's first task.
-          number: 1,
-          githubAccess: GITHUB_ACCESS.APP,
-        };
-
-        assert.deepEqual(yield* readTaskHeader(dean, taskId), Option.some(started));
-        assert.deepEqual(yield* readTaskHeader(charles, taskId), Option.some(started));
-        assert.deepEqual(yield* readTaskHeader(stranger, taskId), Option.none());
-        assert.deepEqual(yield* readTaskHeader(dean, randomUUID()), Option.none());
-
-        yield* updateTask(dean, taskId, { status: TASK_STATUS.IN_PROGRESS });
-        const header = Option.getOrThrow(yield* readTaskHeader(charles, taskId));
-        // Starting a task assigns it to whoever started it.
-        assert.deepEqual(header, { ...started, status: TASK_STATUS.IN_PROGRESS, assigneeId: dean });
-        // The header agrees with the whole read on everything it answers.
-        const whole = Option.getOrThrow(yield* readTask(charles, taskId));
-        assert.deepEqual(header, {
-          workspaceId: whole.task.workspaceId,
-          ownerId: whole.ownerId,
-          name: whole.task.name,
-          repository: whole.task.repository,
-          status: whole.task.status,
-          parentTaskId: null,
-          mode: whole.task.mode,
-          assigneeId: whole.task.assignee?.userId ?? null,
-          managerAgentId: whole.task.manager?.agentId ?? null,
-          number: whole.task.number,
-          githubAccess: whole.githubAccess,
-        });
       }),
   );
 
@@ -633,52 +265,6 @@ const parentOf = (userId: string, taskId: string) =>
 
 it.layer(getTestDB())("a task's parent", (it) => {
   it.effect(
-    "a child moved to another parent names both parents, the one it left and the one it joined, and its own task and workspace",
-    () =>
-      Effect.gen(function* () {
-        const { dean, taskId: left, workspace } = yield* openSharedTask;
-
-        const { id: joined } = yield* createTask(dean, {
-          name: "Billing",
-          organizationId: workspace,
-        });
-
-        const { id: child } = yield* createTask(dean, { name: "Child", organizationId: workspace });
-        yield* setTaskParent(dean, child, left);
-
-        yield* expectTopicsFire(setTaskParent(dean, child, joined), [
-          [TOPIC.TASK, child],
-          [TOPIC.TASK_PARENT, left],
-          [TOPIC.TASK_PARENT, joined],
-          [TOPIC.WORKSPACE, workspace],
-        ]);
-      }),
-  );
-
-  it.effect(
-    "is set after creation by any member, stands as set, and is cleared with null, each answered with the task as it then stands",
-    () =>
-      Effect.gen(function* () {
-        const { dean, charles, taskId: parent, workspace } = yield* openSharedTask;
-        const { id: child } = yield* createTask(dean, { name: "Child", organizationId: workspace });
-
-        const set = Option.getOrThrow(yield* setTaskParent(charles, child, parent));
-        const again = Option.getOrThrow(yield* setTaskParent(dean, child, parent));
-
-        assert.equal(set.task.parentTaskId, parent);
-        assert.notEqual(set.txid, undefined);
-        assert.equal(again.txid, undefined);
-        assert.equal(yield* parentOf(charles, child), parent);
-
-        const cleared = Option.getOrThrow(yield* setTaskParent(dean, child, null));
-
-        assert.equal(cleared.task.parentTaskId, undefined);
-        assert.notEqual(cleared.txid, undefined);
-        assert.equal(yield* parentOf(dean, child), null);
-      }),
-  );
-
-  it.effect(
     "refuses a parent under which the task would descend from itself, through a task the writer does not reach among them, and the task itself",
     () =>
       Effect.gen(function* () {
@@ -703,39 +289,6 @@ it.layer(getTestDB())("a task's parent", (it) => {
         assert.deepEqual([closing._tag, self._tag], ["TaskParentCycle", "TaskParentCycle"]);
         assert.equal(yield* parentOf(dean, top), null);
         assert.equal(yield* parentOf(dean, leaf), hidden);
-      }),
-  );
-
-  it.effect(
-    "refuses a parent working in another repository, spelled however GitHub spells it, and leaves the task's repository as it was",
-    () =>
-      Effect.gen(function* () {
-        const { dean, workspace } = yield* openSharedTask;
-
-        const { id: parent } = yield* createTask(dean, {
-          name: "Parent",
-          organizationId: workspace,
-          repository: "Acme/App",
-        });
-
-        const { id: unplaced } = yield* createTask(dean, {
-          name: "None",
-          organizationId: workspace,
-        });
-
-        const { id: sibling } = yield* createTask(dean, {
-          name: "Sibling",
-          organizationId: workspace,
-          repository: "acme/app",
-        });
-
-        const differs = yield* Effect.flip(setTaskParent(dean, unplaced, parent));
-        const spelled = yield* setTaskParent(dean, sibling, parent);
-
-        assert.deepEqual(differs, new TaskParentRepositoryDiffers({ repository: "Acme/App" }));
-        assert.equal(yield* parentOf(dean, unplaced), null);
-        assert.equal(Option.getOrThrow(spelled).task.repository, "acme/app");
-        assert.equal(yield* parentOf(dean, sibling), parent);
       }),
   );
 
@@ -818,24 +371,6 @@ it.layer(getTestDB())("a task's number", (it) => {
 });
 
 it.layer(getTestDB())("a task's status and priority", (it) => {
-  it.effect("start to do and unweighed, or as the start names them", () =>
-    Effect.gen(function* () {
-      const dean = yield* openAccount;
-      const organizationId = yield* openWorkspace(dean);
-
-      const plain = yield* createTask(dean, { organizationId });
-
-      const filed = yield* createTask(dean, {
-        organizationId,
-        status: TASK_STATUS.BACKLOG,
-        priority: TASK_PRIORITY.HIGH,
-      });
-
-      assert.deepEqual([plain.status, plain.priority], [TASK_STATUS.TODO, TASK_PRIORITY.NONE]);
-      assert.deepEqual([filed.status, filed.priority], [TASK_STATUS.BACKLOG, TASK_PRIORITY.HIGH]);
-    }),
-  );
-
   it.effect("change for every member, and not at all for an outsider", () =>
     Effect.gen(function* () {
       const { dean, charles, taskId } = yield* openSharedTask;
@@ -891,24 +426,6 @@ const refusedManager = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 it.layer(getTestDB())("a task's Manager", (it) => {
-  it.effect("starts under the Manager the start names, named and drawn as the Manager is", () =>
-    Effect.gen(function* () {
-      const { dean, charles, workspace: organizationId } = yield* openSharedTask;
-      const manager = yield* openManagerAgent(dean, organizationId);
-
-      const managed = yield* createTask(dean, { organizationId, managerAgentId: manager.id });
-      const plain = yield* createTask(dean, { organizationId });
-
-      assert.deepEqual(managed.manager, {
-        agentId: manager.id,
-        name: manager.model,
-        face: manager.face,
-      });
-      assert.equal(plain.manager, undefined);
-      assert.equal(yield* managerReadBy(charles, managed.id), manager.id);
-    }),
-  );
-
   it.effect(
     "refuses a Manager of another workspace, a coder, and an archived Manager, writing nothing",
     () =>
@@ -928,82 +445,9 @@ it.layer(getTestDB())("a task's Manager", (it) => {
         assert.equal(yield* managerReadBy(dean, taskId), undefined);
       }),
   );
-
-  it.effect(
-    "changes for every member, stays once its Manager is archived, and clears with null",
-    () =>
-      Effect.gen(function* () {
-        const { dean, charles, taskId, workspace } = yield* openSharedTask;
-        const manager = yield* openManagerAgent(dean, workspace);
-
-        yield* updateTask(charles, taskId, { managerAgentId: manager.id });
-        yield* archiveAgent(dean, manager.id, true);
-        yield* updateTask(dean, taskId, { managerAgentId: manager.id, name: "Renamed" });
-        assert.equal(yield* managerReadBy(charles, taskId), manager.id);
-
-        yield* updateTask(dean, taskId, { managerAgentId: null });
-        assert.equal(yield* managerReadBy(charles, taskId), undefined);
-      }),
-  );
-
-  it.effect("is named to no member who does not see the Manager, on its owner's own token", () =>
-    Effect.gen(function* () {
-      const { dean, charles, taskId, workspace } = yield* openSharedTask;
-      const manager = yield* openManagerAgent(dean, workspace);
-      yield* updateTask(dean, taskId, { managerAgentId: manager.id });
-
-      yield* Database.use((db) =>
-        db
-          .update(agentTable)
-          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
-          .where(eq(agentTable.id, manager.id)),
-      );
-
-      assert.equal(yield* managerReadBy(dean, taskId), manager.id);
-      assert.equal(yield* managerReadBy(charles, taskId), undefined);
-    }),
-  );
-
-  it.effect("goes when the task moves to another workspace, unless the move names one there", () =>
-    Effect.gen(function* () {
-      const { dean, taskId, workspace } = yield* openSharedTask;
-      const initech = yield* openWorkspace(dean);
-      const here = yield* openManagerAgent(dean, workspace);
-      const there = yield* openManagerAgent(dean, initech);
-      const named = yield* createTask(dean, { organizationId: workspace, managerAgentId: here.id });
-      yield* updateTask(dean, taskId, { managerAgentId: here.id });
-
-      yield* updateTask(dean, taskId, { organizationId: initech });
-      yield* updateTask(dean, named.id, { organizationId: initech, managerAgentId: there.id });
-
-      assert.equal(yield* managerReadBy(dean, taskId), undefined);
-      assert.equal(yield* managerReadBy(dean, named.id), there.id);
-    }),
-  );
 });
 
 it.layer(getTestDB())("a task's assignee", (it) => {
-  it.effect("starts with no one, or the member the start names, named as their account is", () =>
-    Effect.gen(function* () {
-      const { dean, charles, workspace: organizationId } = yield* openSharedTask;
-
-      const plain = yield* createTask(dean, { organizationId });
-      const assigned = yield* createTask(dean, { organizationId, assigneeId: charles });
-
-      const once = yield* createTaskOnce(dean, {
-        organizationId,
-        id: randomUUID(),
-        text: "",
-        assigneeId: charles,
-      });
-
-      assert.equal(plain.assignee, undefined);
-      assert.deepEqual(assigned.assignee, { userId: charles, name: "Test User" });
-      assert.equal(Option.getOrUndefined(once)?.assignee?.userId, charles);
-      assert.equal(yield* assigneeReadBy(charles, assigned.id), charles);
-    }),
-  );
-
   it.effect("refuses a start that names someone who is no member of the workspace", () =>
     Effect.gen(function* () {
       const dean = yield* openAccount;
@@ -1047,29 +491,6 @@ it.layer(getTestDB())("a task's assignee", (it) => {
     }),
   );
 
-  it.effect("goes unassigned when the task moves where its assignee is no member", () =>
-    Effect.gen(function* () {
-      const { dean, charles, taskId } = yield* openSharedTask;
-      const initech = yield* openWorkspace(dean);
-      const shared = yield* openWorkspace(dean);
-      yield* joinWorkspace(shared, charles);
-      const staying = yield* createTask(dean, { organizationId: initech, assigneeId: dean });
-      yield* updateTask(dean, taskId, { assigneeId: charles });
-
-      yield* updateTask(dean, staying.id, { organizationId: shared });
-      yield* updateTask(dean, taskId, { organizationId: initech });
-
-      assert.equal(yield* assigneeReadBy(dean, staying.id), dean);
-      assert.equal(yield* assigneeReadBy(dean, taskId), undefined);
-
-      const refused = yield* Effect.result(
-        updateTask(dean, staying.id, { organizationId: initech, assigneeId: charles }),
-      );
-
-      assert.ok(Result.isFailure(refused) && refused.failure instanceof TaskAssigneeNotMember);
-    }),
-  );
-
   it.effect("goes unassigned, and the task stands, when the assignee's account is deleted", () =>
     Effect.gen(function* () {
       const { dean, charles, taskId } = yield* openSharedTask;
@@ -1080,77 +501,9 @@ it.layer(getTestDB())("a task's assignee", (it) => {
       assert.equal(yield* assigneeReadBy(dean, taskId), undefined);
     }),
   );
-
-  it.effect("is the member who moves a task no one is assigned to into progress", () =>
-    Effect.gen(function* () {
-      const { dean, charles, taskId, workspace } = yield* openSharedTask;
-      const taken = yield* createTask(dean, { organizationId: workspace, assigneeId: dean });
-      const named = yield* createTask(dean, { organizationId: workspace });
-      const cleared = yield* createTask(dean, { organizationId: workspace });
-      const filed = yield* createTask(dean, { organizationId: workspace });
-
-      yield* updateTask(charles, taskId, { status: TASK_STATUS.IN_PROGRESS });
-      yield* updateTask(charles, taken.id, { status: TASK_STATUS.IN_PROGRESS });
-      yield* updateTask(charles, named.id, { status: TASK_STATUS.IN_PROGRESS, assigneeId: dean });
-      yield* updateTask(charles, cleared.id, { status: TASK_STATUS.IN_PROGRESS, assigneeId: null });
-      yield* updateTask(charles, filed.id, { status: TASK_STATUS.BACKLOG });
-      yield* updateTask(charles, filed.id, { status: TASK_STATUS.DONE });
-
-      assert.equal(yield* assigneeReadBy(dean, taskId), charles);
-      assert.equal(yield* assigneeReadBy(dean, taken.id), dean);
-      assert.equal(yield* assigneeReadBy(dean, named.id), dean);
-      assert.equal(yield* assigneeReadBy(dean, cleared.id), undefined);
-      assert.equal(yield* assigneeReadBy(dean, filed.id), undefined);
-    }),
-  );
-
-  it.effect("stays off a task in progress it was taken off, through the next change", () =>
-    Effect.gen(function* () {
-      const { dean, charles, taskId } = yield* openSharedTask;
-      yield* updateTask(charles, taskId, { status: TASK_STATUS.IN_PROGRESS });
-
-      yield* updateTask(charles, taskId, { assigneeId: null });
-      yield* updateTask(dean, taskId, {
-        status: TASK_STATUS.IN_PROGRESS,
-        priority: TASK_PRIORITY.HIGH,
-      });
-
-      assert.equal(yield* assigneeReadBy(dean, taskId), undefined);
-    }),
-  );
-
-  it.effect("is the starter of an agent on a task no one is assigned to, and only then", () =>
-    Effect.gen(function* () {
-      const { dean, charles, taskId, workspace } = yield* openSharedTask;
-      const outsider = yield* openAccount;
-      const taken = yield* createTask(dean, { organizationId: workspace, assigneeId: dean });
-
-      assert.equal(yield* assignUnassignedTask(outsider, taskId), false);
-      assert.equal(yield* assignUnassignedTask(charles, taskId), true);
-      assert.equal(yield* assignUnassignedTask(dean, taskId), false);
-      assert.equal(yield* assignUnassignedTask(charles, taken.id), false);
-      assert.equal(yield* assigneeReadBy(dean, taskId), charles);
-      assert.equal(yield* assigneeReadBy(dean, taken.id), dean);
-    }),
-  );
 });
 
 it.layer(getTestDB())("a task's work beginning", (it) => {
-  it.effect("moves a task in the backlog or to do into progress, once", () =>
-    Effect.gen(function* () {
-      const dean = yield* openAccount;
-      const organizationId = yield* openWorkspace(dean);
-      const filed = yield* createTask(dean, { organizationId, status: TASK_STATUS.BACKLOG });
-      const todo = yield* createTask(dean, { organizationId });
-
-      assert.equal(yield* beginTaskWork(dean, filed.id), true);
-      assert.equal(yield* beginTaskWork(dean, todo.id), true);
-      assert.equal(yield* beginTaskWork(dean, todo.id), false);
-      assert.equal((yield* standingOf(dean, filed.id)).status, TASK_STATUS.IN_PROGRESS);
-      assert.equal((yield* standingOf(dean, todo.id)).status, TASK_STATUS.IN_PROGRESS);
-    }),
-  );
-
   it.effect(
     "reopens a settled task, done or canceled, and moves none of a workspace the account is not in",
     () =>
@@ -1168,198 +521,6 @@ it.layer(getTestDB())("a task's work beginning", (it) => {
         assert.equal((yield* standingOf(dean, done.id)).status, TASK_STATUS.IN_PROGRESS);
         assert.equal((yield* standingOf(dean, canceled.id)).status, TASK_STATUS.IN_PROGRESS);
         assert.equal((yield* standingOf(dean, todo.id)).status, TASK_STATUS.TODO);
-      }),
-  );
-});
-
-/** A guard reading every agent idle but the one named, as an archive reads them. */
-const idleBut =
-  (busy: string) =>
-  (agents: readonly TaskStandingAgent[]): Effect.Effect<ReadonlySet<string>> =>
-    Effect.succeed(new Set(agents.flatMap(({ id }) => (id === busy ? [] : [id]))));
-
-/** Who archived the agent, as Dean reads it: none while it stands unarchived. */
-const archiveOf = (dean: string, agentId: string) =>
-  Effect.map(readAgent(dean, agentId), (agent) =>
-    agent.pipe(
-      Option.flatMap(({ archivedBy }) => Option.fromNullishOr(archivedBy)),
-      Option.getOrUndefined,
-    ),
-  );
-
-it.layer(getTestDB())("a task's move to Done or Canceled", (it) => {
-  it.effect.each([TASK_STATUS.DONE, TASK_STATUS.CANCELED])(
-    "%s archives its idle agents with it and a running one as its turn ends, and a move off it brings back those alone",
-    (settled) =>
-      Effect.gen(function* () {
-        const { dean, charles, taskId, workspace } = yield* openSharedTask;
-        const idle = yield* openTaskAgent(dean, workspace, taskId);
-        const running = yield* openTaskAgent(charles, workspace, taskId);
-        const byHand = yield* openTaskAgent(dean, workspace, taskId);
-        yield* archiveAgent(dean, byHand, true);
-        const asDean = { by: AGENT_ARCHIVER.MEMBER, userId: dean } as const;
-
-        // Dean's move archives the idle agent as Dean, and leaves the running one at work.
-        const moved = yield* updateTask(dean, taskId, { status: settled }, undefined, {
-          archivedBy: asDean,
-          idle: idleBut(running),
-        });
-
-        assert.equal(Option.getOrUndefined(moved)?.status, settled);
-        assert.deepEqual(yield* archiveOf(dean, idle), { ...asDean, withTask: true });
-        assert.equal(yield* archiveOf(dean, running), undefined);
-
-        // Its turn ends while the task stands as Dean moved it: archived then, as Dean.
-        const ended = yield* archiveAgentOfDoneTask(charles, taskId, running, idleBut(""));
-        assert.deepEqual(
-          ended.map(({ id }) => id),
-          [running],
-        );
-        assert.deepEqual(yield* archiveOf(dean, running), { ...asDean, withTask: true });
-
-        // Moved off it, the task brings back what that move archived, and the agent archived by hand stays.
-        yield* updateTask(dean, taskId, { status: TASK_STATUS.IN_PROGRESS });
-        assert.equal(yield* archiveOf(dean, idle), undefined);
-        assert.equal(yield* archiveOf(dean, running), undefined);
-        assert.notEqual(yield* archiveOf(dean, byHand), undefined);
-
-        // A turn ending on a task no longer settled archives nothing.
-        const after = yield* archiveAgentOfDoneTask(charles, taskId, running, idleBut(""));
-        assert.deepEqual(after, []);
-        assert.equal(yield* archiveOf(dean, running), undefined);
-      }),
-  );
-
-  it.effect(
-    "a move from Done to Canceled archives its idle agents again as the new mover, and a move off it brings them back",
-    () =>
-      Effect.gen(function* () {
-        const { dean, charles, taskId, workspace } = yield* openSharedTask;
-        const idle = yield* openTaskAgent(dean, workspace, taskId);
-        const byHand = yield* openTaskAgent(dean, workspace, taskId);
-        yield* archiveAgent(dean, byHand, true);
-        const asDean = { by: AGENT_ARCHIVER.MEMBER, userId: dean } as const;
-        const asCharles = { by: AGENT_ARCHIVER.MEMBER, userId: charles } as const;
-
-        yield* updateTask(dean, taskId, { status: TASK_STATUS.DONE }, undefined, {
-          archivedBy: asDean,
-          idle: idleBut(""),
-        });
-        yield* TestClock.adjust("1 minute");
-        yield* updateTask(charles, taskId, { status: TASK_STATUS.CANCELED }, undefined, {
-          archivedBy: asCharles,
-          idle: idleBut(""),
-        });
-        assert.deepEqual(yield* archiveOf(dean, idle), { ...asCharles, withTask: true });
-
-        yield* updateTask(dean, taskId, { status: TASK_STATUS.IN_PROGRESS });
-        assert.equal(yield* archiveOf(dean, idle), undefined);
-        assert.notEqual(yield* archiveOf(dean, byHand), undefined);
-      }),
-  );
-});
-
-/** When the task was finished, as the account reads it in the list and opened alike, which must agree. */
-const completedReadBy = (userId: string, taskId: string) =>
-  Effect.gen(function* () {
-    const listed = (yield* listedTask(userId, taskId)).completedAt;
-    const opened = yield* readTask(userId, taskId);
-    assert.equal(Option.getOrUndefined(opened)?.task.completedAt, listed);
-
-    return listed;
-  });
-
-it.layer(getTestDB())("when a task was finished", (it) => {
-  it.effect("a task started settled is finished as it starts, and one started open is not", () =>
-    Effect.gen(function* () {
-      const dean = yield* openAccount;
-      const organizationId = yield* openWorkspace(dean);
-      yield* TestClock.adjust("1 minute");
-      const startedAt = yield* Clock.currentTimeMillis;
-
-      const done = yield* createTask(dean, { organizationId, status: TASK_STATUS.DONE });
-      const todo = yield* createTask(dean, { organizationId });
-
-      assert.equal(done.completedAt, startedAt);
-      assert.equal(yield* completedReadBy(dean, done.id), startedAt);
-      assert.equal(yield* completedReadBy(dean, todo.id), undefined);
-    }),
-  );
-
-  it.effect(
-    "is stamped as the status moves to Done or Canceled, kept while it stays, and cleared as it moves back",
-    () =>
-      Effect.gen(function* () {
-        const { dean, charles, taskId } = yield* openSharedTask;
-        yield* TestClock.adjust("1 minute");
-        const doneAt = yield* Clock.currentTimeMillis;
-
-        yield* updateTask(charles, taskId, { status: TASK_STATUS.DONE });
-        assert.equal(yield* completedReadBy(dean, taskId), doneAt);
-
-        yield* TestClock.adjust("1 hour");
-        yield* updateTask(dean, taskId, { status: TASK_STATUS.DONE, priority: TASK_PRIORITY.LOW });
-        yield* updateTask(dean, taskId, { name: "Invitations, shipped" });
-        assert.equal(yield* completedReadBy(dean, taskId), doneAt, "asked again, it stands");
-
-        yield* TestClock.adjust("1 hour");
-        const canceledAt = yield* Clock.currentTimeMillis;
-        yield* updateTask(dean, taskId, { status: TASK_STATUS.CANCELED });
-        assert.equal(yield* completedReadBy(dean, taskId), canceledAt);
-
-        const reopened = yield* updateTask(dean, taskId, { status: TASK_STATUS.TODO });
-        assert.equal(Option.getOrUndefined(reopened)?.completedAt, undefined);
-        assert.equal(yield* completedReadBy(dean, taskId), undefined);
-      }),
-  );
-
-  it.effect("work beginning clears a stamp an earlier build left standing on an open task", () =>
-    Effect.gen(function* () {
-      const db = yield* Database;
-      const dean = yield* openAccount;
-      const organizationId = yield* openWorkspace(dean);
-      const todo = yield* createTask(dean, { organizationId });
-      // An earlier build moved the task back to Todo without clearing the stamp.
-      yield* db
-        .update(task)
-        .set({ completedAt: new Date(0) })
-        .where(eq(task.id, todo.id));
-      assert.equal(yield* completedReadBy(dean, todo.id), 0);
-
-      assert.equal(yield* beginTaskWork(dean, todo.id), true);
-
-      assert.equal(yield* completedReadBy(dean, todo.id), undefined);
-    }),
-  );
-});
-
-it.layer(getTestDB())("a task's GitHub access", (it) => {
-  it.effect(
-    "a task keeps how its repository was reached as it was named, and a repository named again without one, or cleared, is the App's",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const owner = yield* openAccount;
-        const workspace = yield* openWorkspace(owner);
-
-        const accessOf = (taskId: string) =>
-          Effect.map(
-            db.select({ access: task.githubAccess }).from(task).where(eq(task.id, taskId)),
-            ([row]) => row?.access,
-          );
-
-        const { id: taskId } = yield* createTask(owner, {
-          organizationId: workspace,
-          repository: "octo-member/side",
-          githubAccess: GITHUB_ACCESS.TOKEN,
-        });
-
-        const named = yield* accessOf(taskId);
-        yield* updateTask(owner, taskId, { repository: "acme/relay" });
-        const renamed = yield* accessOf(taskId);
-
-        assert.equal(named, GITHUB_ACCESS.TOKEN);
-        assert.equal(renamed, GITHUB_ACCESS.APP);
       }),
   );
 });

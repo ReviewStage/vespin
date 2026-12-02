@@ -1,5 +1,3 @@
-// description-edit-screens.tsx -- the sheet a task's description is edited whole in, as Notion edits a page: its blocks drawn with no syntax, formatted from the selection, people and things mentioned from an `@`, and a save through the host as the panel's editor saves it.
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import {
@@ -51,12 +49,10 @@ import { DISCARD_CHANGES_WORDS, useKeptWords } from "../use-kept-words.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
-/** What the sheet says, in the panel's words where it has them. */
 export const DESCRIPTION_EDIT_WORDS = {
   TITLE: "Edit description",
   CANCEL: "Cancel",
   SAVE: "Save",
-  /** The panel's own words over an empty description. */
   PLACEHOLDER: "Write the description",
   COPY_MINE: "Copy my text",
   READING: readingWords("the description"),
@@ -66,13 +62,10 @@ export const DESCRIPTION_EDIT_WORDS = {
 
 const WORDS = DESCRIPTION_EDIT_WORDS;
 
-/** The sheet's route, which a task's ⋯ and its Description header open with the task's id. */
 export const EDIT_DESCRIPTION_ROUTE = "/edit-description";
 
-/** The name a flow finds the field by. */
 const WORDS_TEST_ID = "description-words";
 
-/** What the editor's state says over the words: a conflict's note, or that the words are past what a description may hold, which Save holds back; none otherwise, a refused save being said in the failure notice. */
 export function problemOf(
   editor: DocumentEditor,
   conflict: string | undefined,
@@ -84,7 +77,6 @@ export function problemOf(
   return past && editor.state.kind === DOCUMENT_EDITOR_STATE.FAILED ? editor.state.note : undefined;
 }
 
-/** What a save's answer says where it did not go: a failure's note, as the panel's editor says it, or a conflict's; none where it saved. */
 export function refusalOf(
   editor: DocumentEditor,
   answer: TasksEditAnswer,
@@ -98,7 +90,6 @@ export function refusalOf(
   return state.kind === DOCUMENT_EDITOR_STATE.FAILED ? state.note : undefined;
 }
 
-/** The sheet's bar: its title, the system's ✕ (Cancel to VoiceOver), and Save, lit once there is something to save and while none is out. */
 function EditorBar({
   ready,
   onSave,
@@ -110,7 +101,6 @@ function EditorBar({
 }) {
   const colors = useColors();
 
-  // Note that the options are made once for their colors, because the stack sets a screen's options again whenever a new object comes, which a key typed would make.
   const options = useMemo(
     () => ({
       headerShown: true,
@@ -149,7 +139,6 @@ function EditorBar({
   );
 }
 
-/** Copies the developer's own words to the pasteboard, with the system's tap of success, or says on the console why they could not be. */
 export function copyMine(words: string): void {
   setStringAsync(words)
     .then(() => buzz(BUZZ.SUCCESS))
@@ -159,22 +148,6 @@ export function copyMine(words: string): void {
     });
 }
 
-/**
- * The description's words in the editor, opened on them as the page last
- * read them, which are the edit's base, and saved whole through the host as
- * the panel's editor saves them (`TASKS_EDIT`, `@repo/features/description-edit-model`):
- * the service lays the change over anything written meanwhile, so an agent's
- * note in another section stands beside it. Save sends it, the field held
- * while it is out, and the sheet closes once it is saved. A conflict, where
- * someone wrote over the same lines meanwhile, saves nothing: it says so in
- * the panel's words over the words, and asks, as the panel's editor offers,
- * Keep mine (the developer's change laid over theirs, saved at once), Copy my
- * text, or Use theirs, which closes on their words; a Save while it stands
- * asks again. A save refused says why in the failure notice, whose Try again
- * saves again from the words as they stand, the words kept in the editor.
- * Cancel, or a swipe down, asks first while the words differ from what the
- * service holds of them.
- */
 function DescriptionEditor({
   overview,
   body,
@@ -187,9 +160,7 @@ function DescriptionEditor({
   const write = useWrite();
   const notices = useFailureNotices();
   const [editor, setEditor] = useState(() => editorOpened(body));
-  // The editor as it stands now, read by a save's answer and a choice's press, which land after the render that sent them.
   const live = useRef(editor);
-  // Whether the sheet still stands, so a Try again after it closed sends nothing it no longer holds.
   const standing = useRef(true);
   useEffect(
     () => () => {
@@ -203,7 +174,6 @@ function DescriptionEditor({
     select: (state) => signedInAccountId(state.account),
   });
 
-  // The field's door, and the `@` word its caret stands in, which offers what the task can mention.
   const field = useRef<DocumentFieldHandle>(null);
 
   const { mentions, onAtWord } = useDocumentMentions(
@@ -211,7 +181,6 @@ function DescriptionEditor({
     field,
   );
 
-  // Note that the pictures are read from the description as it was opened, which a phone's edit adds none to, so typing parses nothing again; the task's own files by their media type, as its page reads them, so a clip plays its iPhone copy.
   const files = useMemo(
     () => ({ taskId: task.id, types: overview.document?.fileTypes }),
     [task.id, overview.document?.fileTypes],
@@ -280,7 +249,6 @@ function DescriptionEditor({
 
     if (request === undefined) return;
     update(editorSent(retried, request));
-    // What the save came to, read once it settles: the service's answer, or the words its refusal is said in.
     let answered: TasksEditAnswer | undefined;
     let refusal: string | undefined;
     let noticed = false;
@@ -293,9 +261,7 @@ function DescriptionEditor({
           return answer;
         }),
       {
-        // Note that a conflict is a save that did not go too, settled in place by the developer's choice rather than in the notice.
         refused: (answer) => refusalOf(live.current, answer, readerId),
-        // Note that a save is the description's newest write, so a refused restore's or Undo's Try again sent before it sends nothing over it.
         subject: { kind: WRITE_SUBJECT.TASK_DESCRIPTION, id: task.id },
         went: BUZZ.SUCCESS,
         inPlace: (words, said) => {
@@ -313,7 +279,6 @@ function DescriptionEditor({
 
       update(settled);
 
-      // Note that words the save didn't carry keep the sheet open, so they are saved or discarded rather than dropped with it.
       if (went && settled.draft === settled.base) {
         leave();
 
@@ -337,7 +302,6 @@ function DescriptionEditor({
     });
   };
 
-  // Note that Save and Cancel first write the keys typed since the field's last frame, so neither reads the words from before them.
   const saveTyped = () => {
     field.current?.flush();
     save();
@@ -386,11 +350,6 @@ function DescriptionEditor({
   );
 }
 
-/**
- * Edit description over the task `taskId` names: the editor once the
- * description is read, as the page last read it; reading while it is on its
- * way; and its failure with Try again where the read failed.
- */
 export function DescriptionEditScreen({ taskId }: { readonly taskId: string }) {
   const overview = useTaskOverview(taskId);
   const close = useCloseSheet();
@@ -398,7 +357,6 @@ export function DescriptionEditScreen({ taskId }: { readonly taskId: string }) {
   const retry = overview?.documentRetry;
 
   if (overview !== undefined && body !== undefined) {
-    // Note that the editor is drawn anew for each task, so words never carry into another.
     return <DescriptionEditor key={overview.task.id} overview={overview} body={body} />;
   }
 

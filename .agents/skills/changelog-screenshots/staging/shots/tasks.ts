@@ -1,16 +1,3 @@
-/**
- * plans.ts -- shot K, "Pin, archive, and group plans": the sidebar rich with plans grouped by repository, a pinned plan and a pinned repository, the pinned plan's hover card open.
- *
- * Throwaway (`README.md`). "Teammate invitations" is pinned, its hover card
- * standing over the main column with its repository, its two coding agents,
- * and their pull requests; acme/ledger is pinned, so its group stands
- * first; acme/relay and acme/web follow, each row updated minutes, hours, or
- * days ago; one plan waits folded under Archived. The plan open is another,
- * "Usage-based billing" on acme/ledger, with a short document of its own and
- * no agents, so the main column is not the document the other shots show.
- * The owners' pictures are drawn from `owner-pictures.ts`, not fetched.
- */
-
 import { PLAN_ACTOR, type Plan } from "@repo/features/plan-wire";
 import { FIXTURE_CLOSED_PANEL } from "../tasks/tasks-fixture";
 import { ago, daysAgo, hoursAgo } from "./clock";
@@ -25,7 +12,6 @@ import {
 } from "./plan-document";
 import type { ShotSpec } from "./shot-spec";
 
-/** The plan open: billing by usage on acme/ledger, its call a few minutes behind it. */
 function billingPlan(): Plan {
   const row = shotOtherTasks().find((task) => task.id === SHOT_ID.BILLING);
   return {

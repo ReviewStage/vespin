@@ -24,15 +24,6 @@ import {
   steppedChapter,
 } from "./chapters-model.js";
 
-/**
- * chapters-model.test.ts -- marking a chapter marks the rest of its files or
- * unmarks them all; a key change's press goes
- * to its first lines in the chapter's order, lit where the chapter's diff
- * draws them and its file's header where it does not. Synthetic chapters
- * only.
- */
-
-/** A modified file of two hunks, two lines apart. */
 const STORE: AgentChangedFile = {
   path: "src/store.ts",
   previousPath: null,
@@ -53,7 +44,6 @@ const LOCK: AgentChangedFile = {
   patch: ["@@ -3,1 +3,1 @@", "-x", "+y"].join("\n"),
 };
 
-/** A chapter of the story holding the hunks named. */
 function chapter(title: string, hunkRefs: Chapter["hunkRefs"]): Chapter {
   return {
     kind: CHAPTER_KIND.STORY,

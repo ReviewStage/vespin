@@ -1,11 +1,3 @@
-/**
- * task-relation-tools.ts -- `change_task_relation`: one relation of a task moved to another kind, for the member an outside agent acts for.
- *
- * A relation's move is the one the task head's menu and `tasks.relation`
- * make (`moveTaskRelation`), in one transaction, answered as `update_task`
- * answers a change of the task's parent and blocks.
- */
-
 import { readTask } from "@repo/database/models/task-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
@@ -26,7 +18,6 @@ import {
 } from "./agent-tools.js";
 import { TASK_REF_INPUT, taskIdOfInput } from "./task-ref.js";
 
-/** Why a relation's move changed nothing, in words the model can act on. */
 const CHANGE_TASK_RELATION_REFUSAL = {
   UNREADABLE:
     `Not run: name the task and the other task by the ids ${AGENT_TOOL.LIST_TASKS} answered or their keys, ` +
@@ -46,7 +37,6 @@ const CHANGE_TASK_RELATION_REFUSAL = {
     "under a parent working in another.",
 } as const;
 
-/** A relation's move names the task, the other task, and the kinds the other stands to it in before and after. */
 export const CHANGE_TASK_RELATION_INPUT = Schema.Struct({
   taskId: describeWire(
     TASK_REF_INPUT,
@@ -71,13 +61,6 @@ export const CHANGE_TASK_RELATION_INPUT = Schema.Struct({
 
 const readRelationAsked = Schema.decodeUnknownResult(CHANGE_TASK_RELATION_INPUT);
 
-/**
- * One call of `change_task_relation`: one relation of a task of the
- * caller's workspace moved to another kind (`moveTaskRelation`), answered
- * with the task's parent and blocks as they then stand, or why not. A
- * relation that did not stand in the kind it leaves is left alone, and the
- * new one is added still.
- */
 export function runChangeTaskRelation(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -97,7 +80,6 @@ export function runChangeTaskRelation(
 
       if (Option.isNone(workspace)) return agentToolRejected(UPDATE_TASK_REFUSAL.NO_TASK);
 
-      // Each task may be named by its key, read in the caller's workspace alone.
       const named = yield* taskIdOfInput(
         userId,
         workspace.value,
@@ -146,7 +128,6 @@ export function runChangeTaskRelation(
       );
 
       if (Result.isFailure(moved)) return agentToolRejected(moved.failure);
-      // The task is read again, since a parent set or cleared changed its own row.
       const after = yield* readTask(userId, taskId);
 
       if (Option.isNone(after)) return agentToolRejected(UPDATE_TASK_REFUSAL.NO_TASK);
