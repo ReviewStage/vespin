@@ -166,6 +166,17 @@
       ],
       "flows": ["notification-ask", "notification"]
     },
+    {
+      "paths": ["apps/mobile/scripts/simulator-screenshots.sh"],
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "sign-in",
+        "notification-ask",
+        "notification"
+      ]
+    },
 
     {
       "paths": [

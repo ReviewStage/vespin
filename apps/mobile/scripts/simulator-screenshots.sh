@@ -176,8 +176,19 @@ APPEARANCES=(light dark)
 # minute, so this script runs as few `maestro test`s as it can.
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 
-# Boots the simulator `$1` and hands it the app.
+# Boots the simulator `$1`, shuts it down, boots it again, and hands it the
+# app. Note that the first boot is thrown away, because a simulator's first
+# boot on a runner spends minutes "Waiting on Data Migration", and the
+# SpringBoard it starts then may never serve UserNotifications: the app's
+# launch-time read of its notification settings reached SpringBoard's
+# `usernotificationservice` and was never answered, so no notification ask
+# drew and no prompt rose (run 46801614081's sign-in, light and dark), while
+# every lane whose SpringBoard had restarted reached the prompt (run
+# 46763338728). The second boot migrates nothing and starts a SpringBoard
+# that answers.
 prepare_simulator() {
+    xcrun simctl bootstatus "$1" -b
+    xcrun simctl shutdown "$1"
     xcrun simctl bootstatus "$1" -b
     xcrun simctl install "$1" "$app"
 }
