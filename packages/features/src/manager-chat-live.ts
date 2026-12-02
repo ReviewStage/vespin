@@ -31,7 +31,7 @@
  */
 
 import { literalsReadingUnknown } from "@repo/wire";
-import { Schema as EffectSchema } from "effect";
+import { Schema as EffectSchema, Struct } from "effect";
 import { AGENT_BOUNDS } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import {
@@ -346,6 +346,29 @@ export interface ManagerChatPageView {
   readonly messages: readonly ManagerChatLiveMessage[];
   readonly before?: number;
 }
+
+/**
+ * A page of a Manager's chat as a reader draws it (`ManagerChatPageView`),
+ * as the phone keeps its newest page across a launch (`held-kept.ts`): each
+ * message with its reactions zipped into one list, and where the next
+ * older page stands before.
+ */
+export const managerChatPageViewSchema = EffectSchema.Struct({
+  messages: EffectSchema.Array(
+    EffectSchema.Struct(managerChatMessageRowFields).mapFields((fields) => ({
+      ...Struct.omit(fields, [
+        "reactionKinds",
+        "reactionCounts",
+        "reactionsReacted",
+        "reactionEmoji",
+        "reactorKinds",
+        "reactorNames",
+      ]),
+      reactions: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionCountSchema)),
+    })),
+  ),
+  before: EffectSchema.optionalKey(countedNumber),
+});
 
 /** The lists a message's row carries its reactions in, which a reader zips into one (`managerChatMessageOf`). */
 type ReactionLists =

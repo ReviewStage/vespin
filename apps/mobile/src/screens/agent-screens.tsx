@@ -965,10 +965,12 @@ const AgentConversation = memo(function AgentConversation({
   const memberFace = useMemberFaces(shown?.workspaceId);
   const memberName = useCallback((userId: string) => memberFace(userId)?.name, [memberFace]);
 
-  // Note that the run's card stands on the transcript's first line, so it waits until no older page is left to read.
+  // Note that the run's card stands on the transcript's first line, so it waits until no older page is left to read, and stands over no window the phone kept from an earlier launch, which says nothing of where the transcript starts.
+  const keptWindow = held?.kept === true;
+
   const origin = useMemo(
     () =>
-      !automated || transcript?.before !== undefined
+      !automated || keptWindow || transcript?.before !== undefined
         ? undefined
         : transcriptOriginOf({
             automationId: shown?.automationId,
@@ -978,6 +980,7 @@ const AgentConversation = memo(function AgentConversation({
           }),
     [
       automated,
+      keptWindow,
       transcript?.before,
       shown?.automationId,
       shown?.automationName,
@@ -1299,10 +1302,10 @@ const AgentConversation = memo(function AgentConversation({
   // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
   const read = chat ? chatPage !== undefined : messages !== undefined;
 
-  // Note that the composer, once it has stood for this conversation, stands for good, so a read retried after it failed, which clears the failure before the next read lands, never takes it away with the pictures held in it. It is held by the agent and whether the page reads its chat, and waits on what names the agent, since a Manager opened cold reads its transcript before the list names it a Manager, and a composer opened on that transcript would give way to the chat's with the pictures held in it.
+  // Note that the composer stands as soon as the page knows which conversation it writes to, the agent's kind, from the kept task list's row at once, as Slack's composer stands under a channel opened from its local store; it never waits on the chat or the transcript, which draw what the phone kept and are replaced in place. It is held by the agent and whether the page reads its chat, and waits on what names the agent, since a Manager opened cold reads its transcript before the list names it a Manager, and a composer opened on that transcript would give way to the chat's with the pictures held in it.
   const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(undefined);
   const heldHere = composerFor?.agentId === id && composerFor.chat === chat;
-  const composerStands = heldHere || (shownSettled && (read || failed));
+  const composerStands = heldHere || shownSettled;
 
   if (composerStands && !heldHere) setComposerFor({ agentId: id, chat });
 
@@ -1583,7 +1586,7 @@ const AgentConversation = memo(function AgentConversation({
   // Note that a Manager's box sends to its chat, which it reads from the agent's kind, so where the page reads its chat from the agent's own read, as while the task list's read failed, the box is handed that read's row too, never the list's missing one, which sent a Manager's message to its transcript.
   const composerAgent = agent ?? (chat ? shown : undefined);
 
-  // Note that no composer stands until the transcript is first read, or its read failed, so nothing typed goes to a conversation the reader can't yet see, and the spinner stands alone centered in the page, as Mail's and Messages' stand while a conversation opens; the foot still tells the dock its room, so the transcript lays out as it would.
+  // Note that no composer stands until the page knows the agent's kind; the foot still tells the dock its room meanwhile, so the transcript lays out as it would.
   const composerBar = !composerStands ? (
     <LatestFoot />
   ) : archived ? (
