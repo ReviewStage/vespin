@@ -108,4 +108,12 @@ final class DiffHighlighterTests: XCTestCase {
 
     XCTAssertEqual(words(runs[0], of: .function, in: text), ["greet", "greet"])
   }
+
+  // Note that the regression this catches is a command's color leaking over a substitution in it, since Bash's query names the substitution embedded code over the same words as the command it is.
+  func testEmbeddedCodeClearsAColorOnItsOwnWords() {
+    let text = "$(cat command.txt) hello"
+    let runs = highlighter.runs(for: [DiffLine(text: text, side: .new)], in: .bash)
+
+    XCTAssertFalse(words(runs[0], of: .function, in: text).joined().contains("command.txt"))
+  }
 }

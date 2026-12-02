@@ -243,7 +243,7 @@ public final class DiffHighlighter: @unchecked Sendable {
     // Note that the library resolves the query's predicates and sorts its ranges less specific first, so painting them in order leaves the most specific standing.
     let highlights = query.execute(in: tree).resolve(with: Predicate.Context(string: source)).highlights()
     var styles = [UInt8](repeating: UInt8.max, count: max(source.utf16.count, 0))
-    // How long the capture each unit's color was painted by is, so a capture drawn plain clears only a color painted by one that holds it, such as a template string around its interpolation, and never one on its own words, as Go's query names a function's name a variable too.
+    // How long the capture each unit's color was painted by is, so a capture drawn plain clears only a color painted by one that holds it, such as a template string around its interpolation, and never one on its own words, as Go's query names a function's name a variable too; embedded code clears one on its own words as well, as Bash's query names a substitution both a command and embedded code.
     var paintedBy = [Int](repeating: Int.max, count: styles.count)
 
     for named in highlights {
@@ -259,7 +259,9 @@ public final class DiffHighlighter: @unchecked Sendable {
           paintedBy[unit] = length
         }
       } else {
-        for unit in lower..<upper where paintedBy[unit] > length {
+        let embedded = named.name.hasPrefix("embedded")
+
+        for unit in lower..<upper where paintedBy[unit] > length || (embedded && paintedBy[unit] == length) {
           styles[unit] = UInt8.max
           paintedBy[unit] = length
         }
