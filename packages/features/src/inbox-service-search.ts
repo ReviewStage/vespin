@@ -11,7 +11,7 @@ export type InboxSearchPlace = (typeof INBOX_SEARCH_PLACE)[keyof typeof INBOX_SE
 
 export const INBOX_SEARCH_MIN_CHARS = 2;
 
-export const INBOX_SEARCH_PAUSE_MILLIS = 250;
+const INBOX_SEARCH_PAUSE_MILLIS = 250;
 
 export function serviceInboxSearchQuery(typed: string): string | undefined {
   const words = typed.trim().slice(0, INBOX_SEARCH_QUERY_MAX_CHARS);

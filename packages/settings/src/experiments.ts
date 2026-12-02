@@ -66,9 +66,9 @@ export const EXPERIMENTS = [
     key: EXPERIMENT.HARNESS_SWITCH,
     scope: EXPERIMENT_SCOPE.WORKSPACE,
     listed: true,
-    name: "Switch harness mid-chat",
+    name: "Switch providers mid-chat",
     detail:
-      "Move an agent to another provider's model mid-chat; it goes on in a fresh session with the chat so far as history.",
+      "Move an agent to another provider's model; it continues in a new session that carries the chat so far.",
     owner: "Charles",
     since: "2026-12-01",
   },

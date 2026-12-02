@@ -120,10 +120,7 @@ export function goalConditions(messages: readonly AgentTranscriptMessage[]): Rea
   return conditions;
 }
 
-export function goalVerdict(
-  notice: GoalNotice,
-  conditions: ReadonlySet<string>,
-): GoalNotice | undefined {
+function goalVerdict(notice: GoalNotice, conditions: ReadonlySet<string>): GoalNotice | undefined {
   for (const condition of conditions) {
     const own = ofGoal(notice, condition);
 

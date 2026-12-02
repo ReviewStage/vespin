@@ -1293,37 +1293,6 @@ export function inboxAnswersRefusal(
   }
 }
 
-export function inboxReplyAnswers(
-  asking: { readonly id: string; readonly ask: InboxAsk },
-  reply: InboxReply,
-): InboxAnswers | undefined {
-  const ask = asking.id;
-
-  switch (reply.reply) {
-    case INBOX_REPLY.CHOSE:
-      return reply.choices === undefined
-        ? { ask, reply: INBOX_REPLY.CHOSE }
-        : { ask, reply: INBOX_REPLY.CHOSE, choices: reply.choices };
-    case INBOX_REPLY.APPROVED:
-      return { ask, reply: INBOX_REPLY.CHOSE, choices: [INBOX_APPROVAL_OPTION.APPROVE] };
-    case INBOX_REPLY.DECLINED:
-      return { ask, reply: INBOX_REPLY.CHOSE, choices: [INBOX_APPROVAL_OPTION.DECLINE] };
-    case INBOX_REPLY.DONE:
-      return asking.ask.type === INBOX_ASK.DO
-        ? { ask, reply: INBOX_REPLY.DONE, steps: asking.ask.steps.map((_step, index) => index) }
-        : { ask, reply: INBOX_REPLY.DONE };
-    case INBOX_REPLY.SUBMITTED:
-      return reply.values === undefined
-        ? { ask, reply: INBOX_REPLY.SUBMITTED }
-        : { ask, reply: INBOX_REPLY.SUBMITTED, values: reply.values };
-    case INBOX_REPLY.NOT_DONE:
-    case INBOX_REPLY.ANSWERED:
-      return { ask, reply: reply.reply };
-    case INBOX_REPLY.ACKNOWLEDGED:
-      return undefined;
-  }
-}
-
 export function inboxAnswersReply(answers: InboxAnswers, words: string): InboxReply {
   const note = words.trim();
 

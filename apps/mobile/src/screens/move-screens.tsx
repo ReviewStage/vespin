@@ -38,6 +38,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
+import { useTaskLive } from "../tasks/task-live.js";
 import { useTaskOverview } from "../tasks/use-tasks.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { selectPhotos, switcherWorkspace } from "../workspace-switcher.js";
@@ -93,7 +94,8 @@ export function MoveTaskScreen({ taskId }: { readonly taskId: string }) {
   const { choose } = useChosenWorkspace(workspaces);
   const sent = useRef(false);
 
-  const settled = overview !== undefined;
+  const live = useTaskLive(taskId);
+  const settled = overview !== undefined && live;
 
   const move = () => {
     if (!settled || task === undefined || chosen === undefined || sent.current) return;
