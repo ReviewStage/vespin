@@ -3,7 +3,15 @@ import { ANSWER_TONE } from "@repo/features/inbox-list-model";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { CALL_KIND } from "@repo/features/turn-rows";
 import { describe, expect, it } from "vitest";
-import { latestStep, managerPreview, previewMessages, previewTree } from "./row-preview-model.js";
+import { CHIP_MARK } from "./chip-mark-model.js";
+import { GLYPH } from "./glyph.js";
+import {
+  latestStep,
+  managerPreview,
+  previewMessages,
+  previewTree,
+  suggestionMark,
+} from "./row-preview-model.js";
 import {
   CALL_STANDING,
   NOTICE_MARK,
@@ -271,5 +279,35 @@ describe("managerPreview", () => {
       "3",
       "Agents at work",
     ]);
+  });
+});
+
+describe("suggestionMark", () => {
+  it("leads a file's row with its type's icon in its own colors, as the pill a pick writes wears it", () => {
+    const look = {
+      colors: {
+        GROUND: "g",
+        TEXT: "t",
+        TEXT_BODY: "b",
+        TEXT_MUTED: "m",
+        ACCENT_TEXT: "a",
+        CHIP_EDGE: "e",
+        WELL: "w",
+        DANGER: "d",
+      },
+      tone: () => "tone",
+      scale: 1,
+      dark: false,
+      pixelRatio: 2,
+      now: 0,
+    };
+
+    const mark = suggestionMark(
+      GLYPH.FILE,
+      { kind: CHIP_MARK.FILE, asset: "FileTypeIcons/typescript" },
+      look,
+    );
+
+    expect(mark).toMatchObject({ asset: "FileTypeIcons/typescript", original: true });
   });
 });

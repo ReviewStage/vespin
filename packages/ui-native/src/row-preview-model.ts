@@ -351,6 +351,8 @@ export type PreviewNode =
       readonly ink: string;
       readonly style?: PreviewTextStyle | undefined;
       readonly size?: number | undefined;
+      /** Whether its asset is a picture drawn in its own colors to the size, as a file's type icon, rather than a symbol in the ink. */
+      readonly original?: boolean | undefined;
     })
   | {
       readonly kind: typeof PREVIEW_NODE.WORKING;
@@ -861,7 +863,7 @@ export function previewTree(preview: RowPreview, look: PreviewLook): PreviewTree
  * The mark a suggestion's row leads with, as the native list draws it: the
  * entity's own mark, as the chip a pick writes leads with it (a person's
  * face, an agent's harness tile, a Manager's face, a status ring, an ask's
- * or a machine's glyph in its tone), else its kind's glyph in the muted
+ * or a machine's glyph in its tone, a file's type icon in its own colors), else its kind's glyph in the muted
  * ink, each at the scaled glyph size, as `SuggestionMark` draws it.
  */
 export function suggestionMark(
@@ -885,6 +887,14 @@ export function suggestionMark(
         ...previewGlyph(mark.glyph),
         ink: look.tone(mark.tone),
         size,
+      };
+    case CHIP_MARK.FILE:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        asset: mark.asset,
+        ink: look.colors.TEXT_MUTED,
+        size,
+        original: true,
       };
     default:
       return {

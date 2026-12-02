@@ -34,6 +34,8 @@ struct OfferMarkData: Decodable, Equatable {
   let letterSize: Double?
   let letterInk: String?
   let picture: String?
+  /// Whether the asset is a picture in its own colors, drawn to the size, as a file's type icon, rather than a symbol in the ink.
+  let original: Bool?
 
   struct TileMark: Decodable, Equatable {
     let asset: String
@@ -152,7 +154,7 @@ private func offerImage(asset: String?, system: String?) -> Image {
   return Image(systemName: system ?? "")
 }
 
-/// A row's mark, as `SuggestionMark` drew it: a glyph in its ink, an agent's tile, or a person's photo or letter.
+/// A row's mark, as `SuggestionMark` drew it: a glyph in its ink, a file's type icon in its own colors, an agent's tile, or a person's photo or letter.
 private struct OfferMark: View {
   let mark: OfferMarkData
 
@@ -176,6 +178,9 @@ private struct OfferMark: View {
         }
       case "face":
         OfferFace(mark: mark, size: size)
+      case "glyph" where mark.original == true:
+        // Note that a file's type icon is an image set in its own colors, light and dark, so it is drawn to the size untinted, as `FileTypeMark` draws it.
+        Image(mark.asset ?? "").resizable().scaledToFit()
       default:
         offerImage(asset: mark.asset, system: mark.system)
           .font(.system(size: size))
