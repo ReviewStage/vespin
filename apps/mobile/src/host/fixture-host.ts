@@ -231,7 +231,7 @@ const RESET_CREDITS = new WeakSet<object>();
 /** The runs whose Teammate invitations description ends with a Mermaid diagram, as `-descriptionDiagram true` asks, by the store each stages. */
 const DESCRIPTION_DIAGRAM = new WeakSet<object>();
 
-/** The diagram `-descriptionDiagram true` ends Teammate invitations' description with: a short Mermaid flow of an invite. */
+/** The diagram `-descriptionDiagram true` ends Teammate invitations' description with: a short Mermaid flow of an invite, and a line of words under it, which a press puts the caret on with the diagram in sight above the keyboard. */
 const INVITE_DIAGRAM = [
   "",
   "## Flow",
@@ -242,6 +242,8 @@ const INVITE_DIAGRAM = [
   "  B -->|Yes| C[Member added]",
   "  B -->|No| D[Invite expires]",
   "```",
+  "",
+  "Each invite takes one path through it.",
   "",
 ].join("\n");
 

@@ -188,12 +188,15 @@ env:
     timeout: 10000
 # The diagram stands under its Flow head as the picture the app's Mermaid
 # renderer drew, where it once drew a card saying to edit it on the desktop.
+# Note that the press lands on the line of words under the diagram, so the
+# caret's line stands over the keyboard with the diagram in sight above it;
+# a press on its head left the diagram under the keyboard.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "Flow"
+          element: "Each invite takes one path through it."
           centerElement: true
 - runFlow:
     when:
@@ -202,14 +205,14 @@ env:
       - runFlow:
           file: subflows/scroll-in.yaml
           env:
-            ELEMENT: "Flow"
+            ELEMENT: "Each invite takes one path through it."
             BESIDE: "true"
       - swipe:
           start: "85%, 65%"
           end: "85%, 45%"
           duration: 1200
 - waitForAnimationToEnd
-- tapOn: "Flow"
+- tapOn: "Each invite takes one path through it."
 - extendedWaitUntil:
     visible:
       id: "description-words"
