@@ -315,7 +315,7 @@ rerun_switcher_hidden() {
     fi
     xcrun simctl shutdown "$1"
     xcrun simctl bootstatus "$1" -b
-    set_appearance "$1" "$3"
+    set_appearance "$1" "${3%%-*}"
     while IFS= read -r flow; do
         named+=("$flow")
     done <<<"$hidden"
@@ -373,7 +373,7 @@ prune_device_logs() {
 # fails where either failed.
 # Note that the notification flow runs whatever the others did, so its
 # screenshots are kept even where another flow fails.
-# PROBE (STAG-8821, not for merge): the dark round stops the simulator's apsd,
+# PROBE (STAG-8821, not for merge): the second arm stops the simulator's apsd,
 # whose reconnects to sandbox.push.apple.com loop on GitHub's VM, and each
 # round prints how long Quick Look's extension took to spawn.
 probe_stop_apsd() {
@@ -398,7 +398,6 @@ run_flows() {
     rm -rf "$2"
     xcrun simctl terminate "$1" "$bundle_id" 2>/dev/null || true
     local failed=0 probe_start
-    [[ "$3" == dark ]] && probe_stop_apsd "$1"
     probe_start=$(date -u '+%Y-%m-%d %H:%M:%S')
     run_suite "$1" "$2" || rerun_switcher_hidden "$1" "$2" "$3" || failed=1
     probe_report "$1" "$probe_start" "$3"
@@ -423,11 +422,15 @@ for name in "$@"; do
     device_output="$output/$slug"
     mkdir -p "$device_output"
     echo "==> $name ($udid)"
-    prepare_simulator "$udid"
-    # Every flow runs once in each appearance, so the brand's light and dark
-    # colors are both seen.
-    for appearance in "${APPEARANCES[@]}"; do
-        set_appearance "$udid" "$appearance"
+    # PROBE: two arms, each on a freshly erased simulator in light, apsd
+    # stopped before the app is installed only in the second.
+    for appearance in light light-apsd-stopped; do
+        xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
+        xcrun simctl erase "$udid"
+        xcrun simctl bootstatus "$udid" -b
+        [[ "$appearance" == light-apsd-stopped ]] && probe_stop_apsd "$udid"
+        xcrun simctl install "$udid" "$app"
+        set_appearance "$udid" light
         appearance_output="$device_output/$appearance"
         if ! run_flows "$udid" "$appearance_output" "$appearance"; then
             echo "error: the flows failed on $name in $appearance; its output is under $appearance_output" >&2
