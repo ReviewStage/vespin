@@ -2603,6 +2603,51 @@ it.effect(
 );
 
 it.effect(
+  "an agent's transcript the account no longer reaches lets go of what the device kept of it, even as its window lets it go, so the next launch draws nothing of it",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest(newestPage("1:0", "Reading the invites."));
+      before.pageNow(pageNow("1:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const refused = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", refused.refused);
+      refused.sealTranscript({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* refused.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+          yield* settled;
+          assert.equal(opened(refused)?.rows?.failure?.failure, AGENT_CALL_FAILURE.NOT_FOUND);
+        }),
+      );
+      yield* settled;
+      yield* second.quit;
+
+      const third = yield* localStore(stateRoot);
+      const later = yield* subject({ held: third.local.held });
+      yield* third.local.open("user-dana", later.refused);
+      later.sealTranscript(LIVE_ANSWERED);
+      later.pageNewest(OFFLINE);
+      yield* later.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      assert.deepEqual(opened(later)?.rows?.messages, []);
+      assert.equal(opened(later)?.kept, undefined);
+      yield* third.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
   "a reaction the service takes stands in the Manager's chat held from its answer, before a read carries it, and one refused leaves the chat as it stood",
   () =>
     Effect.gen(function* () {

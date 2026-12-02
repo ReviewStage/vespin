@@ -682,7 +682,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
 
     const readOf = (key: Key) => readAt(held, options.path(key));
 
-    // Note that only an answer the service gave is kept, never a kept one laid back that no answer has replaced yet.
+    // Note that only an answer the service gave is kept, never a kept one laid back that no answer has replaced yet, nor one its `denied` names, whose kept copy was let go, so a window letting it go never writes it back.
     const keepNow = (key: Key) =>
       Effect.suspend(() => {
         const read = readOf(key);
@@ -692,7 +692,9 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         }
 
         // SAFETY: what a key's path holds is that key's read (`HostReadKeyPath`), whose rows are its slice's.
-        return keptAnswers.keep(key, read.rows as AppHostReads[Slice]);
+        const rows = read.rows as AppHostReads[Slice];
+
+        return options.denied?.(rows) === true ? Effect.void : keptAnswers.keep(key, rows);
       });
 
     // Note that an answer starts a stretch of `KEEP_EVERY` where none runs, and the answer standing as it ends is kept, later answers riding along rather than putting it off, so a read held for a whole session keeps what it last answered and one that never rests still writes.
