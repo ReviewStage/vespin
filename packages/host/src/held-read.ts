@@ -31,6 +31,8 @@ export const HELD_STANDING = {
   NEVER_FAILED: "neverFailed",
 } as const;
 
+export type HeldStanding = (typeof HELD_STANDING)[keyof typeof HELD_STANDING];
+
 /** A held read as a screen draws it: its value where it holds one, kept or live, or why it holds none. */
 export type HeldRead<Value> =
   | {
@@ -64,6 +66,13 @@ export function heldRead<Rows>(read: AppHostRead<Rows> | undefined): HeldRead<Ro
   return read.cause === undefined
     ? NEVER_FAILED
     : { standing: HELD_STANDING.NEVER_FAILED, cause: read.cause };
+}
+
+/** Whether `standing` holds a value to draw, kept or live. */
+export function standingHolds(
+  standing: HeldStanding,
+): standing is typeof HELD_STANDING.KEPT | typeof HELD_STANDING.LIVE {
+  return standing === HELD_STANDING.KEPT || standing === HELD_STANDING.LIVE;
 }
 
 /** The value `read` holds, kept or live; none where it holds none. */

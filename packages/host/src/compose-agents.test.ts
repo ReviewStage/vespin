@@ -2182,36 +2182,46 @@ function chatRow(seq: number) {
   };
 }
 
+/** One Manager thread the reader wrote the root of, with one reply, unread, as the threads read's rows deliver it. */
+function oneManagerThread() {
+  const root = { ...chatRow(1), authorKind: "person", authorUserId: "user-dana" };
+  const reply = { ...chatRow(2), threadRoot: root.id };
+
+  const thread = {
+    agentId: AGENT_ID,
+    rootId: root.id,
+    rootSeq: 1,
+    latestSeq: 2,
+    replyCount: 1,
+    managerTitle: "Release manager",
+    managerFace: null,
+    lastActivityAt: 2,
+    unread: true,
+    readThrough: null,
+    markedUnread: false,
+    remindAt: null,
+    remindThrough: null,
+  };
+
+  return {
+    root,
+    reply,
+    rows: {
+      threads: [thread],
+      messages: [root, reply].map((message) => ({ ...message, agentId: AGENT_ID })),
+    },
+  };
+}
+
 it.effect(
   "draws a thread's look and reminder on its row of the account's Manager threads as each is sent, before the read carries it",
   () =>
     Effect.gen(function* () {
       const { acts, asked, live, managerThreads } = yield* subject();
-      const root = { ...chatRow(1), authorKind: "person", authorUserId: "user-dana" };
-      const reply = { ...chatRow(2), threadRoot: root.id };
-
-      const thread = {
-        agentId: AGENT_ID,
-        rootId: root.id,
-        rootSeq: 1,
-        latestSeq: 2,
-        replyCount: 1,
-        managerTitle: "Release manager",
-        managerFace: null,
-        lastActivityAt: 2,
-        unread: true,
-        readThrough: null,
-        markedUnread: false,
-        remindAt: null,
-        remindThrough: null,
-      };
-
+      const { root, reply, rows } = oneManagerThread();
       const drawn = () => managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0];
 
-      live.managerThreads.set({
-        threads: [thread],
-        messages: [root, reply].map((message) => ({ ...message, agentId: AGENT_ID })),
-      });
+      live.managerThreads.set(rows);
       yield* acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
       assert.equal(drawn()?.unread, true);
@@ -2537,6 +2547,44 @@ it.effect(
       yield* settled;
       assert.equal(opened(later)?.rows, undefined);
       yield* third.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "the account's Manager threads read before a relaunch are drawn from the account's local database as a window holds them after, marked kept, until the service's answer takes their place",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const { root, reply, rows } = oneManagerThread();
+
+      const held = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.managerThreads().at(-1)?.["user-dana"];
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.live.managerThreads.set(rows);
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined), settled),
+      );
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      yield* after.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      assert.deepEqual(
+        held(after)?.rows?.threads.map((thread) => [thread.rootId, thread.replies[0]?.id]),
+        [[root.id, reply.id]],
+      );
+      assert.equal(held(after)?.kept, true);
+
+      after.live.managerThreads.set({ threads: [], messages: [] });
+      yield* nextPoll;
+      assert.deepEqual(held(after)?.rows?.threads, []);
+      assert.equal(held(after)?.kept, undefined);
+      yield* second.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
 

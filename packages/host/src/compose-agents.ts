@@ -377,7 +377,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   focus: WindowFocus;
   /** The models last answered the account signed in, kept across a launch (`KeptModels`); none keeps nothing, so a launch draws them once the service answers. */
   keptModels?: KeptModels;
-  /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`), each Manager's chat a window opened among them; none keeps nothing past the session. */
+  /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`), each Manager's chat a window opened and the Manager threads among them; none keeps nothing past the session. */
   held?: HeldKeptStore | undefined;
   /** The member signed in now, as an answer or a close drawn before the service says how it stands names them; none where nobody is. */
   reader?: () => InboxReader | undefined;
@@ -748,6 +748,7 @@ export function composeAgents(
       gate,
       now: dependencies.kernel.now,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
+      held: dependencies.held,
     });
 
     const managerThreadsHold = yield* accountHeld(managerThreads, dependencies.accountId);
