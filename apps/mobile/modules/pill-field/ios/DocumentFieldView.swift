@@ -1061,9 +1061,41 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     let top = textView.caretRect(for: start).minY
     let point = CGPoint(x: textView.textContainerInset.left + x, y: top + y)
     let landed = textView.closestPosition(to: point) ?? start
+    // DIAGNOSTIC (STAG-9944), removed before merge: what the press handed and what was measured, before and after the words are laid out whole.
+    let paragraph = string.paragraphRange(for: NSRange(location: min(location, string.length), length: 0))
+    let endPosition = textView.position(from: textView.beginningOfDocument, offset: max(location, NSMaxRange(paragraph) - 1)) ?? start
+    let bottom = textView.caretRect(for: endPosition).maxY
+    let landedAt = textView.offset(from: textView.beginningOfDocument, to: landed)
+    var after = "none"
+    if let layout = textView.textLayoutManager {
+      layout.ensureLayout(for: layout.documentRange)
+      let top2 = textView.caretRect(for: start).minY
+      let bottom2 = textView.caretRect(for: endPosition).maxY
+      let landed2 = textView.closestPosition(to: CGPoint(x: point.x, y: top2 + y)).map { textView.offset(from: textView.beginningOfDocument, to: $0) } ?? -1
+      after = "top2=\(Int(top2)) bottom2=\(Int(bottom2)) landed2=\(landed2)"
+    }
+    let near = string.substring(with: NSRange(location: max(0, landedAt - 12), length: min(12, landedAt)))
+    showDiagnostic(
+      "line=\(index) x=\(Int(x)) y=\(Int(y)) loc=\(location) para=\(paragraph.location)+\(paragraph.length)\n"
+        + "top=\(Int(top)) bottom=\(Int(bottom)) landed=\(landedAt) before=\"\(near)\"\n"
+        + "\(after) w=\(Int(bounds.width)) h=\(Int(bounds.height)) tv=\(Int(textView.frame.height)) laidWhole=\(laidWhole)"
+    )
     textView.becomeFirstResponder()
     textView.selectedRange = NSRange(location: textView.offset(from: textView.beginningOfDocument, to: landed), length: 0)
     revealCaret()
+  }
+
+  // DIAGNOSTIC (STAG-9944), removed before merge.
+  private func showDiagnostic(_ words: String) {
+    guard let window else { return }
+    let label = UILabel()
+    label.numberOfLines = 0
+    label.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
+    label.backgroundColor = .yellow
+    label.textColor = .black
+    label.text = words
+    label.frame = CGRect(x: 0, y: 50, width: window.bounds.width, height: 60)
+    window.addSubview(label)
   }
 
   func blur() {
