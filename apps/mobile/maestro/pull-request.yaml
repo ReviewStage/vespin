@@ -333,7 +333,9 @@ env:
 # now checked and its author left out, and its "+ Label" the repository's
 # labels, as the panel's pickers do.
 - tapOn: "Reviewer"
-- assertVisible: "web-team"
+# Note that a team's row is read as its name and the word "Team" under it,
+# so its name is found as where the row's words start.
+- assertVisible: "web-team.*"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-reviewer-picker
 - runFlow:
