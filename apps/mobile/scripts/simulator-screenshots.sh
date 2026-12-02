@@ -456,8 +456,11 @@ watch_suite() {
 # run loop left a query unanswered for its 30 seconds ("MT did not respond
 # in time"), the app's process is sampled for five seconds with macOS's
 # `sample` into `$2/debug/<flow>/logs/main-thread-busy-sample.txt`, once a
-# flow, the flow as Maestro's log names it, and the sample is counted in the
-# job's summary. Note that a simulator's processes are the Mac's own, so the
+# flow, the flow as `$3` names it, or else as Maestro's log of a suite names
+# the one it runs, and the sample is counted in the job's summary. Note that
+# Maestro names a flow run again under the same output `<flow>-2` and on, as
+# the notification rounds run theirs, so the sample lands in the newest of
+# them. Note too that a simulator's processes are the Mac's own, so the
 # pid the simulator's log names is the one `sample` reads. Note too that
 # every thread is kept, not the main thread's alone, because a main thread
 # that never answers again may be waiting on another, whose stack names the
@@ -468,17 +471,23 @@ watch_suite() {
 # `sample` is run as the runner's user, and through `sudo` where that is
 # refused and `sudo` asks no password, as on CI.
 sample_busy_app() {
-    local log="$2/debug/maestro.log" pattern='\[([0-9]+)[]:]' line pid flow file sampled=" "
+    local log="$2/debug/maestro.log" pattern='\[([0-9]+)[]:]' line pid flow dir file sampled=" "
     xcrun simctl spawn "$1" log stream --style syslog \
         --predicate "process == \"$executable\" AND eventMessage CONTAINS \"MT did not respond in time\"" 2>/dev/null |
         while IFS= read -r line; do
             [[ "$line" =~ $pattern ]] || continue
             pid=${BASH_REMATCH[1]}
-            flow=$(grep -o 'Running flow .*' "$log" 2>/dev/null | tail -n 1 || true)
-            flow=${flow#Running flow }
-            [[ -n "$flow" && "$sampled" != *" $flow "* ]] || continue
-            sampled+="$flow "
-            file="$2/debug/$flow/logs/main-thread-busy-sample.txt"
+            flow=${3:-}
+            if [[ -z "$flow" ]]; then
+                flow=$(grep -o 'Running flow .*' "$log" 2>/dev/null | tail -n 1 || true)
+                flow=${flow#Running flow }
+            fi
+            [[ -n "$flow" ]] || continue
+            dir=$(ls -td "$2/debug/$flow" "$2/debug/$flow"-[0-9]* 2>/dev/null | head -n 1 || true)
+            dir=${dir:-"$2/debug/$flow"}
+            [[ "$sampled" != *" $dir "* ]] || continue
+            sampled+="$dir "
+            file="$dir/logs/main-thread-busy-sample.txt"
             mkdir -p "$(dirname "$file")"
             echo "==> the app's main thread stood busy in $flow on $1 at $(date -u +%H:%M:%S); sampling its threads" >&2
             if sample "$pid" 5 -mayDie -file "$file" >/dev/null 2>&1 ||
@@ -664,9 +673,23 @@ run_notification_round() {
     xcrun simctl uninstall "$1" "$bundle_id" || true
     xcrun simctl install "$1" "$app" || return 1
     allow_notifications "$1" || return 1
-    run_maestro "$1" "$2" "$directory/background.yaml" || return 1
+    run_sampled_maestro "$1" "$2" "$directory/background.yaml" || return 1
     xcrun simctl push "$1" "$bundle_id" "$directory/$3" || return 1
-    run_maestro "$1" "$2" "$directory/$4"
+    run_sampled_maestro "$1" "$2" "$directory/$4"
+}
+
+# Runs the Maestro flow at `$3` on the simulator `$1`, its output under `$2`
+# (`run_maestro`), with the app's threads sampled where its main thread
+# stands busy (`sample_busy_app`), as a suite's are, the flow named by its
+# file, since Maestro's log of a lone flow names its file rather than the
+# flow.
+run_sampled_maestro() {
+    local sampler status=0
+    sample_busy_app "$1" "$2" "$(basename "$3" .yaml)" &
+    sampler=$!
+    run_maestro "$1" "$2" "$3" || status=$?
+    stop_sampler "$sampler"
+    return "$status"
 }
 
 # Runs the notification flow on the booted simulator `$1`, its output under
