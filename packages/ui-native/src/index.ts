@@ -45,9 +45,7 @@ export {
   type ButtonLook,
   type ButtonSize,
   barPress,
-  CHIP_LOOK,
   Chip,
-  type ChipLook,
   type FieldAct,
   FieldChip,
   type FieldMenu,
@@ -176,6 +174,7 @@ export {
   type FeedCardThread,
   FeedList,
   FeedNotice,
+  type FeedPlaceMark,
   FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
