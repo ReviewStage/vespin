@@ -62,19 +62,8 @@ import { SIDE_PANEL_TABS } from "./task-tab-model.js";
 import { type OpenTask, type SidePanelControl, useSidePanel } from "./use-side-panel.js";
 import { WindowAccountContext, windowAccountOf } from "./window-account.js";
 
-/**
- * The side panel's cloud Browser tabs: a tab opened here listed until the
- * host's held list names it; each drawn in the strip, kept chosen while the
- * list is on its way, and closed in this window alone; and one tab's pane, which waits quietly for the page, draws it once
- * a frame arrives, takes the tab over and hands it back, and steers it from
- * its bar; and a draft, which opens nothing until its bar's Enter. A
- * synthetic task and tab throughout, the live view over a fake door.
- */
-
-/** The app, whose browser a tab is in, wearing a plain glyph. */
 const APP_OWNER = browserOwner("Vespin");
 
-/** An agent whose browser a draft opens in. */
 const AGENT_ID = "0b5f8c1e-4d3a-4e6b-8f2c-9a1d7e3b5c40";
 
 const TASK = "2e4a6c8e-0b1d-4f3a-8c5e-7a9b1c3d5e7f";
@@ -100,7 +89,6 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-/** Lets the window's reads, and the redraws they cause, land. */
 async function settle(): Promise<void> {
   await act(async () => {
     for (let tick = 0; tick < 8; tick += 1) await Promise.resolve();
@@ -109,7 +97,6 @@ async function settle(): Promise<void> {
 
 type DrawResult = { rerender: (next: React.ReactElement) => void };
 
-/** Draws an element on the test's Query client, as the window's root does. */
 function draw(element: React.ReactElement): DrawResult {
   const container = document.createElement("div");
   document.body.append(container);
@@ -121,7 +108,6 @@ function draw(element: React.ReactElement): DrawResult {
   return { rerender: (next) => act(() => root.render(withQueryClient(next))) };
 }
 
-/** A task that has used every fixed tab. */
 const USED: OpenTask = {
   id: TASK,
   holds: Object.fromEntries(SIDE_PANEL_TABS.map((tab) => [tab, true])),
@@ -185,7 +171,6 @@ test("a cloud Browser tab's pane spins while it waits for the page, draws it onc
     await act(async () => button.click());
   };
 
-  // What stands over the page, apart from the line under the bar saying who has the tab.
   const status = () =>
     document.querySelector('.cloud-browser-body [role="status"]')?.textContent ?? undefined;
 
@@ -199,7 +184,6 @@ test("a cloud Browser tab's pane spins while it waits for the page, draws it onc
   );
   await settle();
   assert.ok(listener, "the pane opened its view");
-  // The window's own spinner stands while the page is on its way, its words for a screen reader alone.
   await vi.waitFor(() => assert.equal(status(), "Waiting for the page"));
 
   await say({
@@ -230,7 +214,6 @@ test("a cloud Browser tab's pane spins while it waits for the page, draws it onc
   );
 });
 
-/** The element a pick answers in the tests below: a button, and its crop. */
 const PICKED_BUTTON = {
   box: { x: 10, y: 40, width: 46, height: 15 },
   pageBox: { x: 20, y: 80, width: 92, height: 30 },
@@ -244,7 +227,6 @@ const PICKED_BUTTON = {
   crop: "QUJD",
 } as const;
 
-/** Another element of the page, picked after the button. */
 const PICKED_SUMMARY = {
   ...PICKED_BUTTON,
   ref: "e43",
@@ -256,7 +238,6 @@ const PICKED_SUMMARY = {
   crop: "REVG",
 } as const;
 
-/** The service's answer to a message it did not take. */
 const UNTAKEN = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 type SentNotes = {
@@ -265,7 +246,6 @@ type SentNotes = {
   comment?: { title: string; words: string };
 };
 
-/** The button named `name` by its words or its label. */
 function buttonNamed(name: string): HTMLButtonElement {
   const button = [...document.querySelectorAll("button")].find(
     (each) => each.textContent?.trim() === name || each.getAttribute("aria-label") === name,
@@ -320,8 +300,6 @@ async function notingPane(answer: (payload: SentNotes) => Promise<WireBoundaryIn
   const canvas = document.querySelector("canvas");
   assert.ok(canvas);
 
-  // Picks the button and holds a comment on it in the review, as `holds` names the press.
-  // Picks `element`, opening a comment's card by it.
   const pick = async (element: typeof PICKED_BUTTON | typeof PICKED_SUMMARY = PICKED_BUTTON) => {
     act(() => {
       canvas.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
@@ -332,7 +310,6 @@ async function notingPane(answer: (payload: SentNotes) => Promise<WireBoundaryIn
   const note = async (words: string, holds: string) => {
     await pick();
 
-    // The card's editor stands once its bundle has loaded, a turn after the card opens.
     const field = await vi.waitFor(
       () =>
         document.querySelector<HTMLElement>('.composer-editor[aria-label="Add a comment"]') ??
@@ -346,7 +323,6 @@ async function notingPane(answer: (payload: SentNotes) => Promise<WireBoundaryIn
   return { sent, say, press, pick, note, canvas };
 }
 
-/** The agent's answer to a message it took. */
 const TOOK = {
   agent: {
     id: AGENT_ID,
@@ -360,7 +336,6 @@ const TOOK = {
   },
 };
 
-/** Sends the review from its panel, opened from the Review press named `review`. */
 async function sendReview(press: (name: string) => Promise<void>, review: string) {
   await press(review);
   await press("Send review");
@@ -390,7 +365,6 @@ test("a member comments on an element picked and holds it in a review, whose Sen
     [BROWSER_LIVE_CLIENT.INSPECT, BROWSER_LIVE_CLIENT.PICK],
     "picking takes nothing over",
   );
-  // The agent moves the tab elsewhere before the review goes.
   await say({
     type: BROWSER_LIVE_SERVER.PAGE,
     address: "https://example.com/settings",
@@ -475,7 +449,6 @@ test("a review whose send did not land keeps its summary, and Retry sends it wit
   const panel = document.querySelector<HTMLElement>('[role="dialog"]');
   assert.ok(panel, "Review opens its panel");
 
-  // The summary's editor stands once its bundle has loaded, a turn after the panel opens.
   const summary = await vi.waitFor(
     () =>
       panel.querySelector<TiptapEditorHTMLElement>(
@@ -768,9 +741,7 @@ test("a tab the member opened here is listed before the service lists it, and le
     ),
   );
 
-  // The service lists it, and later its agent's browser closes it: it goes, as any listed tab would.
   act(() => lay({ taskId: TASK }, [LISTED, opened]));
-  // Note that each list reaches the tabs' query one notify tick later, so the one listing the tab lands before the next.
   await vi.waitFor(() => assert.equal(listed?.length, 2));
   act(() => lay({ taskId: TASK }, [LISTED]));
   await settle();
@@ -827,7 +798,6 @@ test("a tab opened and a draft started under one account stand for that account 
   assert.deepEqual(drafts, [draft]);
 });
 
-/** The bar's address field. */
 function addressField(): HTMLInputElement {
   const field = document.querySelector<HTMLInputElement>('input[aria-label="Address"]');
   assert.ok(field, "the bar's address");
@@ -835,7 +805,6 @@ function addressField(): HTMLInputElement {
   return field;
 }
 
-/** Types `value` into the bar's address as the page would hand it to React. */
 function typeAddress(value: string): void {
   const field = addressField();
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
@@ -845,13 +814,11 @@ function typeAddress(value: string): void {
   });
 }
 
-/** Presses Enter in the bar's address, which submits its form. */
 async function pressEnter(): Promise<void> {
   await act(async () => addressField().form?.requestSubmit());
   await settle();
 }
 
-/** Hands what it draws the account the window's document signs in, as the window's root hands it. */
 function SignedInHere({ children }: { children: React.ReactNode }): React.ReactElement {
   const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
 
@@ -862,7 +829,6 @@ function SignedInHere({ children }: { children: React.ReactNode }): React.ReactE
   );
 }
 
-/** `element` drawn under the account the window's document signs in. */
 function signedInHere(element: React.ReactElement): React.ReactElement {
   return createElement(SignedInHere, null, element);
 }
@@ -971,7 +937,6 @@ test("a draft opens nothing until its bar's Enter, then opens the tab in its age
 
   await pressEnter();
   assert.deepEqual(asked, [{ agentId: AGENT_ID, address: "http://localhost:3000/" }]);
-  // Note that the refusal is drawn once the open's mutation hears it, a few steps after the press.
   await vi.waitFor(() =>
     assert.equal(
       document.querySelector(".cloud-browser-standing [role='alert']")?.textContent,
@@ -1138,7 +1103,6 @@ test("a bar's steps say why they are off while the tab is not live, reachable by
   restOn(back());
   assert.equal(hint(), "Back");
 
-  // A view the relay closed as idle needs Watch again, which is not a wait.
   act(() => back().dispatchEvent(new MouseEvent("pointerout", { bubbles: true })));
   await act(async () => listener?.closed(BROWSER_LIVE_CLOSE_CODE[BROWSER_LIVE_CLOSE_REASON.IDLE]));
   await settle();

@@ -21,15 +21,7 @@ import { onSideBundles, standInBundles } from "../testing/side-bundles.js";
 import { AgentComposer } from "./agent-composer.js";
 import { useAgentComposer } from "./use-agent-composer.js";
 
-// Each test's host starts with no message on its way.
 beforeEach(resetOutbox);
-
-/**
- * A box drawn before the editor bundle has landed: its field stands inert at
- * its own size with its placeholder, and the editor mounts and takes the
- * caret as the bundle lands. The box is drawn over an importer the test
- * answers once it has looked at the box, as the bundle's chunk would land.
- */
 
 const roots: Root[] = [];
 
@@ -43,7 +35,6 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** Waits out the bundle's import and the notification of its landing. */
 async function settle(): Promise<void> {
   await act(async () => {
     for (let tick = 0; tick < 8; tick += 1) await Promise.resolve();
