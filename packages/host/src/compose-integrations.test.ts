@@ -31,58 +31,34 @@ import { polledLive } from "./testing/polled-live.js";
 import { tellingsOf } from "./testing/told-live.js";
 import { windowFocus } from "./window-focus.js";
 
-/**
- * The account's integrations as the host asks the service for them: behind
- * a closed account gate nothing is asked or opened; a server's tools a
- * window holds are kept from their last read; and where the integrations
- * stand, which a window holds, is followed live, the service asked to
- * settle a pending sign-in as it is drawn and as a window comes forward, and to name an account
- * still to be named once and again as a window comes forward, a disconnect
- * answered only once that read carries it, and a rename drawn over it at
- * once. Synthetic accounts and rows throughout.
- */
-
-/** The sign-in address the service answers, which must reach the browser and no window. */
 const SIGN_IN = "https://vercel.com/connect/authorize/request-1";
 
 const LINEAR = { provider: INTEGRATION_PROVIDER.LINEAR } as const;
 
-/** The transaction the service deletes a disconnected account in. */
 const DISCONNECT_TXID = "4815";
 
-/** The transaction the service renames an account in. */
 const RENAME_TXID = "1623";
 
-/** The account signed in, which the held integrations are followed under. */
 const USER_ID = "user-dana";
 
-/** One row as the live statement delivers it. */
 function row(connection: string, provider: IntegrationProvider, status: IntegrationStatus) {
   return { id: `id-${connection}`, connection, provider, label: connection, status };
 }
 
-/** The tools Linear's server lists, as the service answers them unless a test scripts otherwise. */
 const LINEAR_TOOLS = { tools: [{ name: "list_issues", description: "List issues." }] };
 
 interface ServiceScript {
   status: IntegrationStatus;
   connectRefused?: boolean;
-  /** What a read of a server's tools answers; Linear's tools where none is given. */
   tools?: IntegrationToolsView;
-  /** The outside MCP clients the account allowed, as the service holds them. */
   clients?: McpClient[];
-  /** Whether a revoke fails before it finishes, as one whose session lapsed does. */
   revokeFails?: boolean;
-  /** Whether a rename is refused, as one the service did not answer is. */
   renameRefused?: boolean;
-  /** Where given, a rename is answered only once the test opens it. */
   renameAnswered?: Deferred.Deferred<void>;
 }
 
-/** The member MCP server's address, as the service answers it. */
 const SERVER_URL = "https://app.test/api/mcp";
 
-/** An outside MCP client a member allowed, as the service lists it. */
 const CLAUDE: McpClient = {
   clientId: "client-claude",
   name: "Claude",
@@ -91,7 +67,6 @@ const CLAUDE: McpClient = {
   lastRefreshedAt: null,
 };
 
-/** The service as a script over one account's connection, its live rows, and its outside MCP clients, and what it was asked about. */
 function fakeService(script: ServiceScript) {
   const opened: string[] = [];
   const asked: IntegrationProvider[] = [];
@@ -183,7 +158,6 @@ function subject(
   return Effect.gen(function* () {
     const service = fakeService(script);
     const focus = yield* windowFocus;
-    // Every event the host emitted, in order: the servers' tools, where the integrations stand, and the outside MCP clients each told on its slice.
     const emitted: { kind: GatewayEventKind; payload: WireValue }[] = [];
 
     const composer = yield* composeIntegrations({
@@ -205,7 +179,6 @@ function subject(
         }),
     }).pipe(Effect.provide(noNetwork));
 
-    /** One window's hold on where the integrations stand, until `letIntegrationsGo`. */
     let held = yield* Scope.make();
 
     const holdIntegrations = Effect.gen(function* () {
@@ -229,13 +202,10 @@ function subject(
   });
 }
 
-/** Long enough for any wait the host keeps to have come round, so a settle on time alone would have been asked. */
 const A_WHILE = Duration.minutes(1);
 
-/** Every step a held read has to take, taken: it runs on a fiber of its own. */
 const settled = Effect.repeat(Effect.yieldNow, { times: 100 });
 
-/** Every step a follow has to take, taken, after the clock moved on by `by`. */
 const after = (by: Duration.Input) => Effect.andThen(TestClock.adjust(by), settled);
 
 it.effect(
@@ -347,7 +317,6 @@ it.effect(
         status: INTEGRATION_STATUS.CONNECTED,
       });
 
-      // Linear answers no account's name, so an empty label there is a grant that named nothing, called by its place.
       const placed = { ...row("linear", INTEGRATION_PROVIDER.LINEAR, "connected"), label: "" };
       live.set({ connections: [placed] });
       yield* holdIntegrations;
@@ -433,7 +402,6 @@ it.effect(
       assert.equal(label(), "Work", "the new label is drawn before the service answers");
       yield* Deferred.succeed(answered, undefined);
       yield* Fiber.join(renaming);
-      // A poll the rename's transaction did not wake answers the old label.
       live.set({ connections: [row("linear", INTEGRATION_PROVIDER.LINEAR, "connected")] });
       yield* after(Duration.millis(500));
       assert.equal(

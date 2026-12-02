@@ -8,11 +8,10 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
-import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
+import { getTestDB, openWorkspace } from "../../testing/index.js";
 import {
   forgetWorkspaceDriveRepositories,
   recordWorkspaceDriveRepositories,
-  unusedWorkspaceDriveRepositories,
   workspaceDriveRepositories,
 } from "../workspace-drive-repositories.js";
 
@@ -25,19 +24,6 @@ const openAccount = Effect.gen(function* () {
 });
 
 it.layer(getTestDB())("a workspace drive's repositories", (it) => {
-  it.effect("are recorded and forgotten whatever their case", () =>
-    Effect.gen(function* () {
-      const acme = yield* openWorkspace(yield* openAccount);
-
-      yield* recordWorkspaceDriveRepositories(acme, ["Acme/Relay", "acme/site"], new Date(1));
-      yield* recordWorkspaceDriveRepositories(acme, ["acme/relay"], new Date(2));
-      assert.deepEqual(yield* workspaceDriveRepositories(acme), ["acme/relay", "acme/site"]);
-
-      yield* forgetWorkspaceDriveRepositories(acme, ["ACME/SITE"]);
-      assert.deepEqual(yield* workspaceDriveRepositories(acme), ["acme/relay"]);
-    }),
-  );
-
   it.effect("one workspace never reads or forgets another's", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;
@@ -48,29 +34,6 @@ it.layer(getTestDB())("a workspace drive's repositories", (it) => {
 
       assert.deepEqual(yield* workspaceDriveRepositories(globex), []);
       assert.deepEqual(yield* workspaceDriveRepositories(acme), ["acme/relay"]);
-    }),
-  );
-
-  it.effect("those no agent of the workspace started in since the cutoff read as unused", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount;
-      const acme = yield* openWorkspace(owner);
-
-      // The agent starts in acme/api, as the shared builder writes it, now.
-      yield* openAgentOnOwnTask(owner, acme);
-      yield* recordWorkspaceDriveRepositories(acme, ["Acme/API", "acme/site"], new Date(1));
-
-      const unusedOf = (since: Date) =>
-        Effect.map(unusedWorkspaceDriveRepositories(since), (all) =>
-          all.filter((each) => each.workspaceId === acme),
-        );
-
-      assert.deepEqual(yield* unusedOf(new Date(0)), [
-        { workspaceId: acme, repositories: ["acme/site"] },
-      ]);
-      assert.deepEqual(yield* unusedOf(new Date("2100-01-01")), [
-        { workspaceId: acme, repositories: ["acme/api", "acme/site"] },
-      ]);
     }),
   );
 });

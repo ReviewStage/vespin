@@ -20,51 +20,25 @@ import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, useAgentActions } from "./agent-actions.js";
 import { openedTaskOf, TASK_MENU_LABEL, taskRowTab, useTaskMenuItems } from "./task-actions.js";
 
-/**
- * crumb-menus.tsx -- the menus a path's crumbs hold on a right-click: a task's crumb the task's one menu, as its sidebar row and its topbar offer it, and an agent's crumb the agent's, as its page's bar offers it, each crumb turning into its name's field while Rename edits it.
- *
- * Each is drawn around the path holding its crumb and hands the crumb its
- * menu and its field (`children`), so a path naming no task, or an agent
- * the window does not list, draws neither and reads nothing for them.
- *
- * A path may hand a crumb's thing the window's keys (`keys`), as an Inbox
- * thread holding the keyboard hands its task ⌘⌫ and Version history and its
- * agent its transcript's copies, as Linear's Inbox acts on the issue shown:
- * the crumb offers each key as its menu's item runs it, Permanently delete
- * still asking first, answering over whatever else offers it while it
- * stands, and says the keys act on its thing (`useShortcutTarget`), so its
- * menu prints them. U and P stay the thread's, so no crumb is handed them.
- */
-
-/** No keys: a crumb drawn where its path holds none of the window's. */
 export const NO_CRUMB_KEYS: readonly KeyedCommand[] = [];
 
-/** The keys an Inbox thread hands its task. */
 export const THREAD_TASK_KEYS: readonly KeyedCommand[] = [
   APP_COMMAND.DELETE,
   APP_COMMAND.VERSION_HISTORY,
 ];
 
-/** The keys an Inbox thread on a task hands its agent: its transcript's copies, its task taking ⌘⌫. */
 export const THREAD_AGENT_COPY_KEYS: readonly KeyedCommand[] = [
   APP_COMMAND.COPY_CONTENT,
   APP_COMMAND.COPY_FULL_TRANSCRIPT,
 ];
 
-/** What the agent's menu is named, as its page's ⋯ names it. */
 const AGENT_THING = "Agent";
 
-/** What a crumb holds of what it names: the menu its right-click opens, and the field it stands as while Rename edits its name. */
 export interface CrumbHeld {
   readonly menu: CrumbMenu;
   readonly editing: React.ReactNode;
 }
 
-/**
- * A task's crumb's menu: the task's one menu (`useTaskMenuItems`), its
- * Rename turning the crumb into the task's name field, as a sidebar row's
- * turns the row, and the questions its items ask.
- */
 export function TaskCrumbMenu({
   tasks,
   task,
@@ -73,7 +47,6 @@ export function TaskCrumbMenu({
 }: {
   tasks: TasksControl;
   task: TaskSummary;
-  /** The window's keys the path hands the task while it holds them (`THREAD_TASK_KEYS`). */
   keys: readonly KeyedCommand[];
   children: (held: CrumbHeld) => React.ReactNode;
 }): React.JSX.Element {
@@ -133,12 +106,6 @@ export function TaskCrumbMenu({
   );
 }
 
-/**
- * An agent's crumb's menu: the agent's one menu as its page's bar offers it
- * (`agentMenuGroups`), its Rename turning the crumb into the agent's name
- * field, and the questions its items ask.
- * Note that no side panel stands beside the path, so it opens no terminal.
- */
 export function AgentCrumbMenu({
   tasks,
   agents,
@@ -149,7 +116,6 @@ export function AgentCrumbMenu({
   tasks: TasksControl;
   agents: AgentsControl;
   agent: AgentSummary;
-  /** The window's keys the path hands the agent while it holds them (`THREAD_AGENT_COPY_KEYS`). */
   keys: readonly KeyedCommand[];
   children: (held: CrumbHeld) => React.ReactNode;
 }): React.JSX.Element {

@@ -1,16 +1,3 @@
-/**
- * github-token.ts -- `vespin github token show`, `set`, and `remove`: the signed-in member's own classic GitHub personal access token.
- *
- * A token is a secret, so it only ever goes in: `set` reads it from stdin
- * (`readSecret`), never from an argument a shell keeps in its history, and
- * no answer carries it back. The service's answer names the token's hint,
- * its prefix and last four characters, and this command prints not even
- * that: `show` names the GitHub login it belongs to, its status, and when it
- * expires. Each command is one `githubToken` procedure
- * (`@repo/features/github-token-wire`), whose answer is the token as it then
- * stands.
- */
-
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import {
   GITHUB_TOKEN_CREATE_URL,
@@ -24,7 +11,6 @@ import { Command, Flag } from "effect/cli";
 import { answer, CommandFailed, confirmOrYes, readSecret } from "../output.js";
 import { askService, session } from "../session.js";
 
-/** Why a save kept nothing, in the words a person reads. */
 const REJECTION_WORDS = {
   [GITHUB_TOKEN_REJECTION.FINE_GRAINED]: `That is a fine-grained token, and only a classic one is taken. Create one: ${GITHUB_TOKEN_CREATE_URL}`,
   [GITHUB_TOKEN_REJECTION.INVALID]: "GitHub did not accept this token. Nothing was saved.",
@@ -35,7 +21,6 @@ const REJECTION_WORDS = {
     "Too many tokens tried in the last hour. Try again later.",
 } as const satisfies Record<GitHubTokenRejection, string>;
 
-/** The token as every answer prints it: whose it is and how it stands, never the token or its hint. */
 function tokenJson(answered: GitHubTokenAnswer) {
   const { token } = answered;
 
@@ -50,7 +35,6 @@ function tokenJson(answered: GitHubTokenAnswer) {
   } as const;
 }
 
-/** The token as an answer, its login for `-q`, with the lines a person reads in place of the default where given. */
 function tokenAnswer(answered: GitHubTokenAnswer, lines?: readonly string[]) {
   const found = tokenJson(answered);
 
@@ -149,7 +133,6 @@ const removeCommand = Command.make(
   ]),
 );
 
-/** The token group under `vespin github`: show, set, and remove. */
 export const githubTokenCommand = Command.make("token").pipe(
   Command.withDescription(
     "Your own classic GitHub token: show whose it is, set one from stdin, remove it",

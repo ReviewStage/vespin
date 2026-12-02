@@ -1,13 +1,3 @@
-// keel-mark.mjs -- the product's mark, the Keel, as its one description: the brand's assets and the iOS app's symbol of it are drawn from it.
-
-// Keel H, on a 100-unit disc of radius 50 centered at (50, 50), built from
-// straight lines and circular arcs only and booleaned into one outline: the
-// V's arms open 25 degrees off vertical and meet on a round join 70% down,
-// the channel is 10.5% of the disc, and every corner where the channel meets
-// the rim, and the island's tip, is rounded at 3%. Its one color fills it,
-// the body and the island alike. Below 32 pixels the small cut takes over,
-// its channel opened to 13.5% so the V still reads at 16, the way a typeface
-// has optical sizes.
 export const MARK = {
   VIEW_BOX: "0 0 100 100",
   PATH: "M0,50c0,-13.55 5.39,-25.84 14.14,-34.84c0.54,-0.56 1.30,-0.90 2.15,-0.90c1.22,0 2.28,0.73 2.74,1.79l26.14,56.07c0.81,1.84 2.65,3.13 4.80,3.13c2.14,0 3.99,-1.29 4.80,-3.13l26.14,-56.07c0.46,-1.05 1.51,-1.79 2.74,-1.79c0.84,0 1.60,0.34 2.15,0.90c8.75,9.00 14.14,21.29 14.14,34.84c0,27.61 -22.38,50 -50,50c-27.61,0 -50,-22.38 -50,-50zM28.66,4.76c6.46,-3.05 13.70,-4.76 21.33,-4.76c7.63,0 14.86,1.70 21.33,4.76l-0.00,0.01c1.01,0.48 1.72,1.51 1.72,2.71c0,0.47 -0.11,0.92 -0.30,1.32l-19.99,42.87c-0.46,1.05 -1.51,1.79 -2.74,1.79c-1.22,0 -2.28,-0.73 -2.74,-1.79l-19.99,-42.87c-0.19,-0.39 -0.30,-0.84 -0.30,-1.32c0,-1.19 0.70,-2.23 1.72,-2.71z",

@@ -1,14 +1,3 @@
-/**
- * pr-viewed.ts -- `vespin pr viewed`: files of any pull request marked viewed, or unmarked, on GitHub as you, as GitHub's own Viewed box does.
- *
- * The pull request is named as `vespin pr view` names it, a repository's or
- * an agent's. Each path is one change through `pullRequests.action`, or
- * `agentPullRequests.action` for an agent's, made in turn on your own
- * GitHub sign-in, and the command stops at the first GitHub did
- * not take, saying which were marked before it. `vespin pr view --stat`
- * reads the marks back.
- */
-
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {

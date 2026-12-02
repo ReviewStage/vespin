@@ -1,5 +1,3 @@
-// desktop-sign-in.e2e.ts -- the packaged desktop app, launched on a fresh profile against the suite's local server, signs a fresh member in and shows their task.
-
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -8,28 +6,16 @@ import path from "node:path";
 import { _electron, type ElectronApplication } from "@playwright/test";
 import { expect, test } from "../../support/signed-in.js";
 
-/** The task seeded for the member, which the window's task list shows once the app is signed in. */
 const TASK_NAME = "Check the desktop signs in";
 
 test.use({ memberAsk: { setupFinished: true, taskName: TASK_NAME } });
 
-/** A proxy on loopback that refuses every request handed to it, and the addresses it refused. */
 interface RefusingProxy {
   readonly address: string;
   readonly refused: ReadonlyArray<string>;
   readonly close: () => Promise<void>;
 }
 
-/**
- * The app's own hold to loopback: a proxy it is launched behind
- * (`--proxy-server`, a Chromium switch, which the main process's `net`, the
- * updater's included, and every renderer follow from the first request),
- * which answers every request 403 and keeps its address. Loopback bypasses a
- * proxy by Chromium's own rule, so the suite's server is reached directly
- * and only an address off this machine lands here. Note that it is a proxy
- * rather than a hook through `electronApp.evaluate`, because the update
- * check starts as the app composes, before a hook could stand.
- */
 async function refusingProxy(): Promise<RefusingProxy> {
   const refused: Array<string> = [];
 
@@ -54,17 +40,10 @@ async function refusingProxy(): Promise<RefusingProxy> {
   };
 }
 
-/** Where the stub the journey puts in the app's main process keeps the addresses it was asked to open. */
 interface OpenedAddresses {
   e2eOpened?: Array<string>;
 }
 
-/**
- * Puts a stub in the app's main process in place of `shell.openExternal`,
- * which every open the app makes goes through (`src/main/main.ts`), so the
- * sign-in's trip through the browser lands in the journey's own page rather
- * than in the Mac's default browser.
- */
 async function holdOpens(app: ElectronApplication): Promise<void> {
   await app.evaluate(({ shell }) => {
     const opened: Array<string> = [];
@@ -76,16 +55,6 @@ async function holdOpens(app: ElectronApplication): Promise<void> {
   });
 }
 
-/**
- * The app's authorize address as a browser already signed in follows it: the
- * same authorization with its `prompt=login` left out. Note that the app
- * always asks the login page again, and the local server's login page signs
- * in the demo's own member whatever session stands, so a journey that left
- * it in would hand the app that member's session rather than its own
- * member's; the member's session is already the context's (`signedIn`),
- * so authorize goes straight on to the app's loopback as it would for anyone
- * signed in on the web.
- */
 function withoutLoginPrompt(authorize: string): string {
   const url = new URL(authorize);
   url.searchParams.delete("prompt");
@@ -93,7 +62,6 @@ function withoutLoginPrompt(authorize: string): string {
   return url.toString();
 }
 
-/** The first address the app asked to open, once it has asked. */
 async function firstOpened(app: ElectronApplication): Promise<string> {
   let first: string | undefined;
 
@@ -110,21 +78,11 @@ async function firstOpened(app: ElectronApplication): Promise<string> {
   return first as string;
 }
 
-/**
- * The desktop's sign-in end to end, over the suite's server, as the test's
- * own fresh member past setup with one task: the journey's browser is signed
- * in as them (`signedIn`), the app's authorize goes on to its loopback
- * (`withoutLoginPrompt`), then on through the hand-off that gives the app its
- * session, and the window's Tasks page lists the member's task. The browser half runs in
- * the journey's page, held to loopback like every other, and the app itself
- * stands behind `refusingProxy`, so neither reaches past this machine.
- */
 test("the packaged app signs in on a fresh profile and shows the task list", async ({
   page,
   baseURL,
   signedIn,
 }) => {
-  // Note that the first page load waits on the app's own launch and the local server's first answers, which run well past the default on a CI Mac.
   test.setTimeout(180_000);
   const executablePath = process.env.APP_E2E_DESKTOP_EXECUTABLE;
 
@@ -136,7 +94,6 @@ test("the packaged app signs in on a fresh profile and shows the task list", asy
   let proxy: RefusingProxy | undefined;
   let app: ElectronApplication | undefined;
 
-  // Note that everything the journey opens is given back in `finally`, a launch that throws included, so no proxy keeps the worker alive and no profile outlives the run.
   try {
     proxy = await refusingProxy();
 
@@ -158,7 +115,6 @@ test("the packaged app signs in on a fresh profile and shows the task list", asy
 
     await expect(signIn).toBeHidden({ timeout: 60_000 });
     expect(signedIn.taskId).toBeDefined();
-    // The sidebar lists agents, and the seeded task has none, so it stands on the Tasks page.
     await window.getByRole("button", { name: "Tasks", exact: true }).click();
     await expect(window.getByText(TASK_NAME).first()).toBeVisible();
   } finally {

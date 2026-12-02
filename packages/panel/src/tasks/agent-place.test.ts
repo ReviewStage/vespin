@@ -18,11 +18,6 @@ import { useCallRoute } from "./agent-machines.js";
 import { AgentPlace } from "./agent-place.js";
 import { CallPlaceProvider, TranscriptTool } from "./transcript-blocks.js";
 
-/**
- * agent-place.test.ts -- the chip an agent's box wears says where it runs: a device named with its standing as the window's shared presence read says it, not as the agent's own read once did, or the cloud, which a reader hears with its sandbox's state and whose popover lists that state and the sandbox's size.
- * Synthetic ids and names.
- */
-
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
@@ -33,7 +28,6 @@ beforeAll(() => {
 
 const roots: Root[] = [];
 
-/** Lets go of every box drawn so far. */
 function clear(): void {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
@@ -45,27 +39,22 @@ const DEVICE = "3f6b0c2e-8d1a-4b5e-9c7d-2a4e6f8b0d15";
 
 const AGENT_ID = "7a1c4e9b-2f3d-4b6a-8c5e-1d0f9a8b7c6e";
 
-/** A minute and a half since the agent's own read saw a beat: past the window the label judges by. */
 const READ_SEEN_AT = Date.now() - 90_000;
 
-/** Lets the label's presence read and its redraw land. */
 async function settle(): Promise<void> {
   await act(async () => {
     for (let tick = 0; tick < 20; tick += 1) await new Promise((done) => setTimeout(done, 0));
   });
 }
 
-/** An agent's box drawn with `agent` while the beats stand as `ages` says, each device's age, or failed where none is given, and what the box then says. */
 async function placeOf(
   agent: Pick<AgentSummary, "mac" | "machine" | "sandbox" | "sandboxVcpus">,
   ages: Readonly<Record<string, number>> | undefined,
 ): Promise<string> {
   clear();
   fakeActPort({});
-  // Note that the bridge is laid afresh, so a case's state never reaches the next.
   handState({});
   handBeats(ages);
-  // Note that the label is read once, so the document is in the client from its first frame, as the root's `ensureQueryData` leaves it.
   writeAppState(await appBridge().requestAppState());
   const container = document.createElement("div");
   document.body.append(container);
@@ -79,7 +68,6 @@ async function placeOf(
   return document.body.textContent ?? "";
 }
 
-/** The chip of an agent on a device whose own read, a minute and a half ago, saw a beat, drawn while the beats stand as `ages` says. */
 function labelWhile(ages: Readonly<Record<string, number>> | undefined): Promise<string> {
   return placeOf(
     {
@@ -103,7 +91,6 @@ test("a device the presence read finds silent reads offline", async () => {
 
 test("a presence read that fails says the status cannot be checked, never offline", async () => {
   await labelWhile(undefined);
-  // Note that the read's failure reaches the presence query a moment after the document does.
   await vi.waitFor(() =>
     assert.equal(document.body.textContent, "Machine: Charles's MacBook Air · Can't check status"),
   );
@@ -114,7 +101,6 @@ test("a device the account does not own, which the read does not name, shows its
   assert.equal(label, "Machine: Charles's MacBook Air");
 });
 
-/** The chip whose press opens where the agent works, which a reader hears as its label says. */
 function placeChip(): HTMLButtonElement {
   return (
     document.querySelector<HTMLButtonElement>('button[aria-label^="Machine"]') ??
@@ -122,7 +108,6 @@ function placeChip(): HTMLButtonElement {
   );
 }
 
-/** The facts the open popover lists, each its label and its value. */
 function factsShown(): readonly (readonly [string, string])[] {
   return [...document.querySelectorAll(".ui-fact")].map(
     (fact) =>
@@ -133,7 +118,6 @@ function factsShown(): readonly (readonly [string, string])[] {
   );
 }
 
-/** The rows of the listbox a reader hears by the name given, as each reads. */
 function optionsOf(list: string): readonly string[] {
   return [
     ...document.querySelectorAll(`[role="listbox"][aria-label="${list}"] [role="option"]`),
@@ -171,7 +155,6 @@ test("the machines an agent may also run commands on stand under where it runs, 
     [AGENT_ACT_KIND.AGENTS_SET_DEFAULT_MACHINE]: (payload) => {
       sent.push(payload);
 
-      // Note that the service never answers a pick of the studio, so it is still out when the chip opens again, and answers a later pick of the laptop at once.
       return payload.machineId === "studio" ? new Promise(() => undefined) : Promise.resolve({});
     },
   });
@@ -215,7 +198,6 @@ test("the machines an agent may also run commands on stand under where it runs, 
   act(() => document.querySelectorAll<HTMLElement>('[role="option"]')[2]?.click());
   await settle();
 
-  // Note that the default, the laptop, stands first though the service lists the studio first; each is a teammate's, Ada's, so wears her face, "A"; and computer use is said of the studio alone, the one Mac.
   assert.deepEqual(rows, [
     "Agent runs inCloud",
     "ALaptopTerminalDefault",
@@ -239,7 +221,6 @@ test("the machines an agent may also run commands on stand under where it runs, 
     "ALaptopTerminalOffline",
   ]);
 
-  // Note that the laptop is picked back while the studio's pick is still out, and its answer comes first; the service's default stands then, never the older pick.
   act(() => document.querySelectorAll<HTMLElement>('[role="option"]')[2]?.click());
   await settle();
   assert.deepEqual(sent, [
@@ -317,7 +298,6 @@ test("past three machines the rest fold into an All row whose submenu lists ever
   assert.deepEqual(sent, [{ agentId: AGENT_ID, machineId: "Three" }]);
 });
 
-/** The machine a running action on an app, naming the machine of the id given or none, says it goes to, as its row's chip names it. */
 function RunningCall({ named }: { named: string | undefined }): ReactElement {
   return createElement(CallPlaceProvider, {
     owner: undefined,
@@ -368,6 +348,5 @@ test("a running action on an app names the machine it names, not the agent's def
 
   assert.equal(await placeOf("studio"), "Studio");
   assert.equal(await placeOf(undefined), "Laptop");
-  // Note that a machine the agent's tools do not list goes unnamed until the call answers, rather than named as the default.
   assert.equal(await placeOf("elsewhere"), undefined);
 });

@@ -1,11 +1,5 @@
 name: E2E desktop
 
-# The desktop app on a Mac, which no PR check runs: the nightly packages an
-# end-to-end build (`APP_E2E_BUILD=1`, ad hoc, never a release:
-# `apps/desktop/scripts/package-config.mjs`'s `isE2eBuild`), launches it with
-# Playwright on a fresh profile against the suite's local server, signs in, and
-# checks the task list stands (`apps/e2e/specs/desktop/`). It is not a PR gate;
-# a failed run opens an issue, or adds to the one already open.
 on:
   schedule:
     - cron: "17 8 * * *"
@@ -21,8 +15,6 @@ concurrency:
 jobs:
   smoke:
     name: Launch, sign in, and show the task list
-    # The release job's image and Xcode (release.yml): packaging compiles the
-    # app's Icon Composer icon, which needs Xcode 26's actool or later.
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -32,8 +24,6 @@ jobs:
           xcode-version: "27.1"
       - uses: ./.github/actions/setup
 
-      # No signing identity, Sentry DSN, or analytics key is set, so the build
-      # is ad hoc and reports and records nothing.
       - name: Package the end-to-end build
         env:
           APP_E2E_BUILD: "1"

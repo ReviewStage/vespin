@@ -207,7 +207,7 @@ test("an experiment is found by its name, what it brings, and what other apps ca
 
   const experiments = [
     "Gemini",
-    "Switch harness mid-chat",
+    "Switch providers mid-chat",
     "Inbox feed",
     "Turn changes",
     "Suggestions",

@@ -1,4 +1,5 @@
 import { configDefaults, defineConfig } from "vitest/config";
+import { DurationSharding } from "../../scripts/lib/test-shards.mjs";
 
 // A `*.postgres.test.ts` shows what only a real Postgres can, two connections
 // contending for one lock, which PGlite's one connection cannot hold apart;
@@ -24,5 +25,7 @@ export default defineConfig({
     // release run saw one take 5.4 s against vitest's 5 s default under the
     // same contention, so a test is held to the hook's bar too.
     testTimeout: 30_000,
+    // CI's shards split the files by their recorded time (`scripts/lib/test-shards.mjs`).
+    sequence: { sequencer: DurationSharding },
   },
 });

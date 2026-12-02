@@ -1,24 +1,3 @@
-/**
- * inbox-acknowledge.tsx -- notices acknowledged by hand, Got it, at once and with Undo, from every place that settles one by a press: the Got it on a notice's card and Mark as read on its row, the selection, U, and Mark all as read.
- *
- * Got it is undone as Resolve is (`inbox-close.tsx`): the notices read
- * settled at once in every read the window draws, and one toast offers
- * Undo, as ⌘Z does for as long as it keeps the entry, its toast gone or not
- * (`undo-stack.ts`'s take-back entries). Each nod goes to the service at
- * once, and its Undo takes it back there by its key
- * (`AGENTS_INBOX_TAKE_BACK`), the notice waiting on the reader again; one
- * whose agent was told, a notice waiting to hear back, cannot be, and its
- * Undo says so. A read mark the same press made keeps its own Undo where it
- * offers one, and this Undo leaves it as it stands, so a notice taken back
- * waits on the reader again, read.
- *
- * Each nod goes under a key of its own, at the revision the notice was
- * pressed on, so an agent's change since is never acknowledged unseen: the
- * service does not take it, and a toast says why. One a member or another
- * window settled first is passed over quietly, since what the press asked
- * already stands.
- */
-
 import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import {
   AGENT_CALL_FAILURE,
@@ -51,37 +30,26 @@ import {
   untakenSettles,
 } from "./inbox-close.js";
 
-/** What a nod the act channel refused hears, as the service not answering, with the error beneath. */
 const unreached = unreachedAs(AGENT_CALL_FAILURE.UNANSWERED);
 
-/** Acknowledges the notices given, at once, with Undo; one already on its way is passed over. */
 export type InboxAcknowledger = (items: readonly InboxFields[]) => void;
 
-/** The mutations a Got it is sent on: the nod, and the take-back its Undo asks. */
 interface AcknowledgeDoors {
   readonly nod: Send<typeof ACT_KIND.AGENTS_INBOX_ANSWER>;
   readonly takeBack: TakeBackDoor;
 }
 
-/** What one nod answered: the item as the service answered it, or why the service was not reached. */
 type NodAnswer = AgentInboxAnsweredView | { readonly failure: AgentCallFailure };
 
-/** Why the service did not take one nod, in a toast's words; none where it took it, or where the notice was settled first, which is what the press asked. */
 function refusalWords(answer: NodAnswer): string | undefined {
   if ("failure" in answer) return messageFailureWords(answer.failure);
 
   return answer.taken || answer.item.status !== INBOX_STATUS.OPEN ? undefined : NOT_ACKNOWLEDGED;
 }
 
-/**
- * A Got it as the undo stack holds it (`undo-stack.ts`'s `TakeBackWrite`):
- * each nod sent at once, and taken back by its key whenever its Undo asks,
- * as a resolve is.
- */
 const ACKNOWLEDGE_WRITE = {
   words: ({ items }) => (items.length === 1 ? `${ACKNOWLEDGED_ONE}:` : acknowledgedWords(items)),
   chip: ({ items }) => inboxItemChip(items),
-  // Note that its words are the app's own, the one item's title standing in its chip, which a screen recording masks.
   unmasked: () => true,
   act: ({ nod }, { items, keys }) =>
     Promise.all(
@@ -108,7 +76,6 @@ const ACKNOWLEDGE_WRITE = {
     if (first === undefined) return undefined;
 
     return {
-      // Note that a nod the service never answered may have landed, so only a refusal of every one is whole.
       whole: answers.every((answer) => !("failure" in answer) && !answer.taken),
       words:
         items.length === 1
@@ -125,7 +92,6 @@ const ACKNOWLEDGE_WRITE = {
     untakenSettles(settles, answers, ACKNOWLEDGE_UNTAKEN, FAILURE_SURFACE.INBOX_ANSWER),
 } satisfies TakeBackWrite<AcknowledgeDoors, Settles, readonly NodAnswer[], readonly TookBack[]>;
 
-/** The Inbox's Got its by hand, each taken back by the service whenever its Undo asks. */
 export function useInboxAcknowledger(): InboxAcknowledger {
   const { mutateAsync: nod } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_ANSWER));
   const { mutateAsync: takeBack } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_TAKE_BACK));

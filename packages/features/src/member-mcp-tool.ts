@@ -1,18 +1,5 @@
-/**
- * member-mcp-tool.ts -- the name of every tool the member MCP server offers an outside agent acting for a member.
- *
- * The tools themselves are declared in the service
- * (`packages/service/src/member-mcp/tools.ts`); their names stand here, below
- * both the service and the command-line tool, because two tables are keyed
- * by them: the service's `coverage.ts`, which names the hosted procedures
- * that do what each tool does, and the CLI's `mcp-parity.ts`, which names the
- * `vespin` command that does it, or why there is none. A tool named here
- * without a row in either does not build.
- */
-
 import { AGENT_TOOL } from "./agent-tools.js";
 
-/** The tools by name, each the name a model calls it by. */
 export const MEMBER_MCP_TOOL = {
   LIST_WORKSPACES: "list_workspaces",
   CREATE_WORKSPACE: "create_workspace",

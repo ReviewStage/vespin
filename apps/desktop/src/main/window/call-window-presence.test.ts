@@ -3,7 +3,6 @@ import type { WebContents } from "electron";
 import { describe, it } from "vitest";
 import { CallWindowPresence } from "./call-window-presence";
 
-/** A surface that keeps what it was told, in order. */
 function surface() {
   const told: string[] = [];
 

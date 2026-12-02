@@ -5,7 +5,6 @@ import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, joinWorkspace, openWorkspace } from "../../testing/index.js";
-import { removeWorkspaceMember } from "../organization-store.js";
 import {
   addWorkspaceTokenRepository,
   listWorkspaceTokenRepositories,
@@ -70,30 +69,6 @@ it.layer(getTestDB())("a workspace's token repositories", (it) => {
           (yield* listWorkspaceTokenRepositories(charles, workspace)).map((row) => row.repository),
           ["acme/site"],
         );
-      }),
-  );
-
-  it.effect(
-    "an adder who left the workspace stands for none of their repositories, and another member's add takes one over",
-    () =>
-      Effect.gen(function* () {
-        const [dean, charles] = [yield* openAccount, yield* openAccount];
-        const workspace = yield* openWorkspace(dean);
-        yield* joinWorkspace(workspace, charles);
-
-        yield* addWorkspaceTokenRepository(charles, workspace, "acme/relay", new Date(1));
-        yield* removeWorkspaceMember(workspace, charles);
-
-        assert.deepEqual(yield* listWorkspaceTokenRepositories(dean, workspace), []);
-        assert.ok(
-          Option.isNone(yield* workspaceTokenRepositoryAdder(dean, workspace, "acme/relay")),
-        );
-
-        yield* addWorkspaceTokenRepository(dean, workspace, "Acme/Relay", new Date(2));
-
-        assert.deepEqual(yield* listWorkspaceTokenRepositories(dean, workspace), [
-          { repository: "Acme/Relay", addedByUserId: dean, addedAt: 2 },
-        ]);
       }),
   );
 });

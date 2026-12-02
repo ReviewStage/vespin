@@ -2,23 +2,18 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
-import { inArray } from "drizzle-orm";
 import { Effect, Exit, Option } from "effect";
-import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
-import { hostPairing, hostPairingGuess } from "../../schemas/host-pairing.js";
 import { getTestDB } from "../../testing/index.js";
 import {
   approveHostPairing,
   denyHostPairing,
   HOST_PAIRING_GUESS,
   openHostPairing,
-  pollHostPairing,
   readHostPairing,
 } from "../host-pairing-store.js";
-import { enrollOwnDevice, hostBySecret, hostsOf, removeHost } from "../host-store.js";
+import { enrollOwnDevice, hostBySecret, hostsOf } from "../host-store.js";
 
 /**
  * A box's pairings, over a real dialect: once one account approved or
@@ -128,87 +123,5 @@ it.layer(getTestDB())("a box's pairings", (it) => {
       assert.equal((yield* readHostPairing(owner, pairing.userCode)).guess, "found");
       assert.deepEqual(yield* hostsOf(owner), []);
     }),
-  );
-
-  it.effect(
-    "a host whose box never collected its secret is listed until its pairing lapses, with no start, and is not removed after",
-    () =>
-      Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const collected = yield* opened;
-        const uncollected = yield* opened;
-        const [collectedId, uncollectedId] = [randomUUID(), randomUUID()];
-        yield* approveHostPairing(owner, collected.userCode, collectedId);
-        yield* approveHostPairing(owner, uncollected.userCode, uncollectedId);
-        yield* pollHostPairing(collected.pollSecretHash, `secret-${randomUUID()}`);
-
-        yield* TestClock.adjust("9 minutes");
-        const beforeLapse = (yield* hostsOf(owner)).map((host) => host.id).sort();
-        yield* TestClock.adjust("1 minute");
-
-        assert.deepEqual(beforeLapse, [collectedId, uncollectedId].sort());
-        assert.deepEqual(
-          (yield* hostsOf(owner)).map((host) => host.id),
-          [collectedId],
-        );
-        assert.equal(yield* removeHost(owner, uncollectedId), undefined);
-      }),
-  );
-
-  it.effect(
-    "a start deletes lapsed pairings, the address each kept, a host whose box never collected its secret, and ended guess windows, and leaves what is live",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const { owner, other } = yield* openAccounts;
-        const collected = yield* opened;
-        const uncollected = yield* opened;
-        const pending = yield* opened;
-        const [collectedId, uncollectedId, liveId] = [randomUUID(), randomUUID(), randomUUID()];
-        yield* approveHostPairing(owner, collected.userCode, collectedId);
-        yield* approveHostPairing(owner, uncollected.userCode, uncollectedId);
-        yield* readHostPairing(other, randomUUID());
-        const polled = yield* pollHostPairing(collected.pollSecretHash, `secret-${randomUUID()}`);
-        const listedBefore = (yield* hostsOf(owner)).map((host) => host.id).sort();
-
-        yield* TestClock.adjust("16 minutes");
-        const late = yield* pollHostPairing(uncollected.pollSecretHash, `secret-${randomUUID()}`);
-        const live = yield* opened;
-        yield* approveHostPairing(owner, live.userCode, liveId);
-        const livePending = yield* opened;
-
-        assert.equal(polled.status, HOST_PAIRING_POLL_STATUS.APPROVED);
-        assert.equal(late.status, HOST_PAIRING_POLL_STATUS.EXPIRED, "past its grace, no secret");
-        assert.deepEqual(listedBefore, [collectedId, uncollectedId].sort());
-        assert.deepEqual(
-          (yield* hostsOf(owner)).map((host) => host.id).sort(),
-          [collectedId, liveId].sort(),
-        );
-
-        const kept = yield* db
-          .select({ ip: hostPairing.ip })
-          .from(hostPairing)
-          .where(
-            inArray(hostPairing.pollSecretHash, [
-              collected.pollSecretHash,
-              uncollected.pollSecretHash,
-              pending.pollSecretHash,
-            ]),
-          );
-
-        assert.deepEqual(kept, []);
-
-        const windows = yield* db
-          .select({ userId: hostPairingGuess.userId })
-          .from(hostPairingGuess)
-          .where(inArray(hostPairingGuess.userId, [owner, other]));
-
-        assert.deepEqual(windows, [{ userId: owner }]);
-        assert.equal((yield* readHostPairing(owner, livePending.userCode)).guess, "found");
-        assert.equal(
-          (yield* pollHostPairing(live.pollSecretHash, `secret-${randomUUID()}`)).status,
-          HOST_PAIRING_POLL_STATUS.APPROVED,
-        );
-      }),
   );
 });

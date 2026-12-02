@@ -28,11 +28,8 @@ const tester = new RuleTester();
 
 tester.run("archive-through-agent-change", archiveThroughAgentChangeRule, {
   valid: [
-    // agent-change.ts is where every archive goes through.
     { code: IMPORT_WRITER, filename: AGENT_CHANGE },
-    // A test sets up archived agents to read them.
     { code: `${IMPORT_WRITER}${COLUMN_WRITE}`, filename: TEST_FILE },
-    // Reading the store, or the columns, is no archive.
     {
       code: 'import { readAgent } from "@repo/database/models/agent-store";\ndb.update(agentTable).set({ title });',
       filename: SERVICE_FILE,

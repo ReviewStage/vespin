@@ -27,17 +27,6 @@ import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast.js";
 import { AgentTab } from "./agent-tab.js";
 
-/**
- * agent-approvals.test.ts -- a tool call a Claude Code agent holds says so on
- * its own row, and Allow sends the answer and the row says it was allowed;
- * Always allow names the command's first words where the harness proposed
- * them;
- * Deny opens a box for why, whose words go to the agent with the denial;
- * a message sent while a call waits denies it;
- * a Claude Code agent's model chip and a Codex agent's both name their mode
- * off Full access.
- */
-
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 const APPROVAL = "0b1c4a39-3b5e-4f7c-9a52-8d4f0e7c2a11";
@@ -108,9 +97,7 @@ async function settle(): Promise<void> {
   await settleQueries();
 }
 
-/** The agent's tab over its transcript, its answers heard as `answered` and answered with the status the answer names. */
 async function drawnTab(agent: AgentSummary) {
-  // A message sent never answers, so its line stays on its way.
   const onMessage = () => new Promise<never>(() => undefined);
   fakeAppBridge({});
   pushedTranscripts(() => [
@@ -159,7 +146,6 @@ async function drawnTab(agent: AgentSummary) {
   return {
     container,
     answered,
-    /** Draws the tab again over the agent's row as it now reads. */
     redraw: async (drawn: AgentSummary) => {
       await draw(drawn);
       await settle();
@@ -167,12 +153,10 @@ async function drawnTab(agent: AgentSummary) {
   };
 }
 
-/** The button reading `words` in `container`, or none. */
 function buttonReading(container: HTMLElement, words: string): HTMLButtonElement | undefined {
   return [...container.querySelectorAll("button")].find((each) => each.textContent === words);
 }
 
-/** What the composer's model chip is called for a reader. */
 function modelChipLabel(container: HTMLElement): string {
   const chip =
     container.querySelector<HTMLButtonElement>(".agent-model-chip button") ??
@@ -185,7 +169,6 @@ test("Allow on a held call's row sends the answer, and the row says it was allow
   const { container, answered } = await drawnTab(CLAUDE_AGENT);
   const call = container.querySelector(`[data-call-id="${CALL}"]`) ?? assert.fail("the call");
   assert.ok(call.textContent?.includes("Waiting for approval"));
-  // Note that the row stands open while it waits, so the command stands above its answers.
   assert.equal(call.closest("details")?.open, true);
 
   const allow = buttonReading(container, "Allow") ?? assert.fail("Allow");

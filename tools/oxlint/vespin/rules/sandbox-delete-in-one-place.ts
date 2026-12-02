@@ -4,19 +4,8 @@ import { defineRule } from "@oxlint/plugins";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 import { DELETE_HELPERS, isExemptFile } from "../shared/sandbox-delete-guard.ts";
 
-/**
- * An agent's sandbox is deleted in one place, `session-sandboxes.ts`, so
- * every delete goes through its ledger and its kill switch. Outside the
- * files `sandbox-deletes.json` names, calling `Sandbox`'s `delete` or
- * `deleteDrive`, or a helper that deletes a sandbox or a drive, is refused.
- * The rule reads names, not types: a `Sandbox` is what `yield* Sandbox`
- * answers, what a callback over it takes, or what is typed `SandboxService`,
- * and `deleteDrive` is `Sandbox`'s alone.
- */
-
 const SANDBOX_MODULE = "@repo/sandbox";
 
-/** The name a call's callee calls, where it is a plain or member name. */
 function calleeName(callee: ESTree.Expression | ESTree.Super): string | undefined {
   if (callee.type === "Identifier") return callee.name;
   if (callee.type === "MemberExpression" && callee.property.type === "Identifier") {
@@ -38,7 +27,6 @@ export const sandboxDeleteInOnePlaceRule = defineRule({
     },
   },
   createOnce(context) {
-    // Note that each holds local names, so an alias of `Sandbox` or `SandboxService` is no way around the rule.
     let services = new Set<string>();
     let serviceTypes = new Set<string>();
     let bindings = new Set<string>();
@@ -91,7 +79,6 @@ export const sandboxDeleteInOnePlaceRule = defineRule({
       },
       CallExpression(node) {
         const { callee } = node;
-        // A callback over the service takes it as its first parameter: `Sandbox.use((api) => …)`, `Effect.map(Sandbox, (api) => …)`.
         const overService =
           (callee.type === "MemberExpression" && isService(callee.object)) ||
           node.arguments.some((argument) => isService(argument));

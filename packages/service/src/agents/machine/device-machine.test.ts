@@ -1,9 +1,3 @@
-/**
- * device-machine.test.ts -- a local agent's machine over a real dialect: its launch laid out under the agents folder its Mac registered, its launch's secrets sealed in the row and handed over open once, a read that waits for its Mac's answer or is unavailable while the Mac is away, a tool's relative path read under the agent's own checkout there, a launch or a message refused while it is away, a turn whose runner the Mac settled as gone settled lost, a run taken from a Mac quiet past its lease, and, over the sync hub, every write to the agent's lines and requests notifying its account, which wakes the Mac's held reads and the machine's waits within a coalesce window.
- *
- * Synthetic accounts, agents, Macs, bearers, and keys throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -117,7 +111,6 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** The repository an agent works in where a test gives it one, and the installation reaching it. */
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
 
 const RELAY_INSTALLATION: InstallationFixture = {
@@ -126,7 +119,6 @@ const RELAY_INSTALLATION: InstallationFixture = {
   repositories: [RELAY],
 };
 
-/** The runner launched in the agent's place, found by its session as a relaunch finds it. */
 const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
   Effect.gen(function* () {
     const machine = yield* deviceMachine;
@@ -144,7 +136,6 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
     });
   });
 
-/** The developer's message to the agent written as its send writes it, with the turn it queues. */
 const messageSent = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
   Effect.flatMap(storeWriter({ tools: {} }), (writer) =>
     writer.writeAwaitingLine(
@@ -154,7 +145,6 @@ const messageSent = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) 
     ),
   );
 
-/** Lets a forked read's statements run until its request waits for the Mac. */
 const untilAsked = (userId: string, deviceId: string) =>
   Effect.gen(function* () {
     while ((yield* deviceAgentRequestsWaiting(userId, deviceId)).length === 0)
@@ -164,7 +154,6 @@ const untilAsked = (userId: string, deviceId: string) =>
     return Option.getOrThrow(Option.fromNullishOr(request));
   });
 
-/** The first line waiting for the agent's Mac, once one does. */
 const untilQueued = (userId: string, deviceId: string) =>
   Effect.gen(function* () {
     while ((yield* deviceAgentLinesWaiting(userId, deviceId)).length === 0) yield* Effect.yieldNow;
@@ -173,7 +162,6 @@ const untilQueued = (userId: string, deviceId: string) =>
     return Option.getOrThrow(Option.fromNullishOr(line));
   });
 
-/** GitHub unreached, sandboxes kept in memory, which a Mac's agent never reaches, nor the Terminal's wake of one, and the Blob store a file kept from a Mac is put in. */
 const NO_REACH = Layer.mergeAll(
   NO_GITHUB,
   memorySandbox().layer,
@@ -192,13 +180,11 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
           const { userId, deviceId, agent } = yield* openLocalAgent();
           const machine = yield* deviceMachine;
           const db = yield* Database;
-          // The Mac stands as a host from before its temp and attachments folders registered it.
           yield* db
             .update(device)
             .set({ tempFolder: null, attachmentsFolder: null })
             .where(eq(device.id, deviceId));
           const outdated = yield* Effect.flip(machine.layout(agent));
-          // The Mac the agent is pinned to is enrolled and removed, as Settings › Hosts removes one.
           yield* enrollOwnDevice(userId, {
             id: deviceId,
             version: "0.1.0",
@@ -231,7 +217,6 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
       () =>
         Effect.gen(function* () {
           const opened = yield* openLocalAgent();
-          // The Mac registers again, as a host whose release moved its agents' root would.
           yield* registerDevice(opened.userId, {
             id: opened.deviceId,
             name: "Studio",
@@ -311,7 +296,6 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
             .where(eq(deviceAgentLine.id, handle.command));
 
           const payload = Schema.decodeUnknownSync(deviceAgentLaunchPayloadSchema)(row?.payload);
-          // The same agent's checkout in a cloud sandbox, finished as its launch finishes it.
           const { agent } = opened;
           assert.ok(hasRepository(agent));
           const target = { userId: opened.userId, conversationId: agent.conversationId };
@@ -322,7 +306,6 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
             yield* finishCheckoutWith(sandbox, yield* agentCheckoutPlan(target, agent, read));
           }).pipe(Effect.provide(github.layer));
 
-          // A member with no GitHub sign-in writes as the App's bot, at the noreply address GitHub links to it.
           const bot = {
             name: GITHUB_FIXTURE_BOT.login,
             email: `${GITHUB_FIXTURE_BOT.id}+${GITHUB_FIXTURE_BOT.login}@users.noreply.github.com`,
@@ -337,7 +320,6 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
       "a launch of an agent in a repository to a host from before it works in every repository on its own GitHub sign-in is refused, queuing nothing",
       () =>
         Effect.gen(function* () {
-          // Note that an installation of its own is linked, since another test linked the first.
           const installation = { ...RELAY_INSTALLATION, id: RELAY_INSTALLATION.id + 1 };
           const opened = yield* openLocalAgent({ installation, hostPredatesOwnSignIn: true });
           const github = githubReaching([installation]);
@@ -368,7 +350,6 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
           );
           assert.deepEqual(yield* deviceAgentLinesWaiting(userId, deviceId), []);
 
-          // The Mac's host registers that it takes the line, as a newer release does.
           yield* registerDevice(userId, {
             id: deviceId,
             name: "Studio",
@@ -391,7 +372,6 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
           yield* TestClock.adjust("1 second");
           assert.equal(yield* Fiber.join(again), RESTORE_OUTCOME.RESTORED);
 
-          // A line the Mac never takes fails the restore once the wait ends, and is withdrawn with it.
           const unclaimed = yield* Effect.forkChild(machine.restoreCheckout(session, snapshot));
           const third = yield* untilQueued(userId, deviceId);
           yield* TestClock.adjust(MAC_MACHINE.RESTORE_WAIT);
@@ -754,13 +734,6 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
         }),
     );
 
-    /**
-     * A local agent's launch claimed, then settled unstarted by its device,
-     * past the step it reported where one is: the agent, and its turn as the
-     * store reads it after. No turn is queued first, because a native turn is
-     * queued by its harness's first event, which a runner that never started
-     * never posts.
-     */
     const unstartedTurn = (step?: DeviceLaunchStep, unstarted?: DeviceLaunchUnstarted) =>
       Effect.gen(function* () {
         const opened = yield* openLocalAgent();
@@ -839,7 +812,6 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
           );
 
           const launch = yield* Effect.flip(launched(opened));
-          // The Mac is enrolled and removed, as Settings › Hosts removes one.
           yield* enrollOwnDevice(opened.userId, {
             id: opened.deviceId,
             version: "0.1.0",
@@ -870,7 +842,6 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
           const { userId, deviceId, agent } = opened;
           yield* messageSent(opened);
           const launch = yield* launched(opened);
-          // The Mac took the launch and went quiet while preparing it, before its runner posted anything.
           yield* claimedDeviceAgentLine(userId, deviceId, launch.handle.command);
           yield* TestClock.adjust("6 minutes");
 
@@ -936,7 +907,6 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
             lapsedTurn?.failureDetail,
             "Studio went away during this turn. Send a message to carry on once it's back.",
           );
-          // Note that the agent reads as its host lost, naming it, rather than as the model's failure.
           assert.equal(agentFailureOf(lapsedTurn), AGENT_FAILURE.OTHER);
           assert.deepEqual(hostLostOf(lapsedTurn), { host: "Studio" });
           assert.equal(bearer?.hash, null, "nothing the lapsed runner posts reaches the agent");

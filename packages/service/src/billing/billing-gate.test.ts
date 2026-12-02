@@ -1,7 +1,3 @@
-/**
- * billing-gate.test.ts -- the start gate over a real dialect: a workspace past the month's included usage with no billing is refused only while billing is on, starts again once billing is set up or the month turns, is refused as blocked once an invoice is given up on, and Stage's own workspace never is. Synthetic accounts, workspaces, and sessions throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -21,10 +17,8 @@ import { HOSTED_API_ERROR } from "../http/http.js";
 import { BillingEnvironment } from "./billing-environment.js";
 import { cloudStartGate } from "./billing-gate.js";
 
-/** Midway through November 2026. */
 const NOW = Date.UTC(2026, 10, 16, 12);
 
-/** The first instant of December 2026, when November's usage no longer counts. */
 const DECEMBER = Date.UTC(2026, 11, 1);
 
 const openAccount = Effect.gen(function* () {
@@ -46,7 +40,6 @@ function environment(live: boolean, exemptWorkspaceId?: string): Layer.Layer<Bil
   });
 }
 
-/** What the gate answers the member's cloud Start in the workspace: nothing where it starts, else the refusal. */
 const gateOf = (userId: string, workspaceId: string, billing: Layer.Layer<BillingEnvironment>) =>
   Effect.map(Effect.exit(Effect.provide(cloudStartGate(userId, workspaceId), billing)), (exit) =>
     Exit.isSuccess(exit) ? undefined : Exit.findErrorOption(exit),
@@ -76,7 +69,6 @@ it.layer(getTestDB())("the billing gate on cloud starts", (it) => {
           billingManager: true,
         });
 
-        // A member who is neither an owner nor an admin is told so, offered nothing to set up.
         const toMember = yield* gateOf(grace, acme, live);
 
         assert.equal(toMember?._tag === "Some" && toMember.value.billingManager, false);
@@ -100,7 +92,6 @@ it.layer(getTestDB())("the billing gate on cloud starts", (it) => {
           BILLING_REFUSAL.BLOCKED,
         );
 
-        // Stage's own workspace starts whatever it owes.
         assert.equal(yield* gateOf(ada, acme, environment(true, acme)), undefined);
       }),
   );

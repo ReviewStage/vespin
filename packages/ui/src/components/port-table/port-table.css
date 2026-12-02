@@ -1,15 +1,9 @@
-/* port-table.css -- a cloud agent's ports as a table as wide as what it
-   holds: each column its widest cell's width, a muted head over each, a
-   cell's stop beside its action in room it keeps, and a menu row's spacing,
-   one gap between columns and the row's inset at either end. */
-
 @layer components {
   .ui-port-table {
     border-collapse: collapse;
     border-spacing: 0;
   }
 
-  /* Note that a column after the port's is set off by its start alone, so two columns are one gap apart, never two. */
   .ui-port-table-head {
     padding: 0 0 var(--ui-space-2) var(--ui-space-12);
     color: var(--ui-color-text-muted);
@@ -46,7 +40,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Note that what serves a port wraps rather than being cut, since the column is narrow. */
   .ui-port-table-detail {
     display: block;
     color: var(--ui-color-text-muted);
@@ -59,7 +52,6 @@
     white-space: nowrap;
   }
 
-  /* Note that the last column ends at the row's inset less the stop's own, so its × stands where a menu row's end glyph does. */
   .ui-port-table-cell:last-child {
     padding-inline-end: var(--ui-space-4);
   }
@@ -70,7 +62,6 @@
     gap: var(--ui-space-2);
   }
 
-  /* Note that the stop's room is a compact glyph button's, kept while it is empty. */
   .ui-port-table-stop {
     display: inline-flex;
     width: var(--ui-space-24);

@@ -1,7 +1,3 @@
-# v0.34.0-github-mention.py -- builds the GitHub mockups for 0.34.0's "Mention Vespin on GitHub" from GitHub's own Primer CSS and Octicons: the landed two comments (`abstract`) and the issue page in a Chrome window (`page`).
-#
-# Throwaway staging, kept to redo the picture. Needs `npm install @primer/css@21 @primer/octicons@19 @primer/primitives@10` under `.context/primer/`;
-# writes `.context/mock/github-comments.html` (landed) and `github-mention.html`, which the Mac's Chrome renders (README's 0.34.0 rows).
 import base64, os, re, sys
 ROOT = "/workspace/repository"
 PRIMER = f"{ROOT}/.context/primer/node_modules/@primer"
