@@ -2617,6 +2617,30 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+// Note that the regression this catches is a read of the agent asked before its delete, landing after it, drawing the deleted agent again in the page still standing.
+it.effect(
+  "an agent's own read asked before its delete and answered after it draws nothing of it",
+  () =>
+    Effect.gen(function* () {
+      const { acts, shownAgents, holdAgentPage } = yield* subject();
+      yield* acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+
+      const answered = yield* Deferred.make<void>();
+      holdAgentPage(Deferred.await(answered));
+      yield* Effect.forkChild(acts.AGENTS_SHOWN_FOLLOW.retry({ agentId: AGENT_ID }));
+      yield* settled;
+      yield* acts.AGENTS_DELETE({ agentId: AGENT_ID });
+      yield* Deferred.succeed(answered, undefined);
+      yield* settled;
+
+      const told = shownAgents().at(-1);
+      const read = isRecord(told) ? told[AGENT_ID] : undefined;
+
+      assert.equal(isRecord(read) ? read.rows : undefined, undefined);
+    }).pipe(Effect.scoped),
+);
+
 // Note that the regression this catches is an agent deleted from this device still named from what the phone kept of its own read, at the next launch, offline.
 it.effect(
   "an agent deleted lets go of what the account's local database kept of its own read, so the next launch draws none",

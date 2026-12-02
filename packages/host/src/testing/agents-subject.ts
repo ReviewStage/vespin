@@ -376,6 +376,7 @@ function fakeService() {
   // What a message sent to a Manager's chat answers; none answers it taken, under one id.
   let chatAnswer: AgentChatSendAnswerView | undefined;
   let agentPageAnswer: AgentPageAnswerView | undefined;
+  let agentPageGate: Effect.Effect<void> = Effect.void;
   let chatSendGate: Effect.Effect<void> = Effect.void;
   // What a reaction to a message of a Manager's chat answers; taken, changing what stood, from the start.
   let reactAnswer: ManagerChatReactAnswerView = { changed: true };
@@ -855,11 +856,13 @@ function fakeService() {
         return { thread, remindAt: until };
       }),
     agent: (agentId) =>
-      Effect.sync(() => {
-        asked.push(`page:${agentId}`);
-
-        return agentPageAnswer ?? { agent: PAGE };
-      }),
+      Effect.andThen(
+        Effect.sync(() => void asked.push(`page:${agentId}`)),
+        Effect.andThen(
+          Effect.suspend(() => agentPageGate),
+          Effect.sync(() => agentPageAnswer ?? { agent: PAGE }),
+        ),
+      ),
     pullRequest: (agentId) =>
       Effect.sync(() => {
         asked.push(`pull-request:${agentId}`);
@@ -1208,6 +1211,10 @@ function fakeService() {
     answerMessage: (answer: AgentMessageAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       messageAnswer = answer;
       messageSendGate = gate;
+    },
+    /** What an agent's own read waits on before the service answers it; nothing from the start. */
+    holdAgentPage: (gate: Effect.Effect<void>) => {
+      agentPageGate = gate;
     },
     /** What an agent's own read answers from now on, its page where none is named. */
     answerAgentPage: (answer: AgentPageAnswerView | undefined) => {
@@ -1721,6 +1728,7 @@ export function subject(
       answerMessage: service.answerMessage,
       answerChat: service.answerChat,
       answerAgentPage: service.answerAgentPage,
+      holdAgentPage: service.holdAgentPage,
       answerReact: service.answerReact,
       sealScope: service.sealScope,
       sealAccount: service.sealAccount,

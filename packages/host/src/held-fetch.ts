@@ -249,7 +249,16 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
           if (loop.asking) loop.overtaken = true;
         }),
       rowsOf: slice.rowsOf,
-      forget: slice.forget,
+      // Note that an ask out as the key is forgotten, asked before a delete, is dropped as it lands, so it never draws what was deleted again.
+      forget: (key) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            const loop = Option.getOrUndefined(MutableHashMap.get(loops, key));
+
+            if (loop?.asking === true) loop.overtaken = true;
+          }),
+          slice.forget(key),
+        ),
       open: slice.open,
       end: slice.end,
     };
