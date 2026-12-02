@@ -1229,10 +1229,10 @@ private final class HoldsPlaceView: UIView {
 /// but not as the row around it grows afterwards: a feed card whose box
 /// stands an `@`'s list over its field grows above the field and pushes it
 /// down, under the keyboard. So the list carries a probe that keeps the
-/// focused field and how far above the visible bottom it stood, the
-/// keyboard's top where it covers the list; as the content's size changes,
-/// it moves the offset so a field pushed under that bottom stands where it
-/// stood again, the list it grew above standing over it. A field the reader
+/// focused field and where on the screen it stood while in view; as the
+/// content's size changes, it moves the offset so a field pushed under the
+/// visible bottom, the keyboard's top where the keyboard covers it, stands
+/// where it stood again, the list it grew above standing over it. A field the reader
 /// scrolled out of view is theirs: it is left until they bring it back.
 internal struct KeepsFieldInViewModifier: ViewModifier, Record {
   func body(content: Content) -> some View {
@@ -1251,7 +1251,7 @@ private struct KeepsFieldInViewProbe: UIViewRepresentable {
   }
 }
 
-/// How far above the visible bottom a field the keyboard came up over is kept, where it never stood in view.
+/// How far over the visible bottom a field is kept at the least.
 private let fieldMargin: CGFloat = 8
 
 private extension UIResponder {
@@ -1279,9 +1279,9 @@ private final class KeepsFieldInViewView: UIView {
   private var keyboardWatches: [NSObjectProtocol] = []
   /// The keyboard's frame on the screen as it was last told, none while it is down.
   private var keyboard: CGRect?
-  /// The field kept, and how far above the visible bottom its bottom stood while in view; no gap once the reader scrolled it out of view.
+  /// The field kept, and where on the screen its bottom stood while in view, in the list's own points from its top: infinite for a field that never stood in view, kept just over the visible bottom, and none once the reader scrolled it out of view.
   private weak var field: UIView?
-  private var fieldGap: CGFloat?
+  private var fieldAt: CGFloat?
   /// Whether the offset is being moved here, so the move isn't read as a scroll.
   private var moving = false
 
@@ -1366,11 +1366,11 @@ private final class KeepsFieldInViewView: UIView {
     return min(bottom, covering.minY)
   }
 
-  /// Where the field stands in the list's content, and how far above the visible bottom its bottom stands, which is less than zero under it; none where it stands above the visible top.
-  private func gap(of field: UIView, in list: UICollectionView) -> (rect: CGRect, gap: CGFloat)? {
+  /// Where the field stands in the list's content, and where the visible bottom around it stands, in its content's points; none where it stands above the visible top.
+  private func standing(of field: UIView, in list: UICollectionView) -> (rect: CGRect, bottom: CGFloat)? {
     let rect = field.convert(field.bounds, to: list)
     guard rect.minY >= list.contentOffset.y + list.adjustedContentInset.top else { return nil }
-    return (rect, visibleBottom(of: list, around: rect) - rect.maxY)
+    return (rect, visibleBottom(of: list, around: rect))
   }
 
   /// Takes up the field holding the keyboard as it changes: kept where it stands while in view, else just over the visible bottom, since a field that takes the keyboard is meant to be seen.
@@ -1378,33 +1378,42 @@ private final class KeepsFieldInViewView: UIView {
     guard focused !== field else { return }
     field = focused
     guard let focused else {
-      fieldGap = nil
+      fieldAt = nil
       return
     }
-    let stands = gap(of: focused, in: list)
-    fieldGap = stands.map { $0.gap >= 0 ? $0.gap : fieldMargin } ?? fieldMargin
+    fieldAt = .infinity
+    if let stands = standing(of: focused, in: list), stands.rect.maxY <= stands.bottom {
+      fieldAt = stands.rect.maxY - list.contentOffset.y
+    }
   }
 
-  /// Keeps how far above the visible bottom the field stands as the list scrolls, and lets it go once the reader scrolls it out of view.
+  /// Keeps where on the screen the field's bottom stands as the list scrolls, and lets it go once the reader scrolls it out of view.
   private func mark() {
     guard !moving, let list else { return }
     take(focusedField(in: list), in: list)
     guard let field else { return }
-    if let stands = gap(of: field, in: list), stands.gap >= 0 {
-      fieldGap = stands.gap
+    if let stands = standing(of: field, in: list), stands.rect.maxY <= stands.bottom {
+      fieldAt = stands.rect.maxY - list.contentOffset.y
     } else if list.isTracking || list.isDragging || list.isDecelerating {
-      fieldGap = nil
+      fieldAt = nil
     }
   }
 
-  /// Moves the offset so a field the content's growth pushed under the visible bottom stands where it stood over it again.
+  /// Moves the offset so a field the content's growth pushed under the visible bottom stands where it stood on the screen again, never under that bottom.
+  ///
+  /// Note that the place kept is on the screen rather than a distance from
+  /// the visible bottom, since that bottom moves from the list's foot to a
+  /// floating keyboard's top as the field grows into the keyboard, and a
+  /// distance kept from the one would be read against the other.
   private func keep() {
     guard !moving, let list, !list.isTracking, !list.isDragging, !list.isDecelerating else { return }
     take(focusedField(in: list), in: list)
-    guard let field, let kept = fieldGap, let stands = gap(of: field, in: list), stands.gap < 0 else { return }
+    guard let field, let kept = fieldAt, let stands = standing(of: field, in: list), stands.rect.maxY > stands.bottom
+    else { return }
+    let target = min(kept, stands.bottom - list.contentOffset.y - fieldMargin)
+    let moved = stands.rect.maxY - list.contentOffset.y - target
     let top = -list.adjustedContentInset.top
     let bottom = max(top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
-    let moved = kept - stands.gap
     moving = true
     list.contentOffset.y = min(max(list.contentOffset.y + moved, top), bottom)
     moving = false
