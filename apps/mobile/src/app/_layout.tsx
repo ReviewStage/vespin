@@ -29,13 +29,10 @@ import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
+import { useFeedStandsAlone } from "../place-standing.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane, useComposeAction } from "../screens/app-sidebar.js";
-import {
-  PlaceListColumn,
-  PlacesHeldProvider,
-  useFeedStandsAlone,
-} from "../screens/place-columns.js";
+import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
 import { SidebarTasksProvider } from "../screens/task-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";

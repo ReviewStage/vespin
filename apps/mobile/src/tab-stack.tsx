@@ -2,10 +2,9 @@
 
 import { BAR_TITLE, type BarAction, glyphSymbol, useBarScheme, useColors } from "@repo/ui-native";
 import { Stack } from "expo-router";
+import { useFeedPagesLead } from "./place-standing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
-import { useFeedStandsAlone } from "./screens/place-columns.js";
-import { useShowSidebarAct } from "./split-columns.js";
 
 /**
  * How many screens pushed over a screen in its own tab's stack let it rest
@@ -34,19 +33,6 @@ const TAB_ROOT = {
 } as const;
 
 const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
-
-/**
- * Show Sidebar for every page pushed over an iPad's Activity feed while the
- * sidebar is folded, as the feed's own bar leads with it
- * (`InboxFeedPage`), since the list column, whose bar holds it beside any
- * other place's pages, stands at no width beside the feed; none elsewhere.
- */
-function useFeedPagesLead(): BarAction | undefined {
-  const showSidebar = useShowSidebarAct();
-  const feedAlone = useFeedStandsAlone();
-
-  return feedAlone ? showSidebar : undefined;
-}
 
 /** An act as a header's own leading item, its glyph heard by its words, in the bar's ink. */
 function leadingItem(act: BarAction, tint: string) {

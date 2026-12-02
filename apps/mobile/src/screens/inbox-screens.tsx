@@ -197,6 +197,7 @@ import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pic
 import { NotificationAsk } from "../notification-ask.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
+import { useFeedPagesLead } from "../place-standing.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
@@ -1704,10 +1705,12 @@ type InboxHeading = {
 
 function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: InboxHeading }) {
   const router = useRouter();
+  const colors = useColors();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
   const compose = useComposeAction();
+  const feedLead = useFeedPagesLead();
 
   const {
     show,
@@ -1762,8 +1765,19 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
           }}
         />
       )}
+      {/* Note that Select mode's leading items replace the stack's, so over an iPad's Activity feed with the sidebar folded it leads with Show Sidebar itself (`useFeedPagesLead`). */}
       {choosing !== undefined ? (
         <Stack.Toolbar placement="left">
+          {feedLead === undefined ? null : (
+            <Stack.Toolbar.Button
+              {...(feedLead.symbol === undefined ? {} : { icon: glyphSymbol(feedLead.symbol) })}
+              tintColor={colors.TEXT}
+              accessibilityLabel={feedLead.label}
+              onPress={feedLead.onPress}
+            >
+              {feedLead.label}
+            </Stack.Toolbar.Button>
+          )}
           <Stack.Toolbar.Button
             variant="plain"
             disabled={choosing.all.disabled === true}
