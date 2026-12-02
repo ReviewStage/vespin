@@ -34,6 +34,7 @@ import {
   useKept,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
+import { Predicate } from "effect";
 import { useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -205,6 +206,13 @@ export function useOpenedSuggestion({
   if (view === undefined || (view.pressed?.agent ?? null) !== null) return undefined;
 
   return { suggestion: draftSuggestionOf(link, view.action, view.label), view };
+}
+
+export function suggestionGone(result: SuggestionSendResult): boolean {
+  if (!("failure" in result)) return false;
+  const { cause } = result.failure;
+
+  return Predicate.hasProperty(cause, "failure") && cause.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 }
 
 export function useSuggestionSender(): (

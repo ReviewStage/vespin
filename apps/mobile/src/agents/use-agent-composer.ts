@@ -66,6 +66,7 @@ import { usePillField } from "../use-pill-field.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
 import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
+import { suggestionGone } from "./use-suggestions.js";
 
 const PLACEHOLDER = "Send a follow-up";
 
@@ -370,7 +371,14 @@ export function useAgentComposer(
       setSuggestionOut(true);
       write(() => suggested.send(text, attachments?.attachments ?? []), {
         ...saying,
-        refused: (result) => ("failure" in result ? result.failure.text : undefined),
+        refused: (result) => {
+          if (!("failure" in result)) return undefined;
+
+          // Note that a suggestion the service refuses as gone is let go, so the member's words, handed back, go as a message on the next Send rather than hearing the refusal again.
+          if (suggestionGone(result)) dropSuggestion(suggested.key);
+
+          return result.failure.text;
+        },
         unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
       }).then(() => {
         setSuggestionOut(false);
@@ -841,10 +849,6 @@ export function useAgentComposer(
     onWords: (typed) => {
       setWords(typed);
       setNote(undefined);
-
-      // Note that an emptied field lets the suggestion go, so a member whose suggestion the service now refuses sends their own words rather than hearing the refusal again.
-      if (typed.trim() === "" && suggested !== undefined && !suggestionOut)
-        dropSuggestion(suggested.key);
     },
     sendable: pictures.files !== undefined,
     send,
