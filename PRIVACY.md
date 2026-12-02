@@ -603,7 +603,9 @@ It keeps, the same way, what Settings last showed of your workspaces' memories
 and skills, your machines, and the apps you let in over MCP, so those pages open
 at once too. It also
 keeps the GitHub repositories and App installations each workspace reaches, as
-last read, up to 20 workspaces, so New task and New Manager offer them at once. All
+last read, up to 20 workspaces, so New task and New Manager offer them at once. It also
+keeps the suggestions in agents' replies you saw most recently, up to 200, each
+its label and what it would start or send, so a reply draws them at once. All
 of it is in a local database kept for each account you sign in with,
 `local.sqlite`, which only your user account on the Mac can read. It is not
 encrypted under a key of Vespin's own: like the rest of your files, it is

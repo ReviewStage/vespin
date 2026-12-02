@@ -120,6 +120,7 @@ export const LIVE_READ = {
   INTEGRATIONS: "integrationStatuses",
   INTEGRATION_TOOLS: "integrationTools",
   LINK_STANDINGS: "linkStandings",
+  REPLY_BUTTONS: "replyButtons",
   MEMORIES: "workspaceMemories",
   MODELS: "models",
   PAGES: "pages",
