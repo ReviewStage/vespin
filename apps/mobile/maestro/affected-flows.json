@@ -504,7 +504,17 @@
         "apps/mobile/src/tab-",
         "packages/ui-native/src/split-view.tsx"
       ],
-      "flows": ["navigation", "portrait-detail", "related"]
+      "flows": ["navigation", "portrait-detail", "related", "sidebar"]
+    },
+    {
+      "paths": [
+        "packages/ui-native/src/list-row.tsx",
+        "packages/ui-native/src/marks.tsx",
+        "packages/ui-native/src/row-list.tsx",
+        "packages/ui-native/src/selection-ink.ts",
+        "packages/ui-native/src/workspace-switcher.tsx"
+      ],
+      "flows": ["sidebar", "skeleton", "navigation", "transcript-open"]
     },
     {
       "paths": [
