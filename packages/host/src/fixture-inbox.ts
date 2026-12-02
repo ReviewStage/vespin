@@ -759,8 +759,11 @@ const INVITES_ITEMS: readonly InboxItem[] = [
             // Note that the pull request's chip leads its own line too, so `pr-chip-preview.yaml` holds it near the line's start; GitHub's answer for it is staged (`INVITES_LINK_STANDING`), so its hold lifts its preview.
             "[@#128 Invite a teammate by email](https://github.com/ada/relay/pull/128) is ready for review.",
             "",
-            // Note that this one's GitHub answer is never staged and no agent of the fixture opened it, so its preview stands on its link's own words alone, as an outside pull request's does before GitHub answers. Its chip stands alone on its line and its name runs past the line's middle, so a flow's drag from the line's middle starts on the chip.
-            "[@#131 Let an owner resend an invite that expired from the members page, with a fresh link](https://github.com/ada/relay/pull/131)",
+            // Note that this one's GitHub answer is never staged and no agent of the fixture opened it, so its preview stands on its link's own words alone, as an outside pull request's does before GitHub answers.
+            "[@#131 Let an owner resend an invite that expired from the members page, with a fresh link](https://github.com/ada/relay/pull/131) follows it.",
+            "",
+            // Note that this thread's chip stands alone on its line and its name runs past the line's middle, so `rig-pr-chip-preview.yaml`'s drag from the line's middle starts on a chip.
+            "[@Which day the digest goes out](https://vespin.dev/personal/inbox/81e2a425-6d9f-4ab7-92df-00000000000d)",
             "",
             // Note that each person's chip leads its own line, so `person.yaml` taps it near the line's start, since a chip mid-line has no element of its own.
             "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) reviewed the flow.",

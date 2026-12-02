@@ -2,8 +2,11 @@
 #
 # Launched on the Inbox fixture, whose "Recorded the invite flow" message
 # holds the #128 chip leading its own line, GitHub's answer for it staged
-# (`INVITES_LINK_STANDING` in `@repo/host/fixture-inbox`), and the #131 chip
-# alone on its own line, nothing held for it, so no server is reached.
+# (`INVITES_LINK_STANDING` in `@repo/host/fixture-inbox`), the #131 chip,
+# nothing held for it, and a thread's chip alone on its line, so no server
+# is reached. Note that UIKit's lifted preview is no part of the screen's
+# accessibility tree, so the flow asserts the chip's own menu and the
+# message's absence, and the screenshots show the preview's words.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -14,7 +17,9 @@ appId: dev.vespin.ios
     visible: "Recorded the invite flow"
     timeout: 30000
 - tapOn: "Recorded the invite flow"
-- assertVisible: ".*walked the invite flow.*"
+- extendedWaitUntil:
+    visible: ".*is ready for review.*"
+    timeout: 10000
 - waitForAnimationToEnd
 # 1. The #128 chip held: its preview (key and state, title, checks, lines)
 # over its own menu, and nothing of the message's. Note that the chip is no
@@ -27,12 +32,9 @@ appId: dev.vespin.ios
     text: ".*is ready for review.*"
     point: "6%, 50%"
 - extendedWaitUntil:
-    visible: "Invite a teammate by email"
+    visible: "Copy link"
     timeout: 5000
 - assertVisible: "Open link"
-- assertVisible: "Copy link"
-- assertVisible: "Checks passing"
-- assertVisible: "\\+412"
 - assertNotVisible: "Copy message"
 - assertNotVisible: "Select text"
 - waitForAnimationToEnd
@@ -41,7 +43,6 @@ appId: dev.vespin.ios
 - tapOn: "Copy link"
 - waitForAnimationToEnd
 - assertNotVisible: "Copy link"
-- assertNotVisible: "Checks passing"
 - assertVisible: ".*is ready for review.*"
 # 2. The #131 chip held, an outside pull request the phone holds nothing of:
 # its preview still lifts at once, its key and its title as the link wrote
@@ -49,15 +50,14 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: ".*#131 Let an owner.*"
+      ELEMENT: ".*#131 follows it.*"
 - longPressOn:
-    text: ".*#131 Let an owner.*"
+    text: ".*#131 follows it.*"
     point: "6%, 50%"
 - extendedWaitUntil:
-    visible: "Let an owner resend an invite that expired from the members page, with a fresh link"
+    visible: "Copy link"
     timeout: 2000
 - assertVisible: "Open link"
-- assertNotVisible: "Checks.*"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
 - takeScreenshot: rig-chip-preview-unheld
@@ -65,16 +65,17 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - assertNotVisible: "Copy link"
 # 3. A drag that starts on a chip scrolls the thread and opens no menu.
-# Note that the #131 chip stands alone on its line and runs past its middle,
-# where a swipe from the line starts.
+# Note that a swipe from a line starts at its middle, so it is made from the
+# thread's chip that stands alone on its line and runs past its middle,
+# whose menu is the same UIKit context menu as a pull request's chip.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: ".*#131 Let an owner.*"
+      ELEMENT: ".*Which day the digest goes out"
 - takeScreenshot: rig-chip-scroll-before
 - swipe:
     from:
-      text: ".*#131 Let an owner.*"
+      text: ".*Which day the digest goes out"
     direction: DOWN
     duration: 400
 - waitForAnimationToEnd
@@ -90,7 +91,6 @@ appId: dev.vespin.ios
       DIRECTION: UP
 - longPressOn: "The recording is under this.*"
 - assertVisible: "Copy message"
-- assertNotVisible: "Checks passing"
 - assertNotVisible: "Open link"
 - waitForAnimationToEnd
 - takeScreenshot: rig-chip-message-menu
