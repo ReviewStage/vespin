@@ -5,16 +5,19 @@ import {
   BAR_TITLE,
   type BarAction,
   glyphSymbol,
+  StackSubtitle,
   useBarScheme,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
+import type { ReactElement } from "react";
 import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
 import { useFeedPagesLead } from "./place-standing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
+import { APP_SIDEBAR } from "./sidebar-shown.js";
 
 /**
  * How many screens pushed over a screen in its own tab's stack let it rest
@@ -72,6 +75,33 @@ function leadingItem(act: BarAction, tint: string) {
   if (act.symbol === undefined) return item;
 
   return { ...item, icon: { type: "sfSymbol" as const, name: glyphSymbol(act.symbol) } };
+}
+
+/**
+ * A page of an iPad's tab stack, whatever words its bar stands (its own
+ * `Stack.Screen` title, `StackColumnBar`'s path or title) standing at the
+ * bar's leading edge, UIKit's own `.editor` style, as an agent's page
+ * already stands its name, so every bar's words start at one edge (the iOS
+ * engineer, Dec 1, 2026). Note that a page standing a large title stands no
+ * probe, since the large title stands at the leading edge already; the page
+ * itself keeps one place in the tree either way, because a tab root's options
+ * turn its large title off a commit after it mounts on an iPad
+ * (`TabColumns`), and a page moved in the tree mounted again, its own bar's
+ * options cleared with it.
+ */
+function leadingTitleLayout({
+  options,
+  children,
+}: {
+  readonly options: { readonly headerLargeTitleEnabled?: boolean | undefined };
+  readonly children: ReactElement;
+}): ReactElement {
+  return (
+    <>
+      {options.headerLargeTitleEnabled === true ? null : <StackSubtitle words="" leading />}
+      {children}
+    </>
+  );
 }
 
 /**
@@ -138,6 +168,7 @@ export function TabStack() {
   return (
     <Stack
       activityEnabled={COVERED_SCREENS_REST}
+      {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
         headerUserInterfaceStyle: scheme,
         headerTintColor: colors.TEXT,

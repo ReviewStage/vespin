@@ -1,4 +1,4 @@
-# sidebar.yaml -- an iPad's own sidebar as iPadOS's sidebar list stands it: the workspace's row, the places and the tasks' groups on the system's own row and header metrics, every title on one line in one column, the counts, +s and the system's fold chevrons each in one trailing column; a task picked standing on the sidebar's selection, a group folded by its head, the sidebar shown over an upright window, and the third accessibility text size (AX3). Nothing on an iPhone, which stands no sidebar.
+# sidebar.yaml -- an iPad's own sidebar as iPadOS's sidebar list stands it: the workspace's row, the places and the tasks' groups on the system's own row and header metrics, every title on one line in one column, the counts, +s and the system's fold chevrons each in one trailing column; a task picked standing on the sidebar's selection, its status ring, words and counts in the selection's one ink, a group folded by its head, the sidebar shown over an upright window, and the third accessibility text size (AX3). Nothing on an iPhone, which stands no sidebar.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -15,7 +15,7 @@ onFlowComplete:
       true: ${FLOATING_TABS == 'true'}
     commands:
       # Launched on the host's Inbox fixture, as `navigation.yaml` is, so the
-      # sidebar lists the fixture's Managers, Pinned, Following and sections
+      # sidebar lists the fixture's Pinned, Following and sections
       # and no server is reached.
       - launchApp:
           clearState: true
@@ -27,7 +27,7 @@ onFlowComplete:
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
       - takeScreenshot: sidebar-landscape
-      # A task picked on Tasks stands on the sidebar's own selection.
+      # A task picked on Tasks stands on the sidebar's own selection, its status ring, title, counts and time each in the selection's one ink (`SELECTION_INK`): white on the focused fill, so a mark left in its own ink, or in the tint the fill is drawn in, reads as gone.
       - runFlow:
           file: subflows/tab.yaml
           env:

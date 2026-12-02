@@ -16,6 +16,8 @@ export const SPACE = {
   MESSAGE: 28,
   /** Inside a card, between its hairline and what it holds, as round 4 pads its cards, such as the one a step's calls stand in (`CallGroup`). */
   CARD: 16,
+  /** Between capsules standing side by side, such as an Activity row's options. */
+  CHIP: 8,
 } as const;
 
 /**
@@ -68,8 +70,10 @@ export const MARK_SIZE = {
   FOLD: 12,
   /** A writer's face or tile beside a message's name. */
   WRITER: 20,
-  /** A message's writer's face, leading its run at the layout margin (`MessageRow`), as Slack stands a message's avatar. */
+  /** A message's writer's face, leading its run at the layout margin (`MessageRow`), as Slack stands a message's avatar, and who did what on an Activity row (`ActivityRow`). */
   MESSAGE_FACE: 36,
+  /** The disc at an Activity row's face's corner holding the glyph of its kind, as an app icon's badge stands on its icon. */
+  KIND_BADGE: 18,
   /** An avatar on its own, such as a person's on their page. */
   AVATAR: 28,
   /** A teammate's face among a row's end marks, and on a chip. */
@@ -188,6 +192,10 @@ export const ROW_INSET = {
   THREAD_LINE_GAP: 3,
   /** Between an Inbox thread's title and its preview where its task leads it, as the panel's description stands 2 px under its title, the task's line and the title standing flush. */
   THREAD_PREVIEW_GAP: 2,
+  /** An Activity row's top and bottom, with no hairline between rows, as round 4 parts them by air alone. */
+  ACTIVITY_VERTICAL: 12,
+  /** Between an Activity row's lines: who did what, its task, its preview. */
+  ACTIVITY_LINE_GAP: 2,
   /**
    * Between the column's edge and a selected row's rounded fill, so the fill
    * stands set in, as Mail's selected message does. Note that it stays under

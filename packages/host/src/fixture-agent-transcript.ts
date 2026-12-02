@@ -1,5 +1,5 @@
 /**
- * fixture-agent-transcript.ts -- the transcripts the Inbox fixture's agents hold: the invitations agent's, long enough to scroll, with its words, its thinking, its calls, a teammate's review GitHub steered in, a file the account sent, the pictures and the recording it showed, the page it showed, and the pull request it opened, still at work on its last turn; the rounding agent's, ten finished turns with wide words; the digest agent's short run, which reads its draft in an app on the reader's Mac, still at work; and the release Manager's short chat.
+ * fixture-agent-transcript.ts -- the transcripts the Inbox fixture's agents hold: the invitations agent's, long enough to scroll, with its words, its thinking, its calls, a thread it posted whose ask waits on the reader, a teammate's review GitHub steered in, a file the account sent, the pictures and the recording it showed, the page it showed, and the pull request it opened, still at work on its last turn; the rounding agent's, ten finished turns with wide words; the digest agent's short run, which reads its draft in an app on the reader's Mac, still at work; and the release Manager's short chat.
  *
  * The Inbox fixture lays it on the document where the host holds an
  * agent's transcript (`LIVE_READ.TRANSCRIPT`), so the panel's agent page
@@ -20,6 +20,7 @@ import {
   agentMessageReplyLine,
 } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { INBOX_APPROVAL_OPTION, INBOX_ASK } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
@@ -36,6 +37,13 @@ const MINUTE = 60_000;
 
 /** The teammate whose line reaches the invitations agent, one of the fixture's workspace members. */
 const TEAMMATE = { userId: "user-grace", name: "Grace Hopper" } as const;
+
+/** The invitations agent's open thread asking whether to run the memberships migration on preview, by the key and the id `fixture-inbox.ts` gives it (`fixtureId(2)`), which this file cannot import, since that one imports it; a short turn's post of it, before the account's last lines, stands as the ask's own card while it waits on the reader. */
+const PREVIEW_MIGRATION = {
+  key: "preview-migration",
+  id: "81e2a425-6d9f-4ab7-92df-000000000002",
+  title: "Run the memberships migration on preview?",
+} as const;
 
 /** The agent that sends the invitations agent a message: the fixture's digest agent, by the id `fixture-inbox.ts` gives it (`AGENT.DIGEST`), which this file cannot import, since that one imports it. */
 const MESSAGING_AGENT = { id: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6", name: "Weekly digest email" };
@@ -384,6 +392,41 @@ function transcriptMessages(
       ],
       startedAt: startedAt + 40 * MINUTE,
       finishedAt: startedAt + 46 * MINUTE,
+    },
+    {
+      id: "fixture-invites-migration",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        { type: "step-start" },
+        {
+          type: "text",
+          text: "The memberships migration is ready for preview; it needs your go-ahead first.",
+        },
+        toolPart(
+          AGENT_TOOL.POST_THREAD,
+          "fixture-invites-migration-post",
+          {
+            key: PREVIEW_MIGRATION.key,
+            title: PREVIEW_MIGRATION.title,
+            body: "The migration adds `state` to `memberships`, defaulting every row to `active`. It's safe to rerun, and preview holds no real members.",
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [
+                { label: INBOX_APPROVAL_OPTION.APPROVE },
+                { label: INBOX_APPROVAL_OPTION.DECLINE },
+              ],
+              recommended: INBOX_APPROVAL_OPTION.APPROVE,
+            },
+          },
+          {
+            status: "accepted",
+            thread: { key: PREVIEW_MIGRATION.key, id: PREVIEW_MIGRATION.id },
+            open: [],
+          },
+        ),
+      ],
+      startedAt: startedAt + 48 * MINUTE,
+      finishedAt: startedAt + 49 * MINUTE,
     },
     asked(
       "fixture-invites-teammate",
