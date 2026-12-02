@@ -1,16 +1,3 @@
-/**
- * setup-actions.ts -- `vespin setup actions`, `add`, `edit`, and `remove`: a repository's run actions, the commands a member runs in one of its cloud agents' sandboxes from the Run menu, listed and edited one at a time.
- *
- * The list is read through `workspaceSandboxSetup.read`, and each change
- * is one `workspaceSandboxSetup.editRunAction`, which reads the list as it
- * stands and writes it back under the repository's lock, so an edit here
- * never undoes one made meanwhile in Settings or by an agent. Who may edit,
- * how many actions a repository keeps, and what a label, a command, or an
- * icon may be are the service's to say. An edit or a remove names its
- * repository with `--repo`, or is read from the one whose list holds the
- * action.
- */
-
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import {
   TASK_SECTION_ICON_COLOR,
@@ -39,7 +26,6 @@ const actionArgument = Argument.String("action").pipe(
   Argument.withDescription("The action's id, as `vespin setup actions` lists it"),
 );
 
-/** The flags an add and an edit name the action's look and place by. */
 const actionFlags = {
   label: Flag.String("label").pipe(
     Flag.optional,
@@ -64,11 +50,9 @@ const actionFlags = {
   ),
 };
 
-/** A usage refusal, which names what to type instead. */
 const usage = (message: string) =>
   Effect.fail(new CommandFailed({ exit: CLI_EXIT.USAGE, message }));
 
-/** The icon the flags name: one emoji, or one glyph in a color or none; none where neither is named. */
 const iconOf = Effect.fnUntraced(function* (
   emoji: Option.Option<string>,
   glyph: Option.Option<string>,
@@ -95,7 +79,6 @@ const iconOf = Effect.fnUntraced(function* (
   });
 });
 
-/** One action as a person reads it: its id, its label with its emoji and whether it is the default the Run button runs, and its command. */
 function actionRow(action: RunAction, runByDefault: boolean): string[] {
   const emoji = action.icon?.kind === TASK_SECTION_ICON_KIND.EMOJI ? `${action.icon.emoji} ` : "";
   const label = `${emoji}${action.label}${runByDefault ? " (default)" : ""}`;
@@ -103,12 +86,10 @@ function actionRow(action: RunAction, runByDefault: boolean): string[] {
   return [action.id, label, action.command];
 }
 
-/** The action the Run button runs: the one named the default, or the first where none is. */
 function defaultOf(list: RepositoryRunActions): RunAction | undefined {
   return list.actions.find((action) => action.isDefault === true) ?? list.actions[0];
 }
 
-/** Each repository's run actions, as a person reads them. */
 export function runActionsLines(lists: readonly RepositoryRunActions[]): string[] {
   if (lists.length === 0) return ["No run actions."];
 
@@ -123,7 +104,6 @@ export function runActionsLines(lists: readonly RepositoryRunActions[]): string[
   });
 }
 
-/** The repository's list in a setup, named in any casing; none where it has no actions. */
 function listOf(
   setup: WorkspaceSandboxSetupAnswer,
   repository: string,
@@ -133,7 +113,6 @@ function listOf(
   return (setup.runActions ?? []).find((list) => list.repository.toLowerCase() === lowered);
 }
 
-/** The repository an edit names: the one `--repo` names, or the one whose list holds the action. */
 const repositoryOf = Effect.fnUntraced(function* (
   workspaceId: string,
   repo: Option.Option<string>,
@@ -156,7 +135,6 @@ const repositoryOf = Effect.fnUntraced(function* (
   return holding.repository;
 });
 
-/** One edit sent, answered with the repository's list as it then stands and the sentence that says what changed; `-q` prints the id of the action added or changed, and nothing for a remove. */
 const sentEdit = Effect.fnUntraced(function* (
   edit: Omit<WorkspaceRunActionEdit, "workspaceId">,
   said: string,
@@ -330,7 +308,6 @@ const removeCommand = Command.make(
   Command.withExamples([{ command: "vespin setup actions remove <id>", description: "Remove it" }]),
 );
 
-/** The actions group: list, then add, edit, and remove. */
 export const actionsCommand = listCommand.pipe(
   Command.withDescription(
     "List each repository's run actions, the commands a member runs in its cloud agents' sandboxes from the Run menu, and add, edit, or remove one",
