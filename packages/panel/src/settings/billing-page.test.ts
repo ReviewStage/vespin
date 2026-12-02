@@ -16,7 +16,7 @@ import { BillingPage } from "./billing-page.js";
 /**
  * Settings › Billing over a bridge answering as the host would: billing
  * already drawn stays drawn when the read the window's regained focus sends
- * fails, and a press then reads the status again before it opens Stripe,
+ * fails, and a press reads the status afresh before it opens Stripe,
  * since the failed read may have missed a card Checkout just saved, and
  * opens the page for the workspace pressed even once Settings has moved to
  * another, from a read of its own rather than one already out. Synthetic workspaces and amounts.
@@ -196,7 +196,7 @@ test("a press after a failed refresh opens Stripe for the workspace pressed, tho
   );
 });
 
-test("a press after a failed refresh reads afresh, and a read already out never draws over it", async () => {
+test("a press reads afresh rather than joining or trusting a read already out", async () => {
   // The service answers each status read as the test says: down, held by hand, or at once.
   let next: (typeof READ)[keyof typeof READ] | BillingStatusAnswer = STATUS;
   let answerHeld: (status: BillingStatusAnswer) => void = () => undefined;
@@ -277,9 +277,18 @@ test("a press after a failed refresh reads afresh, and a read already out never 
     [ACT_KIND.WORKSPACE_BILLING_PORTAL],
   );
 
-  // The read that was out answers last, and the page goes on drawing what the press read.
+  // The read that was out answers last, saying no card, and a second press still reads afresh.
   await act(async () => outBefore(STATUS));
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  sent.length = 0;
 
-  assert.match(container.textContent ?? "", /Manage billing/);
+  const again =
+    [...container.querySelectorAll("button")].find(
+      (each) => each.textContent === "Set up billing",
+    ) ?? assert.fail("no Set up billing button");
+
+  act(() => again.click());
+  await vi.waitFor(() =>
+    assert.deepEqual(sent, [ACT_KIND.WORKSPACE_BILLING_STATUS, ACT_KIND.WORKSPACE_BILLING_PORTAL]),
+  );
 });

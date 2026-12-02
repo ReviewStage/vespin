@@ -16,7 +16,7 @@ import {
   SettingsSection,
 } from "@repo/ui";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
@@ -121,13 +121,10 @@ function UsageSection({ status }: { status: BillingStatusAnswer }): React.JSX.El
 function StatusSection({
   workspace,
   status,
-  stale,
   onSetupOpened,
 }: {
   workspace: Workspace;
   status: BillingStatusAnswer;
-  /** Whether the latest read of the status failed, so `status` may no longer say whether billing is set up. */
-  stale: boolean;
   /** Called once Stripe's Checkout has opened, so the page reads the status until setup is recorded. */
   onSetupOpened: () => void;
 }): React.JSX.Element {
@@ -135,7 +132,6 @@ function StatusSection({
   const { mutateAsync: sendPortal } = useMutation(actMutation(ACT_KIND.WORKSPACE_BILLING_PORTAL));
   // Note that a second press while the browser is being sent is taken as none.
   const opening = useAsyncAction(rejectionWords);
-  const queryClient = useQueryClient();
   const workspaceId = workspace.id;
 
   // Note that billing set up and in good standing says nothing beside its Manage billing button.
@@ -145,24 +141,13 @@ function StatusSection({
       ? undefined
       : { tone: SETTINGS_ROW_STATE.PLAIN, name: WORDS.NOT_SET_UP, line: WORDS.NOT_SET_UP_LINE };
 
-  // Note that a status whose refresh failed may still say setup is missing after Checkout saved the card, so the press reads it again first and opens the Stripe page the fresh status calls for; a read that fails again is the press's refusal.
+  // Note that the press reads the status afresh through its own act for the pressed workspace and opens the Stripe page that read calls for, never the drawn status: a drawn status may be from a read that failed, that left before Checkout's card was recorded, or that answers for a workspace Settings has since moved to. The read stays out of Query, so it joins, cancels, and overwrites no read the page draws from; a read that fails is the press's refusal.
   let setupSent = false;
-
-  // Note that the read is the press's own act for the pressed workspace, outside Query: the page's observer may have moved to another workspace by the time it answers, a fetch on the key would join a read already out (a focus refetch, the setup poll) that may have left before the card was recorded, and a canceled fetch answers the cached status. What it reads is written to the workspace's query, so the page draws it too.
-  const readNow = async () => {
-    const fresh = await askAct(ACT_KIND.WORKSPACE_BILLING_STATUS, { workspaceId });
-    const { queryKey } = billingStatusQuery(workspaceId);
-    // Note that a read on the key that left before this one is canceled before the answer is written, so it never lands over it; nothing awaits that read's answer.
-    await queryClient.cancelQueries({ queryKey, exact: true });
-    queryClient.setQueryData(queryKey, fresh);
-
-    return fresh;
-  };
 
   const press = () =>
     void opening
       .run(async () => {
-        const current = stale ? await readNow() : status;
+        const current = await askAct(ACT_KIND.WORKSPACE_BILLING_STATUS, { workspaceId });
 
         setupSent = !current.setUp;
         await (current.setUp ? sendPortal({ workspaceId }) : sendSetup({ workspaceId }));
@@ -241,7 +226,6 @@ export function BillingPage({ workspace }: { workspace: Workspace }): React.JSX.
       <StatusSection
         workspace={workspace}
         status={status}
-        stale={billing.isError}
         onSetupOpened={() => setWaitingSince(Date.now())}
       />
     </Fragment>
