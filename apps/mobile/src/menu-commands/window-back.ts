@@ -10,13 +10,14 @@ const APP_ROUTE = "(app)";
 const TABS_ROUTE = "(tabs)";
 
 /**
- * The mark Search puts on a result it opens beside its results on an iPad
- * (`openBeside`), whose stack's root is the empty detail (`SearchPageScreen`):
- * the result stands as the detail's root in its place. Note that it rides
- * on the result's own route, rather than being read from where the route
- * stands in its stack, because a stack's `getState()` answers only after the
- * render that pushed or replaced it, so a new result's bar was first drawn
- * with Back.
+ * The mark Search puts on a result it opens on its own stack, beside its
+ * results on an iPad (`openBeside`) or pushed over them in a compact window,
+ * whose stack's root an iPad's regular window draws as the empty detail
+ * (`SearchPageScreen`): the result stands as the detail's root in its place,
+ * as the window is or as it widens. Note that it rides on the result's own
+ * route, rather than being read from where the route stands in its stack,
+ * because a stack's `getState()` answers only after the render that pushed
+ * or replaced it, so a new result's bar was first drawn with Back.
  */
 export const DETAIL_ROOT = { PARAM: "detailRoot", ROOT: "root" } as const;
 

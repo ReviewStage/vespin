@@ -229,7 +229,7 @@ function dropStalePick(root: SearchRootNavigation | null): void {
   pendingPick = null;
 }
 
-function besideHref(route: string): Href {
+function detailRootHref(route: string): Href {
   const [pathname = route, query = ""] = route.split("?");
   const params = Object.fromEntries(new URLSearchParams(query));
 
@@ -246,9 +246,9 @@ function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: (
   if (pendingPick !== null) {
     pendingPick = { ...pendingPick, route, kept };
   } else if (root === null || pages === 0) {
-    router.push(besideHref(route));
+    router.push(detailRootHref(route));
   } else if (pages === 1) {
-    router.replace(besideHref(route));
+    router.replace(detailRootHref(route));
   } else {
     const stop = root.addListener("transitionEnd", (event) => {
       if (event.data.closing) return;
@@ -257,7 +257,7 @@ function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: (
       pendingPick = null;
 
       if (latest === null) return;
-      router.push(besideHref(latest.route));
+      router.push(detailRootHref(latest.route));
       latest.kept();
     });
 
@@ -291,7 +291,9 @@ function useOpenPicked(
       return;
     }
 
-    leave?.();
+    if (leave === undefined) return router.push(detailRootHref(onTab(route)));
+
+    leave();
     router.push(onTab(route));
   };
 }
