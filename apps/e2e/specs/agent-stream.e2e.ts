@@ -1,6 +1,7 @@
 // agent-stream.e2e.ts -- a member starts an agent on a task and watches its scripted turn stream into the transcript and end.
 
 import { expect, test } from "../support/held-turn.js";
+import { openFromTasksPage } from "../support/tasks-page.js";
 
 const TASK_NAME = "Stream a turn";
 
@@ -30,10 +31,7 @@ test("a member starts an agent and watches its turn stream in and end", async ({
   expect(signedIn.taskId).toBeDefined();
 
   await page.goto("/app");
-  await page
-    .getByRole("navigation", { name: "My tasks" })
-    .getByRole("button", { name: new RegExp(`^${TASK_NAME}\\b`) })
-    .click();
+  await openFromTasksPage(page, TASK_NAME);
   await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveText(TASK_NAME);
 
   const start = page.getByRole("region", { name: "New agent" });

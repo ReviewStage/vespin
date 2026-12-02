@@ -167,7 +167,6 @@ import {
 import { useMoveTaskDialog } from "./move-task-dialog.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
 import { type OpenMarks, type SidebarTasksControl, useSidebarOpen } from "./sidebar-open.js";
-import { MOVE_TO, moveToSectionEntry, useSectionDialogs } from "./sidebar-sections.js";
 import { chipSubmenu, keyedStatusSubmenu, STANDING_WORDS } from "./standing-submenus.js";
 import {
   SIDEBAR_ROW_REPOSITORY,
@@ -354,18 +353,6 @@ function placeMarks(
   };
 
   return settleOffered(task, SETTLED_STATUS.DONE) ? [pin, done] : [pin];
-}
-
-/** Pin or Unpin as the menu's item, printing P where the key pins `subject`; nothing for a task neither the list nor the document holds. */
-function pinAction(
-  pins: Pick<PinWrites, "onMarkTask">,
-  task: TaskSummary | undefined,
-  subject: ShortcutSubject,
-): MenuAction[] {
-  if (task === undefined) return [];
-  const { item, onSelect } = pinMark(pins, task);
-
-  return [commandAction(item, onSelect, subject)];
 }
 
 /**
@@ -731,37 +718,6 @@ type TaskMenuGrouping = (typeof TASK_MENU_GROUPING)[keyof typeof TASK_MENU_GROUP
 /** What the page a phone's row menu gathers its less used acts on is called, as the iOS app's long press calls it. */
 const MORE = "More";
 
-/** What a task's one Move to names the move out of its workspace, at the foot of its sections. */
-const ANOTHER_WORKSPACE = "Another workspace";
-
-/**
- * A task's one Move to: its sections, New section, and Remove from section,
- * then Another workspace where the task may leave its workspace, so the
- * menu holds one way to move it rather than two. Where the task stands in no
- * section's menu, Move to workspace stands alone.
- */
-function moveToEntries(
-  section: MenuEntry | undefined,
-  askMove: (() => void) | undefined,
-  subject: ShortcutSubject,
-): MenuEntry[] {
-  if (section === undefined || !("items" in section)) {
-    const lone =
-      askMove === undefined
-        ? []
-        : [commandAction(PANEL_COMMAND.MOVE_TO_WORKSPACE, askMove, subject)];
-
-    return [...(section === undefined ? [] : [section]), ...lone];
-  }
-
-  const another: MenuAction[] =
-    askMove === undefined
-      ? []
-      : [{ label: ANOTHER_WORKSPACE, icon: <GLYPH.MOVE />, onSelect: askMove }];
-
-  return [{ ...section, label: MOVE_TO, items: [...section.items, ...another] }];
-}
-
 /**
  * One task's actions in the groups a rule divides, offering only those that
  * apply to it now, the same from every door: Copy description, on the open
@@ -770,7 +726,7 @@ function moveToEntries(
  * Rename, Version history, and Mark as unread or read; then Status,
  * Priority, and Assignee; then Task relation, the add menu as the menu's
  * panel, and Remove parent where the task has one, New sub-task being the
- * add menu's and ⌘K's; then Pin, Follow or Unfollow, Move to section, and Move to workspace where the task
+ * add menu's and ⌘K's; then Follow or Unfollow, and Move to workspace where the task
  * may be moved; then Change repository, which says Choose a
  * repository on a task with none. Permanently delete is last and alone.
  * Each item prints its chord where the chord acts on `subject`, the task
@@ -780,8 +736,8 @@ function moveToEntries(
  * A row's menu on a phone (`TASK_MENU_GROUPING.PHONE_ROW`) is grouped as the
  * iOS app's long press groups it, the acts a finger reaches for first on
  * its first page: Rename and Mark as read; then Status, Priority, and
- * Assignee; then Pin, and More, a page holding the rest (Task relation,
- * Move to, and Change repository; Copy link and its kin; Version history,
+ * Assignee; then More, a page holding the rest (Task relation,
+ * Move to workspace, and Change repository; Copy link and its kin; Version history,
  * Remove parent, and Follow or Unfollow); then Permanently delete. It
  * offers every act the desktop's does, so a long press hides none.
  */
@@ -799,11 +755,7 @@ function taskActionGroups(
     read: ReadMark;
     /** The task as the menu draws it, which its items' chords must act on to be printed. */
     subject: ShortcutSubject;
-    /** Move to section, where the account keeps sections and the task may stand in one. */
-    section: MenuEntry | undefined;
-    /** The task's pin, which Pin and Unpin ask. */
-    pins: Pick<PinWrites, "onMarkTask">;
-    /** Follow or Unfollow, offered beside Pin. */
+    /** Follow or Unfollow. */
     follow: MenuAction[];
     /** Status, Priority, and Assignee as a row's submenus, where the task has them; none for a task from a service before statuses. */
     standing: readonly MenuSubmenu[];
@@ -873,14 +825,17 @@ function taskActionGroups(
           ),
         };
 
-  const move = moveToEntries(doors.section, doors.askMove, subject);
+  // Note that the sidebar lists agents, so a task offers no Pin or Move to section of its own: its pins and section entries are kept, but drawn nowhere.
+  const move =
+    doors.askMove === undefined
+      ? []
+      : [commandAction(PANEL_COMMAND.MOVE_TO_WORKSPACE, doors.askMove, subject)];
 
   const remove: MenuAction = {
     ...commandAction(PANEL_COMMAND.DELETE_TASK, doors.askDelete, subject),
     danger: true,
   };
 
-  const pin = pinAction(doors.pins, task, subject);
   const filled = (groups: MenuEntry[][]) => groups.filter((group) => group.length > 0);
 
   if (doors.grouping === TASK_MENU_GROUPING.PHONE_ROW) {
@@ -894,7 +849,7 @@ function taskActionGroups(
       ]),
     };
 
-    return filled([[rename, ...read], [...doors.standing], [...pin, more], [remove]]);
+    return filled([[rename, ...read], [...doors.standing], [more], [remove]]);
   }
 
   return rowMenuGroups({
@@ -902,7 +857,7 @@ function taskActionGroups(
     naming: [rename, ...versions, ...read],
     standing: doors.standing,
     relations: [...relate, ...unparent],
-    keeping: [...pin, ...doors.follow, ...move],
+    keeping: [...doors.follow, ...move],
     work: [repository],
     removal: [remove],
   });
@@ -1013,7 +968,6 @@ function deleteQuestion(task: TaskSummary | undefined): DialogQuestion {
 export function useTaskMenuItems(
   tasks: TaskRowTab,
   taskId: string,
-  name: string,
   doors: {
     rename: () => void;
     drawn: boolean;
@@ -1069,15 +1023,7 @@ export function useTaskMenuItems(
   useShortcutTargetOn(subject);
   // The place the row stands in a list that reorders, which the menu moves it from under a finger; none for the toolbar's ⋯.
   const place = useRowPlace();
-  const sections = useSectionDialogs(tasks, tasks.shown && doors.drawn);
-
-  const section =
-    task !== undefined
-      ? moveToSectionEntry({ taskId: task.id }, task.workspaceId, sections, name)
-      : undefined;
-
   const standingDoor = useStandingDoor(tasks);
-  const pins = usePinWrites(tasks.typedNamesNow);
   const relationId = useId();
   const writes = useTaskRelationWrites();
   const assignees = useAssigneeRows(task?.assignee);
@@ -1105,8 +1051,6 @@ export function useTaskMenuItems(
         askMove: moving.ask,
         copy,
         subject,
-        section,
-        pins,
         follow,
         standing,
         relationId,
@@ -1147,7 +1091,6 @@ export function useTaskMenuItems(
         restoreTo={nextRowOrHead}
       />
       {moving.dialog}
-      {sections.dialog}
       {standingWrites.dialog}
       {standingDoor.dialog}
     </>
@@ -1187,7 +1130,7 @@ export function TaskActions({
   hand: React.RefObject<TaskMenuItems | undefined>;
 }): React.JSX.Element {
   // Note that the open plan is unread only by a mark by hand, since its saves are seen as they land.
-  const actions = useTaskMenuItems(taskRowTab(tasks), task.id, task.name, {
+  const actions = useTaskMenuItems(taskRowTab(tasks), task.id, {
     rename: onRename,
     drawn: true,
     unread: useReadMarks().markedUnread(task.id),
@@ -1212,7 +1155,7 @@ export function TaskActions({
  * row with no task wears; and its assignee's, which a list holding the
  * tasks assigned to one member or grouped by assignee already says.
  */
-export interface RowFaces {
+interface RowFaces {
   readonly creator: boolean;
   readonly assignee: boolean;
 }
@@ -1434,7 +1377,7 @@ const SidebarTaskRow = memo(function SidebarTaskRow({
     statusDrawn ? () => setStatusAsks((asks) => asks + 1) : undefined,
   );
 
-  const actions = useTaskMenuItems(tasks, task.id, task.name, {
+  const actions = useTaskMenuItems(tasks, task.id, {
     rename: rename.begin,
     drawn: true,
     kind: TASK_MENU_KIND.ROW,

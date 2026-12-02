@@ -3,6 +3,8 @@
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture with `-inboxFeed true`, which stands
 # the account with the Inbox feed experiment on (`fixture-host.ts`'s
@@ -30,7 +32,8 @@ appId: dev.vespin.ios
 # edge reveals Resolve, and one from its leading edge Mark as read or unread,
 # as the Inbox's rows reveal theirs; a swipe back puts each away. Note that
 # the swipes stop short of a full one, which would run the act, and stand on
-# a phone's one column alone, an iPad's list column standing elsewhere. The
+# a phone alone, since an iPad's sidebar stands over the window's leading
+# edge, where the leading swipe begins. The
 # trailing swipe starts a fifth of the window in from its edge, as the
 # Inbox's does, since the iPhone Duo stands its tabs as a rail along it.
 - runFlow:
@@ -94,24 +97,30 @@ appId: dev.vespin.ios
 - takeScreenshot: inbox-feed-ask
 # The release Manager's thread: the message the account answered, their
 # question, New, and the Manager's answer after it, which the account has
-# not read. Note that every card stands its box, so the feed is drawn up in
-# slow steps of about half the screen until the answer shows, then drawn back
-# until the thread's first message shows above it, because a scroll that
-# centered the answer flung it past the top on GitHub's iPhone and iPad. Note
-# too that the thread stands pages down the feed, under the task threads
-# active since its asks.
+# not read. The feed is drawn down in slow swipes until the answer shows,
+# entering at the screen's foot, and then back until the thread's first
+# message shows above it, on an iPad as on a phone, since an iPad's feed
+# stands alone in its page column across the window's middle. Note that the
+# swipes are slow and each moves about half the screen, because
+# `scrollUntilVisible`'s swipes fling the list more than a screen over these
+# tall cards: one found the answer whole at the foot, and its centering swipe
+# then threw it past the top, while another found it half under the foot and
+# its next swipe did the same, and both scrolls then ran on down the feed
+# until their minute and a half was out (run 46791092507, light and dark). A
+# slow swipe carries the list little past its own length, less than the
+# screen, so the answer can't be passed between two reads, and the count
+# waits however long the screen takes to read.
+# Note too that the thread stands pages down the feed, under the task
+# threads active since its asks.
 - repeat:
     times: 30
     while:
       notVisible: "#128, Invite a teammate by email.*"
     commands:
       - swipe:
-          start: "50%, 75%"
-          end: "50%, 20%"
-          duration: 1500
-      - waitForAnimationToEnd:
-          timeout: 5000
-# Note that the card stands taller than the answer's half of the screen, so the thread's first message is drawn back down into sight.
+          start: "50%, 80%"
+          end: "50%, 25%"
+          duration: 2000
 - scrollUntilVisible:
     element: "On it. The invitations agent has its pull request open.*"
     direction: UP
@@ -129,20 +138,16 @@ appId: dev.vespin.ios
 # app's one mention source (`MentionSourceProvider`), as every composer's
 # `@` does, and a press stands the picked person as their pill in the words,
 # the reply carrying their `/person/` link.
-# Note that the box stands under the account's own reply, which a phone
-# scrolls to the middle of the screen, since the thread's first message
-# above it may stand out of sight by then.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element:
-            id: "feed-card-composer-field"
-            below: "Merge it, the dialog looks right."
-          direction: DOWN
-          timeout: 20000
-          centerElement: true
+# Note that the box stands under the account's own reply, which the feed
+# scrolls to the middle of the screen, on an iPad as on a phone, since the
+# thread's first message above it may stand out of sight by then.
+- scrollUntilVisible:
+    element:
+      id: "feed-card-composer-field"
+      below: "Merge it, the dialog looks right."
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
 - tapOn:
     id: "feed-card-composer-field"
     below: "Merge it, the dialog looks right."

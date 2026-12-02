@@ -8,7 +8,8 @@
  * and a failure is answered at once, never tried again on its own.
  */
 
-import type { AgentMessagesParams } from "@repo/features/agent-view";
+import type { AgentMessagesParams, AgentPageAnswerView } from "@repo/features/agent-view";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import type {
   RepositoryChangesAnswerView,
@@ -17,7 +18,7 @@ import type {
 import type { TasksSkillsParams } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { queryOptions, skipToken } from "@tanstack/react-query";
-import { askAct } from "../act.js";
+import { actFailureFacts, askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
 
 /** One agent by its id alone, as its own address or a row naming it reads it. */
@@ -27,6 +28,21 @@ export function agentPageQueryOptions(agentId: string) {
     queryFn: () => askAct(ACT_KIND.AGENTS_PAGE, { agentId }),
     retry: false,
   });
+}
+
+/**
+ * What failed beneath a failed read of one agent by its id, as the host
+ * named it: the facts its failed answer carries, or its act's refusal's;
+ * none where the host named none. A read the network cut off is reported
+ * under them (`readFailedShown`), so it opens no issue.
+ */
+export function agentPageFailure(read: {
+  readonly data: AgentPageAnswerView | undefined;
+  readonly error: unknown;
+}): FailureFacts | undefined {
+  if (read.data !== undefined && "failure" in read.data) return read.data.cause;
+
+  return actFailureFacts(read.error);
 }
 
 /** Where an Inbox item stands, as a link to it opens it. */

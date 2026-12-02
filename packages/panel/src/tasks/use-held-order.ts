@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useReducer, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 
 /**
  * use-held-order.ts -- a list's rows held in the places they were first
@@ -66,32 +66,6 @@ export interface PointerHold {
   readonly heldBack: React.RefObject<boolean>;
   readonly onPointerEnter: () => void;
   readonly onPointerLeave: () => void;
-}
-
-/**
- * The hold the pointer keeps on a list, handed to `useHeldOrder` and its
- * doors to the list's box. Note that the pointer is kept in a ref rather
- * than state, because a pointer crossing the list's edge must not draw the
- * list and every row in it again; only its leaving a list drawn with a row
- * held back draws it, to let that row go.
- */
-export function usePointerHold(): PointerHold {
-  const over = useRef(false);
-  const heldBack = useRef(false);
-  const [, letGo] = useReducer((draws: number) => draws + 1, 0);
-
-  return {
-    over,
-    heldBack,
-    onPointerEnter: () => {
-      over.current = true;
-    },
-    onPointerLeave: () => {
-      over.current = false;
-
-      if (heldBack.current) letGo();
-    },
-  };
 }
 
 /** The list drawn under `view`, its rows held still as the module's head says while `shown`, and while the pointer stands over it where `pointer` holds it. */

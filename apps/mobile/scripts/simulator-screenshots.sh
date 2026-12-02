@@ -144,8 +144,11 @@ simulator_is_ipad() {
 }
 
 # Prints `false` where the simulator of udid `$1` has no Dynamic Island, by
-# its device type as `simulator_is_ipad` reads it: an iPad, an iPhone SE, or
-# an iPhone of the "e" line, which keep a notch; else `true`. Note that the
+# its device type as `simulator_is_ipad` reads it: an iPad, an iPhone SE, an
+# iPhone of the "e" line, which keep a notch, or the iPhone Duo, whose folded
+# window stands its status in a rail at its side with no island, so a long
+# press where the island would stand opened the Lock Screen's wallpaper
+# instead (live-activity, run 46763338728); else `true`. Note that the
 # iPhones before the 14 Pro have none either, but no lane runs one.
 simulator_has_island() {
     xcrun simctl list devices --json |
@@ -154,7 +157,7 @@ simulator_has_island() {
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
           const found = Object.values(devices).flat().find((device) => device.udid === udid);
           const type = found?.deviceTypeIdentifier ?? "";
-          process.stdout.write(String(!/\.iPad|\.iPhone-SE|\.iPhone-\d+e$/.test(type)));
+          process.stdout.write(String(!/\.iPad|\.iPhone-SE|\.iPhone-\d+e$|Duo/.test(type)));
         ' "$1"
 }
 
