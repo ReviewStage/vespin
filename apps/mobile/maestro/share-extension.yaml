@@ -37,9 +37,11 @@ env:
       - tapOn: "Continue"
       - waitForAnimationToEnd
 - tapOn: "Select"
+# Note that a photo is tapped by its own label, a date and a time, since the grid's label is every photo's joined, and a tap on its middle lands between two rows.
 - tapOn:
-    text: "Photo.*"
+    text: "Photo, [^,]+, [^,]+, [^,]+"
     index: 0
+- assertVisible: "1 Photo Selected"
 - runFlow:
     when:
       visible: "Continue"
@@ -67,7 +69,8 @@ env:
 - assertVisible:
     id: "share-to"
 - takeScreenshot: share-extension-new-task
-# The bar's close ends the sheet with nothing sent.
-- tapOn: "Cancel"
+# The bar's close ends the sheet with nothing sent; it is tapped by its name, since Photos' own Cancel stands under the sheet.
+- tapOn:
+    id: "share-close"
 - assertNotVisible:
     id: "share-field"

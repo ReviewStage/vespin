@@ -97,6 +97,8 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
     page.navigationItem.largeTitleDisplayMode = .never
     page.navigationItem.leftBarButtonItem = UIBarButtonItem(
       systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.cancel() })
+    // Note that the close is found by this name in the share-extension flow, since its label, Cancel, is the host app's own button's too, which stands under the sheet.
+    page.navigationItem.leftBarButtonItem?.accessibilityIdentifier = "share-close"
     self.page = page
 
     let navigation = UINavigationController(rootViewController: page)
