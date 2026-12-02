@@ -248,7 +248,7 @@ import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { SidebarTasksContext } from "../sidebar-tasks.js";
-import { TabColumns } from "../split-columns.js";
+import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import {
   SPLIT_TAB,
   useHandToSplit,
@@ -4211,6 +4211,9 @@ function TasksSharedRoot() {
   const shared = useContext(SharedTasksContext);
   const sizeClass = useWindowSizeClass();
   const { selected, select } = useSplitSelection(SPLIT_TAB.TASKS);
+
+  // Note that an upright iPad brings the tree over the page while no task is picked, rather than standing No task selected alone at the window's width.
+  useListOverEmptyPage(selected === undefined);
 
   if (shared === undefined) throw new Error("An iPad's Tasks stands under SidebarTasksProvider.");
 

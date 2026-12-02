@@ -440,14 +440,14 @@ export function useSplitSidebar(listAside: boolean) {
   const asks = useSyncExternalStore(hearListAsks, () => listAsks);
   const answered = useRef(0);
 
-  // Note that a list asked for is shown only once the place it belongs to stands its own column widths, since one asked from a place whose list stands aside at no width, as Tasks' does, came over the page at no width and the split view stood the page alone (vjnat11855, run 46781997565).
+  // Note that a list asked for is shown only once the place it belongs to stands its own column widths, since one asked from a place whose list stands aside at no width, as Tasks' does, came over the page at no width and the split view stood the page alone (vjnat11855, run 46781997565); and never while the split view is collapsed to one column, as in Slide Over, where showing the list would take the page away.
   useEffect(() => {
     if (asks === answered.current || listAside) return;
 
     answered.current = asks;
 
-    if (isUpright()) splitHost?.show(SPLIT_COLUMN.LIST);
-  }, [asks, listAside]);
+    if (isUpright() && !collapsed) splitHost?.show(SPLIT_COLUMN.LIST);
+  }, [asks, listAside, collapsed]);
 
   return {
     /** Show Sidebar while the list stands with the sidebar folded, for its bar to lead with; none otherwise. */

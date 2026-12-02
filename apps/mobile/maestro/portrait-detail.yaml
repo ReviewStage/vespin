@@ -1,17 +1,22 @@
-# portrait-detail.yaml -- a portrait iPad's two columns: a task's agent and its pull request pushed on the Tasks tab's own stack over the whole window, as a compact window pushes them, each under the stack's bar with its Back, and Back returning to the split view with the task still picked; skipped on a compact window, which stands no list beside its detail.
+# portrait-detail.yaml -- an upright iPad's places, as Mail and Notes stand theirs: the page alone at the window's width, its list brought over it as the system's overlay, out of reach under it, as a place opens on an empty page; a task's agent and its pull request pushed on the Tasks tab's own stack over the whole window, each under the stack's bar with its Back, and Back returning to the task still picked; that task's page, drawn upright, turned wide at its column's width; and a search's result opened upright; skipped on a compact window, which stands no list beside its detail.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 # Note that each wait for the screen to settle is capped at five seconds,
 # because the agent's page draws its turn still running, whose mark never
 # stops moving, so an uncapped wait always ran to Maestro's fifteen.
 onFlowComplete:
   - setOrientation: PORTRAIT
 ---
-# Launched on the host's Inbox fixture, whose invitations task holds its
-# agent and the pull request #128 it opened (`@repo/host/fixture-inbox`);
-# nothing reaches a server.
+# Launched upright on the host's Inbox fixture, whose invitations task holds
+# its agent and the pull request #128 it opened (`@repo/host/fixture-inbox`);
+# nothing reaches a server. Note that the turn upright comes first, since an
+# upright iPad opens the Inbox, whose page has nothing picked, with its list
+# over the page.
+- setOrientation: PORTRAIT
 - launchApp:
     clearState: true
     arguments:
@@ -21,29 +26,52 @@ onFlowComplete:
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
-# A regular window in portrait stands "No item selected" beside the Inbox's
-# list; a compact one stands the list alone, and skips the rest.
+# An iPad stands each place as Mail and Notes do upright; a compact window
+# stands the list alone, and skips the rest.
 - runFlow:
     when:
-      visible: "No item selected"
+      true: ${FLOATING_TABS == 'true'}
     commands:
-      - setOrientation: PORTRAIT
+      # The Inbox, with no thread picked, opens with its list over the page
+      # as the system's overlay, led by the list's own Show Sidebar, and the
+      # page under it out of reach: its bar's acts are out of the tree while
+      # the overlay stands.
+      - assertVisible: "Recorded the invite flow"
+      - assertVisible: "Show Sidebar"
+      - assertNotVisible: "Mark as unread"
+      - takeScreenshot: portrait-inbox-list
+      # A tap on the page beside the list puts the overlay away, the page
+      # standing alone at the window's width.
+      - tapOn:
+          point: "85%, 50%"
       - waitForAnimationToEnd:
           timeout: 5000
-      # Each tab opens on its list beside "No item selected" or "No task
-      # selected" while nothing is picked, the Inbox's and Tasks' alike, never on the detail alone with
-      # its list folded behind the sidebar button.
-      - assertVisible: "Recorded the invite flow"
+      - assertNotVisible: "Recorded the invite flow"
+      - assertVisible: "No item selected"
+      - assertVisible: "Mark as unread"
       - takeScreenshot: portrait-inbox
+      # The page's own Show Sidebar brings the list back over it.
+      - tapOn: "Show Sidebar"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible: "Recorded the invite flow"
+      - assertNotVisible: "Mark as unread"
+      - tapOn:
+          point: "85%, 50%"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      # Tasks, picked in the sidebar, uncovers its tree over its page, which
+      # has no task picked (`tab.yaml`).
       - runFlow:
           file: subflows/tab.yaml
           env:
             TAB: Tasks
       - assertVisible: "Pinned"
-      - assertVisible: "No task selected"
+      - assertNotVisible: "No task selected"
       - takeScreenshot: portrait-tasks
-      # Note that the row stands under Launch, below the column's foot, so
-      # the column is scrolled to it (`open-row.yaml`).
+      # A task picked in the tree opens at the page's whole width, the tree
+      # stepping aside. Note that the row stands under Launch, below the
+      # column's foot, so the column is scrolled to it (`open-row.yaml`).
       - runFlow:
           file: subflows/open-row.yaml
           env:
@@ -111,3 +139,39 @@ onFlowComplete:
           timeout: 5000
       - assertVisible: "Agents"
       - takeScreenshot: portrait-pull-request-back
+      # Turned wide, the task's page, drawn upright, stands beside the
+      # sidebar and the tree at its column's width, its bar's acts at the
+      # window's trailing edge rather than past it, as a page laid out at
+      # the whole window inside its column stood (vjnat11855).
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible: "Agents"
+      - assertVisible: "Pinned"
+      - assertVisible: "New agent"
+      - takeScreenshot: landscape-task-turned
+      - setOrientation: PORTRAIT
+      - waitForAnimationToEnd:
+          timeout: 5000
+      # Search, picked in the sidebar, uncovers its list over the page, its
+      # field in front; a result picked there opens upright at the page's
+      # whole width, the list stepping aside.
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Search
+      - assertVisible: "Search Vespin"
+      - takeScreenshot: portrait-search
+      - tapOn: "Search Vespin"
+      - inputText: "rounding"
+      - assertVisible: "Ledger rounding"
+      - tapOn:
+          text: "Ledger rounding"
+          above: "Fix ledger rounding"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertNotVisible: "Search Vespin"
+      - takeScreenshot: portrait-search-opened
