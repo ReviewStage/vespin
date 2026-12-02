@@ -526,7 +526,7 @@
         "packages/ui-native/src/selection-ink.ts",
         "packages/ui-native/src/workspace-switcher.tsx"
       ],
-      "flows": ["sidebar", "skeleton", "navigation", "transcript-open"]
+      "flows": ["sidebar", "skeleton", "navigation", "transcript-open", "share-page"]
     },
     {
       "paths": [
