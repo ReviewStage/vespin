@@ -800,6 +800,7 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
 
   const faces = extension.MANAGER_FACES === true;
   const images = IMAGE_SETS.filter(({ NAME }) => (extension.IMAGES ?? []).includes(NAME));
+
   // Note that an extension drawing with React Native draws the app's own components, so it holds the app's whole catalog, since a glyph, a face, or a mark its catalog lacks draws blank.
   const catalogued =
     colors.length > 0 ||
