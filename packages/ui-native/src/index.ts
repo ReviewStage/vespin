@@ -627,6 +627,7 @@ export {
   WORDS_EDGE,
   type WordsEdge,
   WordsRow,
+  WordsRowSkeleton,
 } from "./task-rows.js";
 
 export {

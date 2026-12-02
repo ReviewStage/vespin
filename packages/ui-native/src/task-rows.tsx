@@ -11,6 +11,7 @@ import {
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  accessibilityElement,
   accessibilityLabel,
   accessibilityValue,
   buttonStyle,
@@ -25,6 +26,7 @@ import {
   monospacedDigit,
   onGeometryChange,
   padding,
+  redacted,
 } from "@expo/ui/swift-ui/modifiers";
 import type { PullRequestState } from "@repo/features/agent-wire";
 import {
@@ -90,6 +92,24 @@ import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+
+/**
+ * The placeholder words of a description while it is read, one declaration
+ * its skeleton draws from (`WordsRowSkeleton`): a paragraph's lines, of
+ * which only their lengths show under the system's redaction. Note that
+ * they are filler no description draws loaded, since SwiftUI still names a
+ * redacted text by its words and a flow waits on loaded words' own.
+ */
+const WORDS_SKELETON = {
+  LINES: [
+    "Xxxxx xxx xxxxxx xxxx xxxxxxx xxxx xxx xxxxx xxxxxxx",
+    "Xxxx xxxxx xxxxxxxx xxx xxxx xxxxx xxxxxx",
+    "Xxxxxxx xxx xxxx xxxxx",
+  ],
+} as const;
+
+/** No link a placeholder opens. */
+const OPENS_NOTHING = (): void => undefined;
 
 /** What parts the pieces of an agent's line. */
 const LINE_PART = "· ";
@@ -981,7 +1001,20 @@ type WordsRowProps = {
   /** The words comment threads stand on, by offsets into the words, each underlined and opening its thread on a press (`onOpenMarked`); none marks nothing. */
   readonly marked?: readonly MarkedWords[] | undefined;
   readonly onOpenMarked?: ((id: string) => void) | undefined;
+  /** While the words are still read: what VoiceOver hears the row as, the row standing the placeholder lines of words (`WORDS_SKELETON`) under the system's redaction in the words' place (`WordsRowSkeleton`); none once they are read. */
+  readonly reading?: string | undefined;
 };
+
+/**
+ * A description's words while they are read: their own row (`WordsRow`),
+ * standing their placeholder lines under the system's redaction where the
+ * words will stand, as Mail and Notes stand a placeholder rather than a
+ * spinner where a part of a page that is already drawn is still read; heard
+ * as `heard`.
+ */
+export function WordsRowSkeleton({ heard }: { readonly heard: string }) {
+  return <WordsRow words="" onOpenLink={OPENS_NOTHING} reading={heard} />;
+}
 
 /**
  * A document's field as a row of a list, as a task's description edited in
@@ -1169,6 +1202,7 @@ export function WordsRow({
   edge = WORDS_EDGE.PAGE,
   marked,
   onOpenMarked,
+  reading,
 }: WordsRowProps) {
   const colors = useColors();
   const inset = useRowInset();
@@ -1208,7 +1242,28 @@ export function WordsRow({
     </HostedViews>
   );
 
-  const held = <LongPressMenu groups={[menuActions, ...menuGroups]}>{host}</LongPressMenu>;
+  // Note that words still read stand as their placeholder lines, in the body's style the words are drawn in, under the system's redaction, heard as the read under way; SwiftUI draws them, since the system redacts its own words alone.
+  const held =
+    reading === undefined ? (
+      <LongPressMenu groups={[menuActions, ...menuGroups]}>{host}</LongPressMenu>
+    ) : (
+      <VStack
+        alignment="leading"
+        spacing={SPACE.TIGHT}
+        modifiers={[
+          redacted(),
+          accessibilityElement("ignore"),
+          accessibilityLabel(reading),
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        ]}
+      >
+        {WORDS_SKELETON.LINES.map((line) => (
+          <Text key={line} modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE })]}>
+            {line}
+          </Text>
+        ))}
+      </VStack>
+    );
 
   return (
     <HStack

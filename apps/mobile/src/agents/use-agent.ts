@@ -88,6 +88,15 @@ const MEDIA_KEPT = 24;
 /** What a file a member sent an agent is written under in the app's caches, beside its line's message. */
 const SENT_FILE_PREFIX = "sent";
 
+/** How far the task list's read has come, as the app state holds it. */
+type TasksReadStatus = (typeof TASKS_READ)[keyof typeof TASKS_READ];
+
+/** The agent a page draws, and whether what names it is settled, as `useShownAgentRead` answers. */
+export interface ShownAgentRead {
+  readonly agent: FollowedAgent | undefined;
+  readonly settled: boolean;
+}
+
 /** Where each file the agent's sent lines carried was written, by the line's message, then the file's place on it; `null` where it could not be. */
 type SentFiles = ReadonlyMap<string, ReadonlyMap<string, string | null>>;
 
@@ -106,8 +115,8 @@ function refused(what: string): (cause: unknown) => void {
 const AGENT_PAGE_QUERY = "agent-page";
 
 /** Whether the host has read the task list once, so an agent it doesn't hold is one it never will, rather than one on its way. */
-function selectTasksRead(state: AppStateSnapshot): boolean {
-  return state.tasks.listStatus === TASKS_READ.READY;
+function selectTasksListStatus(state: AppStateSnapshot): TasksReadStatus {
+  return state.tasks.listStatus;
 }
 
 /** The account signed in, whose reads an agent's own read is kept under; none while signed out. */
@@ -144,24 +153,51 @@ export function useFollowedAgent(agentId: string): FollowedAgent | undefined {
  * The agent a page draws, by its id: as the task list follows it, or, for
  * one the list doesn't hold, such as an archived agent or a teammate's a
  * link names, as its own read answered once the list was read without it,
- * as the panel's agent page reads one. Note that such a read is taken once
+ * or failed, as the panel's agent page reads one. Note that such a read is taken once
  * and followed by nothing, so it names the agent and its place, while what
  * acts on the agent or follows its turn reads the list alone
  * (`useFollowedAgent`) and its status is the transcript's to say.
  */
 export function useShownAgent(agentId: string): FollowedAgent | undefined {
+  return useShownAgentRead(agentId).agent;
+}
+
+/**
+ * The agent a page draws, as `useShownAgent` reads it, and whether that read
+ * is settled: the agent named, or the list and the agent's own read both
+ * answered without it, or, where the list's read failed, the agent's own read
+ * answered it absent. Note that a page whose conduct turns on the agent's
+ * kind, such as a Manager's chat in place of a transcript, waits on it, since
+ * a Manager opened cold reads its transcript before either read names it a
+ * Manager; and that a failed list settles nothing alone, since its retry may
+ * yet name the agent a Manager.
+ */
+export function useShownAgentRead(agentId: string): ShownAgentRead {
   const acts = useHostActs();
   const listed = useFollowedAgent(agentId);
-  const { data: read = false } = useQuery({ ...appStateQuery, select: selectTasksRead });
+  const { data: listStatus } = useQuery({ ...appStateQuery, select: selectTasksListStatus });
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+
+  const read = listStatus === TASKS_READ.READY;
+  const listFailed = listStatus === TASKS_READ.FAILED;
+
+  const enabled =
+    (read || listFailed) && listed === undefined && agentId !== "" && accountId !== undefined;
 
   const page = useQuery({
     ...agentPageQuery(acts, accountId ?? "", agentId),
-    enabled: read && listed === undefined && agentId !== "" && accountId !== undefined,
+    enabled,
     select: agentOfAnswer,
-  }).data;
+  });
 
-  return listed ?? page;
+  const agent = listed ?? page.data;
+
+  const settled =
+    agent !== undefined ||
+    (read && (!enabled || page.isSuccess || page.isError)) ||
+    (listFailed && page.isSuccess);
+
+  return { agent, settled };
 }
 
 /** The key the repositories an agent's own read names are held under, by its id, apart from the read's other uses, since this one retries. */

@@ -54,7 +54,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
@@ -173,6 +173,9 @@ const HOLDING_PLACE = { startRenderingFromBottom: true } as const;
 
 /** How far past its newest row's top the list opens, which the scroll view clamps to its end: as far as any row could stand, so a newest row taller than the screen opens at its end rather than its top. */
 const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
+
+/** The safe area's edges the list stands inside: its sides, since the bar over it and the dock under it hold its top and its foot. */
+const SIDE_EDGES = ["left", "right"] as const;
 
 /** Which list stands: the one of rows, or the one holding the empty state alone, each mounted afresh, so a list whose rows land after it first stood, as a transcript's do once read, mounts with them and opens at its newest from its first frame (`initialScrollIndex`, which FlashList reads only as it mounts). */
 const LIST_HOLDS = { ROWS: "rows", EMPTY: "empty" } as const;
@@ -3008,17 +3011,17 @@ export function AgentTranscript({
   );
 
   const reduceMotion = useReduceMotion();
-  const { bottom, left, right } = useSafeAreaInsets();
+  const { bottom } = useSafeAreaInsets();
   const list = useRef<FlashListRef<TranscriptItem>>(null);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
   const anchored = useRef(reveal === undefined);
   // Whether FlashList's own autoscroll keeps the end in view as rows land; let go as the reader opens a row, until they move the list again themselves.
   const [followsEnd, setFollowsEnd] = useState(true);
   const [away, setAway] = useState(false);
-  // The list's own width, so a wide window's rows stand centered within the reading width rather than across it.
+  // The list's own width inside its view's safe area, so a wide window's rows stand centered within the reading width rather than across it.
   const [width, setWidth] = useState(0);
-  const sides = Math.max(0, (width - left - right - READING_WIDTH) / 2);
-  const column = width - left - right - sides * 2;
+  const sides = Math.max(0, (width - READING_WIDTH) / 2);
+  const column = width - sides * 2;
 
   // The calls' rows as they stand, and the call a reader was sent to whose row has not yet taken VoiceOver's focus.
   const calls = useRef(new Map<string, HostInstance>());
@@ -3229,101 +3232,104 @@ export function AgentTranscript({
     if (anchored.current) list.current?.scrollToEnd({ animated: false });
   }, [dock]);
 
+  // Note that the rows stand inside the list's own view's safe area at its sides, measured natively where it stands rather than read from the window's, so they stay clear of a rail the system draws there, as the folded iPhone Duo's, and rewrap to the width left them where a column stands over the list's side, as an iPad's thread column stands over a Manager's chat, whose rows otherwise stood at the chat's whole width, cut under the thread.
   return (
-    <View
-      style={[styles.list, { backgroundColor: colors.GROUND }]}
-      onLayout={(event) => {
-        setWidth(event.nativeEvent.layout.width);
+    <SafeAreaView edges={SIDE_EDGES} style={[styles.list, { backgroundColor: colors.GROUND }]}>
+      <View
+        style={styles.list}
+        onLayout={(event) => {
+          setWidth(event.nativeEvent.layout.width);
 
-        // Note that the list resized under a reader at its end keeps the end in view, as an iPad's page column narrows once the split view stands its sidebar and list beside it and its rows reflow taller, which left a page just opened above its end.
-        if (anchored.current) list.current?.scrollToEnd({ animated: false });
-      }}
-    >
-      {measured ? (
-        <FlashList
-          key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
-          ref={list}
-          data={items}
-          keyExtractor={itemKey}
-          // Note that each row is keyed by its item, so a cell FlashList recycles for another item mounts that item's row afresh rather than keeping the last one's state, such as a fold left open or a picture's measured size.
-          // Note that each row's pictures are one set its viewer swipes through, a message's or a showing's own, since rows scrolled away are drawn no longer.
-          renderItem={renderItem}
-          // Note that a row lit as it lands is drawn again, since FlashList draws a row again only as its data or this moves.
-          extraData={landed}
-          ListHeaderComponent={
-            <>
-              {head}
-              {older === undefined ? null : <OlderRow older={older} />}
-            </>
-          }
-          // Note that the empty state is SwiftUI's, so it stands in a host of its own: mounted bare in the list's React Native view, it raises a native exception that crashes the app. The host fills the room the list leaves rather than matching its content, since the state asks for all the height it is offered, so a host sized to its content stood at no height and a brand-new agent's page was blank.
-          ListEmptyComponent={
-            empty === undefined || hasRows ? undefined : (
-              <InlineHost style={styles.emptyHost}>
-                <EmptyState {...empty} />
-              </InlineHost>
-            )
-          }
-          ListFooterComponent={<View style={{ height: foot }} />}
-          // Note that the rows stand inside the window's safe area at its sides too, clear of a rail the system draws there, as the folded iPhone Duo's.
-          contentContainerStyle={[
-            styles.content,
-            hasRows ? undefined : styles.emptyContent,
-            { paddingLeft: left + sides, paddingRight: right + sides },
-          ]}
-          contentInsetAdjustmentBehavior="automatic"
-          // Note that FlashList opens at its newest row's top, so the list asks it for an offset past that row which the scroll view clamps to the content's end, and a newest row taller than the screen opens at its end, clear of the composer, as the rest do.
-          initialScrollIndex={
-            !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
-          }
-          initialScrollIndexParams={
-            revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
-          }
-          // Note that a row the reader opened stops the autoscroll too, since FlashList scrolls to its end as the rows it opens land, whatever the list's own anchor says, which would carry the row they pressed, such as a Manager's working line over the work it opens below it, off the screen.
-          maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
-          // Note that the list stands its end clear of the keyboard with the system's own inset, moved on the keyboard's own curve, so the newest rows never sit behind it.
-          automaticallyAdjustKeyboardInsets
-          // Note that a drag lowers the keyboard under the finger, as Messages' does, since the composer docked over the list holds no key that does and the dock follows the keyboard frame by frame.
-          keyboardDismissMode="interactive"
-          onScroll={onScroll}
-          onScrollBeginDrag={onScrollBegin}
-          onContentSizeChange={onContentSize}
-          onScrollEndDrag={onDragEnd}
-          onMomentumScrollEnd={(event) => {
-            onScrollSettled(event);
-            focusSentTo();
-          }}
-          scrollEventThrottle={64}
-          onViewableItemsChanged={onShown}
-          accessibilityLabel="Transcript"
-        />
-      ) : null}
-      {react === undefined ? null : (
-        <IconPickerEmojiSheet
-          title={CHAT_ADD_REACTION_WORDS}
-          presented={picked !== undefined}
-          lead={QUICK_REACTIONS}
-          chosen={
-            new Set(
-              (picked?.reactions ?? [])
-                .filter((each) => each.reacted)
-                .map((each) => chatReactionEmoji(each)),
-            )
-          }
-          onPick={(emoji) => {
-            setPicking(undefined);
-            const kept = reactionOfEmoji(emojiIndex(), emoji);
+          // Note that the list resized under a reader at its end keeps the end in view, as an iPad's page column narrows once the split view stands its sidebar and list beside it and its rows reflow taller, which left a page just opened above its end.
+          if (anchored.current) list.current?.scrollToEnd({ animated: false });
+        }}
+      >
+        {measured ? (
+          <FlashList
+            key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
+            ref={list}
+            data={items}
+            keyExtractor={itemKey}
+            // Note that each row is keyed by its item, so a cell FlashList recycles for another item mounts that item's row afresh rather than keeping the last one's state, such as a fold left open or a picture's measured size.
+            // Note that each row's pictures are one set its viewer swipes through, a message's or a showing's own, since rows scrolled away are drawn no longer.
+            renderItem={renderItem}
+            // Note that a row lit as it lands is drawn again, since FlashList draws a row again only as its data or this moves.
+            extraData={landed}
+            ListHeaderComponent={
+              <>
+                {head}
+                {older === undefined ? null : <OlderRow older={older} />}
+              </>
+            }
+            // Note that the empty state is SwiftUI's, so it stands in a host of its own: mounted bare in the list's React Native view, it raises a native exception that crashes the app. The host fills the room the list leaves rather than matching its content, since the state asks for all the height it is offered, so a host sized to its content stood at no height and a brand-new agent's page was blank.
+            ListEmptyComponent={
+              empty === undefined || hasRows ? undefined : (
+                <InlineHost style={styles.emptyHost}>
+                  <EmptyState {...empty} />
+                </InlineHost>
+              )
+            }
+            ListFooterComponent={<View style={{ height: foot }} />}
+            // Note that the rows stand centered within the reading width in a wide column, the safe area's sides already left out by the view around the list.
+            contentContainerStyle={[
+              styles.content,
+              hasRows ? undefined : styles.emptyContent,
+              { paddingLeft: sides, paddingRight: sides },
+            ]}
+            contentInsetAdjustmentBehavior="automatic"
+            // Note that FlashList opens at its newest row's top, so the list asks it for an offset past that row which the scroll view clamps to the content's end, and a newest row taller than the screen opens at its end, clear of the composer, as the rest do.
+            initialScrollIndex={
+              !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
+            }
+            initialScrollIndexParams={
+              revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
+            }
+            // Note that a row the reader opened stops the autoscroll too, since FlashList scrolls to its end as the rows it opens land, whatever the list's own anchor says, which would carry the row they pressed, such as a Manager's working line over the work it opens below it, off the screen.
+            maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
+            // Note that the list stands its end clear of the keyboard with the system's own inset, moved on the keyboard's own curve, so the newest rows never sit behind it.
+            automaticallyAdjustKeyboardInsets
+            // Note that a drag lowers the keyboard under the finger, as Messages' does, since the composer docked over the list holds no key that does and the dock follows the keyboard frame by frame.
+            keyboardDismissMode="interactive"
+            onScroll={onScroll}
+            onScrollBeginDrag={onScrollBegin}
+            onContentSizeChange={onContentSize}
+            onScrollEndDrag={onDragEnd}
+            onMomentumScrollEnd={(event) => {
+              onScrollSettled(event);
+              focusSentTo();
+            }}
+            scrollEventThrottle={64}
+            onViewableItemsChanged={onShown}
+            accessibilityLabel="Transcript"
+          />
+        ) : null}
+        {react === undefined ? null : (
+          <IconPickerEmojiSheet
+            title={CHAT_ADD_REACTION_WORDS}
+            presented={picked !== undefined}
+            lead={QUICK_REACTIONS}
+            chosen={
+              new Set(
+                (picked?.reactions ?? [])
+                  .filter((each) => each.reacted)
+                  .map((each) => chatReactionEmoji(each)),
+              )
+            }
+            onPick={(emoji) => {
+              setPicking(undefined);
+              const kept = reactionOfEmoji(emojiIndex(), emoji);
 
-            if (picking === undefined || kept === undefined) return;
-            const given = reactedWith(picked?.reactions ?? [], kept.name);
-            react({ messageId: picking, kind: kept.name, reacted: !given, emoji: kept.emoji });
-          }}
-          onDismiss={() => setPicking(undefined)}
-        />
-      )}
-      {react === undefined ? null : (
-        <ReactionSheet look={held} onDismiss={() => setHeld(undefined)} />
-      )}
-    </View>
+              if (picking === undefined || kept === undefined) return;
+              const given = reactedWith(picked?.reactions ?? [], kept.name);
+              react({ messageId: picking, kind: kept.name, reacted: !given, emoji: kept.emoji });
+            }}
+            onDismiss={() => setPicking(undefined)}
+          />
+        )}
+        {react === undefined ? null : (
+          <ReactionSheet look={held} onDismiss={() => setHeld(undefined)} />
+        )}
+      </View>
+    </SafeAreaView>
   );
 }
