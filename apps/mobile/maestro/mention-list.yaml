@@ -1,4 +1,4 @@
-# mention-list.yaml -- the field's own native list of what an `@` offers, in UIKit's popover over the composer: a bare `@` opening Suggested and Browse on the keystroke, a list narrowed to a kind under its way back, the workspace's agents with its Managers, and the same list over an Inbox thread's box.
+# mention-list.yaml -- the field's own native list of what an `@` offers, in UIKit's popover over the composer: a bare `@` opening Suggested and Browse on the keystroke, a list narrowed to a kind under its way back, the workspace's agents with its Managers, and the same list over an Inbox thread's box and New task's words.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -75,3 +75,23 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: mention-inbox-ask
+# And over New task's words, the sheet's page field, which takes the keyboard
+# as the sheet opens, so the list stands over the words with the + and the
+# capsules docked under them.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Activity"
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn: "New task"
+- assertVisible: "Describe the task"
+- inputText: "@"
+- extendedWaitUntil:
+    visible: "(Suggested|Browse)"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: mention-new-task
