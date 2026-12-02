@@ -3202,7 +3202,8 @@ function OverviewPages({ overview }: { readonly overview: TaskOverview }) {
                 id: page.id,
                 task: task.id,
                 workspace: task.workspaceId,
-                version: String(page.version),
+                // Note that a page the phone kept from an earlier launch opens at its newest, which its read finds, since an agent may have shown a newer version since.
+                version: overview.pagesKept ? "" : String(page.version),
                 title: page.title,
               },
             })

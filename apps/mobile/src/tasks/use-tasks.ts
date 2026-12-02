@@ -759,6 +759,9 @@ const NO_PINS: readonly RepositoryPin[] = [];
 /** No task shown beyond the tree and the search, the same array every render. */
 const NO_TASKS: readonly TaskSummary[] = [];
 
+/** No pages held yet. */
+const NO_PAGE_LINES: readonly PageLine[] = [];
+
 /** No tree: what a listing that draws none holds in its place, as Search's, which draws the rows it finds and those last opened alone. */
 const NO_TREE: TaskTree = {
   pinned: undefined,
@@ -1176,6 +1179,8 @@ export interface TaskOverview {
   /** Its archived agents, oldest started first, which its Agents folds under Archived; each marks no thread waiting, since its Inbox line counts those. */
   readonly archived: readonly TaskAgentLine[];
   readonly pages: readonly PageLine[];
+  /** Whether `pages` are as the phone kept them from an earlier launch, before the service answered them, so a page opens at its newest rather than at a version they name. */
+  readonly pagesKept: boolean;
   /** How many of its threads wait on the reader whose agent no row lists, which its Inbox line counts. */
   readonly waitingElsewhere: number;
   /** The tasks its page draws: itself, its parent, its sub-tasks, and the tasks it waits on and holds up, which its relations name. */
@@ -1301,7 +1306,7 @@ export function useTaskOverview(
         ? undefined
         : {
             document: heldRead(state[LIVE_READ.HELD_TASK][taskId]),
-            pages: valueHeld(heldRead(state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId])),
+            pages: heldRead(state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId]),
           },
   });
 
@@ -1384,7 +1389,8 @@ export function useTaskOverview(
       workspace: taskWorkspace,
       agents,
       archived,
-      pages: held?.pages ?? [],
+      pages: (held === undefined ? undefined : valueHeld(held.pages)) ?? NO_PAGE_LINES,
+      pagesKept: held?.pages.standing === HELD_STANDING.KEPT,
       waitingElsewhere: Math.max(0, (waiting.byTask.get(task.id) ?? 0) - listedWaiting),
       tasks: listed,
       setStatus,

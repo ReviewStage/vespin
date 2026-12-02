@@ -687,6 +687,9 @@ function withNewestPage(
   return held.earlier === undefined ? { revisions } : { revisions, earlier: held.earlier };
 }
 
+/** The history of a task the account no longer reaches: no versions. */
+const NO_REVISIONS: DescriptionRevisionsAnswer = { revisions: [] };
+
 /** How many tasks keep their history's newest page, and their pages' list, across a launch, the oldest opened let go first. */
 const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40 } as const;
 
@@ -732,13 +735,16 @@ function keptPages(store: HeldKeptStore): HeldKept<PageOwnerKey, readonly PageLi
  * An older page of a task's history, read before the revision `before`
  * names, laid past the history held: every revision held at or after
  * `before`, then the page, and the place the next older page is read from as
- * the page says.
+ * the page says. None where the history held no longer ends at `before`, as
+ * after a newest page that did not reach it took its place, since the page
+ * would then stand past revisions neither holds.
  */
 function withOlderPage(
   held: DescriptionRevisionsAnswer,
   before: number,
   page: DescriptionRevisionsAnswer,
-): DescriptionRevisionsAnswer {
+): DescriptionRevisionsAnswer | undefined {
+  if (held.earlier !== before) return undefined;
   const revisions = [...held.revisions.filter((line) => line.seq >= before), ...page.revisions];
 
   return page.earlier === undefined ? { revisions } : { revisions, earlier: page.earlier };
@@ -1106,6 +1112,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     const attempt = Effect.gen(function* () {
       const first = yield* seal(false);
+
+      // Note that a task the account no longer reaches has no versions to draw or restore, whatever its history held, kept from an earlier launch among it.
+      if ("failure" in first && first.failure === TASK_CALL_FAILURE.NOT_FOUND) {
+        answers.answered(NO_REVISIONS);
+
+        return false;
+      }
 
       if ("failure" in first) {
         answers.unanswered();
@@ -3272,9 +3285,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         const page = yield* served(client.readRevisions(taskId, before));
         const held = heldHistories.rowsOf(taskId);
 
-        if (page !== undefined && before !== undefined && held !== undefined) {
-          heldHistories.lay(taskId, withOlderPage(held, before, page));
-        }
+        const laid =
+          page !== undefined && before !== undefined && held !== undefined
+            ? withOlderPage(held, before, page)
+            : undefined;
+
+        if (laid !== undefined) heldHistories.lay(taskId, laid);
 
         return page ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
       }),

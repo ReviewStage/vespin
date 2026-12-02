@@ -6,7 +6,7 @@ import {
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { COMMENT_SUBJECT, type TasksCommentsFollow } from "@repo/features/tasks-view";
 import { type EntityPool, fieldKind, type HeldRows } from "@repo/sync";
-import { Data, Effect, Schema } from "effect";
+import { Data, Effect, MutableHashMap, Option, Schema } from "effect";
 import { type AppDescriptionComments, NO_DESCRIPTION_COMMENTS } from "./app-state.js";
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
@@ -122,10 +122,14 @@ function keptThreadsOf(
 /**
  * Each subject's threads a window opened, kept in `store` across a launch:
  * a description's under its task, and a page's under the page, each read
- * apart, so neither's keys are built of the other's.
+ * apart, so neither's keys are built of the other's. Note that what is kept
+ * is the threads as the service last answered them (`confirmed`), never the
+ * threads drawn with a write standing over them, so a reply the service
+ * then refuses is never drawn as posted on the next launch.
  */
 function keptThreads(
   store: HeldKeptStore,
+  confirmed: (subject: CommentSubjectKey) => readonly DescriptionCommentThread[] | undefined,
 ): HeldKept<CommentSubjectKey, readonly DescriptionCommentThread[]> {
   const description = keptThreadsOf(
     store,
@@ -146,7 +150,11 @@ function keptThreads(
 
   return {
     loaded: (subject) => kindOf(subject).loaded(subject),
-    keep: (subject, threads) => kindOf(subject).keep(subject, threads),
+    keep: (subject) => {
+      const threads = confirmed(subject);
+
+      return threads === undefined ? Effect.void : kindOf(subject).keep(subject, threads);
+    },
   };
 }
 
@@ -164,6 +172,9 @@ function keptThreads(
  * moves.
  */
 export function descriptionCommentReads(dependencies: DescriptionCommentReadsDependencies) {
+  /** Each subject's threads as the service last answered them, no write drawn over them, which is what is kept of it across a launch. */
+  const confirmed = MutableHashMap.empty<CommentSubjectKey, readonly DescriptionCommentThread[]>();
+
   const follow = (
     subject: CommentSubjectKey,
     answers: HeldAnswers<readonly DescriptionCommentThread[]>,
@@ -188,7 +199,9 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
         });
 
         const drawn = () => {
-          if (answered && open) answers.answered(threads.rows().map(drawnThread));
+          if (!answered || !open) return;
+          MutableHashMap.set(confirmed, subject, threads.synced().map(drawnThread));
+          answers.answered(threads.rows().map(drawnThread));
         };
 
         // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
@@ -246,6 +259,11 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
     gate: dependencies.gate,
     follow,
     tell: dependencies.tell,
-    kept: dependencies.held === undefined ? undefined : keptThreads(dependencies.held),
+    kept:
+      dependencies.held === undefined
+        ? undefined
+        : keptThreads(dependencies.held, (subject) =>
+            Option.getOrUndefined(MutableHashMap.get(confirmed, subject)),
+          ),
   });
 }

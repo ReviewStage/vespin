@@ -212,7 +212,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   /** Each task's Browser tabs' live read; none answers unanswered. */
   browserTabLives: Record<string, PolledLive<"tabs", typeof NOT_FOUND_LIVE>>;
   /** Each task's newest page of history's live read; none answers unanswered. */
-  historyLives: Record<string, PolledLive<"revisions">>;
+  historyLives: Record<string, PolledLive<"revisions", typeof NOT_FOUND_LIVE>>;
   /** What the service answers for each file's window, by path; a path with none answers nothing, as a service that did not answer. */
   files: Record<string, TaskFileAnswer>;
   /** What the service answers for each folder's listing, by path; a path with none answers nothing, as a service that did not answer. */

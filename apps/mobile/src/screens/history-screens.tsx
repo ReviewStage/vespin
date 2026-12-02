@@ -14,11 +14,15 @@ import {
 } from "@repo/features/link-grammar";
 import { providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { DESCRIPTION_ACTOR, type DescriptionLastEdit } from "@repo/features/task-wire";
+import {
+  DESCRIPTION_ACTOR,
+  type DescriptionLastEdit,
+  type DescriptionRevisionLine,
+} from "@repo/features/task-wire";
 import { dayAndTimeText } from "@repo/features/time-format";
 import { readingWords, showMoreWords, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectTaskHistory, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -43,7 +47,7 @@ import {
   type VersionWriter,
   WordsRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -107,24 +111,38 @@ function versionWriter(
 const RESTORE_BAR = "Restore";
 
 /**
+ * The version a restore of `seq` took the place of, as the history held
+ * once it landed reads it: the one just older than the newest version
+ * restored from `seq`; none where the history holds no such version.
+ */
+function displacedBy(
+  revisions: readonly DescriptionRevisionLine[] | undefined,
+  seq: number,
+): number | undefined {
+  const at = revisions?.findIndex((line) => line.restoredFrom?.seq === seq) ?? -1;
+
+  return at < 0 ? undefined : revisions?.[at + 1]?.seq;
+}
+
+/**
  * Restores a version of a task's description, as the panel's Restore this
  * version does: at once, Restored said with its Undo once it lands, which
- * puts back `undoTo`, the version that stood as it was pressed, and a
- * refusal said with Try again. Every restore of the description, an Undo
- * among them, is newer than a refused one, whose Try again then sends
- * nothing. Answers once the restore settles.
+ * puts back the version the restore took the place of, as the history read
+ * once it landed says, never as a list kept from an earlier launch said it
+ * as it was pressed; and a refusal said with Try again. Every restore of
+ * the description, an Undo among them, is newer than a refused one, whose
+ * Try again then sends nothing. Answers once the restore settles.
  */
-function useRestoreVersion(
-  taskId: string,
-): (seq: number, undoTo: number | undefined) => Promise<boolean> {
+function useRestoreVersion(taskId: string): (seq: number) => Promise<boolean> {
   const acts = useHostActs();
   const write = useWrite();
   const notices = useFailureNotices();
+  const queryClient = useQueryClient();
 
-  return (seq, undoTo) => {
+  return (seq) => {
     const subject = { kind: WRITE_SUBJECT.TASK_DESCRIPTION, id: taskId };
 
-    const undo =
+    const undoOf = (undoTo: number | undefined) =>
       undoTo === undefined || undoTo === seq
         ? undefined
         : () =>
@@ -144,9 +162,19 @@ function useRestoreVersion(
       retry: true,
       subject,
       went: BUZZ.SUCCESS,
-      // Note that Restored and its Undo are said on the restore that landed, a Try again's included.
-      done: () =>
-        notices.say({ kind: NOTICE_KIND.DONE, words: VERSION_HISTORY_WORDS.RESTORED, undo }),
+      // Note that Restored and its Undo are said on the restore that landed, a Try again's included, the history it landed in naming the version it replaced.
+      done: () => {
+        const state = queryClient.getQueryData(appStateQuery.queryKey);
+
+        const revisions =
+          state === undefined ? undefined : selectTaskHistory(taskId)(state)?.rows?.revisions;
+
+        notices.say({
+          kind: NOTICE_KIND.DONE,
+          words: VERSION_HISTORY_WORDS.RESTORED,
+          undo: undoOf(displacedBy(revisions, seq)),
+        });
+      },
     });
   };
 }
@@ -225,7 +253,7 @@ function History({ taskId: id }: { readonly taskId: string }) {
               label: VERSION_HISTORY_WORDS.RESTORE,
               symbol: GLYPH.RESTORE,
               tone: ROW_ACTION_TONE.NEUTRAL,
-              onPress: () => void restoreVersion(seq, newest),
+              onPress: () => void restoreVersion(seq),
             },
           ],
     ];
@@ -313,7 +341,7 @@ function History({ taskId: id }: { readonly taskId: string }) {
  * over the newest, which is the description as it stands, and restores at
  * once, as the panel's does: a restore that went goes back to the history,
  * where it now stands at the head, and says so in the app's notice with
- * Undo, which restores the version that was newest before it.
+ * Undo, which restores the version it took the place of.
  */
 export function VersionScreen() {
   const {
@@ -385,7 +413,7 @@ function VersionWords({
   );
 }
 
-/** One version and its restore; `at` its latest save, which titles it, and `newest` the description as it stands, which a restore's Undo puts back, each none where the route did not carry it. */
+/** One version and its restore; `at` its latest save, which titles it, and `newest` the description as it stood in the list it was opened from, which marks it current until the history read says otherwise, each none where the route did not carry it. */
 function Version({
   taskId,
   seq,
@@ -436,7 +464,7 @@ function Version({
   const restore = () => {
     if (restoring) return;
     setRestoring(true);
-    void restoreVersion(seq, standingNow).then(() => setRestoring(false));
+    void restoreVersion(seq).then(() => setRestoring(false));
 
     // Note that the screen goes back as the restore is sent rather than once it lands, which waits on the service and then on the change reaching the app: the description takes the version as it arrives, Restored stands with its Undo then, and a refusal says why in the failure notice.
     if (navigation.isFocused()) router.back();
