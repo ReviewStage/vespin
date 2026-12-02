@@ -15,7 +15,7 @@ export {
   CookieSessionFailed,
   cookieAccountSourceLayer,
 } from "../cookie-account-source.js";
-
+export { HELD_KEPT_CHARACTERS, type HeldKeptStore } from "../held-kept.js";
 export {
   ALL_CLIENT_CAPABILITIES,
   ALL_HOST_PLATFORM_CONCERNS,
@@ -27,7 +27,6 @@ export {
   hostCapabilities,
   NOT_ON_THIS_PLATFORM,
 } from "../host-concerns.js";
-
 export {
   type IssuedToken,
   type IssuedTokenSink,

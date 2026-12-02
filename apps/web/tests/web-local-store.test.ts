@@ -1,4 +1,4 @@
-// web-local-store.test.ts -- the tab's IndexedDB store of the account's kept reads, on fake-indexeddb: answers read back in held order with their cursor, one tab of two writes, a write cut off leaves the answer before it, a store deleted under a tab or missing reads whole, and a sign-out deletes it.
+// web-local-store.test.ts -- the tab's IndexedDB store of the account's kept reads, on fake-indexeddb: a sign-out deletes it, another account's sign-in deletes the last one's, and a held read's answer loads at its version in its own account alone.
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import type { KeptAnswer, KeptLoad } from "@repo/sync";
@@ -75,10 +75,13 @@ const tabOpened = (on: Browser, account = ACCOUNT) =>
     const scope = yield* Scope.make();
     const store = yield* webLocalStore(on).open(account).pipe(Scope.provide(scope));
 
+    if (store.held === undefined) return yield* Effect.die("the tab keeps no held reads");
+
     return {
       answered: store.rows.answered,
       loaded: store.rows.loaded(TASK_LIST),
       loadedOf: store.rows.loaded,
+      held: store.held,
       close: Scope.close(scope, Exit.void),
     };
   });
@@ -122,4 +125,24 @@ it.effect("deletes every other account's store as an account signs in, and keeps
     assert.deepEqual(yield* lee.loaded, keptLoad([SECOND], "2"));
     assert.equal(yield* (yield* tabOpened(on)).loaded, undefined);
   }),
+);
+
+it.effect(
+  "loads a held read's answer in a later tab of the same account at its version alone, and none in another account's",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      const chat = { read: "managerChat", version: 2, key: "agent-1" };
+      const dana = yield* tabOpened(on);
+      yield* dana.held.kept(chat, '{"messages":[]}', { entries: 4, characters: 1024 });
+      yield* dana.close;
+
+      const later = yield* tabOpened(on);
+      assert.equal(yield* later.held.loaded(chat), '{"messages":[]}');
+      assert.equal(yield* later.held.loaded({ ...chat, version: 3 }), undefined);
+      yield* later.close;
+
+      const lee = yield* tabOpened(on, "user-lee");
+      assert.equal(yield* lee.held.loaded(chat), undefined);
+    }),
 );

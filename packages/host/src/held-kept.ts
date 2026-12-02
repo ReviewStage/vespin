@@ -108,7 +108,7 @@ interface HeldKeptBound {
 export const HELD_KEPT_CHARACTERS_EACH = 256 * 1024;
 
 /** The most every kept answer may come to together, in characters of JSON, the oldest kept let go first past it. */
-const HELD_KEPT_CHARACTERS = 16 * 1024 * 1024;
+export const HELD_KEPT_CHARACTERS = 16 * 1024 * 1024;
 
 /** A `held_read` row as the driver answers it. */
 const keptRowSchema = Schema.Struct({ version: Schema.Number, json: Schema.String });
@@ -204,6 +204,21 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
       tried(() => {
         connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
       }, undefined),
+  };
+}
+
+/**
+ * `store` with its kept answers drawn only while `drawn` holds, as the
+ * browser tab's are only where its experiment is on; a load while it does
+ * not answers none, so the read waits on the service as it did before
+ * anything was kept. Note that what is kept and let go goes on either way,
+ * since nothing draws it until a load does.
+ */
+export function heldKeptDrawnWhen(store: HeldKeptStore, drawn: () => boolean): HeldKeptStore {
+  return {
+    loaded: (name) => Effect.suspend(() => (drawn() ? store.loaded(name) : Effect.undefined)),
+    kept: store.kept,
+    forgotten: store.forgotten,
   };
 }
 

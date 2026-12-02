@@ -637,8 +637,12 @@ your workspaces' lists and **your Inbox's open threads and those settled in
 the last 30 days**: each thread's title, who it waits on, and its messages'
 words and the names of their files (never a file itself), as the Inbox last
 showed them, so a page load can draw them at once and ask us only for what
-changed. It is in your browser's storage for vespin.dev (IndexedDB), for the
-account signed in. Your browser keeps it as it keeps any site's data, and it
+changed. It keeps there too what the Mac app keeps of the pages you opened
+most recently (the Manager chats and agent transcripts, tasks' descriptions
+and comments, automation runs, your settings, and what Settings last showed,
+up to the same counts), and draws them when a page loads only while the
+Instant surfaces experiment is on in one of your workspaces. It is in your browser's
+storage for vespin.dev (IndexedDB), for the account signed in. Your browser keeps it as it keeps any site's data, and it
 is not encrypted under a key of Vespin's own. Vespin deletes it when you sign
 out, and when another account signs in to the web app in that browser.
 Changes you made offline and messages to agents that were not delivered are
