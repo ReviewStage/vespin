@@ -1,4 +1,4 @@
-// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, some of its words in colors of their own, and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls and its standing search field stands over the scroll edge, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a list's rows scrolled clear of a search field floating on the keyboard, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); a zero-size view inside a React Native list that hands its scroll view to the stack's bar, its top edge hard (`ScrollEdgeHandoverView`); and lowering the keyboard whatever field holds it.
+// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, some of its words in colors of their own, and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls and its standing search field stands over the scroll edge, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a list's rows scrolled clear of a search field floating on the keyboard, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
 //
 // Each modifier is a `Record` built from the parameters JavaScript gives
 // (`packages/ui-native/src/interactions.ts`), as @expo/ui's own are, and one
@@ -114,9 +114,6 @@ public final class NativeInteractionsModule: Module {
     // A view of React Native views that a long press opens UIKit's own menu on, from a menu's tree (`ContextMenuView.swift`).
     // A zero-size view inside React Native views hosted in SwiftUI, through which a scroll around them cancels their presses (`ScrollCancelsPressesView`).
     View(ScrollCancelsPressesView.self) {}
-
-    // A zero-size view inside a React Native list's content that hands the list's scroll view to the stack screen's bar, its top edge drawn hard (`ScrollEdgeHandoverView`).
-    View(ScrollEdgeHandoverView.self) {}
 
     View(ContextMenuView.self) {
       Events("onPressPlace")
@@ -716,63 +713,6 @@ private extension UIView {
       queue.append(contentsOf: next.subviews)
     }
     return found
-  }
-}
-
-/// A React Native list's own scroll view handed to the stack screen's bar, its top edge effect hard, as an iPad's page column stands a transcript under its bar.
-///
-/// Note that UIKit finds the scroll view a bar follows only as its screen's
-/// view's first descendant, or by the screen's `contentScrollView(for:)`, and
-/// a transcript's page stands its bar's title probe (`StackSubtitle`'s host)
-/// before the list, so the bar never followed the transcript by itself, and
-/// its soft edge left the newest words legible under the bar's title
-/// (STAG-7984's T4). The view stands inside the list's content, so the
-/// nearest scroll view above it is the list's, and sets it on the screen's
-/// controller (`setContentScrollView(_:for:)`), as `StackScrollEdgeView` does
-/// for a SwiftUI list, with the hard edge the HIG keeps for iPadOS, a solid
-/// band under the bar, as the desktop's pane bar stands over its transcript.
-final class ScrollEdgeHandoverView: ExpoView {
-  required init(appContext: AppContext? = nil) {
-    super.init(appContext: appContext)
-    isUserInteractionEnabled = false
-    isAccessibilityElement = false
-  }
-
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    handOver()
-    // Note that the list's scroll view may be placed in its window after its content, so the view looks again once this pass settles.
-    DispatchQueue.main.async { [weak self] in self?.handOver() }
-  }
-
-  /// Sets the list's scroll view as the top edge's on the stack screen above it, its top edge hard, where it isn't already.
-  private func handOver() {
-    guard window != nil, let scrollView = enclosingScrollView(), let screen = stackScreen() else { return }
-    scrollView.topEdgeEffect.style = .hard
-    if screen.contentScrollView(for: .top) === scrollView { return }
-    screen.setContentScrollView(scrollView, for: .top)
-  }
-
-  /// The nearest scroll view above the view: the list whose content holds it.
-  private func enclosingScrollView() -> UIScrollView? {
-    var ancestor = superview
-    while let current = ancestor {
-      if let scrollView = current as? UIScrollView { return scrollView }
-      ancestor = current.superview
-    }
-    return nil
-  }
-
-  /// The react-native-screens screen above the view, whose navigation controller draws its bar.
-  private func stackScreen() -> UIViewController? {
-    var responder: UIResponder? = next
-    while let current = responder {
-      if let controller = current as? UIViewController, let stack = controller.parent as? UINavigationController {
-        return NSStringFromClass(type(of: stack)).hasPrefix("RNS") ? controller : nil
-      }
-      responder = current.next
-    }
-    return nil
   }
 }
 

@@ -125,6 +125,10 @@ final class KeyboardDockView: ExpoView {
     center.addObserver(self, selector: #selector(keyboardWillMove), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
     center.addObserver(self, selector: #selector(keyboardDidMove), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
     center.addObserver(self, selector: #selector(keyboardDidHide), name: UIResponder.keyboardDidHideNotification, object: nil)
+    // Note that the held scroll view's top edge follows the window's width class as it changes, as the iPhone Duo folds or an iPad's window narrows.
+    registerForTraitChanges([UITraitHorizontalSizeClass.self]) { (view: KeyboardDockView, _: UITraitCollection) in
+      view.edge.scrollView?.topEdgeEffect.style = view.topEdgeStyle()
+    }
   }
 
   // Note that the tracker needs no letting go here, since a view stands in a window only while a superview holds it, so it has always left its window, and let the tracker go there, before it goes.
@@ -245,10 +249,15 @@ final class KeyboardDockView: ExpoView {
     edge.edge = .bottom
     edge.scrollView = scroller
     scroller.bottomEdgeEffect.style = .soft
-    // Note that its top edge fades softly under the navigation bar too, as Messages fades a conversation, since the stack's own scroll edge option reaches only the first scroll view down its first children, which a docked screen's content need not be.
-    scroller.topEdgeEffect.style = .soft
+    // Note that its top edge is set under the navigation bar too, since the stack's own scroll edge option reaches only the first scroll view down its first children, which a docked screen's content need not be (`topEdgeStyle`).
+    scroller.topEdgeEffect.style = topEdgeStyle()
     bar.addInteraction(edge)
     looksLeft = edgeLooks
+  }
+
+  /// The content's top edge under the navigation bar: soft in a compact window, as Messages fades a conversation, and hard in a regular one, a solid band under the bar as the HIG keeps for iPadOS and the desktop's pane bar stands over its transcript, since the soft fade left an iPad page's newest words legible under its bar's title (STAG-7984's T4).
+  private func topEdgeStyle() -> UIScrollEdgeEffect.Style {
+    traitCollection.horizontalSizeClass == .regular ? .hard : .soft
   }
 
   /// Whether the bar stands as the edge of a scroll view the content still holds.

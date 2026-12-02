@@ -115,7 +115,6 @@ import { ReactionChips } from "./reaction-chips.js";
 import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import { CHOICE_MARK, type LongPressGroup, SUBMENU_LOOK } from "./row-menu-model.js";
-import { ScrollEdgeHandover } from "./scroll-edge-handover.js";
 import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
@@ -151,9 +150,7 @@ import {
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
 import { TurnEndLine } from "./turn-end-line.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
-import { useWindowSizeClass } from "./use-window-size-class.js";
 import { Video } from "./video.js";
-import { WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 /** Who the reader's own line is from, as a picture's viewer names it. */
 const SENT_BY_YOU = "You";
@@ -3096,7 +3093,6 @@ export function AgentTranscript({
   // The list's own width inside its view's safe area, so a wide window's rows stand centered within the reading width rather than across it.
   const [width, setWidth] = useState(0);
   const sides = Math.max(0, (width - READING_WIDTH) / 2);
-  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const column = width - sides * 2;
 
   // The calls' rows as they stand, and the call a reader was sent to whose row has not yet taken VoiceOver's focus.
@@ -3357,10 +3353,8 @@ export function AgentTranscript({
             renderItem={renderItem}
             // Note that a row lit as it lands is drawn again, since FlashList draws a row again only as its data or this moves.
             extraData={landed}
-            // Note that a regular window's page hands the list to its bar, which draws its top edge hard over the rows scrolled under it (`ScrollEdgeHandover`).
             ListHeaderComponent={
               <>
-                {regular ? <ScrollEdgeHandover /> : null}
                 {head}
                 {older === undefined ? null : <OlderRow older={older} />}
               </>

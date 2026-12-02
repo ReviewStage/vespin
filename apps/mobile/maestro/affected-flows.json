@@ -99,8 +99,8 @@
   },
   "areas": [
     {
-      "paths": ["packages/ui-native/src/scroll-edge-handover.tsx"],
-      "flows": ["agent", "manager-chat-dock", "ipad-accessibility"]
+      "paths": ["apps/mobile/modules/keyboard-dock/"],
+      "flows": ["agent", "manager-chat-dock", "ipad-accessibility", "thread-latest"]
     },
     {
       "paths": [
