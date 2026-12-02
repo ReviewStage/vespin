@@ -107,7 +107,7 @@ import { type Agent, hasRepository, type WithRepository } from "@repo/database/m
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import {
   CLOUD_SETUP_SCRIPT,
@@ -1233,7 +1233,8 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
    * repository checked out where it has one and the sandbox was created:
    * from the image with a fork of the drive its source's sandbox owns where
    * a Start handed one (`../coder-host/takeover.ts`), else from the image
-   * with a fork of its workspace's drive where no fill holds it, else from
+   * with a fork of its workspace's drive where no fill holds it, as a
+   * Manager with no repository of its own is too, else from
    * the image with an empty drive of its own, each drive found gone at the
    * create passed by for the next. The repository is read on the write token
    * its start minted (`read`). Nothing fills the workspace's drive here:
@@ -1254,9 +1255,16 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
       const checkout =
         hasRepository(agent) && read !== undefined ? { agent, read, setup } : undefined;
 
+      // A Manager with no repository of its own forks the drive too, so its workspace's repositories stand beside it.
+      const workspaceId =
+        checkout !== undefined
+          ? checkout.read.workspaceId
+          : agent.kind === AGENT_KIND.MANAGER
+            ? agent.organizationId
+            : undefined;
+
       // A drive the sandboxes could not be asked about, or one a fill holds, is passed by.
-      const drive =
-        checkout === undefined ? undefined : workspaceDriveName(checkout.read.workspaceId);
+      const drive = workspaceId === undefined ? undefined : workspaceDriveName(workspaceId);
 
       const driveRead =
         drive === undefined
@@ -1267,10 +1275,10 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
       // A fill's sandbox left past its grace means a fill failed or was cut off, which nothing retries.
       if (
-        checkout !== undefined &&
+        workspaceId !== undefined &&
         Option.exists(driveRead, (each) => each.state === DRIVE_STATE.WANTED)
       ) {
-        yield* reportedBroken(checkout.read.workspaceId, DRIVE_BROKEN.UNFINISHED);
+        yield* reportedBroken(workspaceId, DRIVE_BROKEN.UNFINISHED);
       }
 
       const attempts: readonly CreateAttempt[] = [

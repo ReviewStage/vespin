@@ -8,7 +8,7 @@ import {
   type WithRepository,
 } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
-import { AGENT_AUTHOR, type AgentAuthor } from "@repo/features/agent-wire";
+import { AGENT_AUTHOR, AGENT_KIND, type AgentAuthor } from "@repo/features/agent-wire";
 import type { CheckoutIdentity } from "@repo/features/checkout-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { automationRun } from "@repo/features/model-label";
@@ -368,16 +368,47 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
 );
 
 /**
+ * A Manager's credential where it has no repository of its own: the App's
+ * write token over every repository of its workspace's first running
+ * installation (`workspaceWriteToken`), named by that installation's
+ * account; none where the workspace has no running installation.
+ */
+const managerWorkspaceCredential = Effect.fnUntraced(function* (agent: Agent) {
+  const app = yield* GitHubApp;
+
+  const minted = yield* app
+    .workspaceWriteToken(agent.organizationId)
+    .pipe(Effect.mapError(refusedBy));
+
+  if (Option.isNone(minted)) return undefined;
+  const { bearer, account } = minted.value;
+
+  return {
+    token: bearer.token,
+    // Note that an App token's rules name no repository (`githubEntry`), so its account stands for one.
+    fullName: account ?? "",
+    access: { kind: GITHUB_ACCESS.APP },
+  } satisfies RepositoryCredential;
+});
+
+/**
  * The agent's repository credential minted afresh, as `agentRepositoryToken`
- * mints it, for a firewall write to carry (`../sandbox-firewall.ts`); none
- * for an agent with no repository.
+ * mints it, for a firewall write to carry (`../sandbox-firewall.ts`); a
+ * Manager with no repository carries its workspace's
+ * (`managerWorkspaceCredential`), so it reaches GitHub as one in a
+ * repository does; none for a coder with no repository.
  */
 export const agentFirewallSources = /* @__PURE__ */ Effect.fn("web/agentFirewallSources")(
   function* (
     target: ConversationTarget,
     agent: Agent,
   ): Effect.fn.Return<FirewallSources, CheckoutRefused, CheckoutServices> {
-    if (!hasRepository(agent)) return {};
+    if (!hasRepository(agent)) {
+      if (agent.kind !== AGENT_KIND.MANAGER) return {};
+      const github = yield* managerWorkspaceCredential(agent);
+
+      return github === undefined ? {} : { github };
+    }
 
     return { github: repositoryCredentialOf(yield* agentRepositoryToken(target, agent)) };
   },

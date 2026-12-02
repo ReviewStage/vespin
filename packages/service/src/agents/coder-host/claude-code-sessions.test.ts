@@ -88,6 +88,7 @@ import {
   AGENT_BOUNDS,
   AGENT_CHAT,
   AGENT_FAILURE,
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
   type AgentChat,
@@ -159,6 +160,7 @@ import {
   GITHUB_FIXTURE_INSTALLATION_TOKEN,
   githubReaching,
   type InstallationFixture,
+  listingTokenOf,
   NO_GITHUB,
   type SentToGitHub,
 } from "../../testing/github-app-fake.js";
@@ -692,6 +694,8 @@ interface RepositoryAgentSeams {
   readonly onGitHub?: (sent: SentToGitHub) => void | Promise<void>;
   /** The edge runner the machine's checkout runs on, where not this test's own. */
   readonly run?: SandboxRunner;
+  /** Whether the agent is a Manager on no task and in no repository, in the same workspace, in place of the task's coder. */
+  readonly manager?: boolean;
 }
 
 /** An account on its Claude plan with one agent on a task of the Relay repository, and its sessions over the fake Vercel given. */
@@ -709,16 +713,32 @@ const repositoryAgent = (
     const task = yield* startTask(userId, { name: "Relay", repository: RELAY_FULL_NAME });
     yield* connectWorkspaceGitHub(task.workspaceId, installation);
 
-    const started = yield* createAgent(userId, {
-      taskId: task.id,
-      idempotencyKey: "start-1",
-      model: "anthropic/claude-opus-5.5",
-      effort: "high",
-      descriptionSnapshot: "# Relay\n",
-      prompt: null,
-      repository: RELAY_FULL_NAME,
-      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-    });
+    const started = yield* createAgent(
+      userId,
+      seams.manager === true
+        ? {
+            taskId: null,
+            workspaceId: task.workspaceId,
+            idempotencyKey: "start-1",
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            descriptionSnapshot: null,
+            prompt: null,
+            repository: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            kind: AGENT_KIND.MANAGER,
+          }
+        : {
+            taskId: task.id,
+            idempotencyKey: "start-1",
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            descriptionSnapshot: "# Relay\n",
+            prompt: null,
+            repository: RELAY_FULL_NAME,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          },
+    );
 
     const agent = Option.getOrThrow(started).agent;
 
@@ -5149,6 +5169,50 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         assert.ok(
           JSON.stringify(firstWrite?.allow?.["api.github.com"] ?? null).includes(writeHeader),
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager in no repository opens on its own fork of its workspace's drive, claims and clones nothing, and launches with the workspace's write token standing",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const installation = ownInstallation();
+        const mints: { repositories?: unknown; permissions?: { contents?: string } }[] = [];
+
+        const { agent, sessions } = yield* repositoryAgent(api, installation, {
+          manager: true,
+          onGitHub: (sent) => {
+            if (new URL(sent.url).pathname.endsWith("/access_tokens"))
+              mints.push(JSON.parse(sent.body));
+          },
+        });
+
+        const drive = filledWorkspaceDrive(api, agent);
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "What's open?"));
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const own = sandboxOfAgent(api, agent);
+        assert.equal(mountedDrive(api, own)?.forkedFrom, drive.name);
+        const ownRuns = api.runs.filter((run) => run.session === own?.currentSessionId);
+        assert.deepEqual([ownRuns.filter(isClone).length, ownRuns.filter(isClaim).length], [0, 0]);
+        // The fake mints a token for a whole installation as it does a listing's.
+        const writeHeader = `Basic ${Buffer.from(`x-access-token:${listingTokenOf(installation.id)}`).toString("base64")}`;
+        const ownPolicies = api.policies.filter((each) => each.session === own?.currentSessionId);
+
+        // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
+        const launched = ownPolicies.at(-1)?.policy as { readonly allow?: WireRecord } | undefined;
+
+        assert.ok(
+          JSON.stringify(launched?.allow?.["api.github.com"] ?? null).includes(writeHeader),
+        );
+        // That token was minted for the whole installation with the write a repository's carries.
+        assert.ok(
+          mints.some(
+            (each) => each.repositories === undefined && each.permissions?.contents === "write",
+          ),
         );
       }),
   );
