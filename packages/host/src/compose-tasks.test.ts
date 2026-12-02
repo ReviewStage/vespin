@@ -317,7 +317,6 @@ it.effect(
         return listLive(userId, sync);
       };
 
-      /** One launch as the host makes it: the pool on the local copy, the composers on the pool, then the database opened and the gate opened. */
       const launched = Effect.gen(function* () {
         const local = yield* localCopy(yield* sqliteBackend(root));
 
@@ -342,7 +341,6 @@ it.effect(
       const first = yield* Scope.provide(quit)(launched);
       yield* first.listed();
       assert.equal(taskListStanding(first.last() ?? IDLE_TASKS_VIEW), HELD_STANDING.LIVE);
-      // Note that the follow polls past the sync id its answer was read at, which is the id the database kept it at.
       const keptAt = asked.at(-1);
       yield* Scope.close(quit, Exit.void);
 
@@ -359,9 +357,7 @@ it.effect(
         last()?.tasks.map((each) => each.name),
         ["Teammate invitations"],
       );
-      // Note that a list drawn from disk is an earlier session's, so it never stands as the service's word, even read and failed since.
       assert.equal(taskListStanding(last() ?? IDLE_TASKS_VIEW), HELD_STANDING.KEPT);
-      // Note that the kept rows are drawn just after the list stands, so a window is never told the list is ready while it still lists none of them.
       assert.deepEqual(
         told.filter((view) => view.listStatus === TASKS_READ.READY && view.tasks.length === 0),
         [],
@@ -372,7 +368,6 @@ it.effect(
       );
       assert.equal(asked[0], keptAt);
 
-      // Note that the first answer the service gives, read past the kept sync id, is drawn with the word that the list is the service's, so a task it adds is never missing from a list that says it is live.
       service.live.list.refuse(undefined);
       service.live.list.set({ tasks: service.tasks.map(rowOfTask) });
       yield* TestClock.adjust("5 minutes");
@@ -387,10 +382,8 @@ it.effect(
     ),
 );
 
-/** The platform a launch keeps its waiting writes on: Node's files and `node:sqlite`. */
 const LOCAL_PLATFORM = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
 
-/** One launch of Dana's account over `directory`: a pool whose waiting writes, each sent under `key`, are kept in the local database, and the writes it held at the last quit, to lay back. */
 const launchedOver = (directory: string, key: string) =>
   Effect.gen(function* () {
     const copy = yield* localCopy(yield* sqliteBackend(directory));
@@ -559,7 +552,6 @@ it.effect(
         workspaceId: billing.workspaceId,
       });
 
-      // The first send landed though its answer was lost, so the service holds the task, its record, and its key.
       service.tasks = [...service.tasks, task(INVITES, "Invitation expiry", "", 30)];
       const record = polledRecord(service, INVITES);
       service.recordLives[INVITES] = record;
@@ -572,7 +564,6 @@ it.effect(
       yield* settled;
       yield* TestClock.adjust(Duration.seconds(1));
       yield* followSettled;
-      // A teammate saves the description, which the next poll carries.
       service.tasks = service.tasks.map((each) =>
         each.id === INVITES
           ? { ...each, updatedAt: 40, description: { ...each.description, body: "# Theirs" } }
@@ -738,10 +729,8 @@ it.effect(
       const shown = () => last()?.tasks.some((row) => row.id === INVITES);
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
-      // An answer Sync woke hands the follow its wait for a write's transaction.
       service.live.list.set({ tasks: [rowOfTask(billing)] }, ["tx-earlier"]);
       yield* nextPoll(settled);
-      // The service answers a start only once let go, as one still out.
       const answered = yield* Deferred.make<void>();
       const { create } = service;
       service.create = (request) => Effect.andThen(Deferred.await(answered), create(request));
@@ -759,7 +748,6 @@ it.effect(
       service.createAnswer = { ok: true, answer: { task: made, txid: "tx-start" } };
       const start = yield* Effect.forkChild(call("TASKS_START", quickAdd));
       yield* settled;
-      // A list read from before the start answers without it.
       service.live.list.set({ tasks: [rowOfTask(billing)] }, ["tx-other"]);
       yield* nextPoll(settled);
       const throughStale = shown();
@@ -788,7 +776,6 @@ it.effect(
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
       yield* openTask(BILLING);
-      // The service answers the start only once let go, as one still out.
       const answered = yield* Deferred.make<void>();
       const { create } = service;
       service.create = (request) => Effect.andThen(Deferred.await(answered), create(request));
@@ -824,7 +811,6 @@ it.effect(
       const { call, settled, listed, description } = yield* subject(service);
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
-      // The service makes the task only once let go, its record sealed from then on.
       const answered = yield* Deferred.make<void>();
       const { create } = service;
       service.create = (request) => Effect.andThen(Deferred.await(answered), create(request));
@@ -846,7 +832,6 @@ it.effect(
       yield* Fiber.join(start);
       yield* TestClock.adjust(Duration.seconds(1));
       yield* followSettled;
-      // A teammate saves the description, which the next poll carries.
       service.tasks = service.tasks.map((each) =>
         each.id === INVITES
           ? { ...each, updatedAt: 40, description: { ...each.description, body: "# Theirs" } }
@@ -865,7 +850,6 @@ it.effect("a start answered after another task was opened answers its task and o
     const billing = task(BILLING, "Billing export", "# Billing", 20);
     const service = fakeService([billing]);
     const { call, last, settled } = yield* subject(service);
-    // The service makes the task only once let go, as a start still out when the next press lands.
     const answered = yield* Deferred.make<void>();
     const { create } = service;
     service.create = (request) => Effect.andThen(Deferred.await(answered), create(request));
@@ -891,7 +875,6 @@ it.effect("a task the list does not hold is read into it as it opens, and only o
     const billing = task(BILLING, "Billing export", "# Billing export", 20);
     const service = fakeService([billing, invites]);
     const { call, last, openTask } = yield* subject(service);
-    // The list the host follows holds the billing task alone, as one that keeps only recent tasks live.
     yield* call("TASKS_REFRESH", undefined);
     yield* listAnswers(service, { tasks: [rowOfTask(billing)], agents: [], issues: [] });
 
@@ -941,7 +924,6 @@ it.effect(
 
       const service = fakeService([invites, billing, emails]);
       const { call, last, openTask } = yield* subject(service);
-      // The list the host follows holds the open task alone, as one that keeps only active tasks live.
       yield* call("TASKS_REFRESH", undefined);
       yield* listAnswers(service, { tasks: [rowOfTask(invites)], agents: [], issues: [] });
 
@@ -972,12 +954,10 @@ it.effect(
       const { tasks, call, last, settled } = yield* subject(service);
       const taskRowReads = () => service.reads.filter((read) => read.startsWith("task-rows"));
       yield* call("TASKS_REFRESH", undefined);
-      // The Inbox names its tasks before the list first answers, when every task is outside it.
       yield* tasks.inboxNamed([INVITES, BILLING, gone]);
       yield* settled;
       assert.deepEqual(taskRowReads(), [], "nothing is read before the list answers");
 
-      // The list the host follows holds the billing task alone, as one that keeps only recent tasks live.
       yield* listAnswers(service, { tasks: [rowOfTask(billing)], agents: [], issues: [] });
       yield* settled;
 
@@ -1016,7 +996,6 @@ it.effect(
       const { tasks, call, last, settled } = yield* subject(service);
       const taskRowReads = () => service.reads.filter((read) => read.startsWith("task-rows"));
 
-      // What waits carried the invitations' rows, its one agent among them, and not the ledger's.
       const carried = Schema.decodeUnknownSync(TASK_LIST_READ.rows)({
         tasks: [rowOfTask(invites)],
         agents: [agentListRow(INVITES, 1_000)],
@@ -1040,7 +1019,6 @@ it.effect(
       );
       assert.deepEqual(taskRowReads(), [`task-rows:${ledger}`], "only the one not carried is read");
 
-      // Every answer after hands on the same rows, which read nothing more.
       yield* tasks.inboxNamed([INVITES, ledger], carried);
       yield* settled;
       assert.deepEqual(taskRowReads(), [`task-rows:${ledger}`]);
@@ -1068,7 +1046,6 @@ it.effect(
         done(digest, "Weekly digest", 40),
       ]);
 
-      // The ledger's and the digest's reads are held out, so the Inbox's pass stands open while the invitations' read has landed.
       const ledgerAnswered = yield* Deferred.make<void>();
       const digestAnswered = yield* Deferred.make<void>();
       service.taskRowsAnswered.set(ledger, Deferred.await(ledgerAnswered));
@@ -1124,7 +1101,6 @@ it.effect(
       const billing = task(BILLING, "Billing invitations", "# Billing invitations", 20);
       const service = fakeService([billing, invites]);
       const { call, last } = yield* subject(service);
-      // The list holds the billing task alone, as one that keeps only recent tasks live.
       yield* call("TASKS_REFRESH", undefined);
       yield* listAnswers(service, { tasks: [rowOfTask(billing)], agents: [], issues: [] });
 
@@ -1156,7 +1132,6 @@ it.effect(
 
       const service = fakeService([billing, invites]);
       const { call, last } = yield* subject(service);
-      // The list the host follows holds the billing task alone, renamed since the page was kept, as one that keeps only recent tasks live.
       yield* call("TASKS_REFRESH", undefined);
       const renamed = { ...billing, name: "Billing export, renamed" };
       yield* listAnswers(service, { tasks: [rowOfTask(renamed)], agents: [], issues: [] });
@@ -1186,7 +1161,6 @@ it.effect("a pinned tab's task outside the list is drawn in it once read, and le
     const billing = task(BILLING, "Billing export", "# Billing export", 20);
     const service = fakeService([billing, invites]);
     const { call, last } = yield* subject(service);
-    // The list holds the billing task alone, as one that keeps only recent tasks live.
     yield* call("TASKS_REFRESH", undefined);
     yield* listAnswers(service, { tasks: [rowOfTask(billing)], agents: [], issues: [] });
 
@@ -1290,7 +1264,6 @@ it.effect("a person's finished task outside the list is counted and read into it
     const billing = { ...task(BILLING, "Billing export", "# Billing export", 20), assignee: ada };
     const service = fakeService([billing, invites]);
     const { call, last } = yield* subject(service);
-    // The list the host follows holds the billing task alone, as one that keeps only recent tasks live.
     yield* call("TASKS_REFRESH", undefined);
     const held = { ...rowOfTask(billing), assigneeId: ada.userId, assigneeName: ada.name };
     yield* listAnswers(service, { tasks: [held], agents: [], issues: [] });
@@ -1320,7 +1293,6 @@ it.effect("a task the list takes up and then lets go is read again as it opens",
     yield* call("TASKS_REFRESH", undefined);
     yield* listAnswers(service, { tasks: [rowOfTask(billing)], agents: [], issues: [] });
     yield* openTask(INVITES);
-    // The follow takes the task up, as an edit moves it into the live set, then lets it go again as it ages out.
     yield* listAnswers(service, { tasks: [rowOfTask(billing), rowOfTask(invites)] });
     yield* listAnswers(service, { tasks: [rowOfTask(billing)] });
     assert.deepEqual(
@@ -1348,12 +1320,10 @@ it.effect("a task opened again draws its held description before any read of it 
     const { follow, unfollow, call, last, openTask, held, settled } = yield* subject(service);
     yield* openTask(INVITES);
     yield* openTask(BILLING);
-    // Every read of the service is held from here, as a service that has not answered yet.
     const answered = yield* Deferred.make<void>();
     const { open } = service;
     service.open = (taskId) => Effect.andThen(Deferred.await(answered), open(taskId));
 
-    // The window lets the billing task's description go as it opens the invites task again, whose it holds anew.
     yield* unfollow("TASKS_HELD_FOLLOW", { taskId: BILLING });
     const opening = yield* Effect.forkChild(call("TASKS_SELECT", { taskId: INVITES }));
     yield* follow("TASKS_HELD_FOLLOW", { taskId: INVITES });
@@ -1386,7 +1356,6 @@ it.effect(
       yield* Scope.close(quit, Exit.void);
 
       service.tasks = [task(INVITES, "Teammate invitations", "# Invites, expiring", 11)];
-      // Every read of the description is held from here, as a service that has not answered yet.
       const answered = yield* Deferred.make<void>();
       const { open } = service;
       service.open = (taskId) => Effect.andThen(Deferred.await(answered), open(taskId));
@@ -1414,7 +1383,6 @@ it.effect(
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
       const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
 
-      /** One launch over the same local database, the description held until its read settles: what it drew before any read of it answered, and after. */
       const launch = Effect.gen(function* () {
         const quit = yield* Scope.make();
         const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(quit));
@@ -1435,7 +1403,6 @@ it.effect(
         return { before, after };
       });
 
-      // The first launch reads the description, and keeps it as its hold lets go.
       yield* launch;
       service.tasks = [];
       const refused = yield* launch;
@@ -1454,7 +1421,6 @@ it.effect(
       const invites = task(INVITES, "Teammate invitations", "# Teammate invitations", 10);
       const billing = task(BILLING, "Billing export", "# Billing export", 20);
       const service = fakeService([billing, invites]);
-      // The billing task's description is held, as a read still out when the next press lands.
       const answered = yield* Deferred.make<void>();
       const { open } = service;
       service.open = (taskId) =>
@@ -1499,7 +1465,6 @@ it.effect(
       const invites = task(INVITES, "Teammate invitations", "# Teammate invitations", 10);
       const service = fakeService([invites]);
       const { call, settled, held, description, openTask } = yield* subject(service);
-      // The read takes the task as it stands when asked, and answers only once let go.
       const answered = yield* Deferred.make<void>();
       const { open } = service;
       service.open = (taskId) =>
@@ -1542,7 +1507,6 @@ it.effect(
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
 
-      // The read takes the task as it stands when asked, and answers only once let go.
       const answered = yield* Deferred.make<void>();
       const { open } = service;
       service.open = (taskId) =>
@@ -1607,7 +1571,6 @@ it.effect(
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
       yield* openTask(INVITES);
-      // Answers Sync woke hand the list's and the record's follows their waits for a write's transaction.
       service.live.list.set({}, ["tx-earlier"]);
       yield* nextPoll(settled);
       yield* answered(() => record.set({}, ["tx-earlier"]));
@@ -1626,7 +1589,6 @@ it.effect(
       assert.equal(description(INVITES)?.description.body, mine);
       assert.equal(description(INVITES)?.updatedAt, EDITED_AT);
 
-      // A teammate's save the record carries before the edit's transaction reads nothing, and the list's row from before it is held over.
       const [edited] = service.tasks;
       assert.ok(edited !== undefined);
 
@@ -1646,7 +1608,6 @@ it.effect(
       assert.equal(description(INVITES)?.description.body, mine);
       assert.equal(last()?.tasks.find((row) => row.id === INVITES)?.updatedAt, EDITED_AT);
 
-      // Once the record carries the edit's transaction, the save it delivered meanwhile is read.
       yield* answered(() =>
         record.set({ description: [{ taskId: INVITES, savedAt: theirs.updatedAt }] }, ["tx-edit"]),
       );
@@ -1773,7 +1734,6 @@ it.effect(
       const before = told.length;
       service.live.sidebar.move();
       yield* nextPoll(settled);
-      // Note that an answer moving two parts is told once, so no window draws one moved without the other.
       assert.equal(told.length - before, 1);
       assert.deepEqual(
         last()?.taskSections?.sections.map((section) => section.title),
@@ -1800,7 +1760,6 @@ it.effect(
         createdAt: 5,
       };
 
-      // The service keeps the section, then refuses to put the task in it.
       service.sections = { sections: [launch], entries: [], agentEntries: [] };
       service.sectionRefused = TASK_SECTION_WRITE.PLACE;
 
@@ -1904,7 +1863,6 @@ it.effect(
 
       yield* call("TASKS_REFRESH", undefined);
       yield* settled;
-      // An answer Sync woke hands the follow its wait for a write's transaction.
       service.live.sidebar.set({}, ["tx-earlier"]);
       yield* nextPoll(settled);
 
@@ -1916,7 +1874,6 @@ it.effect(
       );
 
       yield* settled;
-      // Another Mac's change from before the pin landed is answered without it.
       service.live.sidebar.set({ pins: [] }, ["tx-other"]);
       yield* nextPoll(settled);
       service.live.sidebar.set({ pins: service.pins }, ["tx-pin"]);
@@ -1956,7 +1913,6 @@ it.effect("a pin still being written when the account signs out is drawn for nob
     const taskPin = yield* Effect.forkChild(call("TASKS_PIN", { taskId: INVITES, pinned: true }));
     yield* settled;
     const from = told.length;
-    // Note that the sign-out waits on the pin's service call, which holds the one lock reads take.
     const signingOut = yield* Effect.forkChild(reset);
     yield* settled;
     yield* Deferred.succeed(answered, undefined);
@@ -1988,7 +1944,6 @@ it.effect(
 
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
-      // An answer Sync woke hands the follow its wait for a write's transaction.
       service.live.list.set({}, ["tx-earlier"]);
       yield* nextPoll(settled);
 
@@ -1997,7 +1952,6 @@ it.effect(
       const pin = yield* Effect.forkChild(call("TASKS_PIN", { taskId: INVITES, pinned: true }));
       yield* settled;
       const standing = last()?.pendingTasks;
-      // Another Mac's change from before the pin landed is answered without it.
       const [invites] = service.tasks;
       assert.ok(invites);
       service.live.list.set({ tasks: [{ ...rowOfTask(invites), name: "Invites" }] }, ["tx-other"]);
@@ -2014,7 +1968,6 @@ it.effect(
         [],
         "the pin is never drawn back",
       );
-      // A list held still while read moves the task the pin stood over, and lets it go once kept.
       assert.deepEqual(standing, [INVITES]);
       assert.equal(last()?.pendingTasks, undefined);
 
@@ -2037,7 +1990,6 @@ it.effect(
       const repositoryOf = () => last()?.tasks.find((row) => row.id === INVITES)?.repository;
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
-      // An answer Sync woke hands the follow its wait for a write's transaction.
       service.live.list.set({}, ["tx-earlier"]);
       yield* nextPoll(settled);
 
@@ -2048,7 +2000,6 @@ it.effect(
       );
 
       yield* settled;
-      // Another task's pin draws the list again before the list carries the repository.
       yield* call("TASKS_PIN", { taskId: BILLING, pinned: true });
       const drawn = repositoryOf();
       service.live.list.set({ tasks: service.tasks.map(rowOfTask) }, ["tx-repository"]);
@@ -2089,7 +2040,6 @@ it.effect(
       assert.deepEqual(answered, { blockedBy: [BILLING], blocks: [] });
       assert.deepEqual(blockedBy(), [BILLING]);
 
-      // A teammate takes the block away, which the list's next draw carries.
       service.live.list.set({
         tasks: service.tasks.map((each) => ({ ...rowOfTask(each), blockedBy: [], blocks: [] })),
       });
@@ -2276,7 +2226,6 @@ it.effect("a task marked done here is drawn finished now, so the recently finish
 
     const drawn = told[from]?.tasks.find((row) => row.id === INVITES);
     assert.equal(drawn?.status, TASK_STATUS.DONE);
-    // The harness's host clock reads zero.
     assert.equal(drawn?.completedAt, 0);
   }),
 );
@@ -2397,7 +2346,6 @@ it.effect(
       service.skills[INVITES] = skillsNamed("review");
       assert.deepEqual(yield* asked(), skillsNamed("review"), "none held, the read is waited on");
 
-      // A skill added on GitHub: the next ask answers what is held, and the one after what was read behind it.
       service.skills[INVITES] = skillsNamed("review", "release");
       assert.deepEqual(yield* asked(), skillsNamed("review"));
       yield* settled;
@@ -2443,7 +2391,6 @@ it.effect(
       service.skills[INVITES] = installed("review");
       assert.deepEqual(yield* asked(), installed("review"));
 
-      // Moved to another workspace, the plan offers that workspace's installed skills.
       service.tasks = [{ ...invites, workspaceId: "workspace-acme" }];
       service.skills[INVITES] = installed("release");
       yield* listed();
@@ -2451,7 +2398,6 @@ it.effect(
     }),
 );
 
-/** A pull request's or an issue's address on GitHub, as a link to it names it. */
 const RELAY_PULL = "https://github.com/acme/relay/pull/42";
 
 const RELAY_PULL_GONE = "https://github.com/acme/relay/pull/43";
@@ -2462,17 +2408,14 @@ const RELAY_ISSUE = "https://github.com/acme/relay/issues/7";
 
 const RELAY_HOME = "https://github.com/acme/relay";
 
-/** A pull request of acme/relay as GitHub answers it, titled as given. */
 const relayPull = (title: string): GitHubRepositoryPullRequestAnswer => ({
   pullRequest: { number: 42, title, url: RELAY_PULL, state: PULL_REQUEST_STATE.OPEN },
 });
 
-/** The links' standings the host holds for the windows, as it last told them. */
 function standingsOf(events: readonly { readonly kind: string; readonly payload: WireValue }[]) {
   return events.filter((event) => event.kind === LIVE_READ.LINK_STANDINGS).at(-1)?.payload;
 }
 
-/** One link's standing as the host last told it, by the workspace it is read through and its address. */
 function standingAt(
   events: readonly { readonly kind: string; readonly payload: WireValue }[],
   workspaceId: string,
@@ -2544,7 +2487,6 @@ it.effect(
       const hold = (address: string) =>
         follow("TASKS_LINK_STANDING_FOLLOW", { workspaceId: ACME.id, address });
 
-      /** A window coming forward after `seconds`, and every ask it caused landed. */
       const forwardAfter = (seconds: number) =>
         Effect.gen(function* () {
           yield* TestClock.adjust(Duration.seconds(seconds));
@@ -2643,13 +2585,11 @@ it.effect(
           return { harness, store, lists };
         });
 
-      // The first launch reads the list, and keeps it once its stretch ends.
       const first = yield* launch({ ok: true, answer: reachable });
       yield* TestClock.adjust("10 seconds");
       yield* first.harness.settled;
       yield* first.store.quit;
 
-      // The next draws it kept while the service is not answered.
       const second = yield* launch({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED });
       const kept = second.lists().find((read) => read?.rows !== undefined);
       assert.deepEqual(
@@ -2663,7 +2603,6 @@ it.effect(
       );
       yield* second.store.quit;
 
-      // The service refuses the workspace for good: what the device kept of it goes.
       const refusal = { _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: HOSTED_API_ERROR.NOT_FOUND };
 
       const third = yield* launch({
@@ -2854,11 +2793,9 @@ it.effect(
     }),
 );
 
-/** A task's record's live read as the service answers it polled, its rows none until a test sets them. */
 const recordLive = () =>
   polledLive<RecordPart, typeof NOT_FOUND_LIVE>(["description", "pages", "calls", "code"]);
 
-/** A task's record's live read as the service reads it from `tasks`: the description marked by its last save, and no pages, calls, or code. */
 function polledRecord(service: FakeService, taskId: string) {
   return polledLive<RecordPart, typeof NOT_FOUND_LIVE>(
     ["description", "pages", "calls", "code"],
@@ -2890,17 +2827,14 @@ it.effect(
       yield* followSettled;
       const opens = () => service.reads.filter((read) => read === `open:${INVITES}`).length;
       const opened = opens();
-      // The first poll's mark is the save the first read already holds, so nothing reads it again.
       yield* TestClock.adjust(Duration.seconds(5));
       yield* followSettled;
       assert.equal(opens(), opened);
 
-      // The window goes on to another task and lets this one's description go, which stays held among those let go lately.
       yield* openTask(BILLING);
       yield* unfollow("TASKS_HELD_FOLLOW", { taskId: INVITES });
       assert.equal(last()?.activeTaskId, BILLING);
 
-      // A teammate saves the description, which the next poll carries.
       const theirs = `${INVITES_TEXT}\n\nInvites expire after a week.`;
       const held = service.tasks.find((each) => each.id === INVITES);
       assert.ok(held !== undefined);
@@ -2914,7 +2848,6 @@ it.effect(
             }
           : each,
       );
-      // The first read of it goes unanswered, and is asked again, since the mark it read for stands still.
       service.opensUnanswered = 1;
       record.move();
       yield* TestClock.adjust(Duration.seconds(1));
@@ -2926,7 +2859,6 @@ it.effect(
       assert.equal(description(INVITES)?.description.body, theirs);
       assert.equal(opens(), opened + 2);
 
-      // The window's own save is drawn from its answer, which the next poll's mark only confirms.
       const mine = `${theirs}\n\nOnly members invite.`;
       assert.deepEqual(
         yield* call("TASKS_EDIT", {
@@ -2957,7 +2889,6 @@ it.effect(
       yield* answered(() => record.set({ description: [], pages: [], calls: [], code: [] }));
       assert.equal(record.held(), 1);
 
-      // Another member deletes the task, so the poll standing answers it not found.
       record.refuse(NOT_FOUND_LIVE);
       yield* followSettled;
       yield* TestClock.adjust(Duration.hours(1));
@@ -2988,7 +2919,6 @@ it.effect("a read answering an older save than the held description lands nothin
     const opens = () => service.reads.filter((read) => read === `open:${INVITES}`).length;
     const opened = opens();
 
-    // A later save moves the mark, but the read it asks answers the description from before the edit, as a store behind the save would.
     const { open } = service;
     service.open = (taskId) =>
       Effect.map(open(taskId), (read) => (read.ok ? { ok: true, answer: invites } : read));
@@ -3021,7 +2951,6 @@ it.effect(
       yield* call("TASKS_START", { name: "Teammate invitations" });
       yield* followSettled;
 
-      // A teammate's save moves the mark, and the read it asks takes the task as it stands when asked, answering only once let go.
       const answered = yield* Deferred.make<void>();
       const { open } = service;
       service.open = (taskId) =>
@@ -3094,7 +3023,6 @@ it.effect(
       assert.deepEqual(pushed.slice(1), [held({ rows: [FUNNEL] }), held({ rows: [shown] })]);
       assert.equal(told.length, 0, "a plan's pages held for the Inbox are never told in the view");
 
-      // Let go, the pages stay followed among those let go lately, so choosing the plan again reads nothing anew.
       yield* unfollow("TASKS_PAGES_FOLLOW", { taskId: INVITES });
       yield* followSettled;
       assert.equal(pages.held(), 1);
@@ -3147,7 +3075,6 @@ it.effect(
     }),
 );
 
-/** A thread on the description, as the window draws it, with its first comment. */
 const SEVEN_DAYS: DescriptionCommentThread = {
   id: "1b7c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
   scope: DESCRIPTION_COMMENT_SCOPE.WORDS,
@@ -3164,13 +3091,11 @@ const SEVEN_DAYS: DescriptionCommentThread = {
       at: 0,
     },
   ],
-  // Note that it is started before the thread the fake service starts, so a read lists it first.
   createdAt: 0,
   updatedAt: 0,
   revision: 1,
 };
 
-/** The rows a subject's comments' live read delivers for `threads`, each entry by a member and with no files. */
 function commentRows(threads: readonly DescriptionCommentThread[]) {
   return {
     threads: threads.map((thread) => ({
@@ -3300,7 +3225,6 @@ it.effect(
       const resolved = { ...SEVEN_DAYS, status: DESCRIPTION_COMMENT_STATUS.RESOLVED, revision: 2 };
       yield* follow("TASKS_COMMENTS_FOLLOW", { taskId: INVITES });
       yield* followSettled;
-      // An answer Sync woke hands the follow its wait for a write's transaction.
       yield* answered(() => description.set(commentRows([SEVEN_DAYS]), ["tx-earlier"]));
 
       service.commentGate = Deferred.makeUnsafe<void>();
@@ -3330,7 +3254,6 @@ it.effect(
     }),
 );
 
-/** One kept tab's row, as the live read delivers it, the agent's pointer on it. */
 const SIGN_IN_TAB = {
   id: "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
   agentId: "8d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a",
@@ -3387,7 +3310,6 @@ it.effect(
       service.browserTabLives[INVITES] = tabs;
       yield* TestClock.adjust(Duration.seconds(2));
       yield* followSettled;
-      // Dana takes the tab over until ten seconds in.
       yield* answered(() =>
         tabs.set({ tabs: [{ ...SIGN_IN_TAB, driverUserId: "user-dana", heldUntil: 10_000 }] }),
       );
@@ -3395,7 +3317,6 @@ it.effect(
         held({ rows: [{ ...tab, driver: { userId: "user-dana", heldUntil: 10_000 } }] }),
       ]);
 
-      // Let go, the tabs stay followed among those let go lately; her window goes away, so the takeover lapses with no row moving.
       yield* unfollow("TASKS_BROWSER_TABS_FOLLOW", { taskId: INVITES });
       yield* followSettled;
       assert.equal(tabs.held(), 1);
@@ -3414,7 +3335,6 @@ it.effect(
     }),
 );
 
-/** One revision as the history's live read delivers its row: saved by Dean by hand at `at`. */
 function historyRow(seq: number, at: number) {
   return {
     seq,
@@ -3434,7 +3354,6 @@ function historyRow(seq: number, at: number) {
   };
 }
 
-/** One revision as the version history lists it, from the row `historyRow` delivers. */
 function historyLine(seq: number, at: number) {
   return {
     seq,
@@ -3449,7 +3368,6 @@ function historyLine(seq: number, at: number) {
   };
 }
 
-/** The revisions `newest` down to `oldest`, newest first. */
 function revisionsFrom(newest: number, oldest: number): readonly number[] {
   return Array.from({ length: newest - oldest + 1 }, (_, back) => newest - back);
 }
@@ -3476,7 +3394,6 @@ it.effect(
       ]);
       assert.equal(told.length, 0, "a description's history is never told in the view");
 
-      // Let go, the history stays followed among those let go lately, so its version history opened again reads nothing anew.
       yield* unfollow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
       yield* followSettled;
       assert.equal(history.held(), 1);
@@ -3500,7 +3417,6 @@ it.effect("an older page laid into a held history stays when a save lands a new 
     const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
     service.historyLives[INVITES] = history;
 
-    // The service delivers one revision past a page of fifty, so the page reads that an older one stands, here before 3.
     const rows = (newest: number, oldest: number) =>
       revisionsFrom(newest, oldest).map((seq) => historyRow(seq, seq * 1_000));
 
@@ -3519,7 +3435,6 @@ it.effect("an older page laid into a held history stays when a save lands a new 
       { [INVITES]: { rows: { revisions: lines(52, 3), earlier: 3 } } },
     ]);
 
-    // The reader scrolls back: the older page is answered, and laid after the newest.
     assert.deepEqual(yield* call("TASKS_REVISIONS", { taskId: INVITES, before: 3 }), {
       revisions: lines(2, 1),
     });
@@ -3528,7 +3443,6 @@ it.effect("an older page laid into a held history stays when a save lands a new 
       { [INVITES]: { rows: { revisions: lines(52, 1) } } },
     ]);
 
-    // A save lands a newest page that reaches back only to 4, and the versions read past it stay.
     yield* answered(() => history.set({ revisions: rows(53, 3) }));
     assert.deepEqual(heldNow(), [
       LIVE_READ.HISTORY,
@@ -3558,7 +3472,6 @@ it.effect(
       yield* followSettled;
       yield* answered(() => history.set({ revisions: rows(52, 2) }));
 
-      // Saves land a newest page past everything held before the older page the reader asked answers.
       yield* answered(() => history.set({ revisions: rows(120, 70) }));
       yield* call("TASKS_REVISIONS", { taskId: INVITES, before: 3 });
       assert.deepEqual(heldNow(), [
@@ -3600,10 +3513,8 @@ it.effect(
       const { follow, call, pushed } = yield* subject(service);
       yield* follow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
       yield* followSettled;
-      // An answer Sync woke hands the held history its wait for a write's transaction.
       yield* answered(() => history.set({ revisions: [historyRow(1, 1_000)] }, ["tx-earlier"]));
 
-      // The version history as it stood the moment the restore was answered.
       const restoring = yield* Effect.forkChild(
         Effect.map(call("TASKS_RESTORE", { taskId: INVITES, seq: 1 }), (restored) => ({
           restored,
@@ -3626,10 +3537,8 @@ it.effect(
     }),
 );
 
-/** The instant the live list is read at, which the test's clock is set to. */
 const LIVE_NOW = 1_800_000_000_000;
 
-/** One agent of the plan as the agents statement delivers its row, started `ago` before the list is read, with no turn yet. */
 function agentRow(taskId: string, ago: number) {
   return agentListRow(taskId, LIVE_NOW - ago);
 }
@@ -3656,7 +3565,6 @@ it.effect(
           ?.tasks.map((each) => each.name)
           .toSorted();
 
-      // Both stand live at the instant the first answer was bound at.
       service.liveSince = since - 1;
       yield* call("TASKS_REFRESH", undefined);
       yield* listAnswers(service, {
@@ -3666,7 +3574,6 @@ it.effect(
       });
       assert.deepEqual(listed(), ["Billing export", "Teammate invitations"]);
 
-      // The next answer is bound a moment later and carries no row, as a task only ages out.
       service.liveSince = since;
       yield* listAnswers(service, { tasks: [billing, invites] });
       assert.deepEqual(listed(), ["Teammate invitations"], "the task touched at the instant stays");
@@ -3675,7 +3582,6 @@ it.effect(
       yield* openTask(BILLING);
       assert.deepEqual(listed(), ["Billing export", "Teammate invitations"], "opened, it is drawn");
 
-      // An edit moves it, which the follow answers as it touches it.
       const edited = { ...billing, name: "Billing export, monthly", updatedAt: LIVE_NOW };
       yield* listAnswers(service, { tasks: [edited, invites] });
       assert.deepEqual(listed(), ["Billing export, monthly", "Teammate invitations"]);
@@ -3688,7 +3594,6 @@ it.effect(
     Effect.gen(function* () {
       yield* TestClock.setTime(LIVE_NOW);
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      // A read the network cut off, as a Mac waking from sleep sends before its network is back.
       const unanswered = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK };
       service.live.list.refuse({ failure: TASK_CALL_FAILURE.UNANSWERED, cause: unanswered });
       const { call, last, settled } = yield* subject(service);
@@ -3696,12 +3601,9 @@ it.effect(
       yield* call("TASKS_REFRESH", undefined);
       yield* settled;
       assert.equal(last()?.listStatus, TASKS_READ.FAILED);
-      // The window reports the failure under what failed beneath it, so a read that got no answer opens no issue.
       assert.deepEqual(last()?.listFailure, unanswered);
-      // A read that failed leaves whether the service answers to the network watch, since a refused read was still answered.
       assert.equal(last()?.live, undefined);
 
-      // The service's own failure on the retry takes its place, so the window reports it as the app's.
       const errored = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 503 };
       service.live.list.refuse({ failure: TASK_CALL_FAILURE.UNANSWERED, cause: errored });
       yield* TestClock.adjust(Duration.seconds(5));
@@ -3720,7 +3622,6 @@ it.effect(
       assert.equal(last()?.live, HOST_LIVE.LIVE);
       assert.equal(last()?.tasks[0]?.name, "Teammate invitations, live");
 
-      // The session is another account's now: the poll standing is refused for good.
       service.live.list.refuse({ failure: LIVE_SIGNED_OUT.failure });
       yield* settled;
       yield* TestClock.adjust(Duration.seconds(30));
@@ -3756,7 +3657,6 @@ it.effect(
         [BILLING, INVITES].toSorted(),
       );
 
-      // Another member deleted the billing task, and nothing else moved.
       yield* listAnswers(service, { tasks: [planRow(INVITES, "Teammate invitations")] });
 
       assert.deepEqual(
@@ -3818,7 +3718,6 @@ it.effect(
       });
       assert.equal(last()?.live, HOST_LIVE.LIVE);
 
-      // A deploy changed the row's shape, so it no longer decodes: the row is left out, so the one drawn stands, and the list stays live.
       yield* listAnswers(service, { tasks: [{ id: INVITES, title: "Teammate invitations" }] });
       yield* TestClock.adjust(Duration.seconds(1));
       yield* settled;
@@ -3826,7 +3725,6 @@ it.effect(
       assert.equal(last()?.listStatus, TASKS_READ.READY);
       assert.equal(last()?.tasks[0]?.name, "Teammate invitations, live");
 
-      // The row decodes again, and stands again.
       yield* listAnswers(service, { tasks: [planRow(INVITES, "Teammate invitations, again")] });
       yield* settled;
       assert.equal(last()?.live, HOST_LIVE.LIVE);
@@ -3866,7 +3764,6 @@ it.effect(
       const wholeReads = service.liveListReads;
       const toldBefore = told.length;
 
-      // The Mac woke: a resume and an unlock land together.
       yield* call(GATEWAY_METHOD.TASKS_RESYNC);
       yield* call(GATEWAY_METHOD.TASKS_RESYNC);
       yield* settled;
@@ -3883,7 +3780,6 @@ it.effect(
       );
       assert.equal(last()?.live, HOST_LIVE.LIVE);
 
-      // The connection comes back a moment after the wake, which may have read the list before the network was there.
       yield* call(GATEWAY_METHOD.TASKS_REGAINED);
       yield* settled;
       assert.equal(asked.length, before + 2, "a regain reads the list again");
@@ -3940,7 +3836,6 @@ it.effect(
         10,
       ]);
 
-      // A row that names no assignee is a task assigned to no one.
       yield* listAnswers(service, { tasks: [{ ...rowOfTask(invites), status: TASK_STATUS.DONE }] });
       assert.deepEqual(standing(), [
         TASK_STATUS.DONE,

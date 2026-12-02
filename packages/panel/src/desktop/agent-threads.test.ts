@@ -34,14 +34,6 @@ import {
 import { windowRouter } from "../testing/window-router.js";
 import { DesktopTasks } from "./desktop-tasks.js";
 
-/**
- * agent-threads.test.ts -- the dock over an agent's box opens the agent's
- * threads in its card, in its transcript's place: the Inbox's list of its
- * items alone beside the thread the dock names, the oldest waiting, or,
- * with none waiting on the reader, the latest changed; Escape gives the
- * card its transcript back. Synthetic throughout.
- */
-
 const TASK: Task = {
   id: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
   workspaceId: "workspace-personal",
@@ -65,7 +57,6 @@ const AGENT: AgentSummary = {
 
 const OTHER_AGENT = "4d2f1c7e-9a3b-4e8d-b1c6-2f7a8e9d0b13";
 
-/** An open item asking a decision, posted by `agentId` at `at`. */
 function item(id: string, agentId: string, title: string, at: number): InboxItem {
   return {
     id,
@@ -94,7 +85,6 @@ function item(id: string, agentId: string, title: string, at: number): InboxItem
   };
 }
 
-/** Two of the agent's threads, the older first, and another agent's on the same task. */
 const ITEMS: readonly InboxItem[] = [
   item("a1b2c3d4-0000-4000-8000-000000000001", AGENT.id, "Invite TTL", 10),
   item("a1b2c3d4-0000-4000-8000-000000000002", AGENT.id, "Which SMTP host?", 30),
@@ -103,7 +93,6 @@ const ITEMS: readonly InboxItem[] = [
 
 const roots: Root[] = [];
 
-/** The task's page over `tasks`, its agents' cards' threads held as the Tasks tab holds them. */
 function TaskPage({ tasks }: { tasks: TasksControl }): React.JSX.Element {
   const agentThreads = useAgentThreadViews();
 
@@ -118,7 +107,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The task's page on the agent's tab, wide enough for the list and the thread side by side; where it leaves for the window's Inbox; and which agent it says shows its threads, the latest last. */
 async function mount(
   items: readonly InboxItem[] = ITEMS,
   me?: string,

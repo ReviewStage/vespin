@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
 
-/**
- * new-workspace.test.ts -- New workspace's cards as the shell holds them: they open past the window's leave guard, and a sign-out puts them away for good.
- */
-
 import assert from "node:assert/strict";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { AppStateDelivery, AppStateSnapshot } from "@repo/host/app-state";
@@ -24,7 +20,6 @@ const SIGNED_OUT: AppStateSnapshot = { ...ADA, account: { status: ACCOUNT_STATUS
 
 const roots: Root[] = [];
 
-/** Each window hearing main's document, which a delivery reaches. */
 const listeners = new Set<(delivery: AppStateDelivery) => void>();
 
 beforeEach(() => {
@@ -46,7 +41,6 @@ afterEach(() => {
   });
 });
 
-/** Delivers `snapshot` as main's document at `version`, as main's push does. */
 async function deliver(snapshot: AppStateSnapshot, version: number): Promise<void> {
   act(() => {
     for (const heard of listeners) heard(deliveryOf({ ...snapshot, version }));
@@ -54,7 +48,6 @@ async function deliver(snapshot: AppStateSnapshot, version: number): Promise<voi
   await settleQueries();
 }
 
-/** The cards over the window's own leave guard, under a router standing on an automation. */
 function mount() {
   const held = windowRouter(createMemoryHistory({ initialEntries: ["/acme/automations"] }));
   let leave: PlaceLeave | undefined;

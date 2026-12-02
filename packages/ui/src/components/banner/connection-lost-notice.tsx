@@ -1,4 +1,3 @@
-/** connection-lost-notice.tsx -- the notice kept in a conversation where its agent lost the connection to the model's provider and waited for it. */
 import { connectionLostCaption, connectionLostWords } from "@repo/features/agent-notice-words";
 import type { ConnectionLostNotice as Notice } from "@repo/wire/ui-messages";
 import { GLYPH } from "../../icons/icons.js";

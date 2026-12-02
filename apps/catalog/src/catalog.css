@@ -13,6 +13,7 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "@repo/ui/tailwind/sources.css";
 @import "@repo/ui/tailwind/theme.css";
+@source "./";
 
 /* Note that the reset stands in the base layer, as the apps' does
    (`packages/panel/src/styles/base.css`), so a component that sets its own

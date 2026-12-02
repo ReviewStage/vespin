@@ -17,15 +17,6 @@ import {
   sandboxFirewall,
 } from "./sandbox-firewall.js";
 
-/**
- * A sandbox session's firewall as the service writes it, over Vercel's
- * network-policy write answering from a script and a database of the
- * test's own: each write carries what its writer names beside the swaps the
- * session's launch keeps, the kept launch holds no value in the clear, and a
- * placeholder swap matches its header at the placeholder.
- * Synthetic accounts, sessions, agents, and tokens throughout.
- */
-
 const REPOSITORY = "Acme/Relay";
 const WRITE_TOKEN = "ghs_write_fixture";
 const READ_TOKEN = "ghs_read_fixture";
@@ -33,20 +24,16 @@ const BEARER = "Bearer runner-bearer-fixture";
 const APP = { kind: GITHUB_ACCESS.APP } as const;
 const SERVICE_HOST = "app.service.test";
 
-/** Git's Basic credentials for an installation token, as GitHub takes them. */
 const basic = (token: string) =>
   `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
 
-/** The runner's bearer swapped in on our host for the placeholder its launch holds. */
 const BEARER_RULE = {
   headers: { authorization: "Bearer runner-placeholder-fixture" },
   set: { authorization: BEARER },
 };
 
-/** The write token on GitHub's two hosts. */
 const WRITE_RULE = { set: { authorization: basic(WRITE_TOKEN) } };
 
-/** The clone's read token on the repository's git endpoint alone. */
 const CLONE_RULE = {
   path: { startsWith: `/${REPOSITORY}.git/` },
   set: { authorization: basic(READ_TOKEN) },
@@ -55,7 +42,6 @@ const CLONE_RULE = {
 const write = { token: Redacted.make(WRITE_TOKEN), fullName: REPOSITORY, access: APP };
 const read = { token: Redacted.make(READ_TOKEN), fullName: REPOSITORY, access: APP };
 
-/** A swap on the host given, its placeholder and value as named. */
 const swapOf = (domain: string, placeholder: string, value: string) =>
   placeholderSwap({
     domain,
@@ -64,7 +50,6 @@ const swapOf = (domain: string, placeholder: string, value: string) =>
     value: Redacted.make(value),
   });
 
-/** A launch of the agent given holding the runner's bearer alone. */
 const bearerLaunch = (agentId: string) => ({
   agentId,
   swaps: new Map([
@@ -72,7 +57,6 @@ const bearerLaunch = (agentId: string) => ({
   ]),
 });
 
-/** A sandbox session of its own, in a sandbox of its own, of an agent of an account of its own. */
 const ownSession = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
   yield* Effect.flatMap(Database, (db) =>
@@ -90,7 +74,6 @@ const ownSession = Effect.gen(function* () {
   };
 });
 
-/** The sandbox as the scenario has it: the session's sandbox up in its run, each policy kept as it lands, in that order. */
 function standing(session: Effect.Success<typeof ownSession>) {
   const sandbox = memorySandbox();
   sandbox.stand({ name: session.name, running: session.sandboxSessionId });
