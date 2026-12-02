@@ -202,7 +202,7 @@ env:
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - tapOn: "Thumbs up"
 - extendedWaitUntil:
-    visible: "1 reacted with thumbs up"
+    visible: "Grace Hopper reacted with thumbs up"
     timeout: 10000
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Thumbs up"
@@ -210,7 +210,7 @@ env:
 - takeScreenshot: managers-chat-quick-row-unreacted
 - tapOn: "Thumbs up"
 - extendedWaitUntil:
-    visible: "You and 1 other reacted with thumbs up"
+    visible: "You and Grace Hopper reacted with thumbs up"
     timeout: 10000
 - waitForAnimationToEnd
 # Its ⋯ offers Change face… beside Settings…, opening the same picker over
