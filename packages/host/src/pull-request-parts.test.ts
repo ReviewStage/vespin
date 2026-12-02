@@ -484,6 +484,23 @@ it.effect(
     }),
 );
 
+it.effect("changed files read without their head are asked again as a new head is heard", () =>
+  Effect.gen(function* () {
+    const headless: RepositoryChangesAnswerView = {
+      pullRequest: { url: OWN, files: [], truncated: false },
+    };
+
+    const { parts, asked, live } = yield* repositorySubject(new Set(), { changes: headless });
+    yield* parts.hold({ part: PULL_REQUEST_PART.CHANGES, ...HELD });
+    yield* nextPoll;
+    asked.length = 0;
+
+    live.set({ moved: [movedRow(9, "e4f5a6b")] });
+    yield* nextPoll;
+    assert.deepEqual(asked, [PULL_REQUEST_PART.CHANGES]);
+  }),
+);
+
 it.effect(
   "the viewed marks hold every answer, so a read that fails after one landed takes the marks away",
   () =>

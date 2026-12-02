@@ -711,14 +711,15 @@ export function repositoryPullRequestParts(
       ),
     );
 
-    /** `head` heard as `key`'s, asking its changed files again where it is new and they were read at another; a head heard again asks nothing, so an answer that lags GitHub's head is asked once for it, not on every poll. */
+    /** `head` heard as `key`'s, asking its changed files again where it is new and they are not known to stand at it; a head heard again asks nothing, so an answer that lags GitHub's head is asked once for it, not on every poll. */
     const headHeard = (key: RepositoryPullRequestKey, head: string) =>
       Effect.suspend(() => {
         if (Option.getOrUndefined(MutableHashMap.get(heads, key)) === head) return Effect.void;
         MutableHashMap.set(heads, key, head);
-        const read = changesHeadOf(changes.rowsOf(key));
+        const held = changes.rowsOf(key);
 
-        return read === undefined || read === head
+        // Note that an answer that cannot say its head, as one read while GitHub's metadata failed, is asked again too, since it cannot confirm it stands at this one.
+        return held === undefined || changesHeadOf(held) === head
           ? Effect.void
           : changes.wake((other) => Equal.equals(other, key));
       });
