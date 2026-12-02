@@ -52,6 +52,7 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { standingToastWords } from "../testing/toast.js";
 import { ToastHost } from "../toast.js";
+import { appStateQuery } from "../use-app-state.js";
 import { ManagerChatTab, ManagerThreadTab } from "./manager-chat-tab.js";
 import { ThreadDoorsProvider } from "./manager-chat-threads.js";
 
@@ -206,6 +207,8 @@ async function drawChat(
     readonly threadMarksRefused?: () => boolean;
     /** The Manager chat threads the reader is in, as the threads read holds them as the page opens. */
     readonly threads?: readonly ManagerThreadView[];
+    /** Whether those threads are the page the device kept from an earlier launch, which the service has yet to answer over. */
+    readonly threadsKept?: boolean;
     /** The opened thread's mark as a card's press opened it, which that press read. */
     readonly openedMark?: NewLineMark;
     /** The workspace the page writes its links under, by slug; none where it hands down none. */
@@ -279,7 +282,14 @@ async function drawChat(
       },
       ...(held.threads === undefined
         ? undefined
-        : { [LIVE_READ.MANAGER_THREADS]: { [DEAN.userId]: { rows: { threads: held.threads } } } }),
+        : {
+            [LIVE_READ.MANAGER_THREADS]: {
+              [DEAN.userId]: {
+                rows: { threads: held.threads },
+                ...(held.threadsKept === true ? { kept: true } : undefined),
+              },
+            },
+          }),
     },
   );
 
@@ -900,6 +910,58 @@ test.each(THREAD_OPENINGS)(
     );
   },
 );
+
+test("a thread's tab opened over the threads page the device kept takes no New from its mark, but from the service's page once it answers", async () => {
+  const thread = [
+    row("first", 1, "On it."),
+    { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
+  ];
+
+  const [root, reply] = thread;
+  assert.ok(root !== undefined && reply !== undefined);
+
+  /** The thread as a threads page holds it, its reply read through where `read` says. */
+  const view = (read: boolean): ManagerThreadView => ({
+    agentId: MANAGER.id,
+    rootId: "first",
+    rootSeq: 1,
+    latestSeq: 2,
+    replyCount: 1,
+    managerTitle: null,
+    managerFace: null,
+    lastActivityAt: 2_000,
+    unread: !read,
+    readThrough: read ? 2_500 : 1_500,
+    markedUnread: false,
+    remindAt: null,
+    remindThrough: null,
+    root: { ...root, agentId: MANAGER.id },
+    replies: [{ ...reply, agentId: MANAGER.id }],
+    askedEarlier: [],
+  });
+
+  // The phone kept the reply unread; another device has since read it.
+  const { container } = await drawChat(thread, {
+    opened: "first",
+    alone: true,
+    threads: [view(false)],
+    threadsKept: true,
+  });
+
+  act(() => {
+    const client = testQueryClientNow();
+    const document = client.getQueryData(appStateQuery.queryKey) ?? assert.fail("a document");
+
+    client.setQueryData(appStateQuery.queryKey, {
+      ...document,
+      [LIVE_READ.MANAGER_THREADS]: { [DEAN.userId]: { rows: { threads: [view(true)] } } },
+    });
+    client.setQueryData(managerThreadsQuery(DEAN.userId).queryKey, { threads: [view(true)] });
+  });
+  await settleQueries();
+
+  assert.equal(newOver(container), undefined);
+});
 
 test("a chat the reader marked unread from their own last line opens with New over it", async () => {
   const { container } = await drawChat(

@@ -59,6 +59,7 @@ import { type MessageReminder, threadMessageReminder } from "@repo/features/inbo
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   CHAT_THREAD_LINE,
   type ChatAskResolve,
@@ -132,6 +133,7 @@ import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepPictureRead } from "../picture-query.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
+import { appStateQuery } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   ApprovalsProvider,
@@ -1625,6 +1627,13 @@ function useThreadNewLine({
     takenOpening?.();
   }, [takenOpening]);
 
+  // Note that the threads page the device kept from an earlier launch may hold a mark another device has since moved, so the line waits on the service's own page, as the phone's does.
+  const { data: threadsKept = false } = useQuery({
+    ...appStateQuery,
+    select: (state) =>
+      readerId !== undefined && state[LIVE_READ.MANAGER_THREADS][readerId]?.kept === true,
+  });
+
   const lines = replies.map((reply) => threadLineMessage(reply.message, readerId));
   const mark = stay.opened ?? held?.mark;
 
@@ -1636,7 +1645,7 @@ function useThreadNewLine({
   // Note that the line is taken as the thread is first drawn with its mark read, before the tab's first look moves that mark.
   const line = stay.holds.line(
     root,
-    shown && rootLine !== undefined && mark !== undefined,
+    shown && rootLine !== undefined && mark !== undefined && !threadsKept,
     mark === undefined ? null : paneNewLineOf([lines, delivered], mark),
   );
 
