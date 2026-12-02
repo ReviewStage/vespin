@@ -1,25 +1,14 @@
-/**
- * pty.ts -- a Vercel sandbox session's PTY reached by WebSocket: the socket opened under its minted token once its server answers healthy.
- *
- * The sandbox exposes no port of its own for its PTY; a caller pipes what it
- * needs over this one socket. The token is set on the address at the moment
- * of the open and goes nowhere else.
- */
-
 import { Duration, Effect, Redacted, Schedule, type Scope } from "effect";
 import type { HttpClient } from "effect/http";
 import { WebSocket } from "ws";
 import { type InteractiveShell, SANDBOX_CALL, SandboxUnavailable } from "../vocabulary.js";
 
 const PTY_CONNECT = {
-  /** How long the PTY's socket may take to open. */
   OPEN_TIMEOUT: Duration.seconds(10),
-  /** How many times the PTY server's health is asked before the socket opens, as Vercel's own CLI asks it. */
   HEALTH_RETRIES: 5,
   HEALTH_SPACING: Duration.millis(100),
 } as const;
 
-/** The PTY's socket opened under its minted token, once its server answers healthy, for the scope it is opened in; closing the scope closes it. */
 export function openPtySocket(
   shell: InteractiveShell,
   client: HttpClient.HttpClient,
