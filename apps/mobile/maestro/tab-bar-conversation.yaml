@@ -77,6 +77,10 @@ env:
       - waitForAnimationToEnd:
           timeout: 5000
       - tapOn: "More"
+      # Note that the menu settles before Select is tapped, because a tap while
+      # it still springs open lands on nothing, as it did on the iPhone Duo
+      # (as `select.yaml` waits since #11994).
+      - waitForAnimationToEnd
       - tapOn: "Select"
       - waitForAnimationToEnd:
           timeout: 5000
