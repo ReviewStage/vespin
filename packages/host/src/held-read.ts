@@ -74,17 +74,29 @@ export function heldValue<Value>(read: HeldRead<Value>): Value | undefined {
 /** A held read of an answer view (`answerView`): the answer it holds, or why it holds none. */
 export type HeldAnswer<View> = HeldRead<Exclude<View, { readonly failure: unknown }>>;
 
+/** An answer view's failure, with the facts of what failed beneath it where the service said. */
+interface AnswerFailure {
+  readonly failure: unknown;
+  readonly cause?: FailureFacts | undefined;
+}
+
 /**
  * What a held read of an answer view stands as to a screen: its answer, kept
  * or live, wherever it holds one; never read, failed, where the read holds
  * the service's failure in its place. Note that a fetch lays a failure only
  * where no answer stood before it (`keptOver`), so a failure held is a read
- * that never answered, the one state a screen offers Try again on.
+ * that never answered, the one state a screen offers Try again on, with
+ * what failed beneath it where the failure says, as `heldRead` carries it.
  */
 export function heldAnswer<View extends object>(read: HeldRead<View>): HeldAnswer<View> {
   if (!("value" in read)) return read;
 
-  if ("failure" in read.value) return NEVER_FAILED;
+  if ("failure" in read.value) {
+    // SAFETY: an answer view's failure is `answerView`'s failed shape, which carries its facts under `cause` where it says them.
+    const { cause } = read.value as AnswerFailure;
+
+    return cause === undefined ? NEVER_FAILED : { standing: HELD_STANDING.NEVER_FAILED, cause };
+  }
 
   // SAFETY: an answer view is its answer or a failure, and the failure was ruled out above.
   return read as HeldAnswer<View>;
