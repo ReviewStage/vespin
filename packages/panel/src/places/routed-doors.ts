@@ -26,6 +26,8 @@ import { taskLinkStep } from "@repo/features/link-grammar";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { useRouter } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { useAdminRoute } from "../admin/admin-route.js";
 import type { AdminView } from "../admin/routing.js";
 import { useAutomationsOpen } from "../automations-route.js";
@@ -38,6 +40,7 @@ import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import { useVersionHistoryExits } from "../version-history-route.js";
 import { useBoardRoute, usePersonRoute } from "../workspace-routes.js";
 import { useBackOr } from "./narrow-backs.js";
+import { ROUTED_PLACE, useWindowPlace } from "./routed-places.js";
 
 /** A way of landing that does nothing more than the move. */
 const NOTHING = (): void => undefined;
@@ -85,24 +88,61 @@ export function versionHistoryAddressOf(
 
 /** The listed workspace's Board: the press that opens it, and its read ahead of a press. */
 export interface BoardDoor {
-  /** Opens the listed workspace's Board; nothing while none is listed. */
+  /** Opens the listed workspace's Board; while none is listed yet, once one is, unless the window moves first. */
   readonly open: () => void;
   /** Reads the Board ahead of a press the pointer says is coming. */
   readonly preload: () => void;
 }
 
-/** The Board's doors, under the listed workspace as the tab stands. */
+/** A history move that leaves the place a press was made from: anything but a replace, which only names it anew, as Home's turn to the listed workspace does. */
+function movedOn(action: { readonly type: string }): boolean {
+  return action.type !== "REPLACE";
+}
+
+/**
+ * The Board's doors, under the listed workspace as the tab stands. Note that
+ * a press while the workspaces are still being read is held rather than
+ * dropped, and opens the Board once one is listed, so Tasks pressed over the
+ * loading sidebar never feels dead; the window moving on before then, by a
+ * push or a step back or forth, drops it, since the press was made for the
+ * place it left. Home standing at `/app`, under no workspace, is waited out: the
+ * tab turns it to the listed workspace's Home in the step's place as the
+ * workspace lands, after the effects of the parts under it, so the Board
+ * opens on the turn's draw rather than being turned away by it.
+ */
 export function useBoardDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace">): BoardDoor {
   const route = useBoardRoute();
+  const { history } = useRouter();
   const { placeLeave, workspace } = tasks;
+  const [held, hold] = useState(false);
+  const listed = workspace === undefined ? undefined : stepOf(workspace);
+  const here = useWindowPlace();
+  const homeUnnamed = here.place === ROUTED_PLACE.HOME && here.params.workspace === undefined;
+
+  // A held press is dropped by the window's first move on.
+  useEffect(() => {
+    if (!held) return undefined;
+
+    return history.subscribe(({ action }) => {
+      if (movedOn(action)) hold(false);
+    });
+  }, [held, history]);
+
+  // A held press opens the Board as soon as a workspace is listed.
+  useEffect(() => {
+    if (!held || listed === undefined || homeUnnamed) return;
+    hold(false);
+    route.onOpen(listed);
+  }, [held, listed, homeUnnamed]);
 
   return {
     open: () =>
       placeLeave.arrive(() => {
-        if (workspace !== undefined) route.onOpen(stepOf(workspace));
+        if (listed === undefined) hold(true);
+        else route.onOpen(listed);
       }, NOTHING),
     preload: () => {
-      if (workspace !== undefined) route.onPreload(stepOf(workspace));
+      if (listed !== undefined) route.onPreload(listed);
     },
   };
 }
