@@ -49,12 +49,14 @@
           "apps/mobile/maestro/tasks-headers.yaml",
           "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
+          "apps/mobile/src/stack-bar-menu.tsx",
           "apps/mobile/src/tasks/use-inline-description.ts",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/start-page.tsx",
           "packages/ui-native/src/thread-page.tsx",
           "packages/ui-native/src/transcript.tsx",
+          "packages/ui-native/src/use-side-rail.ts",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"
         ]
@@ -223,6 +225,21 @@
       "flows": ["notification-ask", "notification"]
     },
 
+    {
+      "paths": ["apps/mobile/src/stack-bar-menu.tsx", "packages/ui-native/src/use-side-rail.ts"],
+      "flows": [
+        "inbox",
+        "agent",
+        "managers",
+        "tasks",
+        "task-relations",
+        "automations",
+        "page-comment",
+        "pull-request",
+        "tasks-view",
+        "inbox-feed"
+      ]
+    },
     {
       "paths": [
         "apps/mobile/src/inbox/",
