@@ -322,11 +322,60 @@ run_suite() {
     return "$status"
 }
 
+# Prints, one a line, every process under the process `$1`, the deepest
+# first.
+descendants() {
+    local child
+    for child in $(pgrep -P "$1" || true); do
+        descendants "$child"
+        echo "$child"
+    done
+}
+
+# Waits up to half a minute for the process `$1` to end, and fails where it
+# still runs.
+outlived() {
+    for _ in {1..6}; do
+        kill -0 "$1" 2>/dev/null || return 1
+        sleep 5
+    done
+    kill -0 "$1" 2>/dev/null
+}
+
+# Stops the suite running as the process `$1` on the simulator `$2`, its
+# output under `$3`: Maestro and the `xcodebuild` that runs its driver on
+# that simulator are asked to stop, and where the suite still runs half a
+# minute later, every process under it but the `tee` keeping its console is
+# killed; the reboot after it stops the driver itself. Note that Maestro
+# outlived the ask: run 46871980527's iPad asked it at 13:03:54, and its JVM,
+# still waiting on the driver that hung, logged on to 13:10:36 and held the
+# suite until the job was canceled, so the rerun never began. Note too that
+# the `tee` is spared to drain the pipe, since the rerun reads the console
+# for the flows that already ran; where it still has not ended, it is killed
+# too and `$3/console-lost` written, which fails the lane (`rerun_hung`).
+stop_suite() {
+    pkill -f "maestro.*--udid $2" || true
+    pkill -f "xcodebuild.*$2" || true
+    outlived "$1" || return 0
+    echo "==> Maestro outlived the stop on $2; killing it" >&2
+    local pid console
+    console=$(pgrep -x -P "$1" tee || true)
+    for pid in $(descendants "$1"); do
+        [[ "$pid" == "$console" ]] || kill -KILL "$pid" 2>/dev/null || true
+    done
+    pkill -KILL -f "xcodebuild.*$2" || true
+    outlived "$1" || return 0
+    echo "==> the console of the suite on $2 never drained; killing it" >&2
+    : >"$3/console-lost"
+    for pid in $(descendants "$1"); do
+        kill -KILL "$pid" 2>/dev/null || true
+    done
+}
+
 # Watches the suite Maestro runs as the process `$1` on the simulator `$3`,
 # its output under `$2`, and stops it once it hangs (`MAESTRO_SILENT_SECONDS`
 # and `MAESTRO_FLOW_SECONDS`), naming the flow it hung in, as Maestro's log
-# names it, in `$2/hung`. Maestro and the `xcodebuild` that runs its driver on
-# that simulator are stopped; the reboot after it stops the driver itself.
+# names it, in `$2/hung`, and stops it (`stop_suite`).
 watch_suite() {
     local log="$2/debug/maestro.log" flow="" current started=$SECONDS quiet
     while kill -0 "$1" 2>/dev/null; do
@@ -341,9 +390,8 @@ watch_suite() {
         if grep -q 'Device became unreachable' "$log" ||
             ((quiet > MAESTRO_SILENT_SECONDS || SECONDS - started > MAESTRO_FLOW_SECONDS)); then
             printf '%s\n' "${flow#Running flow }" >"$2/hung"
-            echo "==> Maestro hung in ${flow#Running flow } on $3 (quiet ${quiet}s); stopping it" >&2
-            pkill -f "maestro.*--udid $3" || true
-            pkill -f "xcodebuild.*$3" || true
+            echo "==> Maestro hung in ${flow#Running flow } on $3 at $(date -u +%H:%M:%S), its log quiet ${quiet}s; stopping it" >&2
+            stop_suite "$1" "$3" "$2"
             return 0
         fi
     done
@@ -449,6 +497,10 @@ rerun_hung() {
     [[ -f "$2/hung" ]] || return 1
     local hung finished failed flow left=()
     hung=$(cat "$2/hung")
+    if [[ -f "$2/console-lost" ]]; then
+        echo "==> Maestro hung in $hung and its console was lost, so which flows ran is unknown; failing" >&2
+        return 1
+    fi
     finished=$(finished_flows "$2" 'Passed|Failed')
     failed=$(finished_flows "$2" 'Failed')
     while IFS= read -r flow; do
