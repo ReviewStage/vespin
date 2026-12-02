@@ -1,4 +1,3 @@
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -50,14 +49,12 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const row = useTaskRow(taskId);
 
-  // Note that the task's own read answers the task, which stands in the hand's place as a link-opened task's page draws it, or that it is gone; either ends the hand.
   const { data: ownRead } = useQuery({
     ...appStateQuery,
     select: (state: AppStateSnapshot) =>
       taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId]?.rows,
   });
 
-  // Whether the list held the task this session, on the page or in this sheet, kept in state set while rendering: a task it held and then dropped was deleted or moved out of reach, so its own read, which the host keeps after a delete, never stands in for it.
   const [listed, setListed] = useState(() => taskId !== undefined && taskListedOnce(taskId));
 
   if (!listed && row !== undefined) setListed(true);
@@ -78,7 +75,6 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
     if (taken !== undefined && handed === taken) handed = undefined;
   }, [taken]);
 
-  // Whether a row of the sheet's own took over from the hand, kept in state set while rendering, so a row later dropped, as a deleted task's is, never brings the hand back.
   const [retired, setRetired] = useState(false);
 
   if (!retired && (row !== undefined || ownTask !== undefined)) setRetired(true);
