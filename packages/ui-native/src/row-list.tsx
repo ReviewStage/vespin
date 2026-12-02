@@ -184,6 +184,19 @@ export const LIST_LOOK = {
 
 export type ListLook = (typeof LIST_LOOK)[keyof typeof LIST_LOOK];
 
+/**
+ * How a drag over a list takes the keyboard down: following the finger
+ * down off the screen while the rows scroll, as Mail's and Settings' results
+ * keep a search's keyboard up under a drag up, or at once as a drag starts,
+ * as a page whose own rows hold the field it raised puts it away.
+ */
+export const LIST_KEYBOARD = {
+  FOLLOWS_DRAG: "interactively",
+  GOES_ON_DRAG: "immediately",
+} as const;
+
+type ListKeyboard = (typeof LIST_KEYBOARD)[keyof typeof LIST_KEYBOARD];
+
 /** The look of the list a section stands in, so a page's section clears the grouped style's row fill; none outside a `RowList`, such as a form's. */
 const ListLookContext = createContext<ListLook | undefined>(undefined);
 
@@ -250,6 +263,14 @@ type RowListProps = {
   readonly holdsRows?: boolean | undefined;
   /** Whether a search field stands in the bar over it (`hideWhenScrolling` off), as a pull request's Find a file does, so its top edge is the system's hard one, which hides the rows scrolled under the field's glass where the soft one let their words show through in dark. */
   readonly searchStands?: boolean | undefined;
+  /**
+   * How a drag over it takes the keyboard down (`LIST_KEYBOARD`): following
+   * the finger where none is said, as a search's results do, or at once
+   * where a field in its own rows raised the keyboard, as a task's
+   * description does, so a drag of the page puts it away and leaves the
+   * field, as Notes' and Notion's editing ends with the keyboard.
+   */
+  readonly keyboard?: ListKeyboard | undefined;
   /**
    * The rows it lists, by their keys, first to last, newest first, where rows
    * land at its top while the reader reads further down, as a page of runs or
@@ -399,6 +420,7 @@ export function RowList({
   onChooseStart,
   holdsRows = false,
   searchStands = false,
+  keyboard = LIST_KEYBOARD.FOLLOWS_DRAG,
   newAbove,
   children,
 }: RowListProps) {
@@ -514,8 +536,8 @@ export function RowList({
         ...(sidebar ? [] : [rowMinHeight(ROW_MIN_HEIGHT)]),
         // Note that a page's sections stand as close as the system lets them, since its small headers already part them.
         ...(look === LIST_LOOK.DETAIL ? [listSectionSpacing("compact")] : []),
-        // Note that a drag lowers the keyboard a search raised as the finger takes it down, as Mail's and Settings' lists of results do, so a drag scrolls the rows rather than only lowering the keyboard.
-        scrollDismissesKeyboard("interactively"),
+        // Note that a drag lowers the keyboard a search raised as the finger takes it down, as Mail's and Settings' lists of results do, so a drag scrolls the rows rather than only lowering the keyboard; a page whose own field raised it puts it away as a drag starts (`keyboard`), since a drag up never reaches the keyboard and left the field holding it.
+        scrollDismissesKeyboard(keyboard),
         // Note that the rows scroll clear of a search field standing on the keyboard over the list's foot, as the system's search tabs' rows do, which the keyboard's own inset leaves behind the field.
         floatingFieldRoom(),
         // Note that the stack's bar follows the list, so a tab root's large title collapses as it scrolls. Its top edge effect is the system's automatic one, as the HIG asks: soft where nothing pins, and the more opaque edge under a plain list's pinned section header, which the system draws attached to the bar, as Contacts' and Music's are. A forced soft edge left a pinned header standing over the rows under it.

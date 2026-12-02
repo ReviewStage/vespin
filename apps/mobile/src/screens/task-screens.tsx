@@ -153,6 +153,7 @@ import {
   KIND_BADGE,
   LEAD_COLUMN,
   LINK_ROW_TONE,
+  LIST_KEYBOARD,
   LIST_LOOK,
   LinkRow,
   ListColumn,
@@ -3817,7 +3818,12 @@ function OverviewPage({
   };
 
   return (
-    <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={onRefresh}>
+    <RowList
+      look={LIST_LOOK.DETAIL}
+      onSelect={open}
+      onRefresh={onRefresh}
+      keyboard={LIST_KEYBOARD.GOES_ON_DRAG}
+    >
       <ListSection>
         <OverviewHead overview={overview} onUnderBar={onHeadUnderBar} />
       </ListSection>
