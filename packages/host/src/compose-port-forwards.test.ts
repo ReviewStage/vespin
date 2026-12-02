@@ -14,28 +14,15 @@ import { Base64 } from "effect/encoding";
 import { TestClock } from "effect/testing";
 import { composePortForwards, PORT_FORWARD } from "./compose-port-forwards.js";
 
-/**
- * A coding agent's cloud ports forwarded to the Mac's loopback, over a
- * service whose port reads answer from a script, a loopback whose taken
- * ports the test names, and a relay whose sockets the test drives, on the
- * test clock: a port taken locally is listened on at the next free one;
- * only the ports opened are forwarded, each following the reads, for one
- * agent at a time; and each
- * accepted connection is a channel on its port's tunnel, a closed tunnel
- * opened again by the next connection. Synthetic ids and bytes throughout.
- */
-
 const AGENT_ID = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 const OTHER_AGENT_ID = "1d2f3a4b-5c6d-4c6b-9e0a-8b3c7a1e2f4d";
 const encode = (text: string) => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
-/** Lets every fiber the last step woke run to its next wait. */
 const settle = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, {
   discard: true,
 });
 
-/** One accepted connection as a test drives it: what its far side sends pushed in, and what was written to it and whether it closed, kept. */
 const scriptedConnection = Effect.gen(function* () {
   const inbound = yield* Queue.unbounded<Uint8Array, Cause.Done>();
   const written: string[] = [];
@@ -57,32 +44,24 @@ const scriptedConnection = Effect.gen(function* () {
 
 type Told = { last?: unknown };
 
-/** A one-shot hold on the next read of the ports, where one is set. */
 type Hold = { next?: Deferred.Deferred<void> | undefined };
 
-/** The composer over the scripted service, loopback, and relay. */
 function subject(options: { taken?: number[] } = {}) {
   return Effect.gen(function* () {
     const ports = new Map<string, number[]>([[AGENT_ID, []]]);
-    /** What the service reads as serving each port, by agent. */
     const labels = new Map<string, { port: number; label: string }[]>();
     const stopped = new Set<string>();
-    /** The port the service reads as shared, by agent, with its link. */
     const shares = new Map<string, { port: number; url: string }>();
     const taken = new Set(options.taken);
-    /** A one-shot hold on the next read of the ports, its answer taken before it waits. */
     const hold: Hold = {};
-    /** Each listener standing, by the local port it holds: what it accepts. */
     const listeners = new Map<number, Queue.Queue<LoopbackConnection, Cause.Done>>();
 
-    /** Each relay socket opened, in order: its address, what the host sent on it, and its arrivals. */
     const tunnels: {
       url: string;
       sent: TerminalSocketFrame[];
       inbound: Queue.Queue<TerminalSocketArrival, Cause.Done>;
     }[] = [];
 
-    /** What the concern last told the windows of how forwarding stands. */
     const told: Told = {};
 
     const composer = yield* composePortForwards({
@@ -152,7 +131,6 @@ function subject(options: { taken?: number[] } = {}) {
           if (taken.has(port) || listeners.has(port)) return undefined;
           const accepted = yield* Queue.unbounded<LoopbackConnection, Cause.Done>();
           listeners.set(port, accepted);
-          // Note that a listener closes asynchronously, as `node:net`'s server.close does.
           yield* Effect.addFinalizer(() =>
             Effect.andThen(
               Effect.yieldNow,
@@ -165,30 +143,22 @@ function subject(options: { taken?: number[] } = {}) {
     }).pipe(Effect.provide(noNetwork));
 
     return {
-      /** One port forwarded or let go, as the panel's Open and its × ask it. */
       set: composer.acts.PORT_FORWARD_SET,
-      /** A port shared by link, or its link closed, as the panel's Share and its × ask it. */
       share: composer.acts.PORT_SHARE_SET,
-      /** The service closed the agent's link, as it closes one no one visited. */
       expire: (agentId: string) => void shares.delete(agentId),
-      /** A port shared by link through the service alone, as the popover's Share does before forwarding begins. */
       shareElsewhere: (agentId: string, port: number) =>
         void shares.set(agentId, { port, url: `https://sb-${port}.share.test` }),
-      /** The next read of the ports answers, then waits until the hold this returns is let go. */
       holdNextRead: Effect.gen(function* () {
         const held = yield* Deferred.make<void>();
         hold.next = held;
 
         return Deferred.succeed(held, undefined);
       }),
-      /** The port the service reads as shared for the agent, with its link. */
       shared: (agentId: string) => shares.get(agentId),
-      /** How forwarding stands, as the windows were last told. */
       told: () => told.last,
       composer,
       listeners,
       tunnels,
-      /** The ports the service reads in an agent's sandbox from now on. */
       serve: (agentId: string, listening: number[], served: Record<number, string> = {}) => {
         ports.set(agentId, listening);
         labels.set(
@@ -196,9 +166,7 @@ function subject(options: { taken?: number[] } = {}) {
           Object.entries(served).map(([port, label]) => ({ port: Number(port), label })),
         );
       },
-      /** The agent's sandbox stopped, as the service reads it from now on. */
       stop: (agentId: string) => void stopped.add(agentId),
-      /** A connection made to a local port, as a browser on the Mac would. */
       connect: (localPort: number, connection: LoopbackConnection) => {
         const listener = listeners.get(localPort);
         assert.ok(listener, `nothing listens on ${localPort}`);
@@ -209,7 +177,6 @@ function subject(options: { taken?: number[] } = {}) {
   });
 }
 
-/** A channel frame as the relay reads it, its bytes as text. */
 function readFrame(frame: TerminalSocketFrame) {
   assert.ok("text" in frame);
   const read = JSON.parse(frame.text);
@@ -256,7 +223,6 @@ it.effect("a shared port's link is told beside the ports until the service close
       ports: [{ port: 3000, localPort: 3000, state: PORT_FORWARD_STATE.LISTENING }],
     });
 
-    // The link went idle and the service closed it: the next look reads it gone.
     expire(AGENT_ID);
     yield* TestClock.adjust(PORT_FORWARD.LOOK_EVERY);
     yield* settle;
@@ -267,7 +233,6 @@ it.effect("a shared port's link is told beside the ports until the service close
       ports: [{ port: 3000, localPort: 3000, state: PORT_FORWARD_STATE.LISTENING }],
     });
 
-    // A link made through the service alone, as a Share begun before forwarding was, is read at the next look.
     shareElsewhere(AGENT_ID, 3000);
     yield* TestClock.adjust(PORT_FORWARD.LOOK_EVERY);
     yield* settle;
@@ -289,7 +254,6 @@ it.effect(
       serve(AGENT_ID, [3000, 5173]);
       serve(OTHER_AGENT_ID, [8080], { 8080: "storybook dev" });
 
-      // Opening 3000 forwards it alone, and the act answers with its local address at once.
       const opened = yield* set({ agentId: AGENT_ID, port: 3000, on: true });
       assert.deepEqual(opened, {
         on: true,
@@ -304,13 +268,11 @@ it.effect(
       yield* set({ agentId: AGENT_ID, port: 5173, on: true });
       assert.deepEqual([...listeners.keys()].sort(), [3000, 5173]);
 
-      // The server on 3000 stopped and one on 4000 started: the next read lets 3000 go and leaves 4000 unopened.
       serve(AGENT_ID, [4000, 5173]);
       yield* TestClock.adjust(PORT_FORWARD.LOOK_EVERY);
       yield* settle;
       assert.deepEqual([...listeners.keys()], [5173]);
 
-      // Opening another agent's port lets every port of the first go.
       yield* set({ agentId: OTHER_AGENT_ID, port: 8080, on: true });
       yield* settle;
       assert.deepEqual([...listeners.keys()], [8080]);
@@ -328,7 +290,6 @@ it.effect(
         ],
       });
 
-      // Letting its one port go turns the agent's forwarding off.
       yield* set({ agentId: OTHER_AGENT_ID, port: 8080, on: false });
       assert.deepEqual([...listeners.keys()], []);
       assert.equal(told(), null);
@@ -341,12 +302,10 @@ it.effect(
     Effect.gen(function* () {
       const { set, serve, listeners, told } = yield* subject();
 
-      // Nothing listens on 3000 yet: opening it forwards nothing and leaves the agent's forwarding off.
       const opened = yield* set({ agentId: AGENT_ID, port: 3000, on: true });
       assert.deepEqual(opened, { on: false, running: false, ports: [] });
       assert.equal(told(), null);
 
-      // Its server starts and it is opened, then the server stops: the next read lets it go and turns forwarding off.
       serve(AGENT_ID, [3000]);
       yield* set({ agentId: AGENT_ID, port: 3000, on: true });
       assert.deepEqual([...listeners.keys()], [3000]);
@@ -364,13 +323,11 @@ it.effect("an Open that slips in before a read's release keeps the port it forwa
     serve(AGENT_ID, [3000]);
     yield* set({ agentId: AGENT_ID, port: 3000, on: true });
 
-    // The server stops, and the next look reads that and waits while holding the turn.
     serve(AGENT_ID, []);
     const letGo = yield* holdNextRead;
     yield* TestClock.adjust(PORT_FORWARD.LOOK_EVERY);
     yield* settle;
 
-    // The server is back and Open asks for it before the look's release can run.
     serve(AGENT_ID, [3000]);
     const opened = yield* Effect.forkChild(set({ agentId: AGENT_ID, port: 3000, on: true }));
     yield* settle;
@@ -401,7 +358,6 @@ it.effect("forwarding is let go once a sandbox seen running stops", () =>
     assert.deepEqual([...listeners.keys()], []);
     assert.equal(told(), null);
 
-    // Another agent's port is opened, its sandbox stops, and Open is pressed again before the next look: that Open's own read lets it go.
     serve(OTHER_AGENT_ID, [4000]);
     yield* set({ agentId: OTHER_AGENT_ID, port: 4000, on: true });
     assert.deepEqual([...listeners.keys()], [4000]);
@@ -453,7 +409,6 @@ it.effect(
       yield* settle;
       assert.deepEqual(browser.written, ["HTTP/1.1 200 OK"]);
 
-      // The relay closed as idle: the connection it carried closes, and the listener stays for the next.
       yield* Queue.offer(tunnel.inbound, { close: TUNNEL_CLOSE.IDLE });
       yield* Queue.end(tunnel.inbound);
       yield* settle;
@@ -491,7 +446,6 @@ it.effect("two opens that interleave leave one agent's ports forwarded", () =>
     yield* set({ agentId: AGENT_ID, port: 3000, on: true });
     yield* settle;
 
-    // Two windows ask at once: the second must not slip in while the first lets the agent before go.
     yield* Effect.all(
       [
         set({ agentId: OTHER_AGENT_ID, port: 4000, on: true }),
