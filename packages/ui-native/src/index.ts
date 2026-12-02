@@ -451,7 +451,6 @@ export {
   FOOTER_TONE,
   type FooterTone,
   footerToneOf,
-  LIST_KEYBOARD,
   LIST_LOOK,
   type ListLook,
   ListSection,
