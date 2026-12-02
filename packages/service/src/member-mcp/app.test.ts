@@ -37,6 +37,7 @@ import {
   getTestDB,
   joinWorkspace,
   openAgentOnOwnTask,
+  openChiefOfStaff,
   openInboxItem,
   openTaskAgent,
   openWorkspace,
@@ -1905,6 +1906,31 @@ it.layer(getTestDB())("the member's inbox over a started agent", (it) => {
         );
         assert.equal(agentSessions.sent.length, before);
         assert.notEqual(Option.getOrThrow(yield* readAgent(owner, agent.id)).archivedAt, null);
+      }),
+  );
+
+  it.effect(
+    "an outside agent's delete_agent refuses the member's Chief of Staff, which stands",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, mcpFetch } = yield* openTask();
+        const chief = yield* openChiefOfStaff(owner, task.workspaceId);
+        const { client } = yield* connected(mcpFetch, owner, REVISION.MODERN);
+
+        const refused = decodeAnswer(
+          yield* Effect.promise(() =>
+            client.callTool({
+              name: MEMBER_MCP_TOOL.DELETE_AGENT,
+              arguments: { agentId: chief.id },
+            }),
+          ),
+        );
+
+        yield* Effect.promise(() => client.close());
+
+        assert.equal(refused.isError, true, refused.content[0].text);
+        assert.ok(refused.content[0].text.includes("Chief of Staff"), refused.content[0].text);
+        assert.ok(Option.isSome(yield* readAgent(owner, chief.id)), "the Chief of Staff stands");
       }),
   );
 

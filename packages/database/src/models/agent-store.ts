@@ -357,6 +357,8 @@ export type NewAgent = AgentPlace & {
   readonly kind?: AgentKind | undefined;
   /** The face a Manager's creator picked for it; the service's pick where none is named (`manager-faces.ts`), and none for a coder. */
   readonly face?: ManagerFace | undefined;
+  /** The part a Manager plays for the account that starts it (`MANAGER_ROLE`): its Chief of Staff, which serves that account; none for a shared Manager and a coder. */
+  readonly managerRole?: ManagerRole | undefined;
 };
 
 /** A repository a Start names for the agent beside its own: `owner/name` as reached, and the branch its checkout is cloned at, none for its default branch. */
@@ -758,6 +760,7 @@ const insertAgent = SqlSchema.findOne({
     machine: Schema.Literals(Object.values(AGENT_MACHINE)),
     deviceId: Schema.NullOr(Schema.String),
     permissionMode: agentPermissionModeSchema,
+    managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
     now: Schema.Date,
   }),
   Result: CommittedAgentRowSchema,
@@ -792,6 +795,9 @@ const insertAgent = SqlSchema.findOne({
           machine: write.machine,
           deviceId: write.deviceId,
           permissionMode: write.permissionMode,
+          managerRole: write.managerRole,
+          // Note that a Chief of Staff serves the account it is made under, and no other, so its owner and its member are one.
+          servesUserId: write.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? write.userId : null,
           idempotencyKey: write.idempotencyKey,
           createdAt: write.now,
         })
@@ -2600,6 +2606,7 @@ export function createAgent(
           machine: started.machine ?? AGENT_MACHINE.VERCEL,
           deviceId: started.deviceId ?? null,
           permissionMode: started.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
+          managerRole: started.managerRole ?? null,
           now,
         }).pipe(
           // An insert that returned no row is the database breaking its own contract, not an outcome.
