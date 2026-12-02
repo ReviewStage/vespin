@@ -86,6 +86,7 @@ import {
 } from "@repo/features/agent-wire";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Sandbox } from "@repo/sandbox";
 import { Clock, Effect, type Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
@@ -108,7 +109,7 @@ import {
   writeReceiptMiddleware,
 } from "../orpc/base.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
-import { archivedAgent, changedAgent, isChiefOfStaff } from "./agent-change.js";
+import { archivedAgent, changedAgent } from "./agent-change.js";
 import {
   clearedAgentById,
   deletedAgent,

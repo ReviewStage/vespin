@@ -47,9 +47,10 @@ import {
 import type { StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
-import { AGENT_ARCHIVER, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { AGENT_ARCHIVER } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { Data, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { recordServerEvent, SERVER_AGENT_SETTING, SERVER_EVENT } from "../events/server-events.js";
@@ -80,11 +81,6 @@ export interface AgentChanges {
   readonly permissionMode?: AgentPermissionMode | undefined;
   /** A Manager's face, as a member picked it; a coder wears none, so asking one of it finds no row. */
   readonly face?: ManagerFace | undefined;
-}
-
-/** Whether the agent is a member's Chief of Staff (`MANAGER_ROLE`), whose name is fixed and which is never archived; its face, model, and the rest change as any Manager's do. */
-export function isChiefOfStaff(agent: Pick<Agent, "managerRole">): boolean {
-  return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
 }
 
 /** A change that found no row to write: the agent left the account's reach as it was changed, which takes every change back. */

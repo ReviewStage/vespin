@@ -101,6 +101,7 @@ import {
   taskStatusSchema,
 } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Sandbox } from "@repo/sandbox";
 import { describeWire } from "@repo/wire/effect";
 import { isTextUIPart } from "ai";
@@ -131,7 +132,7 @@ import {
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 import { taskChangeAsked, taskChangeSettled, taskChangeWritten } from "../tasks/task-change.js";
 import { followerReadingsOf } from "../tasks/task-following.js";
-import { archivedAgent, changedAgent, isChiefOfStaff } from "./agent-change.js";
+import { archivedAgent, changedAgent } from "./agent-change.js";
 import { agentStarterName, startsFromAgent } from "./agent-reach.js";
 import { answerableAgents, answerableTaskIds, answerReachOf } from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue.js";

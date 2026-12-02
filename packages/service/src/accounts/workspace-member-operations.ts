@@ -32,10 +32,11 @@ import {
 import { workspaceOf } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { AGENT_ARCHIVER, AGENT_KIND } from "@repo/features/agent-wire";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { Effect, Option } from "effect";
-import { archivedAgent, isChiefOfStaff } from "../agents/agent-change.js";
+import { archivedAgent } from "../agents/agent-change.js";
 import { everyTurnStoppedByStarter } from "../agents/coder-host/stop.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { deploymentSandboxDeletes } from "../agents/session-sandboxes.js";
