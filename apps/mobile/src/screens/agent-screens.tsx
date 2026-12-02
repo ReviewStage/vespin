@@ -1564,6 +1564,9 @@ const AgentConversation = memo(function AgentConversation({
 
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
+  // Note that a Manager's box sends to its chat, which it reads from the agent's kind, so where the page reads its chat from the agent's own read, as while the task list's read failed, the box is handed that read's row too, never the list's missing one, which sent a Manager's message to its transcript.
+  const composerAgent = agent ?? (chat ? shown : undefined);
+
   // Note that no composer stands until the transcript is first read, or its read failed, so nothing typed goes to a conversation the reader can't yet see, and the spinner stands alone centered in the page, as Mail's and Messages' stand while a conversation opens; the foot still tells the dock its room, so the transcript lays out as it would.
   const composerBar = !composerStands ? (
     <LatestFoot />
@@ -1577,7 +1580,7 @@ const AgentConversation = memo(function AgentConversation({
       }
       pullRequest={pullRequests[0]}
       onOpenPullRequest={openPullRequest}
-      agent={agent}
+      agent={composerAgent}
       transcript={transcript}
       status={status}
       messageSent={approvals.messageSent}
