@@ -22,6 +22,15 @@ describe("liveActivityContentStateSchema", () => {
         },
         { id: "agent-2", title: "Resend invites", startedAt: 1_762_794_000_000 },
       ],
+      managers: [
+        {
+          id: "manager-1",
+          name: "Release desk",
+          face: { character: "cat", color: "teal", emoji: "🚀" },
+          working: 1,
+        },
+      ],
+      others: 1,
     });
 
     expect(JSON.parse(JSON.stringify(encoded))).toStrictEqual({
@@ -35,6 +44,15 @@ describe("liveActivityContentStateSchema", () => {
         },
         { id: "agent-2", title: "Resend invites", startedAt: 1762794000000 },
       ],
+      managers: [
+        {
+          id: "manager-1",
+          name: "Release desk",
+          face: { character: "cat", color: "teal", emoji: "🚀" },
+          working: 1,
+        },
+      ],
+      others: 1,
     });
   });
 });

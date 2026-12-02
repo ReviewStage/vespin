@@ -26,6 +26,7 @@ import {
   type LiveActivityContentState,
   liveActivityContentStateSchema,
 } from "@repo/features/live-activity-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { ACT_KIND } from "@repo/host/acts";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -39,13 +40,49 @@ import { type KeptPhone, liveActivityModule } from "./live-activity-module.js";
 const FIXTURE_TURN_AGES = { REFRESH: 94_000, ACTIVITIES: 612_000, INVITES: 8_000 } as const;
 
 /** The fixture's activity once none works, as the service's end leaves it: none running, none listed, and the working fixture's one ask still waiting, so both of the header's labels stand where they stood. */
-const FIXTURE_DONE_STATE: LiveActivityContentState = { running: 0, waiting: 1, agents: [] };
+const FIXTURE_DONE_STATE: LiveActivityContentState = {
+  running: 0,
+  waiting: 1,
+  agents: [],
+  managers: [],
+  others: 0,
+};
 
-/** The fixture's activity: three agents working and one ask waiting, the newest turn first, as of `now`. */
+/**
+ * The fixture's activity: five agents working and one ask waiting, the
+ * newest three listed, the newest turn first, as of `now`, under the inbox
+ * fixture's Managers in their faces, one wearing an emoji in its place, and
+ * one under none, so all four rows stand.
+ */
 function fixtureContentState(now: number): LiveActivityContentState {
   return {
-    running: 3,
+    running: 5,
     waiting: 1,
+    managers: [
+      {
+        id: "fixture-live-activity-release-manager",
+        name: "Release manager",
+        face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.BLUE },
+        working: 2,
+      },
+      {
+        id: "fixture-live-activity-docs-manager",
+        name: "Docs manager",
+        face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN },
+        working: 1,
+      },
+      {
+        id: "fixture-live-activity-triage-manager",
+        name: "Triage manager",
+        face: {
+          character: MANAGER_FACE_CHARACTER.GHOST,
+          color: MANAGER_FACE_COLOR.PURPLE,
+          emoji: "🧭",
+        },
+        working: 1,
+      },
+    ],
+    others: 1,
     agents: [
       {
         id: "fixture-live-activity-invites",

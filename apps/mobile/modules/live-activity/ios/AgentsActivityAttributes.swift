@@ -6,7 +6,8 @@
 // copies it beside the widget's Swift. The content state is the payload
 // `@repo/features/live-activity-wire` declares, key for key. Note that an
 // instant is epoch milliseconds, because ActivityKit decodes a `Date` as
-// seconds since 2001.
+// seconds since 2001. The Managers and the "Other agents" count are optional,
+// since an activity a service from before them started carries neither.
 
 import ActivityKit
 import Foundation
@@ -19,6 +20,10 @@ struct AgentsActivityAttributes: ActivityAttributes {
     var waiting: Int
     /// Up to three running agents, the newest turn first.
     var agents: [Agent]
+    /// The Managers the running agents work under, the busiest first; none from a service before them.
+    var managers: [Manager]?
+    /// How many of the running agents work under no Manager the member sees.
+    var others: Int?
   }
 
   struct Agent: Codable, Hashable, Identifiable {
@@ -28,5 +33,20 @@ struct AgentsActivityAttributes: ActivityAttributes {
     var startedAt: Double
 
     var turnStart: Date { Date(timeIntervalSince1970: startedAt / 1000) }
+  }
+
+  /// A Manager some of the running agents work under: its face, its name, and how many of them work.
+  struct Manager: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var face: Face
+    var working: Int
+  }
+
+  /// A Manager's face, as `@repo/features/manager-face` stores it: its character and color, and the emoji it wears in the character's place, if any. Note that its Lucide glyph, if any, is not read, since the widget holds none of the glyphs a face may wear, so such a face draws its character.
+  struct Face: Codable, Hashable {
+    var character: String
+    var color: String
+    var emoji: String?
   }
 }

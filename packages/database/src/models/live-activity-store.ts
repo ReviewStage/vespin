@@ -18,9 +18,13 @@
  * is the sweep's: the accounts with an activity standing, by id alone, the
  * longest unswept first and each row stamped as it is taken. What
  * the activity shows is read here too: the account's own agents, unarchived,
- * whose turn runs, the newest turn first.
+ * whose turn runs, the newest turn first, and the Manager each works under,
+ * as the account sees it.
  */
 
+import { AGENT_KIND } from "@repo/features/agent-wire";
+import { managerFaceSchema } from "@repo/features/manager-face";
+import { managerOfAgent } from "@repo/features/manager-of-agent";
 import { pushEnvironmentSchema, pushNotifySchema } from "@repo/features/push-device-wire";
 import { TURN_STATUS } from "@repo/wire";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
@@ -31,8 +35,10 @@ import { agentTable } from "../schemas/agent.js";
 import { liveActivity } from "../schemas/live-activity.js";
 import { pushDevice } from "../schemas/push-device.js";
 import { turns } from "../schemas/storage.js";
+import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { PushDeviceToken } from "./push-device-store.js";
+import { agentReachableBy } from "./workspace-store.js";
 
 type LiveActivityEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -71,6 +77,16 @@ const RunningAgentTurnSchema = Schema.Struct({
 });
 
 export type RunningAgentTurn = typeof RunningAgentTurnSchema.Type;
+
+/** A Manager one of the account's agents works under, as the account sees it: its id, the title and model it is named by, and its face. */
+const SeenManagerSchema = Schema.Struct({
+  id: Schema.String,
+  title: Schema.NullOr(Schema.String),
+  model: Schema.String,
+  face: managerFaceSchema,
+});
+
+export type SeenManager = typeof SeenManagerSchema.Type;
 
 /**
  * What a push records of the phone's activity: when it went, the state it
@@ -377,6 +393,57 @@ const findRunningAgentTurns = SqlSchema.findAll({
     ),
 });
 
+/** Where each of the account's agents named stands toward a Manager: what it is, its task's Manager, and the agent that started it. */
+const findAgentPlaces = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, agentIds: Schema.Array(Schema.String) }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    kind: Schema.String,
+    taskId: Schema.NullOr(Schema.String),
+    taskManagerId: Schema.NullOr(Schema.String),
+    startedByAgentId: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ userId, agentIds }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: agentTable.id,
+          kind: agentTable.kind,
+          taskId: agentTable.taskId,
+          taskManagerId: task.managerAgentId,
+          startedByAgentId: agentTable.startedByAgentId,
+        })
+        .from(agentTable)
+        .leftJoin(task, eq(task.id, agentTable.taskId))
+        .where(and(eq(agentTable.userId, userId), inArray(agentTable.id, [...agentIds]))),
+    ),
+});
+
+/** The Managers among the ids the account sees (`agentReachableBy`), archived or not, each with what draws it. */
+const findSeenManagers = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, agentIds: Schema.Array(Schema.String) }),
+  Result: SeenManagerSchema,
+  execute: ({ userId, agentIds }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: agentTable.id,
+          title: agentTable.title,
+          model: agentTable.model,
+          face: agentTable.face,
+        })
+        .from(agentTable)
+        .where(
+          and(
+            inArray(agentTable.id, [...agentIds]),
+            eq(agentTable.kind, AGENT_KIND.MANAGER),
+            isNotNull(agentTable.face),
+            agentReachableBy(userId),
+          ),
+        ),
+    ),
+});
+
 /**
  * A token ActivityKit handed the phone, registered for the account's phone
  * named by its device token and gateway, answering whether the account
@@ -495,6 +562,72 @@ export function listRunningAgentTurns(
   userId: string,
 ): LiveActivityEffect<readonly RunningAgentTurn[]> {
   return findRunningAgentTurns(userId);
+}
+
+/**
+ * The Manager each of the account's agents named works under, by the
+ * agent's id, as every surface places it (`managerOfAgent`): its task's
+ * Manager, else the Manager that started it, each only where the account
+ * sees it, so a Manager on a teammate's own GitHub token is none to them; a
+ * Manager is its own. An agent under none, or another account's, is left
+ * out.
+ */
+export function readAgentManagers(
+  userId: string,
+  agentIds: readonly string[],
+): LiveActivityEffect<ReadonlyMap<string, SeenManager>> {
+  return Effect.gen(function* () {
+    if (agentIds.length === 0) return new Map();
+    const places = yield* findAgentPlaces({ userId, agentIds });
+
+    const named = places.flatMap((place) =>
+      [
+        place.kind === AGENT_KIND.MANAGER ? place.id : null,
+        place.taskManagerId,
+        place.startedByAgentId,
+      ].filter((id): id is string => id !== null),
+    );
+
+    if (named.length === 0) return new Map();
+
+    const seen = new Map(
+      (yield* findSeenManagers({ userId, agentIds: [...new Set(named)] })).map((manager) => [
+        manager.id,
+        manager,
+      ]),
+    );
+
+    // Note that a task names its Manager only where the account sees it, as a task's own read does, so an unseen one leaves the agent to its starter.
+    const taskById = new Map(
+      places.flatMap((place) => {
+        const manager = place.taskManagerId === null ? undefined : seen.get(place.taskManagerId);
+
+        if (place.taskId === null || manager === undefined) return [];
+        const { id, title, model, face } = manager;
+
+        return [[place.taskId, { manager: { agentId: id, name: title ?? model, face } }] as const];
+      }),
+    );
+
+    const seenIds = new Set(seen.keys());
+
+    return new Map(
+      places.flatMap((place) => {
+        const managerId =
+          place.kind === AGENT_KIND.MANAGER
+            ? place.id
+            : managerOfAgent(
+                { taskId: place.taskId, startedByAgentId: place.startedByAgentId ?? undefined },
+                taskById,
+                seenIds,
+              );
+
+        const manager = managerId === undefined ? undefined : seen.get(managerId);
+
+        return manager === undefined ? [] : [[place.id, manager] as const];
+      }),
+    );
+  });
 }
 
 /**

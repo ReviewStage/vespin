@@ -6,9 +6,12 @@
  * (`refreshLiveActivity`): its content state is read afresh, how many of
  * their own unarchived agents have a turn running, short of
  * `LIVE_ACTIVITY_PUSH.LONGEST_TURN`, how many threads wait on
- * them as their badge counts them (`inboxWaitingCount`), and up to three of
+ * them as their badge counts them (`inboxWaitingCount`), up to three of
  * the running agents, the newest turn first, each with its name and when its
- * turn started. Note that no agent's current step is carried: it changed
+ * turn started, which builds from before Managers draw, and the Managers
+ * those agents work under (`readAgentManagers`), each with its face, its
+ * name, and how many of them work, the busiest first, and how many work
+ * under none the member sees, as "Other agents". Note that no agent's current step is carried: it changed
  * more often than Apple's push budget allows, so it stood stale, and it put
  * the work's words on a locked phone.
  * Each phone that registered its tokens is then pushed what it lacks: a
@@ -70,6 +73,7 @@ import {
   listLiveActivityPhones,
   listRunningAgentTurns,
   type RunningAgentTurn,
+  readAgentManagers,
   recordLiveActivityEnded,
   recordLiveActivityPushed,
   releaseLiveActivityStart,
@@ -79,6 +83,7 @@ import {
   LIVE_ACTIVITY_BOUNDS,
   type LiveActivityAgent,
   type LiveActivityContentState,
+  type LiveActivityManager,
 } from "@repo/features/live-activity-wire";
 import { agentName } from "@repo/features/model-label";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
@@ -129,7 +134,13 @@ const LIVE_ACTIVITY_PUSH = {
 } as const;
 
 /** The state an end to a phone set to never take a push carries: nothing of what ran after it was set so. */
-const NOTHING_SHOWN: LiveActivityContentState = { running: 0, waiting: 0, agents: [] };
+const NOTHING_SHOWN: LiveActivityContentState = {
+  running: 0,
+  waiting: 0,
+  agents: [],
+  managers: [],
+  others: 0,
+};
 
 /** What the start's alert says under the newest agent's name. */
 const START_ALERT_BODY = "Started working.";
@@ -166,6 +177,52 @@ function listedAgents(userId: string, running: readonly RunningAgentTurn[]) {
   });
 }
 
+/**
+ * The Managers the running agents work under, each a row with how many of
+ * them work under it, the busiest first, and how many work under none the
+ * member sees, which take one row of their own; a Manager past the rows is
+ * left out, its agents counted in the state's `running` alone.
+ */
+function managerRowsOf(userId: string, running: readonly RunningAgentTurn[]) {
+  return Effect.gen(function* () {
+    const managerOf = yield* readAgentManagers(
+      userId,
+      running.map((turn) => turn.agentId),
+    );
+
+    const rows = new Map<string, LiveActivityManager>();
+    let others = 0;
+
+    for (const turn of running) {
+      const manager = managerOf.get(turn.agentId);
+
+      if (manager === undefined) {
+        others += 1;
+        continue;
+      }
+
+      const row = rows.get(manager.id);
+      rows.set(
+        manager.id,
+        row === undefined
+          ? {
+              id: manager.id,
+              name: clipped(agentName(manager), LIVE_ACTIVITY_BOUNDS.MAX_TITLE_CHARS),
+              face: manager.face,
+              working: 1,
+            }
+          : { ...row, working: row.working + 1 },
+      );
+    }
+
+    const room = LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_ROWS - (others > 0 ? 1 : 0);
+    // Note that the sort is stable, so Managers as busy as each other keep the order of their newest turns.
+    const managers = [...rows.values()].sort((a, b) => b.working - a.working).slice(0, room);
+
+    return { managers, others };
+  });
+}
+
 /** The running turns the activity shows at `now`: those short of `LIVE_ACTIVITY_PUSH.LONGEST_TURN`, in the order given. */
 function shownOf(running: readonly RunningAgentTurn[], now: number): readonly RunningAgentTurn[] {
   const longest = Duration.toMillis(LIVE_ACTIVITY_PUSH.LONGEST_TURN);
@@ -173,7 +230,7 @@ function shownOf(running: readonly RunningAgentTurn[], now: number): readonly Ru
   return running.filter((turn) => now - turn.startedAt.getTime() < longest);
 }
 
-/** The member's activity as it now stands: how many agents run, how many threads wait on them, and the newest of the running agents. */
+/** The member's activity as it now stands: how many agents run, how many threads wait on them, the newest of the running agents, and the Managers they work under. */
 function contentStateOf(
   userId: string,
   now: number,
@@ -185,6 +242,7 @@ function contentStateOf(
       running: running.length,
       waiting: yield* inboxWaitingCount(userId, now),
       agents: running.length === 0 ? [] : yield* listedAgents(userId, running),
+      ...(yield* managerRowsOf(userId, running)),
     };
   });
 }
