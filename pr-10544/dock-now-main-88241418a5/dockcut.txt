@@ -1,5 +1,11 @@
-inbox-row #1: first change 792 ms, push start 1492 ms, settled 1942 ms after the stamp | open:drawn thread start 1750 (raw 1755) stand 2000 (raw 2181) busy 400 (raw 477)
-SUMMARY inbox-row push_start: median 1492, min 1492, max 1492 (n=1)
-SUMMARY inbox-row settled: median 1942, min 1942, max 1942 (n=1)
-SUMMARY inbox-row open:drawn rig_start_raw_ms: median 1755, min 1755, max 1755 (n=1)
-SUMMARY inbox-row open:drawn rig_stand_raw_ms: median 2181, min 2181, max 2181 (n=1)
+inbox-row #1: first change 1176 ms, push start 1776 ms, settled 2142 ms after the stamp | open:drawn thread start 1500 (raw 1576) stand 2000 (raw 2163) busy 400 (raw 424); open:drawn thread start 1000 (raw 1007) stand 1250 (raw 1393) busy 200 (raw 275); open:drawn thread start 300 (raw 341) stand 800 (raw 820) busy 100 (raw 138); open:drawn thread start 300 (raw 370) stand 800 (raw 852) busy 100 (raw 136); open:drawn thread start 300 (raw 371) stand 800 (raw 855) busy 100 (raw 166); open:drawn agent start 1750 (raw 1869) stand 1750 (raw 1870) busy 500 (raw 593)
+dock-inbox #1: first change -257 ms, push start 3060 ms, settled 3360 ms after the stamp | open:drawn none
+dock-pr #1: first change -307 ms, push start 2259 ms, settled 2526 ms after the stamp | open:drawn none
+SUMMARY inbox-row push_start: median 1776, min 1776, max 1776 (n=1)
+SUMMARY inbox-row settled: median 2142, min 2142, max 2142 (n=1)
+SUMMARY inbox-row open:drawn rig_start_raw_ms: median 689, min 341, max 1869 (n=6)
+SUMMARY inbox-row open:drawn rig_stand_raw_ms: median 1124, min 820, max 2163 (n=6)
+SUMMARY dock-inbox push_start: median 3060, min 3060, max 3060 (n=1)
+SUMMARY dock-inbox settled: median 3360, min 3360, max 3360 (n=1)
+SUMMARY dock-pr push_start: median 2259, min 2259, max 2259 (n=1)
+SUMMARY dock-pr settled: median 2526, min 2526, max 2526 (n=1)

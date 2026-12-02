@@ -1,31 +1,41 @@
-1796210759983 WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @2805c96b (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
-1796210760267 WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
-1796210760446 WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
-1796210778046 Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
-1796210778078  > Flow fdocknow
-1796210778104   > On Flow Complete
-1796210778636 Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=${FIXTURE}})...WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
-1796210778669 WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
-1796210778705 WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
-1796210778738 WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
-1796210783151  COMPLETED
-1796210790209 Assert that "Recorded the invite flow" is visible... COMPLETED
-1796210791202 Wait for animation to end within 5000 ms... COMPLETED
-1796210791255 Repeat 5 times...
-1796210792765   T:inbox-row... COMPLETED
-1796210810601   Assert that ".*walked the invite flow.*" is visible... FAILED
-1796210810682 Repeat 5 times... FAILED
-1796210810954 Set orientation PORTRAIT... COMPLETED
-1796210813009 
-1796210813035 Assertion is false: ".*walked the invite flow.*" is visible
-1796210813065 
-1796210813090 Assertion '".*walked the invite flow.*" is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
-1796210813117 
-1796210813141 Possible causes:
-1796210813166 - Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
-1796210813191 - Element may be temporarily unavailable due to loading state
-1796210813217 - This could be a real regression that needs to be addressed
-1796210813251 
-1796210813275 ==== Debug output (logs & screenshots) ====
-1796210813302 
-1796210813332 /Users/deanstratakos/vespin-ipad-agent/out/sjdocknow/dock/flow/2026-12-02_032600
+1796212600397 WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+1796212600932 WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+1796212601497 WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+1796212618188 Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+1796212618222  > Flow fdocknow
+1796212618256   > On Flow Complete
+1796212618849 Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=${FIXTURE}})...WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+1796212618911 WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
+1796212618975 WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+1796212619040 WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+1796212624581  COMPLETED
+1796212631563 Assert that "Recorded the invite flow" is visible... COMPLETED
+1796212632302 Wait for animation to end within 5000 ms... COMPLETED
+1796212632341 Repeat 5 times...
+1796212633599   T:inbox-row... COMPLETED
+1796212635328   Assert that ".*test plan I followed.*" is visible... COMPLETED
+1796212638020   Wait for animation to end within 3000 ms... COMPLETED
+1796212640507   T:back-from-thread... COMPLETED
+1796212640794   Assert that "Recorded the invite flow" is visible... COMPLETED
+1796212641342   Wait for animation to end within 3000 ms... COMPLETED
+1796212668648 Repeat 5 times... COMPLETED
+1796212670548 Launch app "dev.vespin.ios" (launch arguments: {fixture=${FIXTURE}, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5})... COMPLETED
+1796212677854 Assert that "Inbox, \d+ waiting" is visible... COMPLETED
+1796212678685 Wait for animation to end within 5000 ms... COMPLETED
+1796212678747 Repeat 5 times...
+1796212681898   T:dock-inbox... COMPLETED
+1796212682852   Assert that "Inbox, \d+ waiting" is not visible... COMPLETED
+1796212683387   Wait for animation to end within 3000 ms... COMPLETED
+1796212685611   T:back-from-dock-inbox... COMPLETED
+1796212685857   Assert that "Inbox, \d+ waiting" is visible... COMPLETED
+1796212686499   Wait for animation to end within 3000 ms... COMPLETED
+1796212713959 Repeat 5 times... COMPLETED
+1796212713985 Repeat 5 times...
+1796212716532   T:dock-pr... COMPLETED
+1796212716800   Assert that "Checks.*" is visible... COMPLETED
+1796212717334   Wait for animation to end within 3000 ms... COMPLETED
+1796212719403   T:back-from-dock-pr... COMPLETED
+1796212719644   Assert that "#128" is visible... COMPLETED
+1796212720266   Wait for animation to end within 3000 ms... COMPLETED
+1796212744644 Repeat 5 times... COMPLETED
+1796212744947 Set orientation PORTRAIT... COMPLETED

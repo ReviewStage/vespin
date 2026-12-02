@@ -2,22 +2,93 @@
  {
   "path": "inbox-row",
   "tap": 1,
-  "stamp_ms": 1796210792765,
-  "first_change_ms": 792,
-  "push_start_ms": 1492,
-  "settled_ms": 1942,
+  "stamp_ms": 1796212633599,
+  "first_change_ms": 1176,
+  "push_start_ms": 1776,
+  "settled_ms": 2142,
   "open_drawn": [
    {
     "surface": "thread",
     "open_order": "first",
-    "start_ms": 1750,
+    "start_ms": 1500,
     "stand_ms": 2000,
     "busy_ms": 400,
-    "rig_start_raw_ms": 1755,
-    "rig_stand_raw_ms": 2181,
-    "rig_busy_raw_ms": 477,
+    "rig_start_raw_ms": 1576,
+    "rig_stand_raw_ms": 2163,
+    "rig_busy_raw_ms": 424,
     "tap_ms": 0
+   },
+   {
+    "surface": "thread",
+    "open_order": "later",
+    "start_ms": 1000,
+    "stand_ms": 1250,
+    "busy_ms": 200,
+    "rig_start_raw_ms": 1007,
+    "rig_stand_raw_ms": 1393,
+    "rig_busy_raw_ms": 275,
+    "tap_ms": 0
+   },
+   {
+    "surface": "thread",
+    "open_order": "later",
+    "start_ms": 300,
+    "stand_ms": 800,
+    "busy_ms": 100,
+    "rig_start_raw_ms": 341,
+    "rig_stand_raw_ms": 820,
+    "rig_busy_raw_ms": 138,
+    "tap_ms": 0
+   },
+   {
+    "surface": "thread",
+    "open_order": "later",
+    "start_ms": 300,
+    "stand_ms": 800,
+    "busy_ms": 100,
+    "rig_start_raw_ms": 370,
+    "rig_stand_raw_ms": 852,
+    "rig_busy_raw_ms": 136,
+    "tap_ms": 0
+   },
+   {
+    "surface": "thread",
+    "open_order": "later",
+    "start_ms": 300,
+    "stand_ms": 800,
+    "busy_ms": 100,
+    "rig_start_raw_ms": 371,
+    "rig_stand_raw_ms": 855,
+    "rig_busy_raw_ms": 166,
+    "tap_ms": 0
+   },
+   {
+    "surface": "agent",
+    "open_order": "first",
+    "start_ms": 1750,
+    "stand_ms": 1750,
+    "busy_ms": 500,
+    "rig_start_raw_ms": 1869,
+    "rig_stand_raw_ms": 1870,
+    "rig_busy_raw_ms": 593,
+    "tap_ms": null
    }
   ]
+ },
+ {
+  "path": "dock-inbox",
+  "tap": 1,
+  "stamp_ms": 1796212681898,
+  "first_change_ms": -257,
+  "push_start_ms": 3060,
+  "settled_ms": 3360
+ },
+ {
+  "path": "dock-pr",
+  "tap": 1,
+  "stamp_ms": 1796212716532,
+  "first_change_ms": -307,
+  "push_start_ms": 2259,
+  "settled_ms": 2526
  }
 ]
