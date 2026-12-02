@@ -1,6 +1,7 @@
 // create-task.e2e.ts -- a member past setup, with no task, creates one from New task and sees it listed on the Tasks page and opened.
 
 import { expect, test } from "../support/signed-in.js";
+import { openTasksPage } from "../support/tasks-page.js";
 
 test.use({ memberAsk: { setupFinished: true } });
 
@@ -40,7 +41,7 @@ test("a member creates a task and sees it listed and opened", async ({ page, sig
   await expect(page).toHaveURL(/\/task\/\d+$/);
 
   await page.goto("/app");
-  await page.getByRole("button", { name: "Tasks", exact: true }).click();
+  await openTasksPage(page);
 
   await expect(listed).toHaveCount(1);
   await listed.click();
