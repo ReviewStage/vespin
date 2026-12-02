@@ -1,0 +1,10 @@
+-- jproflandF: main pinned to c74d9d495a: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 1a006cd97a
+== bundle PJjproflandF base 1a006cd97a6
+  built 1a006cd97a6 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+prof-F calibration: window 402x874, tasks-tab at 165,822, Launch checklist clear (bottom 724) after 1 swipes
+prof-F: run F (no AX client) t0 1796208358 pid 21376 scrolled-at-t 22 swipes 1 maestro entries 0 maestro procs 0 | window 60-180 s: main thread median 140 ms per 5 s (3% of a core), max 200, total 2.7 s of CPU over 19 intervals | | F-104 | 4% | 83 | 6 | 0 | 49 | 3 |
