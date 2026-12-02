@@ -71,7 +71,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { refusedShown, unreadShown } from "../failure-report.js";
+import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
 import { renameWrite } from "../rename-write.js";
 import { replayMaskedError } from "../settings/marks.js";
 import { MemorySection } from "../settings/memory-page.js";
@@ -79,7 +79,7 @@ import { usePhoneRoom } from "../stage-room.js";
 import { type AgentBox, useAgentBox } from "../tasks/agent-box.js";
 import { RENAME_FAILED, teammateStarter } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
-import { agentPageQueryOptions } from "../tasks/agent-reads.js";
+import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import { CHIP_PLACE, RepositoriesChip } from "../tasks/repository-chip.js";
 import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
@@ -541,7 +541,7 @@ export function useManagerSettingsDialog(
     >
       {section !== SECTION.GENERAL && unread ? (
         <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.AGENTS_READ)}
+          failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, agentPageFailure(read))}
           onRetry={() => void read.refetch()}
         >
           {WORDS.MANAGER_UNREAD}

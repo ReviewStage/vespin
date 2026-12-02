@@ -45,6 +45,7 @@ import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -334,7 +335,8 @@ export type ListScopes = {
 
 /**
  * A list's scopes as a row of the system's glass buttons, scrolling sideways
- * where they outrun the width, as Photos' search stands its scopes: the
+ * where they outrun the width and fading out at an end while more lies past
+ * it (`FadingScroll`), as Photos' search stands its scopes: the
  * chosen one filled in copper, as a picked option is, the rest clear glass
  * in the ink. Note that it is for a list whose scopes outrun a segmented
  * control's width, as a search's five do on an iPhone, where a segment cut
@@ -351,9 +353,7 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
   }, [shown, chosen]);
 
   return (
-    <ScrollView
-      axes="horizontal"
-      showsIndicators={false}
+    <FadingScroll
       modifiers={[accessibilityLabel(label), scrollPosition(shown, { anchor: "center" })]}
     >
       <HStack
@@ -389,7 +389,7 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
           </SwiftUIButton>
         ))}
       </HStack>
-    </ScrollView>
+    </FadingScroll>
   );
 }
 

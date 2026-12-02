@@ -66,6 +66,7 @@ import {
   joinWorkspace,
   leaveWorkspace,
   openHostedStoreTestDatabase,
+  openManagerAgent,
   openRunningTurn,
   openWorkspace,
   startTask,
@@ -3311,6 +3312,7 @@ test("create_task makes a task in the caller's workspace for the member the agen
     status: TASK_STATUS.TODO,
     priority: TASK_PRIORITY.NONE,
     assignee: null,
+    manager: null,
     name,
     repository: RELAY_FULL_NAME,
   });
@@ -3509,7 +3511,7 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
 });
 
-test("a Manager's create_task in a turn a teammate opened starts the task for them, assigned to them, its owner following nothing", async () => {
+test("a Manager's create_task in a turn a teammate opened starts the task for them, assigned to them and under the Manager, its owner following nothing", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const alice = agents.caller.userId;
   const bob = agents.teammates.userId;
@@ -3519,7 +3521,11 @@ test("a Manager's create_task in a turn a teammate opened starts the task for th
     Effect.gen(function* () {
       yield* (yield* Database)
         .update(agentTable)
-        .set({ kind: AGENT_KIND.MANAGER, taskId: null })
+        .set({
+          kind: AGENT_KIND.MANAGER,
+          taskId: null,
+          face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
+        })
         .where(eq(agentTable.id, manager.id));
       yield* openRunningTurn(manager, [{ member: bob }]);
     }),
@@ -3539,6 +3545,12 @@ test("a Manager's create_task in a turn a teammate opened starts the task for th
   assert.deepEqual(
     [stored.ownerId, stored.task.assignee?.userId, stored.task.origin],
     [bob, bob, { actor: DESCRIPTION_ACTOR.AGENT, agentId: manager.id }],
+  );
+  // A task a Manager makes naming no Manager is its own, and the answer names it by its agent link.
+  assert.equal(stored.task.manager?.agentId, manager.id);
+  assert.ok(
+    isWireString(made.task.manager) && made.task.manager.endsWith(`/agent/${manager.id})`),
+    JSON.stringify(made),
   );
   const followers = Option.getOrThrow(await database.run(listTaskFollowers(bob, made.task.id)));
   assert.deepEqual(
@@ -5680,6 +5692,99 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
   );
 });
 
+test("update_task puts a task under a Manager by its agent link, which read_task and list_tasks answer back unless the Manager is its starter's alone to see, and refuses any agent that is no Manager of the workspace", async () => {
+  const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const alice = agents.caller.userId;
+  const release = await database.run(openManagerAgent(alice, workspaceId));
+  const foreign = await database.run(openManagerAgent(alice, elsewhere));
+
+  const agentLink = (agentId: string) =>
+    `https://vespin.dev/workspace-${workspaceId}/agent/${agentId}`;
+
+  const taskOf = (answer: WireRecord) =>
+    isRecord(answer.task) ? answer.task : assert.fail(JSON.stringify(answer));
+
+  const put = taskOf(
+    await call(
+      AGENT_TOOL.UPDATE_TASK,
+      { taskId: tasks.invitations, manager: `[@Release](${agentLink(release.id)})` },
+      "call-put",
+    ),
+  );
+
+  assert.ok(
+    isWireString(put.manager) && put.manager.endsWith(`(${agentLink(release.id)})`),
+    JSON.stringify(put),
+  );
+  assert.equal(
+    Option.getOrThrow(await database.run(readTask(alice, tasks.invitations))).task.manager?.agentId,
+    release.id,
+  );
+
+  // The link a read hands back is the one a call may name.
+  assert.equal(
+    taskOf(await call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations })).manager,
+    put.manager,
+  );
+  const listed = await call(AGENT_TOOL.LIST_TASKS, {});
+  assert.ok(Array.isArray(listed.tasks), JSON.stringify(listed));
+  assert.deepEqual(
+    listed.tasks
+      .filter((each) => isRecord(each) && each.id === tasks.invitations)
+      .map((each) => (isRecord(each) ? each.manager : undefined)),
+    [put.manager],
+  );
+
+  // A coding agent, another workspace's Manager, and words naming no agent are each no Manager of this one.
+  for (const manager of [
+    agentLink(agents.teammates.id),
+    agentLink(foreign.id),
+    "Release, please",
+  ]) {
+    assert.deepEqual(await call(AGENT_TOOL.UPDATE_TASK, { taskId: tasks.invitations, manager }), {
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason: UPDATE_TASK_REFUSAL.NOT_MANAGER,
+    });
+  }
+
+  const cleared = await call(
+    AGENT_TOOL.UPDATE_TASK,
+    { taskId: tasks.invitations, manager: null },
+    "call-clear",
+  );
+
+  assert.deepEqual([cleared.already, taskOf(cleared).manager], [false, null]);
+
+  // A Manager reached through Alice's own GitHub token is hers to see, but not every teammate who reads this agent's transcript.
+  const own = await database.run(openManagerAgent(alice, workspaceId));
+  await database.run(
+    Effect.gen(function* () {
+      yield* (yield* Database)
+        .update(agentTable)
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: RELAY_FULL_NAME })
+        .where(eq(agentTable.id, own.id));
+    }),
+  );
+
+  const privately = await call(
+    AGENT_TOOL.UPDATE_TASK,
+    { taskId: tasks.invitations, manager: agentLink(own.id) },
+    "call-private",
+  );
+
+  assert.equal(taskOf(privately).manager, null, JSON.stringify(privately));
+  assert.equal(
+    taskOf(await call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations })).manager,
+    null,
+  );
+  assert.equal(
+    Option.getOrThrow(await database.run(readTask(alice, tasks.invitations))).task.manager?.agentId,
+    own.id,
+  );
+});
+
 test("list_workspace_members answers the members of the agent's own workspace alone, each by a mention link update_task takes as its assignee", async () => {
   const { workspaceId, plans, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -6366,5 +6471,141 @@ test("forget_memory is refused for a memory in another member's words where the 
   assert.deepEqual(
     (await database.run(listMemories(workspaceId))).map((each) => each.text),
     ["Deploys go out from main."],
+  );
+});
+
+/**
+ * A task of the account's reached on its own GitHub token, in the
+ * repository named, with an agent of the account's on it reached the same
+ * way: rows the account sees, but no teammate of its without that token.
+ */
+async function openTokenTask(userId: string, workspaceId: string, repository: string) {
+  const made = await database.run(
+    createTask(userId, {
+      organizationId: workspaceId,
+      name: `Acquisition talks in ${repository}`,
+      repository,
+      githubAccess: GITHUB_ACCESS.TOKEN,
+    }),
+  );
+
+  const agent = await agentOn(userId, made.id);
+  await database.run(
+    Effect.gen(function* () {
+      yield* (yield* Database)
+        .update(agentTable)
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository })
+        .where(eq(agentTable.id, agent.id));
+    }),
+  );
+
+  return { taskId: made.id, agent };
+}
+
+/** The ids a list answered under its key. */
+function listedIds(answer: WireRecord, key: string): readonly unknown[] {
+  const listed = answer[key];
+  assert.ok(Array.isArray(listed), JSON.stringify(answer));
+
+  return listed.map((each) => (isRecord(each) ? each.id : assert.fail(JSON.stringify(each))));
+}
+
+test("list_agents, read_agent, and read_agent_changes never name an agent its starter reached on their own GitHub token to an agent whose transcript every teammate reads, while an agent on that token's repository reads its siblings there", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const alice = agents.caller.userId;
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const hidden = await openTokenTask(alice, workspaceId, "acme/private");
+  const noAgent = { status: ACTION_RESULT_STATUS.REJECTED, reason: AGENT_TOOL_REFUSAL.NO_AGENT };
+
+  assert.deepEqual(listedIds(await call(AGENT_TOOL.LIST_AGENTS, {}), "agents"), [
+    agents.archived.id,
+    agents.teammates.id,
+  ]);
+  assert.deepEqual(await call(AGENT_TOOL.READ_AGENT, { agentId: hidden.agent.id }), noAgent);
+  assert.deepEqual(
+    await call(AGENT_TOOL.READ_AGENT_CHANGES, { agentId: hidden.agent.id }),
+    noAgent,
+  );
+
+  // Whoever reads the token agent's own transcript is Alice or reads acme/private, and so sees its sibling there.
+  const sibling = await openTokenTask(alice, workspaceId, "Acme/Private");
+  const inside = await peerCaller(hostOf(), hidden.agent, agentSessions.services);
+
+  assert.ok(
+    listedIds(await inside(AGENT_TOOL.LIST_AGENTS, {}), "agents").includes(sibling.agent.id),
+  );
+  assert.equal(
+    (await inside(AGENT_TOOL.READ_AGENT, { agentId: sibling.agent.id })).status,
+    ACTION_RESULT_STATUS.ACCEPTED,
+  );
+
+  // A caller reached through the App names none of them even on a task of that token, since the task may move back onto the App and open its transcript.
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db
+        .update(task)
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+        .where(eq(task.id, agents.caller.taskId)),
+    ),
+  );
+
+  const listed = listedIds(await call(AGENT_TOOL.LIST_AGENTS, {}), "agents");
+  assert.ok(!listed.includes(hidden.agent.id) && !listed.includes(sibling.agent.id));
+});
+
+test("list_tasks, read_task, read_page, and update_task's blocks never name a task its starter reached on their own GitHub token to an agent whose transcript every teammate reads, while an agent on it reads it and its repository's other tasks", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const alice = agents.caller.userId;
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const hidden = await openTokenTask(alice, workspaceId, "acme/private");
+  const elsewhere = await openTokenTask(alice, workspaceId, "acme/elsewhere");
+
+  const shown = Option.getOrThrow(
+    await database.run(
+      writePage(
+        alice,
+        taskPageOwner(hidden.taskId),
+        { title: "Terms", html: "<p>Offer</p>" },
+        { kind: PAGE_SHOWER.AGENT, agentId: hidden.agent.id },
+      ),
+    ),
+  );
+
+  const listed = listedIds(await call(AGENT_TOOL.LIST_TASKS, {}), "tasks");
+  assert.ok(listed.includes(tasks.invitations), JSON.stringify(listed));
+  assert.ok(!listed.includes(hidden.taskId) && !listed.includes(elsewhere.taskId));
+  assert.deepEqual(await call(AGENT_TOOL.READ_TASK, { taskId: hidden.taskId }), {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: READ_TASK_REFUSAL.NO_TASK,
+  });
+  assert.deepEqual(await call(AGENT_TOOL.READ_PAGE, { pageId: shown.id, version: "newest" }), {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: READ_PAGE_REFUSAL.NO_PAGE,
+  });
+
+  // A block on the token task stands, but neither the change's answer nor a read names it.
+  const blocked = await call(AGENT_TOOL.UPDATE_TASK, {
+    taskId: tasks.invitations,
+    blockedBy: { add: [hidden.taskId, tasks.billing] },
+  });
+
+  assert.ok(isRecord(blocked.task), JSON.stringify(blocked));
+  assert.deepEqual(listedIds(blocked.task, "blockedBy"), [tasks.billing]);
+  const read = await call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations });
+  assert.ok(isRecord(read.task), JSON.stringify(read));
+  assert.deepEqual(listedIds(read.task, "blockedBy"), [tasks.billing]);
+
+  // The token agent's own readers all see its task and that repository's others, but not another repository's.
+  const sibling = await openTokenTask(alice, workspaceId, "acme/private");
+  const inside = await peerCaller(hostOf(), hidden.agent, agentSessions.services);
+  const insideListed = listedIds(await inside(AGENT_TOOL.LIST_TASKS, {}), "tasks");
+
+  assert.ok(insideListed.includes(hidden.taskId) && insideListed.includes(sibling.taskId));
+  assert.ok(!insideListed.includes(elsewhere.taskId));
+  assert.equal(
+    (await inside(AGENT_TOOL.READ_TASK, { taskId: hidden.taskId })).status,
+    ACTION_RESULT_STATUS.ACCEPTED,
   );
 });

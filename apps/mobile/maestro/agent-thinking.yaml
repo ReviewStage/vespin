@@ -59,11 +59,15 @@ env:
       ELEMENT: "Thought Weighing a resend against a new invite"
       BESIDE: ${FLOATING_TABS}
 - tapOn: "Thought Weighing a resend against a new invite"
+# Note that the opened thought's words are one element taller than the
+# folded Duo's transcript (518 pt against some 500, run 46763338728), so
+# they are scrolled to until they show, never whole (`PARTIAL`).
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
       ELEMENT: ".*Keeping the row and replacing the link.*"
       BESIDE: ${FLOATING_TABS}
+      PARTIAL: "true"
 - assertNotVisible: "Reading the whole thought…"
 - waitForAnimationToEnd:
     timeout: 5000

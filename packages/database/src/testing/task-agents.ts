@@ -79,10 +79,10 @@ export const openAgentConversation = (userId: string, organizationId: string) =>
     return row.conversationId;
   });
 
-/** A Manager of the member's, standing on no task in a workspace of their own, started as the store starts one; the agent. */
-export const openManagerAgent = (userId: string) =>
+/** A Manager of the member's, standing on no task in the workspace named, else a workspace of their own, started as the store starts one; the agent. */
+export const openManagerAgent = (userId: string, workspace?: string) =>
   Effect.gen(function* () {
-    const workspaceId = yield* openWorkspace(userId);
+    const workspaceId = workspace ?? (yield* openWorkspace(userId));
 
     const started = yield* createAgent(userId, {
       taskId: null,

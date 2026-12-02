@@ -260,6 +260,27 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.equal(ended, RUNNER_ENDED.LEFT);
         const kept = yield* nextLaunch;
         assert.deepEqual([kept.session, kept.firstSequence], [AGY_SESSION, 12]);
+
+        // A remake on that drive that Vercel answers as gone in passing leaves no sandbox, and the
+        // turn's delivery again opens one on the drive it kept, so its own is resumed still.
+        sequence.next = 22;
+        yield* runnerTook(agent.id);
+        yield* runnerEnded({
+          target: { userId, conversationId: agent.conversationId },
+          sessionId: opened.sessionId,
+          sequence: 21,
+        }).pipe(Effect.provide(services(api)));
+        api.failCreate.remaining = 1;
+        yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "And the emails."));
+
+        const refused = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const remade = (yield* launchRead(api.commands.at(-1), readGeminiConfig)).config;
+        assert.ok(Result.isFailure(refused));
+        assert.equal(remade.session, AGY_SESSION);
       }),
   );
 

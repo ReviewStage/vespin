@@ -828,12 +828,20 @@ function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
   return sql`(${eq(row.access, GITHUB_ACCESS.APP)} or ${eq(row.owner, userId)} or ${readsRepository})`;
 }
 
-/** The condition that the account sees the coding agent row as its GitHub access allows (`seenThroughGitHub`), for a statement that gates its workspace already. */
-export function agentSeenBy(userId: string): SQL {
+/** The columns of an agent row its reach is read from: `agentTable`'s own, or an alias's. */
+interface AgentReachColumns {
+  readonly githubAccess: SQLWrapper;
+  readonly userId: SQLWrapper;
+  readonly repository: SQLWrapper;
+  readonly organizationId: SQLWrapper;
+}
+
+/** The condition that the account sees the coding agent row as its GitHub access allows (`seenThroughGitHub`), for a statement that gates its workspace already; `agent` names an alias's row in `agentTable`'s place. */
+export function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
   return seenThroughGitHub(userId, {
-    access: agentTable.githubAccess,
-    owner: agentTable.userId,
-    repository: agentTable.repository,
+    access: agent.githubAccess,
+    owner: agent.userId,
+    repository: agent.repository,
   });
 }
 
@@ -845,8 +853,8 @@ export function agentSeenBy(userId: string): SQL {
  * writes and reads by its id or its conversation, and its posts. What a
  * member, or another agent, reads or does to an agent keeps `agentVisibleTo`.
  */
-export function agentReachableBy(userId: string): SQL {
-  return sql`(${memberOfWorkspace(userId, agentTable.organizationId)} and ${agentSeenBy(userId)})`;
+export function agentReachableBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+  return sql`(${memberOfWorkspace(userId, agent.organizationId)} and ${agentSeenBy(userId, agent)})`;
 }
 
 /**

@@ -115,10 +115,12 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
   CHAT_THREAD_LINE,
+  type ChatAskResolve,
   type ChatThreadAsk,
   chatAskMessage,
   chatAskOf,
   chatAsksByMessage,
+  chatThreadAsk,
   chatThreadLines,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
@@ -223,6 +225,7 @@ import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import {
   AskAnswerMessage,
+  AskResolvedMessage,
   ChatThreadMessage,
   FEED_WRITER,
   FeedMessage,
@@ -1125,7 +1128,31 @@ function TaskThreadBody({
   // Note that a find open over the feed draws every reply, so it finds in those the card folds too.
   const finding = useFindOpen();
 
-  const [root, ...replies] = thread;
+  // Note that a member's resolve without an answer stands as its resolver's message, as an answer does, after the last message written by then, so its note is drawn with it rather than as a message of its own.
+  const resolves = useMemo(
+    () => (item === undefined ? [] : chatThreadAsk(item, thread).resolves),
+    [item, thread],
+  );
+
+  const drawnThread = useMemo(() => {
+    const notes = new Set(resolves.flatMap(({ note }) => (note === undefined ? [] : [note.id])));
+
+    return notes.size === 0 ? thread : thread.filter((each) => !notes.has(each.id));
+  }, [thread, resolves]);
+
+  const resolvedAfter = useMemo(() => {
+    const after = new Map<string, ChatAskResolve[]>();
+
+    for (const resolve of resolves) {
+      const stands = drawnThread.findLast((each) => each.createdAt <= resolve.at) ?? drawnThread[0];
+
+      if (stands !== undefined) after.set(stands.id, [...(after.get(stands.id) ?? []), resolve]);
+    }
+
+    return after;
+  }, [resolves, drawnThread]);
+
+  const [root, ...replies] = drawnThread;
   // Note that the card keeps the replies it drew while the feed stays open, so a reply landing adds under them rather than folding the oldest away.
   const latest = useShownReplies(row.id, item !== undefined && boxed, replies, false);
   const earlier = earlierOpen || finding ? [] : replies.slice(0, replies.length - latest.length);
@@ -1133,12 +1160,16 @@ function TaskThreadBody({
   const shown = replies.slice(earlier.length);
   const skipped = earlier.length;
 
-  // The keys of the messages drawn, first to last, as the thread's log counts those landing below its reader.
+  // The keys of the messages drawn, first to last, each resolve after the message it stands after, as the thread's log counts those landing below its reader.
   const keys = useMemo(() => {
-    const [first, ...rest] = thread;
+    const [first, ...rest] = drawnThread;
+    const drawn = first === undefined ? [] : [first, ...rest.slice(skipped)];
 
-    return first === undefined ? [] : [first.id, ...rest.slice(skipped).map((each) => each.id)];
-  }, [thread, skipped]);
+    return drawn.flatMap((each) => [
+      each.id,
+      ...(resolvedAfter.get(each.id) ?? []).map((resolve) => resolve.id),
+    ]);
+  }, [drawnThread, skipped, resolvedAfter]);
 
   // Note that New stands where it stood as the thread was first drawn for the reader, a card's as it first stood near the screen, so neither viewing it nor a reply landing later moves New or where its log stands.
   const line = useNewLine(
@@ -1213,7 +1244,16 @@ function TaskThreadBody({
       />
     );
 
-  const message = (each: InboxMessage) => lineOf(each.id, { kind: ITEM_LINE.HELD, message: each });
+  const message = (each: InboxMessage) => (
+    <>
+      {lineOf(each.id, { kind: ITEM_LINE.HELD, message: each })}
+      {item === undefined
+        ? null
+        : (resolvedAfter.get(each.id) ?? []).map((resolve) => (
+            <AskResolvedMessage key={resolve.id} item={item} resolve={resolve} images={images} />
+          ))}
+    </>
+  );
 
   if (item === undefined) return <>{frame(null, null, keys)}</>;
 
@@ -1525,7 +1565,7 @@ function managerCardLines(
   const threadAsks: ChatThreadAsk<InboxItem>[] = held.flatMap((message) => {
     const item = asks?.byMessage.get(message.id);
 
-    return item === undefined ? [] : [{ item, thread: item.thread ?? NO_MESSAGES }];
+    return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? NO_MESSAGES)];
   });
 
   const drawnIds = new Set(drawn.map((message) => message.id));
@@ -1535,6 +1575,18 @@ function managerCardLines(
 
   return chatThreadLines(drawn, threadAsks, held).filter((line) => {
     if (line.kind === CHAT_THREAD_LINE.CHAT) return true;
+
+    // Note that a resolve stands as an answer does, among the folded replies where it came before the first reply drawn, unless its ask stands on a message the card draws.
+    if (line.kind === CHAT_THREAD_LINE.RESOLVED) {
+      const asked = chatAskMessage(line.item);
+
+      return (
+        !folding ||
+        firstShown === undefined ||
+        line.resolve.at >= firstShown ||
+        (asked !== undefined && drawnIds.has(asked))
+      );
+    }
 
     // Note that a plain reply stands as its chat row, whose twin a folded row no longer names, so it is laid in only while written after every message drawn, its row not landed yet, which names it (`inboxMessageId`) and stands in its place.
     if (line.message.answers === undefined) return line.message.createdAt >= newest;
@@ -1790,6 +1842,17 @@ function ManagerThreadCard({
       <AgentPicturesProvider value={pictures}>
         <div ref={scope} className="contents">
           {managerCardLines(thread, asks).map((each) => {
+            if (each.kind === CHAT_THREAD_LINE.RESOLVED) {
+              return asks === undefined ? null : (
+                <AskResolvedMessage
+                  key={each.resolve.id}
+                  item={each.item}
+                  resolve={each.resolve}
+                  images={asks.inbox.images}
+                />
+              );
+            }
+
             if (each.kind === CHAT_THREAD_LINE.INBOX) {
               return asks === undefined ? null : (
                 <AskAnswerMessage

@@ -19,6 +19,7 @@ it.effect(
 
       const first = yield* Effect.forkChild(refresh());
       const second = yield* Effect.forkChild(refresh());
+      yield* Effect.repeat(Effect.yieldNow, { times: 5 });
       assert.equal(runs, 1);
 
       yield* Deferred.succeed(release, undefined);
@@ -27,6 +28,7 @@ it.effect(
       // A finished flight is over: the next ask holds the newly rotated token
       // and may start a refresh of its own.
       const third = yield* Effect.forkChild(refresh());
+      yield* Effect.repeat(Effect.yieldNow, { times: 5 });
       assert.equal(runs, 2);
       yield* Fiber.await(third);
     }),
