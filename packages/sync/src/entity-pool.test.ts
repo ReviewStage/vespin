@@ -282,7 +282,7 @@ it.effect(
 );
 
 it.effect(
-  "writes laid back from the store wait to be sent again however many there are, so laying them back sends none",
+  "writes laid back from the store wait to be sent again however many there are, so laying them back sends none, and a newer write on their row waits behind them",
   () =>
     Effect.gen(function* () {
       const sent: string[] = [];
@@ -310,9 +310,15 @@ it.effect(
       }));
 
       yield* pool.requeue(kept, [anyWrite(rename)]);
+      const sentLayingBack = [...sent];
+      // A newer rename of the same row, asked past the bound, waits behind them, so the oldest is sent again first rather than the newest ahead of it.
+      const answered = yield* pool.write(rename, "Triage newest");
+      yield* settled;
 
-      assert.deepEqual(sent, []);
-      assert.equal(pool.queued().length, QUEUE_BOUND + 1);
+      assert.deepEqual(sentLayingBack, []);
+      assert.equal(answered, "waits");
+      assert.deepEqual(sent, ["Triage 0"]);
+      assert.equal(pool.queued().length, QUEUE_BOUND + 2);
     }).pipe(Effect.scoped),
 );
 

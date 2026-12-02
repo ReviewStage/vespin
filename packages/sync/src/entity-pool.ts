@@ -63,7 +63,8 @@
  * start whose outcome its window draws does. At most `QUEUE_BOUND` wait;
  * past them a write unanswered is taken back, but for one laid back from the
  * store (`requeue`), which waits however many do, so laying them back sends
- * nothing. They are handed out to be
+ * nothing, and one asked behind a write still waiting on its keys, which
+ * waits behind it rather than going ahead. They are handed out to be
  * kept (`queued`) and laid back over the rows (`requeue`) in a form of the
  * declaration's own, which names nothing of how they are kept.
  *
@@ -642,6 +643,8 @@ type Retried = (typeof RETRIED)[keyof typeof RETRIED];
 /** One write waiting for the service: as it is kept, one more attempt of it, and its letting go. */
 interface Waiting {
   readonly entry: QueuedEntry;
+  /** The write's turn on its keys, so a later write on them can tell it still waits. */
+  readonly turn: Turn;
   readonly retried: Effect.Effect<Retried>;
   readonly letGo: Effect.Effect<void>;
 }
@@ -1617,6 +1620,7 @@ function written<Row extends object, Change, Input, Answer>(
 
         const waiting: Waiting = {
           entry: kept,
+          turn,
           retried: Effect.gen(function* () {
             // Note that the account is read again just before the send, because the session may move with no word to the pool, and a write is never carried under another's credential.
             if (queue.options?.holder?.() !== askedAs) {
@@ -1649,6 +1653,8 @@ function written<Row extends object, Change, Input, Answer>(
       });
 
     const room = () => queue.waiting.length < QUEUE_BOUND;
+    // Note that a write behind one still waiting on its keys never goes ahead of it, so the older is never sent again over the newer.
+    const behindWaiting = () => queue.waiting.some((each) => before.includes(each.turn));
 
     // Note that a kept write answers before its reads carry it, standing on in a fiber of the pool's; a refused one answers once it is taken back, on the service's word where it gave one; one unanswered that may wait answers at once that it waits, or, holding its caller, once it is sent again.
     return yield* Effect.uninterruptibleMask((restore) =>
@@ -1659,8 +1665,12 @@ function written<Row extends object, Change, Input, Answer>(
             ? restore(Deferred.await(heard))
             : Effect.succeed(waiting.queued(input));
 
-        // Note that a write laid back from the store waits past the bound too, so laying the store back, as a launch opens, never waits on a send.
-        if (plan !== undefined && entry !== undefined && (restored !== undefined || room())) {
+        // Note that a write laid back from the store waits past the bound too, so laying the store back, as a launch opens, never waits on a send, and so does one behind a write waiting on its keys.
+        if (
+          plan !== undefined &&
+          entry !== undefined &&
+          (restored !== undefined || behindWaiting() || room())
+        ) {
           if (restored !== undefined || queue.waiting.length > 0) {
             yield* drawnOn;
             yield* Deferred.succeed(turn.answered, undefined);
