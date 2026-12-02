@@ -1,8 +1,61 @@
 diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.js
-index 6799c8a61bff4607633196097da35c7a6975f0b6..759328206fa54776c5cce90525b99fe37e2f7a34 100644
+index 6799c8a61bff4607633196097da35c7a6975f0b6..65925e445a9dd41a847bc9bff075453bc7b05da6 100644
 --- a/dist/recyclerview/RecyclerView.js
 +++ b/dist/recyclerview/RecyclerView.js
-@@ -173,6 +173,8 @@ const RecyclerViewComponent = (props, ref) => {
+@@ -67,6 +67,22 @@ const RecyclerViewComponent = (props, ref) => {
+     // Hook to detect when scrolling reaches list bounds
+     const { checkBounds } = useBoundDetection(recyclerViewManager, scrollViewRef);
+     const isHorizontalRTL = I18nManager.isRTL && horizontal;
++    // The margin a list rendered from the bottom stands its items under while they fill less than its window, measured from where the first item stands without it.
++    const getBottomMargin = (measuredFirstItemOffset) => {
++        var _a;
++        const fromBottom = recyclerViewManager.getDataLength() > 0 &&
++            ((_a = recyclerViewManager.props.maintainVisibleContentPosition === null || recyclerViewManager.props.maintainVisibleContentPosition === void 0 ? void 0 : recyclerViewManager.props.maintainVisibleContentPosition.startRenderingFromBottom) !== null && _a !== void 0 ? _a : false);
++        if (!fromBottom || !recyclerViewManager.hasLayout()) {
++            return 0;
++        }
++        const windowSize = horizontal
++            ? recyclerViewManager.getWindowSize().width
++            : recyclerViewManager.getWindowSize().height;
++        const childContainerSize = horizontal
++            ? recyclerViewManager.getChildContainerDimensions().width
++            : recyclerViewManager.getChildContainerDimensions().height;
++        return Math.max(0, windowSize - childContainerSize - measuredFirstItemOffset);
++    };
+     /**
+      * Initialize the RecyclerView by measuring and setting up the window size
+      * This effect runs when the component mounts or when layout changes
+@@ -79,9 +95,12 @@ const RecyclerViewComponent = (props, ref) => {
+             containerViewSizeRef.current = outerViewSize;
+             // firstChildViewLayout is already relative to the outer container,
+             // so its x/y directly gives the first item offset.
+-            const firstItemOffset = horizontal
++            const measuredFirstItemOffset = horizontal
+                 ? firstChildViewLayout.x
+                 : firstChildViewLayout.y;
++            recyclerViewManager.measuredFirstItemOffset = measuredFirstItemOffset;
++            // Note that the margin a list rendered from the bottom stands its items under is counted in where its first item stands, since every scroll, visible item and offset correction is read from it: left out, a short list read its items a margin's height above where they stand, held the wrong one in place as one grew, and threw the reader past it.
++            const firstItemOffset = measuredFirstItemOffset + getBottomMargin(measuredFirstItemOffset);
+             // Update the RecyclerView manager with window dimensions
+             recyclerViewManager.updateLayoutParams({
+                 width: horizontal ? outerViewSize.width : firstChildViewLayout.width,
+@@ -125,7 +144,14 @@ const RecyclerViewComponent = (props, ref) => {
+         if (hasExceededMaxRendersWithoutCommit) {
+             console.warn(WarningMessages.exceededMaxRendersWithoutCommit);
+         }
+-        if (recyclerViewManager.modifyChildrenLayout(layoutInfo, (_a = data === null || data === void 0 ? void 0 : data.length) !== null && _a !== void 0 ? _a : 0) &&
++        const childrenLayoutModified = recyclerViewManager.modifyChildrenLayout(layoutInfo, (_a = data === null || data === void 0 ? void 0 : data.length) !== null && _a !== void 0 ? _a : 0);
++        // Note that the first item's offset is read again from the rows just measured, since a commit that draws the collection alone, as rows that grew in place do, never measures the list again, and would draw the new margin while the offset still counts the old one.
++        if (recyclerViewManager.measuredFirstItemOffset !== undefined) {
++            recyclerViewManager.firstItemOffset =
++                recyclerViewManager.measuredFirstItemOffset +
++                    getBottomMargin(recyclerViewManager.measuredFirstItemOffset);
++        }
++        if (childrenLayoutModified &&
+             !hasExceededMaxRendersWithoutCommit) {
+             // Trigger re-render if layout modifications were made
+             setRenderId((prev) => prev + 1);
+@@ -173,6 +199,8 @@ const RecyclerViewComponent = (props, ref) => {
              if (recyclerViewManager.updateScrollOffset(scrollOffset, velocity)) {
                  setRenderId((prev) => prev + 1);
              }
@@ -11,6 +64,27 @@ index 6799c8a61bff4607633196097da35c7a6975f0b6..759328206fa54776c5cce90525b99fe3
          });
          // Update sticky headers and check bounds
          (_a = stickyHeaderRef.current) === null || _a === void 0 ? void 0 : _a.reportScrollEvent(event.nativeEvent);
+@@ -360,18 +388,8 @@ const RecyclerViewComponent = (props, ref) => {
+                 renderHeader,
+                 !isHorizontalRTL && viewToMeasureBoundedSize,
+                 React.createElement(ViewHolderCollection, { viewHolderCollectionRef: viewHolderCollectionRef, data: data, horizontal: horizontal, renderStack: recyclerViewManager.getRenderStack(), getLayout: (index) => recyclerViewManager.getLayout(index), getAdjustmentMargin: () => {
+-                        if (!shouldRenderFromBottom || !recyclerViewManager.hasLayout()) {
+-                            return 0;
+-                        }
+-                        const windowSize = horizontal
+-                            ? recyclerViewManager.getWindowSize().width
+-                            : recyclerViewManager.getWindowSize().height;
+-                        const childContainerSize = horizontal
+-                            ? recyclerViewManager.getChildContainerDimensions().width
+-                            : recyclerViewManager.getChildContainerDimensions().height;
+-                        return Math.max(0, windowSize -
+-                            childContainerSize -
+-                            recyclerViewManager.firstItemOffset);
++                        var _a;
++                        return getBottomMargin((_a = recyclerViewManager.measuredFirstItemOffset) !== null && _a !== void 0 ? _a : recyclerViewManager.firstItemOffset);
+                     }, refHolder: refHolder, onSizeChanged: validateItemSize, renderItem: renderItem, extraData: extraData, onCommitLayoutEffect: () => {
+                         applyInitialScrollIndex();
+                         parentRecyclerViewContext === null || parentRecyclerViewContext === void 0 ? void 0 : parentRecyclerViewContext.unmarkChildLayoutAsPending(recyclerViewId);
 diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/RecyclerViewManager.js
 index 1aa651d9d985a36d3c6ef69f20407f51ca0e3e6f..5b22ffc1c5e18bcf71afc7e0734011b543231fbb 100644
 --- a/dist/recyclerview/RecyclerViewManager.js

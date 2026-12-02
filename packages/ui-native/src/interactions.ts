@@ -1,4 +1,4 @@
-// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's least row height, a list's rows held still as rows land above them, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
+// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's least row height, a list's rows held still as rows land above them, a list's rows scrolled clear of a search field on the keyboard, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
 
 import {
   createModifier,
@@ -17,6 +17,7 @@ const MODIFIER = {
   SIDE_MARGINS: "vespinSideMargins",
   ROW_MIN_HEIGHT: "vespinRowMinHeight",
   HOLDS_PLACE: "vespinHoldsPlace",
+  FLOATING_FIELD_ROOM: "vespinFloatingFieldRoom",
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
   DROP_LINK: "vespinDropLink",
@@ -42,12 +43,15 @@ export function cellFocusRingOff(): ModifierConfig {
  * compact screen, whose bar no SwiftUI modifier reaches. Note that a view
  * takes it whether or not it has a subtitle, an empty one drawing none,
  * since adding or removing a modifier redraws everything under the view.
+ * A stack's subtitle may stand in `inked` runs, some in an ink of their
+ * own, which a build without them draws as the plain `subtitle`.
  */
 export function barSubtitle(
   bar: BarKind,
   subtitle: string | undefined,
   leading = false,
   titleMark?: BarTitleMark,
+  inked: readonly InkedWords[] = [],
 ): ModifierConfig {
   if (bar === BAR_KIND.COLUMN)
     return createModifier(MODIFIER.COLUMN_SUBTITLE, { subtitle: subtitle ?? "", leading });
@@ -63,8 +67,14 @@ export function barSubtitle(
     titleEmojiFill: titleMark?.emoji?.fill ?? "",
     titleEmojiFillDark: titleMark?.emoji?.fillDark ?? "",
     titleEmojiEdge: titleMark?.emoji?.edge ?? "",
+    runs: inked.map((run) =>
+      run.ink === undefined ? { text: run.words } : { text: run.words, color: run.ink },
+    ),
   });
 }
+
+/** A run of a stack bar's subtitle: its words, and the ink they take where they take one of their own, the subtitle's own gray elsewhere. */
+export type InkedWords = { readonly words: string; readonly ink?: string | undefined };
 
 /** A picture of the asset catalog a stack's bar leads its title with, such as a Manager's face, `ROW_INSET.GUTTER` clear of the title it leads; an emoji on its disc in the picture's place where one is given, such as a Manager's emoji face. */
 export type BarTitleMark = {
@@ -83,12 +93,14 @@ export type BarTitleMark = {
 
 /**
  * A list the native stack's bar follows as it scrolls, so a tab root's large
- * title collapses into the bar as Mail's does, which UIKit never finds on
- * its own inside a hosting controller. Note that for a list it acts only
- * under a stack bar standing a large title, so every list may carry it, a
- * pushed page's and a split view's column standing as before; for a page's
- * own scroll (`inline`) it acts under an inline bar too, so the bar draws the
- * system's scroll edge over what scrolls under it.
+ * title collapses into the bar as Mail's does, and a search field standing
+ * in the bar (`hideWhenScrolling` off) stands over the list's top edge
+ * effect, which UIKit never finds on its own inside a hosting controller.
+ * Note that for a list it acts only under a stack bar standing a large title
+ * or a standing search field, so every list may carry it, a pushed page's
+ * plain bar, a field the bar tucks away, and a split view's column standing
+ * as before; for a page's own scroll (`inline`) it acts under an inline bar
+ * too, so the bar draws the system's scroll edge over what scrolls under it.
  */
 export function stackScrollEdge({
   inline = false,
@@ -119,6 +131,19 @@ export function rowMinHeight(height: number): ModifierConfig {
  */
 export function holdsPlace(): ModifierConfig {
   return createModifier(MODIFIER.HOLDS_PLACE, {});
+}
+
+/**
+ * A list whose rows scroll clear of a search field floating on the keyboard,
+ * as Apple's own search tabs' results do: while a search bar's field takes
+ * the keyboard's words standing on it over the list's foot, such as the
+ * Search tab's or a compact bar's integrated field, the room it takes above
+ * the keyboard's top is added to the list's bottom content and indicator
+ * margins, measured from UIKit's own frames, since SwiftUI insets a hosted
+ * list for the keyboard alone.
+ */
+export function floatingFieldRoom(): ModifierConfig {
+  return createModifier(MODIFIER.FLOATING_FIELD_ROOM, {});
 }
 
 /** A view dragged out as its link: another app takes it as a URL, and a place here that takes a link reads it back. */

@@ -138,6 +138,7 @@
     "./agent-runtime-models": "./src/agent-runtime-models.js",
     "./agent-tools": "./src/agent-tools.js",
     "./workspace-managers-model": "./src/workspace-managers-model.js",
+    "./dms-list-model": "./src/dms-list-model.js",
     "./workspace-tools-wire": "./src/workspace-tools-wire.js",
     "./agent-continue-model": "./src/agent-continue-model.js",
     "./agent-end-line": "./src/agent-end-line.js",
@@ -464,12 +465,12 @@
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-gfm": "3.1.0",
     "micromark-extension-gfm": "3.0.0",
-    "undici": "8.12.4",
+    "undici": "8.14.0",
     "ws": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@sentry/core": "11.7.0",
+    "@sentry/core": "11.9.0",
     "@types/mdast": "catalog:",
     "@types/node": "catalog:",
     "@types/ws": "catalog:",

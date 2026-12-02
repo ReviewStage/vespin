@@ -61,7 +61,7 @@ onFlowComplete:
           text: "Build teammate invitations"
           retryTapIfNoChange: false
       - extendedWaitUntil:
-          visible: "Add a way to resend an invite that expired."
+          visible: "Waiting for approval"
           timeout: 30000
       - waitForAnimationToEnd:
           timeout: 5000
@@ -80,7 +80,7 @@ onFlowComplete:
           text: "Build teammate invitations"
           retryTapIfNoChange: false
       - extendedWaitUntil:
-          visible: "Add a way to resend an invite that expired."
+          visible: "Waiting for approval"
           timeout: 30000
       - assertNotVisible: "Ready to merge"
       - tapOn:

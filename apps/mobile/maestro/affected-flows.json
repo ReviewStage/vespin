@@ -31,19 +31,25 @@
         "name": "iPhone Duo@27.2",
         "flows": ["duo-"],
         "paths": [
+          "apps/mobile/maestro/agent.yaml",
           "apps/mobile/maestro/agent-thinking.yaml",
           "apps/mobile/maestro/answer.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
+          "apps/mobile/maestro/page-comment.yaml",
+          "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
           "apps/mobile/maestro/subflows/inbox-scope.yaml",
           "apps/mobile/maestro/tasks.yaml",
+          "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
           "apps/mobile/src/stack-bar-menu.tsx",
+          "apps/mobile/src/tasks/use-inline-description.ts",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/thread-page.tsx",
+          "packages/ui-native/src/transcript.tsx",
           "packages/ui-native/src/use-side-rail.ts",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"
@@ -53,25 +59,33 @@
         "name": "iPad Pro 11-inch (M5)@27.2",
         "flows": ["ipad-", "sidebar", "portrait-detail"],
         "paths": [
+          "apps/mobile/maestro/compose.yaml",
+          "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
+          "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",
           "apps/mobile/maestro/subflows/tab.yaml",
+          "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/modules/menu-commands/",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
           "apps/mobile/src/app/(app)/_layout.tsx",
           "apps/mobile/src/app/_layout.tsx",
           "apps/mobile/src/menu-commands/",
+          "apps/mobile/src/screens/agent-screens.tsx",
           "apps/mobile/src/screens/app-sidebar.tsx",
           "apps/mobile/src/screens/place-columns.tsx",
+          "apps/mobile/src/screens/task-screens.tsx",
           "apps/mobile/src/sheet-stack.tsx",
           "apps/mobile/src/sidebar-",
           "apps/mobile/src/split-",
           "apps/mobile/src/stack-column-bar.tsx",
           "apps/mobile/src/surface-open.ts",
           "apps/mobile/src/tab-",
+          "packages/ui-native/src/dock-chips.tsx",
+          "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
           "packages/ui-native/src/thread-page.tsx",
@@ -98,7 +112,19 @@
       ],
       "flows": []
     },
-
+    {
+      "paths": ["apps/mobile/scripts/simulator-screenshots.sh"],
+      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/tab-stack.tsx",
+        "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
+        "apps/mobile/maestro/tab-bar-conversation.yaml",
+        "patches/react-native-screens"
+      ],
+      "flows": ["tab-bar-conversation", "navigation", "select", "transcript-open"]
+    },
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/",
@@ -224,7 +250,7 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": ["inbox-feed", "inbox-feed-large"]
+      "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus"]
     },
     {
       "paths": [
@@ -253,12 +279,15 @@
         "apps/mobile/src/tasks/",
         "apps/mobile/src/app/(app)/(tabs)/(tasks)/",
         "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/tasks/page",
-        "apps/mobile/src/screens/task-screens.tsx",
         "apps/mobile/src/screens/task-missing.tsx",
         "apps/mobile/src/sidebar-tasks.ts",
         "packages/ui-native/src/task-row"
       ],
       "flows": ["tasks", "tasks-headers"]
+    },
+    {
+      "paths": ["apps/mobile/src/screens/task-screens.tsx"],
+      "flows": ["tasks", "tasks-headers", "search"]
     },
     {
       "paths": [
@@ -362,10 +391,11 @@
         "apps/mobile/src/screens/worker-screens.tsx",
         "packages/ui-native/src/transcript",
         "packages/ui-native/src/conversation-rows.tsx",
+        "patches/@shopify__flash-list",
         "packages/ui-native/src/message-row.tsx",
         "packages/ui-native/src/turn-end-line.tsx"
       ],
-      "flows": ["agent", "transcript-open", "transcript-switch"]
+      "flows": ["agent", "agent-description", "transcript-open", "transcript-switch"]
     },
     {
       "paths": [
@@ -417,6 +447,15 @@
         "packages/ui-native/src/channel-row.tsx"
       ],
       "flows": ["managers", "manager-thread", "manager-chat-dock"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/app/(app)/(tabs)/(dms)/",
+        "apps/mobile/src/screens/dms-screens.tsx",
+        "apps/mobile/src/agents/use-dms.ts",
+        "packages/features/src/dms-list-model.ts"
+      ],
+      "flows": ["managers"]
     },
     {
       "paths": [
@@ -473,6 +512,7 @@
         "apps/mobile/src/screens/pull-request-",
         "packages/ui-native/src/pull-request-",
         "packages/ui-native/src/review-sheet.tsx",
+        "packages/host/src/fixture-pull-requests.ts",
         "packages/ui-native/src/changed-file-row.tsx"
       ],
       "flows": ["pull-request", "pull-request-files"]
@@ -531,7 +571,7 @@
         "apps/mobile/modules/live-activity/",
         "apps/mobile/live-activity/"
       ],
-      "flows": ["live-activity"]
+      "flows": ["live-activity", "live-activity-one"]
     },
     {
       "paths": [
@@ -543,7 +583,7 @@
         "apps/mobile/src/tab-",
         "packages/ui-native/src/split-view.tsx"
       ],
-      "flows": ["navigation", "portrait-detail", "related", "sidebar"]
+      "flows": ["navigation", "portrait-detail", "related", "sidebar", "inbox-off"]
     },
     {
       "paths": [
@@ -553,7 +593,20 @@
         "packages/ui-native/src/selection-ink.ts",
         "packages/ui-native/src/workspace-switcher.tsx"
       ],
-      "flows": ["sidebar", "skeleton", "navigation", "transcript-open"]
+      "flows": ["sidebar", "skeleton", "navigation", "transcript-open", "share-page"]
+    },
+    {
+      "paths": ["patches/@expo__ui@"],
+      "flows": [
+        "lists-new-above",
+        "inbox-feed-landing-focus",
+        "share-page",
+        "select",
+        "sidebar",
+        "skeleton",
+        "navigation",
+        "transcript-open"
+      ]
     },
     {
       "paths": [
@@ -565,11 +618,19 @@
     },
     {
       "paths": [
+        "apps/mobile/modules/native-interactions/",
+        "packages/ui-native/src/interactions.ts"
+      ],
+      "flows": ["skeleton", "navigation", "transcript-open", "large-titles", "settings-memory"]
+    },
+    {
+      "paths": [
         "packages/ui-native/src/accessibility.ts",
+        "packages/ui-native/src/column-width-model.ts",
         "packages/ui-native/src/font.ts",
         "packages/ui-native/src/text.tsx"
       ],
-      "flows": ["accessibility", "accessibility-ax3"]
+      "flows": ["accessibility", "accessibility-ax3", "ipad-accessibility"]
     }
   ]
 }

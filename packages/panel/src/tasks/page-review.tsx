@@ -4,6 +4,7 @@ import {
   DESCRIPTION_COMMENT_BOUNDS,
   type DescriptionCommentStart,
 } from "@repo/features/description-comment-wire";
+import { REVIEW_SUBMIT_WORDS } from "@repo/features/pull-request-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { IRREVERSIBLE_WORDS } from "@repo/features/words";
 import {
@@ -84,7 +85,7 @@ function reviewPressWords(lead: string): ReviewWords {
     lead: (count) =>
       count === 0 ? lead : `${lead} ${REVIEW_PANEL_WORDS.pending(count)} will be sent together.`,
     body: REVIEW_PANEL_WORDS.BODY,
-    placeholder: "Leave a summary comment (optional)",
+    placeholder: REVIEW_SUBMIT_WORDS.OPTIONAL_PLACEHOLDER,
     send: "Send review",
     sending: "Sending review",
   };

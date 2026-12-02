@@ -216,6 +216,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   CHECKS_MS: "checks_ms",
   CONVERSATION_MS: "conversation_ms",
   HEADING_FROM: "heading_from",
+  OPENED_FROM: "opened_from",
   /** How long the JS thread stood behind an input, on a rung of `productLagMilliseconds`: a tap's own (`tap:lag`), or a stretch of keys' 95th percentile (`key:lag`). */
   LAG_MS: "lag_ms",
   /** The longest a key of a stretch waited on the JS thread, on a rung of `productLagMilliseconds` (`key:lag`). */
@@ -362,6 +363,8 @@ export const PRODUCT_SURFACE = {
   MERGE_QUEUE: "merge_queue",
   /** The iOS app's Search tab, its field over what it finds. */
   SEARCH: "search",
+  /** The iOS app's DMs tab, its list of the reader's Managers and agents. */
+  DMS: "dms",
 } as const;
 
 export type ProductSurface = (typeof PRODUCT_SURFACE)[keyof typeof PRODUCT_SURFACE];
@@ -789,6 +792,47 @@ export function productResumeCounted(leftAt: number, launchWindowEnd: number): b
   return leftAt >= launchWindowEnd;
 }
 
+/** A long task the JavaScript thread ran, as React Native reports one (`longtask`): when it began and how long it ran, in milliseconds on the performance clock. */
+export interface ProductLongTask {
+  readonly startTime: number;
+  readonly duration: number;
+}
+
+/** A return's window on the performance clock: from the moment the app came back to the moment its count ends, and the moment the app came back from its next trip away where it already has. */
+export interface ProductReturnWindow {
+  readonly from: number;
+  readonly to: number;
+  readonly cameBack?: number | undefined;
+}
+
+/**
+ * What `tasks` held the JavaScript thread for over a return's `window`: each
+ * task begun within it. Note that a task still running as the app came back
+ * from its next trip away (`cameBack`) is left out, because iOS suspended the
+ * app while it ran, and a task's time is read on a clock that runs on while
+ * the app is suspended, so it reads as the whole time away; a task begun
+ * before `from` is the trip's before it, and one begun from `to` on is past
+ * the window, the next return's among them. Answers how many tasks it held,
+ * their time in all, and the longest.
+ */
+export function productReturnHeld(tasks: readonly ProductLongTask[], window: ProductReturnWindow) {
+  const { from, to, cameBack } = window;
+  let count = 0;
+  let ms = 0;
+  let longest = 0;
+
+  for (const task of tasks) {
+    if (task.startTime < from || task.startTime >= to) continue;
+
+    if (cameBack !== undefined && task.startTime + task.duration > cameBack) continue;
+    count += 1;
+    ms += task.duration;
+    longest = Math.max(longest, task.duration);
+  }
+
+  return { count, ms, longest };
+}
+
 /** The rungs a launch's held time travels on, in milliseconds summed over its first minutes (`launch:load`), each the least that reaches it: from a quarter second to two minutes, the range between a launch nobody felt and one that took no touch for minutes. */
 const PRODUCT_LOAD_MS = {
   UNDER_250: 0,
@@ -901,6 +945,15 @@ export const PRODUCT_HEADING_FROM = {
 } as const;
 
 export type ProductHeadingFrom = (typeof PRODUCT_HEADING_FROM)[keyof typeof PRODUCT_HEADING_FROM];
+
+/** What a press that pushed a page open was on: a list's row, or one of an agent's dock capsules over its composer, its Inbox threads or its pull request; never which row or which agent. */
+export const PRODUCT_OPENED_FROM = {
+  ROW: "row",
+  DOCK_INBOX: "dock_inbox",
+  DOCK_PULL_REQUEST: "dock_pull_request",
+} as const;
+
+export type ProductOpenedFrom = (typeof PRODUCT_OPENED_FROM)[keyof typeof PRODUCT_OPENED_FROM];
 
 /** Where a picture drawn came from: the copy an earlier read left on the phone, a read through the service downloaded straight into a file, or one read as its bytes. */
 export const PRODUCT_PICTURE_FROM = {
@@ -1085,6 +1138,7 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: ProductHeadingFrom;
+  [PRODUCT_EVENT_PROPERTY.OPENED_FROM]: ProductOpenedFrom;
   [PRODUCT_EVENT_PROPERTY.LAG_MS]: ProductLagMilliseconds;
   [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: ProductLagMilliseconds;
   [PRODUCT_EVENT_PROPERTY.KEYS]: ProductLoadCount;
@@ -1189,6 +1243,7 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.KIND]: Object.values(PRODUCT_ATTACHMENT_KIND),
   [PRODUCT_EVENT_PROPERTY.SIZE_BUCKET]: Object.values(PRODUCT_ATTACHMENT_SIZE),
   [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: Object.values(PRODUCT_HEADING_FROM),
+  [PRODUCT_EVENT_PROPERTY.OPENED_FROM]: Object.values(PRODUCT_OPENED_FROM),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
 /**
@@ -1363,6 +1418,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES,
     PRODUCT_EVENT_PROPERTY.TAP_MS,
     PRODUCT_EVENT_PROPERTY.PRESSES,
+    PRODUCT_EVENT_PROPERTY.OPENED_FROM,
   ],
   [PRODUCT_EVENT.TAB_DRAWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.LAUNCH_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],

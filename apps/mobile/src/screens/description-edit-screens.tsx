@@ -1,6 +1,7 @@
 // description-edit-screens.tsx -- the sheet a task's description is edited whole in, as Notion edits a page: its blocks drawn with no syntax, formatted from the selection, people and things mentioned from an `@`, and a save through the host as the panel's editor saves it.
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import {
   DOCUMENT_EDITOR_STATE,
   type DocumentEditor,
@@ -15,6 +16,7 @@ import {
   pendingSave,
 } from "@repo/features/description-edit-model";
 import { KEEP_MINE, lastEditConflict } from "@repo/features/description-edit-words";
+import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { TASK_BOUNDS } from "@repo/features/task-wire";
 import type { TasksEditAnswer } from "@repo/features/tasks-view";
 import { ACT_UNREACHED_WORDS, readFailedWords, readingWords } from "@repo/features/words";
@@ -42,9 +44,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useDescriptionPictures } from "../tasks/use-description-pictures.js";
 import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
 import { useDocumentMentions } from "../use-document-mentions.js";
 import { DISCARD_CHANGES_WORDS, useKeptWords } from "../use-kept-words.js";
+import { PicturesProvider } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
 /** What the sheet says, in the panel's words where it has them. */
@@ -207,6 +211,14 @@ function DescriptionEditor({
     field,
   );
 
+  // Note that the pictures are read from the description as it was opened, which a phone's edit adds none to, so typing parses nothing again; the task's own files by their media type, as its page reads them, so a clip plays its iPhone copy.
+  const files = useMemo(
+    () => ({ taskId: task.id, types: overview.document?.fileTypes }),
+    [task.id, overview.document?.fileTypes],
+  );
+
+  const media = useDescriptionPictures(body, files);
+
   const kept = useKeptWords(editor.draft !== editor.base);
   const close = useCloseSheet(kept);
 
@@ -351,18 +363,25 @@ function DescriptionEditor({
         onAct={kept.discard}
         onDismiss={kept.stay}
       />
-      <DocumentPage
-        ref={field}
-        value={editor.draft}
-        onChange={(words) => update(editorTyped(live.current, words))}
-        placeholder={WORDS.PLACEHOLDER}
-        editable={editor.sending === undefined}
-        problem={problemOf(editor, conflict?.note)}
-        repository={task.repository}
-        onAtWord={onAtWord}
-        mentions={mentions}
-        testID={WORDS_TEST_ID}
-      />
+      <PicturesProvider
+        owner={PICTURE_OWNER.TASK}
+        ownerId={task.id}
+        kind={PRODUCT_PICTURE_KIND.DESCRIPTION}
+      >
+        <DocumentPage
+          ref={field}
+          value={editor.draft}
+          onChange={(words) => update(editorTyped(live.current, words))}
+          placeholder={WORDS.PLACEHOLDER}
+          editable={editor.sending === undefined}
+          problem={problemOf(editor, conflict?.note)}
+          repository={task.repository}
+          onAtWord={onAtWord}
+          media={media}
+          mentions={mentions}
+          testID={WORDS_TEST_ID}
+        />
+      </PicturesProvider>
     </>
   );
 }

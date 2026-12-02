@@ -8,9 +8,11 @@ import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
 import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
 import {
   type InboxFields,
+  inboxDigestThread,
   inboxRowOf,
   type InboxRow as ListedRow,
 } from "@repo/features/inbox-digest";
+import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import { FEED_ENTRY, FEED_LIST, type FeedList } from "@repo/features/inbox-feed-model";
 import {
   EVERYONES,
@@ -31,13 +33,13 @@ import {
   INBOX_WHOSE,
   type InboxAnyHolder,
   type InboxCounts,
+  type InboxDecideAsk,
   type InboxListed,
   type InboxPinnedRun,
   type InboxShow,
   type InboxWhose,
-  inboxLineKind,
+  inboxActivity,
   inboxMemberName,
-  inboxPreview,
   inboxScopeInstead,
   inboxSettledStanding,
   inboxThreadEventsShown,
@@ -59,7 +61,13 @@ import {
   inboxAnsweredMarks,
   inboxHeldAsks,
 } from "@repo/features/inbox-settled-asks";
-import { INBOX_STATUS, type InboxItem, inboxWaitsOn } from "@repo/features/inbox-wire";
+import {
+  INBOX_BOUNDS,
+  INBOX_STATUS,
+  type InboxItem,
+  inboxWaitsOn,
+  recommendedLabels,
+} from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
@@ -87,6 +95,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { INBOX_FEED, type InboxFeed, selectWorkspaces } from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
+  ActivityRow,
   agentLead,
   BAR_TITLE,
   type BarAction,
@@ -103,7 +112,6 @@ import {
   LIST_LOOK,
   ListColumn,
   type ListLook,
-  ListRow,
   type ListScopes,
   ListSection,
   LOADING_ROW_LOOK,
@@ -139,6 +147,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Equal, Struct } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import {
+  type ComponentProps,
   createContext,
   memo,
   type ReactNode,
@@ -466,13 +475,15 @@ function InboxRunSections({
 /**
  * The thread a row draws: its item, and of the task holding it only what the
  * row says (its id and workspace for the link, its name and status for the
- * line above the title). Note that the row takes them one by one rather than
- * the task, because a task read or moved anew, such as by the read an opened
- * task sends, is a new object, which drew every row of the task again for
- * words that stood as they were.
+ * line under who did what). Note that the row takes them one by one rather
+ * than the task, because a task read or moved anew, such as by the read an
+ * opened task sends, is a new object, which drew every row of the task again
+ * for words that stood as they were.
  */
 type InboxRowThread = {
   readonly item: ListedRow;
+  /** What holds it, which a decide answered on the row sends its reply under; compared by the task or agent it names alone (`sameHolder`), since that is all the answer reads of it. */
+  readonly holder: InboxAnyHolder;
   /** Its task, which its link names; none for a thread on no task, a Manager's, whose link names the thread alone. */
   readonly taskId: string | undefined;
   readonly workspaceId: TaskSummary["workspaceId"];
@@ -480,7 +491,7 @@ type InboxRowThread = {
   readonly taskName: string;
   /** Its task's status, whose ring leads the name; none for an agent. */
   readonly taskStatus: TaskSummary["status"] | undefined;
-  /** The face of the Manager it stands under, on no task, which leads the name; none for a task's, or another agent's. */
+  /** The face of the Manager it stands under, on no task, which its agent's face wears; none for a task's, or another agent's. */
   readonly managerFace: ManagerFace | undefined;
 };
 
@@ -527,6 +538,7 @@ export function InboxItemRow({
   return (
     <InboxRow
       item={item}
+      holder={holder}
       taskId={task?.id}
       workspaceId={holderWorkspaceId(holder)}
       taskName={holderName(holder)}
@@ -537,17 +549,26 @@ export function InboxItemRow({
   );
 }
 
+/** What an Inbox row hands the Activity row it draws, but the decide it answers in place. */
+type ActivityShown = Omit<ComponentProps<typeof ActivityRow>, "options" | "note">;
+
 /**
- * One Inbox item's row: the task's ring and name, the thread's title, and
- * the line of what it asks led by its glyph, with the teammate it waits on
- * before the time, and when its reminder comes due; a swipe from the leading
- * edge marks it read or unread, and one from the trailing edge resolves it
- * while it stands open, which a full swipe runs, or opens Remind me. A long
- * press lifts its preview, the thread's newest messages, over the same acts.
- * On an iPad it drags out as its vespin.dev link.
+ * One Inbox item's row, as the Activity tab lists it (`ActivityRow`): who
+ * did what, an agent by its tile or a Manager's face, a member by their
+ * picture, wearing the glyph of what the thread is, copper while it needs
+ * the reader; its task, its title, and the teammate it waits on before
+ * the time, or when its reminder comes due; and, for a decide waiting on
+ * the reader, its options answered in one press (`DecideRow`). A swipe
+ * from the leading edge marks it read or unread, and one from the trailing
+ * edge resolves it while it stands open, which a full swipe runs, or opens
+ * Remind me. A long press lifts its preview, the thread's newest messages,
+ * over the same acts. On an iPad it drags out as its vespin.dev link. Note
+ * that its words are read once for each message (`inboxActivity`, kept
+ * with the item), so a row drawn again reads none of its markdown anew.
  */
 function InboxRowView({
   item,
+  holder,
   taskId,
   workspaceId,
   taskName,
@@ -559,7 +580,7 @@ function InboxRowView({
   remindMenu,
   onResolve,
 }: InboxRowActs & InboxRowThread) {
-  // Note that the row reads neither the minute nor the day: its time moves on inside `ListRow`, and Remind me's menu, handed in, moves on as the day turns (`useRemind`).
+  // Note that the row reads neither the minute nor the day: its time moves on inside `ActivityRow`, and Remind me's menu, handed in, moves on as the day turns (`useRemind`).
   const unread = isUnread(item);
   const waitsOn = inboxWaitsOn(item);
   const { name: agentName, harness } = useAgentLabel(item.agentId);
@@ -568,6 +589,8 @@ function InboxRowView({
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
   const keeping = useKeeping();
+
+  const activity = useMemo(() => inboxActivity(item, readerId), [item, readerId]);
 
   const link = linkOf(
     { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId: item.id },
@@ -604,59 +627,132 @@ function InboxRowView({
     onPress: () => onMark(item, !unread),
   } as const;
 
-  return (
-    <ListRow
-      id={item.id}
-      title={title}
-      // Note that a Manager's face leads its row at rest, as the panel's Inbox wears it, since the Inbox says what waits on the reader rather than who works.
-      task={
-        managerFace === undefined
-          ? { name: taskName, status: taskStatus }
-          : { name: taskName, manager: { face: managerFace, working: false } }
-      }
-      line={inboxLineKind(item)}
-      summary={inboxPreview(item, (member) => inboxMemberName(member, readerId), undefined, links)}
-      unread={unread}
-      done={isDone(item)}
-      face={
-        waitsOn === undefined || waitsOn.userId === readerId
-          ? undefined
-          : { name: waitsOn.name, picture: pictureOf(waitsOn.userId) }
-      }
-      at={item.updatedAt}
-      due={item.remindAt}
-      trailingActions={[...resolve, remindMenu(item)]}
-      leadingActions={[mark]}
-      link={link}
-      // Note that the long press holds the panel's row menu in its order (`useInboxItemActions`): Copy link, then Mark as read or unread, Remind me and Resolve, its swipes standing behind the swipe alone.
-      menu={[
-        [
-          {
-            label: APP_SHORTCUTS[APP_COMMAND.COPY_LINK].label,
-            symbol: GLYPH.LINK,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => keeping.copyWords(link),
+  const { by } = activity;
+  const member = by.agent ? undefined : by.member;
+
+  const shown: ActivityShown = {
+    id: item.id,
+    who: by.agent ? agentName : inboxMemberName(member, readerId),
+    did: activity.did,
+    face: by.agent
+      ? { agent: true, harness, manager: managerFace }
+      : {
+          agent: false,
+          person: {
+            name: member?.name ?? inboxMemberName(member, readerId),
+            id: member?.userId,
+            picture: member === undefined ? undefined : pictureOf(member.userId),
           },
-        ],
-        [mark, remindMenu(item), ...resolve],
-      ]}
-      preview={threadPreview({
-        title,
-        task: { name: taskName, status: taskStatus },
-        messages,
-      })}
+        },
+    kind: activity.kind,
+    needsYou: activity.needsYou,
+    // Note that a thread on no task names its agent alone, who already leads the row.
+    task: taskStatus === undefined ? undefined : { name: taskName, status: taskStatus },
+    title,
+    aside: activity.aside,
+    unread,
+    done: isDone(item),
+    waitsOn:
+      waitsOn === undefined || waitsOn.userId === readerId
+        ? undefined
+        : { name: waitsOn.name, id: waitsOn.userId, picture: pictureOf(waitsOn.userId) },
+    at: item.updatedAt,
+    due: item.remindAt,
+    trailingActions: [...resolve, remindMenu(item)],
+    leadingActions: [mark],
+    link,
+    // Note that the long press holds the panel's row menu in its order (`useInboxItemActions`): Copy link, then Mark as read or unread, Remind me and Resolve, its swipes standing behind the swipe alone.
+    menu: [
+      [
+        {
+          label: APP_SHORTCUTS[APP_COMMAND.COPY_LINK].label,
+          symbol: GLYPH.LINK,
+          tone: ROW_ACTION_TONE.NEUTRAL,
+          onPress: () => keeping.copyWords(link),
+        },
+      ],
+      [mark, remindMenu(item), ...resolve],
+    ],
+    preview: threadPreview({
+      title,
+      task: { name: taskName, status: taskStatus },
+      messages,
+    }),
+  };
+
+  if (activity.decide === undefined) return <ActivityRow {...shown} />;
+
+  return (
+    <DecideRow
+      shown={shown}
+      decide={activity.decide}
+      item={item}
+      holder={holder}
+      readerId={readerId}
     />
   );
+}
+
+/**
+ * An Activity row whose decide waits on the reader, its options answered in
+ * one press through the thread's own box (`useThreadAnswer`'s `sendAnswer`),
+ * so the answer is drawn over the thread at once, said where it did not go,
+ * and kept Not delivered as a reply from the thread's page would be, while
+ * the words typed on that page stay in its box. The press only glances at
+ * the thread, so it marks nothing read and nods to nothing.
+ */
+function DecideRow({
+  shown,
+  decide,
+  item,
+  holder,
+  readerId,
+}: {
+  readonly shown: ActivityShown;
+  readonly decide: InboxDecideAsk;
+  readonly item: ListedRow;
+  readonly holder: InboxAnyHolder;
+  readonly readerId: string | undefined;
+}) {
+  // Note that the row's item carries its thread's digest alone, whose open asks hold the decide the answer goes to.
+  const listed = useMemo(() => {
+    const { digest, ...fields } = item;
+
+    return {
+      holder,
+      item: { ...fields, thread: inboxDigestThread(digest) },
+      glance: true as const,
+    };
+  }, [item, holder]);
+
+  const answer = useThreadAnswer(listed, readerId);
+  const recommended = recommendedLabels(decide);
+
+  const options = decide.options.map((option) => ({
+    label: option.label,
+    recommended: recommended.includes(option.label),
+    onPress: () => answer.sendAnswer({ ...EMPTY_INBOX_DRAFT, choices: [option.label] }),
+  }));
+
+  return <ActivityRow {...shown} options={options} note={answer.note} />;
 }
 
 /** The props a row compares by what they hold rather than which object they are (`sameInboxRow`): its thread's item and the Manager's face, which a delivery can hand back anew unmoved. */
 const READ_FOR_WHAT_IT_HOLDS: ReadonlySet<string> = new Set(["item", "managerFace"]);
 
+/** Whether two holders name the same task, or the same agent on no task, which is all a row reads of its holder beside the fields it takes one by one. */
+function sameHolder(one: InboxAnyHolder, other: InboxAnyHolder): boolean {
+  if ("task" in one) return "task" in other && one.task.id === other.task.id;
+
+  return "agent" in other && one.agent.id === other.agent.id;
+}
+
 /**
  * Whether a row draws the same from `one` as from `other`: every prop the
  * same object, but its thread's item and its Manager's face, each the same
  * object or one that reads the same (`Equal.equals`, Effect's structural
- * equality). Note that the item is read
+ * equality), and its holder, one naming the same task or agent
+ * (`sameHolder`). Note that the item is read
  * for what it holds rather than which object it is, because a delivery can
  * hand back a thread that did not move as a new object, which drew every
  * row again and parsed each preview anew on every delivery (vjprofb3's
@@ -673,6 +769,7 @@ function sameInboxRow(
     keys.every(
       (key) =>
         one[key] === other[key] ||
+        (key === "holder" && sameHolder(one.holder, other.holder)) ||
         (READ_FOR_WHAT_IT_HOLDS.has(key) && Equal.equals(one[key], other[key])),
     )
   );
@@ -1324,6 +1421,15 @@ function ThreadDetail({
 
   const messageWords = useMemo(() => messages.map((message) => message.words), [messages]);
 
+  // Note that the rule under the thread's first message counts the replies it holds, never the reader's sends that did not go, which stand after them, and stands only once the whole thread is read, since until then the row's latest messages stand and the first of them is no root.
+  // Note too that a read keeps a long thread's first message and its latest `MAX_MESSAGES_READ` alone, counting none of the rest, so a thread holding more than that stands no rule rather than a count short of its replies.
+  const thread = item.thread ?? [];
+  const root = thread[0];
+  const whole = listed.reading !== true && thread.length <= INBOX_BOUNDS.MAX_MESSAGES_READ;
+
+  const replies =
+    whole && root !== undefined ? { root: root.id, count: thread.length - 1 } : undefined;
+
   const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
 
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
@@ -1434,6 +1540,7 @@ function ThreadDetail({
       pathActions={pathActions}
       title={title}
       messages={drawn}
+      replies={replies}
       opening={events.get(-1)}
       repository={holderRepository(holder)}
       onOpenLink={openLink}
@@ -1736,6 +1843,11 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
 
   const { field, placement } = useListSearchField(search, setSearch);
   const words = heading === undefined ? LIST_WORDS.ACTIVITY : LIST_WORDS.AGENT_INBOX;
+  // Note that only an agent's own Inbox is a page pushed open, from the threads capsule over its composer, and the tab's own list a root that pushes nothing.
+  useOpenDrawnCount(
+    held.agent === undefined ? undefined : PRODUCT_SURFACE.INBOX,
+    listing.listed.length > 0,
+  );
 
   // Note that Select mode names how many are chosen in the title's place, stands Select all where the switcher stood and Done where ⋯ stood, and its acts in a bar at the foot, the tab bar stepping aside for it (`useInboxChoosingOn`), as Photos does. Done is the bar's plain word, as Mail's is, since ending a selection commits nothing.
   // Note that the count stands inline in the bar, as Photos' Select Items does, rather than in the large title, because iOS left the large title blank once its words changed under it.

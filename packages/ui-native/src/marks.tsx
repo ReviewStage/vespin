@@ -1,4 +1,4 @@
-// marks.tsx -- the small marks a row leads or ends with: the unread dot, a task's status, a person's avatar or photo, an agent's tile or a Manager's face, the needs-you dot or count, the working and failed marks, and a glyph in its tone.
+// marks.tsx -- the small marks a row leads or ends with: the unread dot, a task's status, a person's avatar or photo, an agent's tile or a Manager's face, a file's type, the needs-you dot or count, the working and failed marks, and a glyph in its tone.
 
 import { Circle, Gauge, HStack, Image, RoundedRectangle, ZStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -595,6 +595,22 @@ export function HarnessMark({
         foregroundStyle(colors.TEXT),
         accessibilityHidden(),
       ]}
+    />
+  );
+}
+
+/** A file's type icon in its ink (`fileTypeAsset`), as the window's file tree draws it, at `size`, unheard beside the name it leads. */
+export function FileTypeMark({
+  asset,
+  size = MARK_SIZE.GLYPH,
+}: {
+  readonly asset: string;
+  readonly size?: number | undefined;
+}) {
+  return (
+    <Image
+      assetName={asset}
+      modifiers={[resizable(), frame({ width: size, height: size }), accessibilityHidden()]}
     />
   );
 }

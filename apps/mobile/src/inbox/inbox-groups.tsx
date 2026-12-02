@@ -55,6 +55,7 @@ import {
   type InboxReach,
   inboxHoldingsAt,
   inboxHoldingsOfRows,
+  openedBy,
   type PlacedInboxRow,
 } from "@repo/host/inbox-rows";
 import { type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
@@ -142,7 +143,7 @@ function beyondFeedAt(
   if (reach?.kind === INBOX_REACH.WHOLE && place !== undefined)
     return selectInboxBeyondFeed(state, { older: true, place }) ?? older;
 
-  if (reach?.kind === INBOX_REACH.ATTENTION && reach.thread !== undefined)
+  if (reach !== undefined && openedBy(reach) !== undefined)
     return selectInboxHeldBeyondFeed(state) ?? older;
 
   return older;

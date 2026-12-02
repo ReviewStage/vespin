@@ -77,7 +77,7 @@ env:
       BESIDE: ${FLOATING_TABS}
 - tapOn: "Read Build teammate invitations"
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting for approval"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000

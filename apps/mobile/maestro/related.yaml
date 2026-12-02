@@ -41,7 +41,7 @@ appId: dev.vespin.ios
       - tapOn: "More"
       - tapOn: "Open agent"
       - extendedWaitUntil:
-          visible: "Add a way to resend an invite that expired."
+          visible: "Waiting for approval"
           timeout: 30000
       - waitForAnimationToEnd:
           timeout: 5000

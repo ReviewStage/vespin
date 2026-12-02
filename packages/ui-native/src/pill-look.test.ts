@@ -4,7 +4,7 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { filePill, mentionPill } from "@repo/features/pill-words";
 import { describe, expect, it } from "vitest";
-import { CHIP_MARK, type ChipMarkOf } from "./chip-mark-model.js";
+import { CHIP_MARK, type ChipMarkOf, chipMarkOf } from "./chip-mark-model.js";
 import { GLYPH } from "./glyph.js";
 import { pillLook } from "./pill-look.js";
 
@@ -23,6 +23,29 @@ describe("pillLook", () => {
     ["a file", filePill("spec.pdf"), "spec.pdf", GLYPH.FILE],
   ])("draws %s with its kind's glyph and its name", (_, pill, words, glyph) => {
     expect(pillLook(pill, READING)).toMatchObject({ words, glyph });
+  });
+
+  // Note that the regression this catches is a file's pill drawn with the page glyph while its row in the @ list and its chip once sent wear its type's icon.
+  it("draws a file's pill with its type's icon, by its picture's name in the asset catalog", () => {
+    const pill = mentionPill(
+      "invite.ts",
+      "https://github.com/ReviewStage/vespin/blob/HEAD/src/members/invite.ts",
+    );
+
+    const markOf: ChipMarkOf = (entity) =>
+      chipMarkOf(entity, {
+        taskStatus: () => undefined,
+        agentModel: () => undefined,
+        managerFace: () => undefined,
+        member: () => undefined,
+        workspace: () => undefined,
+        macAppIcon: () => undefined,
+      });
+
+    expect(pillLook(pill, READING, markOf)).toMatchObject({
+      words: "invite.ts",
+      glyph: "FileTypeIcons/typescript",
+    });
   });
 
   // Note that the name is the one the app's config writes into the asset catalog, so a rename on either side leaves the pill blank.

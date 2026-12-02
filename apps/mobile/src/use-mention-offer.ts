@@ -263,7 +263,7 @@ interface Candidates {
 /** A row as the list draws it: a kind's by its query, which names it uniquely in its group, its chevron saying a press narrows to it. */
 function suggestion(
   row: MentionOfferRow,
-  markOfTarget: (target: string) => ChipMark | undefined,
+  markOf: (row: MentionCandidate) => ChipMark | undefined,
 ): MentionSuggestion {
   if (isKindChoice(row)) {
     return { id: row.query, glyph: FROM_GLYPH[row.from], name: row.name, opens: true };
@@ -272,7 +272,7 @@ function suggestion(
   return {
     id: row.id,
     glyph: KIND_GLYPH[row.kind],
-    mark: markOfTarget(row.target),
+    mark: markOf(row),
     name: row.name,
     detail: row.detail,
     // Note that a folder's row walks into it rather than naming it, as the panel's → does; the folder heads its own list to be named.
@@ -505,6 +505,10 @@ export function useMentionOffer(
     return destination === undefined ? undefined : markOf(entityOfDestination(destination));
   };
 
+  // Note that a row no place of ours names, such as a repository's file, wears the mark of the mention it writes, so a file's row leads with its type's icon as its chip will.
+  const markOfRow = (row: MentionCandidate): ChipMark | undefined =>
+    markOfTarget(row.target) ?? (row.mention === undefined ? undefined : markOf(row.mention));
+
   const crumb =
     narrowed === undefined || narrowedBy === undefined
       ? undefined
@@ -522,7 +526,7 @@ export function useMentionOffer(
   return {
     groups: groups.map((group) => ({
       title: group.title,
-      rows: group.rows.map((row) => suggestion(row, markOfTarget)),
+      rows: group.rows.map((row) => suggestion(row, markOfRow)),
     })),
     empty: groups.length === 0 ? MENTION_NO_MATCH : undefined,
     crumb,

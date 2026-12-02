@@ -92,7 +92,7 @@ Revyl or any other cloud device service, and never dispatch
   a review bot (any bot but `vespin-agent[bot]`, whose pushes are the
   coding agents' work) starts none. A push to `main` runs no flow: it builds
   and keeps the app for pull requests (below), and every flow runs on all
-  three simulators each night at 10:00 UTC on `main` (`schedule`), the one
+  three simulators each night at 10:17 UTC on `main` (`schedule`), the one
   approved run of every flow, so a flow `main` broke shows there. On
   a pull request it runs only the flows the change affects, which
   `scripts/affected-flows.sh` reads from the changed paths: a changed flow
@@ -158,7 +158,12 @@ to upload in time. A failed flow is not run again, so a pass is a
 pass, but for one whose failed step read SpringBoard's app switcher
 (`SBSwitcherWindow`) as the screen rather than the app: the script
 reboots the simulator and runs those once more, under
-`<light|dark>/rerun/`, since such a flow never reached the app. The notification flow, whose push Maestro cannot
+`<light|dark>/rerun/`, since such a flow never reached the app. Likewise
+a suite whose Maestro hung (its log five minutes quiet, "Device became
+unreachable", or one flow past 45 minutes) is stopped, the simulator
+rebooted, and the flow it hung in run once more with every flow it never
+reached, under `<light|dark>/after-hang/`; a second hang fails. Each rerun is
+counted in the job's summary. The notification flow, whose push Maestro cannot
 send, runs apart: the script installs the app afresh, lets it notify through
 the applesimutils Maestro installs (Maestro's own `permissions` cannot grant
 notifications), runs `maestro/notification/background.yaml`, pushes
@@ -232,12 +237,14 @@ The member's running agents stand in one Live Activity, which the service
 starts, updates, and ends by push (`@repo/features/live-activity-wire`).
 `app.config.ts` adds the widget extension that draws it as a native target,
 as it adds the Notification Service Extension: its Swift is under
-`live-activity/`, the presentations with a preview each and the Stop
-button's `LiveActivityIntent`, which iOS runs in the app's process, so the
-app builds it too. The app's own native module, autolinked from
-`modules/live-activity/`, holds the activity's attributes, which the widget
-builds as well, since ActivityKit matches the two by the type's name, and
-hands the app's JavaScript the tokens, an activity's end, and each Stop
+`live-activity/`, the presentations with a preview each. The agents'
+activity holds no control: its rows are the title and the turn's time, and
+a tap opens the app, as iOS opens it on any activity. A voice call's
+activity has buttons, whose `LiveActivityIntent` iOS runs in the app's
+process, so the app builds it too. The app's own native module, autolinked
+from `modules/live-activity/`, holds the activity's attributes, which the
+widget builds as well, since ActivityKit matches the two by the type's
+name, and hands the app's JavaScript the tokens and an activity's end
 (`src/live-activity/`). Xcode's canvas draws the previews; on a simulator,
 `-liveActivity true` beside `-fixture inbox` starts an activity of the
 fixture's own, which `maestro/live-activity.yaml` shoots.
@@ -289,7 +296,8 @@ group's header in the Tasks list, or onto Pinned or a section in the iPad's side
 an agent's composer or a sheet that starts work are kept as JPEGs and
 attached. A list hands its scroll view to the native stack's bar
 (`stackScrollEdge`), which UIKit never finds inside a `Host`'s hosting
-controller, so a tab root's large title collapses as the list scrolls; every other vertical scroll of SwiftUI's draws through `@repo/ui-native`'s `Scroll`, whose `bar` says whether the bar follows it (`SCROLL_BAR.FOLLOWS` for a page's own, `APART` in a sheet or inside another), which `vespin/scroll-names-bar` holds, and `maestro/large-titles.yaml` scrolls each tab root that lists enough to collapse its title (STAG-6580). A row's long press menu, its preview, and its swipes are SwiftUI's own,
+controller, so a tab root's large title collapses as the list scrolls and a
+search field standing in a page's bar stands over its scroll edge; every other vertical scroll of SwiftUI's draws through `@repo/ui-native`'s `Scroll`, whose `bar` says whether the bar follows it (`SCROLL_BAR.FOLLOWS` for a page's own, `APART` in a sheet or inside another), which `vespin/scroll-names-bar` holds, and `maestro/large-titles.yaml` scrolls each tab root that lists enough to collapse its title (STAG-6580). A row's long press menu, its preview, and its swipes are SwiftUI's own,
 built from the JSON tree the row hands over (`RowMenu.swift`), its menu
 and preview read only as a long press opens them, so a list's rows hold
 none of their views. A view handed a modifier the build does not register draws as it
@@ -442,9 +450,10 @@ A flow is written one way throughout:
   the compose button leading the detail's bar, as Mail stands compose over
   the message. On an iPad, which stands no tab bar, it leads the first
   content column's bar instead, the list's (or Activity's feed's), whether
-  the sidebar stands or not (STAG-1359), and the page's only while no list
-  stands beside it. A compact window ends each tab root's own bar with it,
-  and the tab bar holds no round + (the developer, Nov 24, 2026).
+  the sidebar stands or not (STAG-1359), and the page's only when no list
+  stands at all, beside the page or over it. A compact window ends each tab
+  root's own bar with it, and the tab bar holds no round + (the developer,
+  Nov 24, 2026).
   The tab bar is `sidebarAdaptable`, so a regular window stands iPadOS's
   own tab sidebar beside each tab's list and detail, as Apple's tab
   guidance has it, and the Tasks list draws Pinned, Following, and the

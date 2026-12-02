@@ -17,7 +17,12 @@ import {
   type ListedAgent,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
+import {
+  PRODUCT_OPENED_FROM,
+  PRODUCT_PICTURE_KIND,
+  PRODUCT_SURFACE,
+  type ProductOpenedFrom,
+} from "@repo/features/analytics";
 import { appsInUse } from "@repo/features/apps-in-use";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
@@ -53,13 +58,7 @@ import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import {
-  selectAgentPinned,
-  selectInboxReader,
-  selectWorkspaces,
-  shareAppState,
-} from "@repo/host/app-state-reads";
+import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -87,6 +86,7 @@ import {
   glyphSymbol,
   HeadNote,
   keptMembers,
+  LatestFoot,
   ListSection,
   MentionSuggestions,
   MenuRow,
@@ -127,7 +127,7 @@ import {
   withSending,
   withWaitingLine,
 } from "@repo/ui-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
 import {
   type NativeStackHeaderItem,
@@ -167,7 +167,7 @@ import {
   useOlderChatPages,
   useOlderPages,
   useSentFiles,
-  useShownAgent,
+  useShownAgentRead,
   useTranscriptRetry,
   useWholeParts,
 } from "../agents/use-agent.js";
@@ -218,6 +218,7 @@ import {
 } from "../pull-requests/use-pull-request.js";
 import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
+import { notePick } from "../row-picks.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { barMenuItem } from "../stack-bar-menu.js";
@@ -288,13 +289,14 @@ const MERGE_WORD = "Merge";
 /** The agent's page's route in each tab's stack, which the stack declares the page's first bar on (`agentRouteBar`). */
 const AGENT_ROUTE = "tasks/agent/[id]/index";
 
+/** The conversation an agent's page has stood its composer for: the agent, and whether the page reads its Manager chat or its transcript. */
+type ComposerConversation = { readonly agentId: string; readonly chat: boolean };
+
 /** What an agent's bar ends with: its ⋯, then the acts standing as glyphs before it, each where it stands, with its press. */
 type AgentBarLook = {
   readonly more: BarMenu | undefined;
   readonly hideThread: (() => void) | undefined;
   readonly overview: (() => void) | undefined;
-  readonly archive: { readonly archived: boolean; readonly onPress: () => void } | undefined;
-  readonly pin: { readonly pinned: boolean; readonly onPress: () => void } | undefined;
   /** Whether the window stands its bars as a side rail (`useSideRail`), where ⋯ stands as the bar's own menu (`barMenuItem`). */
   readonly rail: boolean;
 };
@@ -313,19 +315,18 @@ function barButton(label: string, glyph: Glyph, onPress: () => void): NativeStac
 
 /**
  * The items an agent's bar ends with, the one build both the stack's first
- * bar and the page's own stand, so the two never differ in what they draw.
- * Note that a right bar's first item stands at its edge, so the ⋯ leads the
- * list and Archive then Pin stand before it, as Mail stands its acts before
- * More. Each glyph is named as the ⋯'s is, since a top bar loads an
- * `xcasset` icon through React Native's image loader, which reads no symbol
- * set, and drew an empty capsule. A thread open beside the chat is hidden
- * from the chat's own bar, as an iPad's apps stand the inspector's toggle in
- * the content's toolbar, since the system draws no close of its own on the
- * inspector; and a Manager's Overview stands as a glyph in every window,
- * nearest the ⋯, since on the desktop it is never hidden beside the chat.
+ * bar and the page's own stand, so the two never differ in what they draw:
+ * its ⋯, which holds the page's menu acts, Pin and Archive among them, in
+ * every window, so a narrow column's bar keeps its title; Hide thread while
+ * a thread stands open beside a Manager's chat, since the system draws no
+ * close of its own on the inspector; and a Manager's Overview as a glyph,
+ * since on the desktop it is never hidden beside the chat. Note that a right bar's first item stands at its edge,
+ * so the ⋯ leads the list. Each glyph is named as the ⋯'s is, since a top
+ * bar loads an `xcasset` icon through React Native's image loader, which
+ * reads no symbol set, and drew an empty capsule.
  */
 function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
-  const { more, hideThread, overview, archive, pin, rail } = look;
+  const { more, hideThread, overview, rail } = look;
 
   return [
     ...(more === undefined ? [] : [barMenuItem(more, rail)]),
@@ -333,20 +334,6 @@ function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
       ? []
       : [barButton(MENU_WORDS.HIDE_THREAD, GLYPH.INSPECTOR, hideThread)]),
     ...(overview === undefined ? [] : [barButton(MENU_WORDS.OVERVIEW, GLYPH.LIST, overview)]),
-    ...(archive === undefined
-      ? []
-      : [
-          archive.archived
-            ? barButton(MENU_WORDS.UNARCHIVE, GLYPH.UNARCHIVE, archive.onPress)
-            : barButton(MENU_WORDS.ARCHIVE, GLYPH.ARCHIVE, archive.onPress),
-        ]),
-    ...(pin === undefined
-      ? []
-      : [
-          pin.pinned
-            ? barButton(MENU_WORDS.UNPIN, GLYPH.UNPIN, pin.onPress)
-            : barButton(MENU_WORDS.PIN, GLYPH.PIN, pin.onPress),
-        ]),
   ];
 }
 
@@ -366,8 +353,6 @@ const NO_BAR_ITEMS: AgentBarLook = {
   more: undefined,
   hideThread: undefined,
   overview: undefined,
-  archive: undefined,
-  pin: undefined,
   rail: false,
 };
 
@@ -383,8 +368,6 @@ const readAgentRouteParams = Schema.decodeUnknownOption(agentRouteParams);
 /** What the first bar reads as the stack draws the push (`useAgentRouteBarReads`). */
 type AgentRouteBarReads = {
   readonly agentOf: (agentId: string) => ListedAgent | undefined;
-  readonly document: () => AppStateSnapshot | undefined;
-  readonly regular: boolean;
   readonly rail: boolean;
 };
 
@@ -404,7 +387,6 @@ function agentFirstBar(
 ): NativeStackNavigationOptions {
   const id = params?.id ?? "";
   const agent = id === "" ? undefined : reads.agentOf(id);
-  const state = reads.document();
   const words = agent === undefined ? (params?.brief ?? "") : agentName(agent);
 
   const look: AgentBarLook =
@@ -414,12 +396,6 @@ function agentFirstBar(
           more: FIRST_MORE,
           hideThread: undefined,
           overview: agent.kind === AGENT_KIND.MANAGER ? NO_PRESS : undefined,
-          archive: reads.regular
-            ? { archived: agent.archivedAt !== undefined, onPress: NO_PRESS }
-            : undefined,
-          pin: reads.regular
-            ? { pinned: state !== undefined && selectAgentPinned(id)(state), onPress: NO_PRESS }
-            : undefined,
           rail: reads.rail,
         };
 
@@ -783,25 +759,14 @@ function suggestedSendOf(
 
 /**
  * What the stack reads an agent's first bar from as it draws a push: the
- * rows the list holds and the document, each read at that moment with
- * nothing heard (`useHeldAgentOf`), so the stack is drawn again for none of
- * it, and the window's size class.
+ * rows the list holds, read at that moment with nothing heard
+ * (`useHeldAgentOf`), so the stack is drawn again for none of it.
  */
 export function useAgentRouteBarReads(): AgentRouteBarReads {
   const agentOf = useHeldAgentOf();
-  const queryClient = useQueryClient();
-  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const rail = useSideRail();
 
-  return useMemo(
-    () => ({
-      agentOf,
-      document: () => queryClient.getQueryData(appStateQuery.queryKey),
-      regular,
-      rail,
-    }),
-    [agentOf, queryClient, regular, rail],
-  );
+  return useMemo(() => ({ agentOf, rail }), [agentOf, rail]);
 }
 
 /**
@@ -925,7 +890,7 @@ const AgentConversation = memo(function AgentConversation({
   const rail = useSideRail();
   const agent = useFollowedAgent(id);
   // Note that an agent the list doesn't hold is named and placed from its own read, while what acts on it reads the list alone.
-  const shown = useShownAgent(id);
+  const { agent: shown, settled: shownSettled } = useShownAgentRead(id);
 
   // Note that a Manager's chat counts apart from a coding agent's page, once the read names which it is.
   const surface =
@@ -1041,9 +1006,9 @@ const AgentConversation = memo(function AgentConversation({
     [agent?.repository, openLink],
   );
 
-  // Note that the chat stands an ask waiting on another member held under its message, and draws no answer, which its thread's page lays in, though each thread's summary counts and faces it.
+  // Note that the page answers an ask waiting on the reader in place, under the chat's message or in the place of the call that posted it, and holds one waiting on another member under its message; a chat thread's page lays its answers in, though each thread's summary counts and faces it.
   const askDrawing = useChatAskDrawing({
-    agentId: chat ? id : undefined,
+    agentId: id,
     thread: undefined,
     readerId,
     managerName: chatFaces?.managerName ?? "",
@@ -1093,6 +1058,7 @@ const AgentConversation = memo(function AgentConversation({
             wholePart: whole.read,
             placeAddress,
             waitingCalls,
+            askingThreads: askDrawing.askingThreads,
             sending: chatPage.sending,
             managerName: chatFaces?.managerName,
             readerName: chatFaces?.readerName,
@@ -1118,6 +1084,7 @@ const AgentConversation = memo(function AgentConversation({
       whole.read,
       placeAddress,
       waitingCalls,
+      askDrawing.askingThreads,
       shown,
       chatFaces,
       chatMark.newAfter,
@@ -1169,6 +1136,7 @@ const AgentConversation = memo(function AgentConversation({
             brief: fromStart ? shown?.brief : undefined,
             placeAddress,
             waitingCalls,
+            askingThreads: askDrawing.askingThreads,
             workers,
             delegations,
             calls,
@@ -1177,6 +1145,7 @@ const AgentConversation = memo(function AgentConversation({
     [
       chat,
       waitingCalls,
+      askDrawing.askingThreads,
       messages,
       sending,
       writing,
@@ -1329,11 +1298,26 @@ const AgentConversation = memo(function AgentConversation({
     [markOf, messages, pictures.refOf],
   );
 
-  // Note that a title with no words left once read, such as a brief of code alone, falls back to "Agent" rather than a blank bar.
+  const failed = chat
+    ? chatHeld?.failed === true
+    : held?.failed === true || transcript?.failure !== undefined;
+
+  // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
+  const read = chat ? chatPage !== undefined : messages !== undefined;
+
+  // Note that the composer, once it has stood for this conversation, stands for good, so a read retried after it failed, which clears the failure before the next read lands, never takes it away with the pictures held in it. It is held by the agent and whether the page reads its chat, and waits on what names the agent, since a Manager opened cold reads its transcript before the list names it a Manager, and a composer opened on that transcript would give way to the chat's with the pictures held in it.
+  const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(undefined);
+  const heldHere = composerFor?.agentId === id && composerFor.chat === chat;
+  const composerStands = heldHere || (shownSettled && (read || failed));
+
+  if (composerStands && !heldHere) setComposerFor({ agentId: id, chat });
+
+  // Note that a title with no words left once read, such as a brief of code alone, falls back to "Agent" rather than a blank bar; while nothing names the agent yet the bar stands no name, as it stood through the push, rather than a stand-in it then drops.
   const barWords =
     shown === undefined ? (transcript?.word?.title ?? brief ?? "") : agentName(shown);
 
-  const title = cardTitle(barWords, useTitleLinkNames(barWords)) || UNLISTED_AGENT;
+  const title =
+    cardTitle(barWords, useTitleLinkNames(barWords)) || (composerStands ? UNLISTED_AGENT : "");
 
   // Note that the agent's turns and the lines sent to it stand as flat messages under their writers, the agent named as its bar names it.
   const writers = useTranscriptWriters({
@@ -1362,13 +1346,6 @@ const AgentConversation = memo(function AgentConversation({
       ? undefined
       : { kind: SEARCH_FOUND_KIND.AGENTS, id, workspaceId: shown.workspaceId },
   );
-
-  const failed = chat
-    ? chatHeld?.failed === true
-    : held?.failed === true || transcript?.failure !== undefined;
-
-  // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
-  const read = chat ? chatPage !== undefined : messages !== undefined;
 
   const statusWords = status === undefined ? undefined : agentStateWords(status);
 
@@ -1438,8 +1415,13 @@ const AgentConversation = memo(function AgentConversation({
 
   const openSettings = () => router.push({ pathname: "/manager-settings", params: { agent: id } });
 
+  // Note that the overview is handed the Manager's workspace, so it places what it keeps by the Manager's own even while its read of the Manager fails.
   const openOverview = overviewShown
-    ? () => router.push({ pathname: onOwnTab("/tasks/agent/[id]/overview"), params: { id } })
+    ? () =>
+        router.push({
+          pathname: onOwnTab("/tasks/agent/[id]/overview"),
+          params: { id, workspace: shown.workspaceId },
+        })
     : undefined;
 
   // Note that ⋯ stands only once it holds something to do, so a page still reading its agent never offers a copy of nothing.
@@ -1477,8 +1459,6 @@ const AgentConversation = memo(function AgentConversation({
   const reminders = useChatReminders({ agentId: id, chatMessages, rows: chatPage?.messages });
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
-  // Note that a regular window's bar stands Pin and Archive as glyphs before ⋯, as Mail stands its acts, and ⋯ keeps the rest; a compact window keeps them all in ⋯.
-  const barActs = regular && agent !== undefined;
 
   // Archive asks first. Note that the question is let go first, so one a dismissal swallowed never leaves Archive asking nothing.
   const askArchive = () => {
@@ -1552,8 +1532,8 @@ const AgentConversation = memo(function AgentConversation({
     if (older !== undefined && !older.reading && !older.failed) older.onRead();
   }, [message, shown, chat, chatView, items, older, router, onOwnTab, id]);
 
-  // Note that a pull request the agent's workspace is not read for yet opens on GitHub, which reads it whoever opened it.
-  const openPullRequest = (url: string) => {
+  // Note that a pull request the agent's workspace is not read for yet opens on GitHub, which reads it whoever opened it, and that only a page pushed keeps the press it came `from` for its `open:drawn`, since a page that never opens counts nothing a later open could take it for.
+  const openPullRequest = (url: string, from?: ProductOpenedFrom) => {
     const key = keyOf(url);
 
     if (key === undefined) {
@@ -1562,6 +1542,7 @@ const AgentConversation = memo(function AgentConversation({
       return;
     }
 
+    if (from !== undefined) notePick(from);
     router.push(onOwnTab(iosRepositoryPullRequestRoute(key, id)));
   };
 
@@ -1605,7 +1586,13 @@ const AgentConversation = memo(function AgentConversation({
 
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
-  const composerBar = archived ? (
+  // Note that a Manager's box sends to its chat, which it reads from the agent's kind, so where the page reads its chat from the agent's own read, as while the task list's read failed, the box is handed that read's row too, never the list's missing one, which sent a Manager's message to its transcript.
+  const composerAgent = agent ?? (chat ? shown : undefined);
+
+  // Note that no composer stands until the transcript is first read, or its read failed, so nothing typed goes to a conversation the reader can't yet see, and the spinner stands alone centered in the page, as Mail's and Messages' stand while a conversation opens; the foot still tells the dock its room, so the transcript lays out as it would.
+  const composerBar = !composerStands ? (
+    <LatestFoot />
+  ) : archived ? (
     <ArchivedBar note={note} onUnarchive={actions.unarchive} />
   ) : (
     <AgentComposerArea
@@ -1614,8 +1601,8 @@ const AgentConversation = memo(function AgentConversation({
         inUse === undefined ? undefined : { inUse, source: (pictureId) => dockFiles.get(pictureId) }
       }
       pullRequest={pullRequests[0]}
-      onOpenPullRequest={openPullRequest}
-      agent={agent}
+      onOpenPullRequest={(url) => openPullRequest(url, PRODUCT_OPENED_FROM.DOCK_PULL_REQUEST)}
+      agent={composerAgent}
       transcript={transcript}
       status={status}
       messageSent={approvals.messageSent}
@@ -1624,9 +1611,10 @@ const AgentConversation = memo(function AgentConversation({
       undeliveredActs={undeliveredActs}
       approvals={approvals}
       onShowWaiting={showWaiting}
-      onOpenInbox={() =>
-        router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } })
-      }
+      onOpenInbox={() => {
+        notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
+        router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } });
+      }}
       submenus={box.submenus}
       note={note}
       call={talk.call}
@@ -1679,6 +1667,7 @@ const AgentConversation = memo(function AgentConversation({
           onOpenChatThread={chat ? openChatThread : undefined}
           onReact={chat ? reacting.react : undefined}
           chatAsk={chat ? askDrawing.chatAsk : undefined}
+          threadAsk={askDrawing.threadAsk}
           // Note that a Manager's chat opens no worker, its rows folding open on the task and the answer, as the panel's chat does.
           onOpenWorker={chat ? undefined : openWorker}
           onOpenThread={openThread}
@@ -1807,15 +1796,11 @@ const AgentConversation = memo(function AgentConversation({
                           },
                         ]
                       : []),
-                    ...(barActs
-                      ? []
-                      : [
-                          {
-                            label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
-                            symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
-                            onPress: actions.pin,
-                          },
-                        ]),
+                    {
+                      label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
+                      symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
+                      onPress: actions.pin,
+                    },
                   ],
           },
           {
@@ -1862,7 +1847,7 @@ const AgentConversation = memo(function AgentConversation({
           },
           {
             items: [
-              ...(agent === undefined || barActs
+              ...(agent === undefined
                 ? []
                 : [
                     archived
@@ -1895,8 +1880,6 @@ const AgentConversation = memo(function AgentConversation({
     more: moreMenu,
     hideThread: threadPanel.open ? threadPanel.close : undefined,
     overview: openOverview,
-    archive: barActs ? { archived, onPress: archived ? actions.unarchive : askArchive } : undefined,
-    pin: barActs ? { pinned: actions.pinned, onPress: actions.pin } : undefined,
     rail,
   };
 
