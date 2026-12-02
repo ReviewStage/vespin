@@ -599,44 +599,52 @@ it.effect(
     }),
 );
 
-it.effect(
-  "a workspace's kept runs leave out those of an automation the service refused this session",
-  () =>
+/** A workspace's kept runs: one of the automation the tests refuse, one of another, laid in `held` as a launch before kept them. */
+function keepWorkspaceRuns(held: HeldKeptStore) {
+  const other = "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e";
+
+  const kept: readonly AutomationWorkspaceRun[] = [
+    { ...RUN, automation: { id: AUTOMATION_ID, name: "Refused" } },
+    { ...RUN, id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f", automation: { id: other, name: "Kept" } },
+  ];
+
+  return Effect.as(
+    keptHeld(held, {
+      read: "automationWorkspaceRuns",
+      version: 1,
+      entries: 1,
+      keyOf: (workspaceId: string) => workspaceId,
+      schema: Schema.Array(automationWorkspaceRunSchema),
+      keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
+      rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
+    }).keep(WORKSPACE_ID, kept),
+    other,
+  );
+}
+
+const WORKSPACE_RUNS = { kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id: WORKSPACE_ID } as const;
+
+it.effect.each([
+  { order: "laid after", first: RUNS, second: WORKSPACE_RUNS },
+  { order: "held before", first: WORKSPACE_RUNS, second: RUNS },
+])(
+  "a workspace's kept runs $order an automation's refusal leave that automation's runs out",
+  ({ first, second }) =>
     Effect.gen(function* () {
       const held = heldInMemory();
-      const OTHER_AUTOMATION = "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e";
-
-      const kept: readonly AutomationWorkspaceRun[] = [
-        { ...RUN, automation: { id: AUTOMATION_ID, name: "Refused" } },
-        {
-          ...RUN,
-          id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
-          automation: { id: OTHER_AUTOMATION, name: "Kept" },
-        },
-      ];
-
-      yield* keptHeld(held, {
-        read: "automationWorkspaceRuns",
-        version: 1,
-        entries: 1,
-        keyOf: (workspaceId: string) => workspaceId,
-        schema: Schema.Array(automationWorkspaceRunSchema),
-        keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
-        rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
-      }).keep(WORKSPACE_ID, kept);
-
+      const other = yield* keepWorkspaceRuns(held);
       const { hold, toldOf, live } = yield* subject({ held });
       live.workspaceRunsUnanswered = true;
-      yield* hold(RUNS);
+      yield* hold(first);
       yield* settled;
-      yield* hold({ kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id: WORKSPACE_ID });
+      yield* hold(second);
       yield* settled;
 
       const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
       assert.equal(drawn?.kept, true, "the workspace's kept runs drew");
       assert.deepEqual(
         drawn?.rows?.map((run) => run.automation.id),
-        [OTHER_AUTOMATION],
+        [other],
       );
     }),
 );

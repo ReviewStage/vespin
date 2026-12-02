@@ -255,6 +255,25 @@ function automationFollows(
   refusedHere: Set<string>,
 ): AutomationFollows {
   const { kernel, client } = dependencies;
+  /** Each workspace's runs as their follow stands, by the workspace, so an automation refused meanwhile is taken out of those already held. */
+  const workspaceRunsHeld = new Map<string, HeldAnswers<readonly AutomationWorkspaceRun[]>>();
+
+  /** `runs` without those of an automation refused this session. */
+  const unrefused = (runs: readonly AutomationWorkspaceRun[]) =>
+    runs.filter((run) => !refusedHere.has(run.automation.id));
+
+  /** Takes `automationId`'s runs out of every workspace's runs held now, kept or live, as its own history is refused. */
+  const refuseInWorkspaces = (automationId: string) => {
+    refusedHere.add(automationId);
+
+    for (const held of workspaceRunsHeld.values()) {
+      const runs = held.rows();
+
+      if (runs?.some((run) => run.automation.id === automationId) === true) {
+        held.redrawn(unrefused(runs));
+      }
+    }
+  };
 
   /** A live read for the account the follow started for, or refused as signed out where it started for nobody. */
   const sealed = <Answer>(
@@ -321,7 +340,7 @@ function automationFollows(
               unanswered: answers.unanswered,
               // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is, and no kept workspace history draws its runs again this session.
               gone: () => {
-                refusedHere.add(automationId);
+                refuseInWorkspaces(automationId);
                 answers.refused();
               },
               onTxWait: wait.onTxWait,
@@ -333,12 +352,24 @@ function automationFollows(
       const userId = dependencies.accountId();
       const wait = handing(waits[AUTOMATION_FOLLOW.WORKSPACE_RUNS], workspaceId);
 
+      // Note that the follow is known while it stands, and every history it draws leaves out the runs of an automation refused this session, as a kept one laid back does.
       return Effect.scoped(
         Effect.flatMap(
-          historyAtEdges(
-            automationWorkspaceRunsOfLiveRows,
-            automationWorkspaceRunsGraceEdge,
-            answers.answered,
+          Effect.andThen(
+            Effect.acquireRelease(
+              Effect.sync(() => workspaceRunsHeld.set(workspaceId, answers)),
+              () =>
+                Effect.sync(() => {
+                  if (workspaceRunsHeld.get(workspaceId) === answers) {
+                    workspaceRunsHeld.delete(workspaceId);
+                  }
+                }),
+            ),
+            historyAtEdges(
+              automationWorkspaceRunsOfLiveRows,
+              automationWorkspaceRunsGraceEdge,
+              (runs) => answers.answered(unrefused(runs)),
+            ),
           ),
           (take) =>
             followAutomationRead(AUTOMATION_WORKSPACE_RUNS_READ.rows, {
