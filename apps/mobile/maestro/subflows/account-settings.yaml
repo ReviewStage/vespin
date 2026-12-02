@@ -10,7 +10,34 @@
 # tree's order, which a relation never reorders. The row carries no id: a
 # system menu's rows drop SwiftUI's accessibility identifier.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
+# Note that at the largest text sizes the menu runs past the window and
+# Settings stands below its fold, so the menu is drawn up until it stands:
+# by a scroll on a phone, and inside the sidebar on an iPad, whose menu
+# drops from it (accessibility.yaml's Workspace page, run 46763338728).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+      notVisible: "(?-i:Settings)"
+    commands:
+      - scrollUntilVisible:
+          element: "(?-i:Settings)"
+          direction: DOWN
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - repeat:
+          times: 6
+          while:
+            notVisible: "(?-i:Settings)"
+          commands:
+            - swipe:
+                start: "20%, 45%"
+                end: "20%, 18%"
+                duration: 1000
 - tapOn:
     text: "(?-i:Settings)"
     below: "Workspace settings"

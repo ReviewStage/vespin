@@ -250,7 +250,7 @@ export function TaskListRow({
     openPullRequests(pullRequests).length > 0 &&
     taskAgentsStatus(task.agents, pullRequests).kind === TASK_AGENTS_STATUS.PULL_REQUEST;
 
-  const actions = useTaskMenuItems(tasks, task.id, task.name, {
+  const actions = useTaskMenuItems(tasks, task.id, {
     rename: rename.begin,
     drawn: true,
     kind: TASK_MENU_KIND.ROW,

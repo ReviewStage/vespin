@@ -32,6 +32,15 @@ appId: dev.vespin.ios
 - scrollUntilVisible:
     element: "Variables"
     direction: UP
+# Note that the scroll stops once the header stands anywhere on screen, which
+# on the iPhone 18 Pro was under the page's bar, with Add variable's + behind
+# it, where its tap opened nothing (run 46763338728); Variables stands near
+# the page's top, so the page is drawn the rest of the way down to it.
+- swipe:
+    start: "50%, 30%"
+    end: "50%, 60%"
+    duration: 600
+- waitForAnimationToEnd
 - tapOn: "Add variable"
 - inputText: "SENTRY_DSN"
 - tapOn: "Next"

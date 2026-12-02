@@ -63,9 +63,10 @@ import { useAccountChoice } from "../view-choices.js";
  * column nor a dialog's card cuts it. The picker opens on its search. With
  * nothing searched it shows the tab chosen: Icons offers Recent, the icons
  * the account chose last (kept on the account, the newest first),
- * each glyph among them in the color it was chosen in, then Suggested, then
- * every other glyph by name, in the text's own ink but the one chosen, in
- * its color; Emoji offers every emoji by category. A search finds glyphs and
+ * each glyph among them in the color it was chosen in, then Suggested, led
+ * by the section's own glyph where Recent does not hold it, then every
+ * other glyph by name, in the text's own ink but the one chosen, in its
+ * color; Emoji offers every emoji by category. A search finds glyphs and
  * emoji alike, each under its kind, and an emoji typed or picked into it
  * (⌃⌘Space) is offered first, so one newer than the grid's still can be
  * chosen. An emoji pressed is chosen at once. A glyph pressed floats its

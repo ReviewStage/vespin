@@ -163,6 +163,11 @@ pnpm --dir "$APP_REPO_ROOT/apps/web" exec tsx scripts/function-rewrites.ts --che
 pnpm --dir "$APP_REPO_ROOT/packages/settings" exec tsx scripts/shortcuts-docs.ts --check
 node "$APP_REPO_ROOT/apps/docs/scripts/style-check.mjs"
 
+# Every launch in an iOS Maestro flow is waited out for half a minute or more,
+# since launchApp answers before the app stands in front, and a loaded
+# runner's app stood its first words some 21 seconds after it.
+node "$APP_REPO_ROOT/scripts/maestro-launch-waits.mjs"
+
 # Each workspace's TypeScript project references are written from the
 # workspaces its package.json names; --check fails where one no longer
 # matches, since a missing reference reads that package's source again.

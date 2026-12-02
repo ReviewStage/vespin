@@ -26,10 +26,11 @@ export const PICTURE_OWNER = {
 
 export type PictureOwner = (typeof PICTURE_OWNER)[keyof typeof PICTURE_OWNER];
 
-/** Why a picture has no source: the platform's screens take no header, as a window apart from the host's process, or no account is signed in. */
+/** Why a picture has no source: the platform's screens take no header, as a window apart from the host's process; no account is signed in; or a renewal asked for left the header the service refused as it stood. */
 export const PICTURE_SOURCE_FAILURE = {
   UNOFFERED: "unoffered",
   SIGNED_OUT: "signed-out",
+  UNRENEWED: "unrenewed",
 } as const;
 
 /** One picture, by whose it is and its ids, and whether the account is renewed first, as a read the service refused asks. */

@@ -7,7 +7,8 @@
       "entry": [
         "scripts/vercel-deployed-paths.mjs",
         "scripts/test-durations.mjs",
-        "scripts/tsconfig-references.mjs"
+        "scripts/tsconfig-references.mjs",
+        "scripts/maestro-launch-waits.mjs"
       ],
       "project": ["scripts/**"]
     },

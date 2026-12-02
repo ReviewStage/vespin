@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   TASK_PRIORITY,
   TASK_STATUS,
@@ -33,7 +34,7 @@ import {
  * task-standing.test.ts -- a task's head names it by its path and says where
  * it stands and how much it matters: a pick from the status chip's menu is
  * handed to the page to send, the chips take no pick without a door to send
- * it through, the repository leads the path where the page hands its doors,
+ * it through, the Manager chip hands No Manager as null, the repository leads the path where the page hands its doors,
  * its menu opening under the path for a press on it or an ask from elsewhere, the parent's stands after it for a child task, and a task from
  * a service before keys draws neither path nor chips.
  */
@@ -235,6 +236,36 @@ test("the assignee chip names who the task is assigned to, or no one, and No ass
   pickNoAssignee(assigned);
 
   assert.deepEqual(sent, [{ assigneeId: null }]);
+});
+
+test("the Manager chip names the Manager the task is under, or No Manager, and No Manager picked is handed to the page as null", () => {
+  const sent: TaskStanding[] = [];
+  const unmanaged = drawn(TASK, (standing) => sent.push(standing));
+  assert.ok(chip(unmanaged, "Manager").textContent?.includes("No Manager"));
+
+  const rollout = {
+    agentId: "00000000-0000-4000-8000-00000000aaaa",
+    name: "Rollout",
+    face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
+  };
+
+  const managed = drawn({ ...TASK, manager: rollout }, (standing) => sent.push(standing));
+  assert.ok(chip(managed, "Manager").textContent?.includes("Rollout"));
+
+  const pickNoManager = (host: HTMLElement) => {
+    act(() => chip(host, "Manager").click());
+
+    const row = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((each) =>
+      each.textContent?.includes("No Manager"),
+    );
+
+    act(() => (row ?? assert.fail("no No Manager row")).click());
+  };
+
+  pickNoManager(unmanaged);
+  pickNoManager(managed);
+
+  assert.deepEqual(sent, [{ managerAgentId: null }]);
 });
 
 test("the assignee's menu lists No assignee, then the reader, then every other member by name, and a member picked is handed to the page by id", async () => {

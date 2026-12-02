@@ -22,7 +22,7 @@
  * declares (`HOST_READ_SLICE`).
  */
 
-import type { FailureFacts } from "@repo/features/failure-facts";
+import { type FailureFacts, sameFailureFacts } from "@repo/features/failure-facts";
 import type { LiveRead } from "@repo/features/live-wire";
 import {
   type EntityPool,
@@ -521,7 +521,7 @@ export type SliceKeyed = {
 export interface HeldAnswers<Rows> {
   /** The rows its read answered, which stand as where it is until the next answer. */
   readonly answered: (rows: Rows) => void;
-  /** That its read did not answer, with what failed beneath it where the read said: failed where it never has, and kept as it stood otherwise, since its next answer brings it up to date. */
+  /** That its read did not answer, with what failed beneath it where the read said: failed where it never has, left as it stands where it already failed the same way (`sameFailureFacts`), and kept as it stood otherwise, since its next answer brings it up to date. */
   readonly unanswered: (cause?: FailureFacts) => void;
   /** That its read is asked again, as Try again asks: unread meanwhile where it had failed, so it draws as loading. */
   readonly retried: () => void;
@@ -660,7 +660,11 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       answered: (rows) => lay(key, { rows }),
       // Note that a read that stops answering keeps its rows, since its next answer brings them up to date.
       unanswered: (cause) => {
-        if (readOf(key)?.rows === undefined) {
+        const read = readOf(key);
+        // Note that a read failed again as it already stands failed is left as it is, because each attempt's facts name a trace of their own, so laying them moved the slice, and every window, on each restart of a read that keeps failing.
+        const repeated = read?.failed === true && sameFailureFacts(read.cause, cause);
+
+        if (read?.rows === undefined && !repeated) {
           lay(key, cause === undefined ? { failed: true } : { failed: true, cause });
         }
       },

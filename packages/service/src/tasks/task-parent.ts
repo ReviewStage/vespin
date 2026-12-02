@@ -12,7 +12,9 @@
  * its maker did not ask; the refusals are the store's own, which a parent
  * set after creation (`setTaskParent`) answers too. It also hands back the parent's assignee, which a
  * create that names none gives its child, or none where that member has left
- * the workspace. Nesting has no bound.
+ * the workspace, and the parent's Manager, which the store gives the child
+ * where it still admits it as the child's row is written, and drops where it
+ * was archived since (`inheritedManagerAgentId`). Nesting has no bound.
  */
 
 import type { DatabaseServices } from "@repo/database/core/query";
@@ -32,6 +34,8 @@ export interface TaskParent {
   readonly repository: string | null;
   /** The parent's assignee while still a member of the workspace; null for none. */
   readonly assigneeId: string | null;
+  /** The parent's Manager, which the store gives the child only where it still admits it; null for none. */
+  readonly managerAgentId: string | null;
 }
 
 /**
@@ -67,5 +71,10 @@ export const taskParentOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const assignable =
     assigneeId !== null && (yield* isWorkspaceMember(assigneeId, workspaceId)) ? assigneeId : null;
 
-  return { id: parentTaskId, repository, assigneeId: assignable };
+  return {
+    id: parentTaskId,
+    repository,
+    assigneeId: assignable,
+    managerAgentId: header.value.managerAgentId,
+  };
 });

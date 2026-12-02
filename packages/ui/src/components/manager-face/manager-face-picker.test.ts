@@ -13,8 +13,9 @@ import { ManagerFacePicker, type ManagerFaceRecent } from "./manager-face-picker
  * keeps it first in Recent; a search finds an emoji typed first, then the
  * characters, then the glyphs, then the emoji by name, and Enter presses the
  * first found; an emoji or a glyph picked keeps the character standing
- * beside it; and the Emoji tab's category bar stands beside the grid,
- * never among its choices.
+ * beside it; the Icons tab offers the glyph standing first, so its color is
+ * changed without hunting for it; and the Emoji tab's category bar stands
+ * beside the grid, never among its choices.
  */
 
 declare global {
@@ -234,6 +235,20 @@ test("a glyph pressed asks its colors, gray first, and the color pressed picks i
 
   await act(async () => button("Rocket").click());
   expect(colorNames(true)).toEqual(["Teal"]);
+});
+
+test("the Icons tab offers the glyph standing first, in its color, and a color pressed there recolors it", async () => {
+  const picked = mount({ character: "mug", color: "yellow", glyph: "network" }, memoryRecent([]));
+  await lucideLoaded();
+
+  await vi.waitFor(() => expect(offered("Suggested")[0]).toBe("Network"));
+  expect(offered("Suggested").slice(1, 3)).toEqual(["Folder", "Star"]);
+
+  await act(async () => button("Network").click());
+  expect(colorNames(true)).toEqual(["Yellow"]);
+
+  await act(async () => button("Teal").click());
+  expect(picked).toEqual([{ character: "mug", color: "teal", glyph: "network" }]);
 });
 
 test("the Emoji tab offers Slack's categories in a bar beside the grid, and Enter with nothing searched still presses the grid's first emoji", async () => {

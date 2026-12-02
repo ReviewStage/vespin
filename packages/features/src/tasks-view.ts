@@ -71,6 +71,7 @@ import {
   taskFileRequestSchema,
   taskFileTextSchema,
   taskFileWindowSchema,
+  taskManagerRefSchema,
   taskNumberSchema,
   taskPrioritySchema,
   taskPullRequestsSchema,
@@ -394,18 +395,22 @@ export const tasksSetRepositoryParamsSchema = EffectSchema.Struct({
 
 export type TasksSetRepositoryParams = typeof tasksSetRepositoryParamsSchema.Type;
 
-/** Whether a change of where a task stands names its status, its priority, its assignee, or any of them. */
+/** Whether a change of where a task stands names its status, its priority, its assignee, its Manager, or any of them. */
 function namesAStanding(params: {
   status?: unknown;
   priority?: unknown;
   assigneeId?: unknown;
+  managerAgentId?: unknown;
 }): boolean {
   return (
-    params.status !== undefined || params.priority !== undefined || params.assigneeId !== undefined
+    params.status !== undefined ||
+    params.priority !== undefined ||
+    params.assigneeId !== undefined ||
+    params.managerAgentId !== undefined
   );
 }
 
-/** Setting where a task stands, how much it matters, who it is assigned to (null for no one), or any of them, as the window asks it. */
+/** Setting where a task stands, how much it matters, who it is assigned to (null for no one), the Manager it is under (null for none), or any of them, as the window asks it. */
 export const tasksSetStandingParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
   status: EffectSchema.optionalKey(taskStatusSchema),
@@ -413,6 +418,9 @@ export const tasksSetStandingParamsSchema = EffectSchema.Struct({
   assigneeId: EffectSchema.optionalKey(EffectSchema.NullOr(taskAssigneeIdSchema)),
   /** The name the window knows the member assigned by, which the host draws them by until the list carries them; never sent to the service. */
   assigneeName: EffectSchema.optionalKey(EffectSchema.String),
+  managerAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(wireUuidSchema)),
+  /** The Manager as the window knows it, its name and face, which the host draws it by until the list carries it; never sent to the service. */
+  manager: EffectSchema.optionalKey(taskManagerRefSchema),
   /** With a move to Done or Canceled the member confirmed, whether the task's running agents are stopped and archived with it. */
   stopAgents: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(EffectSchema.makeFilter(namesAStanding));
