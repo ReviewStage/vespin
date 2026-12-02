@@ -16,6 +16,7 @@ import {
   agentChatHoldSchema,
   agentChatSendRequestSchema,
   agentFaceRequestSchema,
+  agentInstructionsRequestSchema,
   agentMessageRequestSchema,
   agentMessagesAnswerSchema,
   agentPinRequestSchema,
@@ -1183,6 +1184,14 @@ export const agentFaceParamsSchema = EffectSchema.Struct({
 });
 
 export type AgentFaceParams = typeof agentFaceParamsSchema.Type;
+
+/** A Manager's instructions written whole, as the window asks it: the agent and the text, empty clearing them. */
+export const agentInstructionsParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  ...agentInstructionsRequestSchema.fields,
+});
+
+export type AgentInstructionsParams = typeof agentInstructionsParamsSchema.Type;
 
 /** One ask of an agent answered, as the window asks it: the agent, the ask, and the answer with a denial's words. */
 export const agentApprovalAnswerParamsSchema = EffectSchema.Struct({

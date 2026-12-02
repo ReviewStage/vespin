@@ -14,12 +14,10 @@ import {
 
 type Node = ESTree.Node;
 
-/** The name a JSX element is written with, where it is a plain one. */
 function tagOf(element: ESTree.JSXOpeningElement): string | undefined {
   return element.name.type === "JSXIdentifier" ? element.name.name : undefined;
 }
 
-/** Every opening element under `node` that draws a press standing in a row's end. */
 function endPressesIn(node: Node, found: ESTree.JSXOpeningElement[]): void {
   if (node.type === "JSXOpeningElement") {
     const tag = tagOf(node);
@@ -34,7 +32,6 @@ function endPressesIn(node: Node, found: ESTree.JSXOpeningElement[]): void {
   }
 }
 
-/** What a `MenuRow`'s `row` prop holds as its controls, where it is written in place. */
 function menuRowControls(element: ESTree.JSXOpeningElement): readonly Node[] {
   const row = element.attributes.find(
     (attribute): attribute is ESTree.JSXAttribute =>
@@ -53,16 +50,6 @@ function menuRowControls(element: ESTree.JSXOpeningElement): readonly Node[] {
   );
 }
 
-/**
- * The rule: a settings row's ⋯, a fold's chevron, a dismiss, any press a
- * glyph wide, and the room of one, stand in the row's `end`, never among its
- * controls. A row's controls drop below its words where they would leave the
- * words too little room, as on a phone, while its end keeps to the name's
- * line in one column with every other row's; a glyph among the controls
- * drops with them and leaves its column. A press handed in under a name (a
- * fold's `chevron`) is no element the rule can read, so the fold components
- * hand theirs to the row's end themselves.
- */
 export const settingsRowEndRule = defineRule({
   meta: {
     type: "problem",

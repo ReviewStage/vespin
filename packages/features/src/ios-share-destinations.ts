@@ -1,19 +1,3 @@
-/**
- * ios-share-destinations.ts -- where a share may go in the workspace the phone works in, read from what the app's own lists read, for the share sheet's snapshot (`ios-share-wire.ts`).
- *
- * The share extension reads no host, so the app hands it, in its snapshot,
- * the places its composers send to: the workspace's Managers, as the Tasks
- * tab lists them (`workspaceManagersOf`); its open Inbox threads, from the
- * Inbox's own groups; its tasks still open; and the agents working on them.
- * Each kind is held newest moved first and cut at its bound
- * (`SHARE_DESTINATION_BOUNDS`), so the file stays small whatever the
- * account's size. Only rows of the workspace named are kept, and an agent
- * only where its task is one of the account's, so the snapshot never holds
- * a row the account's own reads did not hand it. A row says what names it,
- * never a live state such as whether an agent works, since the snapshot
- * stands until the app writes it again.
- */
-
 import { AGENT_KIND, type ListedAgent } from "./agent-wire.js";
 import {
   holderName,
@@ -35,31 +19,19 @@ import { agentLastMovedAt } from "./task-agents-model.js";
 import { TASK_SETTLED, TASK_STATUS, type TaskStatus, type TaskSummary } from "./task-wire.js";
 import { isManager } from "./workspace-managers-model.js";
 
-/** A task as the destinations read it: a live read may hand its status as undefined where the summary leaves it out. */
 type SourceTask = Pick<TaskSummary, "id" | "workspaceId" | "name" | "updatedAt"> & {
   readonly status?: TaskStatus | undefined;
 };
 
-/** What the destinations are read from: the workspace the phone works in, and the app's own lists. */
 export interface ShareDestinationSource {
   readonly workspaceId: string;
-  /** The task list's agents, every workspace's, the archived among them. */
   readonly agents: readonly ListedAgent[];
-  /** The account's tasks, every workspace's. */
   readonly tasks: readonly SourceTask[];
-  /** The Inbox's groups, each holder with its threads. */
   readonly inbox: readonly InboxGroup<InboxAnyHolder>[];
 }
 
-/** The first and last UTF-16 unit of a surrogate pair's first half. */
 const HIGH_SURROGATE = { FIRST: 0xd800, LAST: 0xdbff } as const;
 
-/**
- * `words` cut to what a row keeps, never between a surrogate pair's halves.
- * Note that a lone half would be written by `JSON.stringify` as an escape
- * Foundation's parser refuses, so the Swift sheet would read no snapshot at
- * all.
- */
 function clipped(words: string): string {
   const cut = words.slice(0, SHARE_DESTINATION_BOUNDS.MAX_NAME_CHARS);
   const last = cut.charCodeAt(cut.length - 1);
@@ -68,17 +40,14 @@ function clipped(words: string): string {
   return split ? cut.slice(0, -1) : cut;
 }
 
-/** Newest moved first. */
 function newestFirst(a: ShareDestination, b: ShareDestination): number {
   return b.at - a.at;
 }
 
-/** A task's status, To do where its read named none, as its row draws it. */
 function statusOf(task: SourceTask): TaskStatus {
   return task.status ?? TASK_STATUS.TODO;
 }
 
-/** The workspace's unarchived Managers. */
 function managers(source: ShareDestinationSource): readonly ShareDestination[] {
   return source.agents.flatMap((agent) =>
     isManager(agent) && agent.workspaceId === source.workspaceId && agent.archivedAt === undefined
@@ -95,7 +64,6 @@ function managers(source: ShareDestinationSource): readonly ShareDestination[] {
   );
 }
 
-/** The workspace's unarchived agents on its tasks, each named with its task. */
 function agents(
   source: ShareDestinationSource,
   tasks: ReadonlyMap<string, SourceTask>,
@@ -127,12 +95,6 @@ function agents(
   });
 }
 
-/**
- * The newest `bound` of the workspace's open Inbox threads, newest moved
- * first, each with what holds it. Note that the threads are cut at the bound
- * before a title is read, since reading one's words (`cardTitle`) is the
- * cost, and an account holds hundreds open where the sheet keeps a few.
- */
 function threads(source: ShareDestinationSource, bound: number): readonly ShareDestination[] {
   const open = source.inbox.flatMap(({ holder, items }) =>
     holderWorkspaceId(holder) === source.workspaceId
@@ -160,7 +122,6 @@ function threads(source: ShareDestinationSource, bound: number): readonly ShareD
     });
 }
 
-/** The workspace's tasks still open. */
 function openTasks(tasks: readonly SourceTask[]): readonly ShareDestination[] {
   const settled: readonly TaskStatus[] = TASK_SETTLED;
 
@@ -181,16 +142,10 @@ function openTasks(tasks: readonly SourceTask[]): readonly ShareDestination[] {
   });
 }
 
-/** The newest `bound` of `rows`, newest moved first. */
 function newest(rows: readonly ShareDestination[], bound: number): readonly ShareDestination[] {
   return rows.toSorted(newestFirst).slice(0, bound);
 }
 
-/**
- * Where a share may go in `source.workspaceId`: its Managers, open Inbox
- * threads, open tasks, and agents on its tasks, each kind newest moved first
- * and cut at its bound, in that order.
- */
 export function shareDestinationsOf(source: ShareDestinationSource): ShareDestinations {
   const own = source.tasks.filter((task) => task.workspaceId === source.workspaceId);
   const tasks = new Map(own.map((task) => [task.id, task]));

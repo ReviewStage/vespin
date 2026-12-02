@@ -15,10 +15,8 @@ import {
   voiceDelegations,
 } from "./voice-delegation.js";
 
-/** How many events the session has said, so each is given an id of its own. */
 let eventCount = 0;
 
-/** A fragment of the transcript, at the interval on the session's timeline given, under the event id given or one of its own. */
 function fragment(
   type: string,
   delta: string,
@@ -68,7 +66,6 @@ function agent(event: AgentTurnEvent): VoiceInput {
   return { from: VOICE_INPUT.AGENT, event };
 }
 
-/** A record as these cases read it: its line and words, without the span and event a case on those reads. */
 function wordsOf(output: VoiceOutput) {
   if (output.kind !== VOICE_OUTPUT.RECORD) return output;
   const { speaker, id, text } = output;
@@ -76,11 +73,6 @@ function wordsOf(output: VoiceOutput) {
   return { kind: output.kind, speaker, id, text };
 }
 
-/**
- * The loop's outputs over the inputs, a line's id derived from its first
- * fragment's event as `line_1`, `line_2`, and so on, in the order those
- * events first come, from where the call stands.
- */
 const outputsOf = (
   inputs: readonly VoiceInput[],
   start: Partial<Omit<VoiceCallStart, "lineId">> = {},
@@ -106,7 +98,6 @@ const outputsOf = (
   );
 };
 
-/** The outputs as most cases read them (`wordsOf`). */
 const wordsOutOf = (...args: Parameters<typeof outputsOf>) =>
   Effect.map(outputsOf(...args), (outputs) => outputs.map(wordsOf));
 
@@ -278,7 +269,6 @@ it.effect(
   "a fragment that overlaps or touches the other speaker's open line grows its own, and a turn change opens a line of its own",
   () =>
     Effect.gen(function* () {
-      // The spans GPT-Live gave a call where the voice's backchannel cut the caller's sentence.
       const outputs = yield* wordsOutOf([
         said("Mintlify", 7200, 7400),
         voiced("mm.", 7200, 7400),
@@ -333,12 +323,6 @@ it.effect(
   "a reply over 500 tokens goes to the voice as its opening sentences in four appends",
   () =>
     Effect.gen(function* () {
-      // A hundred and twenty sentences of 48 characters, one of them the euro
-      // sign, which UTF-8 spells in 3 bytes: 50 bytes a sentence and 51 with
-      // the space after it. An append holds 500 bytes, so 9 sentences and
-      // their spaces spell 459 and fit, and a 10th would spell 510; a bound
-      // counted in characters would hold more than it may. Four appends tell
-      // the first 36 sentences, and the rest is dropped.
       const sentences = Array.from(
         { length: 120 },
         (_, at) =>
@@ -425,7 +409,6 @@ it.effect(
         }),
       ];
 
-      // The session replays its last few seconds: the voice's stored event is older than them.
       const outputs = yield* outputsOf(
         [
           said("Ship it.", 900, 1000, "e1"),

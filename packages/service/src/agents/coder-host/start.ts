@@ -264,6 +264,8 @@ export type StartAsk = StartPlace & {
   readonly kind?: AgentKind | undefined;
   /** The face a Manager's creator picked; none for the service's pick, and for a coder. */
   readonly face?: ManagerFace | undefined;
+  /** A Manager's instructions, as its creator wrote them; none for a Manager made without them, and for a coder. */
+  readonly instructions?: string | undefined;
   /** What carried the prompt where something other than the Start did, which the first line says in place of its brief: a member's message to the Slack bot; none for every other Start. */
   readonly carried?: SlackLineMetadata | undefined;
   /** How the summary of the steps a replay cannot keep is written, for a Start from another agent; none leaves those steps out unsummarized. */
@@ -1124,6 +1126,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       title: rules.title,
       kind: ask.kind,
       face: ask.face,
+      instructions: ask.instructions,
       idempotencyKey: ask.idempotencyKey,
       model: choice.model,
       effort: choice.effort,

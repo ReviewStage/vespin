@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { labelOf } from "./port-label.js";
 
-/**
- * What serves a port, as the command lines a dev server is started by read:
- * named by the program and its subcommand, an interpreter by what it runs, a
- * package manager by its script, a runner by what it runs, and never by a flag's value or a word that does not read as a
- * name, which may be a secret.
- */
-
 describe("a port's label", () => {
   it.each([
     { argv: ["/usr/local/bin/vite", "--port", "5173"], label: "vite" },

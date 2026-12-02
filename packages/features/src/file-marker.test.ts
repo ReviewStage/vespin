@@ -1,7 +1,3 @@
-/**
- * file-marker.test.ts -- a person's pictures each named and marked as a picture, so every surface draws each as its chip.
- */
-
 import { describe, expect, it } from "vitest";
 import { markedPictures } from "./file-marker.js";
 

@@ -59,13 +59,6 @@ import { tasksControl } from "../testing/tasks-control.js";
 import { appStateIn } from "../use-app-state.js";
 import { AutomationsPage } from "./automations-page.js";
 
-/**
- * automations-page-runs.test.ts -- an automation's runs and the Runs tab, the models it may run on, its GitHub, webhook, and Sentry triggers, its menus and links, and the page on a narrow stage and a phone.
- *
- * The window, its fakes, and the helpers both files read stand in `testing/automations-page.ts`.
- */
-
-/** The runs' rows in the Runs panel, newest first. */
 function runRows(page: HTMLElement | Element | null | undefined): Element[] {
   const panel = page?.matches("aside[aria-label='Runs']")
     ? page
@@ -74,12 +67,10 @@ function runRows(page: HTMLElement | Element | null | undefined): Element[] {
   return [...(panel?.querySelectorAll("li") ?? [])];
 }
 
-/** Whether a row says `words` among its own. */
 function says(row: Element, words: string): boolean {
   return (row.textContent ?? "").includes(words);
 }
 
-/** The value a copy field shows beside its "Copy {what}", or nothing where none stands. */
 function copyFieldValue(page: HTMLElement, what: string): HTMLElement | undefined {
   let at: Element | null | undefined = [...page.querySelectorAll("button")].find(
     (each) => each.getAttribute("aria-label") === `Copy ${what}`,
@@ -95,18 +86,15 @@ function copyFieldValue(page: HTMLElement, what: string): HTMLElement | undefine
   return undefined;
 }
 
-/** Stands a phone's automation's runs, from its head's ⋯, where its Runs now stands. */
 function phoneRuns(): void {
   act(() => button("Automation actions").click());
   act(() => menuItem("Runs").click());
 }
 
-/** Whether a copy button shows its copy landed, its glyph turned to the check, once the clipboard took it. */
 function copiedShown(copyButton: HTMLButtonElement): boolean {
   return copyButton.querySelector(".ui-copy-glyph")?.getAttribute("data-state") === "copied";
 }
 
-/** The switch named, wherever it is drawn. */
 function switchNamed(name: string): HTMLButtonElement {
   const found = document.querySelector<HTMLButtonElement>(`[role=switch][aria-label="${name}"]`);
   assert.ok(found, `no switch ${name}`);
@@ -114,12 +102,10 @@ function switchNamed(name: string): HTMLButtonElement {
   return found;
 }
 
-/** Whether the switch named is on. */
 function isOn(name: string): boolean {
   return switchNamed(name).getAttribute("aria-checked") === "true";
 }
 
-/** What each row's glyph draws, in order: Sentry's or GitHub's mark, or the lucide icon's name. */
 function glyphs(rows: readonly Element[]): string[] {
   return rows.map((row) => {
     if (row.querySelector(".integration-mark-sentry") !== null) return "sentry";
@@ -191,7 +177,6 @@ test("an automation's runs stand on its page's right, newest first, a run that s
   );
   act(() => started?.querySelector("button")?.click());
   assert.deepEqual(world.agentsOpened, [CI_DIGEST.id]);
-  // The window comes back to the automation from its agent's page, as Back takes it.
   act(() => world.sendTo({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id }));
   await settle();
   const unstarted = runRows(page)[1]?.querySelector<HTMLButtonElement>(".ui-list-row-main");
@@ -356,7 +341,6 @@ test("a Run now the service refuses says why under the name, and a new automatio
 test("a Run now refused while a save is out leaves the save's check to land, and its own refusal standing", async () => {
   world.heldChanges = [];
   world.runRefusal = AUTOMATION_CALL_FAILURE.NOT_PERMITTED;
-  // The check's motion never finishes, so a check that landed stands to be read.
   Object.defineProperty(HTMLElement.prototype, "getAnimations", {
     configurable: true,
     value(this: HTMLElement) {
@@ -385,7 +369,6 @@ test("a Run now refused while a save is out leaves the save's check to land, and
   );
 });
 
-/** A run of the sweep that started the CI digest agent, which a press on its row opens. */
 const SWEEP_RUN = {
   id: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
   firing: { kind: AUTOMATION_TRIGGER.SCHEDULE, dueAt: 3 },
@@ -396,7 +379,6 @@ const SWEEP_RUN = {
   settledAt: 3,
 } as const;
 
-/** A run that started no agent and names no subject, so has nothing of its own to open. */
 const UNSTARTED_RUN = {
   id: "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f60",
   firing: { kind: AUTOMATION_TRIGGER.SCHEDULE, dueAt: 2 },
@@ -427,7 +409,6 @@ test("a default model that could not be read is said as unknown, and a model can
   const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
   await settle();
 
-  // Note that the default reads as failed once the preferences' failure reaches their query.
   await vi.waitFor(() =>
     assert.match(
       page.textContent ?? "",
@@ -439,7 +420,6 @@ test("a default model that could not be read is said as unknown, and a model can
     true,
     "no model is drawn as the default",
   );
-  // Note that the menu is hung from the chip by its laid-out boxes, which jsdom draws none of.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (this.classList.contains("automation-model-picker"))
       return DOMRect.fromRect({ x: 200, y: 400, width: 120, height: 24 });
@@ -470,7 +450,6 @@ test("the reader's own automation says a model nothing of theirs pays for cannot
   world.catalogUnconnected = true;
   world.standing = [DIGEST, SWEEP];
 
-  /** The pinned rows of the Model row's menu and its last line, on the automation given. */
   const footOn = async (automationId: string): Promise<string> => {
     const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId });
     await settle();
@@ -924,17 +903,10 @@ test("a link to a run opens its automation's editor with that run marked current
   );
 });
 
-/**
- * The Automations pages on a narrow stage, a phone's, or the room given,
- * standing on `start`, with the window's stylesheets laid: the page and
- * whether its runs stand alone held as the Plans tab holds them, its runs'
- * screen shown and left by their own presses.
- */
 function mountNarrow(start: AutomationsPlace, room: ShellRoom = SHELL_ROOM.NARROW): HTMLElement {
   const pagesRouter = routerAt(start);
 
   function Pages() {
-    // As the Tasks tab does, the runs stand alone through the route, which a page opened on a run's link stands.
     const route = useAutomationsRoute({ narrow: room === SHELL_ROOM.NARROW });
 
     const tasks = tasksControl({
@@ -958,7 +930,6 @@ function mountNarrow(start: AutomationsPlace, room: ShellRoom = SHELL_ROOM.NARRO
   return container;
 }
 
-/** Which of an automation's two screens are on screen: its setup, and its runs. */
 function screensShown(page: HTMLElement): string[] {
   const setup = page.querySelector(".automation-editor-screen") ?? assert.fail("no setup");
   const runsScreen = page.querySelector("section[aria-label='Runs']") ?? assert.fail("no runs");
@@ -1090,7 +1061,6 @@ test("on a narrow stage each row says when it runs next before what fires it, or
   const page = mountNarrow({ kind: AUTOMATIONS_PAGE.LIST });
   await settle();
 
-  // The heading names its owner, then counts its three rows, said with their noun.
   assert.deepEqual(groupHeadings(page), ["Acme3 automations"]);
   assert.equal(page.querySelector(".automation-owner") === null, true, "no row names its owner");
 
@@ -1125,7 +1095,6 @@ test("on a narrow stage a row draws no switch, and its menu turns it off beside 
   assert.deepEqual(world.changes.at(-1), { automationId: SWEEP.id, change: { enabled: false } });
 });
 
-/** An automation fired by Sentry alerts from two projects at the error level. */
 const SENTRY_ALERTS = automation(11, {
   name: "Fix Sentry errors",
   trigger: {
@@ -1136,7 +1105,6 @@ const SENTRY_ALERTS = automation(11, {
   },
 });
 
-/** A Sentry issue's firing, as its run keeps it. Synthetic. */
 const ISSUE_FIRING = {
   kind: AUTOMATION_FIRING.INTEGRATION,
   provider: TRIGGER_PROVIDER.SENTRY,
@@ -1309,7 +1277,6 @@ test("Sentry stays listed but unpickable, saying why, where this deployment hold
       (row) => row.querySelector(".ui-combobox-option-label")?.textContent === "Sentry",
     ) ?? assert.fail("Sentry is listed");
 
-  // Note that Sentry is said unpickable once the workspace's integrations reach their query.
   await vi.waitFor(() => assert.equal(sentryOption().getAttribute("aria-disabled"), "true"));
   const sentry = sentryOption();
   assert.match(sentry.textContent ?? "", /Not set up on this deployment yet/u);
@@ -1326,7 +1293,6 @@ test("Sentry stays listed but unpickable, saying why, where this deployment hold
 test("Sentry chosen before the read says the deployment holds no Sentry integration is held back from saving", async () => {
   world.sentryRead = { configured: false, installations: [] };
   const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
-  // Chosen before the read answers.
   pick(page, "Type", "Sentry");
   await settle();
 
@@ -1357,7 +1323,6 @@ test("on a phone the list is headed by its title and one ⋯ holding New automat
 });
 
 test("on a phone an automation's page is headed by the way back to the list, its name a section's gap under it, and one ⋯ holding Save, Run now, its switch, Runs, and the automation's own actions, where the draft stands its heading", async () => {
-  // Note that the window's sheets are laid on a phone's root, whose tokens the gap is read in.
   const sheets = layContainersAt({});
   document.documentElement.dataset.uiProfile = PROFILE.WEB;
   document.documentElement.dataset.uiRoom = SHELL_ROOM.NARROW;
@@ -1383,7 +1348,6 @@ test("on a phone an automation's page is headed by the way back to the list, its
     ),
     ["Automations", "Automation actions"],
   );
-  // The page's header names it, and the head picks the name up once that scrolls away, so it is the one h1.
   assert.equal(head.querySelector("h1") === null, true);
   assert.equal(
     page.querySelector<HTMLInputElement>("h1 input[aria-label='Automation name']")?.value,
@@ -1410,7 +1374,6 @@ test("a model catalog that could not be read says so in the model menu, and Retr
   world.catalogRefused = true;
   const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
   await settle();
-  // Note that the menu is hung from the chip by its laid-out boxes, which jsdom draws none of.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (this.classList.contains("automation-model-picker"))
       return DOMRect.fromRect({ x: 200, y: 400, width: 120, height: 24 });
@@ -1420,7 +1383,6 @@ test("a model catalog that could not be read says so in the model menu, and Retr
 
     return DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 });
   });
-  // Note that the picker stands once the failed reads reach their queries.
   const choose = await vi.waitFor(() => button("Choose a model"));
   act(() => choose.click());
   await settle();
@@ -1528,7 +1490,6 @@ test("⌘Enter in the prompt pressed again while its save is out sends no second
   writePrompt(page, "Fix the two flakiest tests.");
   pressInComposer(prompt, "Enter", { metaKey: true });
   await settle();
-  // The words move while the save is out, so a second ⌘Enter has a change of its own to send.
   writePrompt(page, "Fix the three flakiest tests.");
   pressInComposer(prompt, "Enter", { metaKey: true });
   await settle();

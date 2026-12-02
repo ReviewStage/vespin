@@ -16,7 +16,9 @@
  * (`useAgentBox`), so they cannot drift from it: where it runs, the box's
  * place chip, moving it where a coder's moves,
  * and its model, the box's model chip with its permission mode and the
- * models its machine runs. A refusal is said under its row.
+ * models its machine runs; and its Instructions, the words its every turn
+ * carries, typed in place and saved as the caret leaves them, once the
+ * Manager's own read names them. A refusal is said under its row.
  *
  * Its second card holds what a Manager's menu offers beside Settings: its
  * Archive, or its Unarchive once archived, which puts the dialog away as it
@@ -40,7 +42,7 @@
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, type AgentSummary } from "@repo/features/agent-wire";
 import { DEFAULT_AUTOMATIONS_ORDER } from "@repo/features/automation-list-model";
 import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automation-wire";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
@@ -56,6 +58,7 @@ import {
   EmptyState,
   ErrorState,
   RenamableName,
+  SavedTick,
   SETTINGS_ROW_LEAD,
   SETTINGS_SECTION_FRAME,
   SettingsDialog,
@@ -63,12 +66,13 @@ import {
   SettingsRow,
   SettingsSection,
   Spinner,
+  TextArea,
 } from "@repo/ui";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
@@ -118,6 +122,10 @@ const WORDS = {
   NAME: "Manager name",
   MACHINE: "Machine",
   MODEL: "Model",
+  INSTRUCTIONS: "Instructions",
+  INSTRUCTIONS_LINE: "What it follows on every turn, from its next one on.",
+  INSTRUCTIONS_PLACEHOLDER: "What it owns, how it works, who to ask…",
+  INSTRUCTIONS_FAILED: "The instructions were not saved.",
   ARCHIVE: "Archive",
   ARCHIVE_LINE: "It stops and leaves the sidebar. Unarchive brings it back.",
   READING: "Reading",
@@ -151,6 +159,8 @@ export type ManagerSettingsSubject = AgentSummary & {
  */
 type SettingsManager = ManagerSettingsSubject & {
   readonly workspaceId: string | undefined;
+  /** Its instructions as its own read names them, empty for none; none until that read answers. */
+  readonly instructions: string | undefined;
 };
 
 /** What a Manager's Settings saves through: the control its agent is listed in, as its box reads it. */
@@ -300,17 +310,105 @@ function ModelRow({
   );
 }
 
+/**
+ * The Instructions row: the words the Manager's every turn carries, typed in
+ * place under the row and saved as the caret leaves them, a Saved tick
+ * saying each write that landed; none until the Manager's own read names
+ * them. Note that what was saved is drawn until that read answers again, so
+ * the words never step back to the ones the write replaced.
+ */
+function InstructionsRow({
+  agent,
+  agents,
+  onSaved,
+}: {
+  agent: SettingsManager;
+  agents: Pick<AgentsControl, "onInstructions">;
+  onSaved: () => void;
+}): React.JSX.Element | null {
+  const [typed, setTyped] = useState<string | undefined>(undefined);
+  const [saved, setSaved] = useState<string | undefined>(undefined);
+  const [saves, setSaves] = useState(0);
+  const [refused, setRefused] = useState(false);
+  // The words the newest save sent, which a later edit is held against while it is out.
+  const sending = useRef<string | undefined>(undefined);
+
+  if (agent.instructions === undefined) return null;
+  const standing = saved ?? agent.instructions;
+
+  const save = () => {
+    const next = typed?.trim();
+
+    if (next === undefined || next === (sending.current ?? standing)) {
+      setTyped(undefined);
+
+      return;
+    }
+
+    sending.current = next;
+    setRefused(false);
+    void agents.onInstructions(agent.id, next).then((answer) => {
+      // Note that a save a later one overtook says nothing, so the words drawn are always the newest asked.
+      if (sending.current !== next) return;
+      sending.current = undefined;
+
+      if ("failure" in answer) {
+        setRefused(true);
+
+        return;
+      }
+
+      setSaved(next);
+      // Note that words typed while the write was out stand, so only the words it saved are let go.
+      setTyped((current) => (current?.trim() === next ? undefined : current));
+      setSaves((count) => count + 1);
+      onSaved();
+    });
+  };
+
+  return (
+    <SettingsRow
+      label={WORDS.INSTRUCTIONS}
+      description={WORDS.INSTRUCTIONS_LINE}
+      adornment={<SavedTick saves={saves} />}
+      error={refusedShown(
+        refused ? WORDS.INSTRUCTIONS_FAILED : undefined,
+        FAILURE_SURFACE.MANAGER_SETTINGS,
+        { agentId: agent.id },
+      )}
+      below={(control) => (
+        <ReplayMask>
+          <TextArea
+            label={WORDS.INSTRUCTIONS}
+            describedBy={control["aria-describedby"]}
+            invalid={control["aria-invalid"]}
+            value={typed ?? standing}
+            onChange={setTyped}
+            onBlur={save}
+            placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
+            maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+            rows={4}
+            grow
+          />
+        </ReplayMask>
+      )}
+    />
+  );
+}
+
 /** General: the Manager's own rows, then its Archive and its Permanently delete. */
 function GeneralSection({
   agent,
   agents,
   acts,
   onClose,
+  onInstructionsSaved,
 }: {
   agent: SettingsManager;
   agents: ManagerSettingsDoors;
   acts: ManagerSettingsActs;
   onClose: () => void;
+  onInstructionsSaved: () => void;
 }): React.JSX.Element {
   const archived = agent.archivedAt !== undefined;
   // Note that the rows draw the agent's own box's chips, so they cannot drift from its box.
@@ -322,6 +420,7 @@ function GeneralSection({
         <IdentityRow agent={agent} agents={agents} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
+        <InstructionsRow agent={agent} agents={agents} onSaved={onInstructionsSaved} />
       </SettingsSection>
       <SettingsSection>
         <SettingsRow
@@ -487,7 +586,10 @@ export function useManagerSettingsDialog(
   const unread =
     workspaceId === undefined && (read.isError || (answer !== undefined && "failure" in answer));
 
-  const manager: SettingsManager = { ...agent, workspaceId };
+  // Note that a page that names no instructions reads as none, once it answered.
+  const instructions = page === undefined ? undefined : (page.instructions ?? "");
+
+  const manager: SettingsManager = { ...agent, workspaceId, instructions };
 
   const dialog = (
     <SettingsDialog
@@ -508,7 +610,13 @@ export function useManagerSettingsDialog(
         </ErrorState>
       ) : null}
       {section === SECTION.GENERAL ? (
-        <GeneralSection agent={manager} agents={agents} acts={acts} onClose={close} />
+        <GeneralSection
+          agent={manager}
+          agents={agents}
+          acts={acts}
+          onClose={close}
+          onInstructionsSaved={() => void read.refetch()}
+        />
       ) : null}
       {section === SECTION.PEOPLE && !unread ? (
         <ManagerPeopleSection agentId={agent.id} workspaceId={workspaceId} />

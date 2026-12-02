@@ -27,17 +27,13 @@ function mobile(code: string): { code: string; filename: string } {
 
 tester.run("no-raw-press-outside-ui-native", noRawPressOutsideUiNativeRule, {
   valid: [
-    // A screen composes the design system's components, a press among their props.
     mobile(
       'import { Button, Screen } from "@repo/ui-native"; function A() { return <Screen><Button label="Go" onPress={go} /></Screen>; }',
     ),
-    // React Native's primitives draw and lay out; only a press makes one a control.
     mobile(
       'import { View, Text } from "react-native"; function A() { return <View style={s}><Text onLayout={f}>Hi</Text></View>; }',
     ),
-    // A press prop on a component of another library is that component's own.
     mobile('import { Link } from "expo-router"; function A() { return <Link onPress={go} />; }'),
-    // The design system wraps every one of them.
     {
       code: 'import { Pressable, TextInput } from "react-native"; import { Host } from "@expo/ui/swift-ui"; import { GlassView } from "expo-glass-effect"; function A() { return <Pressable onPress={go}><TextInput /></Pressable>; }',
       filename: UI_NATIVE_FILE,

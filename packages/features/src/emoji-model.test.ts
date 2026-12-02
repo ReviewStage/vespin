@@ -1,5 +1,3 @@
-// emoji-model.test.ts -- the emoji a picker offers and finds: those every client draws, by category, and what a search finds by name, CLDR keyword, and shortcode, over the generated emojibase data.
-
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { emojiGroups, findEmoji } from "./emoji-model.js";
@@ -51,11 +49,6 @@ describe("emojiGroups", () => {
 describe("findEmoji", () => {
   const groups = emojiGroups(EMOJI_DATA);
 
-  /**
-   * Each query, the emoji emojibase's English data names by it outright (its
-   * CLDR keywords, GitHub shortcode, or name, in Unicode's order), which a
-   * search ranks first, and emoji a substring of a word used to find.
-   */
   it.each([
     {
       query: "happy",
