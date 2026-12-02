@@ -118,6 +118,7 @@ import {
   notExists,
   or,
   type SQL,
+  type SQLWrapper,
   sql,
 } from "drizzle-orm";
 import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
@@ -1334,9 +1335,10 @@ const INBOX_SCOPE = {
   WORKSPACE: "workspace",
 } as const;
 
-/** The agents whose threads a coding agent's read beyond its own keeps to: the App's, itself, and those reached on its own token, by that token's owner and repository, lowercased. */
+/** The agents and tasks whose threads a coding agent's read beyond its own keeps to: the App's, itself and its own task, and those reached on its own token, by that token's owner and repository, lowercased. */
 const PostersSchema = Schema.Struct({
   ownAgentId: Schema.String,
+  ownTaskId: Schema.NullOr(Schema.String),
   token: Schema.optionalKey(Schema.Struct({ ownerId: Schema.String, repository: Schema.String })),
 });
 
@@ -1355,25 +1357,66 @@ const ScopeSchema = Schema.Struct({
 
 type InboxScope = typeof ScopeSchema.Type;
 
-/** The condition that an item was posted by one of the posters named (`PostersSchema`), filtered in the statement so a read's settled bound counts only those. */
-function postedBy({ ownAgentId, token }: InboxPosters): SQL {
-  const poster = or(
-    eq(agentTable.githubAccess, GITHUB_ACCESS.APP),
-    eq(agentTable.id, ownAgentId),
+/** The condition that a row reached on GitHub as its columns say is one the posters admit (`PostersSchema`): the App's, the reader's own, or one of its token's. */
+function reachedWithin(
+  { token }: InboxPosters,
+  row: { readonly access: SQLWrapper; readonly owner: SQLWrapper; readonly repository: SQLWrapper },
+  own: SQL | undefined,
+) {
+  return or(
+    eq(row.access, GITHUB_ACCESS.APP),
+    own,
     token === undefined
       ? undefined
-      : and(
-          eq(agentTable.userId, token.ownerId),
-          eq(sql`lower(${agentTable.repository})`, token.repository),
+      : and(eq(row.owner, token.ownerId), eq(sql`lower(${row.repository})`, token.repository)),
+  );
+}
+
+/** The condition that the task a column names is none, or one the posters admit (`reachedWithin`). */
+function taskWithin(posters: InboxPosters, taskId: SQLWrapper) {
+  const admitted = queryBuilder
+    .select({ one: task.id })
+    .from(task)
+    .where(
+      and(
+        eq(task.id, taskId),
+        reachedWithin(
+          posters,
+          { access: task.githubAccess, owner: task.userId, repository: task.repository },
+          posters.ownTaskId === null ? undefined : eq(task.id, posters.ownTaskId),
         ),
+      ),
+    );
+
+  return or(isNull(taskId), exists(admitted));
+}
+
+/**
+ * The condition that an item was posted by an agent the posters admit, on a
+ * task they admit, and stands on such a task itself (`PostersSchema`), read
+ * in the statement that selects the items, so a read's settled bound counts
+ * only those, and a task's or an agent's reach moving between a check and
+ * the read never lets one through.
+ */
+function postedBy(posters: InboxPosters): SQL {
+  const poster = reachedWithin(
+    posters,
+    {
+      access: agentTable.githubAccess,
+      owner: agentTable.userId,
+      repository: agentTable.repository,
+    },
+    eq(agentTable.id, posters.ownAgentId),
   );
 
-  return exists(
-    queryBuilder
-      .select({ one: agentTable.id })
-      .from(agentTable)
-      .where(and(eq(agentTable.id, inboxItem.agentId), poster)),
-  );
+  const admitted = queryBuilder
+    .select({ one: agentTable.id })
+    .from(agentTable)
+    .where(
+      and(eq(agentTable.id, inboxItem.agentId), poster, taskWithin(posters, agentTable.taskId)),
+    );
+
+  return sql`(${exists(admitted)} and ${taskWithin(posters, inboxItem.taskId)})`;
 }
 
 /** The rows a scope names, kept to its workspace and its posters where it names them. */

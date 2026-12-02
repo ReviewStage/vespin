@@ -1490,6 +1490,17 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         assert.deepEqual(acceptedList(byTask), []);
         assert.equal(refusalOf(read), INBOX_REFUSAL.NO_THREAD);
 
+        // An agent reached through the App stands on that task too, so its threads are as hidden.
+        const { workspaceId: _app, ...onTask } = yield* agentOn(agent.userId, tokenTask);
+        yield* post(onTask, SETTINGS);
+
+        const ofAppAgent = yield* listThreads(agent, input({ of: { agentId: onTask.agentId } }));
+        assert.deepEqual(acceptedList(ofAppAgent), []);
+        assert.deepEqual(
+          acceptedList(yield* listThreads(agent, input({ of: { taskId: hidden.taskId } }))),
+          [],
+        );
+
         // A sibling on the same token's repository is read by the same readers.
         const { workspaceId: _sibling, ...sibling } = yield* agentOn(agent.userId, tokenTask);
         yield* db

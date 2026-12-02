@@ -78,12 +78,7 @@ import {
 import { pushThreadPost, pushThreadSettled } from "../../push/inbox-pushes.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
-import {
-  type AnswerReach,
-  agentAnswerReach,
-  answerableAgents,
-  answerableTaskIds,
-} from "../answer-reach.js";
+import { type AnswerReach, agentAnswerReach, answerableAgents } from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
 import {
@@ -1403,6 +1398,7 @@ const selfReach = (agent: ThreadPoster) =>
 function postersOf(reach: AnswerReach): InboxPosters {
   return {
     ownAgentId: reach.ownAgentId,
+    ownTaskId: reach.ownTaskId,
     ...(reach.scope === undefined ? undefined : { token: { ...reach.scope } }),
   };
 }
@@ -1452,11 +1448,8 @@ export function listThreads(
       if (Option.isNone(reach)) return listedOf([], agent);
       const reached = { ...reader, posters: postersOf(reach.value) };
 
-      if ("agentId" in of) {
-        if (!(yield* answersAgent(agent, reach.value, of.agentId))) return listedOf([], agent);
-
+      if ("agentId" in of)
         return listedOf(yield* agentReachedInboxItems(reached, of, status), agent);
-      }
 
       // A task named by its key is read in the agent's workspace alone.
       const task = yield* taskIdOfInput(
@@ -1467,13 +1460,11 @@ export function listThreads(
       );
 
       if (Result.isFailure(task)) return inboxRejected(task.failure);
-      const taskId = task.success;
 
-      if (!(yield* answerableTaskIds(reach.value, agent.userId, [taskId])).has(taskId)) {
-        return listedOf([], agent);
-      }
-
-      return listedOf(yield* agentReachedInboxItems(reached, { taskId }, status), agent);
+      return listedOf(
+        yield* agentReachedInboxItems(reached, { taskId: task.success }, status),
+        agent,
+      );
     }),
   );
 }
