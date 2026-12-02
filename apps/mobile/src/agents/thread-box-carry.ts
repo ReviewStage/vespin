@@ -88,10 +88,15 @@ export function useThreadBoxCarry(
     }
 
     const threads = lastStood.get(agentId) ?? new Map<string, ThreadBoxStands>();
-    // Note that a box that stood while none was recorded is the one carried from, so what was typed in it goes into the box that takes its place, even where that box is the one recorded before it.
+    // Note that an ask's box taking the place of the box that stood while none was recorded carries from that one, so what was typed in it goes into the ask's box even where that box is the one recorded before it; the chat's own box taking its place carries from the box recorded before, so a note left in an ask that no longer waits comes back into the chat's.
     const drewBefore = unknown.current ? drawnBefore : undefined;
     unknown.current = false;
-    const last = drewBefore ?? threads.get(root) ?? drawnBefore;
+
+    const last =
+      drewBefore !== undefined && stands.box === THREAD_BOX.INBOX
+        ? drewBefore
+        : (threads.get(root) ?? drawnBefore);
+
     lastStood.set(agentId, threads.set(root, stands));
 
     // Note that a box that takes the place of another ask's Inbox box carries nothing over, since each ask's draft is its own Inbox thread's, which its own box takes back up when it stands again.
