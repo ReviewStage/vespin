@@ -99,6 +99,10 @@
   },
   "areas": [
     {
+      "paths": ["packages/ui-native/src/scroll-edge-handover.tsx"],
+      "flows": ["agent", "manager-chat-dock", "ipad-accessibility"]
+    },
+    {
       "paths": [
         "*.md",
         "*.test.ts",
