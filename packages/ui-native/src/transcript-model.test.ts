@@ -1603,6 +1603,19 @@ describe("a call that posted an ask", () => {
     expect(askCards(items)).toEqual(["ask"]);
   });
 
+  it("stands the ask's card apart from its step's card, which closes before it", () => {
+    const items = itemsOf([
+      turn("work", [post("note", "copy", "item-3"), post("ask", "invite-ttl", "item-1", ASK)]),
+      LATER,
+    ]);
+
+    const call = (callId: string) =>
+      items.find((item) => item.kind === TRANSCRIPT_ITEM.CALL && item.callId === callId);
+
+    expect(call("note")?.group).toBeDefined();
+    expect(call("ask")?.group).toBeUndefined();
+  });
+
   it("never hands an ask to an older call where the reader folded away the newer one", () => {
     const messages = [
       turn("first", [

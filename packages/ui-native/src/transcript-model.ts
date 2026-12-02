@@ -639,7 +639,7 @@ export type TranscriptItem = {
       readonly chip: string | undefined;
       /** The id of the Inbox thread the call posted, withdrew, or read, which its chip opens, as the panel's thread chip does; none for a call about no one thread. */
       readonly thread: string | undefined;
-      /** Whether the call is the newest of the transcript's that posted an ask on its thread, which the chat may draw answerable in the row's place (`newestAskPosts`). */
+      /** Whether the call is the newest of the transcript's that posted an ask on its thread (`newestAskPosts`) and that ask waits on the reader (`askingThreads`), which the chat draws answerable in the row's place, standing apart from its step's card. */
       readonly postsAsk: boolean;
       /** For a call about one coding agent, that agent's page, which its chip opens, as the panel's agent chip opens its tab; none for any other call, or where the workspace can't be named. */
       readonly agent: string | undefined;
@@ -929,6 +929,21 @@ function newestAskPosts(messages: readonly AgentTranscriptMessage[]): ReadonlySe
   }
 
   return new Set(byThread.values());
+}
+
+/** Whether a call is the newest that posted an ask on its thread, and that ask still waits on the reader, so its row stands as the ask's own card. */
+function askedOfReader(
+  part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>,
+  view: ToolCallView,
+  reading: ItemsReading,
+): boolean {
+  const thread = view.kind === CALL_KIND.INBOX_POST ? askPostThread(part) : undefined;
+
+  return (
+    thread !== undefined &&
+    reading.askPosts.has(part.callId) &&
+    reading.askingThreads?.has(thread) === true
+  );
 }
 
 /** The page's reading with what the transcript's items are read with besides. */
@@ -1943,7 +1958,7 @@ function callItems(
     appIcon: view.appIcon ?? reading.computerApps.byCall.get(part.callId)?.icon,
     ...(named ?? { ...callNaming(view), agent: undefined, sent: undefined, opensAgent: false }),
     thread: calledThread(part),
-    postsAsk: view.kind === CALL_KIND.INBOX_POST && reading.askPosts.has(part.callId),
+    postsAsk: askedOfReader(part, view, reading),
     // Note that the row leads with the integration's mark, so it names only what the mark does not: the account among several, or a server of no integration's.
     runOn: callPlace(view, CALL_MARK.LEADS),
     standing,
@@ -2379,9 +2394,14 @@ const STEP_ROWS: ReadonlySet<TranscriptItem["kind"]> = new Set([
   TRANSCRIPT_ITEM.THOUGHT,
 ]);
 
+/** Whether a row is a call standing as the ask it posted (`postsAsk`), which stands apart from any step's card, as a pull request's card does. */
+function standsAsAsk(item: TranscriptItem | undefined): boolean {
+  return item?.kind === TRANSCRIPT_ITEM.CALL && item.postsAsk;
+}
+
 /** Whether `next` stands in the step `first` opens: one more of its calls, workers, to-do lists, folds or thoughts, in the same turn's same work, beside it or held deeper in one of its folds; never past the last row, and never any other row at any depth, such as the agent's words, a pull request's card, or a notice an open fold holds, nor one seated otherwise than the card (`standsUnderWriter`), each of which closes the card. */
 function inStep(first: TranscriptItem, next: TranscriptItem | undefined): boolean {
-  if (next === undefined || !STEP_ROWS.has(next.kind)) return false;
+  if (next === undefined || !STEP_ROWS.has(next.kind) || standsAsAsk(next)) return false;
 
   if (standsUnderWriter(next) !== standsUnderWriter(first)) return false;
 
@@ -2416,7 +2436,7 @@ function stepEnd(
 ): number {
   const first = items[at];
 
-  if (first === undefined || !STEP_ROWS.has(first.kind)) return at + 1;
+  if (first === undefined || !STEP_ROWS.has(first.kind) || standsAsAsk(first)) return at + 1;
 
   let end = at + 1;
 
@@ -2434,7 +2454,8 @@ function stepEnd(
  * reads them one by one, the card drawn slice by slice; that a run of
  * thoughts alone opens no card; and that a call the agent holds for the
  * reader's answer (`waiting`) closes its card, its answer standing in a
- * card of its own after it.
+ * card of its own after it; and that a call standing as the ask it posted
+ * (`postsAsk`) stands apart from every card, closing the one before it.
  */
 function inCallGroups(
   items: readonly TranscriptItem[],
@@ -2448,7 +2469,7 @@ function inCallGroups(
     const depth = step[0]?.depth ?? 0;
 
     grouped.push(
-      ...(step.some((item) => CALL_ROWS.has(item.kind))
+      ...(step.some((item) => CALL_ROWS.has(item.kind) && !standsAsAsk(item))
         ? step.map((item, index) => ({
             ...item,
             group: { place: groupPlaceAt(index, step.length), depth },
