@@ -112,7 +112,7 @@ function useShareReads() {
     [chosenId, agents, tasks, inbox, inboxRead],
   );
 
-  return { chosenId, tasks, destinations };
+  return { chosenId, tasks, destinations, inboxRead };
 }
 
 /**
@@ -142,13 +142,13 @@ export function useShareDestinations(): ShareDestinations | undefined {
   return chosenId === undefined || kept?.workspaceId === chosenId ? kept : undefined;
 }
 
-/** The snapshot's JSON for `accountId`, read off the document as it changes; none until the tasks it names have been read. */
+/** The snapshot's JSON for `accountId`, read off the document as it changes; none until the tasks it names and the Inbox's rows have been read, so the file last written, its places among it, stands until then. */
 function useSnapshotJson(accountId: string): string | undefined {
-  const { chosenId, tasks, destinations } = useShareReads();
+  const { chosenId, tasks, destinations, inboxRead } = useShareReads();
 
   const select = useCallback(
     (state: AppStateSnapshot) =>
-      tasks === undefined
+      tasks === undefined || !inboxRead
         ? undefined
         : JSON.stringify(
             shareSnapshotOf(
@@ -164,7 +164,7 @@ function useSnapshotJson(accountId: string): string | undefined {
               destinations,
             ),
           ),
-    [accountId, chosenId, tasks, destinations],
+    [accountId, chosenId, tasks, destinations, inboxRead],
   );
 
   return useQuery({ ...appStateQuery, select }).data;
