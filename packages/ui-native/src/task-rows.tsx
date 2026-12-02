@@ -57,6 +57,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { useRowInset } from "./layout-margin.js";
+import { LineCounts, lineCountsHeard } from "./line-counts.js";
 import {
   FoldChevron,
   type FoldWords,
@@ -307,6 +308,9 @@ type AgentRowProps = {
         readonly state: PullRequestState;
         /** Whether GitHub's merge queue holds it, which its glyph says as the panel's does. */
         readonly queued?: true | undefined;
+        /** The lines it adds and removes, which its mark ends with in green and red, as the desktop's task card ends its line; none where GitHub answered neither. */
+        readonly additions?: number | undefined;
+        readonly deletions?: number | undefined;
         readonly onPress: () => void;
       }
     | undefined;
@@ -357,14 +361,28 @@ function agentHeard(props: AgentRowProps) {
       (started?.working ?? 0) > 0 && startedHeard(started?.working ?? 0, STARTED_STANDING.WORKING),
       (started?.failed ?? 0) > 0 && startedHeard(started?.failed ?? 0, STARTED_STANDING.FAILED),
       pullRequest !== undefined &&
-        `Pull request #${pullRequest.number}, ${pullRequestMarkLabel(pullRequest)}`,
+        [
+          `Pull request #${pullRequest.number}, ${pullRequestMarkLabel(pullRequest)}`,
+          linesHeard(pullRequest),
+        ]
+          .filter((part) => part !== undefined)
+          .join(", "),
       waiting > 0 && needsYouWords(waiting),
       fold !== undefined && (fold.open ? STARTED_SHOWN : STARTED_HIDDEN),
     ],
   };
 }
 
-/** An agent's pull request in its line: its state's glyph and its number, which the row's long-press menu opens. */
+/** What a pull request's lines are heard as, where GitHub answered both: "412 added, 37 removed". */
+function linesHeard(pullRequest: NonNullable<AgentRowProps["pullRequest"]>): string | undefined {
+  const { additions, deletions } = pullRequest;
+
+  return additions === undefined || deletions === undefined
+    ? undefined
+    : lineCountsHeard(additions, deletions);
+}
+
+/** An agent's pull request in its line: its state's glyph, its number, and the lines it adds and removes in green and red, as the desktop's task card ends its line, which the row's long-press menu opens. */
 function PullRequestMark({
   pullRequest,
 }: {
@@ -386,6 +404,13 @@ function PullRequestMark({
       >
         {`#${pullRequest.number}`}
       </Text>
+      {pullRequest.additions === undefined || pullRequest.deletions === undefined ? null : (
+        <LineCounts
+          additions={pullRequest.additions}
+          deletions={pullRequest.deletions}
+          textStyle={TYPE_ROLE.ROW_LINE}
+        />
+      )}
     </HStack>
   );
 }

@@ -121,7 +121,7 @@ import {
   RowSidebarPickedContext,
   RowSystemLookContext,
 } from "./row-open.js";
-import { previewTree, type RowPreview } from "./row-preview-model.js";
+import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-model.js";
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
 import { RowOnSelectionContext, SELECTION_INK } from "./selection-ink.js";
@@ -628,12 +628,13 @@ export function useKeptInsetSelection(id: string | undefined) {
   };
 }
 
-/** A long press menu's tree as the native module reads it, SwiftUI's menu (`rowMenu`) and UIKit's (`ContextMenu`) alike: its groups (`menuTree`) in the menu's muted ink, a section's glyph in its own color, headed by `title` where it has one. */
+/** A long press menu's tree as the native module reads it, SwiftUI's menu (`rowMenu`) and UIKit's (`ContextMenu`) alike: its groups (`menuTree`) in the menu's muted ink, a section's glyph in its own color, headed by `title` where it has one, and the preview UIKit's lifts over it where given. */
 export function longPressTree(
   groups: readonly LongPressGroup[],
   title: string | undefined,
   colors: BrandColors,
   dark: boolean,
+  preview?: PreviewTree | undefined,
 ): string {
   return JSON.stringify({
     title,
@@ -642,6 +643,7 @@ export function longPressTree(
       tone: (tone) => toneColor(colors, tone),
       section: (color) => sectionInk(color, dark),
     }),
+    preview,
   });
 }
 

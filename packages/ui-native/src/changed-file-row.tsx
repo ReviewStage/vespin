@@ -14,7 +14,7 @@ import { folderAndName, STATUS_LETTER, STATUS_WORDS } from "@repo/features/chang
 import type { ReactElement } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
-import { lineCount } from "./line-counts.js";
+import { lineCount } from "./line-count.js";
 import { RowFrame, RowHead } from "./list-row.js";
 import { UnreadDot } from "./marks.js";
 import { Text } from "./text.js";

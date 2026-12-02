@@ -9,6 +9,7 @@ import {
   monospacedDigit,
 } from "@expo/ui/swift-ui/modifiers";
 import { font } from "./font.js";
+import { lineCount } from "./line-count.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
@@ -19,13 +20,6 @@ const LINE_SIGN = {
   ADDED: "+",
   REMOVED: "−",
 } as const;
-
-/** A line count drawn short: "+1.9k", "−312". */
-export function lineCount(sign: string, count: number): string {
-  const short = count >= 1000 ? `${(count / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(count);
-
-  return `${sign}${short}`;
-}
 
 /** What a pair of counts is heard as. */
 export function lineCountsHeard(additions: number, deletions: number): string {

@@ -3,6 +3,7 @@
 import { CODE_ROW, type CodeRow, type FenceRow } from "@repo/features/code-fence";
 import { readerZone } from "@repo/features/date-mention";
 import { ENTITY_KIND, entityWordHeard } from "@repo/features/entity-kind";
+import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { LINK_MENU_WORDS } from "@repo/features/link-menu-words";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/features/markdown-alert";
@@ -10,6 +11,7 @@ import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { heldChipName } from "@repo/features/place-chip-model";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
+import { repositoryParts } from "@repo/features/task-list-model";
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
 import {
@@ -88,6 +90,7 @@ import {
 } from "./picture-source.js";
 import { Press } from "./press.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
+import { pullRequestPreview, type RowPreview } from "./row-preview-model.js";
 import {
   SUGGESTION_LOOK,
   SUGGESTION_SENT_WORDS,
@@ -421,6 +424,49 @@ function useNamedChip(chip: MarkdownChip): NamedChip {
   return { name, heard: word === undefined ? name : `${word} ${name}`, ...held };
 }
 
+/** The number a pull request's written name leads with, "#131 ", which its preview's path says already. */
+const NUMBER_LEAD = /^#\d+\s+/;
+
+/**
+ * What a chip of a pull request lifts over its menu, as Safari lifts a held
+ * link's page, drawn at once from what the phone already holds and never
+ * waiting on the network: its key and state over its title, how its checks
+ * went, the lines it adds and removes with how many files, who opened it,
+ * and its branches, as GitHub answered for the link or the task list synced
+ * it (`linkStanding`); before either holds it, its key and its title as the
+ * link was written, each other row left out until an answer lands, which
+ * the next hold lifts. None for any other chip.
+ */
+function chipPreview(chip: MarkdownChip, drawing: Drawing): RowPreview | undefined {
+  const address = chip.github === undefined ? undefined : pullRequestAddressOf(chip.github);
+
+  if (chip.github === undefined || address === undefined) return undefined;
+
+  const key = `${repositoryParts(address.repository).name}#${address.number}`;
+  const standing = drawing.linkStanding(chip.github);
+  const pullRequest = standing?.pullRequest;
+
+  if (standing === undefined || pullRequest === undefined)
+    return pullRequestPreview({
+      key,
+      number: address.number,
+      title: chip.name.replace(NUMBER_LEAD, ""),
+    });
+
+  return pullRequestPreview({
+    key: standing.key,
+    number: pullRequest.number,
+    title: standing.title,
+    state: pullRequest.state,
+    queued: pullRequest.queued,
+    checks: pullRequest.checks,
+    lines: pullRequest.lines,
+    files: pullRequest.files,
+    opener: standing.opener?.login,
+    branches: pullRequest.branches,
+  });
+}
+
 /** A mention as its chip, standing in the line of words: its kind's glyph and its name, pressed open where it goes anywhere, and held for Open link and Copy link (`useChipMenu`). */
 function MentionChip({
   chip,
@@ -443,6 +489,7 @@ function MentionChip({
   const heard = standing?.heard ?? named.heard;
   const name = standing?.name ?? named.name;
   const menu = useChipMenu(chip.target, onPress);
+  const preview = chipPreview(chip, drawing);
 
   // Note that a GitHub page's standing wins over the entity's mark, since only the provider's answer says where it stands.
   const mark =
@@ -454,7 +501,12 @@ function MentionChip({
 
   return (
     <View style={chipDrop(drawing, markSize)}>
-      <ContextMenu groups={menu} title={name}>
+      <ContextMenu
+        groups={menu}
+        title={preview === undefined ? name : undefined}
+        preview={preview}
+        onOpenPreview={onPress}
+      >
         <Press
           onPress={onPress}
           disabled={onPress === undefined}

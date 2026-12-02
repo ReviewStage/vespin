@@ -102,7 +102,7 @@ public final class NativeInteractionsModule: Module {
     View(ScrollCancelsPressesView.self) {}
 
     View(ContextMenuView.self) {
-      Events("onPressPlace")
+      Events("onPressPlace", "onPressPreview")
 
       Prop("menu") { (view: ContextMenuView, menu: String) in
         view.menu = menu

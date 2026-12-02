@@ -3074,6 +3074,8 @@ export function TaskAgentRow({
               number: pullRequest.number,
               state: pullRequest.state,
               queued: pullRequest.queued,
+              additions: pullRequest.additions,
+              deletions: pullRequest.deletions,
               onPress: () => {
                 const named = pullRequestAddressOf(pullRequest.url);
 
@@ -3366,6 +3368,7 @@ function OverviewDescription({
     task.repository,
     workspaces.find((each) => each.id === task.workspaceId),
     whole,
+    task.id,
   );
 
   const openThread = (threadId: string) => openCommentThread(task.id, threadId);

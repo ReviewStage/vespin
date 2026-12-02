@@ -1,0 +1,140 @@
+# rig-pr-chip-preview.yaml -- DO NOT MERGE, rig only (STAG-4404): a pull request's chip held inside a message lifts its own preview and menu and never the message's, at once from what the phone holds, an outside one's with only its key and title; a drag that starts on a chip still scrolls the thread; the message held elsewhere opens the message's menu alone; a tap on the chip opens the pull request; and the task page's agent row ends its pull request's mark with +N −M.
+#
+# Launched on the Inbox fixture, whose "Recorded the invite flow" message
+# holds the #128 chip leading its own line, GitHub's answer for it staged
+# (`INVITES_LINK_STANDING` in `@repo/host/fixture-inbox`), and the #131 chip
+# alone on its own line, nothing held for it, so no server is reached.
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Recorded the invite flow"
+    timeout: 30000
+- tapOn: "Recorded the invite flow"
+- assertVisible: ".*walked the invite flow.*"
+- waitForAnimationToEnd
+# 1. The #128 chip held: its preview (key and state, title, checks, lines)
+# over its own menu, and nothing of the message's. Note that the chip is no
+# element of its own, so it is held a little in from its line's leading edge.
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*is ready for review.*"
+- longPressOn:
+    text: ".*is ready for review.*"
+    point: "6%, 50%"
+- extendedWaitUntil:
+    visible: "Invite a teammate by email"
+    timeout: 5000
+- assertVisible: "Open link"
+- assertVisible: "Copy link"
+- assertVisible: "Checks passing"
+- assertVisible: "\\+412"
+- assertNotVisible: "Copy message"
+- assertNotVisible: "Select text"
+- waitForAnimationToEnd
+- takeScreenshot: rig-chip-preview
+# Put away by its own Copy link, which writes only the simulator's pasteboard.
+- tapOn: "Copy link"
+- waitForAnimationToEnd
+- assertNotVisible: "Copy link"
+- assertNotVisible: "Checks passing"
+- assertVisible: ".*is ready for review.*"
+# 2. The #131 chip held, an outside pull request the phone holds nothing of:
+# its preview still lifts at once, its key and its title as the link wrote
+# them, with no state, checks, or lines rows.
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*#131 Let an owner.*"
+- longPressOn:
+    text: ".*#131 Let an owner.*"
+    point: "6%, 50%"
+- extendedWaitUntil:
+    visible: "Let an owner resend an invite that expired from the members page, with a fresh link"
+    timeout: 2000
+- assertVisible: "Open link"
+- assertNotVisible: "Checks.*"
+- assertNotVisible: "Copy message"
+- waitForAnimationToEnd
+- takeScreenshot: rig-chip-preview-unheld
+- tapOn: "Copy link"
+- waitForAnimationToEnd
+- assertNotVisible: "Copy link"
+# 3. A drag that starts on a chip scrolls the thread and opens no menu.
+# Note that the #131 chip stands alone on its line and runs past its middle,
+# where a swipe from the line starts.
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*#131 Let an owner.*"
+- takeScreenshot: rig-chip-scroll-before
+- swipe:
+    from:
+      text: ".*#131 Let an owner.*"
+    direction: DOWN
+    duration: 400
+- waitForAnimationToEnd
+- assertNotVisible: "Copy link"
+- assertNotVisible: "Copy message"
+- takeScreenshot: rig-chip-scroll-after
+# 4. The message held on plain words beside the chips: the message's own
+# menu, with no chip preview.
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "The recording is under this.*"
+      DIRECTION: UP
+- longPressOn: "The recording is under this.*"
+- assertVisible: "Copy message"
+- assertNotVisible: "Checks passing"
+- assertNotVisible: "Open link"
+- waitForAnimationToEnd
+- takeScreenshot: rig-chip-message-menu
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "94%, 60%"
+- assertNotVisible: "Copy message"
+# 5. A plain tap on the #128 chip opens the pull request, pushed over the thread.
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*is ready for review.*"
+- tapOn:
+    text: ".*is ready for review.*"
+    point: "6%, 50%"
+- waitForAnimationToEnd
+- assertNotVisible: "Copy link"
+- assertNotVisible: ".*is ready for review.*"
+- takeScreenshot: rig-chip-tapped
+- runFlow:
+    when:
+      visible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          id: "BackButton"
+      - waitForAnimationToEnd
+- assertVisible: ".*is ready for review.*"
+# 6. The task page's agent row: its pull request's mark ends with +412 −37.
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*holds the rest of the work.*"
+      DIRECTION: UP
+- tapOn:
+    text: ".*holds the rest of the work.*"
+    point: "6%, 50%"
+- extendedWaitUntil:
+    visible: "Agents"
+    timeout: 10000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Build teammate invitations"
+- waitForAnimationToEnd
+- takeScreenshot: rig-chip-task-row

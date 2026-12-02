@@ -1410,6 +1410,8 @@ function ThreadDetail({
     messageWords,
     holderRepository(holder),
     workspaces.find((each) => each.id === workspaceId),
+    false,
+    task?.id,
   );
 
   const openOptionPage = useOpenOptionPage(workspaceId, openLink);
