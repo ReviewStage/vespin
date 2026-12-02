@@ -4,7 +4,6 @@ import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxe
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
 import { agentSandboxDoors } from "@repo/service/agents/workspace-mcp/sandbox-door";
 import { AfterResponse } from "@repo/service/http/after-response";
-import { localRuntimeOverride } from "@repo/service/local/local-runtime-override";
 import { sentryLayer, sentryQueueSent } from "@repo/service/observability/sentry";
 import { type WebServices, type WebServicesError, webServices } from "@repo/service/runtime";
 import { waitUntil } from "@vercel/functions";
@@ -23,16 +22,10 @@ const sandboxLayer = deploymentSandboxLayer(
 );
 
 function webLayer(): Layer.Layer<WebServices, WebServicesError> {
-  const override = localRuntimeOverride(process.env);
-
-  const services = Layer.provideMerge(
+  return Layer.provideMerge(
     webServices,
-    Layer.mergeAll(sentryLayer(), afterResponseLayer, override.sandbox ?? sandboxLayer),
+    Layer.mergeAll(sentryLayer(), afterResponseLayer, sandboxLayer),
   );
-
-  return override.modelCatalog === undefined
-    ? services
-    : Layer.provideMerge(Layer.fresh(override.modelCatalog), services);
 }
 
 function webRuntime(): ManagedRuntime.ManagedRuntime<WebServices, WebServicesError> {

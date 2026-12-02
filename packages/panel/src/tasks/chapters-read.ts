@@ -2,11 +2,13 @@ import {
   PULL_REQUEST_CHAPTERS_CALL_FAILURE,
   type PullRequestChaptersAnswerView,
 } from "@repo/features/pull-request-chapters-view";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import {
   repositoryPullRequestChaptersQuery,
   repositoryPullRequestChaptersRetryMutation,
+  useHeld,
 } from "../live-reads.js";
 import type { PullRequestSource } from "./pull-request-source.js";
 
@@ -34,16 +36,15 @@ export function useChaptersRead(
   refresh: () => void,
 ): ChaptersRead {
   const asked = shown && held !== undefined ? source.pullRequest : undefined;
-  const read = useQuery(repositoryPullRequestChaptersQuery(asked));
+  const read = useHeld(repositoryPullRequestChaptersQuery(asked));
   const { mutate: retryChapters } = useMutation(repositoryPullRequestChaptersRetryMutation());
 
   const retry = useCallback(() => {
     if (asked !== undefined) retryChapters(asked);
   }, [retryChapters, asked]);
 
-  const readAnswer: PullRequestChaptersAnswerView | undefined = read.isError
-    ? UNANSWERED
-    : read.data;
+  const readAnswer: PullRequestChaptersAnswerView | undefined =
+    heldValue(read) ?? (read.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
   const [generated, setGenerated] = useState<
     { readonly of: unknown; readonly answer: PullRequestChaptersAnswerView } | undefined

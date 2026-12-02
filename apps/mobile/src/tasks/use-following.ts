@@ -16,6 +16,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import { useTaskLive } from "./task-live.js";
 import { useTaskRow } from "./task-windows.js";
 
 export interface FollowerFace extends TaskFollowerWire {
@@ -76,7 +77,8 @@ export function useTaskFollowing(
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const row = useTaskRow(taskId);
   const task = row ?? handed;
-  const settled = row !== undefined;
+  const live = useTaskLive(taskId);
+  const settled = row !== undefined && live;
   const listed = task?.followers;
   const assignee = task?.assignee;
 

@@ -401,7 +401,7 @@ interface TranscriptLead {
   startingLine: string;
 }
 
-export const AGENT_LEAD: TranscriptLead = {
+const AGENT_LEAD: TranscriptLead = {
   label: BRIEF_LABEL.DESCRIPTION,
   icon: <DocumentIcon />,
   description: true,
@@ -436,7 +436,7 @@ const WEBHOOK_BODY_LABEL = "Webhook body";
 
 const WEBHOOK_BODY_KIND = "body";
 
-export interface TranscriptOrigin {
+interface TranscriptOrigin {
   readonly sender: ReactNode;
   readonly lead?: TranscriptLead | undefined;
   readonly text?: string | undefined;
@@ -1513,7 +1513,7 @@ function WakeupHead({ delay }: { delay: number | undefined }): React.JSX.Element
   );
 }
 
-export interface ArrivedLine {
+interface ArrivedLine {
   readonly message: AgentTranscriptMessage;
   readonly sender: Actor | undefined;
 }
@@ -1576,7 +1576,7 @@ function turnStretchesOf(
   );
 }
 
-export function AgentMessage({
+function AgentMessage({
   message,
   description,
   lead,

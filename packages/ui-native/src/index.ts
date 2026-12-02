@@ -579,7 +579,6 @@ export {
   SidebarColumn,
   SplitView,
   StackBarMenu,
-  useListColumnWidth,
 } from "./split-view.js";
 
 export {

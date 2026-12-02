@@ -44,7 +44,7 @@ export interface GlyphChoice {
  * in Lucide's `icons`: its words, lower-cased, each begun by a capital, so
  * that capitalizing each again spells the key back (`Grid2x2` is one word).
  */
-export function glyphName(pascal: string): string {
+function glyphName(pascal: string): string {
   return (pascal.match(/[A-Z][^A-Z]*|^[^A-Z]+/g) ?? []).map((word) => word.toLowerCase()).join("-");
 }
 

@@ -15,6 +15,7 @@ import {
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useRef } from "react";
 import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
+import { useTaskLive } from "../tasks/task-live.js";
 import { useFollowerOffer } from "../tasks/use-follower-offer.js";
 import { useTaskOverview } from "../tasks/use-tasks.js";
 
@@ -47,12 +48,14 @@ export function AddFollowerScreen({ taskId }: { readonly taskId: string }) {
   const colors = useColors();
   const handed = useHandedTask(taskId);
   const read = useTaskOverview(taskId)?.task;
+  const live = useTaskLive(taskId);
+  const settled = read !== undefined && live;
   const task = read ?? handed;
   const offer = useFollowerOffer(task);
   const sent = useRef(false);
 
   const add = (userId: string) => {
-    if (read === undefined || sent.current) return;
+    if (!settled || sent.current) return;
     sent.current = true;
     void offer.add(userId);
     router.back();
@@ -97,9 +100,7 @@ export function AddFollowerScreen({ taskId }: { readonly taskId: string }) {
       <SettingsForm>
         <ListSection title={WORDS.MEMBERS}>
           <PersonPickRows
-            options={
-              read === undefined ? people.map((person) => ({ ...person, disabled: true })) : people
-            }
+            options={settled ? people : people.map((person) => ({ ...person, disabled: true }))}
             onPick={add}
           />
         </ListSection>

@@ -115,7 +115,7 @@ export const CALL_ITEM = {
 } as const;
 
 /** One thing a tab draws: a call's start or end, or a row. */
-export type CallItem =
+type CallItem =
   | { readonly kind: typeof CALL_ITEM.START; readonly span: CallSpan }
   | { readonly kind: typeof CALL_ITEM.END; readonly span: CallSpan }
   | { readonly kind: typeof CALL_ITEM.ROW; readonly message: AgentTranscriptMessage };
@@ -277,7 +277,7 @@ export function delegatedTurnsOf(rows: readonly PlacedRow[]): ReadonlySet<string
  * turn's row (`placedMessages`). Each edge case is a row of
  * `voice-call-lines.test.ts`'s table, so a change cannot break one quietly.
  */
-export function callItemsOf(
+function callItemsOf(
   rows: readonly PlacedRow[],
   standing: readonly AgentStandingCall[] = [],
 ): readonly CallItem[] {

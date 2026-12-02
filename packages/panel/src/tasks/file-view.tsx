@@ -495,7 +495,7 @@ export function FileViewBar({
   );
 }
 
-export function FileGitHubButton({
+function FileGitHubButton({
   github,
 }: {
   github: { readonly href: string; readonly open: (url: string) => void } | undefined;
@@ -526,7 +526,7 @@ interface TabRead {
   readonly read: FileRead;
 }
 
-export function useFileViewEnd(
+function useFileViewEnd(
   props: Parameters<typeof useFileMenu>[0],
 ): Pick<ComponentProps<typeof FileViewBar>, "menu" | "more"> {
   return {

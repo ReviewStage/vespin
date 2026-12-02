@@ -1,6 +1,6 @@
 import { Database } from "@repo/database/core/query";
 import { task } from "@repo/database/schemas/task";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 /**
  * descriptions.ts -- a stored description's text and its revisions, as a test sets them.
@@ -29,19 +29,5 @@ export const INVITATIONS_TEXT = [
 export function makeDescriptionTask(taskId: string, text: string) {
   return Database.use((db) =>
     db.update(task).set({ description: text }).where(eq(task.id, taskId)),
-  );
-}
-
-/**
- * Makes the description hold `text`, saved a minute after it
- * started and before its history began, so its first save records the text
- * as the revision it changed (`earlier`) and its sections read as no one's.
- */
-export function makeSavedDescriptionTask(taskId: string, text: string) {
-  return Database.use((db) =>
-    db
-      .update(task)
-      .set({ description: text, updatedAt: sql`${task.createdAt} + interval '1 minute'` })
-      .where(eq(task.id, taskId)),
   );
 }
