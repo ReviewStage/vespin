@@ -17,7 +17,7 @@
 import { knownAsk } from "@repo/features/inbox-list-model";
 import { INBOX_MESSAGE_AUTHOR, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { CHAT_ASK_RESOLVED_WORDS, type ChatAskResolve } from "@repo/features/manager-chat-ask";
+import type { ChatAskResolve } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
@@ -26,15 +26,16 @@ import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
-import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
+import { usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { filesByName } from "./file-chips.js";
-import { AnsweredCard, ResolvedCard } from "./inbox-ask-controls.js";
+import { AnsweredCard } from "./inbox-ask-controls.js";
 import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import type { MessageRemind } from "./inbox-remind.js";
+import { ResolvedComment } from "./inbox-resolved.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
@@ -260,66 +261,31 @@ export function AskAnswerMessage({
 }
 
 /**
- * A member's resolve without an answer of an ask a Manager's thread
- * carries, laid where it was resolved (`chatThreadLines`), as an answer is
- * (`AskAnswerMessage`), a feed card's and a thread's tab alike: the
- * resolver's own message under their face and name, at when they resolved
- * it, the ask's controls stepped back with nothing picked at its head and
- * the words saying it was resolved without an answer (`ResolvedCard`), then
- * the note the close carried, where it carried one. Its actions are its
- * item's message's, copying the item's link.
+ * A member's resolve without an answer of an ask a Manager's thread or a
+ * feed card carries, laid where it was resolved (`chatThreadLines`), where
+ * an answer would stand (`AskAnswerMessage`), as the classic Inbox's thread
+ * draws it (`ResolvedComment`): the resolver's face and name, "resolved
+ * this without an answer" and when, and the note the close carried under
+ * it, its files read under the ask's own item.
  */
 export function AskResolvedMessage({
   item,
   resolve,
   images,
-  onView,
-  onRemoveDue,
 }: {
   item: InboxItem;
   resolve: ChatAskResolve;
   images: InboxImageReads;
-  /** Removes the reminders of the card it stands in that came due, which its right-click's Remove reminder presses; none where none came due. */
-  onRemoveDue?: (() => void) | undefined;
-  /** Opens the thread it stands in, which Reply in thread presses; none where it stands in that thread already. */
-  onView: (() => void) | undefined;
 }): React.JSX.Element {
-  const directory = useMemberDirectory();
-  const { at } = resolve;
-
-  // Note that a resolve with no note stands as an empty message of its resolver's, so it carries no words and no files.
-  const note: InboxMessage = resolve.note ?? {
-    id: resolve.id,
-    author: INBOX_MESSAGE_AUTHOR.MEMBER,
-    text: "",
-    createdAt: at,
-  };
-
-  const { chips } = useMessageFiles(item.id, note, images);
-
-  const actions = useMessageActions({
-    words: resolve.note?.text ?? CHAT_ASK_RESOLVED_WORDS,
-    files: filesByName(chips),
-    onThread: onView,
-    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
-    removeDue: onRemoveDue,
-  });
-
-  const asked = item.thread?.find((each) => each.id === resolve.key)?.ask;
-
   return (
     <InboxPictures itemId={item.id} control={images}>
-      <FeedMessage
-        messageId={note.id}
-        writer={{ kind: FEED_WRITER.PERSON, who: namedCloser(resolve.closer, directory) }}
-        at={at}
-        actions={actions}
-      >
-        <ResolvedCard ask={asked} title={item.title} />
-        {resolve.note === undefined ? null : (
-          <MessageWords itemId={item.id} message={resolve.note} images={images} />
-        )}
-      </FeedMessage>
+      <div className="py-ui-4" data-message-id={resolve.id}>
+        <ResolvedComment closer={resolve.closer} noteId={resolve.note?.id} at={resolve.at}>
+          {resolve.note === undefined ? undefined : (
+            <MessageWords itemId={item.id} message={resolve.note} images={images} />
+          )}
+        </ResolvedComment>
+      </div>
     </InboxPictures>
   );
 }

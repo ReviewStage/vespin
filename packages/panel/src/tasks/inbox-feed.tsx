@@ -1227,13 +1227,7 @@ function TaskThreadBody({
       {item === undefined
         ? null
         : (resolvedAfter.get(each.id) ?? []).map((resolve) => (
-            <AskResolvedMessage
-              key={resolve.id}
-              item={item}
-              resolve={resolve}
-              images={images}
-              onView={onView}
-            />
+            <AskResolvedMessage key={resolve.id} item={item} resolve={resolve} images={images} />
           ))}
     </>
   );
@@ -1831,8 +1825,6 @@ function ManagerThreadCard({
                   item={each.item}
                   resolve={each.resolve}
                   images={asks.inbox.images}
-                  onView={viewThread}
-                  onRemoveDue={onRemoveDue}
                 />
               );
             }

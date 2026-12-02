@@ -56,10 +56,10 @@ import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { type MessageReminder, threadMessageReminder } from "@repo/features/inbox-feed-model";
+import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import {
-  CHAT_ASK_RESOLVED_WORDS,
   CHAT_THREAD_LINE,
   type ChatAskResolve,
   type ChatThreadAsk,
@@ -868,7 +868,7 @@ function findRowOf(row: ChatRow): FindRow {
   if (row.kind === CHAT_ROW.ANSWER) return { key: row.key, words: row.message.text };
 
   if (row.kind === CHAT_ROW.RESOLVED) {
-    return { key: row.key, words: row.resolve.note?.text ?? CHAT_ASK_RESOLVED_WORDS };
+    return { key: row.key, words: row.resolve.note?.text ?? INBOX_EVENT_WORDS.RESOLVED };
   }
 
   return {
@@ -1803,12 +1803,7 @@ export function ManagerThreadTab({
 
     if (row.kind === CHAT_ROW.RESOLVED) {
       return asks === undefined ? null : (
-        <AskResolvedMessage
-          item={row.item}
-          resolve={row.resolve}
-          images={asks.inbox.images}
-          onView={undefined}
-        />
+        <AskResolvedMessage item={row.item} resolve={row.resolve} images={asks.inbox.images} />
       );
     }
 

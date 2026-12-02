@@ -26,7 +26,6 @@ import {
   type AnswerTone,
   decideButtons,
   type InboxKnownAsk,
-  knownAsk,
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
 import { askHasControls } from "@repo/features/inbox-settled-asks";
@@ -46,7 +45,6 @@ import {
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { CHAT_ASK_RESOLVED_WORDS } from "@repo/features/manager-chat-ask";
 import { FIELD_WORDS } from "@repo/features/words";
 import {
   BUTTON_SIZE,
@@ -1196,32 +1194,6 @@ export function HeldAsk({
           <HeldControls ask={ask} title={title} draft={EMPTY_INBOX_DRAFT} />
         </SteppedBack>
       </div>
-    </div>
-  );
-}
-
-/**
- * What heads a member's resolve of an ask without an answer, in the place an
- * answer's card stands (`AnsweredCard`): the ask's controls as it offered
- * them, stepped back with nothing picked (`HeldAsk`), where the read still
- * carries the ask and this build knows it, then the quiet words saying it
- * was resolved without an answer.
- */
-export function ResolvedCard({
-  ask,
-  title,
-}: {
-  ask: InboxReadAsk | undefined;
-  /** The item's title, which stands as the one step of a to-do that names none. */
-  title: string;
-}): React.JSX.Element {
-  return (
-    <div
-      className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
-      data-inbox-resolved=""
-    >
-      {ask === undefined || !knownAsk(ask) ? null : <HeldAsk ask={ask} title={title} />}
-      <QuietWords>{CHAT_ASK_RESOLVED_WORDS}</QuietWords>
     </div>
   );
 }

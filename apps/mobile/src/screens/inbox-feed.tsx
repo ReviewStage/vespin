@@ -26,6 +26,7 @@ import {
   holderWorkspaceId,
   INBOX_READ_MARK,
   type InboxAnyHolder,
+  type InboxEventNames,
   type InboxThreadMessage,
   inboxThreadMessages,
   isUnread,
@@ -38,8 +39,10 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
   CHAT_THREAD_LINE,
+  type ChatAskResolve,
   chatAskMessage,
   chatAskOf,
+  chatResolveShown,
   chatThreadAsk,
   chatThreadLines,
 } from "@repo/features/manager-chat-ask";
@@ -425,8 +428,7 @@ function itemCardMessages(
         },
         menu: messageMenu(
           actions.markUnread,
-          // Note that a resolve that carried no note stands as its item, no message of it, so it offers no reminder to set on it.
-          actions.reminds && message.id !== item.id
+          actions.reminds
             ? remind.messageMenu({
                 item,
                 messageId: message.id,
@@ -440,6 +442,33 @@ function itemCardMessages(
       };
     },
   );
+}
+
+/**
+ * `messages` with each member's resolve of an ask without an answer drawn
+ * as the classic thread draws it (`chatResolveShown`): a line after the
+ * message it stands after, the last written by then, its note where the
+ * close carried one; one written before every message drawn folds away
+ * with the messages before them.
+ */
+function withResolveLines<Message extends ThreadMessage>(
+  messages: readonly Message[],
+  resolves: readonly ChatAskResolve[],
+  names: InboxEventNames,
+): readonly Message[] {
+  if (resolves.length === 0) return messages;
+
+  return messages.map((message, index) => {
+    const after = resolves.flatMap((resolve) =>
+      messages.findLastIndex((each) => each.at <= resolve.at) === index
+        ? [chatResolveShown(resolve, names)]
+        : [],
+    );
+
+    return after.length === 0
+      ? message
+      : { ...message, after: [...(message.after ?? []), ...after] };
+  });
 }
 
 /**
@@ -543,21 +572,30 @@ function TaskThreadCard({
     [entry.due, doors.remind, item],
   );
 
+  const memberOf = useMemberFaces(holderWorkspaceId(holder));
+
+  // Note that a member's resolve without an answer stands as the classic thread's line after the message it follows (`withResolveLines`).
   const messages = useMemo(
     () =>
-      itemCardMessages(item, drawnMessages, { name: agentName, harness }, doors, {
-        markUnread: () => inboxActs.mark(item, true),
-        reminds: true,
-        dueAt: entry.dueAt,
-        removeDue,
-        links: { repository, openLink: onOpenLink },
-        // Note that a video the system's player cannot read opens its thread on vespin.dev in Safari, which plays it, as the thread's own does.
-        files: {
-          files,
-          openElsewhere: () => openThreadOnWeb({ taskId: task?.id, itemId: item.id }),
-        },
-      }),
+      withResolveLines(
+        itemCardMessages(item, drawnMessages, { name: agentName, harness }, doors, {
+          markUnread: () => inboxActs.mark(item, true),
+          reminds: true,
+          dueAt: entry.dueAt,
+          removeDue,
+          links: { repository, openLink: onOpenLink },
+          // Note that a video the system's player cannot read opens its thread on vespin.dev in Safari, which plays it, as the thread's own does.
+          files: {
+            files,
+            openElsewhere: () => openThreadOnWeb({ taskId: task?.id, itemId: item.id }),
+          },
+        }),
+        chatThreadAsk(item, item.digest.tail).resolves,
+        { agentName, readerId, memberName: (userId) => memberOf(userId)?.name },
+      ),
     [
+      memberOf,
+      readerId,
       item,
       entry.dueAt,
       drawnMessages,
@@ -583,8 +621,8 @@ function TaskThreadCard({
   const drawnThread = {
     root: whole ? first : undefined,
     replies: whole ? rest : weighed,
-    // Note that the fold counts every reply of the whole thread, those the card draws among them, and each resolve the card lays in among them as a row of its own, as it counts what it draws.
-    replyCount: whole ? threadReplies.length + messages.length - drawnMessages.length : undefined,
+    // Note that the fold counts every reply of the whole thread, those the card draws among them.
+    replyCount: whole ? threadReplies.length : undefined,
     // Note that New reads the item's own unread, never a reminder come due, which makes no reply new.
     unread: isUnread(item),
   };
@@ -1007,7 +1045,7 @@ function ManagerThreadCard({
     }),
   );
 
-  const messages = lines.flatMap((line) => {
+  const laidMessages = lines.flatMap((line) => {
     const drawn =
       line.kind === CHAT_THREAD_LINE.CHAT
         ? chatMessage(
@@ -1028,9 +1066,12 @@ function ManagerThreadCard({
               removeDue,
             ),
           )
-        : inboxMessages.get(
-            line.kind === CHAT_THREAD_LINE.RESOLVED ? line.resolve.id : line.message.id,
-          );
+        : line.kind === CHAT_THREAD_LINE.RESOLVED
+          ? // Note that a resolve draws its note where it carried one, its line following it (`withResolveLines`).
+            line.resolve.note === undefined
+            ? undefined
+            : inboxMessages.get(line.resolve.note.id)
+          : inboxMessages.get(line.message.id);
 
     const held =
       line.kind === CHAT_THREAD_LINE.CHAT
@@ -1050,6 +1091,12 @@ function ManagerThreadCard({
       ? []
       : [{ ...drawn, held: held ?? drawn.held, own: ownMessage(drawn, readerId), reminded }];
   });
+
+  const messages = withResolveLines(
+    laidMessages,
+    lines.flatMap((line) => (line.kind === CHAT_THREAD_LINE.RESOLVED ? [line.resolve] : [])),
+    { agentName: name, readerId, memberName: (userId) => memberOf(userId)?.name },
+  );
 
   // Note that the reader's replies on their way stand after the thread's messages until their rows land, as the chat's thread stands them, from the same `sending` its page reads.
   const sending = going.map((sent) => {

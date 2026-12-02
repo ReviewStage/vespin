@@ -102,7 +102,7 @@ import {
 import { PhoneHead, phoneFindGroups } from "../desktop/phone-head.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { failureShown } from "../failure-report.js";
-import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
+import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { useShortcutTarget } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
@@ -148,6 +148,7 @@ import {
 } from "./inbox-message.js";
 import { type InboxPager, InboxPagerControls } from "./inbox-pager.js";
 import type { InboxReminder } from "./inbox-remind.js";
+import { ResolvedComment } from "./inbox-resolved.js";
 import { InboxStamp } from "./inbox-stamp.js";
 import { REPLY_SCOPE, ReplyDoorProvider } from "./reply-to-selection.js";
 import { SentWords } from "./skill-chip.js";
@@ -658,28 +659,19 @@ function ThreadEvent({
   images: InboxImageReads;
   place: VirtualRowPlace;
 }): React.JSX.Element {
-  const directory = useMemberDirectory();
-
-  const closer = usePerson(
-    line.kind === INBOX_THREAD_EVENT.RESOLVED ? namedCloser(line.closer, directory) : undefined,
-  );
-
   if (line.kind === INBOX_THREAD_EVENT.RESOLVED) {
     return (
-      <InboxComment
-        place={place}
-        kind={COMMENT.CLOSED}
-        author={commentAuthor(closer)}
-        nameRef={<ActorRef actor={closer} nameOnly />}
-        said={INBOX_EVENT_WORDS.RESOLVED}
+      <ResolvedComment
+        closer={line.closer}
+        noteId={line.note?.id}
         at={line.at}
         now={now}
-        messageId={line.note?.id}
+        place={place}
       >
         {line.note === undefined ? undefined : (
           <MessageWords itemId={itemId} message={line.note} images={images} />
         )}
-      </InboxComment>
+      </ResolvedComment>
     );
   }
 

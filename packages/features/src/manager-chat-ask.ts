@@ -5,7 +5,10 @@ import { answerOf } from "./inbox-draft.js";
 import {
   INBOX_THREAD_EVENT,
   type InboxCloser,
+  type InboxEventNames,
   type InboxKnownAsk,
+  type InboxThreadEventShown,
+  inboxEventShown,
   inboxThreadEvents,
   knownAsk,
   readersItem,
@@ -50,9 +53,6 @@ export const CHAT_THREAD_LINE = {
   /** A member resolving an ask one of the chat's messages carries without an answer, which stands where an answer would. */
   RESOLVED: "resolved",
 } as const;
-
-/** What stands in a resolve's line where an answer's picks would, every client alike: the classic Inbox's own words (`INBOX_EVENT_WORDS.RESOLVED`). */
-export const CHAT_ASK_RESOLVED_WORDS = "Resolved without an answer";
 
 /**
  * A member's resolve of an ask without an answer, as the classic Inbox's
@@ -302,6 +302,23 @@ export interface ChatThreadReplies {
   readonly count: number;
   readonly lastAt: number | undefined;
   readonly repliers: readonly ChatThreadReplier[];
+}
+
+/** A resolve as a client draws it among a thread's messages, the classic Inbox's own line (`inboxEventShown`): the resolver by name, "resolved this without an answer", and when, under the resolve's own row id. */
+export function chatResolveShown(
+  resolve: ChatAskResolve,
+  names: InboxEventNames,
+): InboxThreadEventShown {
+  return inboxEventShown(
+    {
+      kind: INBOX_THREAD_EVENT.RESOLVED,
+      key: resolve.id,
+      closer: resolve.closer,
+      note: resolve.note,
+      at: resolve.at,
+    },
+    names,
+  );
 }
 
 /** When a line of a thread was written: its message's time, or its resolve's. */
