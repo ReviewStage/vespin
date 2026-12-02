@@ -164,6 +164,8 @@ export function useSuggestionLooks(
   // Note that the looks are read through one function for as long as the buttons and their reads stand, so the transcript's rows are drawn again only as a suggestion moves; a button the phone kept from an earlier launch draws as one the service answered.
   return useMemo(() => {
     return (link: ReplyButtonLink, words: string): SuggestionLook | undefined => {
+      // Note that a button the host still holds after Suggestions was turned off, let go lately or kept, draws as its plain link, since the service refuses its send.
+      if (!on) return undefined;
       const view = held?.[link.agentId]?.[link.buttonId]?.rows;
 
       if (view === undefined) return undefined;
@@ -207,7 +209,7 @@ export function useSuggestionLooks(
         onPress,
       };
     };
-  }, [held, router, onTab, taskId]);
+  }, [on, held, router, onTab, taskId]);
 }
 
 /**
