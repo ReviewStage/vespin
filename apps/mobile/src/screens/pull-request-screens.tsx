@@ -628,7 +628,7 @@ interface ReviewWriting {
  * their words (`onWords`). It stands at the bar's trailing end, a dimmed
  * button rather than the menu while a change is out, since the bar's menu
  * draws no change to its `disabled` once shown. Either stands as the bar's
- * prominent press, filled in the accent, since the bar's plain glass left
+ * prominent press, filled in copper, since the bar's plain glass left
  * the page's one act all but unseen (STAG-8906).
  */
 function ReviewBar({
