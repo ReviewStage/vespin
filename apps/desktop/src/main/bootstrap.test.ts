@@ -37,7 +37,6 @@ test("the account override is read in a development run and never in a packaged 
     showMenuBar: () => undefined,
     initializeCrashReporting: () => undefined,
     appLinks: appLinkInbox(),
-    endToEndBuild: false,
   });
 
   assert.equal(development.hostedServiceBaseUrl, "https://example.invalid");
@@ -47,7 +46,7 @@ test("the account override is read in a development run and never in a packaged 
     argv: [],
     environment: {
       APP_ACCOUNT_BASE_URL: "http://127.0.0.1:4317/api/auth",
-      APP_STATE_ROOT: "/tmp/e2e-profile",
+      APP_STATE_ROOT: "/tmp/elsewhere",
     },
     resourceDirectory: "/tmp/resources",
     report: () => undefined,
@@ -56,7 +55,6 @@ test("the account override is read in a development run and never in a packaged 
     showMenuBar: () => undefined,
     initializeCrashReporting: () => undefined,
     appLinks: appLinkInbox(),
-    endToEndBuild: false,
   });
 
   assert.equal(packaged.hostedServiceBaseUrl, "https://vespin.dev");
