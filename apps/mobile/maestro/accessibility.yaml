@@ -142,9 +142,22 @@ env:
     env:
       ROW: "How should a finished turn end\\?"
 - tapOn: "How should a finished turn end\\?"
-- scrollUntilVisible:
-    element: "Recommended"
-    direction: UP
+# Note that the tag stands under the first option's label and its detail,
+# which at this size run past the box's head, so the head itself is drawn
+# up by drags inside it, under the window's middle, where a scroll at the
+# middle moved the thread behind it instead.
+- repeat:
+    times: 8
+    while:
+      notVisible: "Recommended"
+    commands:
+      - swipe:
+          start: "50%, 78%"
+          end: "50%, 62%"
+          duration: 1200
+      - waitForAnimationToEnd:
+          timeout: 5000
+- assertVisible: "Recommended"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-decide
@@ -175,7 +188,10 @@ env:
 # account's row, which at this text size a short window, the iPhone Duo's,
 # stands below its foot, and that an iPad's switcher, a popover down the
 # window's leading quarter that a swipe off it closes, is scrolled by a drag
-# inside it, its rows at this size running three pages.
+# inside it, its rows at this size running three pages. Note that the
+# account's row is known as the Settings under Workspace settings, since
+# Maestro reads the whole tree (`config.yaml`), where another "Settings"
+# stood as visible and the menu was never scrolled.
 - extendedWaitUntil:
     visible: "Ada Lovelace, Personal workspace"
     timeout: 10000
@@ -184,7 +200,9 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "(?-i:Settings)"
+          element:
+            text: "(?-i:Settings)"
+            below: "Workspace settings"
           direction: DOWN
 - runFlow:
     when:
@@ -193,7 +211,9 @@ env:
       - repeat:
           times: 6
           while:
-            notVisible: "(?-i:Settings)"
+            notVisible:
+              text: "(?-i:Settings)"
+              below: "Workspace settings"
           commands:
             - swipe:
                 start: "20%, 45%"
