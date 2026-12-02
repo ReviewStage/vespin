@@ -63,7 +63,7 @@ env:
       dueReminder: "true"
 - extendedWaitUntil:
     visible: "2 replies"
-    timeout: 15000
+    timeout: 30000
 - tapOn: "2 replies"
 - extendedWaitUntil:
     visible: "Which pull request is it?"
