@@ -78,11 +78,25 @@ on:
       - .github/workflows/ios-simulators.yml
   # Note that a pull request retargeted onto `main` is `edited`, as one
   # whose title or description changed is, which the `shards` job skips.
-  # Note too that `closed` and `converted_to_draft` run nothing: they only
-  # cancel the pull request's run (`concurrency` below).
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft, labeled, closed]
+    types: [opened, synchronize, reopened, edited, ready_for_review, labeled]
+    paths:
+      - apps/mobile/**
+      - packages/ui-native/**
+      - packages/brand/**
+      - patches/**
+      - .github/workflows/ios-simulators.yml
+  # A pull request that closes or goes back to draft runs nothing: it only
+  # cancels its run (`concurrency` below). Note that these come from the
+  # base branch's side, because GitHub starts no `pull_request` run for a
+  # pull request in conflict with its base, so the close of one that fell
+  # into conflict while its run went on never reached the run. Note too
+  # that nothing here checks out or runs the pull request's code, which a
+  # `pull_request_target` run, holding the base's token, must never do.
+  pull_request_target:
+    branches: [main]
+    types: [closed, converted_to_draft]
     paths:
       - apps/mobile/**
       - packages/ui-native/**
@@ -116,13 +130,14 @@ permissions:
 # of its title or description, another label, a draft's push, a review
 # bot's push) takes a group of its own, so the run it starts, which runs
 # nothing, never cancels the pull request's run. The pull request's group is
-# named for its merge ref, which `github.ref` names but on the `closed` of a
-# merged one, where it names the base branch. The condition that runs the
-# check is the `shards` job's too, and the two are kept the same.
+# named `pull_request` and its merge ref from its number, whichever side its
+# event came from, since `github.ref` names the base branch on the base's
+# side. The condition that runs the check is the `shards` job's too, and the
+# two are kept the same.
 concurrency:
   group: >-
-    ${{ github.workflow }}-${{ github.event_name }}-${{
-      (github.event_name != 'pull_request'
+    ${{ github.workflow }}-${{ github.event.pull_request && 'pull_request' || github.event_name }}-${{
+      (!github.event.pull_request
         || github.event.action == 'closed'
         || (github.event.action == 'converted_to_draft' && !contains(github.event.pull_request.labels.*.name, 'simulators'))
         || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'simulators'))
@@ -130,7 +145,7 @@ concurrency:
           && (contains(fromJSON('["opened", "synchronize", "reopened", "ready_for_review"]'), github.event.action)
             || (github.event.action == 'edited' && github.event.changes.base)
             || (github.event.action == 'labeled' && github.event.label.name == 'simulators' && github.event.pull_request.draft))))
-      && (github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref)
+      && (github.event.pull_request && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref)
       || github.run_id }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
@@ -144,9 +159,9 @@ jobs:
     # `concurrency` above says: a push, an open, or a reopen of one ready for
     # review or labeled `simulators`, one marked ready, a draft labeled
     # `simulators`, or an edit that moved it onto `main`, never a review
-    # bot's.
+    # bot's, and never a close or a return to draft.
     if: >-
-      ${{ github.event_name != 'pull_request'
+      ${{ !github.event.pull_request
         || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'simulators'))
           && !(github.event.sender.type == 'Bot' && github.event.sender.login != 'vespin-agent[bot]')
           && (contains(fromJSON('["opened", "synchronize", "reopened", "ready_for_review"]'), github.event.action)
