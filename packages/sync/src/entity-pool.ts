@@ -51,7 +51,10 @@
  * it goes on standing and waits, its caller answered at once with what the
  * declaration says it hears meanwhile; a write that may wait asked while
  * others wait waits behind them, so the service takes them in the order
- * asked. The waiting writes are sent again one at a time, oldest first, as
+ * asked. For the same reason a waiting write is sent again only once every
+ * earlier write on its keys still in flight is answered, and one sent at
+ * once that comes back unanswered waits ahead of any later write on its
+ * keys already waiting. The waiting writes are sent again one at a time, oldest first, as
  * `resend` asks and each time one is laid behind them, until one is still
  * unanswered; one the service took already under its key
  * (`Written.settled`) stands down at once, and one it refused is taken back
@@ -624,18 +627,20 @@ interface Standing<Change> {
   readonly laidBack: boolean;
 }
 
-/** Where one write stands: answered once the service answered it, and dropped once nothing of it stands drawn. */
+/** Where one write stands: answered once the service answered it, and dropped once nothing of it stands drawn; and the earlier turns on its keys, let go once it is dropped. */
 interface Turn {
   readonly answered: Deferred.Deferred<void>;
   readonly dropped: Deferred.Deferred<void>;
+  before: readonly Turn[];
 }
 
-/** How one more attempt of a waiting write ended: kept, refused and taken back, still unanswered, or let go unsent because its account is gone. */
+/** How one more attempt of a waiting write ended: kept, refused and taken back, still unanswered, let go unsent because its account is gone, or left unsent behind an earlier write on its keys laid ahead of it to wait. */
 const RETRIED = {
   KEPT: "kept",
   REFUSED: "refused",
   UNANSWERED: "unanswered",
   LET_GO: "let-go",
+  BEHIND: "behind",
 } as const;
 
 type Retried = (typeof RETRIED)[keyof typeof RETRIED];
@@ -898,6 +903,22 @@ function patchedAndDrawn<Row extends object, Change>(
 
     return Effect.as(redrawn(holdersOf(rows.reads, written), written), written);
   });
+}
+
+/** Whether `turn` comes after `on` on its keys, directly or through the turns between them still standing. */
+function dependsOn(turn: Turn, on: Turn): boolean {
+  const seen = new Set<Turn>();
+  const left = [...turn.before];
+
+  for (let each = left.pop(); each !== undefined; each = left.pop()) {
+    if (each === on) return true;
+
+    if (seen.has(each)) continue;
+    seen.add(each);
+    left.push(...each.before);
+  }
+
+  return false;
 }
 
 /** Waits for each turn given to reach the point `of` names. */
@@ -1442,7 +1463,9 @@ function confirmedOn<Row extends object, Change, Answer>(
 
 /**
  * The waiting writes sent again, one at a time, oldest first, until one is
- * still unanswered; each refused runs `replayRefused`.
+ * still unanswered; each refused runs `replayRefused`. One left behind an
+ * earlier write on its keys laid ahead of it stays, and the round goes on
+ * from the oldest.
  */
 function resent(queue: Queue): Effect.Effect<void> {
   return queue.lock.withPermits(1)(
@@ -1454,6 +1477,13 @@ function resent(queue: Queue): Effect.Effect<void> {
         const retried = yield* next.retried;
 
         if (retried === RETRIED.UNANSWERED) return;
+
+        // Note that a write left behind goes again only once another stands ahead of it, so a round never turns on one it cannot send.
+        if (retried === RETRIED.BEHIND) {
+          if (queue.waiting[0] === next) return;
+          continue;
+        }
+
         yield* movedTo(
           queue,
           queue.waiting.filter((each) => each !== next),
@@ -1532,12 +1562,13 @@ function written<Row extends object, Change, Input, Answer>(
     // Note that the write is kept before it takes its turn on its keys, so a store that waits never lets a later write take the turn ahead of it.
     yield* keep;
 
+    const before = [...new Set(keys.flatMap((key) => rows.lastWrites.get(key) ?? []))];
+
     const turn: Turn = {
       answered: yield* Deferred.make<void>(),
       dropped: yield* Deferred.make<void>(),
+      before,
     };
-
-    const before = [...new Set(keys.flatMap((key) => rows.lastWrites.get(key) ?? []))];
 
     for (const key of keys) rows.lastWrites.set(key, turn);
 
@@ -1546,8 +1577,10 @@ function written<Row extends object, Change, Input, Answer>(
       adopted(rows, keys);
     });
 
+    // Note that a turn dropped lets go of the turns before it, so the turns of a session never chain back to its first write.
     const drop = Effect.suspend(() => {
       for (const key of keys) if (rows.lastWrites.get(key) === turn) rows.lastWrites.delete(key);
+      turn.before = [];
 
       return movedBy(rows, keys, () => {
         rows.standing = rows.standing.filter((each) => each !== write);
@@ -1563,8 +1596,15 @@ function written<Row extends object, Change, Input, Answer>(
       yield* drawnOn;
       yield* awaitEach(before, (each) => each.answered);
 
+      // Note that a write that may wait, behind one on its keys laid to wait meanwhile, waits behind it rather than being sent ahead of it.
+      if (plan !== undefined && entry !== undefined && behindWaiting()) {
+        return { behind: { plan, entry } } as const;
+      }
+
       return yield* attempt(false);
-    }).pipe(Effect.ensuring(Deferred.succeed(turn.answered, undefined)));
+    });
+
+    const answeredNow = Deferred.succeed(turn.answered, undefined);
 
     // Note that every read showing the keys is waited on at once, so the write stands until the slowest carries it.
     const settled = (kept: Written<Change, Answer>) =>
@@ -1622,6 +1662,11 @@ function written<Row extends object, Change, Input, Answer>(
           entry: kept,
           turn,
           retried: Effect.gen(function* () {
+            // Note that an earlier write on its keys still in flight is waited on, so the service takes them in the order asked; one that came back unanswered was laid ahead of this one, which then goes behind it.
+            yield* awaitEach(before, (each) => each.answered);
+
+            if (behindWaiting()) return RETRIED.BEHIND;
+
             // Note that the account is read again just before the send, because the session may move with no word to the pool, and a write is never carried under another's credential.
             if (queue.options?.holder?.() !== askedAs) {
               yield* letGo;
@@ -1649,12 +1694,18 @@ function written<Row extends object, Change, Input, Answer>(
           letGo,
         };
 
-        return movedTo(queue, [...queue.waiting, waiting]);
+        // Note that a write laid behind those waiting goes ahead of any later write on its keys already waiting, as one sent at once that came back unanswered, so the older is never sent again over the newer.
+        const ahead = queue.waiting.findIndex((each) => dependsOn(each.turn, turn));
+
+        return movedTo(
+          queue,
+          ahead === -1 ? [...queue.waiting, waiting] : queue.waiting.toSpliced(ahead, 0, waiting),
+        );
       });
 
     const room = () => queue.waiting.length < QUEUE_BOUND;
     // Note that a write behind one still waiting on its keys never goes ahead of it, so the older is never sent again over the newer.
-    const behindWaiting = () => queue.waiting.some((each) => before.includes(each.turn));
+    const behindWaiting = () => queue.waiting.some((each) => dependsOn(turn, each.turn));
 
     // Note that a kept write answers before its reads carry it, standing on in a fiber of the pool's; a refused one answers once it is taken back, on the service's word where it gave one; one unanswered that may wait answers at once that it waits, or, holding its caller, once it is sent again.
     return yield* Effect.uninterruptibleMask((restore) =>
@@ -1673,7 +1724,7 @@ function written<Row extends object, Change, Input, Answer>(
         ) {
           if (restored !== undefined || queue.waiting.length > 0) {
             yield* drawnOn;
-            yield* Deferred.succeed(turn.answered, undefined);
+            yield* answeredNow;
             yield* waits(entry, plan.queued(input));
 
             if (restored === undefined) yield* FiberSet.run(queue.confirming, resent(queue));
@@ -1682,27 +1733,46 @@ function written<Row extends object, Change, Input, Answer>(
           }
         }
 
-        const answered = yield* Effect.onExit(restore(sent), (exit) =>
-          Exit.isSuccess(exit) ? Effect.void : Effect.andThen(drop, unkeep),
-        );
+        // Note that a write sent at once answers its turn only once it is laid behind those waiting where it came back unanswered, so a later write on its keys waiting there never wakes ahead of it.
+        return yield* Effect.gen(function* () {
+          const answered = yield* Effect.onExit(restore(sent), (exit) =>
+            Exit.isSuccess(exit) ? Effect.void : Effect.andThen(drop, unkeep),
+          );
 
-        if ("refused" in answered) {
-          if (answered.unanswered === true && plan !== undefined && entry !== undefined && room()) {
-            yield* waits(entry, plan.queued(input));
+          if ("behind" in answered) {
+            const { plan: waiting, entry: kept } = answered.behind;
+            yield* waits(kept, waiting.queued(input));
+            yield* answeredNow;
+            // Note that the waiting writes are sent again at once, as for a write laid behind them as it is asked, because this one was never sent and the service may answer it now.
+            yield* FiberSet.run(queue.confirming, resent(queue));
 
-            return yield* heardAs(plan);
+            return yield* heardAs(waiting);
           }
 
-          yield* takenBack(answered);
+          if ("refused" in answered) {
+            if (
+              answered.unanswered === true &&
+              plan !== undefined &&
+              entry !== undefined &&
+              room()
+            ) {
+              yield* waits(entry, plan.queued(input));
+              yield* answeredNow;
+
+              return yield* heardAs(plan);
+            }
+
+            yield* takenBack(answered);
+            yield* unkeep;
+
+            return answered.refused;
+          }
+
           yield* unkeep;
+          yield* FiberSet.run(queue.confirming, settled(answered));
 
-          return answered.refused;
-        }
-
-        yield* unkeep;
-        yield* FiberSet.run(queue.confirming, settled(answered));
-
-        return answered.answer;
+          return answered.answer;
+        }).pipe(Effect.ensuring(answeredNow));
       }),
     );
   });

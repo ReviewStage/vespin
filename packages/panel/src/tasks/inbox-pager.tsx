@@ -9,39 +9,16 @@ import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import { PAGER_AXIS, Pager } from "@repo/ui";
 import { useAppCommand } from "../app-commands.js";
 
-/**
- * inbox-pager.tsx -- stepping through the Inbox's items one at a time: where the chosen one stands, "2 of 8", and the presses and keys that choose the one above or below it.
- *
- * The steps follow the list's own order and its scope as drawn, settled
- * items among them, so the count matches the rows, and they stop at its ends rather than
- * wrapping round. The item read keeps its place among the steps where the
- * filter draws it no row, once it is answered, so they still reach the rows
- * either side; the pager then counts nothing, there being no row to count it
- * as. With nothing chosen, J chooses the first row and K the last. K and J are offered only while the Inbox is on screen, so
- * a page drawn over it, a full-screen side panel or Settings, keeps them. K and J
- * choose the item above and below wherever the Inbox stands, as Linear's
- * Inbox has them: split, they move the chosen row and the item beside it;
- * one column wide, the item standing alone, whose bar draws the pager with
- * its up and down arrows, as Mail's message toolbar does while its list is
- * hidden.
- */
-
-/** What the pager draws and steps by. */
 export interface InboxPager {
-  /** Where the chosen item's row stands among the rows, counted from one; none where the filter draws it no row. */
   readonly count: { readonly at: number; readonly total: number } | undefined;
-  /** Chooses the item above the chosen one; none at the list's top. */
   readonly onPrevious: (() => void) | undefined;
-  /** Chooses the item below the chosen one; none at the list's foot. */
   readonly onNext: (() => void) | undefined;
 }
 
-/** Where the Inbox stands: whether it is on screen. */
 export interface InboxPagerPlace {
   readonly shown: boolean;
 }
 
-/** The chosen item's place among the rows drawn and the steps either side of it; none where the steps do not hold the chosen item. */
 export function useInboxPager<Holder extends InboxAnyHolder>(
   steps: InboxListView<Holder>,
   rows: InboxListView<Holder>,
@@ -51,7 +28,6 @@ export function useInboxPager<Holder extends InboxAnyHolder>(
 ): InboxPager | undefined {
   const at = inboxSteps(steps, chosen);
   const row = inboxSteps(rows, chosen);
-  // Note that with nothing chosen J chooses the first row and K the last, so the empty pane's "step with J K" holds.
   const ends = chosen === undefined ? inboxEnds(steps) : undefined;
   const previous = at === undefined ? ends?.last : at.previous;
   const next = at === undefined ? ends?.first : at.next;
