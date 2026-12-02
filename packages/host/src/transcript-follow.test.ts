@@ -64,4 +64,25 @@ describe("withGapPage", () => {
     assert.deepEqual(ids(filled), [...steps(1, 12).map((message) => message.id)]);
     assert.equal(filled.gaps, undefined);
   });
+
+  it("lays none of a page's messages older than the messages under the gap inside it, leaving them to the window's own older page", () => {
+    const held: AppTranscript = {
+      messages: [...steps(3, 5), ...steps(10, 12)],
+      before: "3",
+      pages: 1,
+      gaps: [{ before: "10", below: "m-5" }],
+    };
+
+    const filled = withGapPage(held, held.gaps?.[0] ?? assert.fail("a gap"), {
+      messages: steps(1, 9),
+      before: "1",
+    });
+
+    assert.deepEqual(
+      ids(filled),
+      steps(3, 12).map((message) => message.id),
+    );
+    assert.equal(filled.before, "3");
+    assert.equal(filled.gaps, undefined);
+  });
 });

@@ -377,6 +377,14 @@ export interface AppTranscript {
   readonly read?: AppTranscriptRead;
   /** The runs of messages not read between those held, newest first: where a newest page that did not reach the messages held was laid after them (`transcript-follow.ts`); none while the messages held run unbroken. */
   readonly gaps?: readonly AppTranscriptGap[];
+  /** Where the newest page told begins, by its oldest message's id, and where the page older than it is read below, which a launch after keeps the window from (`transcript-follow.ts`); none before a newest page was told. */
+  readonly newest?: AppTranscriptNewest;
+}
+
+/** Where a transcript's newest page told begins: its oldest message, and where older than it is read below; none where nothing older stands. */
+export interface AppTranscriptNewest {
+  readonly from: string;
+  readonly before?: string;
 }
 
 /** A run of a transcript's messages not read: newer than the message `below` names, the newest held under it, and older than those held over it, whose next page is read below `before`. */

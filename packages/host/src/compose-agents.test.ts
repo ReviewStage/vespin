@@ -551,6 +551,7 @@ it.effect(
           pages: 1,
           // The clock stands at the start, so every time of the read is its start; the fake service answers at once.
           read: UNMOVED_READ,
+          newest: { from: newest.messages[0]?.id, before: "40" },
         },
       ]);
       assert.deepEqual(asked.toSorted(), [
@@ -568,6 +569,7 @@ it.effect(
         word: { ...word, caughtUp: true },
         pages: 2,
         read: { ...UNMOVED_READ, newest: { askedAt: 0, answeredAt: 0, laidAt: 0, pastAskedAt: 0 } },
+        newest: { from: newest.messages[0]?.id, before: "40" },
       });
       const reads = asked.filter((ask) => ask.startsWith("messages-"));
 
@@ -5401,5 +5403,113 @@ it.effect(
       yield* Scope.close(tabHolds, Exit.void);
       yield* settled;
       assert.deepEqual(store.get("user-dana"), { models: [gpt] });
+    }),
+);
+
+it.effect(
+  "an agent's transcript kept before a relaunch, of an agent rewound once before either launch, stays drawn as it stood under a newest page that meets it",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      const stepsOf = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        opened(harness)?.rows?.messages.map((message) => Number(message.id.slice(2, -2)));
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      // The agent was rewound once, long before this launch: every page says so.
+      before.pageNewest({ ...stepsPage(50, 1), rewound: 1 });
+      before.pageNow({ ...pageNow("50:0", { holds: false }), rewound: 1 });
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      after.sealTranscript(LIVE_ANSWERED);
+      after.pageNewest(OFFLINE);
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      const drawn = stepsOf(after);
+      assert.deepEqual(drawn, seqs(50, 1).toReversed());
+
+      // Two messages on, no rewind since.
+      const page = { ...stepsPage(52, 3, "2"), rewound: 1 };
+      after.pageNewest(page);
+      after.pageNow({ ...pageNow(page.cursor, { holds: false }), rewound: 1 });
+      yield* TestClock.adjust("30 seconds");
+      yield* settled;
+      assertHeldStill(drawn?.toReversed(), stepsOf(after)?.toReversed());
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "an agent's transcript kept before a relaunch under a newest page more than a page past it can still be read back past the oldest message kept",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      // Fifty messages older than the window stand below "50".
+      before.pageNewest(stepsPage(100, 51, "50"));
+      before.pageNow(pageNow("100:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      after.sealTranscript(LIVE_ANSWERED);
+      after.pageNewest(stepsPage(219, 170, "169"));
+      after.pageNow(pageNow("219:0", { holds: false }));
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* TestClock.adjust("30 seconds");
+      yield* settled;
+      assert.deepEqual(opened(after)?.rows?.gaps, [{ before: "169", below: "m-100:0" }]);
+      // Note that messages 1 to 50 stand below the oldest kept, so the window must name somewhere to read them.
+      assert.notEqual(opened(after)?.rows?.before, undefined, "the window can read older than 51");
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a line withdrawn while a Manager's transcript is open, which counts its rewind up and drops no message, leaves every drawn message where it stood",
+  () =>
+    Effect.gen(function* () {
+      const { acts, held, sealTranscript, pageNow: script, pageNewest, live } = yield* subject();
+      const stepsOf = () =>
+        held()
+          .at(-1)
+          ?.messages.map((message) => Number(message.id.slice(2, -2)));
+
+      sealTranscript(LIVE_ANSWERED);
+      pageNewest(stepsPage(60, 1));
+      script(pageNow("60:0", { holds: true }));
+      yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      transcriptRows(live, 60);
+      yield* settled;
+      const drawn = stepsOf();
+      assert.deepEqual(drawn, seqs(60, 1).toReversed());
+
+      // A lost line is handed again and moved to the end (`markLineWithdrawn`): the rewind counts up, no message is dropped.
+      const page = { ...stepsPage(61, 12, "11"), rewound: 1 };
+      pageNewest(page);
+      script({ ...pageNow("61:0", { holds: true }), rewound: 1 });
+      transcriptRows(live, 61, 2);
+      yield* nextPoll;
+      assertHeldStill(drawn?.toReversed(), stepsOf()?.toReversed());
     }),
 );
