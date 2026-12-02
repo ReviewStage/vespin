@@ -51,7 +51,11 @@ env:
     visible: "The digest should count pending invites separately from members."
     timeout: 10000
 # Another agent's message names it over its line, Weekly digest email: pressed, its page.
-- tapOn: "Weekly digest email"
+# Note that the name is the one under the teammate's line, since a split
+# view's task list beside the transcript holds a row of the same words.
+- tapOn:
+    text: "Weekly digest email"
+    below: "The digest should count pending invites separately from members."
 - extendedWaitUntil:
     visible: ".*post it to the team's digest.*"
     timeout: 10000

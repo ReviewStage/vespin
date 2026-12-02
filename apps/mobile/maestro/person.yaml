@@ -93,7 +93,9 @@ env:
     commands:
       - tapOn:
           id: "BackButton"
-- assertVisible: ".*walked the invite flow.*"
+# Note that the thread is known by the line its chip was pressed on, since it
+# comes back where the reader left it, its first message above the window.
+- assertVisible: ".*reviewed the flow.*"
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -134,7 +136,9 @@ env:
     point: "6%, 50%"
 - assertVisible: "Open link"
 - assertVisible: "Copy link"
-- assertNotVisible: "Copy message"
+# Note that the message's own menu is known by its Select text, since a
+# finished turn's foot in sight stands a Copy message press of its own.
+- assertNotVisible: "Select text"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: person-chip-hold-transcript
