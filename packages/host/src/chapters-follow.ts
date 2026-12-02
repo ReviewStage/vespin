@@ -14,7 +14,7 @@ import { type AppRepositoryPullRequestHeld, NO_KEYS_HELD } from "./app-state.js"
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
-import { keptKeyOf, type RepositoryPullRequestKey } from "./pull-request-parts.js";
+import { isDenied, keptKeyOf, type RepositoryPullRequestKey } from "./pull-request-parts.js";
 
 /**
  * chapters-follow.ts -- each pull request's chapters the windows hold, by its repository and number, followed over the service's held poll and told whole on their app-state slice.
@@ -53,6 +53,9 @@ export interface ChaptersFollowDependencies {
   /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`); none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
 }
+
+/** The chapters of a pull request the reader may not read, as no pull request. */
+const NO_PULL_REQUEST: PullRequestChaptersAnswer = { pullRequest: null };
 
 /** How many pull requests' chapters are kept across a launch, those opened most recently. */
 const KEPT_CHAPTERS = 20;
@@ -104,7 +107,12 @@ function followChapters(
     seal: (poll, after) =>
       dependencies.gate() && userId !== undefined
         ? Effect.map(dependencies.seal(key, poll, userId, after), (sealed) => {
-            if ("failure" in sealed) return pushedFailure(sealed, stands());
+            if ("failure" in sealed) {
+              // Note that a refusal saying the reader may no longer read the pull request takes the place of the chapters read before, on the screen and the disk, as no pull request.
+              if (isDenied(sealed)) answers.answered(NO_PULL_REQUEST);
+
+              return pushedFailure(sealed, stands());
+            }
 
             if (generator === undefined || !sameGenerator(sealed, generator)) {
               generator = sealed;

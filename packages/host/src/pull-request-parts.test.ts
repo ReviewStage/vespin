@@ -18,6 +18,7 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { REPOSITORY_PULL_REQUEST_CALL_FAILURE } from "@repo/features/pull-request-view";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { listedAgentOf } from "@repo/features/task-list-live";
 import { Duration, Effect, PubSub, Stream } from "effect";
@@ -304,10 +305,14 @@ function memoryHeldKept(): HeldKeptStore {
   };
 }
 
-/** The parts of a pull request held by its repository over a fake service, each ask written down by its part, each part's telling kept by its read, its moves as `live` answers them, each part in `failing` failing, kept across a launch in `held` where it is given, and every ask left unanswered where `silent`. */
+/** The parts of a pull request held by its repository over a fake service, each ask written down by its part, each part's telling kept by its read, its moves as `live` answers them, each part in `failing` failing, kept across a launch in `held` where it is given, every ask left unanswered where `silent`, and every ask refused as no longer the reader's to read where `denied`. */
 function repositorySubject(
   failing: Set<PullRequestPart> = new Set(),
-  options: { readonly held?: HeldKeptStore; readonly silent?: boolean } = {},
+  options: {
+    readonly held?: HeldKeptStore;
+    readonly silent?: boolean;
+    readonly denied?: boolean;
+  } = {},
 ) {
   return Effect.gen(function* () {
     const asked: string[] = [];
@@ -323,7 +328,11 @@ function repositorySubject(
           options.silent === true
             ? Effect.never
             : Effect.succeed(
-                failing.has(part) ? { failure: AGENT_CALL_FAILURE.UNANSWERED } : answer,
+                options.denied === true
+                  ? { failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND }
+                  : failing.has(part)
+                    ? { failure: AGENT_CALL_FAILURE.UNANSWERED }
+                    : answer,
               ),
         );
 
@@ -440,5 +449,39 @@ it.effect(
         [WORKSPACE]: { "acme/relay": { "42": { rows: overview(OWN, 42), kept: true } } },
       });
       assert.equal(after.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS), undefined);
+    }),
+);
+
+it.effect(
+  "a refusal that the reader may no longer read a pull request takes the place of what was read and kept before, on the screen and on the disk",
+  () =>
+    Effect.gen(function* () {
+      const held = memoryHeldKept();
+      const part = { part: PULL_REQUEST_PART.CONVERSATION, ...HELD } as const;
+      const denied = { failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND };
+
+      const read = (subject: { told: Map<string, ToldPart> }) =>
+        subject.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION);
+
+      const before = yield* repositorySubject(new Set(), { held });
+      yield* Effect.scoped(Effect.andThen(before.parts.hold(part), settled));
+
+      const removed = yield* repositorySubject(new Set(), { held, denied: true });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* removed.parts.hold(part);
+          yield* settled;
+          assert.deepEqual(read(removed), {
+            [WORKSPACE]: { "acme/relay": { "42": { rows: denied } } },
+          });
+        }),
+      );
+
+      const after = yield* repositorySubject(new Set(), { held, silent: true });
+      yield* after.parts.hold(part);
+      yield* settled;
+      assert.deepEqual(read(after), {
+        [WORKSPACE]: { "acme/relay": { "42": { rows: denied, kept: true } } },
+      });
     }),
 );

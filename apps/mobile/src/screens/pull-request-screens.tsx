@@ -882,11 +882,11 @@ function PullRequestPage({
   // The member's own pending review, and how many comments submitting it publishes, as the panel counts them.
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
-  // The pull request whose Discard pending review stands asked about.
-  const [discarding, setDiscarding] = useState<PullRequestKey | undefined>(undefined);
-
-  const discardAsks =
-    discarding !== undefined && sameKey(discarding, key) && pendingReview !== null;
+  // Note that Discard deletes whichever review GitHub holds pending now, so it is offered only from a conversation the service answered this session, never one the phone kept, which may name a review since submitted.
+  const discardable = parts.conversation.standing === HELD_STANDING.LIVE && pendingReview !== null;
+  // The pending review whose Discard stands asked about, as the conversation read it; the question goes as the conversation moves, so it never stands over another review.
+  const [discarding, setDiscarding] = useState<typeof pendingReview>(null);
+  const discardAsks = discardable && discarding !== null && discarding === pendingReview;
 
   const methods = pullRequest?.merging?.methods ?? [];
   // Note that the method chosen stands while the repository still allows it, else the first it allows, as the panel's does.
@@ -920,8 +920,13 @@ function PullRequestPage({
   const asks = asked !== undefined && asked.action === offered && sameKey(asked.on, key);
   const open = pullRequest?.state === PULL_REQUEST_STATE.OPEN;
   const inQueue = open && queued !== null;
-  // Note that a place in the queue left unread, as a read with no merge box leaves it, may be one, so Close asks of it as of one queued: only a read saying it holds it nowhere lets Close act at once, as the panel's does.
-  const mayBeQueued = inQueue || (open && pullRequest?.merging === undefined);
+
+  // Note that a place in the queue left unread, as a read with no merge box leaves it, or read in an earlier session, as the phone kept it, may be one, so Close asks of it as of one queued: only the service's answer this session saying it holds it nowhere lets Close act at once, as the panel's does.
+  const mayBeQueued =
+    inQueue ||
+    (open &&
+      (pullRequest?.merging === undefined || parts.pullRequest.standing !== HELD_STANDING.LIVE));
+
   const closeAsks = closing !== undefined && sameKey(closing, key) && mayBeQueued;
 
   // Note that a question is dropped as soon as the pull request no longer offers what it asks about, rather than only when its alert says it went, so it never stands again by itself the next time it offers that.
@@ -932,7 +937,7 @@ function PullRequestPage({
     if (closing !== undefined && !closeAsks) setClosing(undefined);
   }, [closing, closeAsks]);
   useEffect(() => {
-    if (discarding !== undefined && !discardAsks) setDiscarding(undefined);
+    if (discarding !== null && !discardAsks) setDiscarding(null);
   }, [discarding, discardAsks]);
 
   // Note that a Close that acted at once offers Reopen as its Undo, as the panel's toast does, since it can be taken back; one that may leave the queue asks first instead, since reopening does not queue it again.
@@ -1085,7 +1090,7 @@ function PullRequestPage({
         <ReviewBar
           busy={writes.pending !== undefined}
           pending={pendingCount}
-          onDiscard={pendingReview === null ? undefined : () => setDiscarding(key)}
+          onDiscard={discardable ? () => setDiscarding(pendingReview) : undefined}
           onApprove={() =>
             void writes.write({
               action: PULL_REQUEST_ACTION.SUBMIT_REVIEW,
@@ -1511,11 +1516,11 @@ function PullRequestPage({
         destructive
         presented={discardAsks}
         onAct={() => {
-          setDiscarding(undefined);
+          setDiscarding(null);
 
           if (discardAsks) void writes.write({ action: PULL_REQUEST_ACTION.DISCARD_REVIEW });
         }}
-        onDismiss={() => setDiscarding(undefined)}
+        onDismiss={() => setDiscarding(null)}
       />
       <ConfirmAsk
         title={CLOSE_WORDS.QUESTION}
