@@ -103,11 +103,11 @@ function archivedManagerWords(name: string | undefined): StopAgentsWords {
 const MANAGER_UNCHANGED_LINE = "The Manager could not be changed. Try again.";
 
 /**
- * What a change that asked first answers where the question was withdrawn:
- * not kept, and nothing refused it, so its caller puts back what it moved
- * with it and says nothing (`useStandingDoor`).
+ * What a change that asked first answers where its question settled it
+ * unkept: withdrawn, or refused and said in the question, so its caller puts
+ * back what it moved with it and says nothing more (`useStandingDoor`).
  */
-export const STANDING_WITHDRAWN = "standing-withdrawn";
+export const STANDING_SETTLED_IN_QUESTION = "standing-settled-in-question";
 
 /** A change held for its question: what it asks, whether its words name someone, what its button says while it goes out, where a refusal is filed, what it sends once confirmed, answering whether the service kept it, and who hears it withdrawn. */
 interface HeldAsk {
@@ -385,8 +385,10 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     if (managerAgentId !== undefined && !managerRestorable(taskId)) {
       const was = standingTasksOf(standingDoors.rows(), [taskId])[0]?.manager?.name;
 
-      // Note that the change answers once the question does: kept once confirmed and kept, withdrawn where it is withdrawn, and a refusal is said in the question, which stays.
+      // Note that the change answers once, as soon as its question settles it: kept once confirmed and kept, else settled in the question, withdrawn or refused there, the refusal said in the question, which stays for Retry.
       return new Promise<Kept>((answer) => {
+        const unkept = notKept(STANDING_SETTLED_IN_QUESTION);
+
         setHeld({
           words: archivedManagerWords(was),
           bodyMasked: true,
@@ -394,11 +396,11 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
           surface: FAILURE_SURFACE.TASK_STANDING,
           run: () =>
             sendStanding(taskId, standing, names).then((kept) => {
-              if (kept.kept) answer(KEPT);
+              answer(kept.kept ? KEPT : unkept);
 
               return kept;
             }),
-          onWithdrawn: () => answer(notKept(STANDING_WITHDRAWN)),
+          onWithdrawn: () => answer(unkept),
         });
         question.ask();
       });

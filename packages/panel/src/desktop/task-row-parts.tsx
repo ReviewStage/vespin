@@ -41,7 +41,7 @@ import {
   useAssigneeRows,
   useManagerRows,
 } from "../tasks/task-standing.js";
-import { STANDING_WITHDRAWN, useStandingWrites } from "../tasks/use-standing-writes.js";
+import { STANDING_SETTLED_IN_QUESTION, useStandingWrites } from "../tasks/use-standing-writes.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
@@ -119,8 +119,8 @@ export interface StandingDoor {
  * which the tab draws at once, a member assigned by the directory's name for
  * them and a Manager by its face and title as the live list holds it, and puts back where the service did not keep it, and says so then.
  * What the caller moved with it to put back too, `onRefused`, runs only on
- * that refusal, or where a question it asked is withdrawn, which says
- * nothing. It settles once the service has answered, so a press may wait on it.
+ * that refusal, or where a question it asked settles it unkept, withdrawn
+ * or refused and said in the question, which says nothing more. It settles once the service has answered, so a press may wait on it.
  * Done or Canceled on a task whose agents run asks first, and so does a move
  * off a Manager archived since, through the dialog the caller draws beside its rows.
  */
@@ -141,8 +141,8 @@ export function useStandingDoor(tasks: Pick<TasksControl, "typedNamesNow">): Sta
       if (kept.kept) return;
       onRefused?.();
 
-      // Note that a change whose question was withdrawn was refused by no one, so it says nothing.
-      if (kept.cause === STANDING_WITHDRAWN) return;
+      // Note that a change its question settled unkept, withdrawn or refused and said there, says nothing more.
+      if (kept.cause === STANDING_SETTLED_IN_QUESTION) return;
       toast({
         words: UNCHANGED_LINE,
         replayUnmasked: true,

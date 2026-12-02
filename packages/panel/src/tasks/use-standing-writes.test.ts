@@ -17,7 +17,7 @@ import { withQueryClient } from "../testing/copy-feedback.js";
 import { newestToastAction } from "../testing/toast.js";
 import { ToastHost } from "../toast.js";
 import {
-  STANDING_WITHDRAWN,
+  STANDING_SETTLED_IN_QUESTION,
   type StandingWrites,
   useStandingWrites,
 } from "./use-standing-writes.js";
@@ -221,7 +221,7 @@ test("taking a task off a Manager no longer offered asks first: withdrawn, it se
   assert.match(standingQuestion().textContent ?? "", /Rollout is archived/u);
   act(() => questionButton("Cancel").click());
   await settle();
-  assert.deepEqual(answered, { kept: false, cause: STANDING_WITHDRAWN });
+  assert.deepEqual(answered, { kept: false, cause: STANDING_SETTLED_IN_QUESTION });
   assert.deepEqual(payloads, [], "nothing is sent for a question withdrawn");
 
   act(() => {
@@ -236,12 +236,18 @@ test("taking a task off a Manager no longer offered asks first: withdrawn, it se
   assert.deepEqual(answered, KEPT);
 });
 
-test("a change off a Manager no longer offered that the service refuses says so in its question", async () => {
+test("a change off a Manager no longer offered that the service refuses says so in its question and answers at once, so what moved with it is put back whatever the question does next", async () => {
   const { writes } = await mountWrites(() => Promise.resolve(false), ARCHIVED_MANAGER_VIEW);
+  let answered: Kept | undefined;
 
-  act(() => void writes().onSetTaskStanding(NOTES.id, { managerAgentId: null }));
+  act(() => {
+    void writes()
+      .onSetTaskStanding(NOTES.id, { managerAgentId: null })
+      .then((kept) => (answered = kept));
+  });
   await settle();
   act(() => questionButton("Change Manager").click());
   await settle();
   assert.match(standingQuestion().textContent ?? "", /The Manager could not be changed/u);
+  assert.deepEqual(answered, { kept: false, cause: STANDING_SETTLED_IN_QUESTION });
 });
