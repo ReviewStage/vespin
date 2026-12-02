@@ -32,12 +32,19 @@ import {
   type Agent,
   type AgentRouting,
   readAgentRouting,
+  readAgentStarter,
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
-import type { ConversationTarget } from "@repo/database/models/writer";
-import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import type { ConversationTarget, LineSender } from "@repo/database/models/writer";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import {
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  type AgentPayer,
+  MANAGER_ROLE,
+} from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, planPayerOfHarness } from "@repo/features/harness-spec";
 import { Effect, Option, type Scope } from "effect";
@@ -242,4 +249,72 @@ export const admitsPlanWriter = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (!(yield* hostedStoreOrUnavailable(writesToAgent(userId, agent, routing.value)))) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
+});
+
+/**
+ * The account the line is handed to the agent under: the sender's, or a
+ * Chief of Staff's own member's, since none but that member reads it, so
+ * the steer's reads of it as the sender's would find no agent. Note that
+ * the line is written in the agent's conversation, its member's, either way.
+ */
+export function handedAs(userId: string, target: Agent): string {
+  return target.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? target.userId : userId;
+}
+
+/**
+ * Whether the sender may write to an agent the line is handed to under
+ * another account (`handedAs`): as a steer would ask it of the sender, its
+ * GitHub token and Mac (`controlsAgent`) and the plan it runs on
+ * (`writesToAgent`), the plan read as the agent's member, the sender being
+ * unable to read the agent at all. So a teammate's message never spends a
+ * plan that is its member's alone.
+ */
+export const senderWrites = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  target: Agent,
+) {
+  if (!controlsAgent(userId, target)) return false;
+  const routing = yield* readAgentRouting(target.userId, target.id);
+
+  return Option.isSome(routing) && (yield* writesToAgent(userId, target, routing.value));
+});
+
+/**
+ * The account another agent's line into a Chief of Staff stands for, which
+ * a send held under the Chief of Staff's member (`handedAs`) asks again as
+ * it goes (`handedSenderWrites`): the sending agent's starter, where that is
+ * not the member; none for any other line, which goes under its sender's
+ * own account. Note that a sending agent since deleted stands for no account
+ * at all, which no workspace holds, so its line is refused.
+ */
+export const handedForOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  target: Agent,
+  sender: LineSender | undefined,
+) {
+  if (target.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF || sender?.kind !== MESSAGE_SENDER.AGENT) {
+    return Option.none<string>();
+  }
+
+  const starter = yield* readAgentStarter(sender.agentId);
+
+  if (Option.isSome(starter) && starter.value === target.userId) return Option.none<string>();
+
+  return Option.some(Option.getOrElse(starter, () => ""));
+});
+
+/**
+ * Whether the account a line handed under another stands for (`handedForOf`)
+ * may still write to the agent: a member of its workspace, free to write to
+ * it on its token, Mac, and the plan read now (`senderWrites`). The steer asks
+ * it under the conversation's dispatch claim, so a switch to a plan its
+ * member's alone that lands before the line goes refuses it.
+ */
+export const handedSenderWrites = /* @__PURE__ */ Effect.fnUntraced(function* (
+  handedFor: string,
+  target: Agent,
+) {
+  return (
+    (yield* isWorkspaceMember(handedFor, target.organizationId)) &&
+    (yield* senderWrites(handedFor, target))
+  );
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
 import {
   INBOX_APPROVAL_OPTION,
   INBOX_ASK,
@@ -21,7 +21,7 @@ import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "../storage-vocabulary.j
 import { openWorkspace } from "./workspaces.js";
 
 /**
- * task-agents.ts -- a coding agent on a test's task, a Manager on none, and an inbox item it holds open, written beneath the store.
+ * task-agents.ts -- a coding agent on a test's task, a Manager on none, a member's Chief of Staff, and an inbox item it holds open, written beneath the store.
  *
  * A test about a task's work or its inbox that wants an agent on the task,
  * or an item of that agent's waiting on the developer, writes the rows here
@@ -98,6 +98,33 @@ export const openManagerAgent = (userId: string, workspace?: string) =>
     });
 
     return Option.getOrThrow(started).agent;
+  });
+
+/** The member's Chief of Staff in the workspace: a Manager on no task, started as the store starts one, and marked as the one that serves them; the agent. */
+export const openChiefOfStaff = (userId: string, workspaceId: string) =>
+  Effect.gen(function* () {
+    const started = yield* createAgent(userId, {
+      taskId: null,
+      workspaceId,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      repository: null,
+      descriptionSnapshot: null,
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      kind: AGENT_KIND.MANAGER,
+    });
+
+    const agent = Option.getOrThrow(started).agent;
+    yield* Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ managerRole: MANAGER_ROLE.CHIEF_OF_STAFF, servesUserId: userId })
+        .where(eq(agentTable.id, agent.id)),
+    );
+
+    return { ...agent, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF };
   });
 
 /** An inbox item of the task's agent, open and holding its message's ask open, or open as a notice, its message asking nothing, where `asking` is false; its id. The task is null only for a migration's test on a database from before every item stood on one. */

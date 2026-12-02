@@ -109,6 +109,7 @@ import {
 } from "./message-reads.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import {
+  agentMessageableBy,
   agentReachableBy,
   agentVisibleTo,
   isWorkspaceMember,
@@ -2348,6 +2349,32 @@ const findVisibleAgent = SqlSchema.findOneOption({
     ),
 });
 
+const findAgentStarter = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({ userId: agentTable.userId })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId))
+        .limit(1),
+    ),
+});
+
+const findMessageableAgent = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: AgentRowSchema,
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select(AGENT_COLUMNS)
+        .from(agentTable)
+        .where(and(eq(agentTable.id, agentId), agentMessageableBy(userId)))
+        .limit(1),
+    ),
+});
+
 /** The workspace's agents the account may read whose id opens with the prefix, archived ones among them, newest started first. */
 const findVisibleAgentsByIdPrefix = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -3177,6 +3204,34 @@ export function readVisibleAgent(
   agentId: string,
 ): AgentStoreEffect<Option.Option<Agent>> {
   return findVisibleAgent({ userId, agentId });
+}
+
+/**
+ * The account that started the agent under this id, read whoever asks;
+ * nothing for an agent gone. Note that it answers no row of the agent's
+ * but whose it is, for a check the service makes on its own account, such
+ * as whether the agent that sent a line held in a Chief of Staff's queue
+ * may still write to it (`admitsHandedSender`).
+ */
+export function readAgentStarter(agentId: string): AgentStoreEffect<Option.Option<string>> {
+  return Effect.map(
+    findAgentStarter(agentId),
+    Option.map((row) => row.userId),
+  );
+}
+
+/**
+ * The agent under this id, where the account may hand it another agent's
+ * message (`agentMessageableBy`): one it may read, or another member's
+ * Chief of Staff, which takes messages from every agent of its workspace
+ * though none but its member reads it; nothing otherwise. The read
+ * `message_agent` makes of the agent a whole id names.
+ */
+export function readMessageableAgent(
+  userId: string,
+  agentId: string,
+): AgentStoreEffect<Option.Option<Agent>> {
+  return findMessageableAgent({ userId, agentId });
 }
 
 /**
