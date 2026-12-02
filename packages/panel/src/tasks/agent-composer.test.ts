@@ -42,18 +42,7 @@ import type { SkillSource } from "./skill-picker.js";
 import { type MessageSender, useAgentComposer } from "./use-agent-composer.js";
 import type { AgentModelControl } from "./use-agent-model.js";
 
-// Each test's host starts with no message on its way.
 beforeEach(resetOutbox);
-
-/**
- * The agent's message box as the developer works it, on the editor bundle's
- * editor: typing reaches the draft, Enter sends it and the box empties, a
- * message refused for what is mended elsewhere offers that remedy under the
- * box and sends the same line again once it lands, an input method's Enter
- * sends nothing, the box takes the caret as it opens and gives it up on
- * Escape, a `/` opens the repository's skills and a pick writes its chip,
- * and a dictation's words land where the caret stood as it began.
- */
 
 const SKILLS: readonly SkillOption[] = [
   {
@@ -72,7 +61,6 @@ const SKILLS: readonly SkillOption[] = [
 
 const reading: SkillSource = () => Promise.resolve({ skills: SKILLS });
 
-/** A model chip's control, its choice changed nowhere. */
 const MODEL: AgentModelControl = {
   choice: { model: "anthropic/claude-opus-5.5", effort: "high" },
   note: undefined,
@@ -83,7 +71,6 @@ const ignore = () => undefined;
 
 const roots: Root[] = [];
 
-// Landed before any box renders, as the panel lands it after its first paint.
 beforeAll(() => Effect.runPromise(editorBundleLanded));
 
 beforeEach(() => {
@@ -105,7 +92,6 @@ async function settle(): Promise<void> {
   });
 }
 
-/** The box on the composer's own control, its sends answered by `sender`. */
 function Box({
   sender,
   messages = [],
@@ -116,16 +102,11 @@ function Box({
   talksIn,
 }: {
   sender: MessageSender;
-  /** The task the box's agent works on, where the box calls its agent, as an agent's tab's does. */
   talksIn?: string;
   skills?: SkillSource;
-  /** What `/clear` does, where the box runs commands. */
   onClear?: () => Promise<boolean>;
-  /** Whether the box starts an agent whose first message may set its goal, as New task's does. */
   startsGoal?: boolean;
-  /** The model chip's control, which `/model` opens; none where the box draws no chip. */
   model?: AgentModelControl;
-  /** The transcript as the tab reads it, which a sent line is read back from. */
   messages?: readonly AgentTranscriptMessage[];
 }): ReactNode {
   const composer = useAgentComposer({
@@ -150,12 +131,10 @@ function Box({
       agentId: talksIn === undefined ? undefined : "agent-1",
       talksIn,
     }),
-    // What Continue would carry, as the tab hands it on.
     createElement("output", { "data-unsent": composer.unsent().words }),
   );
 }
 
-/** The box mounted, every message it sends written down and answered by `answer`. */
 async function mounted(
   answer: () => Promise<AgentAgentAnswer> = () => new Promise(ignore),
   options: {
@@ -184,7 +163,6 @@ async function mounted(
   return {
     container,
     sent,
-    /** The words the box's editor shows. */
     shown: () => composerEditor(container).textContent,
     button: (label: string) =>
       container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`),
@@ -243,7 +221,6 @@ test("a message sent after the box's agent changed goes to the agent it shows no
   roots.push(root);
   await act(async () => root.render(withQueryClient(createElement(BoxOf, { agentId: "agent-1" }))));
   await settle();
-  // The same box, drawn again for the agent the tab shows now, as a tab moved to another agent is.
   await act(async () => root.render(withQueryClient(createElement(BoxOf, { agentId: "agent-2" }))));
   await settle();
 
@@ -260,7 +237,6 @@ test("a paste past the box's cap and too large for a file is cut to the room lef
   const note = () => box.container.querySelector(".ui-composer-foot-note")?.textContent;
   assert.equal(note(), undefined);
 
-  // Note that this runs a few seconds, because only words past a text file's 3 MB bound stay words to be cut.
   pasteInComposer(box.container, "x".repeat(AGENT_BOUNDS.MAX_TEXT_BYTES + 1));
   assert.equal(box.shown().length, cap, "the box holds what fits");
   assert.equal(note()?.includes(pasteCutWords(cap)), true, "and says the rest was cut");
@@ -330,7 +306,6 @@ test("words selected raise the format toolbar, its marks alone, and a message bo
   );
 });
 
-/** The agent as the service answers a message it took. */
 const TAKEN: AgentAgentAnswer = {
   agent: {
     id: "agent-1",
@@ -344,7 +319,6 @@ const TAKEN: AgentAgentAnswer = {
   },
 };
 
-/** The box mounted, its one send answered only as the test lets it. */
 async function answeredLater() {
   let answer: (answered: AgentAgentAnswer) => void = ignore;
 
@@ -358,7 +332,6 @@ async function answeredLater() {
   return { ...box, answer: (answered: AgentAgentAnswer) => answer(answered) };
 }
 
-/** The box mounted, each send answered only as the test lets it, in the order they went. */
 async function answeredInTurn() {
   const answers: ((answered: AgentAgentAnswer) => void)[] = [];
 
@@ -546,7 +519,6 @@ test("a / opening the message lists the box's commands ahead of the skills, a sk
   assert.deepEqual(names(), ["/model", "/compact", "/clear", "/goal", "/release", "/deploy"]);
   typeInComposer(box.container, "new");
   await settle();
-  // An alias finds its command.
   assert.deepEqual(names(), ["/clear"]);
 
   pressInComposer(box.container, "Escape");
@@ -554,13 +526,11 @@ test("a / opening the message lists the box's commands ahead of the skills, a sk
   await settle();
   assert.equal(cleared, 1);
   assert.equal(box.shown(), "");
-  // Note that the box takes no message until the new session stands, so none reaches the old one.
   assert.equal(composerEditor(box.container).getAttribute("aria-disabled"), "true");
   answerClear(true);
   await settle();
   assert.equal(composerEditor(box.container).getAttribute("aria-disabled"), null);
 
-  // A /model with words after it opens the menu as a bare one does, its words dropped rather than sent.
   typeInComposer(box.container, "/model sonnet");
   pressInComposer(box.container, "Enter");
   await settle();
@@ -602,7 +572,6 @@ test("a box with a model chip and no session, as New task's, lists /model alone 
   pressInComposer(box.container, "Escape");
   await settle();
 
-  // A session's commands run nowhere here, so a /clear typed goes as the words it is.
   typeInComposer(box.container, "/clear");
   await settle();
   assert.deepEqual(rows(), []);
@@ -707,7 +676,6 @@ test("Escape closes the skills' list without leaving the box, and the list stays
   assert.equal(box.container.querySelector('[role="listbox"]'), null);
 });
 
-/** A microphone that opens at once and a recorder that hands over what it heard as it stops, in place of the Mac's. */
 function stubMicrophone(): void {
   const track = { stop: ignore };
   const stream = { getTracks: () => [track] };
@@ -755,14 +723,12 @@ function stubMicrophone(): void {
 
 test("a dictation's words land where the caret stood as it began, spaced from the words around them", async () => {
   stubMicrophone();
-  // The strip draws still under reduced motion, which jsdom has no answer to.
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query === "(prefers-reduced-motion: reduce)",
     addEventListener: ignore,
     removeEventListener: ignore,
   }));
   fakeAppBridge({});
-  // Main answers the microphone granted, and no route to prefer.
   fakeActPort({
     [ACT_KIND.MICROPHONE_REQUEST]: () => Promise.resolve(MICROPHONE_STATUS.GRANTED),
     [ACT_KIND.MICROPHONE_ROUTE]: () => Promise.resolve(undefined),
@@ -772,7 +738,6 @@ test("a dictation's words land where the caret stood as it began, spaced from th
   typeInComposer(box.container, "Fix this later");
   const editor = composerEditor(box.container).editor;
   assert.ok(editor, "the editor is running");
-  // The caret goes after "Fix", as a press there would put it.
   act(() => editor.commands.setTextSelection(4));
 
   const dictate = box.button("Dictate");
@@ -817,7 +782,6 @@ test("a dictation the service refused for want of an OpenAI key says to add one 
   assert.equal(box.shown(), "", "nothing was put in the box");
 });
 
-/** The box at an agent's tab's foot with the microphone stubbed, every clip read as `transcribed` answers. */
 async function mountedForDictation(transcribed: () => Promise<{ text: string }>) {
   stubMicrophone();
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -860,7 +824,6 @@ test('a clip sent for reading draws its ring and its "Transcribing" together, th
   assert.equal(reading.querySelector(":scope > [aria-hidden]")?.textContent, "Transcribing");
 });
 
-/** The box under the window's repository doors, its one message refused for a repository its owner's other workspace reaches, and every later one taken. */
 async function mountedRefusedForMove() {
   const sent: { text: string; clientKey: string }[] = [];
   const moves: { resolve: (moved: boolean) => void }[] = [];
@@ -937,13 +900,11 @@ test("a message refused for a repository its owner's other workspace reaches mov
   assert.equal(box.sent[1]?.clientKey, box.sent[0]?.clientKey);
 });
 
-/** What a remedy's press opened: pages of GitHub's, and places in Settings. */
 interface OpenedByRemedy {
   readonly github: string[];
   readonly settings: SettingsLink[];
 }
 
-/** The box under the window's doors and Settings opener, its one message refused for `unreached`; answers what each press opened. */
 async function mountedRefusedOnToken(unreached: RepositoryUnreached) {
   const opened: OpenedByRemedy = { github: [], settings: [] };
 
@@ -1113,7 +1074,6 @@ test("a message refused because the agent's host was removed closes the box on t
 });
 
 test("while the agent's turn is starting, its status not yet running, a box that queues on Enter offers Queue in Send's place", async () => {
-  /** The box while a turn starts: the tab says it works, as a line the box sent still on its way does, while the agent's status still reads the turn before. */
   function Starting(): ReactNode {
     const composer = useAgentComposer({
       sending: useOutbox("agent-1"),
@@ -1155,7 +1115,6 @@ test("while the agent's turn is starting, its status not yet running, a box that
 test("while the agent's turn runs, a touch held on Send sends the other way: a box whose Enter steers queues", async () => {
   const done: string[] = [];
 
-  /** The box while a turn runs, Enter steering, each way a message leaves recorded. */
   function Running(): ReactNode {
     const composer = useAgentComposer({
       sending: useOutbox("agent-1"),

@@ -28,25 +28,8 @@ import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
 import { FORGET_PROVENANCE_REFUSAL, MEMORY_PROVENANCE_REFUSAL } from "./memory-provenance.js";
 import { runAgentForget, runAgentRemember } from "./memory-tools.js";
 
-/**
- * memory-provenance.test.ts -- a coding agent's `save_memory` and `forget_memory` refused on a turn whose words are no member's.
- *
- * Through `runAgentRemember`, over a real dialect, with the turn under way
- * written as the relay writes it: a turn an automation's run opened keeps
- * nothing, an agent from before the native harnesses an automation started
- * included, whose first line its relay wrote with no sender, nor a
- * turn whose journal already holds a web read, the retired runtime's or Claude Code's; a
- * turn a member's own line opened, which read nothing of the web, keeps the
- * memory, as from the agent and that line, and a Manager's in the words of
- * the member whose line opened it; a turn that settled refuses nothing; and a forget is
- * held to the same rule, done on the turn a member's own line opens, as their answer on the
- * Memory digest's thread does. Synthetic accounts,
- * workspaces, and words throughout.
- */
-
 const FACT = "The web server's store tests run on PGlite through test:store.";
 
-/** A member in a workspace of their own, and an agent there. */
 const openAgent = (automationOrigin?: StoredAutomationOrigin) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -71,16 +54,11 @@ const openAgent = (automationOrigin?: StoredAutomationOrigin) =>
     return { agent: started.value.agent, workspaceId };
   });
 
-/** What sent a turn's opening line, as its row keeps it. */
 type Opener =
   | { readonly sender: undefined }
   | { readonly sender: typeof MESSAGE_SENDER.MEMBER }
   | { readonly sender: typeof MESSAGE_SENDER.AUTOMATION; readonly name: string };
 
-/**
- * A turn of the agent's, as the relay writes one: its row, the line that
- * opened it, and its journal holding a call of each tool named; the line's id.
- */
 const writeTurn = (
   agent: Agent,
   opener: Opener,
@@ -141,7 +119,6 @@ const writeTurn = (
     return line.id;
   });
 
-/** A memory call from the agent, as its tool door hands it. */
 function agentCall(agent: Agent): AgentCall {
   const { sessions } = recordingSessions();
 
@@ -154,7 +131,6 @@ function agentCall(agent: Agent): AgentCall {
   };
 }
 
-/** A `remember` from the agent, as its tool door calls it. */
 const remember = (agent: Agent) => runAgentRemember(agentCall(agent), { text: FACT });
 
 it.layer(getTestDB())("a remember's provenance", (it) => {

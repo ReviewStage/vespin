@@ -1,19 +1,5 @@
-/**
- * host-seed.ts -- a busy account's task list as the host's live queries read it: 3,240 plans and as many agents as the caller asks, every word invented.
- *
- * The seed behind `host-bench.ts`, shaped as an account at its largest: 220
- * open plans, the rest Done, and every agent of a Done plan archived, so
- * about 93% of the agents are archived and the live queries hold the other
- * 7%. Agent `i` is on plan `i % 3240`; every 40th is on none, two in three
- * hold a pull request (every 4th a second), and the first 12 are at work.
- * The clock is pinned so one process's rows equal another's. Constants are
- * handed in from the build under test, since a bench times a worktree's own
- * sources and never this tree's.
- */
-
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
 
-/** The constants of the build under test that the seed's rows name. */
 export interface SeedConstants {
   readonly agentArchiver: { readonly AGENT: string };
   readonly agentBrief: { readonly DESCRIPTION: string };
@@ -25,16 +11,12 @@ export interface SeedConstants {
   };
 }
 
-/** The account's size. */
 export const SEED = {
   PLANS: 3240,
-  /** The plans, from the newest, that are open; the agents of every other plan are archived. */
   OPEN_PLANS: 220,
-  /** The agents at work at the start, the newest. */
   WORKING: 12,
 } as const;
 
-/** The seed's pinned clock, so rows compare across processes. */
 export const NOW = 1_795_000_000_000;
 
 const MINUTE = 60_000;
@@ -67,7 +49,6 @@ const NOUNS = [
 
 const VERBS = ["Fix", "Speed up", "Redesign", "Harden", "Test", "Document", "Remove"] as const;
 
-/** A UUID that names `kind`'s `index`th row, the same on every run. */
 function uuid(kind: number, index: number): string {
   const hex = (kind * 1_000_000 + index).toString(16).padStart(12, "0");
 
@@ -94,7 +75,6 @@ function pullRequestAt(index: number, number: number) {
   };
 }
 
-/** The plan at `index`, the newest first, each three hours older than the last. */
 function planAt(constants: SeedConstants, index: number): PlanRow {
   const created = NOW - index * 3 * HOUR;
   const owner = pick(PEOPLE, index);
@@ -136,7 +116,6 @@ function planAt(constants: SeedConstants, index: number): PlanRow {
   } as PlanRow;
 }
 
-/** The agent at `index`, on plan `index % 3240`, archived where its plan is Done. */
 function agentAt(constants: SeedConstants, index: number): AgentRow {
   const plan = index % SEED.PLANS;
   const created = NOW - plan * 3 * HOUR + (index >= SEED.PLANS ? 20 * MINUTE : 0);
@@ -221,7 +200,6 @@ function agentAt(constants: SeedConstants, index: number): AgentRow {
   } as AgentRow;
 }
 
-/** The account's plans and `agentCount` agents, the agents newest first as the held read orders them, so a plan's agents share a chunk. */
 export function seedRows(constants: SeedConstants, agentCount: number) {
   const plans = Array.from({ length: SEED.PLANS }, (_, index) => planAt(constants, index));
 

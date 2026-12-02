@@ -23,18 +23,6 @@ import type { ConversationAdmission } from "../sessions/admitted-conversation.js
 import { CONNECTION_POLICY } from "./role.js";
 import { type ServerStanding, turnServers } from "./servers.js";
 
-/**
- * The MCP servers an agent's turn is handed, read as the turn starts under
- * its role's policy: a coding agent's switched per agent from its composer,
- * and the brain agents' every one, for a call admitted at all, among the integrations
- * the deployment offers the account. The store is the real one over the
- * migrations on PGlite, and the agent's conversation is admitted as the MCP
- * door admits it; every provider is set up and offered
- * to every account but where a test reads a deployment's variables, and the
- * deployment holds the GitHub App, which is what offers GitHub.
- */
-
-/** An account with a coding agent on Claude Code on a task, and its conversation as the MCP door admits it. */
 const codingSession = Effect.gen(function* () {
   const userId = yield* openGithubUser();
 
@@ -78,7 +66,6 @@ const LINEAR = INTEGRATION_PROVIDER.LINEAR;
 const SLACK = INTEGRATION_PROVIDER.SLACK;
 const { ALWAYS_ON, AGENT_SWITCHES } = CONNECTION_POLICY;
 
-/** Each provider's server handed bare, as one with no account connected is, under the account. */
 function bare(account: string, providers: readonly IntegrationProvider[]): ServerStanding {
   return {
     on: true,
@@ -93,7 +80,6 @@ function bare(account: string, providers: readonly IntegrationProvider[]): Serve
 
 const EVERY_CONNECTOR = integrationConnectOf(() => CONNECTOR_ASKED_NOTHING);
 
-/** A deployment that holds the GitHub App, which is what offers GitHub. */
 const GITHUB_APP = overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS));
 
 it.layer(Layer.mergeAll(getTestDB(), noNetwork, EVERY_CONNECTOR, GITHUB_APP))(
@@ -123,7 +109,6 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, EVERY_CONNECTOR, GITHUB_APP))(
           const standing = (providers: readonly IntegrationProvider[]): ServerStanding =>
             bare(agent.userId, providers);
 
-          // The account's email is the one `openGithubUser` left on its row.
           assert.deepEqual(yield* handed("@stagereview.example"), [
             standing([GITHUB, LINEAR]),
             standing([GITHUB, LINEAR]),

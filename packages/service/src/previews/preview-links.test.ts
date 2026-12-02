@@ -10,13 +10,6 @@ import {
   readPreviewSession,
 } from "./preview-links.js";
 
-/**
- * A shared preview's tokens: a session cookie admits only the member and
- * agent it was minted for, until it lapses, and a handoff never stands in
- * for one.
- * Synthetic keys, accounts, and agents throughout.
- */
-
 const SANDBOX: PageSandbox = {
   origin: PAGE_SANDBOX_ORIGIN,
   key: Redacted.make("synthetic-preview-key-for-tests-only-00000"),

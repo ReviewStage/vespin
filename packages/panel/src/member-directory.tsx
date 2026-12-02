@@ -2,10 +2,11 @@ import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import type { InboxCloser } from "@repo/features/inbox-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { type Actor, accountActor, creatorActor, personActor } from "@repo/ui/actor-model";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useMemo } from "react";
-import { workspaceMembersQuery, workspaceMembersRetryMutation } from "./live-reads.js";
+import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from "./live-reads.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 
 /**
@@ -61,19 +62,19 @@ function useDirectoryOf(
   readerId: string | undefined,
 ): Directory {
   const workspaceId = workspace?.id;
-  const read = useQuery(workspaceMembersQuery(workspaceId));
+  const read = useHeld(workspaceMembersQuery(workspaceId));
   const { mutate } = useMutation(workspaceMembersRetryMutation());
 
   const retry = useCallback(() => {
     if (workspaceId !== undefined) mutate({ workspaceId });
   }, [mutate, workspaceId]);
 
-  const rows = read.data;
+  const rows = heldValue(read);
   const members = rows?.members;
   // Note that who left stands unread as long as the members do, and as nobody once a read names nobody.
   const former = rows === undefined ? undefined : (rows.former ?? NOBODY_LEFT);
-  const reading = workspaceId !== undefined && rows === undefined && !read.isError;
-  const refused = workspaceId !== undefined && read.isError;
+  const reading = workspaceId !== undefined && read.standing === HELD_STANDING.NEVER;
+  const refused = workspaceId !== undefined && read.standing === HELD_STANDING.NEVER_FAILED;
   // Note that the directory is the same across draws while none of it moves, because every
   // face and name inside it is drawn again for a new one.
   const memberCount = workspace?.memberCount;

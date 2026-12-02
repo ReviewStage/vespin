@@ -23,17 +23,6 @@ import { recordingProductAnalytics } from "../events/server-events.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
 
-/**
- * A Google AI plan connected through `agy`'s own login, answered by the
- * procedures as the hosted route answers them, over a real dialect and a
- * sandbox kept in memory that plays `agy`: the address it prints reaches the
- * panel, the code reaches `agy`'s stdin alone, and the files it writes are
- * kept sealed as the account's plan, never answered or logged, and removed
- * with it; another account reaches none of the login, and with Gemini off
- * nothing starts. Synthetic accounts, codes, and token files throughout; the
- * key-encryption key is fixed bytes written for this file.
- */
-
 const ORIGIN = "https://app.test";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const IMAGE = "agent-image:test";
@@ -45,7 +34,6 @@ const PRINTED = `Open this link in a browser to log in with Google:\n  ${SIGN_IN
 
 const CODE = "4/test-authorization-code";
 
-/** Where `agy` 1.5.21 prints its login and keeps its sign-in, as the spike (STAG-7965) found them for the sandbox's `agent`. */
 const AGY_PATH = {
   OUTPUT: "/home/agent/agy-login.out",
   TOKEN: "/home/agent/.gemini/antigravity-cli/antigravity-oauth-token",
@@ -68,15 +56,9 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** The login command's stdin, where the code goes. */
 const loginCommand = (commands: readonly MemoryCommand[]) =>
   commands.find((command) => command.detached);
 
-/**
- * A sandbox that plays `agy`: an install that succeeds, a login that has
- * printed Google's address, and, once the code reached its stdin, its two
- * files written.
- */
 const agySandbox = () => {
   const sandbox = memorySandbox({
     run: (command) => {
@@ -99,7 +81,6 @@ const agySandbox = () => {
 
       if (script === agyInstallScript()) return { exitCode: 0, stdout: "", stderr: "" };
 
-      // Note that a command the login was never meant to run fails, so a broken one fails the test.
       return { exitCode: 1, stdout: "", stderr: "" };
     },
   });
@@ -107,7 +88,6 @@ const agySandbox = () => {
   return sandbox;
 };
 
-/** Two accounts, members of one workspace with Gemini on where asked, and the procedures answering over the sandbox given. */
 const openAccounts = (geminiOn: boolean) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -121,7 +101,6 @@ const openAccounts = (geminiOn: boolean) =>
     yield* db
       .insert(organization)
       .values({ id: workspace, name: "Workspace", slug: workspace, createdAt: new Date() });
-    // Note that both accounts are the workspace's members, so the other is refused by whose login it is, not by Gemini being off.
 
     for (const id of [owner, other]) {
       yield* db.insert(member).values({
@@ -218,7 +197,6 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         yield* ask(other, PATH.CANCEL, { loginId });
         assert.equal(sandbox.state.deleted.length, 0, "another account's cancel drops nothing");
 
-        // Note that agy's login runs as the sandbox's `agent`, on file storage, its stdin held for the code.
         const login = loginCommand(sandbox.state.commands);
         assert.equal(login?.ask.command, "sh");
         assert.match(
@@ -237,7 +215,6 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
 
         const connected = yield* ask(owner, PATH.POLL, { loginId });
         assert.equal(connected.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
-        // Note that the sandbox goes with agy's files on it once they are sealed.
         assert.equal(sandbox.state.deleted.length, 1);
         assert.equal(sandbox.state.sandboxes.size, 0);
 

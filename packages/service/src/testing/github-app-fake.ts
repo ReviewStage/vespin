@@ -161,7 +161,7 @@ export const GITHUB_FIXTURE_MEMBER = {
 export const GITHUB_FIXTURE_INSTALLATION_TOKEN = "ghs_fixture_installation_token";
 
 /** The token the fake App mints for listing one installation's repositories, naming the installation so the listing knows whose it is. */
-function listingTokenOf(installationId: number): string {
+export function listingTokenOf(installationId: number): string {
   return `ghs_fixture_listing_${installationId}`;
 }
 

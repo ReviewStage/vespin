@@ -12,21 +12,6 @@ import { Effect, Option } from "effect";
 import { ACTION_RESULT_STATUS, isRecord, isWireString, type WireRecord } from "../core.js";
 import { type MemoryCall, runRecall, runRemember } from "./memory-tools.js";
 
-/**
- * The coding agent's `remember` and `recall` through their public
- * functions, over a real dialect: a memory kept is recalled by the words it
- * holds, best match first, a correction leaves only the corrected words to
- * recall, words that look like a credential are never kept, an input that
- * does not read keeps and recalls nothing, a coding agent's search logs
- * each memory it answers as recalled where a member's logs none, a recall
- * that cannot be logged still answers, a keep at the bound names the
- * memory it displaced where the keeper may read it, a Manager keeps and recalls
- * memories of its own that no other caller reads, and a store that cannot
- * be reached answers the model rather than failing the turn.
- *
- * Synthetic accounts, workspaces, and words throughout.
- */
-
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -35,7 +20,6 @@ const openAccount = Effect.gen(function* () {
   return userId;
 });
 
-/** A call in a workspace of its own, as the member who owns it. */
 const openCall = Effect.gen(function* () {
   const userId = yield* openAccount;
 
@@ -47,7 +31,6 @@ const openCall = Effect.gen(function* () {
   return call;
 });
 
-/** A Manager of the call's member in its workspace, on no task; its id. */
 const openManager = (call: MemoryCall) =>
   Effect.gen(function* () {
     const started = yield* createAgent(call.userId, {
@@ -70,7 +53,6 @@ const TESTS_RUN = "The web server's store tests run on PGlite through test:store
 const DEPLOYS = "Deployments go out from the main branch through Vercel.";
 const DEPLOYS_CORRECTED = "Deployments go out from the release branch through Vercel.";
 
-/** A recall's answer, the memories it names by their words. */
 function recalledWords(answer: WireRecord): readonly unknown[] {
   assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
   assert.ok(Array.isArray(answer.memories));
@@ -78,7 +60,6 @@ function recalledWords(answer: WireRecord): readonly unknown[] {
   return answer.memories.map((memory) => (isRecord(memory) ? memory.text : memory));
 }
 
-/** The id of the memory a remember answer kept. */
 function keptId(answer: WireRecord): string {
   assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
   const kept = answer.memory;
@@ -93,7 +74,6 @@ it.layer(getTestDB())("the coding agent's memory tools", (it) => {
       const call = yield* openCall;
 
       const credentials = [
-        // Note that the token-shaped samples are built here rather than written whole, so no tracked line holds a credential's shape.
         `The staging key is ${["sk", "proj", "AbCdEfGh1234567890IjKlMnOp"].join("-")}.`,
         `CI pushes with ${["ghp", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"].join("_")}.`,
         "The database is postgres://deploy:hunter2hunter2@db.internal:5432/app.",
@@ -128,7 +108,6 @@ it.layer(getTestDB())("the coding agent's memory tools", (it) => {
 
         yield* runRemember(manager, { text: TESTS_RUN });
         const own = keptId(yield* runRemember(manager, { text: DEPLOYS, scope: "manager" }));
-        // Note that the correction names no scope, so it would land in the workspace's if it followed the default.
         yield* runRemember(manager, { text: DEPLOYS_CORRECTED, replaces: own });
 
         assert.deepEqual(

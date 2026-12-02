@@ -8,7 +8,6 @@ import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import { getTestDB, startTask } from "../../testing/index.js";
 import {
   type AgentRunnerRecord,
-  forgetAgentRunnerRecord,
   readAgentRunnerRecord,
   writeAgentRunnerRecord,
 } from "../agent-runner-record.js";
@@ -66,21 +65,6 @@ it.layer(getTestDB())("a cloud agent's runner record", (it) => {
 
       assert.deepEqual(yield* readAgentRunnerRecord(owner.userId, SESSION), Option.some(record));
       assert.ok(Option.isNone(yield* readAgentRunnerRecord(other.userId, SESSION)));
-    }),
-  );
-
-  it.effect("a forget naming a session's older sandbox leaves the newer sandbox's record", () =>
-    Effect.gen(function* () {
-      const { userId, agentId } = yield* openAgent;
-      yield* writeAgentRunnerRecord(userId, SESSION, runningIn(agentId, "agent-sandbox-expired"));
-      const fresh = runningIn(agentId, "agent-sandbox-fresh");
-      yield* writeAgentRunnerRecord(userId, SESSION, fresh);
-
-      yield* forgetAgentRunnerRecord(userId, SESSION, "agent-sandbox-expired");
-      assert.deepEqual(yield* readAgentRunnerRecord(userId, SESSION), Option.some(fresh));
-
-      yield* forgetAgentRunnerRecord(userId, SESSION, "agent-sandbox-fresh");
-      assert.ok(Option.isNone(yield* readAgentRunnerRecord(userId, SESSION)));
     }),
   );
 });

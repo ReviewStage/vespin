@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import { readAgent, readAgentByKey } from "@repo/database/models/agent-store";
 import { createTask } from "@repo/database/models/task-store";
+import { messages } from "@repo/database/schemas/storage";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { managerGreeting } from "@repo/features/manager-greeting";
+import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { eq } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
@@ -30,6 +37,8 @@ import {
   SESSION_SEND_OUTCOME,
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
+import { managerInstructions } from "./instructions.js";
+import { startManager } from "./manager-start.js";
 import { type StartAsk, startAgent } from "./start.js";
 
 /** What every case runs over: the store, and sandboxes kept in memory. */
@@ -247,6 +256,84 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.deepEqual(
           opened.map((message) => message.conversationId),
           [agent.conversationId],
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, and handed nothing, so it opens no session and sends no line, told the greeting its page opens on, in no repository whatever an older client's request names, and an account outside the workspace makes none",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const outsider = yield* openGithubUser();
+        yield* connectAgentApiKeys(outsider);
+        yield* openWorkspace(outsider);
+        const { opened, agentSessions } = fakeAgentSessions();
+
+        // Note that a released client still names the repositories its New Manager picked.
+        const request: ManagerCreateRequest = {
+          idempotencyKey: randomUUID(),
+          workspaceId,
+          name: "Billing",
+          repositories: [RELAY_REPOSITORY],
+          runsOn: { machine: AGENT_MACHINE.VERCEL },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: "high",
+          face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
+          instructions: "Triage billing bugs first.",
+        };
+
+        const made = (userId: string) =>
+          Effect.result(
+            startManager(agentSessions, userId, request).pipe(Effect.provide(services)),
+          );
+
+        const outside = yield* made(outsider);
+        const started = yield* made(owner);
+
+        assert.ok(Result.isFailure(outside));
+        assert.equal(outside.failure, HOSTED_REFUSAL.NOT_FOUND);
+        assert.ok(Result.isSuccess(started));
+        const agent = Option.getOrThrow(yield* readAgent(owner, started.success.agent.id));
+        assert.deepEqual(
+          [
+            agent.kind,
+            agent.taskId,
+            agent.organizationId,
+            agent.userId,
+            agent.title,
+            agent.prompt,
+            agent.face,
+            agent.repository,
+            agent.instructions,
+          ],
+          [
+            AGENT_KIND.MANAGER,
+            null,
+            workspaceId,
+            owner,
+            "Billing",
+            null,
+            { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
+            null,
+            "Triage billing bugs first.",
+          ],
+        );
+        assert.deepEqual(opened, [], "making a Manager opens no session");
+
+        const db = yield* Database;
+
+        const lines = yield* db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(eq(messages.conversationId, agent.conversationId));
+
+        assert.deepEqual(lines, [], "making a Manager sends no line");
+        assert.ok(
+          managerInstructions({ name: "Billing", repositories: [] }, true).includes(
+            managerGreeting("Billing"),
+          ),
+          "the Manager is told the greeting its page opens on",
         );
       }),
   );

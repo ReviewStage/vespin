@@ -19,8 +19,7 @@ import { conversations } from "../schemas/storage.js";
  *
  * Note that the cascade's cost is the conversation's own size: each child
  * table finds the rows it deletes through its conversation's or its turn's
- * index (`__tests__/conversation-delete.test.ts`), so even a long agent's
- * transcript is a few indexed deletes.
+ * index, so even a long agent's transcript is a few indexed deletes.
  */
 
 const deleteRows = SqlSchema.void({

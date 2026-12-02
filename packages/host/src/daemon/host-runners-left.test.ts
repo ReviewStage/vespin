@@ -1,13 +1,3 @@
-/**
- * host-runners-left.test.ts -- a daemon's start as the operating system sees it end the runners a daemon killed outright left running: a group still alive asked to end, then killed, and a group kept before the machine last booted never signaled, every record cleared either way.
- *
- * The records are kept as the follower keeps them, on the machine's own file
- * system in a temporary state root, and the signals are the operating
- * system's, answered by a spy on `process.kill` holding a group alive
- * through SIGTERM until SIGKILL ends it, as a runner whose harness ignores
- * SIGTERM is.
- */
-
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -19,7 +9,6 @@ import { hostRunnersLeftStopped } from "./host-runners-left.js";
 
 const AGENT_ID = "0b6f9a4e-1c1d-4d2e-9f3a-5b7c8d9e0f12";
 
-/** The process group the runner a daemon left running leads. */
 const GROUP = 48_213;
 
 const services = Layer.mergeAll(
@@ -28,7 +17,6 @@ const services = Layer.mergeAll(
   reporterLayer(() => undefined),
 );
 
-/** Each signal sent to a process group, with the group, and the group alive until SIGKILL reaches it. */
 const signals = () => {
   const sent: [number, string | number | undefined][] = [];
   let alive = true;

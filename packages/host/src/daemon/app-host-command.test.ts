@@ -11,10 +11,6 @@ import {
   COMMAND_LINK_OUTCOME,
 } from "./app-host-command.js";
 
-/**
- * app-host-command.test.ts -- the `vespin-host` command once the app runs This Mac's host: the app's own copy answers `run`, `version`, `status`, and `cursor-login` and refuses every other command, and the command's link is made where none stands but never written over the member's own file or link.
- */
-
 const FILES = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 const APP_HOST = "/Applications/Vespin.app/Contents/Resources/host";
 const ACCOUNT_HOST = "/Users/member/.local/share/vespin-host/versions/0.30.0";

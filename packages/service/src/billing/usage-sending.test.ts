@@ -1,7 +1,3 @@
-/**
- * usage-sending.test.ts -- the usage-sends consumer's charges sent to Metronome, over the test's own database and a faked Metronome: a workspace's first send makes its customer and contract, each charge goes once as an event of its workspace and is stamped sent, a 429 or 5xx that outlasts the retries fails the send so the queue delivers it again, another refusal is set aside with its charges left unsent, and nothing is sent where no account is configured. Synthetic accounts, workspaces, charges, and ids throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -38,24 +34,17 @@ const ACCOUNT: BillingEnvironmentValues = {
   exemptWorkspaceId: undefined,
 };
 
-/** The fields of a create's body the tests pick it out by; the rest is compared whole. */
 interface CreateBody {
   readonly ingest_aliases?: readonly string[];
   readonly uniqueness_key?: string;
 }
 
-/** A create Metronome was sent: its path, its bearer, and its body as the client wrote it. */
 interface SentCreate {
   readonly path: string;
   readonly authorization: string | null;
   readonly body: CreateBody;
 }
 
-/**
- * A faked Metronome that takes every request, answering a create with a new
- * id, unless `answer` names another status for the request's path; it keeps
- * every create and every event it was sent, refused or not.
- */
 function metronome(answer: (path: string, attempt: number) => number = () => 200) {
   const creates: SentCreate[] = [];
   const events: MetronomeEvent[] = [];
@@ -94,7 +83,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** A sandbox session's charge to the workspace of the amount at the instant. */
 function charge(organizationId: string, amountMicroUsd: number, occurredAt: string) {
   return {
     organizationId,
@@ -123,12 +111,10 @@ function charge(organizationId: string, amountMicroUsd: number, occurredAt: stri
   };
 }
 
-/** The events sent for the workspace, as Metronome was handed them. */
 function eventsOf(fake: { readonly events: readonly MetronomeEvent[] }, organizationId: string) {
   return fake.events.filter((event) => event.customer_id === organizationId);
 }
 
-/** The charges recorded, and their unsent rows' ids by amount. */
 function recorded(charges: readonly UsageCharge[]) {
   return Effect.gen(function* () {
     yield* recordUsageCharges(charges);
@@ -154,14 +140,12 @@ it.layer(getTestDB())("usage sent to Metronome", (it) => {
         const acme = yield* openWorkspace(owner);
 
         const { ids, byAmount: rows } = yield* recorded([
-          // Last month's, so the contract starts on its 1st and covers it.
           charge(acme, 2_500, "2026-10-30T08:00:00Z"),
           charge(acme, 400, "2026-11-11T09:30:00Z"),
         ]);
 
         const fake = metronome();
 
-        // Its message delivered twice, as the queue may.
         const send = sendUsageCharges(ids).pipe(
           Effect.provide(Layer.merge(fake.layer, Layer.succeed(BillingEnvironment, ACCOUNT))),
         );
@@ -198,7 +182,6 @@ it.layer(getTestDB())("usage sent to Metronome", (it) => {
               name: "Included usage",
               product_id: "credit-product-1",
               priority: 1,
-              // $10 in cents.
               access_amount: { unit_price: 1000, quantity: 1 },
               commit_duration: { value: 1, unit: "PERIODS" },
               starting_at: "2026-10-01T00:00:00.000Z",
@@ -208,7 +191,6 @@ it.layer(getTestDB())("usage sent to Metronome", (it) => {
           ],
         });
 
-        // Each charge is sent once, under its own row's id.
         assert.deepEqual(
           eventsOf(fake, acme).toSorted((a, b) => a.timestamp.localeCompare(b.timestamp)),
           [
@@ -244,7 +226,6 @@ it.layer(getTestDB())("usage sent to Metronome", (it) => {
         const { ids } = yield* recorded([charge(acme, 700, "2026-11-12T00:00:00Z")]);
         const environment = Layer.succeed(BillingEnvironment, ACCOUNT);
 
-        // Metronome's answer to every ingest, and what the send did over it.
         const sentOver = (status: number) =>
           Effect.gen(function* () {
             const fake = metronome((path) => (path === "/v1/ingest" ? status : 200));
@@ -269,7 +250,6 @@ it.layer(getTestDB())("usage sent to Metronome", (it) => {
         for (const status of [429, 503]) {
           const { failed, events } = yield* sentOver(status);
 
-          // Tried five times, then failed for the queue to deliver again.
           assert.deepEqual([failed, events], [true, 5]);
         }
 
@@ -280,7 +260,6 @@ it.layer(getTestDB())("usage sent to Metronome", (it) => {
         const taken = yield* sentOver(200);
         assert.deepEqual(taken.run, { configured: true, sent: 1, unsent: 0 });
 
-        // Its message again sends nothing, the charge stamped sent.
         assert.deepEqual(yield* unsentUsageChargesOf(ids), []);
       }),
   );

@@ -40,30 +40,14 @@ import {
 } from "./voice-call-lease.js";
 import { voiceProcedures } from "./voice-procedures.js";
 
-/**
- * A voice call opened by the hosted oRPC router the way the web route
- * answers it, over a real dialect and OpenAI faked at its HTTP door: the
- * panel's offer goes to GPT-Live on the caller's own OpenAI key, never ours,
- * with the panel's data channel cut down to audio's own events, and only the
- * call's id and the SDP answer come back, the call's row standing and its
- * first lease published. A caller with no key of their own, one outside the
- * agent's workspace, and a teammate on an agent only its starter drives are
- * each refused before OpenAI is called; a call whose lease the queue did not
- * take is refused and leaves no row.
- *
- * Synthetic accounts, bearers, offers, and keys throughout.
- */
-
 const ORIGIN = "https://app.test";
 const LIVE_SESSION_ID = "live_test";
 
 const OFFER = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=offer\r\n";
 const ANSWER = "v=0\r\no=- 3 4 IN IP4 127.0.0.1\r\ns=answer\r\n";
 
-/** GPT-Live answers a created session with 201. */
 const CREATED = 201;
 
-/** How the fake GPT-Live answers: a created session with its SDP answer, or a status of its own. */
 type LiveAnswer = { readonly created: true } | { readonly status: number };
 
 function liveResponse(answer: LiveAnswer): Response {
@@ -77,13 +61,11 @@ function liveResponse(answer: LiveAnswer): Response {
   );
 }
 
-/** What a conversation holds, oldest first: each row's role, words, and metadata. */
 type Said = readonly (
   | readonly [typeof MESSAGE_ROLE.USER, string, UserMessageMetadata]
   | readonly [typeof MESSAGE_ROLE.ASSISTANT, string, AssistantMessageMetadata]
 )[];
 
-/** A call already held: the developer's spoken line, the voice's retelling of it, and the agent's reply. */
 const CALL_HELD: Said = [
   [
     MESSAGE_ROLE.USER,
@@ -98,7 +80,6 @@ const CALL_HELD: Said = [
   [MESSAGE_ROLE.ASSISTANT, "Switched the tests to staging.", { author: MESSAGE_AUTHOR.MODEL }],
 ];
 
-/** An agent of the owner's on a task named "Flaky tests", running on Claude Code, in our sandbox or on the owner's own Mac, its conversation holding what was said; its id. */
 const openAgent = (ownerId: string, workspaceId: string, onMac = false, said = CALL_HELD) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -140,7 +121,6 @@ const openAgent = (ownerId: string, workspaceId: string, onMac = false, said = C
     return agentId;
   });
 
-/** The router with GPT-Live answering as given and the queue taking leases unless told otherwise, and every request it sent, lease it published, and line it logged kept for the test to read. */
 const openRouter = (live: LiveAnswer = { created: true }, queue = { takes: true }) => {
   const model = recordingHttpClient(() => liveResponse(live));
   const logged: string[] = [];

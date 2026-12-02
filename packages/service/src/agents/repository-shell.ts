@@ -11,18 +11,6 @@ import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import type { FirewallSources } from "./sandbox-firewall.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
-/**
- * repository-shell.ts -- an agent's checkout of the task's GitHub repository in its session's sandbox: the clone, the workspace drive's folders, and the commit identity set in it.
- *
- * A checkout reads the repository through our GitHub App, or the
- * member's own token: the token is set as a header at the sandbox's
- * firewall for the clone and withdrawn after it. It never enters the
- * sandbox's filesystem or environment, so no command, and no output of one,
- * can carry it. Every refusal says why in words the model can act on, so
- * nothing unread is ever described as read (`coder-host/checkout.ts`).
- */
-
-/** Why the checkout could not be reached, in words the model can act on, without the verb each tool puts ahead of them. */
 export const REPOSITORY_REFUSAL = {
   NO_REPOSITORY:
     "this task has no repository yet; the developer picks one in the app. " +
@@ -37,18 +25,13 @@ export const REPOSITORY_REFUSAL = {
   NO_FIREWALL:
     "the sandbox cannot carry the repository's credential, so the repository could " +
     "not be checked out.",
-  /** The checkout's own words follow this. */
   CHECKOUT_FAILED: "the repository could not be checked out. The call may be made again.",
 } as const;
 
 const REPOSITORY_SHELL_BOUNDS = {
-  /** How long the checkout may take before it is given up on. */
   CHECKOUT_TIMEOUT: Duration.minutes(5),
-  /** How long a workspace drive's batch may take, its first clones among it, before it is given up on. */
   BATCH_TIMEOUT: Duration.minutes(10),
-  /** How many repositories of a workspace drive's batch git syncs at once. */
   BATCH_PARALLEL: 8,
-  /** How many characters of the checkout's own error the model is told. */
   CHECKOUT_ERROR_MAX_CHARS: 500,
 } as const;
 
@@ -56,7 +39,6 @@ const { PATH: SANDBOX_PATH, VARIABLE: SANDBOX_VARIABLE } = REPOSITORY_SANDBOX_CO
 
 const GITHUB_HOST = "github.com";
 
-/** The environment the checkout and every git run in it see: no pager, git taking no lock and asking nothing. */
 const COMMAND_ENVIRONMENT = {
   PAGER: "cat",
   GIT_PAGER: "cat",
@@ -65,33 +47,10 @@ const COMMAND_ENVIRONMENT = {
   TERM: "dumb",
 } as const;
 
-/**
- * How every write of the checkout is made: group-writable, files and
- * folders alike. Note that this is because a coding agent's runner runs as
- * a user in the default user's group (`machine/sandbox-machine.ts`), and
- * what the default user writes at its own umask, 0022, that user alone may
- * write; a clone shares its repository with the group too
- * (`core.sharedRepository`), so git keeps what it writes under `.git` so
- * whoever writes it.
- */
 export const GROUP_WRITES = "umask 0002";
 
-/** The clone's own config: its repository shared with the group (`GROUP_WRITES`). */
 const SHARED_CLONE = "-c core.sharedRepository=group";
 
-/**
- * The checkout: a whole clone of the one branch into a directory of this
- * call's own, its writes the group's (`GROUP_WRITES`), moved into place once
- * whole. Note that a checkout
- * another call of the same session finished first is kept and this one's
- * dropped, so two first calls racing (the brain's and its
- * worker's) end on one checkout; that a checkout of another repository,
- * where the task's changed, is removed first; and that a repository with no
- * commits yet has no branch to clone, so where the remote names no HEAD it
- * is cloned empty, its HEAD left on the branch asked for with nothing on it
- * yet, while a branch missing from a repository that has commits still fails
- * the clone in git's own words.
- */
 const CHECKOUT_SCRIPT = [
   "set -e",
   GROUP_WRITES,
@@ -111,14 +70,6 @@ const CHECKOUT_SCRIPT = [
   `printf '%s' "$${SANDBOX_VARIABLE.REPOSITORY}" > ${SANDBOX_PATH.CHECKOUT_RECORD}`,
 ].join("\n");
 
-/**
- * The checkout of a repository into a folder of its own: a whole
- * clone of the one branch into a directory of this call's own under the
- * workspace, moved to the folder named once whole, as the agent's own
- * checkout is cloned (`CHECKOUT_SCRIPT`), its writes the group's, and a
- * repository with no commits yet cloned empty the same way. Note that a folder already holding a checkout
- * is kept, so a clone run again on a sandbox that holds it clones nothing.
- */
 const EXTRA_CHECKOUT_SCRIPT = [
   "set -e",
   GROUP_WRITES,
@@ -137,15 +88,6 @@ const EXTRA_CHECKOUT_SCRIPT = [
   'mv "$partial" "$folder"',
 ].join("\n");
 
-/**
- * One repository a workspace drive holds (`workspace-drive.ts`) brought to
- * its default branch as GitHub has it now, in its own folder under the
- * workspace: a checkout standing there is fetched and checked out at what
- * was fetched, and a folder with none is cloned whole, as an extra
- * repository's checkout is (`EXTRA_CHECKOUT_SCRIPT`), the owner's folder
- * made first. Note that the empty checkout of a repository with no commits
- * yet, whose remote still names no HEAD, is already as GitHub has it.
- */
 const WORKSPACE_SYNC_SCRIPT = [
   "set -e",
   GROUP_WRITES,
@@ -162,19 +104,9 @@ const WORKSPACE_SYNC_SCRIPT = [
   "  exit 0",
   "fi",
   'mkdir -p "$(dirname "$folder")"',
-  // The clone itself, as an extra repository's, past its own setup and its keep-what-stands guard.
   ...EXTRA_CHECKOUT_SCRIPT.split("\n").slice(4),
 ].join("\n");
 
-/**
- * Each repository of a workspace drive's batch synced as
- * `WORKSPACE_SYNC_SCRIPT` syncs one, `BATCH_PARALLEL` at a time: one line of
- * the list per repository, its folder, branch, and clone address, and one
- * line out for each that failed, `failed <folder>`. Note that a
- * repository's own output is dropped, since only whether it failed is read,
- * and that each line is handed over whole and split by `read`, since
- * `xargs` would read a quote a branch's name may hold as its own.
- */
 const WORKSPACE_BATCH_SCRIPT = [
   `export ${SANDBOX_VARIABLE.SYNC_ONE}`,
   "synced() {",
@@ -185,7 +117,6 @@ const WORKSPACE_BATCH_SCRIPT = [
   `printf '%s\\n' "$${SANDBOX_VARIABLE.SYNC_LIST}" | xargs -r -d '\\n' -n 1 -P ${REPOSITORY_SHELL_BOUNDS.BATCH_PARALLEL} bash -c 'synced "$1"' _`,
 ].join("\n");
 
-/** One repository of a workspace drive's batch: where it goes, and the read token its sync runs on. */
 export interface WorkspaceSync {
   readonly fullName: string;
   readonly branch: string;
@@ -194,15 +125,9 @@ export interface WorkspaceSync {
   readonly access: GitHubTokenAccess;
 }
 
-/**
- * The folders a workspace drive holds that it no longer keeps deleted: each
- * `owner/name` checkout under the workspace not among the lines of the keep
- * variable, so a repository disconnected from the workspace leaves the drive.
- */
 const WORKSPACE_PRUNE_SCRIPT = [
   "set -e",
   `keep="$${SANDBOX_VARIABLE.KEEP}"`,
-  // A repository's name may lead with a dot (`owner/.github`), which `*` never matches.
   "for git in */*/.git */.[!.]*/.git; do",
   '  [ -d "$git" ] || continue',
   '  folder="$(dirname "$git")"',
@@ -210,29 +135,8 @@ const WORKSPACE_PRUNE_SCRIPT = [
   "done",
 ].join("\n");
 
-/** How the claim of a workspace drive's folder exits where the fork holds no checkout there to claim. */
 const NOT_HELD_EXIT = 3;
 
-/**
- * The agent's own checkout claimed from a fresh fork of its workspace's
- * drive (`workspace-drive.ts`): in the picked repository's folder, the
- * branch asked for fetched into its remote-tracking ref and checked out
- * tracking it, the branch added to the remote's fetched ones where the
- * drive's clone of the default branch alone left it out; then the folder
- * moved to where the agent's checkout stands, a link left at the folder
- * pointing back to it, its writes the group's (`GROUP_WRITES`), and the
- * checkout recorded under the name the caller keeps. Note that the
- * checkout is moved rather than linked to, because a harness started in a
- * linked folder reads its working directory as the folder linked to,
- * which no reader of the checkout's path knows; that it moves only once
- * the branch stands, so a fetch that failed leaves no checkout where the
- * agent's stands, which the next launch clones rather than finishing one
- * on the wrong branch; that a fork with no checkout in the folder exits
- * `NOT_HELD_EXIT` before anything runs, so the caller clones instead; and
- * that the empty checkout of a repository with no commits yet, whose
- * remote still names no HEAD, is left with its HEAD on the branch asked
- * for, as the clone leaves one (`CHECKOUT_SCRIPT`).
- */
 const WORKSPACE_CLAIM_SCRIPT = [
   "set -e",
   GROUP_WRITES,
@@ -257,12 +161,6 @@ const WORKSPACE_CLAIM_SCRIPT = [
   `printf '%s' "$${SANDBOX_VARIABLE.REPOSITORY}" > ${SANDBOX_PATH.CHECKOUT_RECORD}`,
 ].join("\n");
 
-/**
- * The link a claim leaves (`WORKSPACE_CLAIM_SCRIPT`) made for a checkout
- * cloned on a fork that held none to claim, so the agent's repository
- * stands at its folder among the drive's others too; nothing where the
- * folder holds something already.
- */
 const WORKSPACE_LINK_SCRIPT = [
   "set -e",
   `folder="$${SANDBOX_VARIABLE.FOLDER}"`,
@@ -271,64 +169,41 @@ const WORKSPACE_LINK_SCRIPT = [
   `ln -s ${SANDBOX_PATH.CHECKOUT} "$folder"`,
 ].join("\n");
 
-/**
- * The firewall of the sandbox session a checkout runs in, bound to the
- * session and its account, and to what stands there beside the checkout's
- * own: the session's whole policy composed from the sources given with
- * those, and sent (`sandbox-firewall.ts`).
- */
 export interface RepositoryFirewall {
   readonly write: (sources: FirewallSources) => Effect.Effect<void, SandboxError>;
-  /** The repository, as GitHub spells it, whose credential stands at the firewall already and stays past the run, so a run of git's on it writes nothing of its own (`underCloneCredential`); none where every run writes its own. */
   readonly carries?: string;
 }
 
-/** One command run in the sandbox: its line, and where and with what environment it runs. */
 export interface SandboxRunOptions {
   readonly command: string;
   readonly workingDirectory?: string;
   readonly env?: Record<string, string>;
 }
 
-/**
- * The sandbox as the shell reaches it: one command run, under the span of
- * the call that ran it where it has one, so a provider that runs it on a
- * runtime of its own keeps it in that call's trace; and, where the
- * provider has a firewall, that firewall; a sandbox with none cannot carry
- * the checkout's credential and checks nothing out.
- */
 export interface RepositorySandbox {
-  /** Runs a command to its end, its two outputs each cut to the bound. */
   readonly run: (options: SandboxRunOptions, parent?: Tracer.AnySpan) => PromiseLike<CommandRun>;
   readonly firewall?: RepositoryFirewall;
 }
 
-/** Why the checkout could not be reached or read, as the reason the tool that asked words for the model; a coding agent's checkout answers the same word. */
 export class RepositoryRefusal extends Data.TaggedError("RepositoryRefusal")<{
   readonly reason: string;
-  /** What a run that threw said, in its own words, for the log and a turn's record alone, never the model; none where it threw no error. */
   readonly detail?: string | undefined;
 }> {}
 
-/** A repository as the checkout clones it: the full name as GitHub spells it, the branch the clone is of (the default branch, or a coding agent's start branch), and the name the checkout's record keeps where a caller spells it otherwise. */
 export interface CheckoutRepository {
   readonly fullName: string;
   readonly defaultBranch: string;
-  /** What the checkout record names, which the probe compares; GitHub's spelling when unsaid. */
   readonly recordedAs?: string;
 }
 
-/** Whose the token a checkout is cloned through is: absent, an installation token. */
 interface CloneAccess {
   readonly access?: GitHubTokenAccess;
 }
 
-/** The path every request of the clone is under: the repository's own git endpoint, which no other repository's path shares. */
 function cloneUrl(repository: string): string {
   return `https://${GITHUB_HOST}/${repository}.git`;
 }
 
-/** A git run in the checkout that failed, refused with as much of git's own word as the model is told. */
 function gitRefusal(failed: CommandRun): RepositoryRefusal {
   const detail = failed.stderr.trim().slice(0, REPOSITORY_SHELL_BOUNDS.CHECKOUT_ERROR_MAX_CHARS);
 
@@ -340,7 +215,6 @@ function gitRefusal(failed: CommandRun): RepositoryRefusal {
   });
 }
 
-/** One run in the sandbox as an effect, under the caller's span; a run that threw is the sandbox gone, which is the refusal given, with what it threw. */
 export function runInSandbox(
   sandbox: RepositorySandbox,
   options: SandboxRunOptions,
@@ -358,19 +232,6 @@ export function runInSandbox(
   );
 }
 
-/**
- * A run of git's against GitHub with the token at the firewall, for the
- * repository's own git endpoint alone, and the refusal for a git that
- * failed. The token stands for the run alone: the policy is written again
- * without it as the run ends, however it ended, an interrupted run's as it
- * is interrupted, so no later command runs under it, while what else stands
- * at the firewall stays. A write that failed refuses the checkout, because
- * the policy would otherwise carry the read token on past the run. Where
- * the firewall carries a credential for the repository already
- * (`RepositoryFirewall`'s `carries`), as an agent's sandbox does from its
- * first write, the run goes through that one and nothing is written. Answers
- * the exit the run ended on: 0, or another the caller accepts as no failure.
- */
 const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential")(function* (
   sandbox: RepositorySandbox,
   fullName: string,
@@ -413,11 +274,6 @@ const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential
   return ran.exitCode;
 });
 
-/**
- * The clone made in the sandbox with the token at the firewall, or the
- * refusal that stopped it: what the brain's checkout and a coding agent's
- * share, the token standing for the clone alone (`underCloneCredential`).
- */
 export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(function* (
   sandbox: RepositorySandbox,
   confirmed: CheckoutRepository,
@@ -442,15 +298,6 @@ export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(
   yield* underCloneCredential(sandbox, confirmed.fullName, token, access, clone);
 });
 
-/** Every repository folder of a workspace drive deleted but the ones named (`WORKSPACE_PRUNE_SCRIPT`), or the refusal that stopped it. */
-/**
- * A batch of a workspace drive's repositories each brought to its default
- * branch in its folder, in one run, every read token at the firewall at
- * once, each for its own repository's git endpoint alone, and withdrawn as
- * the run ends, however it ended. Answers the folders whose sync failed; a
- * run that failed whole, or a firewall that did not take the tokens,
- * refuses the batch.
- */
 export const syncedWorkspaceRepositories = /* @__PURE__ */ Effect.fn(
   "web/syncWorkspaceRepositories",
 )(function* (
@@ -526,14 +373,6 @@ export const prunedWorkspaceFolders = /* @__PURE__ */ Effect.fn("web/pruneWorksp
   },
 );
 
-/**
- * The agent's own checkout claimed from the picked repository's folder on a
- * fresh fork of its workspace's drive and brought to the branch given
- * (`WORKSPACE_CLAIM_SCRIPT`), through the credential standing at the
- * firewall or the token given for the fetch alone (`underCloneCredential`);
- * answers whether it was claimed, false where the fork holds no checkout in
- * the folder, and refuses in git's words where the fetch failed.
- */
 export const claimWorkspaceCheckout = /* @__PURE__ */ Effect.fn("web/claimWorkspaceCheckout")(
   function* (
     sandbox: RepositorySandbox,
@@ -565,7 +404,6 @@ export const claimWorkspaceCheckout = /* @__PURE__ */ Effect.fn("web/claimWorksp
   },
 );
 
-/** The link to the agent's checkout made at the folder named under the workspace (`WORKSPACE_LINK_SCRIPT`), or the refusal that stopped it. */
 export const linkWorkspaceFolder = /* @__PURE__ */ Effect.fn("web/linkWorkspaceFolder")(function* (
   sandbox: RepositorySandbox,
   folder: string,
@@ -583,14 +421,6 @@ export const linkWorkspaceFolder = /* @__PURE__ */ Effect.fn("web/linkWorkspaceF
   if (linked.exitCode !== 0) return yield* gitRefusal(linked);
 });
 
-/**
- * The commit identity set in the standing checkout's own config, never the
- * sandbox's global one, by the step a device's checkout sets it with too
- * (`CHECKOUT_IDENTITY_SCRIPT`): the developer's GitHub account or our
- * GitHub App's bot, as the coding agent's checkout settled it
- * (`coder-host/checkout.ts`), and the agent's instructions tell it to leave
- * it alone.
- */
 export const setCheckoutIdentity = /* @__PURE__ */ Effect.fn("web/setCheckoutIdentity")(function* (
   sandbox: RepositorySandbox,
   identity: CheckoutIdentity,

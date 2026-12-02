@@ -1,7 +1,3 @@
-/**
- * billing.test.ts -- a workspace's billing to its owner, over the test's own database and a faked Stripe: while billing is off, setting it up and managing it refuse and nothing reaches Stripe; while it is on, setting up opens Checkout in setup mode, and once set up the Portal opens on the workspace's own customer; an account outside the workspace, or a member who is no owner or admin, reads and opens none of it. Synthetic accounts, workspaces, and ids throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -21,13 +17,11 @@ import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-env
 
 const ORIGIN = "https://vespin.test";
 
-/** A Stripe request as the fake saw it: its path and its form. */
 interface SentToStripe {
   readonly path: string;
   readonly form: URLSearchParams;
 }
 
-/** A faked Stripe that answers every session with a page address, keeping each request. */
 function stripe() {
   const sent: SentToStripe[] = [];
 

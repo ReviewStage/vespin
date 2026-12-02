@@ -1,9 +1,3 @@
-/**
- * device-machine.test.ts -- a local agent's machine over a real dialect: its launch laid out under the agents folder its Mac registered, its launch's secrets sealed in the row and handed over open once, a read that waits for its Mac's answer or is unavailable while the Mac is away, a tool's relative path read under the agent's own checkout there, a launch or a message refused while it is away, a turn whose runner the Mac settled as gone settled lost, a run taken from a Mac quiet past its lease, and, over the sync hub, every write to the agent's lines and requests notifying its account, which wakes the Mac's held reads and the machine's waits within a coalesce window.
- *
- * Synthetic accounts, agents, Macs, bearers, and keys throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -43,7 +37,6 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** The runner launched in the agent's place, found by its session as a relaunch finds it. */
 const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
   Effect.gen(function* () {
     const machine = yield* deviceMachine;
@@ -61,7 +54,6 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
     });
   });
 
-/** GitHub unreached, sandboxes kept in memory, which a Mac's agent never reaches, nor the Terminal's wake of one, and the Blob store a file kept from a Mac is put in. */
 const NO_REACH = Layer.mergeAll(
   NO_GITHUB,
   memorySandbox().layer,
@@ -80,13 +72,11 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
           const { userId, deviceId, agent } = yield* openLocalAgent();
           const machine = yield* deviceMachine;
           const db = yield* Database;
-          // The Mac stands as a host from before its temp and attachments folders registered it.
           yield* db
             .update(device)
             .set({ tempFolder: null, attachmentsFolder: null })
             .where(eq(device.id, deviceId));
           const outdated = yield* Effect.flip(machine.layout(agent));
-          // The Mac the agent is pinned to is enrolled and removed, as Settings › Hosts removes one.
           yield* enrollOwnDevice(userId, {
             id: deviceId,
             version: "0.1.0",

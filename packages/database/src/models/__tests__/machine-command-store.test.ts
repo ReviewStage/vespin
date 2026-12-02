@@ -2,34 +2,22 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import {
-  AUTOMATION_ACTION,
-  AUTOMATION_DEFAULT_GUARDS,
-  AUTOMATION_FIRING,
-  AUTOMATION_RUN_REASON,
-  AUTOMATION_TARGET,
-  AUTOMATION_TRIGGER,
-  type AutomationFiring,
-} from "@repo/features/automation-wire";
-import {
   MACHINE_COMMAND_KIND,
   type MachineCommand,
   type MachineCommandResult,
 } from "@repo/features/machine-command-wire";
 import {
-  GITHUB_LINE_EVENT,
   type GitHubLineMetadata,
-  MESSAGE_CHANNEL,
   MESSAGE_ROLE,
   type MessageRole,
   type SlackLineMetadata,
 } from "@repo/wire";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { device } from "../../schemas/device.js";
-import { machineCommand } from "../../schemas/machine-command.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND, MESSAGE_SENDER, type MessageSender } from "../../storage-vocabulary.js";
 import {
@@ -39,19 +27,12 @@ import {
   leaveWorkspace,
   openWorkspace,
 } from "../../testing/index.js";
-import {
-  claimAutomationRun,
-  createAutomation,
-  failClaimedRun,
-  recordAutomationRun,
-} from "../automation-store.js";
 import { registerDevice } from "../device-store.js";
 import {
   claimMachineCommand,
   claimMachineCommands,
   commandMachinesOf,
   heardFromAnotherAccount,
-  ledByAnotherAccount,
   machineCommandResult,
   machineCommandsWaiting,
   machineOwnerOf,
@@ -104,23 +85,6 @@ const command = (timeoutSeconds = 60): MachineCommand => ({
   command: "git branch --show-current",
   timeoutSeconds,
 });
-
-/**
- * A row of a kind no read names now, as a service that still queued Mac
- * Browser commands left one waiting, written as that build wrote it; its id.
- */
-const queueOtherKind = (userId: string) =>
-  Effect.gen(function* () {
-    const db = yield* Database;
-    const id = randomUUID();
-    const queuedAt = (yield* now).toISOString();
-    yield* db.execute(
-      sql`INSERT INTO machine_command (id, user_id, kind, timeout_seconds, queued_at)
-          VALUES (${id}, ${userId}, 'browser', 30, ${queuedAt})`,
-    );
-
-    return id;
-  });
 
 /** Registers a Mac of the account; its id. */
 const openDevice = (userId: string, name: string) =>
@@ -262,50 +226,6 @@ it.layer(getTestDB())("the Mac command store", (it) => {
           ],
         );
       }),
-  );
-
-  it.effect("a row of a kind no read names is neither waited on nor claimed", () =>
-    Effect.gen(function* () {
-      const { owner } = yield* openAccounts;
-      const since = yield* now;
-      const shell = command();
-      const other = yield* queueOtherKind(owner);
-
-      const waits = yield* machineCommandsWaiting(owner, since, SHELL_ONLY);
-      yield* queueMachineCommand(owner, shell);
-      const claimed = yield* claimMachineCommands(owner, since, SHELL_ONLY);
-      const claimedById = yield* claimMachineCommand(owner, other, since, SHELL_ONLY);
-
-      assert.equal(waits, false, "a row of another kind does not wake the read");
-      assert.deepEqual(claimed, [shell]);
-      assert.deepEqual(claimedById, Option.none());
-    }),
-  );
-
-  it.effect("a row queued before kinds were reads as a shell command", () =>
-    Effect.gen(function* () {
-      const db = yield* Database;
-      const { owner } = yield* openAccounts;
-      const since = yield* now;
-      const id = randomUUID();
-      // Note that the row is written as a build before kinds wrote one, naming no kind.
-      yield* db.execute(
-        sql`INSERT INTO machine_command (id, user_id, command, timeout_seconds, queued_at)
-            VALUES (${id}, ${owner}, 'uptime', 60, ${since.toISOString()})`,
-      );
-
-      const [row] = yield* db
-        .select({ kind: machineCommand.kind })
-        .from(machineCommand)
-        .where(eq(machineCommand.id, id));
-
-      const claimed = yield* claimMachineCommands(owner, since, SHELL_ONLY);
-
-      assert.equal(row?.kind, MACHINE_COMMAND_KIND.SHELL);
-      assert.deepEqual(claimed, [
-        { id, kind: MACHINE_COMMAND_KIND.SHELL, command: "uptime", timeoutSeconds: 60 },
-      ]);
-    }),
   );
 
   it.effect("a Mac counts as listening from its read on, for its own account alone", () =>
@@ -483,32 +403,6 @@ it.layer(getTestDB())("who has put words into an agent's conversation", (it) => 
       }),
   );
 
-  it.effect(
-    "a teammate leads from their line until the starter writes again, through the service's lines, and to no one else",
-    () =>
-      Effect.gen(function* () {
-        const { starter, teammate, workspace } = yield* people;
-        const agent = yield* openAgent(starter, workspace);
-        const target = { userId: starter, conversationId: agent.conversationId };
-
-        const line = (seq: number, userId: string) =>
-          sendLine(starter, agent.conversationId, seq, { kind: MESSAGE_SENDER.MEMBER, userId });
-
-        yield* line(1, starter);
-        assert.equal(yield* ledByAnotherAccount(target), false, "the starter's own");
-        yield* line(2, teammate);
-        yield* sendLine(starter, agent.conversationId, 3, { kind: MESSAGE_SENDER.APP });
-        assert.equal(yield* ledByAnotherAccount(target), true, "a teammate's, a wake after it");
-        assert.equal(
-          yield* ledByAnotherAccount({ userId: teammate, conversationId: agent.conversationId }),
-          false,
-          "another account reads none of the conversation",
-        );
-        yield* line(4, starter);
-        assert.equal(yield* ledByAnotherAccount(target), false, "the starter's again");
-      }),
-  );
-
   it.effect("a line whose sender is gone counts as another account's", () =>
     Effect.gen(function* () {
       const { starter, workspace } = yield* people;
@@ -519,229 +413,6 @@ it.layer(getTestDB())("who has put words into an agent's conversation", (it) => 
         agentId: randomUUID(),
       });
       const target = { userId: starter, conversationId: agent.conversationId };
-      assert.equal(yield* heardFromAnotherAccount(target), true);
-    }),
-  );
-
-  it.effect(
-    "a developer's line kept before senders were counts as another account's, all but the prompt an agent was started on",
-    () =>
-      Effect.gen(function* () {
-        const { starter, workspace } = yield* people;
-        const agent = yield* openAgent(starter, workspace, "Find the flakiest test and fix it.");
-        const target = { userId: starter, conversationId: agent.conversationId };
-        yield* sendLine(starter, agent.conversationId, 1, undefined, MESSAGE_ROLE.ASSISTANT);
-        assert.equal(yield* heardFromAnotherAccount(target), false, "the model's own reply");
-        yield* sendLine(starter, agent.conversationId, 2);
-        assert.equal(yield* heardFromAnotherAccount(target), false, "the prompt it was started on");
-        yield* sendLine(starter, agent.conversationId, 3);
-        assert.equal(
-          yield* heardFromAnotherAccount(target),
-          true,
-          "a later line nothing says whose it was",
-        );
-      }),
-  );
-
-  it.effect("a blank agent's first untagged line counts, since it was started on no prompt", () =>
-    Effect.gen(function* () {
-      const { starter, workspace } = yield* people;
-      const blank = yield* openAgent(starter, workspace);
-      yield* sendLine(starter, blank.conversationId, 1);
-      const target = { userId: starter, conversationId: blank.conversationId };
-      assert.equal(yield* heardFromAnotherAccount(target), true);
-    }),
-  );
-
-  it.effect(
-    "an automation's line from before its line said what fired it counts where a run handed to the agent was a webhook's, and not where it was a schedule's or one whose send was refused, as does the untagged opening of an agent a webhook's run started",
-    () =>
-      Effect.gen(function* () {
-        const { starter, workspace } = yield* people;
-
-        const heardAfter = (firing: AutomationFiring, sent = true) =>
-          Effect.gen(function* () {
-            const agent = yield* openAgent(starter, workspace, "Keep the desk.");
-
-            const aimed = Option.getOrThrow(
-              yield* createAutomation(starter, {
-                organizationId: workspace,
-                repositories: [],
-                name: "Triage",
-                trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
-                action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage what came in." },
-                guards: AUTOMATION_DEFAULT_GUARDS,
-                nextRunAt: null,
-                webhookSecretHash: null,
-                targetKind: AUTOMATION_TARGET.SAME_AGENT,
-                targetAgentId: agent.id,
-              }),
-            );
-
-            const run = Option.getOrThrow(
-              yield* recordAutomationRun(aimed, {
-                dedupeKey: randomUUID(),
-                firing,
-                firedAt: yield* now,
-              }),
-            );
-
-            yield* claimAutomationRun(run.id, agent.id);
-
-            // A send refused withdraws its line, so the run fails having handed the agent nothing.
-            if (!sent) yield* failClaimedRun(run.id, AUTOMATION_RUN_REASON.UNAVAILABLE);
-            // Written as a line was before it said what fired it: its sender, and nothing else.
-            yield* sendLine(starter, agent.conversationId, 1, { kind: MESSAGE_SENDER.AUTOMATION });
-
-            return yield* heardFromAnotherAccount({
-              userId: starter,
-              conversationId: agent.conversationId,
-            });
-          });
-
-        assert.equal(yield* heardAfter({ kind: AUTOMATION_FIRING.SCHEDULE, dueAt: 0 }), false);
-        assert.equal(yield* heardAfter({ kind: AUTOMATION_FIRING.WEBHOOK, bytes: 2 }), true);
-        assert.equal(
-          yield* heardAfter({ kind: AUTOMATION_FIRING.WEBHOOK, bytes: 2 }, false),
-          false,
-          "a webhook's run whose send was refused",
-        );
-
-        // An agent's opening from before the Start wrote it, untagged, as the retired runtime's relay wrote it.
-        const started = yield* openAgent(starter, workspace, "Triage what came in.");
-        const db = yield* Database;
-        yield* db
-          .update(agentTable)
-          .set({
-            automationOrigin: {
-              name: "Triage",
-              firing: { kind: AUTOMATION_FIRING.WEBHOOK, bytes: 2 },
-              prompt: "Triage what came in.",
-            },
-          })
-          .where(eq(agentTable.id, started.id));
-        yield* sendLine(starter, started.conversationId, 1);
-        assert.equal(
-          yield* heardFromAnotherAccount({
-            userId: starter,
-            conversationId: started.conversationId,
-          }),
-          true,
-        );
-      }),
-  );
-
-  it.effect(
-    "a GitHub line from before it said whose words it carries counts where it carries a person's words, and not where it carries an App's or tells of a failed check",
-    () =>
-      Effect.gen(function* () {
-        const { starter, workspace } = yield* people;
-
-        const heardAfter = (line: GitHubLineMetadata) =>
-          Effect.gen(function* () {
-            const agent = yield* openAgent(starter, workspace, "Expire invitations.");
-            // Written as a line was before it said whose words it carries: its sender and what GitHub told.
-            yield* sendLine(
-              starter,
-              agent.conversationId,
-              1,
-              { kind: MESSAGE_SENDER.GITHUB },
-              MESSAGE_ROLE.USER,
-              line,
-            );
-
-            return yield* heardFromAnotherAccount({
-              userId: starter,
-              conversationId: agent.conversationId,
-            });
-          });
-
-        const told = {
-          channel: MESSAGE_CHANNEL.GITHUB,
-          repository: "acme/api",
-          number: 41,
-          url: "https://github.com/acme/api/pull/41",
-        } as const;
-
-        assert.equal(
-          yield* heardAfter({
-            ...told,
-            event: GITHUB_LINE_EVENT.REVIEW,
-            by: "octocat",
-            verdict: "changes_requested",
-            words: "Run the migration script on your Mac first.",
-          }),
-          true,
-        );
-        assert.equal(
-          yield* heardAfter({
-            ...told,
-            event: GITHUB_LINE_EVENT.REVIEW,
-            by: "devin-ai-integration[bot]",
-            verdict: "commented",
-            words: "Run the migration script on your Mac first.",
-          }),
-          false,
-          "an App's words",
-        );
-        assert.equal(
-          yield* heardAfter({
-            ...told,
-            event: GITHUB_LINE_EVENT.CHECK_FAILED,
-            by: "github-actions[bot]",
-            sha: "0123abcd",
-          }),
-          false,
-          "a failed check carries no one's words",
-        );
-      }),
-  );
-
-  it.effect(
-    "a Slack message's line counts where its prompt carries the thread's words its writer did not write, and not where it carries theirs alone",
-    () =>
-      Effect.gen(function* () {
-        const { starter, workspace } = yield* people;
-
-        const heardAfter = (line: SlackLineMetadata) =>
-          Effect.gen(function* () {
-            const agent = yield* openAgent(starter, workspace, "Fix the flaky invite test.");
-            yield* sendLine(
-              starter,
-              agent.conversationId,
-              1,
-              { kind: MESSAGE_SENDER.MEMBER, userId: starter },
-              MESSAGE_ROLE.USER,
-              line,
-            );
-
-            return yield* heardFromAnotherAccount({
-              userId: starter,
-              conversationId: agent.conversationId,
-            });
-          });
-
-        const said = {
-          channel: MESSAGE_CHANNEL.SLACK,
-          words: "Fix the flaky invite test.",
-        } as const;
-
-        assert.equal(yield* heardAfter({ ...said, outside_words: true }), true);
-        assert.equal(yield* heardAfter(said), false, "the writer's own words");
-      }),
-  );
-
-  it.effect("a worker's conversation reads the lines of the agent it was delegated from", () =>
-    Effect.gen(function* () {
-      const { starter, teammate, workspace } = yield* people;
-      const agent = yield* openAgent(starter, workspace);
-      const worker = yield* openWorker(starter, agent.conversationId);
-      const target = { userId: starter, conversationId: worker };
-      assert.equal(yield* heardFromAnotherAccount(target), false);
-      yield* sendLine(starter, agent.conversationId, 1, {
-        kind: MESSAGE_SENDER.MEMBER,
-        userId: teammate,
-      });
       assert.equal(yield* heardFromAnotherAccount(target), true);
     }),
   );

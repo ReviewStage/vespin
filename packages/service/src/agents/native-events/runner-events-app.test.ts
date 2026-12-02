@@ -57,28 +57,14 @@ import {
   runnerEventsApp,
 } from "./runner-events-app.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-/**
- * The events route, answered by its group the way a function answers it,
- * over a real dialect: a runner's batches of Claude Code's SDK messages,
- * posted under its bearer, land in the agent's transcript as the retired
- * runtime's relay wrote its own, a batch posted again changes nothing, and a wrong or
- * retired bearer is refused before anything is read. The stream is P00's
- * hermetic one, as the runner's own tests replay it
- * (`packages/agent-runner/src/testing/recorded-stream.ts`), numbered as the
- * runner posts it. Synthetic accounts, words, and ids throughout.
- */
 
 const ORIGIN = "https://app.test";
 const SESSION = "00000000-0000-4000-8000-000000000001";
 const NONCE = "a1b2c3d4e5f6";
 
-/** What the route counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
-/** The route's group over the test's database, as a fetch. */
 const standingWith = (
   options: RunnerEventsOptions,
   after:
@@ -127,7 +113,6 @@ const standingWith = (
 
 const standing = standingWith({});
 
-/** What each harness's agent is started on. */
 const HARNESS = {
   CLAUDE_CODE: {
     model: "anthropic/claude-opus-5.5",
@@ -141,7 +126,6 @@ const HARNESS = {
   },
 } as const;
 
-/** A coding agent on the harness given, on a task or in the task's workspace on none, a runner's bearer recorded for it, and the developer's lines awaiting their turns. */
 const agentOn = (
   harness: {
     readonly model: string;
@@ -200,13 +184,11 @@ const agentOn = (
     };
   });
 
-/** The task's status as the account reads it. */
 const taskStatusOf = (userId: string, taskId: string) =>
   Effect.map(readTask(userId, taskId), (read) => Option.getOrThrow(read).task.status);
 
 const agentWithBearer = agentOn(HARNESS.CLAUDE_CODE, ["Run the probe."]);
 
-/** The SDK messages of P00's workflow turn, in the pinned SDK's shapes, as the runner numbers and posts them. */
 function workflowTurn(lineId: string): readonly RunnerEvent[] {
   const envelope = { parent_tool_use_id: null, session_id: SESSION, uuid: randomUUID() };
 
@@ -273,7 +255,6 @@ function workflowTurn(lineId: string): readonly RunnerEvent[] {
   return messagesOfTurn.map((message, sequence) => ({ sequence, message }) as RunnerEvent);
 }
 
-/** The conversation's rows as a reader of the transcript sees them: each message's role and parts, and each turn's end. */
 const transcriptOf = (conversationId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -297,7 +278,6 @@ const transcriptOf = (conversationId: string) =>
     return { rows, turns: turnRows };
   });
 
-/** What the record settles a call with that its turn ended, or was canceled, before it answered. */
 const UNANSWERED = {
   ENDED: {
     reason: "The turn ended before the call answered; it may have run.",
@@ -309,7 +289,6 @@ const UNANSWERED = {
   },
 } as const;
 
-/** A part as the transcript draws it: its type, and its words, state, and output where it has them. */
 function drawn(part: StoredUIMessage["parts"][number]): readonly WireValue[] {
   const fields: WireValue[] = [part.type];
 
@@ -331,7 +310,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         const post = yield* standing;
         const agent = yield* agentWithBearer;
         const events = workflowTurn(agent.lineId);
-        // The task was marked done: its turn takes the task up again (`tasks/task-finish.ts`).
         yield* updateTask(agent.userId, agent.taskId, { status: TASK_STATUS.DONE });
 
         const first = yield* post(agent.bearer, events.slice(0, 11));
@@ -343,8 +321,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         assert.deepEqual(first.body, { applied: 11, sequence: 10 });
         assert.deepEqual(last.body, { applied: 4, sequence: 14 });
         assert.equal(reopened, TASK_STATUS.IN_PROGRESS);
-        // A model turn that ends with work still in flight leaves the agent's turn running,
-        // and the words forming after it are told through their last finished sentence.
         assert.deepEqual(
           midway.turns.map((turn) => turn.status),
           [TURN_STATUS.RUNNING],
@@ -360,7 +336,6 @@ it.layer(SUITE)("the runner events route", (it) => {
           ["step-start"],
           ["tool-read_inbox", "output-available", { status: "accepted", inbox: [] }],
           ["step-start"],
-          // P00's stream never answers these two, so the turn's end settles them as unanswered.
           ["tool-Bash", "output-available", UNANSWERED.ENDED],
           ["tool-ScheduleWakeup", "output-available", UNANSWERED.ENDED],
           ["step-start"],
@@ -434,9 +409,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         const post = yield* standing;
         const agent = yield* agentWithBearer;
 
-        // A command's output may hold a NUL, and our own tool's JSON may spell one, or half an
-        // emoji a cut of its words split (STAG-3994), that its reading makes real, which no Postgres
-        // jsonb value can hold.
         const events = workflowTurn(agent.lineId).map(
           (event) =>
             // SAFETY: each event is one the pinned SDK or the runner emits, two tool answers' text alone changed.
@@ -466,8 +438,6 @@ it.layer(SUITE)("the runner events route", (it) => {
     "an event read as a value the store can never keep is passed over, the events around it land, and the batch posted again applies nothing",
     () =>
       Effect.gen(function* () {
-        // Half a character the boundary's cleaning did not foresee, as a reader would hand on a value
-        // it had not met, which Postgres refuses in a JSON value as a data exception.
         const post = yield* standingWith({
           read: (message, held) =>
             // SAFETY: the moments are the real reader's, one marked word in them replaced.
@@ -498,7 +468,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         assert.deepEqual(rows.at(-1)?.parts.map(drawn).slice(1), [
           ["tool-Write", "output-available", "File created"],
           ["step-start"],
-          // The answer passed over took its step's boundary with it, and the call stands unanswered.
           ["tool-read_inbox", "input-available"],
           ["tool-Bash", "input-available"],
         ]);
@@ -515,7 +484,6 @@ it.layer(SUITE)("the runner events route", (it) => {
 
         const wrong = yield* post(randomBytes(32).toString("base64url"), events);
         const none = yield* post(undefined, events);
-        // A newer launch in the same sandbox records the bearer its one firewall swap hands both runners.
         yield* recordAgentRunnerToken(agent.userId, agent.agentId, runnerTokenDigest(agent.bearer));
 
         const cutOff: RunnerEvent = {
@@ -528,7 +496,6 @@ it.layer(SUITE)("the runner events route", (it) => {
         };
 
         const replaced = yield* post(agent.bearer, [cutOff], 1);
-        // The launch now recorded is admitted under the same bearer, its heartbeat taken.
         const current = yield* post(agent.bearer, [], 2);
         yield* recordAgentRunnerToken(agent.userId, agent.agentId, null);
         const retired = yield* post(agent.bearer, events);
@@ -544,7 +511,6 @@ it.layer(SUITE)("the runner events route", (it) => {
             HOSTED_HTTP_STATUS.UNAUTHORIZED,
           ],
         );
-        // The awaiting line and the turn it queued alone stand: nothing of the batch was applied.
         assert.deepEqual(
           rows.map((row) => row.turnId),
           [null],
@@ -557,7 +523,6 @@ it.layer(SUITE)("the runner events route", (it) => {
   );
 });
 
-/** P16's hermetic recording of app-server's stdio, as the runner's own tests play it. */
 const CODEX_RECORDING = new URL(
   "../../../../../packages/agent-runner/src/testing/app-server.jsonl",
   import.meta.url,
@@ -565,21 +530,12 @@ const CODEX_RECORDING = new URL(
 
 const THREAD = "00000000-0000-4000-8000-000000000002";
 
-/** One line of the recording: which phase of the probe, which way it went, and what it said. */
 interface RecordedLine {
   readonly phase: string;
   readonly direction: "client" | "server";
   readonly message: WireRecord;
 }
 
-/**
- * P16's recording cut into the launches P20's runner makes of it, each as
- * the events it posts: the notifications app-server sent, an ACCEPTED for
- * each of our lines where the runner's `turn/start` or `turn/steer` hands
- * one over, and the launch's END. The first launch runs the workflow turn
- * (steered once), the second the `sleep 600` turn it stops, and the third,
- * after a restart, the resumed thread's turn.
- */
 function codexLaunches(lineIds: readonly string[]): readonly (readonly RunnerEvent[])[] {
   // SAFETY: each line of P16's recording is one object of this shape (the runner's `fake-app-server.ts` decodes it so).
   const recorded = readFileSync(CODEX_RECORDING, "utf8")
@@ -629,7 +585,6 @@ function codexLaunches(lineIds: readonly string[]): readonly (readonly RunnerEve
   );
 }
 
-/** The usage the record keeps of a Codex turn: its counts, on the model the agent ran on. */
 function codexUsage(inputTokens: number, outputTokens: number) {
   const counts = {
     inputTokens,
@@ -642,7 +597,6 @@ function codexUsage(inputTokens: number, outputTokens: number) {
   return { ...counts, byModel: [{ model: HARNESS.CODEX.model, ...counts }] };
 }
 
-/** One notification app-server sends on the session's thread, as the runner posts it. */
 function notification(method: string, params: WireRecord): WireRecord {
   return { method, params: { threadId: THREAD, turnId: "turn-1", ...params } };
 }
@@ -664,7 +618,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const launches = codexLaunches(agent.lineIds);
 
         for (const events of launches) {
-          // Each launch is posted in two batches, as the runner may split it.
           const half = Math.floor(events.length / 2);
           yield* post(agent.bearer, events.slice(0, half));
           yield* post(agent.bearer, events.slice(half));
@@ -676,7 +629,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           rows.map((row) => row.role),
           ["user", "user", "user", "user", "assistant", "assistant", "assistant"],
         );
-        // Each line joins the turn that took it, the steered one beside the line that opened the first.
         const turnOf = rows.map((row) => row.turnId);
         assert.deepEqual(turnOf.slice(0, 4), [turnOf[4], turnOf[4], turnOf[5], turnOf[6]]);
         assert.equal(new Set(turnOf).size, 3);
@@ -721,7 +673,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           ["step-start"],
           ["text", "agent-probe-hermetic"],
         ]);
-        // The resumed thread reports its total again before its turn: that meters nothing.
         assert.deepEqual(
           settled
             .map((turn) => [turn.status, turn.usage, turn.failureDetail])
@@ -737,7 +688,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       }),
   );
 
-  /** The account's ChatGPT sign-in, kept as connecting keeps it: sealed, and not yet answered. */
   const signedIn = (userId: string, at = new Date(0)) =>
     saveProviderKey(
       userId,
@@ -749,7 +699,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       at,
     );
 
-  /** One launch whose one turn OpenAI refused as said, numbered from `from`, with what Codex heard first. */
   const refusedLaunch = (
     lineId: string,
     from: number,
@@ -852,7 +801,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       }),
   );
 
-  /** The account's Claude setup-token, kept as pasting keeps it: sealed, and not yet answered. */
   const pasted = (userId: string, at = new Date(0)) =>
     saveProviderKey(
       userId,
@@ -864,12 +812,10 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       at,
     );
 
-  /** Events numbered on from where the last batch left off. */
   const numberedFrom = (from: number, messagesOfLaunch: readonly unknown[]) =>
     // SAFETY: each message is one the pinned SDK or the runner emits, written in its JSON shape.
     messagesOfLaunch.map((message, index) => ({ sequence: from + index, message }) as RunnerEvent);
 
-  /** One launch whose one turn Claude Code ended in error, with what it said first. */
   const failedClaudeLaunch = (
     lineId: string,
     said: readonly WireValue[],
@@ -941,7 +887,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const early = yield* releaseWaitedTurns(new Date(resetsAt - 1), 1000);
         const released = yield* releaseWaitedTurns(new Date(resetsAt), 1000);
 
-        // The launch the sweep hands it on to, past the reset, handed the turn's own line again.
         const bearer = randomBytes(32).toString("base64url");
 
         const launch = Option.getOrThrow(

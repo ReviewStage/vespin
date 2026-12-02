@@ -17,18 +17,10 @@ import {
 } from "./inbox-wire.js";
 import { TASK_STATUS, type TaskSummary } from "./task-wire.js";
 
-/**
- * inbox-widget-model.test.ts -- the iOS Inbox widget's snapshot counts every
- * thread that waits on the reader now, as the Inbox tab's badge does, and
- * lists the newest three, latest changed first, a reminder come due as
- * changed when it came due, each with its task's name and the ask that waits.
- */
-
 const ME = { userId: "user-ada", name: "Ada" };
 const TEAMMATE = { userId: "user-grace", name: "Grace" };
 const NOW = 10_000;
 
-/** A task of the Acme workspace. */
 function task(id: string, name: string): TaskSummary {
   return {
     id,
@@ -43,7 +35,6 @@ function task(id: string, name: string): TaskSummary {
   };
 }
 
-/** An agent's post, asking `ask` where one is given. */
 function post(ask?: InboxMessage["ask"]): InboxMessage {
   return {
     id: "message-1",
@@ -54,7 +45,6 @@ function post(ask?: InboxMessage["ask"]): InboxMessage {
   };
 }
 
-/** An open thread waiting on Ada, changed at `updatedAt`, with whatever `rest` overrides. */
 function thread(id: string, title: string, updatedAt: number, rest: Partial<InboxItem> = {}) {
   const item: InboxItem = {
     id,
@@ -120,7 +110,6 @@ describe("inboxWidgetSnapshot", () => {
       now: NOW,
     });
 
-    // Waiting: decide, notice, do, and due, whose reminder came back at 6,000; not the teammate's, the answered, or the one reminding later.
     expect(snapshot).toEqual({
       workspace: "Acme",
       waiting: 4,
@@ -155,7 +144,6 @@ describe("inboxWidgetSnapshot", () => {
       rows: [row("a"), row("b"), row("c")],
     };
 
-    // The badge counts every workspace, so with two of them only the ids say "d" was this one's.
     expect(inboxWidgetAfterSettle(kept, "d", 9)).toEqual({
       ...kept,
       waiting: 3,

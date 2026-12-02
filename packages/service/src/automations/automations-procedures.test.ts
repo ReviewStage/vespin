@@ -83,34 +83,15 @@ import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { harnessFor, openedOnBoot, scriptedHarnessLayer } from "../testing/native-harness-fake.js";
 import { automationsProcedures } from "./automations-procedures.js";
 
-/** An automation's "Run now" (POST). */
 const automationRunPath = (automationId: string): string => `${automationPath(automationId)}/run`;
 
-/** An automation's runs, newest first (GET). */
 const automationRunsPath = (automationId: string): string => `${automationPath(automationId)}/runs`;
 
-/**
- * The automation routes, answered by the hosted oRPC router the way the web
- * route answers them, over a real dialect: an automation is refused to an
- * account outside its workspace, read, changed, and run by those its scope
- * admits alone, a webhook's secret answered once and kept only as its hash,
- * a teammate's "Run now" paid for by the automation's creator, and an
- * unsigned caller refused before its input is read. The harness is a fake at
- * the client's boundary, GitHub a script, the catalog fixed, and the store
- * PGlite. Synthetic accounts, bearers, tasks, and words throughout.
- */
-
-/** What the routes counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
 const ORIGIN = "https://app.test";
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 
-/**
- * The installations reaching the repository, one for each owner's workspace,
- * since one installation connects to one workspace and the suite's tests
- * share a database.
- */
 const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 24 }, (_, index) => ({
   id: 7_000 + index,
   login: RELAY.owner,
@@ -136,16 +117,13 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-/** The cookie a browser signed in to the account sends, as the faked auth service reads it. */
 function sessionCookieOf(userId: string): string {
   return `better-auth.session_token=${userId}`;
 }
 
-/** The automation procedures over the test's own database, GitHub, and a fake harness that writes down every session it opens and who opened it. */
 const standing = (bearers: ReadonlyMap<string, string>) =>
   Effect.gen(function* () {
     const opened: string[] = [];
-    /** Who opened each session, in order: the request's bearer, or the deployment acting for an account. */
     const openedAs: string[] = [];
 
     const sessionsAs = (caller: string): AgentSessions =>
@@ -162,7 +140,6 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
         reset: () => Effect.succeed({ outcome: SESSION_RESET_OUTCOME.RESET }),
       });
 
-    // Every account behind a bearer is signed in on a browser of its own too, whose cookie names it.
     const sessions = new Map(
       [...bearers.values()].map((userId) => [sessionCookieOf(userId), userId]),
     );
@@ -188,7 +165,6 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
 
     const handle = hostedFetchAsClient({
       automations: automationsProcedures({
-        // The account read as `resolveHostedUserId` reads it: the bearer where one is carried, else the session cookie.
         resolveUserId: (incoming: Request) =>
           requestUserId(
             incoming,
@@ -209,7 +185,6 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
       init: {
         readonly method?: string;
         readonly body?: unknown;
-        /** A browser's session cookie, sent beside the bearer or, with no account named, in its place. */
         readonly cookie?: string;
       } = {},
     ) =>
@@ -221,7 +196,6 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
         if (init.cookie !== undefined) headers.set("cookie", init.cookie);
         const sent = init.body === undefined ? undefined : JSON.stringify(init.body);
 
-        // The length the platform hands a function with every body.
         if (sent !== undefined) {
           headers.set("content-length", String(new TextEncoder().encode(sent).byteLength));
         }
@@ -247,7 +221,6 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
     return { ask, opened, openedAs };
   });
 
-/** The answer read through its schema, failing the test where the status or the body is not what it should be. */
 function readAnswer<S extends Schema.ConstraintDecoder<unknown>>(
   schema: S,
   status: number,
@@ -261,7 +234,6 @@ function readAnswer<S extends Schema.ConstraintDecoder<unknown>>(
   return read.success;
 }
 
-/** An owner with a task on the repository of its workspace's installation, another account beside them, and the group. */
 const openAccounts = Effect.gen(function* () {
   const owner = yield* openGithubUser();
   yield* connectAgentApiKeys(owner);
@@ -287,7 +259,6 @@ const openAccounts = Effect.gen(function* () {
   return { owner, other, task, ask, opened, openedAs };
 });
 
-/** The weekday triage made on a workspace with the repositories named, the workspace's installed one where it names none. */
 const weekdays = (
   workspaceId: string,
   repositories: readonly string[] = [`${RELAY.owner}/${RELAY.name}`],
@@ -303,7 +274,6 @@ const weekdays = (
   action: { kind: AUTOMATION_ACTION.AGENT, prompt: PROMPT },
 });
 
-/** A row an older build paused after its failed starts, as its pause stands now its reason column is gone: turned off. */
 const pausedByAnOlderBuild = (id: string) =>
   Database.use((db) =>
     db
@@ -325,7 +295,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
 
         const outside = yield* post(other, weekdays(task.workspaceId, [relay]));
 
-        // Note that a released desktop may still name the plan it made an automation on, on which none stands now.
         const onPlan = yield* post(owner, {
           ...weekdays(task.workspaceId, [relay]),
           taskId: task.id,
@@ -393,7 +362,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.deepEqual(automation.guards, AUTOMATION_DEFAULT_GUARDS);
         assert.equal(automation.lastRun, null);
         assert.ok(automation.nextRunAt !== null && automation.nextRunAt > now);
-        // Nine in New York is 13:00 or 14:00 UTC, whichever side of daylight saving it falls.
         assert.ok([13, 14].includes(new Date(automation.nextRunAt).getUTCHours()));
 
         const listed = readAnswer(
@@ -407,7 +375,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
           [automation.id],
         );
 
-        // Note that a released desktop may still list a plan's automations, of which there are none now.
         const onPlan = readAnswer(
           automationListAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
@@ -612,7 +579,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
 
         const refused = yield* runOnce();
         const agent = Option.getOrThrow(yield* readAgent(owner, refused.agent?.id ?? ""));
-        // Its turn failed on the model call, GitHub's refusal in its detail.
         yield* Database.use((db) =>
           db.insert(turns).values({
             userId: owner,
@@ -625,7 +591,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
         );
         yield* runOnce();
 
-        // A run whose agent's session ended for good, and one whose turn settled.
         const endedOn = (name: string, status: TurnStatus, failure: string | null) =>
           Effect.gen(function* () {
             const automation = yield* made(name);
@@ -704,11 +669,7 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.deepEqual(runs, history.runs);
         assert.deepEqual(
           runs.map((each) => `${each.agent?.status}:${each.agent?.failureReason ?? ""}`).toSorted(),
-          [
-            `${AGENT_STATUS.FAILED}:${AGENT_FAILURE.GITHUB}`,
-            // A run whose prompt's turn its harness has not opened yet reads running.
-            `${AGENT_STATUS.RUNNING}:`,
-          ],
+          [`${AGENT_STATUS.FAILED}:${AGENT_FAILURE.GITHUB}`, `${AGENT_STATUS.RUNNING}:`],
         );
 
         for (const [automationId, said] of [
@@ -883,7 +844,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
             .insert(personalWorkspace)
             .values({ userId: owner, organizationId: personal, createdAt: new Date(0) }),
         );
-        // The personal workspace reaches the repository, so its scope alone is what refuses it.
         const installation = INSTALLATIONS[installationsConnected++];
         assert.ok(installation);
         yield* connectWorkspaceGitHub(personal, installation);
@@ -935,7 +895,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
         yield* connectAgentApiKeys(admin);
         yield* joinWorkspace(task.workspaceId, member, WORKSPACE_ROLE.MEMBER);
         yield* joinWorkspace(task.workspaceId, admin, WORKSPACE_ROLE.MEMBER);
-        // The plugin's role text may name several roles; this admin is one only among them.
         yield* Database.use((db) =>
           db
             .update(memberTable)

@@ -1,20 +1,3 @@
-/**
- * namespaced.ts -- `Sandbox` seen through a namespace: every sandbox name, drive name, and tag value its caller names is the namespace's own, so a deployment whose store names another deployment's sandboxes never finds, opens, or changes one of them.
- *
- * A Preview runs on a copy of production's database, which names
- * production's sandboxes by the very names production opens them under, and
- * Vercel keeps both deployments' sandboxes in one project. So a Preview
- * that warms, opens, touches, or writes the firewall of an agent's sandbox
- * reaches the sandbox production's runner is at work in. Through a
- * namespace, the name a caller hands in is prefixed on its way to the
- * provider and the prefix taken off what comes back, so the caller speaks
- * the names it always did. Tag values are prefixed alike, so a list by tag
- * finds only the namespace's sandboxes, and production's lists by tag, made
- * with no namespace, never find a Preview's. A snapshot is named by its id,
- * which no namespace changes: a Preview may create a sandbox of its own
- * from one, which leaves the snapshot as it was.
- */
-
 import { Effect, Predicate } from "effect";
 import type { SandboxService } from "./sandbox.js";
 import type {
@@ -27,7 +10,6 @@ import type {
   SandboxTarget,
 } from "./vocabulary.js";
 
-/** The names, tags, and drives a namespace turns its caller's words into, and back. */
 function namespaceOf(namespace: string) {
   const inner = (name: string) => `${namespace}${name}`;
   const outer = (name: string) => name.slice(namespace.length);
@@ -79,11 +61,6 @@ function namespaceOf(namespace: string) {
   return { inner, holds, tags, target, ask, listed, session };
 }
 
-/**
- * The sandboxes given, as a deployment under the namespace sees them: every
- * call made under the namespace's own names (`namespaceOf`), and a list by
- * tag answering only the namespace's sandboxes.
- */
 export function namespacedSandbox(sandbox: SandboxService, namespace: string): SandboxService {
   const named = namespaceOf(namespace);
 

@@ -9,12 +9,6 @@ import {
   menuOwnPageOf,
 } from "./ios-menu-commands.js";
 
-/**
- * ios-menu-commands.test.ts -- what the iPad menu bar acts on is read off the
- * route expo-router hands the app: a thread, a task, an agent, or nothing,
- * and the page a pushed pull request or page opens in the browser as itself.
- */
-
 const nothing: MenuFocus = { kind: MENU_SUBJECT.NONE };
 
 describe("menuFocusOf", () => {
@@ -26,7 +20,6 @@ describe("menuFocusOf", () => {
     ["/tasks", { selected: "task-1" }, { kind: MENU_SUBJECT.TASK, id: "task-1" }],
     ["/tasks/agent/agent-1/pull/7", {}, { kind: MENU_SUBJECT.AGENT, id: "agent-1" }],
     ["/tasks/agent/agent-1/page", { page: "page-1" }, { kind: MENU_SUBJECT.AGENT, id: "agent-1" }],
-    // A page pushed over a task acts on that task, never on the page's own word.
     ["/tasks/page/page-1", { task: "task-1" }, { kind: MENU_SUBJECT.TASK, id: "task-1" }],
     ["/tasks/history/task-1", {}, { kind: MENU_SUBJECT.TASK, id: "task-1" }],
     ["/tasks/version/task-1", {}, { kind: MENU_SUBJECT.TASK, id: "task-1" }],
@@ -37,7 +30,6 @@ describe("menuFocusOf", () => {
     ],
     ["/tasks/pull/ws/acme/relay/42", {}, nothing],
     ["/search", {}, nothing],
-    // expo-router hands a decoded path, so an id holding `%` is read as itself, never decoded again.
     ["/tasks/100%", {}, { kind: MENU_SUBJECT.TASK, id: "100%" }],
   ])("reads %s with %o as its focus", (pathname, params, focus) => {
     expect(menuFocusOf(pathname, params)).toEqual(focus);

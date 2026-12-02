@@ -14,20 +14,6 @@ import type { ActSender } from "./base.js";
 import { MAC_SHELL_SIGNAL, type MacShell, macShellProcedures } from "./mac-shell-procedures.js";
 import { type TestActPort, testActPort } from "./testing.js";
 
-/**
- * Shells on this Mac as main carries them, over shells and ports that answer
- * from a script: a shell belongs to the window that opened it, which alone
- * attaches to and closes it; it opens at the size the panel asked; its port
- * carries what it printed, its exit, and what the panel typed and resized;
- * output pauses the shell past the tab's acks, and never once the panel
- * closed its port; and a close or the page's end kills it. A local agent's
- * run action runs in its worktree, once however often pressed, attaches
- * read-only from what it printed, outlives its window's page, and stops on
- * TERM, KILL following only where its group outlives the grace. A window is
- * an inert object of its own. Synthetic ids, folders, and bytes throughout.
- */
-
-/** A platform's handle on a window, which the procedures read by identity alone. */
 type Window = { readonly window: number };
 
 const ports: TestActPort<Window>[] = [];
@@ -45,7 +31,6 @@ let windows = 0;
 
 const panelOf = (): ActSender<Window> => ({ sender: { window: ++windows }, panel: true });
 
-/** One shell the platform started, as the test drives it and watches it. */
 interface ScriptedShell {
   readonly folder: string;
   readonly size: string;
@@ -53,20 +38,16 @@ interface ScriptedShell {
   readonly heard: string[];
   print(text: string): void;
   exit(code: number): void;
-  /** Its leader's exit, a process it started left running in its group. */
   exitLeaving(code: number): void;
-  /** Whether its process group shrugs off TERM, as a server that traps it does. */
   stubborn: boolean;
 }
 
-/** One port posted to a window, as the test watches it. */
 interface ScriptedPort {
   readonly sender: Window;
   readonly ticket: TerminalPortTicket;
   readonly posted: TerminalPortOutbound[];
   closed: boolean;
   send(message: WireBoundaryInput): void;
-  /** The panel closing its end. */
   hangUp(): void;
 }
 
@@ -192,7 +173,6 @@ const attach = (terminalId: string) => ({
 
 const shellOf = (terminalId: string) => ({ agentId: AGENT_ID, terminalId });
 
-/** What a port carried, its bytes read as text. */
 function carried(port: ScriptedPort | undefined) {
   return port?.posted.map((message) =>
     message.type === TERMINAL_PORT_MESSAGE.OUTPUT
@@ -355,7 +335,6 @@ const stopAction = {
 
 const actions = { kind: ACT_KIND.MAC_SHELL_ACTIONS, payload: { agentId: AGENT_ID } };
 
-// Regression: a run action started twice by a second press, a late tab missing what it printed, a key reaching the action, or a reload killing it.
 it.effect(
   "a run action runs once in its agent's worktree however often pressed, its tab attaches read-only from what it printed, and it runs on past its window's page",
   () =>
@@ -429,7 +408,6 @@ it.effect(
     }),
 );
 
-// Regression: a run whose leader ended taken for ended while what it started still runs, so a press starts it twice beside it.
 it.effect(
   "a run action whose leader ended still runs while a process it started does, so a press starts nothing until a stop ends it",
   () =>
@@ -466,7 +444,6 @@ it.effect(
     }),
 );
 
-// Regression: a stop that only interrupts, leaving a server that traps TERM running, or one that kills at once without a grace.
 it.effect(
   "a stop sends TERM to the action's process group, and KILL only once the group outlives the grace",
   () =>

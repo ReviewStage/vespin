@@ -83,11 +83,6 @@ export function liveSelection<
 /** How many rows a group holds, as a number rather than the `bigint` Postgres would answer as text. */
 export const LIVE_COUNT: SQL<number> = sql<number>`count(*)::int`;
 
-/** When a group's latest row changed, as epoch milliseconds, read at UTC as `epochMillis` reads one. */
-export function liveLatest(column: SQLWrapper): SQL<number> {
-  return epochMillis(sql`max(${column})`);
-}
-
 /**
  * That the column, or a text expression, is one of the keys: false where
  * there are none, and otherwise one membership test whose keys bind as one

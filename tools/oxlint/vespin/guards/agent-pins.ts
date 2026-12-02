@@ -4,41 +4,18 @@ import path from "node:path";
 
 import { loadModule, type RepositoryGuard, readJson, record, text } from "./guard.ts";
 
-/**
- * agent-pins.ts -- the agents' images install what the code was written against.
- *
- * The runner bundles the Agent SDK `CLAUDE_CODE_PIN` names, and the image
- * checks for the `claude` that SDK carries; the Codex protocol types were
- * generated from the Codex `CODEX_PIN` installs; every host fetches its own
- * Claude Code and Codex of the same releases, each pin's address, size, and
- * digests read off its release, so one left behind by a bump is refused on
- * every host as it fetches; and the agents' image
- * (`apps/web/agent-image/Dockerfile`) installs the Agent SDK, Claude Code,
- * Codex, Cursor's SDK, and Playwright the pins name, its `ARG`s written out
- * beside them; and the Cursor SDK the runner types itself against, and the
- * one every Mac fetches, is the one `CURSOR_SDK_PIN` has the image install;
- * and each build of `agy` a sandbox fetches (`AGY_PIN`) is on Google's own
- * bucket, under the release and build pinned, since its size and digest
- * are read off that address and the install fetches it as it stands.
- * A pin moved on one side alone builds, typechecks, and fails only in a
- * hosted sandbox.
- */
-
 const SDK = "@anthropic-ai/claude-agent-sdk";
 const CURSOR_SDK = "@cursor/sdk";
 const RUNNER = "packages/agent-runner";
 const DOCKERFILE = "apps/web/agent-image/Dockerfile";
 
-/** Where every `agy` build Google publishes stands, under its release and build id: the one place a pinned build may be fetched from. */
 const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
 
-/** The archive Google publishes for each `agy` build `AGY_PIN.BUILDS` names, under its release and build id. */
 const AGY_ARCHIVES: ReadonlyMap<string, string> = new Map([
   ["AGY_PIN.BUILDS.x64", "linux-x64/cli_linux_x64.tar.gz"],
   ["AGY_PIN.BUILDS.arm64", "linux-arm/cli_linux_arm64.tar.gz"],
 ]);
 
-/** Each of the Dockerfile's `ARG`s that installs a pinned release, and the pin it is held to. */
 const IMAGE_ARGS = {
   CLAUDE_AGENT_SDK_VERSION: "CLAUDE_CODE_PIN.SDK_VERSION",
   CLAUDE_CODE_VERSION: "CLAUDE_CODE_PIN.VERSION",
@@ -47,14 +24,12 @@ const IMAGE_ARGS = {
   PLAYWRIGHT_VERSION: "PLAYWRIGHT_PIN.VERSION",
 } as const;
 
-/** A host's own build of an agent CLI as the guard reads its pin: its name in `pins.ts`, its release, and its address. */
 interface HostCliPin {
   readonly name: string;
   readonly version: string;
   readonly archive: string;
 }
 
-/** The versions each side states, as the guard reads them. */
 export interface AgentPins {
   readonly runnerSdkDependency: string | undefined;
   readonly pinnedSdk: string;
@@ -65,19 +40,14 @@ export interface AgentPins {
   readonly pinnedCodex: string;
   readonly hostClaudePins: readonly HostCliPin[];
   readonly hostCodexPins: readonly HostCliPin[];
-  /** The Cursor SDK a Mac fetches, and its platform package, each as the guard reads a host's pin. */
   readonly hostCursorPins: readonly HostCliPin[];
-  /** The Cursor SDK the runner's `package.json` names, which it is typed against. */
   readonly runnerCursorSdkDependency: string | undefined;
   readonly pinnedCursorSdk: string;
   readonly pinnedPlaywright: string;
-  /** The `agy` builds a sandbox fetches, each read as a host's pin, its version the release and build `AGY_PIN` names (`1.5.21-6662629461196800`). */
   readonly agyBuilds: readonly HostCliPin[];
-  /** The Dockerfile's `ARG`s by name, as their defaults read. */
   readonly imageArgs: Readonly<Record<string, string>>;
 }
 
-/** Where the pins disagree, each as a line naming both sides. */
 export function pinProblems(pins: AgentPins): readonly string[] {
   const problems: string[] = [];
   const differ = (what: string, left: string | undefined, right: string): void => {
@@ -112,7 +82,6 @@ export function pinProblems(pins: AgentPins): readonly string[] {
   for (const { pins: each, against, pinned } of hostPins) {
     for (const pin of each) {
       differ(`${pin.name}.VERSION against ${against}`, pin.version, pinned);
-      // Note that a pin's address is checked to name its release too, since its size and digests are read off that address.
       if (!pin.archive.includes(pin.version)) {
         problems.push(`${pin.name}.ARCHIVE names no ${pin.version}: ${pin.archive}`);
       }
@@ -121,7 +90,6 @@ export function pinProblems(pins: AgentPins): readonly string[] {
   for (const build of pins.agyBuilds) {
     const file = AGY_ARCHIVES.get(build.name);
 
-    // Note that each build is held to its own architecture's archive, since the install picks a build by the machine's.
     if (file === undefined || build.archive !== `${AGY_BUCKET}${build.version}/${file}`) {
       problems.push(
         `${build.name}.ARCHIVE is not Google's build of ${build.version}: ${build.archive}`,
@@ -141,7 +109,6 @@ export function pinProblems(pins: AgentPins): readonly string[] {
   return problems;
 }
 
-/** The Dockerfile's `ARG`s that carry a default, by name. */
 function dockerfileArgs(root: string): Record<string, string> {
   const args: Record<string, string> = {};
   for (const [, name = "", value = ""] of readFileSync(
@@ -153,16 +120,13 @@ function dockerfileArgs(root: string): Record<string, string> {
   return args;
 }
 
-/** A package's manifest as `workspace` resolves it. */
 function installedManifest(root: string, workspace: string, name: string): Record<string, unknown> {
   const resolve = createRequire(path.join(root, workspace, "package.json")).resolve;
-  // Note that the SDK exports no `package.json`, so its manifest is found beside its entry.
   const entry = resolve(name);
   const manifest = path.join(path.dirname(entry), "package.json");
   return record(JSON.parse(readFileSync(manifest, "utf8")), manifest);
 }
 
-/** The host builds a pin of `pins.ts` names, one for a Mac's pin and one per architecture for a Linux host's. */
 function hostCliPins(pins: Record<string, unknown>, mac: string, linux: string): HostCliPin[] {
   const read = (name: string, value: unknown): HostCliPin => {
     const pin = record(value, name);
@@ -179,7 +143,6 @@ function hostCliPins(pins: Record<string, unknown>, mac: string, linux: string):
   ];
 }
 
-/** The Cursor SDK a Mac fetches, read as a host's pin: the SDK's own archive, and its platform package's, which npm keeps at the same release. */
 function hostCursorPins(pins: Record<string, unknown>): HostCliPin[] {
   const name = "CURSOR_SDK_MAC_PIN";
   const pin = record(pins[name], name);
@@ -200,7 +163,6 @@ function hostCursorPins(pins: Record<string, unknown>): HostCliPin[] {
   ];
 }
 
-/** Each `agy` build `AGY_PIN` names, its version the release and build its address must name. */
 function agyBuilds(pins: Record<string, unknown>): HostCliPin[] {
   const pin = record(pins.AGY_PIN, "AGY_PIN");
   const version = `${text(pin.VERSION, "AGY_PIN.VERSION")}-${text(pin.BUILD, "AGY_PIN.BUILD")}`;

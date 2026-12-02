@@ -40,16 +40,6 @@ import { updateActsContract } from "./updates.js";
 import { windowSurfaceActsContract } from "./window-surface.js";
 import { WORKSPACE_ACTS, WORKSPACE_FOLLOWS, workspaceActsContract } from "./workspaces.js";
 
-/**
- * index.ts -- the oRPC contract of the acts a window's act port answers, keyed by act kind.
- *
- * A subpath door of its own (`@repo/host/contract`), read by the panel's act
- * door and implemented by `@repo/host/act-port`, so it and everything it
- * imports stay free of Node. The router is flat and keyed by the kind
- * itself, so a window calls a kind by the name it already spells, and a kind
- * with no procedure here cannot be called on the port at all.
- */
-
 export {
   MACHINE_COMMAND_DECISION,
   MACHINE_COMMAND_NOTE_MAX_CHARS,
@@ -160,11 +150,6 @@ export { CONTACT_MAILTO } from "./window-surface.js";
 
 export { WORKSPACE_ACTS, WORKSPACE_FOLLOWS } from "./workspaces.js";
 
-/**
- * Every act declared once, each domain's own, as one type. Note that it is
- * spelled rather than inferred, because the inferred type of the spreads
- * below is past the length the compiler will write into a declaration.
- */
 type HostActs = typeof ACCOUNT_ACTS &
   typeof ACCOUNT_ASK_ACTS &
   typeof ACCOUNT_ASK_FOLLOWS &
@@ -190,7 +175,6 @@ type HostActs = typeof ACCOUNT_ACTS &
   typeof WORKSPACE_ACTS &
   typeof WORKSPACE_FOLLOWS;
 
-/** Every act declared once, plain (`declared-act.ts`) or a live follow (`live-follow.ts`), one domain's spread each, in alphabetical order: what the host's composers answer directly. */
 export const HOST_ACTS: HostActs = {
   ...ACCOUNT_ACTS,
   ...ACCOUNT_ASK_ACTS,
@@ -218,7 +202,6 @@ export const HOST_ACTS: HostActs = {
   ...WORKSPACE_FOLLOWS,
 };
 
-/** Every domain's procedures, one spread each, in alphabetical order. */
 export const actContract = {
   ...accountActsContract,
   ...accountAskActsContract,
@@ -246,39 +229,25 @@ export const actContract = {
   ...workspaceActsContract,
 } satisfies Record<PortActKind, AnyContractProcedure>;
 
-/**
- * Everything a window's act port answers: every act kind's procedure, and
- * beside them the stream of what main pushes the window, under a key no act
- * kind spells.
- */
 export const actPortContract = {
   ...actContract,
   ...pushesContract,
 };
 
-/**
- * What a window may hand one call of its act port beside its input: the
- * trace of the send it was pressed for, which the port carries to the host
- * as Sentry's own headers (`@repo/features/sentry-tracing`).
- */
 export interface ActPortCallContext {
   readonly trace?: SendTrace | undefined;
 }
 
-/** The window's typed client of the act port. */
 export type ActPortClient = ContractRouterClient<typeof actPortContract, ActPortCallContext>;
 
-/** What one port kind takes. */
 export type PortActPayload<Kind extends PortActKind> = InferContractRouterInputs<
   typeof actContract
 >[Kind];
 
-/** One act as the port takes it: its kind beside that kind's payload, so a check of the kind narrows the payload. */
 export type PortActCall = {
   readonly [Kind in PortActKind]: { readonly kind: Kind; readonly payload: PortActPayload<Kind> };
 }[PortActKind];
 
-/** What one port kind answers, as it crosses the port. */
 export type PortActResult<Kind extends PortActKind> = InferContractRouterOutputs<
   typeof actContract
 >[Kind];

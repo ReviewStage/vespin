@@ -13,10 +13,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Whether the signing secrets exist, asked in a step because that is the
-  # only place the `secrets` context is allowed — a job-level `if` cannot
-  # read it, and referencing it there fails the whole workflow at startup.
-  # The expression compares to empty and never prints the secret itself.
   gate:
     name: Check for signing secrets
     runs-on: ubuntu-latest
@@ -29,16 +25,8 @@ jobs:
 
   release:
     name: Sign and notarize macOS release
-    # Until the Apple secrets are configured, releases are cut by hand with
-    # pnpm release:macos and scripts/release/publish-github.sh — so a tag push
-    # skips this job cleanly instead of failing it. A manual dispatch still
-    # runs unconditionally, so asking for a rehearsal without secrets fails
-    # loudly at the check below rather than silently doing nothing.
     needs: gate
     if: ${{ github.event_name == 'workflow_dispatch' || needs.gate.outputs.signable == 'true' }}
-    # GitHub's Xcode 27 image, as release-ios.yml's job uses: electron-builder
-    # compiles the app's Icon Composer icon with actool, which takes a `.icon`
-    # only from Xcode 26 on.
     runs-on: xcode-27
     timeout-minutes: 60
     permissions:

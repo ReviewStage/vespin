@@ -6,16 +6,6 @@ import { REDACTED, scrubbedUrl } from "@repo/features/sentry-addresses";
 import { Redacted } from "effect";
 import { mintPageLink, PAGE_LINK_ROUTE, type PageSandbox, readPageLink } from "./page-links.js";
 
-/**
- * A page's link on the sandbox's own site: a link whose claims were changed,
- * that another key signed, or that was minted for another sandbox admits
- * nothing; and a link's address reaches Sentry with its token redacted. A
- * link's lifetime and its reach, and that it answers a
- * frame's load alone, are `page-sandbox.test.ts`'s.
- *
- * Synthetic keys, accounts, and pages throughout.
- */
-
 const KEY = "synthetic-page-link-key-for-tests-only-0000";
 
 const SANDBOX: PageSandbox = {
@@ -33,7 +23,6 @@ const PAGE = {
 
 const MINTED_AT = Date.parse("2026-11-02T03:00:00Z");
 
-/** A link's token, as the sandbox's routing hands it to the page route. */
 const tokenOf = (link: string) => new URL(link).pathname.slice(`/${PAGE_LINK_ROUTE.STEP}/`.length);
 
 it("a link whose claims were changed, that another key signed, or that was minted for another sandbox admits nothing", () => {

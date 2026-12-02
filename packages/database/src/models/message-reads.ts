@@ -4,7 +4,6 @@ import {
   type SchemaPath,
   type SchemaRead,
   type SchemaRefusal,
-  TURN_OPEN,
   TURN_ORIGIN,
   TURN_STATUS,
   unparsedWire,
@@ -753,36 +752,6 @@ export function messageStandingNow(
         rewound: Option.fromNullishOr(row.rewound),
       }),
     }),
-  );
-}
-
-const findRunningChildTurns = SqlSchema.findAll({
-  Request: Schema.Struct({ parentConversationId: Schema.String, userId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: (options) =>
-    Database.use((db) =>
-      db
-        .select({ id: turns.id })
-        .from(turns)
-        .innerJoin(conversations, eq(turns.conversationId, conversations.id))
-        .where(
-          and(
-            eq(conversations.parentConversationId, options.parentConversationId),
-            eq(conversations.userId, options.userId),
-            inArray(turns.status, [...TURN_OPEN]),
-          ),
-        )
-        .orderBy(asc(turns.id)),
-    ),
-});
-
-/** The queued or running turns of every child conversation of the one named, a subagent's session each, by id; none of another account's. */
-export function runningChildTurns(
-  userId: string,
-  parentConversationId: string,
-): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> {
-  return Effect.map(findRunningChildTurns({ parentConversationId, userId }), (rows) =>
-    rows.map((row) => row.id),
   );
 }
 

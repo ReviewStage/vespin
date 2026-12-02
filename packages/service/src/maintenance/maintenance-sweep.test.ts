@@ -9,7 +9,6 @@ import { handleMaintenanceSweep, type MaintenanceSweepOptions } from "./maintena
 
 const CRON_SECRET = Redacted.make("cron-secret-1");
 
-/** The scheduler's call; `null` sends no bearer at all. */
 function sweepRequest(
   authorization: string | null = `Bearer ${Redacted.value(CRON_SECRET)}`,
 ): Request {
@@ -19,7 +18,6 @@ function sweepRequest(
   });
 }
 
-/** The instant each sweep was handed, recorded for the test to read back. */
 interface Recorded {
   syncLog: number[];
   turns: number[];
@@ -157,7 +155,6 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
   return { options, recorded };
 }
 
-/** The sweep over a client that refuses every statement — the fakes above stand in for every query. */
 function sweep(options: MaintenanceSweepOptions) {
   return Effect.flatMap(
     Effect.provide(handleMaintenanceSweep(options), Layer.merge(noDatabase, memorySandbox().layer)),

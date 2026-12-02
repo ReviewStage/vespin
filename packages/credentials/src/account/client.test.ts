@@ -166,7 +166,6 @@ it.effect("a failed account completion revokes every issued refresh token", () =
   }),
 );
 
-/** A client over a fake service that records the one request it was sent. */
 function recordingClient(answer: () => Response) {
   let request: Request | undefined;
 
@@ -249,7 +248,6 @@ it.effect("ending the session signs out under the session as a bearer", () =>
 
 it.effect.each<readonly [status: number, unanswered: boolean]>([
   [200, true],
-  // A refusal's headers are the service's verdict, however its body ends.
   [400, false],
 ])(
   "a grant whose answer stalls after %i headers fails at the request's deadline, keeping what the headers said",
@@ -270,7 +268,6 @@ it.effect.each<readonly [status: number, unanswered: boolean]>([
 
       const grant = yield* Effect.forkChild(Effect.flip(client.refresh("refresh")));
 
-      // A second at a time, so the headers land before the clock passes the deadline.
       for (let second = 0; second < 16; second += 1) {
         yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
         yield* TestClock.adjust(Duration.seconds(1));

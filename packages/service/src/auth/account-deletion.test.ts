@@ -88,16 +88,6 @@ import {
 } from "./auth-policy.js";
 import { SignInRevocation } from "./sign-in-revocation.js";
 
-/**
- * An account deleted at Better Auth's own `/delete-user`, through the auth
- * route, as the Mac and the browser ask for it: Better Auth checks the
- * session is fresh, its hooks run the deletion's own steps on the route's
- * services, and the workspaces the account alone belongs to go before it.
- * One PGlite holds both Better Auth's rows and ours. Email and password
- * sign-up stands in for the Google or GitHub sign-in. Synthetic accounts
- * throughout.
- */
-
 const BASE_URL = "http://127.0.0.1";
 
 const decodeSignedUp = Schema.decodeUnknownSync(
@@ -106,7 +96,6 @@ const decodeSignedUp = Schema.decodeUnknownSync(
 
 const decodeRefusal = Schema.decodeUnknownSync(Schema.Struct({ code: Schema.String }));
 
-/** The role the account holds in the workspace, as its member row stands. */
 const roleIn = (organizationId: string, userId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -119,7 +108,6 @@ const roleIn = (organizationId: string, userId: string) =>
     return rows.map((row) => row.role);
   });
 
-/** The auth route over a Better Auth on the PGlite given, with our account deletion and organization policy, and any of the deletion's services a test stands in its own place. */
 const openAuthRoute = (
   client: Awaited<ReturnType<typeof openMigratedPglite>>,
   standIns: Layer.Layer<never> = Layer.empty,
@@ -144,7 +132,6 @@ const openAuthRoute = (
 
     const sandboxes = memorySandbox();
     const forgotten: string[] = [];
-    // Resend answers every onboarding call, and each is kept to read back.
     const resend = recordingHttpClient(() => jsonResponse({ object: "contact" }));
 
     const onboarding = onboardingEventsFromEnvironment.pipe(
@@ -199,7 +186,6 @@ const openAuthRoute = (
         ),
       );
 
-    /** An account signed up and signed in: its id and the cookie its session rides on. */
     const signUp = (name: string) =>
       Effect.gen(function* () {
         const answered = yield* post("sign-up/email", {
@@ -223,7 +209,6 @@ const openAuthRoute = (
     return { auth, post, signUp, sandboxes, forgotten, resend };
   });
 
-/** A workspace of Ada's alone, holding a GitHub connection, an agent a member who has since left ran in a sandbox on a repository whose drive from before workspace drives stands, the workspace's drive a fill is still filling, another of that member's on her Mac in the same repository with a stop line waiting, and that member's scheduled automation, and one she shares with Grace, holding her own scheduled automation and a task she created that Grace has an agent on. */
 const openWorkspaces = (
   route: Effect.Success<ReturnType<typeof openAuthRoute>>,
   ada: string,
@@ -392,7 +377,6 @@ it.effect(
         assert.deepEqual(yield* db.select({ id: organizationTable.id }).from(organizationTable), [
           { id: shared },
         ]);
-        // Grace, the shared workspace's one other member, is handed it.
         assert.deepEqual(yield* roleIn(shared, grace.id), ["owner"]);
         assert.deepEqual(yield* db.select().from(githubInstallation), []);
         assert.deepEqual(
@@ -414,7 +398,6 @@ it.effect(
           route.sandboxes.state.deletedDrives.toSorted(),
           [repositoryDrive, workspaceDrive].toSorted(),
         );
-        // The agent's row is gone with the workspace, so its Mac reads the discard alone, not the stop queued before.
         assert.deepEqual(
           (yield* deviceAgentLinesWaiting(grace.id, mac)).map(({ agentId, kind }) => ({
             agentId,
@@ -422,7 +405,6 @@ it.effect(
           })),
           [{ agentId: local, kind: DEVICE_AGENT_LINE_KIND.DISCARD }],
         );
-        // Ada's task in the shared workspace stays Grace's to read, created by no one, with Grace's agent on it.
         const kept = yield* readTask(grace.id, sharedTask);
         assert.equal(Option.getOrThrow(kept).ownerId, null);
         assert.deepEqual(
@@ -436,7 +418,6 @@ it.effect(
             .where(eq(agentTable.id, sharedAgent)),
           [{ taskId: sharedTask }],
         );
-        // The solo workspace's schedule goes with it, then Ada's own in the shared one with her account.
         assert.deepEqual(route.forgotten, [schedule, sharedSchedule]);
 
         const contactDeletes = route.resend.requests
@@ -472,7 +453,6 @@ it.effect(
 
         assert.ok(acme);
 
-        // Grace joined first, then Alan, then Barbara, a day apart.
         for (const [day, userId, role] of [
           [1, grace.id, "member"],
           [2, alan.id, "admin"],
@@ -511,7 +491,6 @@ it.effect(
         const ada = yield* route.signUp("ada");
         const grace = yield* route.signUp("grace");
         const { shared } = yield* openWorkspaces(route, ada.id, grace.id);
-        // Ada's owner row went with her account before an heir was named.
         yield* db
           .delete(member)
           .where(and(eq(member.organizationId, shared), eq(member.userId, ada.id)));
@@ -544,7 +523,6 @@ it.effect(
         const ada = yield* route.signUp("ada");
         const grace = yield* route.signUp("grace");
         const { solo, leftBehind } = yield* openWorkspaces(route, ada.id, grace.id);
-        // Ada signed in two days ago, past Better Auth's one-day fresh age.
         yield* db
           .update(session)
           .set({ createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) })
@@ -612,25 +590,19 @@ it.effect(
     }),
 );
 
-/** Google's revocation endpoint, which a Google sign-in's token is posted to. */
 const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 
-/** The GitHub App's endpoint a user's whole authorization is revoked at, refresh token and all, under the fixture App's client id. */
 const GITHUB_REVOKE_URL = `https://api.github.com/applications/${GITHUB_FIXTURE.CLIENT_ID}/grant`;
 
-/** A Google sign-in's access token, synthetic. */
 const GOOGLE_ACCESS_TOKEN = "ya29.fixture-google-access";
 
-/** A request held unanswered until its caller gives up on it, as a provider that hangs holds one. */
 const hanging = (sent: SentToGitHub) =>
   new Promise<Response>((_, refuse) => {
     sent.signal?.addEventListener("abort", () => refuse(new Error("aborted")));
   });
 
-/** The App over the fixture settings, as every fake stands it. */
 const FIXTURE_APP = fixtureGitHubApp(GITHUB_APP_SETTINGS);
 
-/** The fixture App, but that its read of the sign-in token dies once it has the token, as a bug past the read would, before the delete. */
 const APP_DYING_ON_READ = Layer.effect(
   GitHubApp,
   Effect.map(Effect.service(GitHubApp), (app) => ({
@@ -684,7 +656,6 @@ it.effect.each([
           return answer(sent);
         }, app);
 
-        // The route runs in a runtime of its own, so it waits on the test's clock, each wait announced.
         const { clock, asleep } = yield* announcingClock;
 
         const route = yield* openAuthRoute(
@@ -714,7 +685,6 @@ it.effect.each([
         });
 
         const deleting = yield* Effect.forkChild(route.post("delete-user", {}, ada.cookie));
-        // Both providers are asked before the clock moves, so only a revoke still waiting runs out its deadline; a deletion that asks neither answers first.
         yield* Effect.raceFirst(
           Effect.promise(() => asked),
           Fiber.await(deleting),

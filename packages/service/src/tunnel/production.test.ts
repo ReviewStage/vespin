@@ -20,15 +20,6 @@ import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { openGithubUser, openTokenMember } from "../testing/github-app-fake.js";
 import { tunnelDependencies } from "./production.js";
 
-/**
- * The tunnel's reach as the deployment stands it, over a real dialect: a
- * teammate reaches an agent the App reaches and an account outside its
- * workspace does not, and a teammate whose own token reads the repository
- * of an agent on its starter's own token sees the agent but opens no tunnel
- * into it, which its starter does.
- * Synthetic accounts throughout; no sandbox or GitHub is asked.
- */
-
 const REPOSITORY = "acme/api";
 
 const SUITE = Layer.mergeAll(

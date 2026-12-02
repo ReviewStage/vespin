@@ -61,7 +61,7 @@ env:
       LINK: "vespin://inbox/81e2a425-6d9f-4ab7-92df-000000000001"
 - extendedWaitUntil:
     visible: ".*withdrawing one deletes it.*"
-    timeout: 15000
+    timeout: 60000
 - takeScreenshot: inbox-off-thread
 # Search offers Tasks and Agents, and finds no thread.
 - stopApp

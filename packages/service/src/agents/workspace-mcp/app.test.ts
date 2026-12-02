@@ -55,29 +55,12 @@ import {
 } from "./app.js";
 import { admitRunnerBearer, runnerTokenDigest } from "./bearer.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
-/** The Blob store every attachment the suite keeps stands in. */
 const blobs = memoryBlobStore();
 
 const SUITE = Layer.mergeAll(getTestDB(), memorySandbox().layer, blobs.layer);
 
-/**
- * Our MCP server, answered by its group the way a function answers it,
- * over a real dialect, and driven by the MCP SDK's own client, the one a
- * harness speaks: a runner's bearer admits its agent's conversation, the
- * server lists `inbox_list_threads` and runs it through the coder host's inbox door
- * as the agent's starter, the door the tool catalog names for it, and a wrong bearer, a missing one, and a retired
- * one are each refused before anything is read. Synthetic accounts and
- * words throughout.
- *
- * The SDK is pinned at the version the pinned Agent SDK resolves its MCP
- * peer to (`@anthropic-ai/claude-agent-sdk@0.3.304`'s `^1.29.0`), so a
- * client upgrade that stops speaking to this server fails here.
- */
-
 const ORIGIN = "https://app.test";
 
-/** A deployment that names nothing of its environment: nothing to reach, no keys. */
 const NO_ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
   posthogProjectId: undefined,
@@ -91,16 +74,13 @@ const NO_ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** The integrations this deployment set up: none, so a turn is handed GitHub alone, as the App offers it. */
 const NO_INTEGRATIONS = integrationConnectOf(() => ({
   ...CONNECTOR_ASKED_NOTHING,
   configured: false,
 }));
 
-/** A deployment with no page sandbox, as a Preview is, whose shared port's link is its sandbox's own route. */
 const NO_PAGE_SANDBOX = Layer.succeed(PageLinks, { sandbox: undefined });
 
-/** A deployment with the page sandbox, whose shared port's link is the agent's members-only preview host. */
 const PAGE_SANDBOX = Layer.succeed(PageLinks, {
   sandbox: {
     origin: PAGE_SANDBOX_ORIGIN,
@@ -109,7 +89,6 @@ const PAGE_SANDBOX = Layer.succeed(PageLinks, {
   },
 });
 
-/** The services the doors run against, over the test's database: GitHub, the catalog, and Linear none of them reach. */
 const doorServices = Effect.gen(function* () {
   return Layer.mergeAll(
     memorySandbox().layer,
@@ -127,13 +106,10 @@ const doorServices = Effect.gen(function* () {
   );
 });
 
-/** A sandbox no call opens: a tool that reads no file never asks for it. */
 const NO_SANDBOX: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
 
-/** An agent's sandbox whose every ask dies: a tool that touches no port never asks it. */
 const NO_AGENT_SANDBOX: WorkspaceMcpAgentSandbox = Layer.mock(AgentSandbox)({});
 
-/** An agent's sandbox that shares one port at a time by a link named for its session, the port shared kept by session; its every other ask dies. */
 function sharingSandbox() {
   const shared = new Map<string, number>();
 
@@ -150,7 +126,6 @@ function sharingSandbox() {
   return { layer, shared };
 }
 
-/** The server's group over the test's database, the sandbox door, the browser, the agent's sandbox, and the page links given, and any services that stand in for the ones given, as a fetch a client is handed. */
 const standingOver = (
   sandbox: InboxSandboxDoor = NO_SANDBOX,
   instead?: Layer.Layer<IntegrationConnect | HttpClient.HttpClient>,
@@ -177,7 +152,6 @@ const standingOver = (
 
 const standing = standingOver();
 
-/** A Claude Code agent started on a task, with a runner's bearer recorded for its conversation. */
 const agentWithBearer = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -210,7 +184,6 @@ const agentWithBearer = Effect.gen(function* () {
   };
 });
 
-/** An SDK client connected under the bearer to the server at the path given, our own unless another is named. */
 function connected(
   fetch: typeof globalThis.fetch,
   bearer: string,
@@ -231,7 +204,6 @@ function connected(
   });
 }
 
-/** One raw JSON-RPC POST, as a client that is no SDK's sends it. */
 function post(
   fetch: typeof globalThis.fetch,
   bearer: string | undefined,
@@ -257,19 +229,16 @@ function post(
   });
 }
 
-/** A repository's setup script as the cloud setup tools answer it. */
 interface Setup {
   readonly repository: string;
   readonly script: string;
 }
 
-/** A repository's run actions as the cloud setup tools answer them. */
 interface RunActions {
   readonly repository: string;
   readonly actions: readonly { readonly command: string }[];
 }
 
-/** A tool's result as the server answers it, its first block's JSON. */
 function firstJson<Called extends object>(called: Called) {
   // SAFETY: every result but a picture's is one text block (`app.ts`'s `toolResult`).
   const [content] = (called as { content: readonly { type: string; text: string }[] }).content;
@@ -530,7 +499,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         yield* Effect.promise(() => client.close());
 
-        // The agent's preview host is its workspace's slug, its task's number, and its id's head, under the page sandbox's domain.
         const [workspace] = yield* (yield* Database)
           .select({ slug: organization.slug })
           .from(organization)

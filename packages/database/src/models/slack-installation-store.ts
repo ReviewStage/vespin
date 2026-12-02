@@ -60,9 +60,8 @@ import type { TaskStoreEffect } from "./task-store.js";
  * its own bot token, which the installation keeps sealed beside what Bolt's
  * installation keeps of the bot: its user id and id, the app, its scopes,
  * and the Enterprise Grid org (`saveSlackBotToken`), opened for one call at
- * a time (`openSlackBot`) and forgotten when Slack revokes it
- * (`deleteSlackBotToken`) or the installation is deleted, as Slack's
- * uninstall of the app from the team does (`deleteSlackTeamInstallations`). A token is only
+ * a time (`openSlackBot`) and forgotten when the installation is deleted,
+ * as Slack's uninstall of the app from the team does (`deleteSlackTeamInstallations`). A token is only
  * ever handed out `Redacted`, and nothing here logs it or its seal.
  *
  * Settings holds the installation and the channels' repositories as a live
@@ -317,35 +316,6 @@ const findBot = SqlSchema.findOneOption({
             isNotNull(slackInstallation.botSealedToken),
           ),
         ),
-    ),
-});
-
-const clearBotToken = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, now: Schema.Date }),
-  Result: Schema.Struct({ organizationId: Schema.String }),
-  execute: ({ organizationId, now }) =>
-    Database.use((db) =>
-      db
-        .update(slackInstallation)
-        .set({
-          botKeyVersion: null,
-          botSealedDataKey: null,
-          botSealedToken: null,
-          botUserId: null,
-          botScopes: null,
-          botId: null,
-          appId: null,
-          enterpriseId: null,
-          isEnterpriseInstall: false,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(slackInstallation.organizationId, organizationId),
-            isNotNull(slackInstallation.botSealedToken),
-          ),
-        )
-        .returning({ organizationId: slackInstallation.organizationId }),
     ),
 });
 
@@ -930,16 +900,6 @@ export function openSlackBot(
       isEnterpriseInstall: row.isEnterpriseInstall,
       token: token.success,
     });
-  });
-}
-
-/** Forgets the workspace's bot token and what its install answered of the bot, the installation left standing; answers whether one was held. */
-export function deleteSlackBotToken(organizationId: string): TaskStoreEffect<boolean> {
-  return Effect.gen(function* () {
-    const now = yield* DateTime.nowAsDate;
-    const cleared = yield* clearBotToken({ organizationId, now });
-
-    return cleared.length > 0;
   });
 }
 

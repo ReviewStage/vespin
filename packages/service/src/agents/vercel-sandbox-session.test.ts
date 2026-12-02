@@ -1,14 +1,9 @@
-/**
- * vercel-sandbox-session.test.ts -- what `Sandbox`'s calls on one run answer through the Vercel adapter against the runner's fake of Vercel: a run its sandbox is no longer up in, or that stopped under it, reads as ended, a command's exit reads as a read that waits for it answers, and a dead command is said by its stderr's tail, redacted.
- */
-
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Sandbox } from "@repo/sandbox";
 import { Effect } from "effect";
 import { runnerSandboxApi } from "../testing/runner-sandbox-fake.js";
 
-/** A create of the fixture's sandbox. */
 const CREATE_ASK = {
   name: "luke-native-fixture",
   from: { image: "agent-image:fixture" },
@@ -17,7 +12,6 @@ const CREATE_ASK = {
   env: {},
 } as const;
 
-/** A sandbox opened in the runner's fake, and its run named, with a detached command started in it. */
 const commandStarted = Effect.gen(function* () {
   const fake = runnerSandboxApi();
   const api = yield* Effect.provide(Effect.service(Sandbox), fake.layer);

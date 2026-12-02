@@ -24,20 +24,6 @@ import {
   sealCodexDeviceCredentials,
 } from "./chatgpt-credentials.js";
 
-/**
- * An account's ChatGPT plan renewed and revoked against a fake of OpenAI's
- * authorization server, over a real dialect: a renewal rotates the refresh
- * token and replaces the access token and its expiry together; two renewals
- * at once run one after the other, so the rotating refresh token is never
- * presented twice; a refresh token OpenAI refuses for good marks the plan
- * invalid; removing the plan revokes its session first, whether or not
- * OpenAI confirms it; and a plan the retired third-party sign-in sealed
- * reads as not connected.
- *
- * Synthetic accounts and tokens throughout; the key-encryption key is fixed
- * bytes written for this file.
- */
-
 const KEK = `1:${Buffer.alloc(32, 5).toString("base64")}`;
 
 function ring(): KeyRing {
@@ -50,33 +36,23 @@ function ring(): KeyRing {
 
 const REVOCATION_URL = "https://auth.openai.com/oauth/revoke";
 
-/** A renewal's JSON body, as Codex sends it. */
 const RenewalBodySchema = Schema.Struct({
   grant_type: Schema.String,
   client_id: Schema.String,
   refresh_token: Schema.String,
 });
 
-/** What the fake answers, as a test sets it: the revocation's status, and a status every renewal is answered with. */
 interface FakeServerState {
   revocationStatus: number;
   tokenStatus: number | undefined;
-  /** Where the discovery document says to revoke. */
   revocationEndpoint: string;
 }
 
-/** A gate renewals wait at until it is opened, which a second renewal arriving opens too. */
 interface RenewalGate {
   readonly arrived: Promise<void>;
   open(): void;
 }
 
-/**
- * OpenAI's authorization server as far as the service reaches it: Codex's
- * token endpoint, which rotates the refresh token on every renewal and
- * refuses one already used, a discovery document naming the revocation
- * endpoint, and that endpoint, which answers what the test sets.
- */
 function fakeAuthorizationServer(initialRefresh: string) {
   let current = initialRefresh;
   let issued = 0;
@@ -89,7 +65,6 @@ function fakeAuthorizationServer(initialRefresh: string) {
     revocationEndpoint: REVOCATION_URL,
   };
 
-  /** Holds every renewal at a gate from here on, until the test opens it or a second renewal arrives. */
   const holdRenewals = (): RenewalGate => {
     const opening = Promise.withResolvers<void>();
     const arriving = Promise.withResolvers<void>();
@@ -113,7 +88,6 @@ function fakeAuthorizationServer(initialRefresh: string) {
     renewals += 1;
 
     if (gate !== undefined) {
-      // A second renewal let through while the first is held is the race the lock exists to prevent: both are let go at once.
       if (renewals === 1) gate.reached();
       else gate.open();
       await gate.opened;
@@ -154,7 +128,6 @@ const openAccounts = Effect.gen(function* () {
   return { owner, other };
 });
 
-/** The account's plan connected through a device-code login, its access token lapsing an hour on. */
 const signIn = (userId: string, overrides: { refreshToken?: string } = {}) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
@@ -215,7 +188,6 @@ it.layer(getTestDB())("a ChatGPT plan's renewal and revocation", (it) => {
         );
         assert.equal(server.current(), "refresh-1");
 
-        // The renewal was stored: a second renewal an hour on presents the rotated refresh token.
         yield* TestClock.adjust("1 hour");
         assert.equal(tokenOf(yield* refreshChatGptAccess(owner, ring())), "access-2");
         const row = yield* rowOf(owner);
@@ -238,7 +210,6 @@ it.layer(getTestDB())("a ChatGPT plan's renewal and revocation", (it) => {
         const gate = server.holdRenewals();
         const first = yield* Effect.forkChild(refreshChatGptAccess(owner, ring()));
         const second = yield* Effect.forkChild(refreshChatGptAccess(owner, ring()));
-        // The first renewal is held at OpenAI; the second is given every turn of the event loop it needs to read the row too, were it not held behind the lock.
         yield* Effect.promise(() => gate.arrived);
 
         for (let turn = 0; turn < 50; turn += 1) {

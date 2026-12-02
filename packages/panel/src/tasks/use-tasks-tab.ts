@@ -36,7 +36,12 @@ import { TASK_CALL_FAILURE, TASKS_READ, type TasksView } from "@repo/features/ta
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxTask } from "@repo/host/app-state";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  HELD_STANDING,
+  type HeldStanding,
+  heldValue,
+  taskListStanding,
+} from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, useRest } from "@repo/ui";
@@ -71,7 +76,7 @@ import type { AgentRoute } from "../agent-route.js";
 import { useAutomationsRoute } from "../automations-route.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
-import { type InboxAt, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
+import { type InboxAt, keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
 import {
   heldTaskQuery,
   historyQuery,
@@ -111,7 +116,7 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
+import { appStateIn, selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -367,6 +372,8 @@ export interface TasksControl {
   listFailure?: FailureFacts;
   /** Whether the list drawn is one the service answered, rather than the empty one before the first read lands. */
   listRead: boolean;
+  /** Where the list stands as a surface draws it (`taskListStanding`): the rows the device kept, the service's, or never read on this device, failed where its read failed. */
+  listStanding: HeldStanding;
   region: TaskRegion;
   /** Copies the description drawn as Markdown, answered with a toast, since its press stands in a menu. */
   copy: { onPress: () => void };
@@ -480,7 +487,7 @@ export interface TasksControl {
    * through their route (`places/routed-doors.ts`).
    */
   onAutomationRuns: (shown: boolean) => void;
-  /** Whether Home stands, the page of no task bound, which only its own route draws (`ROUTED_PLACE.HOME`), with no task still bound there. */
+  /** Whether the workspace's root stands, the page of no task bound, which only its own route draws (`ROUTED_PLACE.HOME`), with no task still bound there; it opens on the reader's Chief of Staff (`ChiefOfStaffHome`). */
   atHome: boolean;
   /** Whether the task's own place stands, with neither Home nor any routed place, the not-found page among them, standing in its place. */
   taskPlaceStands: boolean;
@@ -514,11 +521,11 @@ export interface TasksControl {
   /** The same move, as a question asking it first holds its own mutation over it. */
   moveTask: TaskMoveMutation;
   onRetryList: () => void;
-  /** New task: the presses that open it, its dialog, Home's own composer's asks, and a start under way (`use-new-task.ts`). */
+  /** New task: the presses that open it, its dialog, and a start under way (`use-new-task.ts`). */
   newTask: NewTask;
-  /** Leaves the open task for Home (`desktop-home.tsx`); a call on it stands, as opening another task leaves one. */
+  /** Leaves the open task for the workspace's root, which opens on the reader's Chief of Staff (`ChiefOfStaffHome`); a call on it stands, as opening another task leaves one. */
   onLeaveTask: () => void;
-  /** Goes to Home from wherever the tab stands, which lets go of the open task as it arrives. */
+  /** Goes to the workspace's root from wherever the tab stands, which lets go of the open task as it arrives and opens on the reader's Chief of Staff. */
   onGoHome: () => void;
   /**
    * Leaves the place standing for the place the window's state says, as a
@@ -2262,7 +2269,6 @@ export function useTasksTab(input: {
       listedRows.task(taskId) ??
       (region.kind === TASK_REGION.READY && region.task.id === taskId ? region.task : undefined),
     place: {
-      atHome: () => homeNow.current.home.open && homeNow.current.boundFor === undefined,
       arrivals,
       keepPressedOver: (moved) => pressedOverNow.current(true, moved),
       standStartPage: () => {
@@ -2752,12 +2758,15 @@ export function useTasksTab(input: {
   };
 
   /**
-   * An Inbox item opened by its id alone, as a link written so names it: the
-   * service says where it stands, its agent, task, and workspace, for an item
-   * the account may read, and it then opens as a link under its agent does;
-   * one it may not read, or that does not exist, opens on the Inbox saying it
-   * is missing. Note that the workspace is the service's, never the link's
-   * slug, which may name a workspace by a slug it has since given up.
+   * An Inbox item opened by its id alone, as a link written so names it, or a
+   * notification of a thread on no task: at once where the Inbox's kept rows
+   * hold it and the list carries its task, or its agent on no task, under
+   * that task, in its workspace; else the service says where it stands, its
+   * agent, task, and workspace, for an item the account may read, and it then opens as a link
+   * under its agent does; one it may not read, or that does not exist, opens
+   * on the Inbox saying it is missing. Note that the workspace is the task's,
+   * the agent's, or the service's, never the link's slug, which may name a
+   * workspace by a slug it has since given up.
    */
   const openInboxItemById = (place: InboxItemPlace) => {
     // Note that the item the Inbox already stands on, once asked after, stands again at once, so the door keeps it standing rather than waiting on the service while the window leaves it;
@@ -2770,6 +2779,29 @@ export function useTasksTab(input: {
       standInbox(at, { ...standing, opened: true });
 
       if ("taskId" in standing) return;
+    }
+
+    const kept = keptItemHome(appStateIn(queryClient), place.itemId);
+
+    // Note that a kept row names no workspace, so it opens at once only where the list carries its task, or its agent for a thread on no task; one that aged out of the list asks the service, as an Inbox of another workspace would drop it.
+    const keptHome =
+      kept === undefined
+        ? undefined
+        : kept.taskId === null
+          ? listedAgentIn(listCollections, kept.agentId)?.workspaceId
+          : listedRows.task(kept.taskId)?.workspaceId;
+
+    if (kept !== undefined && keptHome !== undefined) {
+      const found = {
+        kind: LINK_DESTINATION.INBOX_ITEM,
+        agentId: kept.agentId,
+        itemId: place.itemId,
+      };
+
+      // Note that a thread on no task opens in the Inbox by its id alone, as its agent holds it there.
+      openInboxItemOn(keptHome, found, kept.taskId ?? undefined);
+
+      return;
     }
 
     const current = linkRead();
@@ -3488,6 +3520,7 @@ export function useTasksTab(input: {
       ? { listFailure: viewed.listFailure }
       : undefined),
     listRead: viewed.listStatus === TASKS_READ.READY,
+    listStanding: taskListStanding(viewed),
     region,
     copy: { onPress: pressCopy },
     mainTabs: { ...mainTabs, onClose: closeColumnTab },
