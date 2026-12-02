@@ -2548,7 +2548,7 @@ it.effect(
 );
 
 it.effect(
-  "a suggestion's button read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, and stands while the service does not answer",
+  "a suggestion's button read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, stands while the service does not answer, and goes once the service refuses it",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
@@ -2588,6 +2588,25 @@ it.effect(
       assert.equal(drawn(after)?.kept, true);
       assert.equal(drawn(after)?.failed, undefined, "a kept button never reads as failed");
       yield* second.quit;
+
+      // The service refuses the button for good: what the device kept of it goes.
+      const third = yield* localStore(stateRoot);
+      const refused = yield* subject({ held: third.local.held });
+      yield* third.local.open("user-dana", refused.refused);
+      refused.answerButton({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* Effect.scoped(
+        Effect.andThen(refused.acts.AGENTS_REPLY_BUTTON_FOLLOW.hold(BUTTON), settled),
+      );
+      assert.equal(drawn(refused)?.rows, undefined);
+      yield* third.quit;
+
+      const fourth = yield* localStore(stateRoot);
+      const later = yield* subject({ held: fourth.local.held });
+      yield* fourth.local.open("user-dana", later.refused);
+      yield* later.acts.AGENTS_REPLY_BUTTON_FOLLOW.hold(BUTTON);
+      yield* settled;
+      assert.equal(drawn(later)?.rows, undefined, "nothing kept is drawn after the refusal");
+      yield* fourth.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
 

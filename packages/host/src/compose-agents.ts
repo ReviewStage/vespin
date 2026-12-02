@@ -1,7 +1,8 @@
-import type {
-  HostedAgentClient,
-  HostedAgentPortsClient,
-  HostedPullRequestClient,
+import {
+  HOSTED_API_ERROR,
+  type HostedAgentClient,
+  type HostedAgentPortsClient,
+  type HostedPullRequestClient,
 } from "@repo/features";
 import { ACCOUNT_INBOX_OUTSIDE, type AccountInboxAnswer } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
@@ -55,7 +56,7 @@ import {
   type ProductRowKind,
   type RecordProductEvent,
 } from "@repo/features/analytics";
-import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_SOURCE, githubImageOf } from "@repo/features/github-image";
 import {
   ACCOUNT_INBOX_READ,
@@ -86,6 +87,7 @@ import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-
 import type { RepositoryPullRequestPartParams } from "@repo/features/pull-request-view";
 import { markedAs, unreadThroughOf } from "@repo/features/read-mark";
 import { type ReplyButtonView, replyButtonViewSchema } from "@repo/features/reply-button-wire";
+
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { PLAYABLE_VIDEO_TYPE } from "@repo/features/video-signature";
@@ -157,7 +159,13 @@ import {
 import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
-import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
+import {
+  type AccountHeld,
+  accountHeld,
+  type HeldFetch,
+  heldFetch,
+  unfetched,
+} from "./held-fetch.js";
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -957,6 +965,14 @@ class ReplyButtonKey extends Data.Class<{
   readonly buttonId: string;
 }> {}
 
+/** What failed beneath a button's read the service refused as not found, as `refuses` reads it: the call's own facts where it said them, named not found. */
+function buttonRefused(cause: FailureFacts | undefined): FailureFacts {
+  return {
+    ...(cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }),
+    refusal: HOSTED_API_ERROR.NOT_FOUND,
+  };
+}
+
 /** How many buttons the device keeps across a launch, the most recently read first: a few replies' worth, each a few hundred bytes. */
 const KEPT_REPLY_BUTTONS = 200;
 
@@ -1031,10 +1047,16 @@ function fetchedReads(
       gate,
       focus,
       fetch: (key) =>
-        Effect.map(asked(client.replyButton(key)), (answer) =>
-          "failure" in answer ? Option.none() : Option.some(answer),
-        ),
+        Effect.flatMap(asked(client.replyButton(key)), (answer) => {
+          if (!("failure" in answer)) return Effect.succeed(Option.some(answer));
+
+          // Note that a button the service no longer shows the account, its reply or its agent gone or out of reach, is refused for good, so what the device kept of it goes.
+          return answer.failure === AGENT_CALL_FAILURE.NOT_FOUND
+            ? Effect.fail(buttonRefused(answer.cause))
+            : unfetched(answer.cause);
+        }),
       kept: dependencies.held === undefined ? undefined : keptReplyButtons(dependencies.held),
+      refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_REPLY_BUTTON_FOLLOW),
     });
 
