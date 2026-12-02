@@ -164,6 +164,7 @@ function listedAgents(userId: string, running: readonly RunningAgentTurn[]) {
             title: clipped(agentName(agent), LIVE_ACTIVITY_BOUNDS.MAX_TITLE_CHARS),
             startedAt: turn.startedAt.getTime(),
           };
+
           const harness = providerOf(agent.model);
 
           return harness === undefined ? listed : { ...listed, harness };
