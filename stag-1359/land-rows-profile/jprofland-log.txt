@@ -1,0 +1,12 @@
+pinned to 1a006cd97a
+== bundle PJjprofland base 1a006cd97a6
+  built 1a006cd97a6 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+prof-A: no app pid after the probe
+prof-B: no app pid after the probe
+prof-C: no app pid after the probe
+prof-D: no app pid after the probe
+  after runs not run (AFTER11700 unset, or #11700 could not be bundled)
