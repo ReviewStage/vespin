@@ -28,32 +28,38 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Recorded the invite flow"
     timeout: 30000
-- pressKey: Home
-- waitForAnimationToEnd
 # A swipe down from the top's left opens Notification Center, which draws the
 # Lock Screen's presentation. iOS asks there, under the app's first activity,
 # whether to allow its Live Activities; allowed here, the prompt is gone from
 # the shot and the activity stands for every later run of this flow.
-- swipe:
-    start: "20%,1%"
-    end: "20%,60%"
-- tapOn:
-    text: "Allow"
-    optional: true
 # Note that iOS may ask again later whether to continue to allow them,
-# drawn over the activity, which only "Always Allow" clears.
-- tapOn:
-    text: "Always Allow"
-    optional: true
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
+# drawn over the activity, which only "Always Allow" clears. Note too that
+# the prompt can come late, with Notification Center first drawing no card
+# at all (run 46843129849's dark pass), so a miss closes it and opens it
+# again once, which takes the prompt that came meanwhile.
+- retry:
+    maxRetries: 1
     commands:
-      - extendedWaitUntil:
-          visible: "Release manager"
-          timeout: 10000
-      - assertVisible: "4 working"
-      - assertVisible: "Resend expired invites"
+      - pressKey: Home
+      - waitForAnimationToEnd
+      - swipe:
+          start: "20%,1%"
+          end: "20%,60%"
+      - tapOn:
+          text: "Allow"
+          optional: true
+      - tapOn:
+          text: "Always Allow"
+          optional: true
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS != 'true'}
+          commands:
+            - extendedWaitUntil:
+                visible: "Release manager"
+                timeout: 10000
+            - assertVisible: "4 working"
+            - assertVisible: "Resend expired invites"
 - waitForAnimationToEnd
 - takeScreenshot: live-activity-lock-screen
 - pressKey: Home
