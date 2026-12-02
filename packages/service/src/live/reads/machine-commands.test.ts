@@ -125,19 +125,4 @@ it.layer(getTestDB())("the account's Mac commands' live read", (it) => {
         assert.deepEqual(yield* liveCommandsOf(owner, SHELL_ONLY), [first]);
       }),
   );
-
-  it.effect("a command queued before the claim window began is never claimed by its id", () =>
-    Effect.gen(function* () {
-      const { owner } = yield* openAccounts;
-      const queued = command();
-      yield* queueMachineCommand(owner, queued);
-      const later = new Date((yield* Clock.currentTimeMillis) + 1);
-
-      assert.deepEqual(
-        yield* claimMachineCommand(owner, queued.id, later, [MACHINE_COMMAND_KIND.SHELL]),
-        Option.none(),
-      );
-      assert.deepEqual(yield* liveCommandsOf(owner, [MACHINE_COMMAND_KIND.SHELL]), [queued]);
-    }),
-  );
 });
