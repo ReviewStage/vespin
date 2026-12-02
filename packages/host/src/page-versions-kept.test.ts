@@ -1,4 +1,4 @@
-// page-versions-kept.test.ts -- a page read once opens from the account's disk after a launch, never asking the service for the version it kept.
+// page-versions-kept.test.ts -- a page read once opens from the account's disk after a launch, never asking the service for the version it kept through its task.
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -51,7 +51,11 @@ it.effect(
 
         assert.deepEqual(yield* after.read(ASKED, 2, served(2)), versionOf(2));
         assert.deepEqual(yield* after.read(ASKED, 3, served(3)), versionOf(3));
-        assert.deepEqual(asks, [2, 3]);
+        // A read of version 2 that lands after version 3 leaves version 3 kept, and an ask through another task asks the service.
+        yield* after.read(ASKED, undefined, served(2));
+        assert.deepEqual(yield* after.read(ASKED, 3, served(3)), versionOf(3));
+        yield* after.read({ ...ASKED, taskId: "task-2" }, 3, served(3));
+        assert.deepEqual(asks, [2, 3, 2, 3]);
       }),
     ).pipe(Effect.provide(platform)),
 );

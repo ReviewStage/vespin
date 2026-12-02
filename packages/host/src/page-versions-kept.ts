@@ -4,7 +4,8 @@
  * A page's version is never written again, so one kept under its page and
  * version is the service's word for that version for good, and an ask for
  * it is answered from here without asking the service, after a launch as
- * well as within one (`kept-content.ts` answers within one alone). Each
+ * well as within one (`kept-content.ts` answers within one alone), and only
+ * through the task it was read through. Each
  * page keeps the version last read of it, one ask for another version
  * reading the service and keeping that one in its place; a kept copy at
  * another version, or one that no longer decodes, is none, and the
@@ -16,10 +17,9 @@
  * off a page is read exactly as before.
  */
 
-import type { PageVersion } from "@repo/features/page-wire";
 import { taskPageVersionAnswerSchema } from "@repo/features/page-wire";
 import type { TasksPageAnswer } from "@repo/features/tasks-view";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { type HeldKeptStore, keptHeld } from "./held-kept.js";
 
 /**
@@ -30,6 +30,14 @@ import { type HeldKeptStore, keptHeld } from "./held-kept.js";
  * together; a page past it is read from the service as before.
  */
 const KEPT_PAGE_VERSIONS = { ENTRIES: 12, CHARACTERS: 256 * 1024 } as const;
+
+/** A page as it is kept: the version read, and the task it was read through. */
+const keptPageSchema = Schema.Struct({
+  taskId: Schema.String,
+  page: taskPageVersionAnswerSchema.fields.page,
+});
+
+type KeptPage = typeof keptPageSchema.Type;
 
 /** One page as an ask names it: its task, which says whether its workspace keeps pages, and the page. */
 interface PageAsked {
@@ -56,20 +64,28 @@ export function pageVersionsKept(
   store: HeldKeptStore,
   keeps: (taskId: string) => boolean,
 ): PageVersionsKept {
+  // Note that a page is kept with the task it was read through, so a kept page answers only an ask through that task, as the service would answer it.
   const kept = keptHeld(store, {
     read: "pageVersions",
-    version: 1,
+    version: 2,
     entries: KEPT_PAGE_VERSIONS.ENTRIES,
     characters: KEPT_PAGE_VERSIONS.CHARACTERS,
     keyOf: (pageId: string) => pageId,
-    schema: taskPageVersionAnswerSchema.fields.page,
-    keptOf: (page: PageVersion) => page,
-    rowsOf: (page): PageVersion => page,
+    schema: keptPageSchema,
+    keptOf: (page: KeptPage) => page,
+    rowsOf: (page): KeptPage => page,
   });
 
-  const servedAndKept = (pageId: string, served: Effect.Effect<TasksPageAnswer>) =>
+  // Note that an answer older than the version kept is not kept, so a read that lands after a later one never puts back the version it replaced.
+  const servedAndKept = ({ taskId, pageId }: PageAsked, served: Effect.Effect<TasksPageAnswer>) =>
     Effect.tap(served, (answer) =>
-      "page" in answer && answer.page.id === pageId ? kept.keep(pageId, answer.page) : Effect.void,
+      "page" in answer && answer.page.id === pageId
+        ? Effect.flatMap(kept.loaded(pageId), (standing) =>
+            standing !== undefined && standing.page.version > answer.page.version
+              ? Effect.void
+              : kept.keep(pageId, { taskId, page: answer.page }),
+          )
+        : Effect.void,
     );
 
   return {
@@ -78,12 +94,18 @@ export function pageVersionsKept(
         if (!keeps(taskId)) return yield* served;
 
         if (version !== undefined) {
-          const page = yield* kept.loaded(pageId);
+          const standing = yield* kept.loaded(pageId);
 
-          if (page?.version === version && page.id === pageId) return { page };
+          if (
+            standing?.taskId === taskId &&
+            standing.page.version === version &&
+            standing.page.id === pageId
+          ) {
+            return { page: standing.page };
+          }
         }
 
-        return yield* servedAndKept(pageId, served);
+        return yield* servedAndKept({ taskId, pageId }, served);
       }),
   };
 }

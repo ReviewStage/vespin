@@ -29,6 +29,7 @@ import { openInSafari } from "../open-link.js";
 import { usePageShownCount } from "../page-shown.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
+import { useTaskRow } from "../tasks/task-windows.js";
 import { threadOpen, useTaskComments } from "../tasks/use-comments.js";
 import { useFoundTask } from "../tasks/use-found-task.js";
 import { pageMarks, threadsOn } from "../tasks/use-page-comments.js";
@@ -155,9 +156,12 @@ export function PageScreen({
   const { version, missing } = useVersionOf(taskId, pageId, asked);
   const readAt = version ?? (taskId === undefined ? undefined : PAGE_NEWEST);
 
+  // Note that the experiment is read from the workspace of the page's own task, as the host keeps its pages, never the one picked, which a link may lead out of.
+  const taskWorkspaceId = useTaskRow(taskId)?.workspaceId;
+
   const { data: instant = false } = useQuery({
     ...appStateQuery,
-    select: selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
+    select: selectWorkspaceExperiment(taskWorkspaceId, EXPERIMENT.INSTANT_SURFACES),
   });
 
   const html = usePageHtml(taskId, pageId, readAt, instant);
