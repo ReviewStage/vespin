@@ -141,9 +141,11 @@ env:
       - assertVisible:
           id: "picture-viewer-close"
 # On an iPad the share sheet is a popover from the share button, whose acts
-# iPadOS 27.2 stands in the app's tree beside the viewer's own controls
-# (run 46763338728; on 27.0 they stood out of it and took the viewer's
-# controls with them). So the popover is read by its acts and by the region
+# stand in the tree beside the viewer's own controls, since the flows read
+# XCTest's whole tree (`config.yaml`'s `snapshotKeyHonorModalViews: false`,
+# #11708), which keeps the controls under the popover in it (run
+# 46763338728). So the popover is read by what it alone holds, as that
+# config's note asks, its acts, and by the region
 # UIKit stands behind it, `PopoverDismissRegion` ("dismiss popup"), and put
 # away by a tap on that region, as a tap beside a popover puts it away; its
 # acts are then asserted gone and the viewer's controls still standing. Note
