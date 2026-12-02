@@ -50,6 +50,7 @@ import {
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
 import { LinkWorkspaceProvider, openInTabOf } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -89,7 +90,7 @@ import { IDLE_TIMEOUT_MS, useWhenIdle } from "../use-when-idle.js";
 import { ActionMenu, type MenuAction } from "./action-menu.js";
 import { runningRuns } from "./automation-runs-tab.js";
 import { useFailedRunsMark } from "./failed-runs.js";
-import { useFoldedGroups } from "./folded-groups.js";
+import { type FoldedGroups, useFoldedGroups } from "./folded-groups.js";
 import { type HoverPane, useHoverPane } from "./hover-pane.js";
 import { MacResourcesButton } from "./mac-resources.js";
 import { NewTaskButton } from "./new-task-button.js";
@@ -98,7 +99,7 @@ import { PhoneHead } from "./phone-head.js";
 import { useInboxViewCount } from "./places-waiting.js";
 import { ProductIdentity } from "./product-identity.js";
 import { SidebarAgentGroupsContext, withNested } from "./sidebar-agent-rows.js";
-import { useSidebarAgents } from "./sidebar-agents.js";
+import { type SidebarAgentLists, useSidebarAgents } from "./sidebar-agents.js";
 import {
   SIDEBAR_WIDTH,
   type SidebarCollapse,
@@ -107,7 +108,13 @@ import {
 } from "./sidebar-collapse.js";
 import { SidebarFoot } from "./sidebar-foot.js";
 import { SidebarInboxRow } from "./sidebar-inbox-row.js";
-import { MANAGERS_DROP_ZONE, OtherAgents, SidebarManagers } from "./sidebar-managers.js";
+import {
+  MANAGERS_DROP_ZONE,
+  OTHER_AGENTS_FOLD,
+  OtherAgents,
+  SidebarManagers,
+  useManagerTops,
+} from "./sidebar-managers.js";
 import {
   SidebarOpenProvider,
   type SidebarTasksControl,
@@ -495,6 +502,70 @@ function SidebarDoors({
   return null;
 }
 
+/**
+ * The agents' rows in the order the column draws them, which ⌥↑ and ⌥↓
+ * walk: Pinned's, each section's, Managers', and Other agents', each
+ * Manager's agents after it; a folded group's passed by but the agent the
+ * window shows, which stands under its fold.
+ */
+function walkedAgents(
+  lists: Pick<SidebarAgentLists, "pinned" | "sections" | "other" | "groups">,
+  managers: readonly ListedAgent[],
+  folds: FoldedGroups,
+): readonly ListedAgent[] {
+  const { groups } = lists;
+
+  const drawn = (tops: readonly ListedAgent[], folded: boolean) =>
+    withNested(tops, groups)
+      .map(({ agent }) => agent)
+      .filter((agent) => !folded || agent.id === groups.shown);
+
+  return [
+    ...drawn(
+      lists.pinned.map(({ agent }) => agent),
+      folds.pinnedFolded,
+    ),
+    ...lists.sections.flatMap((section) =>
+      drawn(
+        section.managers.map(({ agent }) => agent),
+        folds.sectionFolded(section.section.id),
+      ),
+    ),
+    ...drawn(managers, folds.managersFolded),
+    ...drawn(lists.other, folds.folded(OTHER_AGENTS_FOLD)),
+  ];
+}
+
+/**
+ * Moving up and down the sidebar's agents as they read (⌥↑ and ⌥↓), each
+ * opening as its row's press does: down from where no agent is shown is the
+ * first. The ends go no further. A part of its own, so the agent shown
+ * moving draws it and not the column.
+ */
+function SidebarWalk({
+  walked,
+  shown,
+  onOpen,
+}: {
+  walked: readonly ListedAgent[];
+  /** The agent the window shows, which the walk steps from. */
+  shown: string | undefined;
+  onOpen: (agent: ListedAgent) => void;
+}): null {
+  const at = walked.findIndex((agent) => agent.id === shown);
+
+  const step = (by: number) => {
+    const agent = walked[at + by];
+
+    if (agent !== undefined) onOpen(agent);
+  };
+
+  useAppCommand(APP_COMMAND.PREVIOUS_TASK, at > 0 ? () => step(-1) : undefined);
+  useAppCommand(APP_COMMAND.NEXT_TASK, at < walked.length - 1 ? () => step(1) : undefined);
+
+  return null;
+}
+
 /** What the sidebar is drawn from. */
 interface DesktopSidebarProps extends Omit<SidebarColumnProps, "tasks"> {
   tasks: TasksControl;
@@ -725,6 +796,20 @@ function SidebarColumn({
     onOpen: openAgent,
   });
 
+  const managerTops = useManagerTops(tasks, tasks.taskAgentPins, lists.sectioned);
+  const { pinned: pinnedAgents, sections: sectionsDrawn, other, groups } = lists;
+
+  // Note that the walk is derived again only as a list it reads moves, not on every draw of the column.
+  const walked = useMemo(
+    () =>
+      walkedAgents(
+        { pinned: pinnedAgents, sections: sectionsDrawn, other, groups },
+        managerTops.sorted,
+        folds,
+      ),
+    [pinnedAgents, sectionsDrawn, other, groups, managerTops.sorted, folds],
+  );
+
   const sectionDialogs = useSectionDialogs(tasks, tasks.shown && overlay.inSight);
   const sectionEdits = useSectionEdits();
   const { pinned } = lists;
@@ -882,6 +967,7 @@ function SidebarColumn({
       onPointerLeave={overlay.onPointerLeave}
       onKeyDown={overlay.onKeyDown}
     >
+      <SidebarWalk walked={walked} shown={lists.groups.shown} onOpen={openAgent} />
       <SidebarDoors tasks={tasks} keep={keepDoors} />
       {/* The workspace heads the sidebar once one is read, as everything under it is that
           workspace's; its skeleton stands until then, and the app's own head while signed out. A phone heads it as it heads
@@ -975,8 +1061,7 @@ function SidebarColumn({
                 {/* Managers stands under Pinned and the sections, each with the agents working under it. */}
                 <SidebarManagers
                   tasks={tasks}
-                  taskAgentPins={tasks.taskAgentPins}
-                  sectioned={lists.sectioned}
+                  tops={managerTops}
                   drops={drops}
                   folds={folds}
                   inSight={overlay.inSight}

@@ -429,7 +429,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
   const drawn = (property: TaskProperty) => properties.includes(property);
   const managerDrawn = managed && task.manager !== undefined;
 
-  const actions = useTaskMenuItems(tasks, task.id, task.name, {
+  const actions = useTaskMenuItems(tasks, task.id, {
     rename: rename.begin,
     drawn: true,
     kind: TASK_MENU_KIND.ROW,

@@ -168,11 +168,44 @@ function NewManagerCard({
 /** No Manager, the same list each time. */
 const NO_TOPS: readonly ListedAgent[] = [];
 
+/** The Managers the section lists and how they are sorted, read once by the column, which walks them too. */
+export interface ManagerTops {
+  /** Whether the reader is signed in, while which the section stands. */
+  readonly listed: boolean;
+  /** The workspace's Managers; none while the live list carries no agents yet. */
+  readonly managers: readonly ListedAgent[] | undefined;
+  /** Those no pin and no section of the reader's holds, in the order the reader chose. */
+  readonly sorted: readonly ListedAgent[];
+  readonly sorting: ManagerSortControl;
+}
+
+/** The Managers the section lists (`ManagerTops`): a pinned Manager stands under Pinned alone, as a pinned agent does, and returns here on Unpin; and one in a section stands there alone. */
+export function useManagerTops(
+  tasks: SidebarTasksControl,
+  taskAgentPins: readonly TaskAgentPin[],
+  sectioned: ReadonlySet<string>,
+): ManagerTops {
+  const { listed, managers } = useListedManagers(tasks);
+  const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const sorting = useManagerSort(tasks.workspace?.id, staged);
+
+  const sorted = useMemo(() => {
+    if (managers === undefined) return NO_TOPS;
+    const pinned = new Set(pinnedManagersOf(managers, taskAgentPins).map((each) => each.agent.id));
+
+    return sortedManagers(
+      managers.filter((agent) => !pinned.has(agent.id) && !sectioned.has(agent.id)),
+      sorting.sort,
+    );
+  }, [managers, taskAgentPins, sectioned, sorting.sort]);
+
+  return { listed, managers, sorted, sorting };
+}
+
 /** The Managers section; see the module's head. Nothing while signed out. */
 export function SidebarManagers({
   tasks,
-  taskAgentPins,
-  sectioned,
+  tops,
   drops,
   folds,
   inSight,
@@ -181,10 +214,8 @@ export function SidebarManagers({
   onOpen,
 }: {
   tasks: SidebarTasksControl;
-  /** The reader's pins of agents, whose Managers stand under Pinned alone. */
-  taskAgentPins: readonly TaskAgentPin[];
-  /** The agents standing in one of the reader's sections, which stand there alone. */
-  sectioned: ReadonlySet<string>;
+  /** The Managers it lists, and how they are sorted (`useManagerTops`). */
+  tops: ManagerTops;
   /** Where a row dragged out goes, and whether the section takes one dropped on it; none while the reader keeps no sections. */
   drops: AgentDrops | undefined;
   folds: FoldedGroups;
@@ -198,23 +229,10 @@ export function SidebarManagers({
   /** Opens a Manager's page, the sidebar put away where it floats. */
   onOpen: (agentId: string) => void;
 }): React.JSX.Element | null {
-  const { listed, managers } = useListedManagers(tasks);
+  const { listed, managers, sorted, sorting } = tops;
   const askNewManager = useRef<() => void>(() => undefined);
-  const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
-  const sorting = useManagerSort(tasks.workspace?.id, staged);
   const phone = usePhoneRoom();
   const groups = useContext(SidebarAgentGroupsContext);
-
-  // Note that a pinned Manager stands under Pinned alone, as a pinned agent does, and returns here on Unpin; and one in a section stands there alone.
-  const sorted = useMemo(() => {
-    if (managers === undefined) return NO_TOPS;
-    const pinned = new Set(pinnedManagersOf(managers, taskAgentPins).map((each) => each.agent.id));
-
-    return sortedManagers(
-      managers.filter((agent) => !pinned.has(agent.id) && !sectioned.has(agent.id)),
-      sorting.sort,
-    );
-  }, [managers, taskAgentPins, sectioned, sorting.sort]);
 
   if (!listed) return null;
 
@@ -302,7 +320,7 @@ export function SidebarManagers({
 const OTHER_AGENTS_HEAD = "Other agents";
 
 /** The key Other agents' fold is kept under among the Managers' (`FoldedGroups.folded`), which no agent's id or repository's name takes. */
-const OTHER_AGENTS_FOLD = "other-agents";
+export const OTHER_AGENTS_FOLD = "other-agents";
 
 /** Other agents; see the module's head. Nothing while it holds none. */
 export function OtherAgents({

@@ -29,7 +29,6 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import {
   DESCRIPTION_ACTOR,
   TASK_TREE_ENTRY,
-  type Task,
   type TaskPullRequestLine,
   type TaskSummary,
 } from "@repo/features/task-wire";
@@ -80,7 +79,6 @@ import {
   writeExperiments,
 } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
-import { drawnSidebar, sidebarProps } from "../testing/desktop-sidebar.js";
 import { DOCUMENT_TASK } from "../testing/document-task.js";
 import { keyPressed, reportEventTiming } from "../testing/event-timing.js";
 import { restOn } from "../testing/hint-rest.js";
@@ -2639,86 +2637,6 @@ test("Tasks says a refused list with a Retry that reads it again", () => {
   assert.deepEqual(retried, [1]);
 });
 
-/** Draws the task on screen pinned or not, as main draws a pin it was asked; `PinnableTask` sets it as it stands. */
-let drawPin: (pinned: boolean) => void = () => undefined;
-
-/** The task on screen, listed in the sidebar beside the palette, its pin landing where the row menu's would. */
-function PinnableTask(): React.JSX.Element {
-  const [listed, setListed] = useState<Task>(DOCUMENT_TASK);
-  drawPin = (pinned) => setListed(pinned ? { ...DOCUMENT_TASK, pinnedAt: 5 } : DOCUMENT_TASK);
-
-  const tasks = tasksControl({
-    tasks: [listed],
-    region: { kind: TASK_REGION.READY, task: listed },
-    activeTaskId: listed.id,
-  });
-
-  return createElement(
-    Fragment,
-    null,
-    createElement(Looker, { looked: listed }),
-    drawnSidebar(sidebarProps(tasks)),
-    createElement(WindowPalette, {
-      available: true,
-      tab: PANEL_TAB.TASKS,
-      onTabChange: () => undefined,
-      tasks: tasks,
-      settings: {
-        rows: {
-          settings: settingsView(),
-          accountDrawn: true,
-          capabilities: DESKTOP_CAPABILITIES,
-        },
-        capabilities: DESKTOP_CAPABILITIES,
-        onViewChange: () => undefined,
-      },
-    }),
-  );
-}
-
-/** The rows ⌘K lists for "pin", the palette opened afresh. */
-function pinRows(): string[] {
-  act(() => {
-    assert.ok(runAppCommand(APP_COMMAND.COMMAND_PALETTE), "⌘K is offered");
-  });
-  type("pin");
-
-  return rows().filter((row) => /^(Pin|Unpin) task$/u.test(row));
-}
-
-test("with a task open, ⌘K offers Pin task, which pins it and turns to Unpin task", async () => {
-  // A pin leaves on the act port, and main draws it.
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [ACT_KIND.TASKS_PIN]: ({ taskId, pinned }) => {
-      assert.equal(taskId, DOCUMENT_TASK.id);
-      drawPin(pinned);
-
-      return Promise.resolve(true);
-    },
-  });
-  // The sidebar asks whether motion is reduced, which jsdom cannot answer.
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: () => ({
-      matches: false,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    }),
-  });
-  const root = createRoot(document.body.appendChild(document.createElement("div")));
-  roots.push(root);
-  act(() => root.render(withExperiments(NO_EXPERIMENTS, createElement(PinnableTask))));
-
-  assert.deepEqual(pinRows(), ["Pin task"]);
-  press("Pin task");
-  await act(async () => undefined);
-  assert.deepEqual(pinRows(), ["Unpin task"]);
-  press("Unpin task");
-  await act(async () => undefined);
-  assert.deepEqual(pinRows(), ["Pin task"]);
-});
-
 /** The palette over the task given, on the test's Query client holding the window's state as handed, under a window's router standing at `at`, `/app` unless said, an Inbox item there standing where `held` says, whose path it answers. */
 async function paletteUnderState(
   tasks: TasksControl,
@@ -3464,12 +3382,7 @@ test("with a task open and nothing typed, ⌘K lists the task's commands first, 
 
   const listed = rows();
 
-  const task = [
-    `Copy link to task · ${DOCUMENT_TASK.name}`,
-    "Mark as unread",
-    "Pin task",
-    "Version history",
-  ];
+  const task = [`Copy link to task · ${DOCUMENT_TASK.name}`, "Mark as unread", "Version history"];
 
   assert.deepEqual(listed.slice(0, task.length), task);
   const goTo = listed.findIndex((row) => row.startsWith("Go to "));

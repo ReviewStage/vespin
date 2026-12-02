@@ -172,7 +172,7 @@ function answerWrites(ask: SectionAsk, title: string, icon: TaskSectionIcon | un
 }
 
 /** What New section says moves into the section it makes: a task or a Manager by its name, or how many tasks. */
-export function movesInto(count: number, name?: string): ReactNode {
+function movesInto(count: number, name?: string): ReactNode {
   if (count === 1 && name !== undefined) {
     return (
       <>
@@ -556,7 +556,7 @@ function SectionEditor({
 }
 
 /** The New section row of a menu, which asks for a section and runs `onSelect`'s ask. */
-export function newSectionAction(onSelect: () => void): MenuAction {
+function newSectionAction(onSelect: () => void): MenuAction {
   return { label: NEW_SECTION, icon: <FolderPlusIcon />, onSelect };
 }
 

@@ -21,9 +21,11 @@ import { MANAGER_SORT, type ManagerSort } from "@repo/features/workspace-manager
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
+import { runAppCommand } from "../app-commands.js";
 import {
   AGENT_RENAME_TERMS,
   type AgentRenameAsk,
@@ -975,4 +977,38 @@ test("a finished agent on a task marked unread stands, its row in the unread wei
   );
 
   assert.ok(row, "the agent's row stands unread");
+});
+
+test("⌥↓ and ⌥↑ walk the sidebar's agents as they read, a Manager's agents after it, each opened as its row's press opens it", async () => {
+  const nested: ListedAgent = {
+    ...CODER,
+    id: "0a1b2c3d-0000-4000-8000-000000000040",
+    title: "Frontend's run",
+    status: AGENT_STATUS.RUNNING,
+    startedByAgentId: FRONTEND,
+  };
+
+  const loose: ListedAgent = {
+    ...CODER,
+    id: "0a1b2c3d-0000-4000-8000-000000000041",
+    title: "Loose run",
+    status: AGENT_STATUS.RUNNING,
+  };
+
+  const opened: string[] = [];
+
+  // Down the column from Frontend Manager's page: Billing Manager above it, its own agent under it, then Other agents.
+  await mountSidebar(opened, FRONTEND, [], [], [], [], {
+    agents: [nested, loose],
+    pullRequests: [],
+  });
+
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.NEXT_TASK), "⌥↓ is offered");
+  });
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.PREVIOUS_TASK), "⌥↑ is offered");
+  });
+
+  assert.deepEqual(opened, [nested.id, BILLING.id]);
 });
