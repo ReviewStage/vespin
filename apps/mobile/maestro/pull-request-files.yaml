@@ -132,11 +132,14 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-diff-long
 # A review thread stands as a card under the line it is on, and a press on
-# it opens the thread whole, each comment with its writer.
-- openLink: "vespin://tasks/pull/workspace-personal/ada/relay/128/file?path=src%2Finvites%2Fresend.ts"
+# it opens the thread whole, each comment with its writer. Note that
+# resend.ts is opened from the list, as the generated file is above.
 - tapOn:
-    text: "Open"
-    optional: true
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "resend.ts"
+    timeout: 10000
+- tapOn: "resend.ts"
 - extendedWaitUntil:
     visible: ".*Should a renewed invite keep its original sender.*"
     timeout: 15000
