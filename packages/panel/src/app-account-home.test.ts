@@ -272,7 +272,7 @@ function linNew(listStatus: (typeof TASKS_READ)[keyof typeof TASKS_READ]): Liste
   };
 }
 
-// Note that this case stands before the models case below, because after that one's Home the next window in this file draws nothing.
+// Note that this case stands before the models case below, because after that one's root the next window in this file draws nothing.
 test("a new account whose task list is still read waits on setup's ground, never glimpsing the app", async () => {
   await writeHandedAppState();
   const held = windowRouter();

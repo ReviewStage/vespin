@@ -2,7 +2,6 @@ import type { AccountSnapshot } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { GLYPH_STATE } from "@repo/features/glyph-state";
-import { managerChatUnread } from "@repo/features/workspace-managers-model";
 import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -11,6 +10,7 @@ import {
   sectionOfAgent,
   unplaceWrite,
 } from "@repo/features/task-sections-model";
+import { managerChatUnread } from "@repo/features/workspace-managers-model";
 import { HELD_STANDING } from "@repo/host/held-read";
 import type { UpdateControl } from "@repo/settings/settings-controls";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -57,8 +57,6 @@ import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
 import { LinkWorkspaceProvider, openInTabOf } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { ManagerGlyph } from "../tasks/tab-look.js";
-import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useInboxOn } from "../inbox-on.js";
@@ -88,9 +86,11 @@ import { stateEndMark } from "../state-glyph.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
+import { ManagerGlyph } from "../tasks/tab-look.js";
 import { useFailedRuns } from "../tasks/use-inbox-slices.js";
 import { type Pins, usePins } from "../tasks/use-pin-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "../use-when-idle.js";
 import { ActionMenu, type MenuAction } from "./action-menu.js";
 import { runningRuns } from "./automation-runs-tab.js";
@@ -825,6 +825,7 @@ function SidebarColumn({
   const preloadAdmin = () => doors.current?.admin.preload();
   // A Manager stands on no task, so its row opens its own page.
   const openManager = (agentId: string) => arriveFor(() => tasks.agentView.onOpen(agentId));
+
   // The reader's Chief of Staff heads the places; its row opens its page, or, until the live list carries it, the
   // workspace's root, which opens on it once it lands (`HomePlace`).
   const chief = useChiefOfStaff(
@@ -1078,15 +1079,10 @@ function SidebarColumn({
         />
       ) : tasks.signedIn ? (
         // A signed-in account's head holds its workspace's place until the workspace is read, never naming the app as though it were one.
-        <WorkspaceSwitcherSkeleton
-          tasks={tasks}
-          newTask={{ onOpen: chosen(newTask) }}
-        />
+        <WorkspaceSwitcherSkeleton tasks={tasks} newTask={{ onOpen: chosen(newTask) }} />
       ) : (
         // New task stands at the app's head while signed out, so it is never out of reach.
-        <ProductIdentity
-          end={<NewTaskButton tasks={tasks} onNewTask={chosen(newTask)} />}
-        />
+        <ProductIdentity end={<NewTaskButton tasks={tasks} onNewTask={chosen(newTask)} />} />
       )}
 
       {/* One scroller for the pages' rows and every group, so a short column still leaves the agents room.
