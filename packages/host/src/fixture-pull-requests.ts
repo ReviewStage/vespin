@@ -1028,10 +1028,13 @@ export function fixtureGeneratedChapters(number: number): PullRequestChaptersAns
   return chaptersOf(number, toldFor(asked.merging.headSha));
 }
 
-/** The file of the ready pull request the member marked viewed, so Files changed draws one ticked. */
-const VIEWED_PATH = "docs/invitations.md";
+/** The files of the ready pull request the member marked viewed, so Files changed draws them ticked, and the chapter they make up, "Test and document it", counts viewed on the page's Chapters row. */
+const VIEWED_PATHS: ReadonlySet<string> = new Set([
+  "docs/invitations.md",
+  "test/invites/resend.test.ts",
+]);
 
-/** The member's viewed marks on the fixture's pull requests, as GitHub answers a read of them: one of the ready one's files viewed. */
+/** The member's viewed marks on the fixture's pull requests, as GitHub answers a read of them: two of the ready one's files viewed. */
 function viewedMarks(): ReadonlyMap<number, RepositoryPullRequestViewedAnswerView> {
   return new Map([
     [
@@ -1040,7 +1043,9 @@ function viewedMarks(): ReadonlyMap<number, RepositoryPullRequestViewedAnswerVie
         outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
         files: READY_FILES.map((file) => ({
           path: file.path,
-          state: file.path === VIEWED_PATH ? FILE_VIEWED_STATE.VIEWED : FILE_VIEWED_STATE.UNVIEWED,
+          state: VIEWED_PATHS.has(file.path)
+            ? FILE_VIEWED_STATE.VIEWED
+            : FILE_VIEWED_STATE.UNVIEWED,
         })),
       },
     ],
