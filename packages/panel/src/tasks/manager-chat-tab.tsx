@@ -53,7 +53,7 @@ import type {
   SendingMessage,
 } from "@repo/features/agent-view";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { type MessageReminder, threadMessageReminder } from "@repo/features/inbox-feed-model";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
@@ -146,6 +146,7 @@ import {
   useAgentApprovals,
   useApprovingSend,
 } from "./agent-approvals.js";
+import { AgentBootLine, bootLineOf } from "./agent-boot-line.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { BUTTON, type ComposerWords } from "./agent-composer.js";
 import { AgentComposerDock, boxTakesWords } from "./agent-composer-dock.js";
@@ -1439,9 +1440,14 @@ export function ManagerChatTab({
     phase,
   });
 
+  // A first launch under way, as while its workspace's drive is built, or failed, is said after the messages as an agent's log says it,
+  // its Retry offered where the reader may message the Manager; a turn's working line stands in its place once one runs.
+  const bootLine = workingLine === undefined ? bootLineOf(transcript.boot, undefined) : undefined;
+
   // What stands after the messages is drawn inside the last of them, as an agent's log draws it, so the run measures it with the row and keeps to it.
   const trailing =
     workingLine === undefined &&
+    bootLine === undefined &&
     asks.length === 0 &&
     ended === undefined &&
     endTrail === undefined ? null : (
@@ -1455,6 +1461,14 @@ export function ManagerChatTab({
               ))}
             </div>
           </ApprovalsProvider>
+        )}
+        {bootLine === undefined ? null : (
+          <AgentBootLine
+            line={bootLine}
+            machine={agent.machine ?? AGENT_MACHINE.VERCEL}
+            host={agent.mac}
+            retry={starter === undefined ? agent.id : undefined}
+          />
         )}
         {workingLine === undefined ? null : (
           <ChatWorkingLine
