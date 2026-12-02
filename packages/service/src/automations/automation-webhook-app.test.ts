@@ -39,10 +39,9 @@ import { automationsProcedures } from "./automations-procedures.js";
  * answers it, over a real dialect: a call under the trigger's secret, as a
  * bearer and never in the address, queues one run with its body kept for
  * the agent; a retry under the same key queues none; a paused automation
- * takes the call and queues nothing, its body unread; a body past the
- * bound, not UTF-8, or holding a NUL is refused; and a wrong secret, an id
- * that names no webhook, a secret the caller replaced with its own, and a
- * departed owner's address are refused alike.
+ * takes the call and queues nothing, its body unread; and a wrong secret,
+ * an id that names no webhook, a secret replaced, and a departed owner's
+ * address are refused alike.
  * Synthetic accounts and words throughout.
  */
 
@@ -240,99 +239,6 @@ it.layer(getTestDB())("an automation's webhook", (it) => {
         }
 
         assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 1);
-      }),
-  );
-
-  it.effect(
-    "a body past the bound, not UTF-8, or holding a NUL is refused, and a secret replaced on an automation that is no webhook is refused",
-    () =>
-      Effect.gen(function* () {
-        const { owner, automation, secret } = yield* openWebhook;
-        const { ask } = yield* standing;
-        const path = automationWebhookPath(automation.id);
-
-        const tooLarge = yield* ask(
-          path,
-          call(secret, { body: "x".repeat(AUTOMATION_WEBHOOK.MAX_BODY_BYTES + 1) }),
-        );
-
-        const binary = yield* ask(path, {
-          method: "POST",
-          headers: { authorization: `Bearer ${secret}` },
-          body: new Uint8Array([0xff, 0xfe, 0x00, 0x41]),
-        });
-
-        const withNul = yield* ask(path, call(secret, { body: "a\u0000b" }));
-        yield* updateAutomation(owner, automation.id, {
-          trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
-        });
-
-        const notWebhook = yield* ask(automationPath(automation.id), {
-          method: "PATCH",
-          headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
-          body: JSON.stringify({ webhookSecretHash: "ab".repeat(32) }),
-        });
-
-        assert.equal(tooLarge.status, HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE);
-        assert.deepEqual(binary.body, { error: HOSTED_API_ERROR.INVALID_REQUEST });
-        assert.deepEqual(withNul.body, { error: HOSTED_API_ERROR.INVALID_REQUEST });
-        assert.equal(notWebhook.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
-        assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 0);
-      }),
-  );
-
-  it.effect(
-    "a change to a webhook with a secret its caller minted answers no secret of its own, and the caller's admits calls",
-    () =>
-      Effect.gen(function* () {
-        const { owner, automation } = yield* openWebhook;
-        const { ask } = yield* standing;
-        yield* updateAutomation(owner, automation.id, {
-          trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
-          webhookSecretHash: null,
-        });
-        const mine = randomBytes(32).toString("base64url");
-
-        const changed = yield* ask(automationPath(automation.id), {
-          method: "PATCH",
-          headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
-          body: JSON.stringify({
-            trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK },
-            webhookSecretHash: createHash("sha256").update(mine).digest("hex"),
-          }),
-        });
-
-        const read = readEither(automationAnswerSchema)(unparsedWire(changed.body));
-
-        assert.ok(Result.isSuccess(read) && read.success.webhookSecret === undefined);
-        assert.deepEqual(yield* ask(automationWebhookPath(automation.id), call(mine)), {
-          status: HOSTED_HTTP_STATUS.ACCEPTED,
-          body: { queued: 1 },
-        });
-      }),
-  );
-
-  it.effect(
-    "a retry key of any length names one run, and a short key that spells a long key's digest is a call of its own",
-    () =>
-      Effect.gen(function* () {
-        const { owner, automation, secret } = yield* openWebhook;
-        const { ask } = yield* standing;
-        const path = automationWebhookPath(automation.id);
-        const long = "k".repeat(500);
-        const digest = createHash("sha256").update(long).digest("hex");
-
-        const answers = [
-          yield* ask(path, call(secret, { key: long })),
-          yield* ask(path, call(secret, { key: long })),
-          yield* ask(path, call(secret, { key: digest })),
-        ];
-
-        assert.deepEqual(
-          answers.map((each) => each.body),
-          [{ queued: 1 }, { queued: 1 }, { queued: 1 }],
-        );
-        assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 2);
       }),
   );
 

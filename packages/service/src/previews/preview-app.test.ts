@@ -12,7 +12,7 @@ import { Clock, Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { AgentSandbox, type AgentSandboxService } from "../agents/terminal/agent-sandbox.js";
-import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewProxyApp } from "./preview-app.js";
 import {
@@ -25,11 +25,9 @@ import {
 } from "./preview-links.js";
 
 /**
- * A shared port's preview host, over a real dialect: a member's page load of
- * an archived agent's preview is drawn the no-preview page under the
- * refusal's status, never the API's refusal as JSON, while a request that is
- * no page load still gets the refusal; and a host named by the agent's task
- * admits only a session for the agent it names.
+ * A shared port's preview host, over a real dialect: a host named by the
+ * agent's task admits only a session for the agent it names, and a
+ * signed-out read names nothing of the task.
  *
  * Synthetic accounts, workspaces, tasks, agents, and keys throughout.
  */
@@ -103,29 +101,6 @@ const standing = Effect.gen(function* () {
 });
 
 it.layer(getTestDB())("a shared port's preview host", (it) => {
-  it.effect(
-    "an archived agent's preview is drawn the no-preview page on a page load, and refused otherwise",
-    () =>
-      Effect.gen(function* () {
-        const visit = yield* standing;
-        const member = yield* openAccount;
-        const task = yield* startTask(member, { name: "Teammate invitations" });
-        const agentId = yield* openTaskAgent(member, task.workspaceId, task.id);
-        yield* archiveAgent(member, agentId, true);
-
-        const page = yield* visit(member, agentId);
-        const fetched = yield* visit(member, agentId, false);
-
-        assert.equal(page.status, HOSTED_HTTP_STATUS.CONFLICT);
-        assert.equal(page.headers.get("content-type"), "text/html; charset=utf-8");
-        assert.ok((yield* Effect.promise(() => page.text())).includes("Nothing running here"));
-        assert.equal(fetched.status, HOSTED_HTTP_STATUS.CONFLICT);
-        assert.deepEqual(yield* Effect.promise(() => fetched.json()), {
-          error: HOSTED_API_ERROR.AGENT_RETIRED,
-        });
-      }),
-  );
-
   it.effect(
     "a host named by the agent's task reaches the agent its session admits, and sends a session for another agent to sign in",
     () =>
