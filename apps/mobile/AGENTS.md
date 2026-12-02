@@ -29,6 +29,8 @@ Every command here runs from `apps/mobile`.
 | `scripts/simulator-bundle.sh <base .app> <output .app>` | Copy a simulator app built before with this checkout's JavaScript as its bundle, and the images it requires, signed ad hoc with the base's entitlements, naming the copy on its last line: a JavaScript change seen in a minute rather than a native build, over a base built from the same native sources, which `pnpm exec fingerprint fingerprint:generate --platform ios` hashes |
 | `scripts/simulator-screenshots.sh [--flows inbox,tasks] <app> <output> <simulator>...` | Install that app on each named simulator, pinned to an iOS version by an `@` where named so (`"iPad Pro 11-inch (M5)@26.5"`), run every flow under `maestro/` on it, or only those `--flows` names (`notification` for the notification flow), in the light appearance and the dark, with the screenshots under `<output>/<simulator slug>/<appearance>/`, and shut the simulator down |
 | `git diff --name-only origin/main... \| scripts/affected-flows.sh` | Name the flows a change runs, as the pull request's device check chooses them, comma-separated, saying why on standard error |
+| `git diff --name-only origin/main... \| scripts/affected-flows.sh --simulators` | Name the simulators those flows run on, as the device check chooses them, saying why on standard error |
+| `scripts/ios26-audit.sh <app>` | Fail where a binary of that app imports a SwiftUI, SwiftUICore or UIKit symbol strongly that iOS 26.5 does not export, as the device check's native build does |
 | `xcrun simctl io booted screenshot shot.png` | One screenshot of the booted simulator by hand |
 | `pnpm export:ios` | Bundle the app with Metro, as CI's Linux job does; it catches a module Hermes cannot resolve |
 | `pnpm typecheck`, `pnpm test:vitest` | The TypeScript and the logic tests |
@@ -74,17 +76,20 @@ Revyl or any other cloud device service, and never dispatch
   vitest tests, and `export:ios` on every pull request, through the same turbo
   tasks as every workspace. It is the pull request's only gate.
 - **macOS** (`.github/workflows/ios-simulators.yml`, on GitHub's `xcode-27`
-  image) runs on every pull request that touches `apps/mobile`,
+  image) runs on every pull request into `main` that touches `apps/mobile`,
   `packages/ui-native`, `packages/brand` (the icon and marks
   `app.config.ts` builds from), `patches` (pnpm's patches to the native
   libraries among others), or the workflow, and by hand, never from an
-  agent. On
+  agent. A pull request stacked on another's branch runs none until it
+  targets `main`, as it does once the one beneath it merges, and is checked
+  then. On
   a pull request it runs only the flows the change affects, which
   `scripts/affected-flows.sh` reads from the changed paths: a changed flow
   runs itself, a changed subflow every flow that runs it, and any other path
   the flows `maestro/affected-flows.json` gives it, or the map's few smoke
-  flows where the map leaves it out; past the map's limit, the smoke flows
-  and the changed flows alone. A path the map gives no flows, such as a
+  flows where the map leaves it out; past the map's limit, the smoke flows,
+  the changed flows, and an even sample of the rest by name up to the
+  limit, so a shared subflow still runs flows from across the app. A path the map gives no flows, such as a
   test or this file, runs none. By hand it runs every flow, or those its `flows` input
   names. It generates the native project and builds the Release simulator
   app once, or, where the app's native inputs hash as its base branch's do
@@ -92,12 +97,25 @@ Revyl or any other cloud device service, and never dispatch
   puts the checkout's JavaScript into it (`scripts/simulator-bundle.sh`), a
   few minutes in place of some thirty; a push to `main` that touches those
   inputs builds and keeps that app for a 90-day artifact where none of that
-  hash is kept yet. It then runs the flows on the iPhone 18 Pro, the iPhone Duo as it
-  boots, and the iPad Pro 11-inch (M5), each on iOS 27.2, each simulator
-  pinned to its runtime by an `@` after its name (`iPhone 18 Pro@27.2`),
-  which `scripts/simulator-screenshots.sh` takes. No iOS 26 lane runs
+  hash is kept yet. A native build is then held against what iOS 26.5's
+  SwiftUI, SwiftUICore and UIKit export (`scripts/ios26-audit.sh`, from the
+  lists under `scripts/ios26-exports/`), and fails, skipping the flows,
+  where a binary imports one of their symbols strongly that iOS 26.5 lacks,
+  since the app would stop at launch there. It then runs the flows on the
+  simulators the map's `simulators` names, each on iOS 27.2 and pinned to
+  its runtime by an `@` after its name (`iPhone 18 Pro@27.2`), which
+  `scripts/simulator-screenshots.sh` takes: on a pull request, the iPhone 18
+  Pro always, the iPad Pro 11-inch (M5) only where a changed path or a flow
+  the change runs is the iPad's (split views, the sidebar, the size class
+  and layout code, `ipad-` flows), the iPhone Duo as it boots only where one
+  is the Duo's (the fold and the tab rail, `duo-` flows), and all three
+  where a native input changed (`patches/`, Swift or Objective-C, a
+  podspec, a plist, an entitlement, `app.config.ts`), as
+  `scripts/affected-flows.sh --simulators` reads them; by hand, all three,
+  or those its `simulators` input names. A change only the iPad or the Duo
+  draws adds its paths to that simulator's in the map. No iOS 26 lane runs
   there: the image has no iOS 26 runtime, and the 26.5 one it downloads has
-  failed its first boot, so iOS 26 is checked on the Mac mini. Each simulator's flows are split
+  failed its first boot, so iOS 26's launches are checked on the Mac mini. Each simulator's flows are split
   into shards of at most 20, each shard a job of its own on its own runner,
   in parallel, and each shard's screenshots are uploaded as an artifact of
   its own, `mobile-screenshots-<simulator slug>-<shard>`, the slug ending in
