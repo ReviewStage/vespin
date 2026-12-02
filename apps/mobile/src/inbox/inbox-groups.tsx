@@ -387,6 +387,13 @@ export function useInboxGroupsRead(
   return held ?? own;
 }
 
+/** Whether `holder` is what `row` stands under: its task, or its agent where it stands on no task. */
+function holdsRow(holder: InboxAnyHolder, row: PlacedInboxRow): boolean {
+  return "task" in holder
+    ? holder.task.id === row.taskId
+    : row.taskId === null && holder.agent.id === row.agentId;
+}
+
 /**
  * The holder of the one thread `id` names, grouped as a screen's read of
  * `reach` groups it (`useInboxGroupsRead`), from its row as the kind's
@@ -394,14 +401,31 @@ export function useInboxGroupsRead(
  * drawn in its screen's first frame rather than once that screen's own read
  * of `reach` answers; nothing read where the phone keeps no Inbox on disk or
  * the collection holds no such row, as for a thread a link or a
- * notification opens that no list loaded.
+ * notification opens that no list loaded. Note that until the task list's
+ * rows of its holder are read for the screen, which a query of the kept
+ * list answers a moment after its first frame, the row stands under the
+ * holder the app's one read of what asks for attention already groups it
+ * under (`InboxAttentionProvider`), as the list the reader tapped drew it.
  */
 export function useInboxThreadRowRead(id: string | undefined, reach: InboxReach): InboxGroupsRead {
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
   const row = useInboxRow(told?.stored === true ? id : undefined);
   const rows = useMemo(() => (row === undefined ? undefined : [row]), [row]);
+  const own = useGroupsOfRows(undefined, rows === undefined ? undefined : reach, rows);
 
-  return useGroupsOfRows(undefined, rows === undefined ? undefined : reach, rows);
+  const drawn = useHeldValue(useContext(InboxAttention), (attention) =>
+    row === undefined
+      ? undefined
+      : attention.all.groups.find((group) => holdsRow(group.holder, row))?.holder,
+  );
+
+  return useMemo(() => {
+    if (row === undefined || drawn === undefined || own.listed.length > 0) return own;
+    // Note that the group is made apart from the list model's kept groups (`inboxGroup`), so the attention read's own group of the holder keeps its identity.
+    const groups: readonly InboxGroup<InboxAnyHolder>[] = [{ holder: drawn, items: [row] }];
+
+    return { groups, listed: groups, read: true };
+  }, [own, row, drawn]);
 }
 
 /**

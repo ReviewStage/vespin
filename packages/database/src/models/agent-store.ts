@@ -23,6 +23,8 @@ import {
   CONTEXT_WINDOW,
   type ContextWindow,
   contextWindowSchema,
+  MANAGER_ROLE,
+  type ManagerRole,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { automationFiringSchema } from "@repo/features/automation-wire";
@@ -229,6 +231,8 @@ export interface Agent {
   readonly kind: AgentKind;
   /** A Manager's face, picked as it is made (`manager-faces.ts`); null for a coder, and absent where a caller built the agent without it. */
   readonly face?: ManagerFace | null;
+  /** The part a Manager plays for one member (`MANAGER_ROLE`), a Chief of Staff; null for a shared Manager and a coder, and absent where a caller built the agent without it. */
+  readonly managerRole?: ManagerRole | null;
   readonly createdAt: Date;
   /** Where its runner runs: a Vercel Sandbox, or its starter's Mac; a Vercel Sandbox where unsaid. */
   readonly machine?: AgentMachineKind;
@@ -408,6 +412,7 @@ const AGENT_COLUMNS = {
   githubAccess: agentTable.githubAccess,
   kind: agentTable.kind,
   face: agentTable.face,
+  managerRole: agentTable.managerRole,
   createdAt: agentTable.createdAt,
   machine: agentTable.machine,
   deviceId: agentTable.deviceId,
@@ -453,6 +458,7 @@ const AGENT_LINE_COLUMNS = {
   githubAccess: agentTable.githubAccess,
   kind: agentTable.kind,
   face: agentTable.face,
+  managerRole: agentTable.managerRole,
   createdAt: agentTable.createdAt,
   machine: agentTable.machine,
   deviceId: agentTable.deviceId,
@@ -561,6 +567,7 @@ const AgentRowSchema = Schema.Struct({
   githubAccess: Schema.Literals(Object.values(GITHUB_ACCESS)),
   kind: Schema.Literals(Object.values(AGENT_KIND)),
   face: Schema.NullOr(managerFaceSchema),
+  managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
   createdAt: InstantColumnSchema,
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
   deviceId: Schema.NullOr(Schema.String),

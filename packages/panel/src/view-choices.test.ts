@@ -151,6 +151,36 @@ test("a change made before the account's choices are read writes nothing until t
   expect(sort().value).toBe(MANAGER_SORT.NAME);
 });
 
+test("a change made over the choices the device kept writes nothing until the service answers, then is laid over its answer", async () => {
+  fakeActPort({});
+
+  // The device kept Name from an earlier launch; another device has since chosen Recent activity.
+  const sortedBy = (value: ManagerSort) => [
+    {
+      id: "0a1b2c3d-0000-4000-8000-0000000000f1",
+      key: VIEW_CHOICE_KEY.MANAGER_SORT,
+      workspaceId: WORKSPACE_ID,
+      value,
+    },
+  ];
+
+  const early = keepViewChoices(sortedBy(MANAGER_SORT.NAME), { kept: true });
+  const sort = drawSort();
+  await settleQueries();
+  expect(sort().value).toBe(MANAGER_SORT.NAME);
+
+  const toggled = (standing: string) =>
+    standing === MANAGER_SORT.RECENT_ACTIVITY ? MANAGER_SORT.CREATED : MANAGER_SORT.RECENT_ACTIVITY;
+
+  act(() => sort().change(toggled));
+  await settleQueries();
+  expect(early).toEqual([]);
+
+  const written = keepViewChoices(sortedBy(MANAGER_SORT.RECENT_ACTIVITY));
+  await settleQueries();
+  expect(written.map(({ value }) => value)).toEqual([MANAGER_SORT.CREATED]);
+});
+
 test("a surface moved to another workspace moves that workspace's kept choice up too", async () => {
   const written = keepViewChoices();
 

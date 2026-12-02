@@ -541,14 +541,10 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   const own = useInboxGroupsRead(undefined, reach);
   const keyed = useInboxThreadRowRead(id, reach);
 
-  // Note that the thread's row as the kind's collection holds it now is drawn until the screen's own read of the kept rows answers, so a thread a list drew stands in its push's first frame; only that read answering says what the feed holds (`rowsRead`).
-  const keyedHolds = useMemo(
-    () =>
-      id !== undefined && keyed.listed.some((group) => group.items.some((item) => item.id === id)),
-    [keyed.listed, id],
-  );
-
-  const read = !own.read && keyedHolds ? keyed : own;
+  // Note that the thread's row as the kind's collection holds it now is drawn until the screen's own read of the kept rows groups it, so a thread a list drew stands in its push's first frame and never gives way to not drawn while that read's rows are read but its holder is not yet; only that read answering says what the feed holds (`rowsRead`).
+  const keyedHolds = useMemo(() => listsThread(keyed.listed, id), [keyed.listed, id]);
+  const ownHolds = useMemo(() => listsThread(own.listed, id), [own.listed, id]);
+  const read = !ownHolds && keyedHolds ? keyed : own;
   const wholeRead = useInboxWholeGroupsIn(undefined, reach);
   const messages = useThreadMessages(id);
   const stored = told?.stored === true;
@@ -663,6 +659,14 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   };
 
   return { listed, readerId, feed, retry };
+}
+
+/** Whether `groups` list the thread `id` names; never where none is named. */
+function listsThread(
+  groups: readonly { readonly items: readonly { readonly id: string }[] }[],
+  id: string | undefined,
+): boolean {
+  return id !== undefined && groups.some((group) => group.items.some((item) => item.id === id));
 }
 
 /** No word typed. */

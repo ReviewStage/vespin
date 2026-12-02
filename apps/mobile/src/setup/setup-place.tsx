@@ -21,6 +21,7 @@ import {
   useContext,
   useEffect,
   useRef,
+  useState,
 } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -36,8 +37,14 @@ export const SETUP_STEP_ROUTE = "/setup/[step]";
 /** The route New task opens on once setup lets the app in. */
 const START_TASK_ROUTE = "/start-task";
 
-/** The place last written, shared by every step of setup's stack. */
-const WrittenPlace = createContext<RefObject<SetupPlace | undefined> | undefined>(undefined);
+/** The place last written, shared by every step of setup's stack, and whether this launch moved it. */
+interface WrittenPlaceRefs {
+  readonly written: RefObject<SetupPlace | undefined>;
+  /** Whether a step of this launch moved the place, so a live place read after it never takes its step away. */
+  readonly movedHere: RefObject<boolean>;
+}
+
+const WrittenPlace = createContext<WrittenPlaceRefs | undefined>(undefined);
 
 /**
  * Whether setup's Finish asked for New task once the app stands, which the
@@ -69,11 +76,12 @@ export interface SetupPlaceRead {
 export function SetupPlaceProvider({ children }: { readonly children: ReactNode }) {
   const stored = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data?.setupPlace;
   const written = useRef<SetupPlace | undefined>(undefined);
+  const movedHere = useRef(false);
   useEffect(() => {
     written.current = setupPlaceFrom(stored);
   }, [stored]);
 
-  return <WrittenPlace.Provider value={written}>{children}</WrittenPlace.Provider>;
+  return <WrittenPlace.Provider value={{ written, movedHere }}>{children}</WrittenPlace.Provider>;
 }
 
 /**
@@ -84,13 +92,14 @@ export function SetupPlaceProvider({ children }: { readonly children: ReactNode 
  * and nothing written unasked may then put back another device's.
  */
 export function useSetupPlace(): SetupPlaceRead {
-  const written = useContext(WrittenPlace);
+  const refs = useContext(WrittenPlace);
   const acts = useHostActs();
   const write = useWrite();
   const stored = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data?.setupPlace;
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
 
-  if (written === undefined) throw new Error("A setup step stood outside setup's stack.");
+  if (refs === undefined) throw new Error("A setup step stood outside setup's stack.");
+  const { written, movedHere } = refs;
 
   const invited = workspaces.some((workspace) => workspace.personal !== true);
   const place = setupPlaceFrom(stored) ?? (invited ? INVITED_START : SETUP_START);
@@ -98,6 +107,7 @@ export function useSetupPlace(): SetupPlaceRead {
   const move = (change: Partial<SetupPlace>) => {
     const next = { ...(written.current ?? place), ...change };
     written.current = next;
+    movedHere.current = true;
     void write(
       () =>
         acts[ACT_KIND.SETTING_UPDATE]({
@@ -119,6 +129,31 @@ export function useSetupPlace(): SetupPlaceRead {
       if ((written.current ?? place).at !== at) move({ at });
     },
   };
+}
+
+/**
+ * Moves the step `step`'s screen shows to the one the account's place stands
+ * at, once, as the account's preferences are first read this launch, where
+ * the screen stood on the place the phone kept and nothing of this launch
+ * moved it since: another device may have moved setup on meanwhile, and a
+ * Continue from the kept step would write over it.
+ */
+export function useLivePlace(step: SetupStep): void {
+  const router = useRouter();
+  const refs = useContext(WrittenPlace);
+  const read = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data?.accountRead;
+  const accountRead = read === true;
+  const [readAtFirst] = useState(accountRead);
+  const { steps, at } = useSetupPlace();
+  const live = steps[at];
+
+  useEffect(() => {
+    if (readAtFirst || !accountRead || refs?.movedHere.current === true) return;
+
+    if (live !== undefined && live !== step) {
+      router.replace({ pathname: SETUP_STEP_ROUTE, params: { step: live } });
+    }
+  }, [readAtFirst, accountRead, refs, live, step, router]);
 }
 
 /** Asks for New task once setup lets the app in. */

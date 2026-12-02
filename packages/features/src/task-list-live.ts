@@ -33,6 +33,7 @@ import {
   agentSummarySchema,
   CONTEXT_WINDOW,
   type ListedAgent,
+  MANAGER_ROLE,
   NATIVE_AGENT_RUNTIMES,
   PULL_REQUEST_STATE,
   pullRequestAuthorOf,
@@ -236,6 +237,8 @@ const agentLiveRowSchema = EffectSchema.Struct({
   saidAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   /** A Manager's face (`@repo/features/manager-face`); null for a coder, and absent from a statement before it was carried. */
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
+  /** The part a Manager plays for one member (`MANAGER_ROLE`), a word this build does not know read as none; null for a shared Manager and a coder, and absent from a statement before it was carried. */
+  managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   createdAt: countedNumber,
   turnId: EffectSchema.NullOr(EffectSchema.String),
   turnStatus: EffectSchema.NullOr(EffectSchema.String),
@@ -969,6 +972,7 @@ function agentSummaryOf(
   );
 
   const mac = macOf(row);
+  const managerRole = Object.values(MANAGER_ROLE).find((each) => each === row.managerRole);
 
   const owner = agentOwnerOf({
     taskId: row.taskId,
@@ -1000,6 +1004,7 @@ function agentSummaryOf(
     ...(row.kind === AGENT_KIND.MANAGER && row.saidAt !== undefined && row.saidAt !== null
       ? { saidAt: row.saidAt }
       : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && managerRole !== undefined ? { managerRole } : undefined),
     ...(row.machine === AGENT_MACHINE.DEVICE
       ? { machine: AGENT_MACHINE.DEVICE }
       : { sandboxVcpus: row.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),

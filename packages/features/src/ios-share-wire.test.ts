@@ -1,14 +1,20 @@
 import { expect, test } from "vitest";
 import { CLIENT_PLATFORM } from "./client-identity.js";
-import { shareDraftOf, shareSnapshotOf } from "./ios-share-wire.js";
+import {
+  SHARE_DESTINATION_KIND,
+  shareDraftOf,
+  shareSnapshotOf,
+  snapshotDestinationsOf,
+} from "./ios-share-wire.js";
 import { TASK_STATUS, type TaskSummary } from "./task-wire.js";
 import { WORKSPACE_ROLE, type Workspace } from "./workspace-wire.js";
 
 /**
  * ios-share-wire.test.ts -- the share sheet offers a workspace only the
  * repositories its GitHub reaches, the newest the account worked in first,
- * and the app opens New task only on a draft kept under the account signed
- * in. Synthetic ids throughout.
+ * the app opens New task only on a draft kept under the account signed in,
+ * and its share page draws the places the snapshot last named only for the
+ * account it was written for. Synthetic ids throughout.
  */
 
 const ACME: Workspace = {
@@ -64,4 +70,26 @@ test("a draft names its pictures only by the files the share sheet keeps them in
     "share-draft-picture-1.jpg",
   ]);
   expect(shareDraftOf(kept(["../Library/token.json"]), "user-ada")).toBeUndefined();
+});
+
+test("the share page draws the places the last snapshot named only for the account it was written for", () => {
+  const places = {
+    workspaceId: ACME.id,
+    rows: [
+      {
+        kind: SHARE_DESTINATION_KIND.TASK,
+        id: "task-1",
+        name: "Task 1",
+        status: TASK_STATUS.TODO,
+        at: 1,
+      },
+    ],
+  };
+
+  const written = JSON.stringify(
+    shareSnapshotOf("user-ada", ACME.id, [ACME], [], () => undefined, SERVICE, places),
+  );
+
+  expect(snapshotDestinationsOf(written, "user-ada")).toEqual(places);
+  expect(snapshotDestinationsOf(written, "user-grace")).toBeUndefined();
 });

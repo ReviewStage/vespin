@@ -366,6 +366,19 @@ type StartSkills = {
   readonly onPick: (name: string) => void;
 };
 
+/**
+ * How a start page stands its capsules: `DOCKED` on the keyboard under a
+ * page that fills its window or sheet, as on an iPhone and New agent's
+ * whole window; or `FITTED`, right under the words at the sheet's top, as
+ * an iPad's form sheet stands New task.
+ */
+export const START_LAYOUT = {
+  DOCKED: "docked",
+  FITTED: "fitted",
+} as const;
+
+type StartLayout = (typeof START_LAYOUT)[keyof typeof START_LAYOUT];
+
 type StartPageProps = {
   /** The line at the page's head, such as who suggested the words; none for a draft of the member's own. */
   readonly title?: string | undefined;
@@ -469,48 +482,112 @@ function StartSheetPage(props: StartPageProps) {
   );
 }
 
-/**
- * What stands docked on the keyboard under a start's words: what a `/`
- * being typed offers, in a glass of its own as a composer's head
- * offers it, scrolling past its share of the room over the keyboard
- * (`BarHead`); and under it the + and the capsules (`DockedTools`).
- */
-function StartDock(props: StartPageProps) {
-  const { skills, add, chips, dictation, onTalk, words, testIds } = props;
+/** What a `/` being typed offers, its skills; none while none is being typed. Note that what an `@` offers stands in the field's own native list over its words (`ComposerPills`' `offer`), so it stands nowhere here. */
+function startOffer({ skills }: StartPageProps): ReactNode {
+  if (skills === undefined) return undefined;
 
-  // Note that what an `@` offers stands in the field's own native list over its words (`ComposerPills`' `offer`), so only a `/`'s skills stand here.
-  const offer =
-    skills === undefined ? undefined : (
-      <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />
-    );
+  return <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />;
+}
+
+/**
+ * What stands under a start's words: what a `/` being typed
+ * offers, in a glass of its own as a composer's head offers it, scrolling
+ * past its share of the room over the keyboard (`BarHead`); and under it
+ * the + and the capsules (`DockedTools`), in from the column's edges as the
+ * words are.
+ */
+function StartTools(props: StartPageProps) {
+  const { add, chips, dictation, onTalk, words, testIds } = props;
+  const offer = startOffer(props);
 
   return (
-    <DockedRow>
-      <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
-        {offer === undefined ? null : (
+    <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
+      {offer === undefined ? null : (
+        <VStack
+          alignment="leading"
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            padding({ all: BAR_EDGE }),
+            ...BAR_GLASS,
+            padding({ horizontal: BAR_MARGIN }),
+          ]}
+        >
+          <BarHead>{offer}</BarHead>
+        </VStack>
+      )}
+      <DockedTools
+        addMenu={add.menu}
+        onAdd={add.onAdd}
+        tools={chips}
+        dictation={dictation}
+        // Note that Talk stands only while the field holds nothing, as the pill's round turns to Send under the first word, since words typed are started on with Start.
+        onTalk={words.words.trim() === "" ? onTalk : undefined}
+        addTestId={testIds.add}
+      />
+    </VStack>
+  );
+}
+
+/**
+ * The page fitted to its sheet, as an iPad's form sheet stands New task
+ * (STAG-8051, Dec 1, 2026): the head, the words and the capsules stand
+ * together under the sheet's bar, the capsules right under the words rather
+ * than docked on the keyboard at the foot of a tall, empty sheet, as Mail's
+ * compose stands its fields at its top; the room under them is the sheet's
+ * ground, and a drag on the page lowers the keyboard, as a docked page's
+ * does. Note that iPadOS 27 keeps a regular window's form sheet at its own
+ * size whatever detent it is handed, and a content-sized one
+ * (`fitToContents`) laid the sheet's own stack out at no height, so the
+ * sheet keeps the system's form-sheet size (STAG-8051's iPad run, Dec 2).
+ * Note that the head, the field and the capsules keep one column whatever
+ * comes and goes among them, so nothing draws the field anew and lets go of
+ * the keyboard.
+ */
+function StartFittedPage(props: StartPageProps) {
+  const { title, head, words, notes, pills, testIds, onDropPictures } = props;
+  const colors = useColors();
+  const muted = [font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)];
+
+  return (
+    <Host style={{ flex: 1, backgroundColor: colors.GROUND }} modifiers={[tint(colors.TEXT)]}>
+      <Scroll bar={SCROLL_BAR.APART} modifiers={[scrollDismissesKeyboard("immediately")]}>
+        <VStack
+          alignment="leading"
+          spacing={SPACE.ROW}
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            padding({ top: SPACE.ROW, bottom: SPACE.EDGE }),
+            ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
+          ]}
+        >
           <VStack
             alignment="leading"
-            modifiers={[
-              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-              padding({ all: BAR_EDGE }),
-              ...BAR_GLASS,
-              padding({ horizontal: BAR_MARGIN }),
-            ]}
+            spacing={SPACE.ROW}
+            modifiers={[padding({ horizontal: SPACE.EDGE })]}
           >
-            <BarHead>{offer}</BarHead>
+            <VStack alignment="leading" spacing={SPACE.ROW}>
+              {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
+              {head}
+            </VStack>
+            <ComposerPageField
+              placeholder={words.placeholder}
+              words={words.words}
+              onWords={words.onWords}
+              onLongPaste={words.onLongPaste}
+              pills={pills}
+              autoFocus
+              testId={testIds.field}
+              onSend={props.onStart}
+              sendAsk={props.startAsk}
+            />
+            {notes.map((note) => (
+              <StartNote key={note} words={note} />
+            ))}
           </VStack>
-        )}
-        <DockedTools
-          addMenu={add.menu}
-          onAdd={add.onAdd}
-          tools={chips}
-          dictation={dictation}
-          // Note that Talk stands only while the field holds nothing, as the pill's round turns to Send under the first word, since words typed are started on with Start.
-          onTalk={words.words.trim() === "" ? onTalk : undefined}
-          addTestId={testIds.add}
-        />
-      </VStack>
-    </DockedRow>
+          <StartTools {...props} />
+        </VStack>
+      </Scroll>
+    </Host>
   );
 }
 
@@ -524,12 +601,23 @@ function StartDock(props: StartPageProps) {
  * capsules saying where and how the work starts, each the system's glass
  * capsule (`MenuChip`'s `DOCK` look), then Dictate and Talk. The skills a
  * `/` offers and what an `@` offers stand docked over them; what a start
- * said stands under the words.
+ * said stands under the words. A page `FITTED` to its sheet stands the
+ * capsules right under the words at its top instead (`StartFittedPage`).
  */
-export function StartPage(props: StartPageProps) {
+export function StartPage(props: StartPageProps & { readonly layout?: StartLayout | undefined }) {
+  const { layout = START_LAYOUT.DOCKED, ...page } = props;
+
+  if (layout === START_LAYOUT.FITTED) return <StartFittedPage {...page} />;
+
   return (
-    <GlassDock bar={<StartDock {...props} />}>
-      <StartSheetPage {...props} />
+    <GlassDock
+      bar={
+        <DockedRow>
+          <StartTools {...page} />
+        </DockedRow>
+      }
+    >
+      <StartSheetPage {...page} />
     </GlassDock>
   );
 }

@@ -39,7 +39,7 @@ import type { ListedAgent } from "@repo/features/agent-wire";
 import type { ListedPullRequest, TaskPullRequests, TaskSummary } from "@repo/features/task-wire";
 import type { TaskListParts } from "@repo/features/tasks-view";
 import { keepIdentity } from "@repo/wire";
-import { type Collection, type CollectionConfig, createCollection } from "@tanstack/db";
+import { BasicIndex, type Collection, type CollectionConfig, createCollection } from "@tanstack/db";
 import type { TaskListDelivery, TaskListPartMoved } from "./app-state.js";
 
 /** One row a change writes, and whether the part held it before. */
@@ -275,6 +275,16 @@ export interface TaskListFollowing {
   readonly deliver: (delivery: TaskListDelivery) => void;
   /** Says a document could not be written; the rows held stay, and the next write clears it. */
   readonly trouble: (cause: unknown) => void;
+  /**
+   * Builds the indexes a task's page reads by, once: the tasks by id and by
+   * parent, and the agents by task. Note that its window and its agents'
+   * otherwise read every row of the account, about 12 ms each at 3,240
+   * tasks and 5,400 agents (Node, JIT off) against about 1.5 ms by the
+   * indexes; building them costs about 30 ms over a list that size, so the
+   * app asks for them when nothing else is under way rather than as the
+   * list is laid, which they would slow by twice that.
+   */
+  readonly index: () => void;
   /** Stops every collection's sync. */
   readonly stop: () => void;
 }
@@ -283,6 +293,8 @@ export interface TaskListFollowing {
 export function taskListFollowing(): TaskListFollowing {
   let version = -1;
   let laid = false;
+  /** Whether the indexes a task's page reads by are built (`index`). */
+  let indexed = false;
   /** The moved rows heard before any whole list was laid, in order. */
   let early: TaskListDelivery[] = [];
 
@@ -370,6 +382,14 @@ export function taskListFollowing(): TaskListFollowing {
     },
     trouble: (cause) => {
       for (const feed of Object.values(feeds)) feed.trouble(cause);
+    },
+    index: () => {
+      if (indexed) return;
+      indexed = true;
+      // Note that the page's `or` (`TASK_WINDOW.PAGE`) loads by an index only where each of its fields has one, a row's own id among them.
+      collections.tasks.createIndex((task) => task.id, { indexType: BasicIndex });
+      collections.tasks.createIndex((task) => task.parentTaskId, { indexType: BasicIndex });
+      collections.agents.createIndex((agent) => agent.taskId, { indexType: BasicIndex });
     },
     stop: () => {
       // Note that the live queries reading the collections are cleaned up with them, since the follow stops only as the window, the app, or its account goes, and `cleanup()` alone rejects while one reads a collection (`@tanstack/db` 1.0's `Collection.cleanup` documents `dependents` for this).

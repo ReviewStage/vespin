@@ -154,12 +154,11 @@ type HostAssemblyRequirements =
  */
 function keptModelsOf(settings: SettingsComposer): KeptModels {
   return {
-    read: (userId) =>
-      settings.store.keptModels(userId).pipe(
-        Effect.map(Option.fromUndefinedOr),
-        Effect.orElseSucceed(() => Option.none()),
-      ),
+    loaded: (userId) =>
+      settings.store.keptModels(userId).pipe(Effect.orElseSucceed(() => undefined)),
     keep: (userId, answer) => Effect.ignore(settings.store.keepModels(userId, answer)),
+    // Note that the models are the account's own, which no refusal takes away, and the settings file lets them go at sign-out.
+    forget: () => Effect.void,
   };
 }
 
@@ -563,6 +562,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         kept,
         focus,
         keptModels: keptModelsOf(settings),
+        held: local?.held,
         reader: () => {
           const signedIn = account.session.snapshot();
 
@@ -622,6 +622,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         modelsMoved: agents.modelsMoved,
         repositoriesMoved: tasks.repositoriesMoved,
+        held: local?.held,
       }),
     );
 
@@ -855,6 +856,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         // Note that where the platform keeps the Inbox on disk, as the iPhone does, its follow opens first, so its kept rows draw and its catch-up goes out behind no other concern, a step that never ends among them; a host keeping it whole opens it with the agents, after the tasks its kept holders are written from.
         if (local?.keepsCollections === true) yield* agents.openInbox;
 
+        // Note that the small kept lists are laid before the task list stands, which reads every kept task, so the switcher, the sidebar, Search, and the Tasks tab's view draw from the device rather than waiting on it.
+        yield* workspaces.laid;
+        yield* accountAsks.laid;
+        yield* automations.open;
         yield* tasks.open;
         yield* passed(GATE_STEP.TASKS);
         yield* workspaces.open;
@@ -862,7 +867,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* agents.open;
         yield* passed(GATE_STEP.AGENTS);
         yield* accountAsks.open;
-        yield* automations.open;
         yield* integrations.open;
         yield* installedSkills.open;
         yield* passed(GATE_STEP.OPEN);

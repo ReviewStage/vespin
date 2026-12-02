@@ -128,6 +128,7 @@ import {
   agentDefaultWritten,
   chaptersProviderWritten,
   heldAccountPreferences,
+  keptAccountPreferences,
 } from "./account-preferences-follow.js";
 import { type AgentQueues, agentQueues, type OutboxSends } from "./agent-queue-writes.js";
 import {
@@ -156,6 +157,7 @@ import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
+import type { HeldKept, HeldKeptStore } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -220,8 +222,10 @@ import {
   HELD_BYTES_EACH,
   HELD_TRANSCRIPTS,
   heldTranscript,
+  keptTranscripts,
   type TranscriptFollows,
   TranscriptKey,
+  transcriptDenied,
   transcriptFollows,
   windowsPage,
   withOlderPage,
@@ -354,14 +358,10 @@ export type PullRequestClient = Pick<
 /**
  * The models the service last answered the account signed in, kept where
  * the host keeps that account's settings, so a launch draws the model and
- * Runs on pickers as they last stood while the service is asked again.
+ * Runs on pickers as they last stood while the service is asked again; a
+ * held read's kept answers (`heldSlice`'s `kept`), keyed by the account.
  */
-export interface KeptModels {
-  /** The models kept for `userId`, where that is who is signed in; none otherwise, or where none could be read. */
-  readonly read: (userId: string) => Effect.Effect<Option.Option<ModelsAnswer>>;
-  /** Keeps what the service answered `userId` in place of what was kept. */
-  readonly keep: (userId: string, answer: ModelsAnswer) => Effect.Effect<void>;
-}
+export type KeptModels = HeldKept<string, ModelsAnswer>;
 
 export interface AgentsDependencies extends AccountGateDependencies {
   kernel: Pick<HostKernel, "emit" | "now"> & AccountGateDependencies["kernel"];
@@ -378,6 +378,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   focus: WindowFocus;
   /** The models last answered the account signed in, kept across a launch (`KeptModels`); none keeps nothing, so a launch draws them once the service answers. */
   keptModels?: KeptModels;
+  /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`), each Manager's chat a window opened among them; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
   /** The member signed in now, as an answer or a close drawn before the service says how it stands names them; none where nobody is. */
   reader?: () => InboxReader | undefined;
   /** How the platform keeps the Inbox's items in the pool: lean, beside their messages, where it keeps collections on disk, as the iPhone does; whole where none is said. */
@@ -638,6 +640,8 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_TRANSCRIPT),
       pause: true,
       budget: { reads: HELD_TRANSCRIPTS, bytes: HELD_BYTES, bytesEach: HELD_BYTES_EACH },
+      kept: dependencies.held === undefined ? undefined : keptTranscripts(dependencies.held),
+      denied: transcriptDenied,
     });
 
     const accountWide = accountWideReads();
@@ -735,6 +739,7 @@ export function composeAgents(
       gate,
       now: dependencies.kernel.now,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_FOLLOW),
+      held: dependencies.held,
     });
 
     const managerThreads = yield* heldManagerThreads({
@@ -795,6 +800,7 @@ export function composeAgents(
       pool: dependencies.pool,
       tell: (held: AppAccountPreferences) =>
         dependencies.kernel.emit(GATEWAY_EVENT.ACCOUNT_PREFERENCES_CHANGED, carried(held)),
+      kept: dependencies.held === undefined ? undefined : keptAccountPreferences(dependencies.held),
     });
 
     // Note that the row is held for the session rather than by a window, so the read stands until the session's reads close.
@@ -968,30 +974,24 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
     });
 
-    const { keptModels } = dependencies;
-
-    /** The models the service answered `userId`, kept where the account that asked is still the one signed in. */
-    const modelsAsked = (userId: string) =>
-      Effect.gen(function* () {
-        const answer = yield* asked(client.models());
-
-        if ("failure" in answer) return Option.none();
-
-        if (keptModels !== undefined && accountId() === userId) {
-          yield* keptModels.keep(userId, answer);
-        }
-
-        return Option.some(answer);
-      });
+    /** The models the service answers, asked anew each time. */
+    const modelsAsked = Effect.suspend(() =>
+      Effect.map(asked(client.models()), (answer) =>
+        "failure" in answer ? Option.none() : Option.some(answer),
+      ),
+    );
 
     const models = yield* heldFetch<typeof LIVE_READ.MODELS, string>({
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
       focus,
-      fetch: (userId) =>
-        userId === accountId() ? modelsAsked(userId) : Effect.succeed(Option.none()),
-      kept: keptModels?.read,
+      fetch: (userId) => (userId === accountId() ? modelsAsked : Effect.succeed(Option.none())),
+      // Note that the models are kept where every window of the account keeps them, as the web's tabs share the settings file, so each answer is kept in the order it came.
+      kept:
+        dependencies.keptModels === undefined
+          ? undefined
+          : { ...dependencies.keptModels, shared: true },
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_MODELS_FOLLOW),
     });
 
@@ -1431,6 +1431,9 @@ function composed(
 
         if (!("deleted" in answer)) return { refused: answer };
         yield* kept.forget(keptOfAgent(agentId));
+        // Note that what the device kept of the agent's transcript and chat goes with it, so a link to it never draws the messages deleted.
+        yield* transcriptSlice.forget(new TranscriptKey({ agentId, callId: undefined }));
+        yield* managerChats.forget(agentId);
 
         return { answer, txid: answer.txid };
       }),
@@ -2111,10 +2114,6 @@ function composed(
     yield* origins.open;
     yield* managerChats.open;
     yield* managerThreadsHold.open;
-    // Note that the models last kept are laid before any window holds them, so a launch's first picker draws them while they are asked again.
-    const userId = dependencies.accountId();
-
-    if (userId !== undefined) yield* models.seed(userId);
     yield* modelsHold.open;
     yield* tools.open;
     yield* parts.open;

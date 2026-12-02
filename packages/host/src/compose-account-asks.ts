@@ -65,6 +65,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
@@ -144,6 +145,8 @@ export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly modelsMoved: Effect.Effect<void>;
   /** Every workspace's repositories the windows hold asked again, as a token saved or removed moves them, answering once each has landed (`TasksComposer.repositoriesMoved`); none asks nothing. */
   readonly repositoriesMoved?: Effect.Effect<void>;
+  /** Where the held reads that keep their last answer across a launch keep it, the view choices among them; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
 }
 
 /** The agents' acts this composer answers: a host removed, a host's pairing read, approved, or denied, and the apps the account's machines always allow read. */
@@ -174,7 +177,9 @@ type AccountAsksActs = HostActTable<typeof ACCOUNT_ASK_ACTS> &
 export interface AccountAsksComposer extends Composer {
   /** The account's own asks and the hosts', answered directly as the panel's port asks them. */
   readonly acts: AccountAsksActs;
-  /** The holds taken anew under the account signed in, as the gate opening asks. */
+  /** The view choices' hold taken anew under the account signed in, their kept answer laid, as the gate opening asks before the task list stands, since its tree is grouped by one. */
+  readonly laid: Effect.Effect<void>;
+  /** Every other hold taken anew under the account signed in, as the gate opening asks. */
   readonly open: Effect.Effect<void>;
   /** Every read held let go, as a sign-out lets them go. */
   readonly reset: Effect.Effect<void>;
@@ -308,6 +313,7 @@ function liveFollows(
       gate,
       pool,
       tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.VIEW_CHOICES_FOLLOW),
+      held: dependencies.held,
     });
 
     return {
@@ -799,6 +805,7 @@ export function composeAccountAsks(
         (yield* Semaphore.make(1)).withPermits(1),
       ),
       lifetime: Effect.void,
+      laid: viewChoicesHold.open,
       // Note that the beats, the hosts, the machines, the keys, and the token are held anew under whoever signed in, in place of the hold before, rather than followed again under the account they were held for.
       open: Effect.gen(function* () {
         yield* memories.open;
@@ -806,7 +813,6 @@ export function composeAccountAsks(
         yield* hostsHold.open;
         yield* machinesHold.open;
         yield* machineAsksHold.open;
-        yield* viewChoicesHold.open;
         yield* keysHold.open;
         yield* tokenHold.open;
         yield* commandsHold.open;

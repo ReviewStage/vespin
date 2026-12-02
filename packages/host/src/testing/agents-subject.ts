@@ -100,6 +100,7 @@ import {
   type PullRequestClient,
 } from "../compose-agents.js";
 import { type LoopStallsSeam, PlatformLoopStalls } from "../effect/seams.js";
+import type { HeldKeptStore } from "../held-kept.js";
 import type { InboxKeeping } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import type { KeptWords } from "../kept-words.js";
@@ -296,7 +297,10 @@ function fakeService() {
     scope: polledLive(SCOPE_PARTS),
     account: polledLive(ACCOUNT_PARTS),
     items: polledLive<(typeof ITEMS_PARTS)[number], typeof LIVE_SIGNED_OUT>(ITEMS_PARTS),
-    memories: polledLive(MEMORIES_PARTS),
+    // A workspace's memories, which the service may refuse for good, as it does a workspace the account left.
+    memories: polledLive<(typeof MEMORIES_PARTS)[number], { readonly failure: string }>(
+      MEMORIES_PARTS,
+    ),
     origin: polledLive(["origin"]),
     // A Manager's chat: its newest page, followed; and the older page a read before a `seq` is answered at once, whatever `seq` it names.
     managerChat: polledLive<"messages", { readonly failure: string; readonly cause: FailureFacts }>(
@@ -335,6 +339,9 @@ function fakeService() {
   // Each page read at once, in turn; the last stands once the others are read.
   let pagesNow: readonly (TranscriptNowAnswer | { readonly failure: "unanswered" })[] = [];
   let pageGate: Effect.Effect<void> = Effect.void;
+  let newestGate: Effect.Effect<void> = Effect.void;
+  /** What a write of the account's default waits on before the service answers it; nothing from the start. */
+  let defaultGate: Effect.Effect<void> = Effect.void;
 
   // The newest page, as the follow opens with it; none answers one with something on it.
   let newestPage:
@@ -491,11 +498,14 @@ function fakeService() {
         ),
       ),
     writeDefault: (choice) =>
-      Effect.sync(() => {
-        asked.push(`default:${choice.model}:${choice.effort}`);
+      Effect.andThen(
+        Effect.suspend(() => defaultGate),
+        Effect.sync(() => {
+          asked.push(`default:${choice.model}:${choice.effort}`);
 
-        return { choice };
-      }),
+          return { choice };
+        }),
+      ),
     writeChaptersProvider: (provider) =>
       Effect.sync(() => {
         asked.push(`chapters-provider:${provider}`);
@@ -668,20 +678,23 @@ function fakeService() {
         }),
       ),
     messagesNewest: (agentId, callId, cut) =>
-      Effect.sync(() => {
-        asked.push(
-          (callId === undefined
-            ? `messages-newest:${agentId}`
-            : `worker-newest:${agentId}:${callId}`) + (cut === true ? ":cut" : ""),
-        );
+      Effect.andThen(
+        Effect.suspend(() => newestGate),
+        Effect.sync(() => {
+          asked.push(
+            (callId === undefined
+              ? `messages-newest:${agentId}`
+              : `worker-newest:${agentId}:${callId}`) + (cut === true ? ":cut" : ""),
+          );
 
-        // Note that a newest page the test says fails fails so, the network's failure among them; otherwise the service answers an agent the account does not reach not found on every read alike.
-        if (newestPage !== undefined && "failure" in newestPage) return newestPage;
+          // Note that a newest page the test says fails fails so, the network's failure among them; otherwise the service answers an agent the account does not reach not found on every read alike.
+          if (newestPage !== undefined && "failure" in newestPage) return newestPage;
 
-        if (Predicate.isObjectKeyword(transcript)) return transcript;
+          if (Predicate.isObjectKeyword(transcript)) return transcript;
 
-        return newestPage ?? { ...SAID, cursor: "1:0" };
-      }),
+          return newestPage ?? { ...SAID, cursor: "1:0" };
+        }),
+      ),
     messagesBefore: (agentId, before, callId, cut) =>
       Effect.sync(() => {
         asked.push(
@@ -1159,6 +1172,14 @@ function fakeService() {
     holdPages: (gate: Effect.Effect<void>) => {
       pageGate = gate;
     },
+    /** What the newest page waits on before the service answers it; nothing from the start. */
+    /** What a write of the account's default waits on from now on before the service answers it. */
+    holdDefault: (gate: Effect.Effect<void>) => {
+      defaultGate = gate;
+    },
+    holdNewest: (gate: Effect.Effect<void>) => {
+      newestGate = gate;
+    },
     /** The newest page the service answers. */
     pageNewest: (page: AgentNewestAnswer | { readonly failure: "unanswered" } | typeof OFFLINE) => {
       newestPage = page;
@@ -1529,6 +1550,7 @@ export function subject(
     inboxKeeping?: InboxKeeping;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
+    held?: HeldKeptStore;
     /** Whether the task list may be read outside of, which a page of older items draws its tasks into; true from the start. */
     readableOutside?: () => boolean;
     /** The platform's loop stalls, provided beside the composer as it is built, as the desktop's main provides them; none where the platform hears none. */
@@ -1562,6 +1584,7 @@ export function subject(
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
+      held: options.held,
       recordProductEvent: () => undefined,
       account,
       accountId,
@@ -1647,6 +1670,8 @@ export function subject(
 
     return {
       call,
+      /** The windows coming forward, as a window brought back raises them. */
+      focus,
       /** Both composers' declared acts, each handed its input as the port reads it. */
       acts: { ...composer.acts, ...accountAsks.acts },
       /** The composer's row writes that may wait, as a relaunch lays its queue back by. */
@@ -1676,6 +1701,8 @@ export function subject(
       sealTranscript: service.sealTranscript,
       pageNow: service.pageNow,
       holdPages: service.holdPages,
+      holdNewest: service.holdNewest,
+      holdDefault: service.holdDefault,
       pageNewest: service.pageNewest,
       sendTxid: service.sendTxid,
       holdChanges: service.holdChanges,
@@ -1742,12 +1769,16 @@ export function subject(
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_CHAT).map((held) => held as AppManagerChats),
+      /** Every telling of the transcripts the host holds for the windows, whole, in order. */
+      transcriptReads: () =>
+        // SAFETY: the held transcripts are the host's own, told as built.
+        toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
       /** Every telling of the Manager chat threads the host holds for the windows, whole, in order. */
       managerThreads: () =>
         // SAFETY: the held threads are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),
       /** The account gate opening, as the host opens it. */
-      open: Effect.andThen(composer.open, accountAsks.open),
+      open: Effect.andThen(composer.open, Effect.andThen(accountAsks.laid, accountAsks.open)),
       /** The account gate closing, as the host closes it. */
       reset: Effect.andThen(composer.reset, accountAsks.reset),
     };

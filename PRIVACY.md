@@ -563,7 +563,16 @@ changes you made offline, the words of messages to agents that were not
 delivered, with the names of their files, and **your Inbox's open threads and
 those settled in the last 30 days**: each thread's title, who it waits on, and
 its messages' words and the names of their files (never a file itself), as the
-Inbox last showed them, so it can draw your Inbox at once when it opens. All
+Inbox last showed them, so it can draw your Inbox at once when it opens. It
+also keeps the newest messages of the Manager chats and agent transcripts you
+opened most recently, up to 40 of each, as they last showed them, the commands
+and tools an agent ran and what they answered among them, so one opens at once
+while the app asks for what changed, and the view choices you last made on any
+device (how Tasks are grouped and filtered, and how Managers and DMs are
+sorted), so those lists stand as you left them from the first moment. It also
+keeps your account's settings as last read (your default model, where your
+agents run, your chapters model, your Slack notifications switch, and your
+sounds' names), so New task and New Manager start on your own default at once. All
 of it is in a local database kept for each account you sign in with,
 `local.sqlite`, which only your user account on the Mac can read. It is not
 encrypted under a key of Vespin's own: like the rest of your files, it is
