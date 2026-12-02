@@ -146,16 +146,14 @@ type Asked = <Answer>(
 
 const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
-/** How many runs a kept history holds, its newest, enough for the first screen of an automation's page or the workspace's runs. */
-const KEPT_RUNS_EACH = 50;
-
 /** How many automations, and how many workspaces, keep their runs across a launch, the oldest kept let go first. */
 const KEPT_RUN_HISTORIES = 20;
 
 /**
- * Each automation's newest runs last read, kept in `store` by the
- * automation, so its page draws its history at once on a launch while the
- * read asks for what changed.
+ * Each automation's runs last read, kept in `store` by the automation,
+ * whole as the service's window holds them, so its page draws its history,
+ * and its filters count it, at once on a launch while the read asks for
+ * what changed.
  */
 function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRunSummary[]> {
   return keptHeld(store, {
@@ -164,12 +162,12 @@ function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRun
     entries: KEPT_RUN_HISTORIES,
     keyOf: (automationId: string) => automationId,
     schema: Schema.Array(automationRunSummarySchema),
-    keptOf: (runs: readonly AutomationRunSummary[]) => runs.slice(0, KEPT_RUNS_EACH),
+    keptOf: (runs: readonly AutomationRunSummary[]) => runs,
     rowsOf: (runs): readonly AutomationRunSummary[] => runs,
   });
 }
 
-/** Each workspace's newest runs last read, kept in `store` by the workspace, as an automation's are (`keptRuns`). */
+/** Each workspace's runs last read, kept in `store` by the workspace, whole, as an automation's are (`keptRuns`). */
 function keptWorkspaceRuns(
   store: HeldKeptStore,
 ): HeldKept<string, readonly AutomationWorkspaceRun[]> {
@@ -179,7 +177,7 @@ function keptWorkspaceRuns(
     entries: KEPT_RUN_HISTORIES,
     keyOf: (workspaceId: string) => workspaceId,
     schema: Schema.Array(automationWorkspaceRunSchema),
-    keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs.slice(0, KEPT_RUNS_EACH),
+    keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
     rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
   });
 }

@@ -503,12 +503,16 @@ export function AutomationRunsScreen({ automationId }: { readonly automationId: 
   const now = useMinute();
   const runs = read.rows;
   const name = listed.rows?.find((each) => each.id === automationId)?.name;
+  // Note that an automation the workspace's list no longer holds, deleted or no longer the reader's to see, draws none of its runs, even those the phone kept from before.
+  const gone = listed.rows !== undefined && name === undefined;
 
   return (
     <>
       <Stack.Screen options={{ title: AUTOMATION_PHONE_WORDS.ALL_RUNS }} />
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        {runs === undefined ? (
+        {gone ? (
+          <EmptyState title={AUTOMATION_PHONE_WORDS.GONE} symbol={GLYPH.AUTOMATION} />
+        ) : runs === undefined ? (
           read.failed ? (
             <EmptyState
               title={AUTOMATION_PHONE_WORDS.RUNS_FAILED}
