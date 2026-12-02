@@ -1,3 +1,4 @@
+import { FILE_TYPE_INK } from "@repo/brand/file-type-ink";
 import { cn } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { FileIcon } from "lucide-react";
@@ -15,62 +16,30 @@ import { useSideBundles } from "../bundle-loader.js";
  */
 
 /**
- * Each type's ink, Pierre's own color for it in the complete set
- * (`@pierre/trees`' stylesheet), in the palette `base.css` repeats from it.
- * A type Pierre colors nowhere takes the muted ink the tree gives it.
+ * Each ink of the file tree's palette as the class that draws it in, which
+ * a type takes by the brand's table (`@repo/brand/file-type-ink`), the one
+ * the iOS app reads too.
  */
-const TYPE_INK: ReadonlyMap<string, string> = new Map([
-  ["default", "text-file-icon-gray"],
-  ["text", "text-file-icon-gray"],
-  ["npm", "text-file-icon-red"],
-  ["postcss", "text-file-icon-red"],
-  ["ruby", "text-file-icon-red"],
-  ["svelte", "text-file-icon-red"],
-  ["yml", "text-file-icon-red"],
-  ["git", "text-file-icon-vermilion"],
-  ["claude", "text-file-icon-orange"],
-  ["html", "text-file-icon-orange"],
-  ["json", "text-file-icon-orange"],
-  ["rust", "text-file-icon-orange"],
-  ["svg", "text-file-icon-orange"],
-  ["swift", "text-file-icon-orange"],
-  ["zig", "text-file-icon-orange"],
-  ["zip", "text-file-icon-orange"],
-  ["babel", "text-file-icon-yellow"],
-  ["browserslist", "text-file-icon-yellow"],
-  ["javascript", "text-file-icon-yellow"],
-  ["bash", "text-file-icon-green"],
-  ["markdown", "text-file-icon-green"],
-  ["svgo", "text-file-icon-green"],
-  ["vue", "text-file-icon-green"],
-  ["mcp", "text-file-icon-teal"],
-  ["prettier", "text-file-icon-teal"],
-  ["table", "text-file-icon-teal"],
-  ["go", "text-file-icon-cyan"],
-  ["oxc", "text-file-icon-cyan"],
-  ["react", "text-file-icon-cyan"],
-  ["tailwind", "text-file-icon-cyan"],
-  ["biome", "text-file-icon-blue"],
-  ["c", "text-file-icon-blue"],
-  ["cpp", "text-file-icon-blue"],
-  ["docker", "text-file-icon-blue"],
-  ["python", "text-file-icon-blue"],
-  ["typescript", "text-file-icon-blue"],
-  ["vscode", "text-file-icon-blue"],
-  ["webpack", "text-file-icon-blue"],
-  ["bootstrap", "text-file-icon-indigo"],
-  ["css", "text-file-icon-indigo"],
-  ["eslint", "text-file-icon-indigo"],
-  ["terraform", "text-file-icon-indigo"],
-  ["wasm", "text-file-icon-indigo"],
-  ["astro", "text-file-icon-purple"],
-  ["database", "text-file-icon-purple"],
-  ["vite", "text-file-icon-purple"],
-  ["graphql", "text-file-icon-pink"],
-  ["image", "text-file-icon-pink"],
-  ["sass", "text-file-icon-pink"],
-  ["bun", "text-file-icon-mauve"],
-]);
+const INK_CLASS = {
+  GRAY: "text-file-icon-gray",
+  RED: "text-file-icon-red",
+  VERMILION: "text-file-icon-vermilion",
+  ORANGE: "text-file-icon-orange",
+  YELLOW: "text-file-icon-yellow",
+  GREEN: "text-file-icon-green",
+  TEAL: "text-file-icon-teal",
+  CYAN: "text-file-icon-cyan",
+  BLUE: "text-file-icon-blue",
+  INDIGO: "text-file-icon-indigo",
+  PURPLE: "text-file-icon-purple",
+  PINK: "text-file-icon-pink",
+  MAUVE: "text-file-icon-mauve",
+} as const;
+
+/** Each type's ink, by the brand's table; a type Pierre colors nowhere is none. */
+const TYPE_INK: ReadonlyMap<string, keyof typeof INK_CLASS> = new Map(
+  Object.entries(FILE_TYPE_INK),
+);
 
 /** The ink of a type Pierre colors nowhere. */
 const UNCOLORED_INK = "text-muted-foreground";
@@ -87,12 +56,13 @@ export function FileTypeIcon({
 
   if (!loaded.isSuccess) return <FileIcon aria-hidden="true" />;
   const icon = loaded.data.fileIcon(name);
+  const ink = TYPE_INK.get(icon.type);
 
   return (
     <svg
       className={cn(
         "file-type-icon fill-current",
-        TYPE_INK.get(icon.type) ?? UNCOLORED_INK,
+        ink === undefined ? UNCOLORED_INK : INK_CLASS[ink],
         className,
       )}
       data-file-type={icon.type}

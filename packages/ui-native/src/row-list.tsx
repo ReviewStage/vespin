@@ -80,6 +80,7 @@ import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import {
   dropLink,
+  floatingFieldRoom,
   headerMenu,
   holdsPlace,
   rowHeard,
@@ -513,8 +514,10 @@ export function RowList({
         ...(sidebar ? [] : [rowMinHeight(ROW_MIN_HEIGHT)]),
         // Note that a page's sections stand as close as the system lets them, since its small headers already part them.
         ...(look === LIST_LOOK.DETAIL ? [listSectionSpacing("compact")] : []),
-        // Note that a scroll lowers the keyboard a search raised, as the system's own lists of results do.
-        scrollDismissesKeyboard("immediately"),
+        // Note that a drag lowers the keyboard a search raised as the finger takes it down, as Mail's and Settings' lists of results do, so a drag scrolls the rows rather than only lowering the keyboard.
+        scrollDismissesKeyboard("interactively"),
+        // Note that the rows scroll clear of a search field standing on the keyboard over the list's foot, as the system's search tabs' rows do, which the keyboard's own inset leaves behind the field.
+        floatingFieldRoom(),
         // Note that the stack's bar follows the list, so a tab root's large title collapses as it scrolls. Its top edge effect is the system's automatic one, as the HIG asks: soft where nothing pins, and the more opaque edge under a plain list's pinned section header, which the system draws attached to the bar, as Contacts' and Music's are. A forced soft edge left a pinned header standing over the rows under it.
         stackScrollEdge(),
         ...(searchStands ? [scrollEdgeEffectStyle("hard", "top")] : []),

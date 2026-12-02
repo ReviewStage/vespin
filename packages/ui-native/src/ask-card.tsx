@@ -38,7 +38,7 @@ import {
   textSelection,
 } from "@expo/ui/swift-ui/modifiers";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
-import { fieldValueWords } from "@repo/features/inbox-wire";
+import { fieldValueWords, INBOX_ASK, type InboxAsk } from "@repo/features/inbox-wire";
 import { linkLabels } from "@repo/features/mention-link";
 import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
@@ -56,7 +56,7 @@ import { ProblemLine } from "./problem-line.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** What a flow finds an ask's note by. */
@@ -73,6 +73,33 @@ const ROW_VERTICAL = SPACE.ROW + 1;
 
 /** How thick a thread's card's edge is drawn: a hairline. */
 const HAIRLINE = 0.5;
+
+/** What a flow finds an open ask answered in place by. */
+const OPEN_ASK_CARD_ID = "open-ask-card";
+
+/** What VoiceOver hears an open ask's head does, which opens its thread. */
+const OPENS_THREAD_HINT = "Opens the thread";
+
+/** Each ask's glyph, as its row's line and a card's head wear it. */
+export const ASK_GLYPH = {
+  [INBOX_ASK.DECIDE]: GLYPH.DECIDE,
+  [INBOX_ASK.DO]: GLYPH.DO,
+  [INBOX_ASK.ANSWER]: GLYPH.ANSWER,
+} as const satisfies Record<InboxAsk["type"], Glyph>;
+
+/** The bordered card on `CARD` an ask's rows stand in within a thread's message or a chat: its fill and its hairline edge. */
+function cardLook(colors: ReturnType<typeof useColors>) {
+  return [
+    background(colors.CARD, SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.CARD })),
+    strokeBorder({
+      content: colors.CHIP_EDGE,
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+      shape: "roundedRectangle",
+      cornerRadius: RADIUS.CARD,
+      style: { lineWidth: HAIRLINE },
+    }),
+  ];
+}
 
 /** The side margin of the rows an ask's controls stand in, which `AskRows` sets for its rows. */
 const AskRowSide = createContext<number>(ROW_SIDE.BARE);
@@ -172,17 +199,7 @@ export function AskRows({
   const colors = useColors();
   const side = carded ? ROW_SIDE.CARDED : ROW_SIDE.BARE;
   const inset = marked ? side + MARK_SIZE.LEAD + SPACE.ROW : side;
-
-  const card = [
-    background(colors.CARD, SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.CARD })),
-    strokeBorder({
-      content: colors.CHIP_EDGE,
-      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-      shape: "roundedRectangle",
-      cornerRadius: RADIUS.CARD,
-      style: { lineWidth: HAIRLINE },
-    }),
-  ];
+  const card = cardLook(colors);
 
   return (
     <AskRowSide.Provider value={side}>
@@ -329,6 +346,79 @@ export function AskActs({
         </HStack>
       </HStack>
     </ZStack>
+  );
+}
+
+/**
+ * An open ask that waits on the reader, answered in place where a chat
+ * stands it: under the message that carries it, or in the place of the call
+ * that posted it, as round 4's chat stands the ask's own card (Dean, Nov 27,
+ * 2026). It stands in the bordered card on `CARD` an answered ask stands in,
+ * headed by its kind's glyph in copper, since it wants the reader, and the
+ * thread's title, whose press opens the thread, as the row it stands in
+ * place of opened it from its chip, with its controls under them on the
+ * card with no card of their own (`ChoiceList`, `AskActs`, `StepList`, or
+ * `AnswerFields`, as `children`), and under those what a send that did not
+ * go said (`AskNote`) and the answers that did not go (`UndeliveredReply`,
+ * as `replies`).
+ */
+export function OpenAskCard({
+  glyph,
+  title,
+  onOpen,
+  note,
+  replies,
+  children,
+}: {
+  readonly glyph: Glyph;
+  readonly title: string;
+  /** Opens the ask's thread, where what was posted with it is read. */
+  readonly onOpen: () => void;
+  /** What the last send said where it did not go; none where nothing is said. */
+  readonly note: string | undefined;
+  /** The answers sent from it that did not go, each with what mends it. */
+  readonly replies?: ReactNode;
+  readonly children: ReactNode;
+}) {
+  const colors = useColors();
+
+  return (
+    <VStack
+      alignment="leading"
+      spacing={SPACE.ROW}
+      modifiers={[
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        padding({ all: ROW_SIDE.CARDED }),
+        ...cardLook(colors),
+        accessibilityIdentifier(OPEN_ASK_CARD_ID),
+      ]}
+    >
+      <SwiftUIButton
+        onPress={onOpen}
+        modifiers={[
+          buttonStyle("plain"),
+          accessibilityLabel(title),
+          accessibilityAddTraits(["isHeader"]),
+          SwiftModifiers.accessibilityHint(OPENS_THREAD_HINT),
+        ]}
+      >
+        <HStack spacing={GLYPH_GAP.ROW} alignment="firstTextBaseline">
+          <Image {...glyphImage(glyph)} size={MARK_SIZE.GLYPH} color={colors.ACCENT} />
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LEAD }),
+              foregroundStyle(colors.TEXT),
+              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            ]}
+          >
+            {title}
+          </Text>
+        </HStack>
+      </SwiftUIButton>
+      {children}
+      {note === undefined ? null : <AskNote words={note} />}
+      {replies}
+    </VStack>
   );
 }
 

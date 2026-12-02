@@ -61,10 +61,13 @@ env:
       fixture: inbox
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
       dueReminder: "true"
+# Note that the summary counts the account's answers to the Manager's asks
+# in the Inbox among the thread's replies, as manager-thread.yaml reads it
+# since #11938.
 - extendedWaitUntil:
-    visible: "2 replies"
+    visible: "3 replies.*"
     timeout: 30000
-- tapOn: "2 replies"
+- tapOn: "3 replies.*"
 - extendedWaitUntil:
     visible: "Which pull request is it?"
     timeout: 10000
