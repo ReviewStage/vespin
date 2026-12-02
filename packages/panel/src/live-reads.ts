@@ -570,7 +570,10 @@ type LiveReadQuery<Read extends LiveReadName> = ReturnType<typeof liveReadQuery<
  * go; and that the query itself draws the surface again for nothing
  * (`notifyOnChangeProps`), since the document says all it draws. A query
  * handed no ids, as a factory answers for a surface that names none, holds
- * nothing and stands never read.
+ * nothing and stands never read. A query its surface disables
+ * (`enabled: false`), as a tab kept behind another does, holds nothing and
+ * still draws what the document holds, as the header's read drawn without
+ * holding it does.
  */
 export function useHeld<Read extends LiveReadName>(
   query: LiveReadQuery<Read>,
@@ -581,7 +584,7 @@ export function useHeld<Read extends LiveReadName>(
 
   const select = useCallback(
     (document: AppStateSnapshot) => {
-      const live = query.enabled === false ? undefined : liveReadOf(query.queryKey);
+      const live = liveReadOf(query.queryKey);
 
       // SAFETY: a key this module's factory built for `Read` names that read.
       return live === undefined ? undefined : heldAt(document, live.read as Read, live.ids);
