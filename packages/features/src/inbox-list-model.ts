@@ -385,7 +385,7 @@ export function inboxLineAsk(item: InboxRow): InboxKnownAsk | undefined {
   return itemLine(item).ask;
 }
 
-export const INBOX_DID = {
+const INBOX_DID = {
   ASKED: "asked",
   NEEDS_YOU: "needs you",
   ANSWERED: "answered",
