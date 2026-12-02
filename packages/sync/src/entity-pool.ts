@@ -1743,6 +1743,8 @@ function written<Row extends object, Change, Input, Answer>(
             const { plan: waiting, entry: kept } = answered.behind;
             yield* waits(kept, waiting.queued(input));
             yield* answeredNow;
+            // Note that the waiting writes are sent again at once, as for a write laid behind them as it is asked, because this one was never sent and the service may answer it now.
+            yield* FiberSet.run(queue.confirming, resent(queue));
 
             return yield* heardAs(waiting);
           }

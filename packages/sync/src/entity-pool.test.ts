@@ -741,3 +741,57 @@ it.effect(
       assert.deepEqual(pool.queued(), []);
     }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "a write asked while an earlier one on its keys is in flight is sent behind it, with no resend asked, where that one comes back unanswered",
+  () =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+      const gate = yield* Deferred.make<void>();
+      const unanswered = new Set(["Triage unread"]);
+
+      const mark: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+        kind: ROW,
+        keys: (row) => [row.id],
+        change: (row) => () => ({ name: row.name }),
+        send: (row) =>
+          Effect.gen(function* () {
+            sent.push(row.name);
+
+            if (row.name === "Triage unread" && unanswered.has(row.name)) {
+              yield* Deferred.await(gate);
+            }
+
+            if (unanswered.delete(row.name)) {
+              return { refused: "not marked", unanswered: true as const };
+            }
+
+            return { answer: "marked", txid: undefined };
+          }),
+        queue: {
+          name: "mark",
+          input: Schema.Struct({ id: Schema.String, name: Schema.String, runs: Schema.Number }),
+          queued: () => "waits",
+        },
+      };
+
+      const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+
+      const first = yield* Effect.forkChild(
+        pool.write(mark, { id: "1", name: "Triage unread", runs: 0 }),
+      );
+
+      const second = yield* Effect.forkChild(
+        pool.write(mark, { id: "1", name: "Triage read", runs: 0 }),
+      );
+
+      yield* settled;
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
+      yield* settled;
+
+      assert.deepEqual(sent, ["Triage unread", "Triage unread", "Triage read"]);
+      assert.deepEqual(pool.queued(), []);
+    }).pipe(Effect.scoped),
+);
