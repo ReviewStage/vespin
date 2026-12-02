@@ -14,7 +14,13 @@ import { type AppRepositoryPullRequestHeld, NO_KEYS_HELD } from "./app-state.js"
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
-import { isDenied, keptKeyOf, type RepositoryPullRequestKey } from "./pull-request-parts.js";
+import {
+  forgetKeptPullRequest,
+  isDenied,
+  KEPT_PULL_REQUEST_READ,
+  keptKeyOf,
+  type RepositoryPullRequestKey,
+} from "./pull-request-parts.js";
 
 /**
  * chapters-follow.ts -- each pull request's chapters the windows hold, by its repository and number, followed over the service's held poll and told whole on their app-state slice.
@@ -50,7 +56,7 @@ export interface ChaptersFollowDependencies {
   /** Whether the account gate stands open, so a follow may read. */
   readonly gate: () => boolean;
   readonly tell: (held: AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>) => void;
-  /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`); none keeps nothing past the session. */
+  /** Where the account keeps the pull requests' parts across a launch (`LocalCopy.held`), on a platform that keeps them; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
 }
 
@@ -62,7 +68,7 @@ function keptChapters(
   store: HeldKeptStore,
 ): HeldKept<RepositoryPullRequestKey, PullRequestChaptersAnswer> {
   return keptHeld(store, {
-    read: "pullRequestChapters",
+    read: KEPT_PULL_REQUEST_READ.CHAPTERS,
     version: 1,
     entries: KEPT_CHAPTERS,
     keyOf: keptKeyOf,
@@ -103,21 +109,29 @@ function followChapters(
   return pushLive({
     seal: (poll, after) =>
       dependencies.gate() && userId !== undefined
-        ? Effect.map(dependencies.seal(key, poll, userId, after), (sealed) => {
-            if ("failure" in sealed) {
-              // Note that a refusal saying the reader may no longer read the pull request lets go of the chapters read before, on the screen and on the disk, at once.
-              if (isDenied(sealed)) answers.refused();
+        ? dependencies.seal(key, poll, userId, after).pipe(
+            // Note that a refusal saying the reader may no longer read the pull request lets go of every part of it the device kept, not only its chapters, whichever window asked.
+            Effect.tap((sealed) =>
+              dependencies.held !== undefined && "failure" in sealed && isDenied(sealed)
+                ? forgetKeptPullRequest(dependencies.held, key)
+                : Effect.void,
+            ),
+            Effect.map((sealed) => {
+              if ("failure" in sealed) {
+                // Note that such a refusal lets go of the chapters read before, on the screen and on the disk, at once.
+                if (isDenied(sealed)) answers.refused();
 
-              return pushedFailure(sealed, stands());
-            }
+                return pushedFailure(sealed, stands());
+              }
 
-            if (generator === undefined || !sameGenerator(sealed, generator)) {
-              generator = sealed;
-              draw();
-            }
+              if (generator === undefined || !sameGenerator(sealed, generator)) {
+                generator = sealed;
+                draw();
+              }
 
-            return sealed;
-          })
+              return sealed;
+            }),
+          )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: (parts) => Option.some(parts.chapters),
     publish: (chapters) =>

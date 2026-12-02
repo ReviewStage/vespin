@@ -318,6 +318,7 @@ function repositorySubject(
     readonly held?: HeldKeptStore;
     readonly silent?: boolean;
     readonly denied?: { denied: boolean };
+    readonly refusing?: ReadonlySet<PullRequestPart>;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -334,7 +335,7 @@ function repositorySubject(
           options.silent === true
             ? Effect.never
             : Effect.succeed(
-                options.denied?.denied === true
+                options.denied?.denied === true || options.refusing?.has(part) === true
                   ? { failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND }
                   : failing.has(part)
                     ? { failure: AGENT_CALL_FAILURE.UNANSWERED }
@@ -492,5 +493,30 @@ it.effect(
       yield* after.parts.hold(part);
       yield* settled;
       assert.equal(read(after), undefined);
+    }),
+);
+
+it.effect(
+  "a refusal on one part of a pull request lets go of every part the device kept of it, so its conversation is never drawn from the disk after its checks were refused",
+  () =>
+    Effect.gen(function* () {
+      const held = memoryHeldKept();
+      const conversation = { part: PULL_REQUEST_PART.CONVERSATION, ...HELD } as const;
+      const checks = { part: PULL_REQUEST_PART.CHECKS, ...HELD } as const;
+
+      const before = yield* repositorySubject(new Set(), { held });
+      yield* Effect.scoped(Effect.andThen(before.parts.hold(conversation), settled));
+
+      const refused = yield* repositorySubject(new Set(), {
+        held,
+        refusing: new Set([PULL_REQUEST_PART.CHECKS]),
+      });
+
+      yield* Effect.scoped(Effect.andThen(refused.parts.hold(checks), settled));
+
+      const after = yield* repositorySubject(new Set(), { held, silent: true });
+      yield* after.parts.hold(conversation);
+      yield* settled;
+      assert.equal(after.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION), undefined);
     }),
 );

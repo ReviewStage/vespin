@@ -882,8 +882,14 @@ function PullRequestPage({
   // The member's own pending review, and how many comments submitting it publishes, as the panel counts them.
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
+
   // Note that Discard deletes whichever review GitHub holds pending now, so it is offered only from a conversation the service answered this session, never one the phone kept, which may name a review since submitted.
   const discardable = parts.conversation.standing === HELD_STANDING.LIVE && pendingReview !== null;
+
+  // Note that a review submitted publishes whichever review GitHub holds pending now, its comments with it, so the Review bar and its sheet send only once the service answered the conversation this session, never over the count the phone kept.
+  const reviewing =
+    writes.pending !== undefined || parts.conversation.standing !== HELD_STANDING.LIVE;
+
   // The pending review whose Discard stands asked about, as the conversation read it; the question goes as the conversation moves, so it never stands over another review.
   const [discarding, setDiscarding] = useState<typeof pendingReview>(null);
   const discardAsks = discardable && discarding !== null && discarding === pendingReview;
@@ -1089,7 +1095,7 @@ function PullRequestPage({
       {/* Note that the review stands wherever the pull request is read, as the panel's Review press does, GitHub saying where it takes none. */}
       {pullRequest === undefined ? null : (
         <ReviewBar
-          busy={writes.pending !== undefined}
+          busy={reviewing}
           pending={pendingCount}
           onDiscard={discardable ? () => setDiscarding(pendingReview) : undefined}
           onApprove={() =>
@@ -1481,7 +1487,7 @@ function PullRequestPage({
               : REVIEW_ASKS[writing.event].placeholder
           }
           send={REVIEW_EVENT_WORDS[writing.event]}
-          busy={writes.pending !== undefined}
+          busy={reviewing}
           note={
             // Note that a note left by an earlier change, a merge's or an approval's, stays on the page alone; a send from the sheet clears it first, so one standing new is the sheet's own.
             writes.note === undefined || writes.note === writing.noteBefore
