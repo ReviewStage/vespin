@@ -2920,7 +2920,7 @@ export function AgentTranscript({
   useEffect(() => {
     itemsNow.current = items;
   }, [items]);
-  // The row the reader last opened or closed, held where they pressed it until they move the list themselves, and how far the list stood scrolled as it last moved.
+  // The row the reader last opened or closed, held where they pressed it until they move the list themselves or it is moved for them (a send, Jump to latest, a reveal), and how far the list stood scrolled as it last moved.
   const opened = useRef<OpenedRow | undefined>(undefined);
   const scrolledTo = useRef(0);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
@@ -3021,6 +3021,7 @@ export function AgentTranscript({
 
   // Note that a line the reader sends brings the end into view, wherever they stood, as Messages' does, and anchors it there.
   useOwnSend(items, () => {
+    opened.current = undefined;
     anchored.current = true;
     setFollowsEnd(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
@@ -3028,6 +3029,7 @@ export function AgentTranscript({
 
   // Note that Jump to latest anchors the list at its end again and scrolls there, at once where the reader asked for less motion.
   const jumpToLatest = useCallback(() => {
+    opened.current = undefined;
     anchored.current = true;
     setFollowsEnd(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
@@ -3125,6 +3127,8 @@ export function AgentTranscript({
     const row = itemsNow.current[index];
 
     if (row === undefined) return;
+    // Note that the reveal takes the list over from a row the reader opened before, so the row it brings into view is not scrolled away again as content lands under it.
+    opened.current = undefined;
     anchored.current = false;
 
     if ("callId" in reveal) {
