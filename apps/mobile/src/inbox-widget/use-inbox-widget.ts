@@ -4,8 +4,9 @@
  * What goes into the snapshot is the package's (`@repo/features/inbox-widget-model`):
  * how many threads wait on the member in the workspace chosen in Settings,
  * as the Inbox tab's badge counts them, and the newest three. It is written
- * only once the Inbox holds rows to draw, kept or live, and its kept rows
- * are read from disk (`useInboxStanding`), and the workspaces are read, so a
+ * only once the Inbox holds rows to draw, kept or live, its kept rows are
+ * read from disk (`useInboxStanding`), the tasks they stand on are drawn,
+ * and the workspaces are read, so a
  * launch still reading never shows the widget an empty Inbox, and only
  * where it changed. Note that a move only hands the Inbox on here: the
  * snapshot is built, compared, written, and drawn again at the next idle
@@ -15,7 +16,7 @@
  * on the Home Screen or the Lock Screen.
  */
 
-import { selectInboxReader } from "@repo/host/app-state-reads";
+import { INBOX_FEED, selectInboxFeed, selectInboxReader } from "@repo/host/app-state-reads";
 import { standingHolds } from "@repo/host/held-read";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
@@ -29,8 +30,15 @@ import { forgetInboxWidget, keepInboxWidgetNow, keepInboxWidgetSoon } from "./in
 export function useInboxWidget(signedIn: boolean): void {
   const { groups, chosen, workspaces, read } = useChosenInbox();
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  // Note that the snapshot waits on the Inbox's own rows read too, since the host tells the kept Inbox before its rows load from disk, and a snapshot written then would show the widget none waiting over a good one.
-  const holds = standingHolds(useInboxStanding(read));
+  const standing = useInboxStanding(read);
+
+  const { data: feed = INBOX_FEED.READING } = useQuery({
+    ...appStateQuery,
+    select: selectInboxFeed,
+  });
+
+  // Note that the snapshot waits on the Inbox's own rows read from disk, which the host tells kept before they load, and on the holders its threads are grouped under (`selectInboxFeed`), which a launch still reads, since a snapshot written before either would show the widget none waiting over a good one.
+  const holds = feed === INBOX_FEED.ANSWERED && standingHolds(standing);
 
   useEffect(() => {
     if (!signedIn || chosen === undefined || !holds) return;

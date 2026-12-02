@@ -32,6 +32,7 @@ import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-m
 import { sortedManagers, workspaceManagersOf } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import type { MessageFaces } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
@@ -244,7 +245,7 @@ export function useThreadNewLine(
   view: ManagerChatView | undefined,
   readerId: string | undefined,
 ): string | undefined {
-  const { page } = useManagerThreads(view !== undefined);
+  const { page, standing } = useManagerThreads(view !== undefined);
 
   const rootLine = view?.top.find(
     (line) => line.message.id === root && line.message.threadRoot === null,
@@ -253,7 +254,8 @@ export function useThreadNewLine(
   const replies = view?.threads.get(root) ?? NO_REPLIES;
   const lines = replies.map((reply) => threadLineMessage(reply.message, readerId));
   const thread = page?.threads.find((each) => each.agentId === agentId && each.rootId === root);
-  const ready = rootLine !== undefined && page !== undefined;
+  // Note that the line waits on the service's own page, never the one the device kept, since the reader's mark may have moved on another device since, and the line taken first holds for the stay.
+  const ready = rootLine !== undefined && standing === HELD_STANDING.LIVE;
 
   // Note that the replies the threads read holds are weighed beside the chat's, since it may deliver one the chat has yet to.
   const delivered = [...(thread?.askedEarlier ?? []), ...(thread?.replies ?? [])].map((reply) =>

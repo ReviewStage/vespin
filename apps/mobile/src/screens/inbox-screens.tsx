@@ -2169,8 +2169,8 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
   const hostActs = useHostActs();
 
   // Note that the splash waits on the feed drawing anything at all, never on the list chosen showing a card, so an empty Needs you lets it go as the cards it holds land.
-  useAppReadyCount(shown.held > 0 || standingHolds(shown.standing));
-  useInboxLandingDrawn(shown.held > 0, shown.standing);
+  useAppReadyCount(shown.held > 0 || standingHolds(shown.inbox));
+  useInboxLandingDrawn(shown.held > 0, shown.inbox);
 
   const markAll = () => {
     const items = shown.unread.flatMap((entry) =>

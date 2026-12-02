@@ -71,6 +71,8 @@ export interface InboxFeedShown {
   readonly unread: readonly PhoneFeedEntry[];
   /** Where what the list chosen draws from stands (`heldRead`), so an empty feed says it was never read yet, or offers Try again where that first read failed, and otherwise that it is empty. Under Needs you that is the Inbox and the Manager threads both, since a mention in a thread needs them. */
   readonly standing: HeldStanding;
+  /** Where the Inbox alone stands, whatever the list chosen, which the launch's splash waits on, since an Inbox that drew lets it go though Needs you still waits on the Manager threads. */
+  readonly inbox: HeldStanding;
   /** Reads again whichever first read failed, the Inbox's or the Manager threads', as an empty feed's Try again asks it. */
   readonly retry: () => void;
   readonly readerId: string | undefined;
@@ -231,10 +233,11 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
       held: ordered.entries.length,
       unread: ordered.entries.filter((entry) => entry.unread),
       standing: drawnFrom,
+      inbox,
       retry,
       readerId,
       workspaceId,
     }),
-    [ordered, listed, drawnFrom, retry, readerId, workspaceId],
+    [ordered, listed, drawnFrom, inbox, retry, readerId, workspaceId],
   );
 }
