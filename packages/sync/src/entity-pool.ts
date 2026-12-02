@@ -61,7 +61,9 @@
  * takes it, and never sent. One whose declaration holds its
  * caller (`QueuedWrite.holds`) answers it only once it is sent again, as a
  * start whose outcome its window draws does. At most `QUEUE_BOUND` wait;
- * past them a write unanswered is taken back. They are handed out to be
+ * past them a write unanswered is taken back, but for one laid back from the
+ * store (`requeue`), which waits however many do, so laying them back sends
+ * nothing. They are handed out to be
  * kept (`queued`) and laid back over the rows (`requeue`) in a form of the
  * declaration's own, which names nothing of how they are kept.
  *
@@ -1657,7 +1659,8 @@ function written<Row extends object, Change, Input, Answer>(
             ? restore(Deferred.await(heard))
             : Effect.succeed(waiting.queued(input));
 
-        if (plan !== undefined && entry !== undefined && room()) {
+        // Note that a write laid back from the store waits past the bound too, so laying the store back, as a launch opens, never waits on a send.
+        if (plan !== undefined && entry !== undefined && (restored !== undefined || room())) {
           if (restored !== undefined || queue.waiting.length > 0) {
             yield* drawnOn;
             yield* Deferred.succeed(turn.answered, undefined);
