@@ -20,6 +20,7 @@ import {
   useContext,
   useEffect,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { Dimensions } from "react-native";
 import type {
@@ -101,6 +102,42 @@ function sidebarBeside(listStands = true): boolean {
 /** Keeps the root split view's commands, as its `ref`. */
 export function keepSplitHost(commands: SplitHostCommands | null): void {
   splitHost = commands;
+}
+
+/** Whether the app's places stand, as the screens under the root say it (`useHoldPlacesStanding`); none until they say so. */
+let placesStanding = false;
+
+const placesListeners = new Set<() => void>();
+
+function subscribePlaces(listener: () => void): () => void {
+  placesListeners.add(listener);
+
+  return () => placesListeners.delete(listener);
+}
+
+function readPlacesStanding(): boolean {
+  return placesStanding;
+}
+
+/**
+ * Says whether the app's places, the tabs, stand under the root split view,
+ * from the screens that choose them (`(app)/_layout.tsx`), which stand
+ * below the split view; the root reads it (`usePlacesStanding`). Note that
+ * the screens hold the answer rather than the root reading the account
+ * again, since the setup gate holds a follow and a state of its own, which
+ * a second read would hold twice.
+ */
+export function useHoldPlacesStanding(standing: boolean): void {
+  useEffect(() => {
+    placesStanding = standing;
+
+    for (const listener of placesListeners) listener();
+  }, [standing]);
+}
+
+/** Whether the app's places stand, so the root split view stands its sidebar and list beside them; false while the sign-in, setup, the update screen, or a scratch page stands alone. */
+export function usePlacesStanding(): boolean {
+  return useSyncExternalStore(subscribePlaces, readPlacesStanding);
 }
 
 /**

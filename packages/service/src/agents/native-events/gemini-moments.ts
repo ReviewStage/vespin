@@ -1,5 +1,6 @@
 import {
   GEMINI_EVENT,
+  GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
   RUNNER_END,
@@ -477,6 +478,8 @@ function keyRefusalOf(message: WireValue): PlanStatus | undefined {
   const detail = Option.getOrUndefined(readFailedEnd(message))?.detail;
 
   if (detail === undefined) return undefined;
+
+  if (detail === GEMINI_PLAN_SIGNED_OUT_DETAIL) return PLAN_STATUS.INVALID;
 
   return KEY_REFUSALS.find(({ said }) => said.test(detail))?.status;
 }

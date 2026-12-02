@@ -1,15 +1,3 @@
-/**
- * history.ts -- shot C, "Version history": the plan's versions over two days listed under their writers, the coding agent's five-change version chosen with its ⋯ menu open.
- *
- * Throwaway (`README.md`). The version history takes the whole window.
- * Nine versions by you (Dean's photo), Luke on the plan's calls, and the
- * coding agent "Add teammate invitations" (its harness's mark), one of them
- * yours restoring version 3; the agent's version 8 is chosen, its document
- * drawn with its changes marked, its menu dropped (Show changes, Open,
- * Restore). The app opens a version's sections in place of the list, never
- * inside it, so the list cannot show both.
- */
-
 import { PLAN_ACTOR, type PlanDocument, type PlanRevisionLine } from "@repo/features/plan-wire";
 import {
   TASK_CALL_FAILURE,
@@ -30,26 +18,15 @@ import {
 } from "./plan-document";
 import type { ShotSpec, ShotStep } from "./shot-spec";
 
-/** The version opened, and the section of it drawn. */
 const OPENED_SEQ = 8;
 
-/**
- * The two compositions the shot can take, which no one frame can hold both of:
- * the agent's version open on the sections it changed (its writer at their
- * head is the Open, "Restore this version" over the page), or every version
- * listed under its writer, the restore among them, the agent's chosen with
- * its ⋯ menu dropped (Show changes, Open Add teammate invitations, Restore).
- */
 const HISTORY_MODE = { SECTIONS: "sections", MENU: "menu" } as const;
 
-/** The composition staged: the listed one; `HISTORY_MODE.SECTIONS` for the opened one. */
 const MODE: (typeof HISTORY_MODE)[keyof typeof HISTORY_MODE] = HISTORY_MODE.MENU;
 
-/** Drops the chosen version's ⋯ menu, once its row is drawn. */
 const MENU_STEP: ShotStep = {
   key: "history-row-menu",
   ready: () => document.querySelector('.version-row[aria-current="true"]') !== null,
-  // Note that the press waits for the list to settle, since the menu hangs where its button stood.
   run: () => {
     window.setTimeout(() => {
       const row = document.querySelector('.version-row[aria-current="true"]');
@@ -61,7 +38,6 @@ const MENU_STEP: ShotStep = {
   },
 };
 
-/** Each section's earlier words, before the version that gave it the words it has now. */
 const EARLIER = {
   context:
     "Only an admin can add someone to a workspace, by creating their account by hand, so members wait on an admin to bring a teammate in.",
@@ -85,7 +61,6 @@ const EARLIER = {
     "- Invites reuse memberships with a pending state.\n- Members and admins can both invite.",
 } as const;
 
-/** The document after each version, by its number. */
 function documents(): ReadonlyMap<number, ShotSections> {
   const final = SHOT_SECTIONS;
   const d1: ShotSections = {
@@ -131,12 +106,10 @@ function documents(): ReadonlyMap<number, ShotSections> {
   ]);
 }
 
-/** A version's document, as the service answers one. */
 function documentOf(sections: ShotSections | undefined): PlanDocument | null {
   return sections === undefined ? null : { body: `${documentText(sections)}\n`, assumptions: [] };
 }
 
-/** One of Luke's versions, written on the plan's call. */
 function luke(seq: number, startedAt: number, at: number, changes: number): PlanRevisionLine {
   return {
     seq,
@@ -147,7 +120,6 @@ function luke(seq: number, startedAt: number, at: number, changes: number): Plan
   };
 }
 
-/** One of the developer's versions. */
 function yours(seq: number, at: number, changes: number): PlanRevisionLine {
   return {
     seq,
@@ -157,7 +129,6 @@ function yours(seq: number, at: number, changes: number): PlanRevisionLine {
   };
 }
 
-/** The versions, newest first; the newest is the plan as it stands, and its save the plan's last edit. */
 function revisions(): PlanRevisionLine[] {
   return [
     luke(9, ago(9), ago(4), 3),

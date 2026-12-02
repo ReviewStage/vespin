@@ -251,7 +251,7 @@ export function keyStanding(status: ProviderKeyStatus): boolean {
 }
 
 export function harnessReady(answer: ProviderKeysAnswer, provider: CredentialProvider): boolean {
-  const plans = provider === PROVIDER_KEY_PROVIDER.GOOGLE ? [] : plansOf(answer, provider);
+  const plans = plansOf(answer, provider);
 
   return (
     plans.some((plan) => planStanding(plan) && plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) ||

@@ -486,7 +486,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         keptModels: keptModelsOf(settings),
         held: local?.held,
         keptManagerThreads: local?.held,
-        keptPullRequests: local?.keepsCollections === true ? local.held : undefined,
+        keptPullRequests: local?.held,
         reader: () => {
           const signedIn = account.session.snapshot();
 
