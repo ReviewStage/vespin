@@ -35,6 +35,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldRead } from "@repo/host/held-read";
 import {
   ActionRow,
   BUZZ,
@@ -146,10 +147,12 @@ function EditSkill({
     select: useCallback(heldSkill(workspace.id, skillId), [workspace.id, skillId]),
   });
 
-  const { data: skillsKept = false } = useQuery({
+  // Where the workspace's skills stand: kept from an earlier launch, answered by the service, or neither yet.
+  const { data: skillsStanding } = useQuery({
     ...appStateQuery,
     select: useCallback(
-      (state: AppStateSnapshot) => state[LIVE_READ.INSTALLED_SKILLS][workspace.id]?.kept === true,
+      (state: AppStateSnapshot) =>
+        heldRead(state[LIVE_READ.INSTALLED_SKILLS][workspace.id]).standing,
       [workspace.id],
     ),
   });
@@ -183,7 +186,16 @@ function EditSkill({
   const failed = read.isError || (read.data !== undefined && "failure" in read.data);
 
   // Note that an edit waiting on the skills' live read over those the phone kept offers to read them again, since a refresh that fails leaves the kept skills standing and says nothing, and the edit would otherwise wait on it for good.
-  if (!failed && summary === undefined && skillsKept) {
+  // Note that a skill the live list does not hold, deleted meanwhile or no longer the reader's, says so rather than reading on for good.
+  if (summary === undefined && skillsStanding === HELD_STANDING.LIVE) {
+    return (
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <EmptyState title={SKILLS_LINE.GONE} symbol={GLYPH.SKILL} />
+      </Screen>
+    );
+  }
+
+  if (!failed && summary === undefined && skillsStanding === HELD_STANDING.KEPT) {
     return (
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <EmptyState
