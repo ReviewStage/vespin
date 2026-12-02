@@ -1668,6 +1668,33 @@ function written<Row extends object, Change, Input, Answer>(
         yield* drop;
       });
 
+    /**
+     * Waits for every earlier turn on the write's keys to be answered, and
+     * answers whether none of them waits ahead of it then. Note that it looks
+     * again each time the queue moves, because a turn it waits on may be
+     * held behind one laid to wait ahead of it meanwhile, and the replay
+     * holding the queue's lock must step aside for that one rather than wait.
+     */
+    const answeredAhead = Effect.scoped(
+      Effect.gen(function* () {
+        const moved = yield* PubSub.subscribe(queue.moves);
+
+        for (;;) {
+          if (behindWaiting()) return false;
+
+          const answered = yield* Effect.raceFirst(
+            Effect.as(
+              awaitEach(before, (each) => each.answered),
+              true,
+            ),
+            Effect.as(PubSub.take(moved), false),
+          );
+
+          if (answered) return !behindWaiting();
+        }
+      }),
+    );
+
     /** What a caller the write holds hears once it is sent again: the service's answer, its refusal, or, let go, what it hears meanwhile. */
     const heard = yield* Deferred.make<Answer>();
 
@@ -1684,9 +1711,7 @@ function written<Row extends object, Change, Input, Answer>(
           turn,
           retried: Effect.gen(function* () {
             // Note that an earlier write on its keys still in flight is waited on, so the service takes them in the order asked; one that came back unanswered was laid ahead of this one, which then goes behind it.
-            yield* awaitEach(before, (each) => each.answered);
-
-            if (behindWaiting()) return RETRIED.BEHIND;
+            if (!(yield* answeredAhead)) return RETRIED.BEHIND;
 
             // Note that the account is read again just before the send, because the session may move with no word to the pool, and a write is never carried under another's credential.
             if (queue.options?.holder?.() !== askedAs) {
