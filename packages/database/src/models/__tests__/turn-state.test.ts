@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { RUN_EVENT, RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
@@ -10,12 +11,19 @@ import { asc, eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { messages, turns } from "../../schemas/storage.js";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import { getTestDB, startTask } from "../../testing/index.js";
 import { createAgent } from "../agent-store.js";
-import { lapsedTurnsOf, pastCap, progressTurns, releaseWaitedTurns } from "../turn-state.js";
+import {
+  lapsedTurnsOf,
+  pastCap,
+  progressTurns,
+  releasePlanWaitedTurns,
+  releaseWaitedTurns,
+} from "../turn-state.js";
 import { type ConversationTarget, STORE_WRITE_REFUSAL, storeWriter } from "../writer.js";
 
 /**
@@ -269,7 +277,7 @@ it.layer(getTestDB())("a turn's one record", (it) => {
   );
 
   it.effect(
-    "a running turn held for a limit's reset past its cap is not lapsed before the reset, and once released runs its cap from the reset",
+    "a running turn held for a limit's reset past its cap is not lapsed before the reset, and once released runs its cap from the reset, or from a reset credit's early release",
     () =>
       Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis;
@@ -296,6 +304,23 @@ it.layer(getTestDB())("a turn's one record", (it) => {
         const pastResetCap = new Date(reset + TURN_DEADLINE.CAP_MS + 60_000);
         const [lapsed] = yield* lapsedTurnsOf(target.conversationId, pastResetCap);
         assert.ok(lapsed !== undefined && pastCap(lapsed, pastResetCap));
+
+        // A reset credit spent an hour in releases a ChatGPT plan's held turn then, and its cap runs from then, though its deadline still runs to the reset.
+        const early = yield* openAgent;
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ payer: AGENT_PAYER.CHATGPT_SUBSCRIPTION })
+          .where(eq(agentTable.id, early.agentId));
+        yield* sent(early.target, "first");
+        const [held] = yield* turnsOf(early.target);
+        assert.ok(held !== undefined);
+        yield* started(early.target, held.id, 1);
+        yield* writer.holdTurn(early.target, { turnId: held.id, until: new Date(reset) });
+        const credit = new Date(at + 60 * 60_000);
+        assert.equal((yield* releasePlanWaitedTurns(early.target.userId, credit)).length, 1);
+        const pastCreditCap = new Date(credit.getTime() + TURN_DEADLINE.CAP_MS + 60_000);
+        const [ranOn] = yield* lapsedTurnsOf(early.target.conversationId, pastCreditCap);
+        assert.ok(ranOn !== undefined && pastCap(ranOn, pastCreditCap));
       }),
   );
 });

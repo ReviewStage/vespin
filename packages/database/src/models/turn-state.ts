@@ -693,15 +693,23 @@ const releaseWaited = SqlSchema.findAll({
     ),
 });
 
-/** The running and queued turns no Stop was asked of that wait on a limit's reset, of the account's agents its ChatGPT plans pay for, their wait cleared now. */
+/**
+ * The running and queued turns no Stop was asked of that wait on a limit's
+ * reset, of the account's agents its ChatGPT plans pay for, their wait
+ * cleared at the instant given, and the cap of each a hold moved to its
+ * reset moved back to then, since a turn released early runs from then.
+ */
 const releasePlanWaits = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String }),
+  Request: Schema.Struct({ userId: Schema.String, at: Schema.Date }),
   Result: WaitedTurnSchema,
-  execute: ({ userId }) =>
+  execute: ({ userId, at }) =>
     Database.use((db) =>
       db
         .update(turns)
-        .set({ waitsUntil: null })
+        .set({
+          waitsUntil: null,
+          capFrom: sql`case when ${turns.capFrom} > ${at.toISOString()}::timestamptz then ${at.toISOString()}::timestamptz else ${turns.capFrom} end`,
+        })
         .where(
           and(
             inArray(turns.status, [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED]),
@@ -1306,12 +1314,16 @@ export function releaseWaitedTurns(
 /**
  * The waiting turns of the account's agents its ChatGPT plans pay for, their
  * wait cleared before the reset, as a reset credit spent on one of its plans
- * gives them room: answers them for a launch now, as the sweep's release
+ * gives them room at `at`, a held turn's cap running from then: answers
+ * them for a launch now, as the sweep's release
  * does, whose payer choice finds the plan with room, and none where none
  * waited, so of two releases at once only one hands a turn on.
  */
-export function releasePlanWaitedTurns(userId: string): TurnStateEffect<readonly WaitedTurn[]> {
-  return releasePlanWaits({ userId });
+export function releasePlanWaitedTurns(
+  userId: string,
+  at: Date,
+): TurnStateEffect<readonly WaitedTurn[]> {
+  return releasePlanWaits({ userId, at });
 }
 
 /** Settles the turn a rewind keeps as its conversation's first, its work dropped, with no Stop or failure on it. */
