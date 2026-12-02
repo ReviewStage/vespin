@@ -106,6 +106,13 @@ export function workspaceManagersOf<Agent extends ListedManager>(
     .toSorted(newestFirst);
 }
 
+/** Whether the agent is a member's Chief of Staff (`MANAGER_ROLE`), whose name is fixed and which is never archived or deleted but with its member's account. */
+export function isChiefOfStaff(agent: {
+  readonly managerRole?: AgentSummary["managerRole"] | null;
+}): boolean {
+  return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
 /** An agent as a member's Chief of Staff is found among: what it is, where, and whose. */
 type ServingManager = Pick<
   ListedAgent,

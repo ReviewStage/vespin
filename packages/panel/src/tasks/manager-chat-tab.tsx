@@ -1323,11 +1323,11 @@ export function ManagerChatTab({
   const rows = useMemo(
     () =>
       chatRowsOf(
-        before === undefined ? managerGreeting(agent.title) : undefined,
+        before === undefined ? managerGreeting(agent.title, agent.managerRole) : undefined,
         view.top,
         sendingRowsOf(composer.sent, view.sending.channel),
       ),
-    [before, agent.title, view.top, composer.sent, view.sending],
+    [before, agent.title, agent.managerRole, view.top, composer.sent, view.sending],
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);

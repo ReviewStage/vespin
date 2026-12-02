@@ -462,6 +462,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         accountId,
         focus,
         pool,
+        held: local?.held,
         client: new HostedIntegrationsClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -494,6 +495,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         offlineRefused,
         recordProductEvent: settings.recordProductEvent,
         taskListKinds: listKinds,
+        held: local?.held,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -650,6 +652,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         account,
         accountId,
         pool,
+        held: local?.held,
         client: new HostedInstalledSkillClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,

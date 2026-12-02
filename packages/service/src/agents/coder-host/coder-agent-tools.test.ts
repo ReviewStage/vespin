@@ -65,6 +65,7 @@ import {
   DEVICE_LAYOUT,
   joinWorkspace,
   leaveWorkspace,
+  openChiefOfStaff,
   openHostedStoreTestDatabase,
   openManagerAgent,
   openRunningTurn,
@@ -3822,6 +3823,28 @@ test("archive_agent stops the turn of an agent still working before it archives 
     const read = Option.getOrThrow(await database.run(readAgent(agent.userId, agent.id)));
     assert.equal(read.archivedAt, null, agent.id);
   }
+});
+
+test("archive_agent and update_agent leave a member's Chief of Staff unarchived and under its fixed name", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const chief = await database.run(openChiefOfStaff(agents.caller.userId, workspaceId));
+
+  assert.deepEqual(await call(AGENT_TOOL.ARCHIVE_AGENT, { agentId: chief.id, reason: "Done." }), {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: ARCHIVE_AGENT_REFUSAL.CHIEF_OF_STAFF,
+  });
+  assert.deepEqual(await call(AGENT_TOOL.UPDATE_AGENT, { agentId: chief.id, title: "Ops" }), {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: UPDATE_AGENT_REFUSAL.CHIEF_OF_STAFF_NAME,
+  });
+
+  const read = Option.getOrThrow(await database.run(readAgent(chief.userId, chief.id)));
+  assert.deepEqual(
+    { archivedAt: read.archivedAt, title: read.title },
+    { archivedAt: null, title: chief.title },
+  );
 });
 
 test("update_task marks a task done as the member's menu does, withdrawing the asks still open on its threads", async () => {

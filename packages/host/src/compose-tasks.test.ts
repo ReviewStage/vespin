@@ -1369,6 +1369,83 @@ it.effect("a task opened again draws its held description before any read of it 
 );
 
 it.effect(
+  "a description read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, and read from the service once in its place though no save since is known",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("tasks-held-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
+
+      const quit = yield* Scope.make();
+      const first = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(quit));
+      const before = yield* subject(service, { held: first.held }).pipe(Scope.provide(quit));
+      yield* first.open("user-dana", opened).pipe(Scope.provide(quit));
+      yield* Effect.scoped(Effect.andThen(before.holdDescription(INVITES), before.settled));
+      yield* Scope.close(quit, Exit.void);
+
+      service.tasks = [task(INVITES, "Teammate invitations", "# Invites, expiring", 11)];
+      // Every read of the description is held from here, as a service that has not answered yet.
+      const answered = yield* Deferred.make<void>();
+      const { open } = service;
+      service.open = (taskId) => Effect.andThen(Deferred.await(answered), open(taskId));
+
+      const second = yield* localCopy(yield* sqliteBackend(root));
+      const after = yield* subject(service, { held: second.held });
+      yield* second.open("user-dana", opened);
+      yield* after.holdDescription(INVITES);
+      yield* after.settled;
+      assert.equal(after.description(INVITES)?.description.body, "# Invites");
+      assert.equal(after.held(INVITES)?.kept, true);
+
+      yield* Deferred.succeed(answered, undefined);
+      yield* after.settled;
+      assert.equal(after.description(INVITES)?.description.body, "# Invites, expiring");
+      assert.equal(after.held(INVITES)?.kept, undefined);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "a kept description the service answers not found lets go of what the device kept, so the next launch draws nothing of it",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("tasks-held-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
+
+      /** One launch over the same local database, the description held until its read settles: what it drew before any read of it answered, and after. */
+      const launch = Effect.gen(function* () {
+        const quit = yield* Scope.make();
+        const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(quit));
+        const harness = yield* subject(service, { held: local.held }).pipe(Scope.provide(quit));
+        yield* local.open("user-dana", opened).pipe(Scope.provide(quit));
+        const answered = yield* Deferred.make<void>();
+        const { open } = service;
+        service.open = (taskId) => Effect.andThen(Deferred.await(answered), open(taskId));
+        yield* harness.holdDescription(INVITES).pipe(Scope.provide(quit));
+        yield* harness.settled;
+        const before = harness.held(INVITES);
+        service.open = open;
+        yield* Deferred.succeed(answered, undefined);
+        yield* harness.settled;
+        const after = harness.held(INVITES);
+        yield* Scope.close(quit, Exit.void);
+
+        return { before, after };
+      });
+
+      // The first launch reads the description, and keeps it as its hold lets go.
+      yield* launch;
+      service.tasks = [];
+      const refused = yield* launch;
+      assert.equal(refused.before?.kept, true, "the second launch drew what the first kept");
+      assert.deepEqual(refused.after, { rows: { gone: true } });
+
+      const after = yield* launch;
+      assert.equal(after.before, undefined, "nothing is kept of a task gone");
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
   "an open is not queued behind the read of a task switched past, whose answer lands on that task's description alone",
   () =>
     Effect.gen(function* () {
@@ -3298,7 +3375,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      const history = polledLive<"revisions">(["revisions"]);
+      const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
       service.historyLives[INVITES] = history;
       const { unfollow, follow, told, pushed, reset } = yield* subject(service);
       const held = (read: WireValue) => [LIVE_READ.HISTORY, { [INVITES]: read }];
@@ -3336,7 +3413,7 @@ it.effect(
 it.effect("an older page laid into a held history stays when a save lands a new newest page", () =>
   Effect.gen(function* () {
     const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-    const history = polledLive<"revisions">(["revisions"]);
+    const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
     service.historyLives[INVITES] = history;
 
     // The service delivers one revision past a page of fifty, so the page reads that an older one stands, here before 3.
@@ -3377,6 +3454,54 @@ it.effect("an older page laid into a held history stays when a save lands a new 
 );
 
 it.effect(
+  "an older page read before a newest page that did not reach the history held lands nothing, so no versions are skipped",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
+      service.historyLives[INVITES] = history;
+
+      const rows = (newest: number, oldest: number) =>
+        revisionsFrom(newest, oldest).map((seq) => historyRow(seq, seq * 1_000));
+
+      const lines = (newest: number, oldest: number) =>
+        revisionsFrom(newest, oldest).map((seq) => historyLine(seq, seq * 1_000));
+
+      service.olderHistory[3] = { revisions: lines(2, 1) };
+      const { follow, call, pushed } = yield* subject(service);
+      const heldNow = () => pushed.findLast(([kind]) => kind === LIVE_READ.HISTORY);
+      yield* follow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      yield* answered(() => history.set({ revisions: rows(52, 2) }));
+
+      // Saves land a newest page past everything held before the older page the reader asked answers.
+      yield* answered(() => history.set({ revisions: rows(120, 70) }));
+      yield* call("TASKS_REVISIONS", { taskId: INVITES, before: 3 });
+      assert.deepEqual(heldNow(), [
+        LIVE_READ.HISTORY,
+        { [INVITES]: { rows: { revisions: lines(120, 71), earlier: 71 } } },
+      ]);
+    }),
+);
+
+it.effect("the history of a task the account no longer reaches lets go of its versions", () =>
+  Effect.gen(function* () {
+    const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+    const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
+    history.refuse(NOT_FOUND_LIVE);
+    service.historyLives[INVITES] = history;
+    const { follow, pushed } = yield* subject(service);
+    yield* follow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
+    yield* followSettled;
+
+    assert.deepEqual(
+      pushed.findLast(([kind]) => kind === LIVE_READ.HISTORY),
+      [LIVE_READ.HISTORY, { [INVITES]: { failed: true } }],
+    );
+  }),
+);
+
+it.effect(
   "a restore puts the revision back and is answered once the history held for its version history carries its transaction",
   () =>
     Effect.gen(function* () {
@@ -3386,7 +3511,7 @@ it.effect(
         description: { body: "# Invites", assumptions: [] },
         previous: null,
       };
-      const history = polledLive<"revisions">(["revisions"]);
+      const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
       service.historyLives[INVITES] = history;
       const { follow, call, pushed } = yield* subject(service);
       yield* follow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
@@ -3408,7 +3533,7 @@ it.effect(
         history.set({ revisions: [historyRow(2, 2_000), historyRow(1, 1_000)] }, ["txid-1"]),
       );
       assert.deepEqual(yield* Fiber.join(restoring), {
-        restored: true,
+        restored: { restored: true },
         shown: [
           LIVE_READ.HISTORY,
           { [INVITES]: { rows: { revisions: [historyLine(2, 2_000), historyLine(1, 1_000)] } } },

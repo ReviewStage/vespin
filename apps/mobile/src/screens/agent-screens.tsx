@@ -1062,7 +1062,7 @@ const AgentConversation = memo(function AgentConversation({
             // Note that the greeting stands over the chat's first message, so it waits until no older page is left to read, as the panel draws it above its first message.
             greeting:
               shown !== undefined && chatPage.before === undefined
-                ? managerGreeting(shown.title)
+                ? managerGreeting(shown.title, shown.managerRole)
                 : undefined,
           })
         : undefined,

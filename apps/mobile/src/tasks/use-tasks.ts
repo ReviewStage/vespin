@@ -103,7 +103,12 @@ import {
   selectTaskListListed,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
-import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
+import {
+  HELD_STANDING,
+  heldRead,
+  taskListStanding,
+  heldValue as valueHeld,
+} from "@repo/host/held-read";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
@@ -760,6 +765,9 @@ const NO_PINS: readonly RepositoryPin[] = [];
 /** No task shown beyond the tree and the search, the same array every render. */
 const NO_TASKS: readonly TaskSummary[] = [];
 
+/** No pages held yet. */
+const NO_PAGE_LINES: readonly PageLine[] = [];
+
 /** No tree: what a listing that draws none holds in its place, as Search's, which draws the rows it finds and those last opened alone. */
 const NO_TREE: TaskTree = {
   pinned: undefined,
@@ -1177,6 +1185,8 @@ export interface TaskOverview {
   /** Its archived agents, oldest started first, which its Agents folds under Archived; each marks no thread waiting, since its Inbox line counts those. */
   readonly archived: readonly TaskAgentLine[];
   readonly pages: readonly PageLine[];
+  /** Whether `pages` are as the phone kept them from an earlier launch, before the service answered them, so a page opens at its newest rather than at a version they name. */
+  readonly pagesKept: boolean;
   /** How many of its threads wait on the reader whose agent no row lists, which its Inbox line counts. */
   readonly waitingElsewhere: number;
   /** The tasks its page draws: itself, its parent, its sub-tasks, and the tasks it waits on and holds up, which its relations name. */
@@ -1307,21 +1317,21 @@ export function useTaskOverview(
   useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_HELD_FOLLOW]({ taskId: id }));
   useLiveFollow(taskId, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
 
+  // Note that the description and the pages draw from what the phone kept of them at once, and the service's answer replaces it in place (`heldRead`).
   const { data: held } = useQuery({
     ...appStateQuery,
     select: (state) =>
       taskId === undefined
         ? undefined
         : {
-            document: state[LIVE_READ.HELD_TASK][taskId]?.rows,
-            documentFailed: state[LIVE_READ.HELD_TASK][taskId]?.failed === true,
-            pages: state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId]?.rows,
+            document: heldRead(state[LIVE_READ.HELD_TASK][taskId]),
+            pages: heldRead(state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId]),
           },
   });
 
   // Note that the page reads only the tasks it draws, the task, its parent, its sub-tasks, and those it waits on and holds up, and only their agents and its own agents' pull requests, so a change to any other of the account's tasks or agents, as a working agent's turn makes, draws the page nothing again.
   const heldRow = useTaskRow(listedId);
-  const read = held?.document;
+  const read = held === undefined ? undefined : valueHeld(held.document);
   const relatedDocument = read !== undefined && "task" in read ? read.task : undefined;
   const parentId = heldRow?.parentTaskId;
   // Note that the tasks it waits on and holds up are the row's, as the list keeps them, and the description's only from a service before rows carried them.
@@ -1375,11 +1385,11 @@ export function useTaskOverview(
       .map((agent) => ({ ...agentLine(agent, waiting.byAgent, pullRequests), waiting: 0 }));
 
     const listedWaiting = agents.reduce((sum, line) => sum + line.waiting, 0);
-    const document = held?.document;
+    const document = held === undefined ? undefined : valueHeld(held.document);
 
-    // Note that a read that failed with a document still held keeps drawing it, as the panel does, so Try again stands only where nothing is.
+    // Note that a read that failed with a document still held, kept or read, keeps drawing it, as the panel does, so Try again stands only where nothing ever was.
     const documentRetry =
-      held?.documentFailed === true && document === undefined
+      held?.document.standing === HELD_STANDING.NEVER_FAILED
         ? () => {
             acts[ACT_KIND.TASKS_HELD_RETRY]({ taskId: task.id }).catch(documentRetryLost);
           }
@@ -1392,7 +1402,8 @@ export function useTaskOverview(
       workspace: taskWorkspace,
       agents,
       archived,
-      pages: held?.pages ?? [],
+      pages: (held === undefined ? undefined : valueHeld(held.pages)) ?? NO_PAGE_LINES,
+      pagesKept: held?.pages.standing === HELD_STANDING.KEPT,
       waitingElsewhere: Math.max(0, (waiting.byTask.get(task.id) ?? 0) - listedWaiting),
       tasks: listed,
       setStatus,

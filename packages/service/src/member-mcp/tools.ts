@@ -2615,6 +2615,7 @@ const AGENT_LIFECYCLE_REFUSAL = {
   AT_WORK: (verb: string) =>
     `Not ${verb}: the agent is starting or running, and this stops nothing. Stop it with ` +
     `${MEMBER_MCP_TOOL.STOP_AGENT}, then call this again.`,
+  CHIEF_OF_STAFF: "Not deleted: a member's Chief of Staff is never deleted.",
   RETIRED: "Not woken: that agent is archived, and an archived agent's sandbox is not woken.",
   SNAPSHOT_GONE: "Not woken: the sandbox's snapshot is gone, so nothing can resume it.",
   UNAVAILABLE: (verb: string) =>
@@ -2629,7 +2630,10 @@ function lifecycleRefusalWords(refusal: HostedRefusal, verb: LifecycleVerb) {
         ? AGENT_LIFECYCLE_REFUSAL.NO_LINE
         : AGENT_LIFECYCLE_REFUSAL.NO_AGENT;
     case HOSTED_API_ERROR.INVALID_REQUEST:
-      return AGENT_LIFECYCLE_REFUSAL.INSIDE_TURN;
+      // Note that a delete is refused as invalid for a Chief of Staff alone (`deletedStoppedAgent`).
+      return verb === LIFECYCLE_VERB.DELETED
+        ? AGENT_LIFECYCLE_REFUSAL.CHIEF_OF_STAFF
+        : AGENT_LIFECYCLE_REFUSAL.INSIDE_TURN;
     case HOSTED_API_ERROR.NOT_PERMITTED:
       return AGENT_LIFECYCLE_REFUSAL.STARTER_ONLY(verb);
     case HOSTED_API_ERROR.AGENT_NOT_READY:

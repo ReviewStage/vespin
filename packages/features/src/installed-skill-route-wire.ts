@@ -269,7 +269,7 @@ export const installedSkillScopeReadSchema = literalsReadingUnknown(
 );
 
 /** One installed skill as the account sees it. */
-const installedSkillSummarySchema = EffectSchema.Struct({
+export const installedSkillSummarySchema = EffectSchema.Struct({
   id: wireUuidSchema,
   scope: installedSkillScopeReadSchema,
   name: EffectSchema.String,

@@ -566,10 +566,14 @@ its messages' words and the names of their files (never a file itself), as the
 Inbox last showed them, so it can draw your Inbox at once when it opens. It
 also keeps the newest messages of the Manager chats and agent transcripts you
 opened most recently, up to 40 of each, as they last showed them, the commands
-and tools an agent ran and what they answered among them, and (on the iPhone)
-the newest page of the Manager chat threads you are in, each thread's Manager,
-its first message and latest replies, and your read marks and reminders on it,
-so one opens at once while the app asks for what changed, and the view choices
+and tools an agent ran and what they answered among them; for the tasks you
+opened most recently, each one's description, up to 40, its description's
+comment threads, up to 40, its pages' titles, up to 40, who saved the newest 50
+versions of its description and when, up to 20, and the comment threads of the pages
+you opened most recently, up to 20; and (on the iPhone) the newest page of the
+Manager chat threads you are in, each thread's Manager, its first message and
+latest replies, and your read marks and reminders on it; all as they last showed
+them, so one opens at once while the app asks for what changed, and the view choices
 you last made on any device (how Tasks are grouped and filtered, and how
 Managers and DMs are sorted), so those lists stand as you left them from the
 first moment. It also
@@ -581,7 +585,10 @@ you opened most recently, up to 20 of each: what fired each run, with the title,
 branch and link of the GitHub event, the first line and link of the Slack
 message, or the title and link of the Sentry issue that fired it, when it fired
 and settled, how it stands, and its agent's title, whether or not it started an
-agent. All
+agent.
+It keeps, the same way, what Settings last showed of your workspaces' memories
+and skills, your machines, and the apps you let in over MCP, so those pages open
+at once too. All
 of it is in a local database kept for each account you sign in with,
 `local.sqlite`, which only your user account on the Mac can read. It is not
 encrypted under a key of Vespin's own: like the rest of your files, it is

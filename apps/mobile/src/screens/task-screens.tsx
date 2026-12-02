@@ -125,6 +125,7 @@ import { taskKey } from "@repo/features/workspace-key";
 import { managerChatUnread } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   AGENT_ROW_STATE,
@@ -276,6 +277,7 @@ import {
   threadsOnBlocks,
   useCommentSettle,
   useTaskComments,
+  useTaskCommentsRead,
   useTaskCommentsRetry,
   wordsMarkedOnBlocks,
 } from "../tasks/use-comments.js";
@@ -406,6 +408,9 @@ const STATUS_ORDER: readonly TaskStatus[] = [
 
 /** What parts who created a task from when, on its page. */
 const LINE_PART = " · ";
+
+/** No comment threads held yet. */
+const NO_COMMENTS: readonly DescriptionCommentThread[] = [];
 
 /** No parent's sub-tasks stand open, as a section opens. */
 const NONE_OPEN: ReadonlySet<string> = new Set();
@@ -3194,7 +3199,8 @@ function OverviewPages({ overview }: { readonly overview: TaskOverview }) {
                 id: page.id,
                 task: task.id,
                 workspace: task.workspaceId,
-                version: String(page.version),
+                // Note that a page the phone kept from an earlier launch opens at its newest, which its read finds, since an agent may have shown a newer version since.
+                version: overview.pagesKept ? "" : String(page.version),
                 title: page.title,
               },
             })
@@ -3396,8 +3402,8 @@ function repliesWords(count: number): string | undefined {
  * words it is on, muted, as the panel's card at rest counts its replies and
  * the comments list stands its quote. A resolved one leads its last line
  * with the resolved glyph and mutes its words. A swipe from the trailing
- * edge resolves it, or reopens it once resolved, which a full swipe runs; a
- * press opens it.
+ * edge resolves it, or reopens it once resolved, which a full swipe runs,
+ * where it may be settled; a press opens it.
  */
 export function CommentRow({
   thread,
@@ -3411,7 +3417,8 @@ export function CommentRow({
   readonly now: number;
   readonly agents: ReadonlyMap<string, CommentAgent>;
   readonly pictureOf: PictureOf;
-  readonly onSettle: (thread: DescriptionCommentThread) => void;
+  /** Resolves the thread, or reopens it; none while the threads are only what the phone kept, since whether one stands open is the service's to say. */
+  readonly onSettle: ((thread: DescriptionCommentThread) => void) | undefined;
 }) {
   const open = threadOpen(thread);
   const { first, preview, replies } = commentRowLines(thread);
@@ -3429,14 +3436,18 @@ export function CommentRow({
       done={!open}
       at={thread.updatedAt}
       now={now}
-      trailingActions={[
-        {
-          label: open ? RESOLVE : REOPEN,
-          symbol: open ? GLYPH.RESOLVED : GLYPH.RESTORE,
-          tone: open ? ROW_ACTION_TONE.DONE : ROW_ACTION_TONE.NEUTRAL,
-          onPress: () => onSettle(thread),
-        },
-      ]}
+      trailingActions={
+        onSettle === undefined
+          ? []
+          : [
+              {
+                label: open ? RESOLVE : REOPEN,
+                symbol: open ? GLYPH.RESOLVED : GLYPH.RESTORE,
+                tone: open ? ROW_ACTION_TONE.DONE : ROW_ACTION_TONE.NEUTRAL,
+                onPress: () => onSettle(thread),
+              },
+            ]
+      }
     />
   );
 }
@@ -3446,16 +3457,18 @@ export function CommentRow({
  * lists them: the open ones, each a thread's row its list opens, and, where
  * any are resolved, a last row that shows the resolved ones in their place
  * and back, as the panel's Show resolved comments does. Nothing while none
- * stands, and a row that reads them again where their read failed.
+ * stands, and a row that reads them again where their read never answered
+ * and failed, with none kept.
  */
 function OverviewComments({
   overview,
-  threads,
+  comments,
 }: {
   readonly overview: TaskOverview;
-  readonly threads: readonly DescriptionCommentThread[];
+  readonly comments: HeldRead<readonly DescriptionCommentThread[]>;
 }) {
   const taskId = overview.task.id;
+  const threads = heldValue(comments) ?? NO_COMMENTS;
   const now = useMinute();
   const pictureOf = useMemberPictures();
   const retry = useTaskCommentsRetry(taskId);
@@ -3483,7 +3496,7 @@ function OverviewComments({
 
   const showingResolved = listed === resolved && resolved.length > 0;
 
-  if (retry !== undefined) {
+  if (comments.standing === HELD_STANDING.NEVER_FAILED) {
     return (
       <ListSection title={WORDS.COMMENTS}>
         <ReadFailedRow words={WORDS.COMMENTS_UNREAD} onRetry={retry} />
@@ -3502,7 +3515,7 @@ function OverviewComments({
             now={now}
             agents={agents}
             pictureOf={pictureOf}
-            onSettle={settle}
+            onSettle={comments.standing === HELD_STANDING.KEPT ? undefined : settle}
           />
         )}
       </RowForEach>
@@ -3782,7 +3795,8 @@ function OverviewPage({
   useNoteOpened({ kind: SEARCH_FOUND_KIND.TASKS, id: task.id, workspaceId: task.workspaceId });
   const described = drawn === DESCRIPTION_DRAWN.WHOLE;
 
-  const threads = useTaskComments(task.id);
+  const comments = useTaskCommentsRead(task.id);
+  const threads = heldValue(comments) ?? NO_COMMENTS;
   const editDoor = useEditDescriptionDoor();
 
   // Note that a tap on the words edits the description in place, as the desktop's and Notion's are edited, but for a description too long to lay out whole on each key, which a tap opens in the sheet; the door says whether it may be edited at all.
@@ -3836,7 +3850,7 @@ function OverviewPage({
           onPressBlock={inSheet}
         />
       )}
-      {described ? <OverviewComments overview={overview} threads={threads} /> : null}
+      {described ? <OverviewComments overview={overview} comments={comments} /> : null}
     </RowList>
   );
 }

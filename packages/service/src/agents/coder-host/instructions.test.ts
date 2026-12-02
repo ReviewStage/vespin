@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { AGENT_BRIEF, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_BRIEF, AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { Option } from "effect";
 import { test } from "vitest";
 import { TOOL_GATE, type ToolGate } from "../tool-catalog/gates.js";
 import { NO_EXPERIMENT_ON } from "../workspace-experiment-on.js";
-import { coderInstructions } from "./instructions.js";
+import { coderInstructions, managerInstructions } from "./instructions.js";
 
 /**
  * instructions.test.ts -- whom an agent is told it works for: a coder, the
- * developer who started it; a Manager, whichever member asked.
+ * developer who started it; a Manager, whichever member asked; and which
+ * repositories a Chief of Staff offers to survey.
  */
 
 const STARTER = "00000000-0000-4000-8000-000000000002";
@@ -43,4 +44,27 @@ test("a coder is told the developer it works for, and a Manager that it acts for
   assert.ok(
     manager.includes(`Your starter set you up, and your tools act as them: userId \`${STARTER}\``),
   );
+});
+
+test("a Chief of Staff offers to survey its workspace's own repositories alone: the one without asking, one of several asked once, and none by pointing to add one", () => {
+  const chiefOf = (workspaceRepositories: readonly string[]) =>
+    managerInstructions(
+      {
+        name: "Chief of Staff",
+        repositories: [],
+        role: MANAGER_ROLE.CHIEF_OF_STAFF,
+        workspaceRepositories,
+      },
+      true,
+    );
+
+  const one = chiefOf(["acme/app"]);
+  const several = chiefOf(["acme/app", "acme/web"]);
+  const none = chiefOf([]);
+
+  assert.ok(one.includes("`acme/app`: if they say yes, survey it without asking which."));
+  assert.ok(several.includes("`acme/app`, `acme/web`: if they say yes, ask once which to survey"));
+  assert.ok(several.includes("a single choice"));
+  assert.ok(none.includes("point them to add one to the workspace"));
+  assert.ok(!managerInstructions({ name: "Billing", repositories: [] }, true).includes("survey"));
 });
