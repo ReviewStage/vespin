@@ -899,7 +899,7 @@ export function StatusQuestionAsk({ question }: { readonly question: StatusQuest
       title={question.words.title}
       message={question.words.body}
       act={question.words.verb}
-      destructive
+      destructive={question.destructive}
       presented={question.presented && question.asker === undefined}
       onAct={question.confirm}
       onDismiss={question.dismiss}

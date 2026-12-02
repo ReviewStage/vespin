@@ -20,13 +20,13 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { TASK_CALL_FAILURE, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
+import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectTaskListStatus, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
-import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldStanding, taskListStanding } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
@@ -92,15 +92,16 @@ function retryLost(cause: unknown): void {
 /**
  * Where a task the list holds no row of stands, by `own`, its own read's
  * standing (none for a number named with no workspace, which has no read of
- * its own), and `list`, the list's read: failed where its own read failed,
- * or the list's did with its own unanswered, each with Try again on what
- * failed; answered once its own read and the list's both have, since a list
- * still read may yet hold it; sought until then.
+ * its own), and `list`, the list's (`taskListStanding`): failed where its
+ * own read failed, or the list's did with its own unanswered, each with Try
+ * again on what failed; answered once its own read has and the list is the
+ * service's word this session, since only a live list says a task it does
+ * not name is not there; sought until then.
  */
 function unlistedFound(
   taskId: string,
-  own: HeldRead<unknown>["standing"] | undefined,
-  list: TasksView["listStatus"],
+  own: HeldStanding | undefined,
+  list: HeldStanding,
   acts: ActPortClient,
 ): FoundTask {
   if (own === HELD_STANDING.NEVER_FAILED) {
@@ -115,7 +116,7 @@ function unlistedFound(
 
   const answered = own !== HELD_STANDING.NEVER;
 
-  if (list === TASKS_READ.FAILED && !answered) {
+  if (list === HELD_STANDING.NEVER_FAILED && !answered) {
     return {
       taskId,
       standing: HELD_STANDING.NEVER_FAILED,
@@ -126,9 +127,7 @@ function unlistedFound(
   }
 
   const standing =
-    answered && (list === TASKS_READ.READY || list === TASKS_READ.FAILED)
-      ? HELD_STANDING.LIVE
-      : HELD_STANDING.NEVER;
+    answered && list === HELD_STANDING.LIVE ? HELD_STANDING.LIVE : HELD_STANDING.NEVER;
 
   return { taskId, standing };
 }
@@ -233,9 +232,9 @@ export function useFoundTask(named: string | undefined, workspace: string | unde
     ),
   );
 
-  const { data: list = TASKS_READ.IDLE } = useQuery({
+  const { data: list = HELD_STANDING.NEVER } = useQuery({
     ...appStateQuery,
-    select: selectTaskListStatus,
+    select: (state) => taskListStanding(state.tasks),
   });
 
   if (named === undefined) return NOT_FOUND;
