@@ -494,6 +494,32 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a renewal whose resends the service keeps failing ends once no resend fits the window, so its callers aren't held past it",
+  () =>
+    Effect.gen(function* () {
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(() =>
+          Promise.resolve(jsonResponse({ error: "server_error" }, 503)),
+        ),
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      const renewing = yield* Effect.forkChild(subject.instance.refresh());
+
+      // A second at a time, to the window's end and a little past it.
+      for (let second = 0; second < 47; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Effect.promise(() => turns(10));
+      assert.notEqual(renewing.pollUnsafe(), undefined, "the renewal still waits");
+      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
+    }),
+);
+
 it.effect("a refresh records the service's id for an account stored without one", () =>
   Effect.gen(function* () {
     const { id: _id, ...withoutId } = STORED;

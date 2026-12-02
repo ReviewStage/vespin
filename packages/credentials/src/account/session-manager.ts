@@ -644,8 +644,9 @@ export class AccountSessionManager {
    * So the same token goes again, with growing waits, until the service
    * answers it or the window closes, and the caller is left the last failure.
    *
-   * Note that the window is read after each wait, just before the resend,
-   * since iOS may suspend the app mid-wait and fire it minutes late. Note too
+   * Note that the window is read before each wait, so none is begun that no
+   * resend could follow, and again after it, just before the resend, since
+   * iOS may suspend the app mid-wait and fire it minutes late. Note too
    * that a resend's `invalid_grant` is no verdict while the window stands:
    * the service marks the spent token revoked before it saves the answer it
    * replays, so a resend that lands while the first grant is still being
@@ -663,6 +664,8 @@ export class AccountSessionManager {
         return yield* Effect.fromResult(sent);
 
       while (Result.isFailure(sent)) {
+        // A wait no resend could follow inside the window is never begun, so the renewal's callers aren't held through it.
+        if ((yield* Clock.currentTimeMillis) + Duration.toMillis(wait) >= deadline) break;
         yield* Effect.sleep(wait);
 
         if ((yield* Clock.currentTimeMillis) >= deadline) break;
