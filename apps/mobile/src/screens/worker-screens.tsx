@@ -58,7 +58,8 @@ const WORKER_WORDS = {
  * `call`, the delegation that started it: its transcript, read under the
  * agent and the call and followed while the page is in focus, drawn as an
  * agent's is, opening on the task it was handed (`workerTranscriptItems`),
- * with Working… at its end while it works; and no composer,
+ * which stands at once from the agent's own transcript while the worker's
+ * is read, with Working… at its end while it works; and no composer,
  * dock, or menu, since nothing is sent to a worker, as the panel's subagent
  * tab stands it. Its bar names the job, as the delegation's row names it,
  * with where the worker stands and the pair it runs on under it, as an
@@ -96,10 +97,12 @@ export function WorkerScreen() {
   const retry = useTranscriptRetry(id, call);
   const older = useOlderPages(id, transcript?.before, call);
 
-  // Note that the rows wait for a page of the worker's to be read, so a first read that failed stands as the empty state with Try again rather than the task alone.
+  // Note that a first read of the worker's own page that failed is the one thing that stands as the empty state with Try again; one still being read stands as the task its owner handed it, at once.
+  const failed = held?.failed === true || transcript?.failure !== undefined;
+
   const items = useMemo(
     () =>
-      workerTranscriptItems(transcript, delegated?.task ?? "", {
+      workerTranscriptItems(transcript, delegated?.task ?? "", failed, {
         writing,
         readerId,
         toggles,
@@ -108,7 +111,7 @@ export function WorkerScreen() {
         wholePart: whole.read,
         placeAddress,
       }),
-    [transcript, delegated?.task, writing, readerId, toggles, whole.read, placeAddress],
+    [transcript, delegated?.task, failed, writing, readerId, toggles, whole.read, placeAddress],
   );
 
   // A call opened on an answer its page carried cut reads it whole, under the worker.
@@ -117,7 +120,6 @@ export function WorkerScreen() {
   // Note that every picture, recording, and clip the worker showed is read as a file under the worker, since a picture's own address names the agent's alone.
   const mediaIds = useMemo(() => shownMediaIds(items), [items]);
   const media = useAgentMedia(id, mediaIds, call);
-  const failed = held?.failed === true || transcript?.failure !== undefined;
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 
   const title =

@@ -71,8 +71,8 @@ import {
   RowForEach,
   RowList,
   Screen,
-  StackBarMenu,
   useMinute,
+  useSideRail,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
@@ -111,6 +111,7 @@ import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
@@ -342,6 +343,7 @@ function AutomationsStackScreen() {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const switcher = useWorkspaceSwitcher();
+  const rail = useSideRail();
   const { order, setOrder } = useAutomationsOrder();
   const [tab, setTab] = useState<AutomationsTab>(AUTOMATIONS_TAB.LIST);
   const [search, setSearch] = useState("");
@@ -371,11 +373,7 @@ function AutomationsStackScreen() {
       </Stack.Screen>
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
-        {tab === AUTOMATIONS_TAB.LIST ? (
-          <Stack.Toolbar.View>
-            <StackBarMenu menu={menu} />
-          </Stack.Toolbar.View>
-        ) : null}
+        {tab === AUTOMATIONS_TAB.LIST ? stackBarMenu(menu, rail) : null}
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.ADD)}
           accessibilityLabel={NEW_AUTOMATION}

@@ -6,7 +6,6 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TERM } from "@repo/features/words";
 import {
-  Arrival,
   DetailPage,
   ErrorState,
   joinRefs,
@@ -18,7 +17,7 @@ import {
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { reachAcrossRuns } from "@repo/ui/virtual-rows";
-import { useContext, useMemo, useRef, useState } from "react";
+import { useContext, useMemo, useRef } from "react";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { readFailedShown, unreadShown } from "../failure-report.js";
@@ -81,13 +80,12 @@ import { SidebarPinnedContext } from "./sidebar-collapse.js";
  * opens the row reached, so a launch is a key or two from a task. The
  * Inbox draws only the rows near the view (`InboxItemRows`), so the walk
  * reads its every row where it stands (`reachAcrossRuns`), and a step past
- * the last one drawn goes on to the next item rather than to Recent. Until the
- * task list is read the page draws what it already knows, the greeting and
- * the composer, which hang on no list, and nothing where the sections will
- * stand, unless the read has stood a while, when one quiet line says it is
- * reading; the sections fade in as they land (`Arrival`), together where the
- * page opened on a list still being read. A read refused says so under
- * Recent, with Retry.
+ * the last one drawn goes on to the next item rather than to Recent. Each
+ * section draws at once from the rows the device kept, and the service's
+ * answer replaces them in place; on a device that never read the list, the
+ * page draws the greeting and the composer, which hang on no list, and each
+ * section once its rows land. A read refused says so under Recent, with
+ * Retry.
  */
 
 /**
@@ -102,9 +100,6 @@ const RECENT_COUNT = {
 
 /** What Recent is called, as its heading and its list. */
 const RECENT = "Recent";
-
-/** What the page says once the task list's read has stood a while. */
-const READING_TASKS = "Reading your tasks…";
 
 /** What the page says where an Inbox read did not answer, as the Inbox says it. */
 const ITEMS_NOT_READ = "Some inbox items could not be read.";
@@ -127,32 +122,6 @@ function greeting(name: string | undefined, fresh: boolean): React.JSX.Element {
       )}
     </ReplayUnmask>
   );
-}
-
-/**
- * Whether Home's sections are still arriving: while the task list is read,
- * and, where the page opened on a list still being read, until the Inbox's
- * first read answers too, so both sections land together rather than the
- * Inbox landing over Recent. Note that a later read of a holder newly listed
- * leaves what stands in place, because only the first read holds the page.
- */
-function useArriving(
-  tasks: TasksControl,
-  read: WaitingItems,
-  waiting: number,
-  inboxOn: boolean,
-): boolean {
-  const reading = !tasks.listRead && !tasks.listFailed;
-  const [opened] = useState(reading);
-  const [heard, setHeard] = useState(false);
-
-  // Note that an account keeping no Inbox waits on no Inbox read, since no section of it lands.
-  const inboxOut =
-    inboxOn && opened && !heard && waiting === 0 && read.reading && !tasks.listFailed;
-
-  if (tasks.listRead && !inboxOut && !heard) setHeard(true);
-
-  return reading || inboxOut;
 }
 
 /**
@@ -343,7 +312,6 @@ export function DesktopHome({
     [inboxOn, waiting],
   );
 
-  const arriving = useArriving(tasks, read, waiting.length, inboxOn);
   const fresh = welcomed(tasks, useListsTask(undefined));
 
   return (
@@ -356,15 +324,13 @@ export function DesktopHome({
         <div className="home-rows contents" {...roving} ref={rowsRef}>
           {/* Note that the sections stand in one mark, so a section still follows the last (`person-frame.tsx`), and their names, counts, and notes show in a screen recording while each masks its rows. */}
           <ReplayUnmask>
-            <Arrival reading={arriving} label={READING_TASKS}>
-              {/* The Inbox's rows name who started each agent, and Recent's who is on each task, read against the listed workspace's members. */}
-              <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
-                <PersonBody>
-                  {inboxOn ? <HomeInbox tasks={tasks} read={read} waiting={waiting} /> : null}
-                  <HomeRecent tasks={tasks} room={room} staged={staged} />
-                </PersonBody>
-              </MemberDirectory>
-            </Arrival>
+            {/* The Inbox's rows name who started each agent, and Recent's who is on each task, read against the listed workspace's members. */}
+            <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
+              <PersonBody>
+                {inboxOn ? <HomeInbox tasks={tasks} read={read} waiting={waiting} /> : null}
+                <HomeRecent tasks={tasks} room={room} staged={staged} />
+              </PersonBody>
+            </MemberDirectory>
           </ReplayUnmask>
         </div>
       </DetailPage>

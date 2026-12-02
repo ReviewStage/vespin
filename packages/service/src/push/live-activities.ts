@@ -6,9 +6,13 @@
  * (`refreshLiveActivity`): its content state is read afresh, how many of
  * their own unarchived agents have a turn running, short of
  * `LIVE_ACTIVITY_PUSH.LONGEST_TURN`, how many threads wait on
- * them as their badge counts them (`inboxWaitingCount`), and up to three of
+ * them as their badge counts them (`inboxWaitingCount`), up to three of
  * the running agents, the newest turn first, each with its name and when its
- * turn started. Note that no agent's current step is carried: it changed
+ * turn started, which builds from before Managers draw, and the Managers
+ * those agents work under (`readAgentManagers`), each with its face, its
+ * name, and how many of them work, the busiest first, then the agents
+ * under none the member sees, each its own row as before; a member none of
+ * whose agents works under a Manager is sent the agents alone. Note that no agent's current step is carried: it changed
  * more often than Apple's push budget allows, so it stood stale, and it put
  * the work's words on a locked phone.
  * Each phone that registered its tokens is then pushed what it lacks: a
@@ -70,6 +74,7 @@ import {
   listLiveActivityPhones,
   listRunningAgentTurns,
   type RunningAgentTurn,
+  readAgentManagers,
   recordLiveActivityEnded,
   recordLiveActivityPushed,
   releaseLiveActivityStart,
@@ -79,8 +84,9 @@ import {
   LIVE_ACTIVITY_BOUNDS,
   type LiveActivityAgent,
   type LiveActivityContentState,
+  type LiveActivityManager,
 } from "@repo/features/live-activity-wire";
-import { agentName } from "@repo/features/model-label";
+import { agentName, providerOf } from "@repo/features/model-label";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { Cause, Clock, Duration, Effect, Option } from "effect";
@@ -144,7 +150,7 @@ function epochSeconds(ms: number): number {
   return Math.floor(ms / 1000);
 }
 
-/** The running agents the activity lists, the newest turn first; an agent gone meanwhile is left out. */
+/** The running agents the activity lists, the newest turn first, each with the harness whose mark leads its row; an agent gone meanwhile is left out. */
 function listedAgents(userId: string, running: readonly RunningAgentTurn[]) {
   return Effect.gen(function* () {
     const shown = running.slice(0, LIVE_ACTIVITY_BOUNDS.MAX_AGENTS);
@@ -152,17 +158,81 @@ function listedAgents(userId: string, running: readonly RunningAgentTurn[]) {
     const listed = yield* Effect.forEach(shown, (turn) =>
       Effect.map(
         readAgent(userId, turn.agentId),
-        Option.map(
-          (agent): LiveActivityAgent => ({
+        Option.map((agent): LiveActivityAgent => {
+          const listed = {
             id: agent.id,
             title: clipped(agentName(agent), LIVE_ACTIVITY_BOUNDS.MAX_TITLE_CHARS),
             startedAt: turn.startedAt.getTime(),
-          }),
-        ),
+          };
+
+          const harness = providerOf(agent.model);
+
+          return harness === undefined ? listed : { ...listed, harness };
+        }),
       ),
     );
 
     return listed.flatMap((each) => (Option.isSome(each) ? [each.value] : []));
+  });
+}
+
+/**
+ * The Managers the running agents work under, each a row with how many of
+ * them work under it, the busiest first, then the agents under none the
+ * member sees, each its own row, the newest turn first, while the rows
+ * leave room (`LIVE_ACTIVITY_BOUNDS`); none of either where no running agent
+ * works under a Manager, so the widget lists the agents as it always has.
+ * What the rows leave out is counted in the state's `running` alone.
+ */
+function managerRowsOf(
+  userId: string,
+  running: readonly RunningAgentTurn[],
+): Effect.Effect<
+  Pick<LiveActivityContentState, "managers" | "unmanaged">,
+  StoreFailure,
+  DatabaseServices
+> {
+  return Effect.gen(function* () {
+    const managerOf = yield* readAgentManagers(
+      userId,
+      running.map((turn) => turn.agentId),
+    );
+
+    const rows = new Map<string, LiveActivityManager>();
+    const loose: RunningAgentTurn[] = [];
+
+    for (const turn of running) {
+      const manager = managerOf.get(turn.agentId);
+
+      if (manager === undefined) {
+        loose.push(turn);
+        continue;
+      }
+
+      const row = rows.get(manager.id);
+      rows.set(
+        manager.id,
+        row === undefined
+          ? {
+              id: manager.id,
+              name: clipped(agentName(manager), LIVE_ACTIVITY_BOUNDS.MAX_TITLE_CHARS),
+              face: manager.face,
+              working: 1,
+            }
+          : { ...row, working: row.working + 1 },
+      );
+    }
+
+    if (rows.size === 0) return {};
+
+    // Note that the sort is stable, so Managers as busy as each other keep the order of their newest turns.
+    const managers = [...rows.values()]
+      .sort((a, b) => b.working - a.working)
+      .slice(0, LIVE_ACTIVITY_BOUNDS.MAX_ROWS);
+
+    const room = LIVE_ACTIVITY_BOUNDS.MAX_ROWS - managers.length;
+
+    return { managers, unmanaged: yield* listedAgents(userId, loose.slice(0, room)) };
   });
 }
 
@@ -173,7 +243,7 @@ function shownOf(running: readonly RunningAgentTurn[], now: number): readonly Ru
   return running.filter((turn) => now - turn.startedAt.getTime() < longest);
 }
 
-/** The member's activity as it now stands: how many agents run, how many threads wait on them, and the newest of the running agents. */
+/** The member's activity as it now stands: how many agents run, how many threads wait on them, the newest of the running agents, and the Managers they work under. */
 function contentStateOf(
   userId: string,
   now: number,
@@ -185,6 +255,7 @@ function contentStateOf(
       running: running.length,
       waiting: yield* inboxWaitingCount(userId, now),
       agents: running.length === 0 ? [] : yield* listedAgents(userId, running),
+      ...(yield* managerRowsOf(userId, running)),
     };
   });
 }

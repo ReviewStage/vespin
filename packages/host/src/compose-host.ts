@@ -565,6 +565,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         focus,
         keptModels: keptModelsOf(settings),
         held: local?.held,
+        // Note that only a platform keeping collections on disk, the phone, keeps the Manager threads page, since its screens read the read's standing and the desktop's panel does not yet.
+        keptManagerThreads: local?.keepsCollections === true ? local.held : undefined,
         // Note that only a platform keeping collections on disk, the iPhone, keeps the pull requests' parts, since the panel draws a kept read as the service's answer.
         keptPullRequests: local?.keepsCollections === true ? local.held : undefined,
         reader: () => {

@@ -82,6 +82,7 @@ import {
   selectTaskListStatus,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
+import type { HeldStanding } from "@repo/host/held-read";
 import { INBOX_ATTENTION, INBOX_REACH, INBOX_WHOLE, type InboxReach } from "@repo/host/inbox-rows";
 import {
   HOME_READ,
@@ -112,6 +113,7 @@ import {
 } from "./inbox-groups.js";
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
 import { useInboxShown } from "./inbox-shown.js";
+import { useInboxStanding } from "./inbox-standing.js";
 import { useInboxRunFolds } from "./inbox-view-choices.js";
 import { type InboxOlderPages, useInboxOlderPages } from "./use-inbox-older-pages.js";
 import { useInboxServiceSearch } from "./use-inbox-service-search.js";
@@ -214,9 +216,8 @@ export interface InboxListing {
   readonly shown: readonly InboxListed<InboxAnyHolder>[];
   /** Where the pinned tasks' threads stand first, Pinned and Everything else, each under its heading (`inboxPinnedRuns`); none where every row stands in one run. */
   readonly runs: readonly InboxPinnedRun<InboxAnyHolder>[] | undefined;
-  readonly feed: InboxFeed;
-  /** Whether the listed holders were read, so a screen never says the Inbox is empty before its rows answered. */
-  readonly read: boolean;
+  /** Where the Inbox the list draws from stands (`useInboxStanding`), so an empty list says it was never read yet, or offers Try again where that first read failed, and otherwise that it is empty. */
+  readonly held: HeldStanding;
   readonly counts: InboxCounts;
   readonly readerId: string | undefined;
   /** Every line of words each thread's row says, read from its whole item, as the list's search reads them (`inboxSearchWordsOf`). */
@@ -316,11 +317,7 @@ export function useInboxListing(view: {
   const olderPaging = useInboxOlderPages(readerId, listsOlder && read);
   const olderPages = listsOlder ? olderPaging : undefined;
 
-  const { data: feed = INBOX_FEED.READING } = useQuery({
-    ...appStateQuery,
-    select: selectInboxFeed,
-  });
-
+  const held = useInboxStanding(read);
   const { show, search, chosen, pinnedFirst = false, whose = MINE } = view;
   const tokens = useMemo(() => searchTokens(search), [search]);
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
@@ -373,8 +370,7 @@ export function useInboxListing(view: {
       listed: list.items,
       shown: inboxShownItems(list, chosen),
       runs: inboxPinnedRuns(list),
-      feed,
-      read,
+      held,
       counts: inboxCounts(standing, readerId, whose),
       readerId,
       wordsOf,
@@ -387,8 +383,7 @@ export function useInboxListing(view: {
     listedGroups,
     wordsOf,
     readerId,
-    feed,
-    read,
+    held,
     show,
     search,
     chosen,

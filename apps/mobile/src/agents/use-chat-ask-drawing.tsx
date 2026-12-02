@@ -37,8 +37,8 @@ import { useAskingRows, useManagerAskRows } from "./use-chat-thread-ask.js";
  * The open ask of the thread `itemId` that waits on the reader, as its own
  * card answered in place (`InPlaceAsk`), set in its place by `frame`, read
  * whole as the thread's page reads it, its options' media read under the
- * thread's own item (`files`); `fallback` while the thread or its messages
- * are still read, since an answer would go nowhere until they load, or once
+ * thread's own item (`files`), on the ask its row's digest carries while
+ * its messages load; `fallback` while the thread is not yet found, or once
  * its ask no longer waits on the reader.
  */
 function InPlaceThreadAsk({
@@ -58,11 +58,7 @@ function InPlaceThreadAsk({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
 
-  if (
-    listed === undefined ||
-    listed.reading === true ||
-    chatAskOf(listed.item, readerId)?.kind !== CHAT_ASK.READER
-  )
+  if (listed === undefined || chatAskOf(listed.item, readerId)?.kind !== CHAT_ASK.READER)
     return fallback;
 
   const card = (

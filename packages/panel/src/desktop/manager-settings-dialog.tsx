@@ -32,11 +32,14 @@
  * workspace Settings › Memory's own section at the Manager's scope
  * (`MemorySection`), so a memory added there is kept for it alone.
  *
- * Every section reads the Manager's workspace as the dialog reads it once,
- * by the Manager's own read by id, whichever surface opened it, since only
- * the Manager's own page knows it beside the agent; none reads it on its own.
- * While that read is out each section stands on its own skeleton, and where
- * it failed every section but General offers Try again.
+ * Every section reads the Manager's workspace as the dialog hands it: the
+ * one the task list's row the surface opened it from names, so each draws
+ * at once, kept or live; none reads it on its own. The dialog reads the
+ * Manager once by its id as it opens, for every repository it works in,
+ * which the row names only by its checkout, and for its workspace where the
+ * surface handed none. A read that fails leaves what stands; only where
+ * nothing names the workspace does every section but General offer Try
+ * again in its place.
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
@@ -146,14 +149,16 @@ const WORDS = {
 export type ManagerSettingsSubject = AgentSummary & {
   /** Its checkout, the first repository it works in; none where the surface does not know it. */
   readonly repository?: string | null | undefined;
+  /** The workspace it stands in, as the task list's row names it; none where the surface does not know it. */
+  readonly workspaceId?: string | undefined;
 };
 
 /**
  * The Manager as every section reads it: what the surface handed, and the
- * workspace it stands in, read once by the dialog by the Manager's own read
- * by id, none until that read answers; and every repository it works in, its
- * checkout first, which that read names whole and the surface only by its
- * checkout until then.
+ * workspace it stands in, as the surface's row names it, else as the
+ * Manager's own read by id names it, none until that read answers; and every
+ * repository it works in, its checkout first, which that read names whole
+ * and the surface only by its checkout until then.
  */
 type SettingsManager = ManagerSettingsSubject & {
   readonly workspaceId: string | undefined;
@@ -513,19 +518,22 @@ export function useManagerSettingsDialog(
   const [section, setSection] = useState<Section>(SECTION.GENERAL);
   const close = () => setOpen(false);
 
-  // Note that the Manager's workspace is read once, by its own read by id, which answers for every Manager, an archived one's included, and is already held on its page, whichever surface opened the dialog; it is handed to every section, so none reads it on its own.
+  // Note that the Manager is read once by its id, which answers for every Manager, an archived one's included, for the repositories the row names only by its checkout.
   const read = useQuery({ ...agentPageQueryOptions(agent.id), enabled: open && shown });
   const answer = read.data;
 
   const page = answer === undefined || "failure" in answer ? undefined : answer.agent;
-  const workspaceId = page?.workspaceId;
+  // Note that the workspace is the row's the surface handed, so every section draws at once; the read names it only where the surface handed none.
+  const workspaceId = agent.workspaceId ?? page?.workspaceId;
   // Note that a service before the page named them all names its checkout alone, as the surface does until the read answers.
   const checkout = page === undefined ? agent.repository : page.repository;
 
   const repositories =
     page?.repositories ?? (checkout === null || checkout === undefined ? [] : [checkout]);
 
-  const unread = read.isError || (answer !== undefined && "failure" in answer);
+  // Note that a failed read replaces the sections only where nothing names the workspace they stand on.
+  const unread =
+    workspaceId === undefined && (read.isError || (answer !== undefined && "failure" in answer));
 
   const manager: SettingsManager = { ...agent, workspaceId, repositories };
 

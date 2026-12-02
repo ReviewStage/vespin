@@ -100,8 +100,8 @@ export function useInboxRowsPlace(): number {
 
 /**
  * The Inbox's items as far as `reach` reads, each a write stands over as it
- * draws it; none while nothing reads (`reach` none) or the query has not
- * loaded yet.
+ * draws it, a list's last rows held while a rebuilt read loads; none while
+ * nothing reads (`reach` none) or the query has not loaded yet.
  */
 export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInboxRow[] | undefined {
   const standing = useStanding(useInboxRowsSource());
@@ -121,8 +121,11 @@ export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInbo
     ),
   );
 
-  // Note that only a settled read's rows stand here for now, never the last read's held over, since the thread's screen reads them as answered (`@repo/host/inbox-thread-standing`); the Inbox's screens take the window itself next.
-  const keptRows = kept.status === WINDOW_READ.ROWS && kept.settled ? kept.rows : undefined;
+  // Note that a list holds its last rows while a rebuilt read loads, as a scope switched or a thread picked on the iPad rebuilds it, so it never draws a frame of nothing (`useWindow`); a thread's own read takes only a settled read's, since its screen reads them as answered (`@repo/host/inbox-thread-standing`).
+  const holdsLast = reach?.kind !== INBOX_REACH.THREAD;
+
+  const keptRows =
+    kept.status === WINDOW_READ.ROWS && (kept.settled || holdsLast) ? kept.rows : undefined;
 
   return useMemo(
     () => (keptRows === undefined ? undefined : inboxRowsMerged(keptRows, drawnRows, pending)),
