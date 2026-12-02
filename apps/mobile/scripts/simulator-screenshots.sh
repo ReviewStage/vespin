@@ -260,15 +260,19 @@ run_suite() {
 }
 
 # Prints, one a line, each flow under the output `$1` that failed, by its
-# file under maestro/, as Maestro's debug output names its folder.
+# file under maestro/, as the suite's JUnit report names it, and a line
+# saying so where no report was written. Note that the report is read rather
+# than each flow's steps, because Maestro fails a flow whose driver dropped
+# mid-command with no step marked failed (run 46764196050's iPad navigation).
 failed_flows() {
-    local commands
-    for commands in "$1"/debug/*/commands.json; do
-        [[ -f "$commands" ]] || continue
-        if grep -q '"FAILED"' "$commands"; then
-            printf '%s.yaml\n' "$(basename "$(dirname "$commands")")"
-        fi
-    done | sort
+    if [[ ! -f "$1/report.xml" ]]; then
+        echo "no report.xml"
+        return 0
+    fi
+    grep -o '<testcase [^>]*>' "$1/report.xml" |
+        grep -v 'status="SUCCESS"' |
+        sed -E 's|.* file="([^"]*/)?([^"/]+)".*|\2|' |
+        sort || true
 }
 
 # Prints, one a line, each flow under the output `$1` whose failed step read
