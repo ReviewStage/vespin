@@ -4774,7 +4774,7 @@ const ANSWERS: StagedAnswers = {
       previous: seq > 1 ? { body: invitesVersionBody(seq - 1), assumptions: [] } : null,
     },
   }),
-  [ACT_KIND.TASKS_RESTORE]: () => true,
+  [ACT_KIND.TASKS_RESTORE]: () => ({ restored: true }),
   // Note that a note to the people who make the app is taken as the feedback service takes one, and goes nowhere, so a run that sends one mails no one.
   [ACT_KIND.FEEDBACK_SEND]: () => ({ delivered: true }),
   // Note that a memory's words are kept as the service keeps them, by Ada, a correction keeping its memory's id, though nothing here moves; the mobile fixture lays the saved words over the list itself (`savedMemoriesAppState`).

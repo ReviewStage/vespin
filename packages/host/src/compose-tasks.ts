@@ -687,6 +687,10 @@ function withNewestPage(
   return held.earlier === undefined ? { revisions } : { revisions, earlier: held.earlier };
 }
 
+/** A restore that did not go, and one that went with no revision to put back. */
+const NOT_RESTORED = { restored: false } as const;
+const RESTORED = { restored: true } as const;
+
 /** The history of a task the account no longer reaches: no versions. */
 const NO_REVISIONS: DescriptionRevisionsAnswer = { revisions: [] };
 
@@ -3339,9 +3343,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     // held description take it in place and nothing is read again. It is confirmed
     // once its transaction reached the history the windows hold, or held
     // lately; at once where none is.
+    // A restore is answered with the revision it took the place of, as the history held reads it once the history carries the restore's transaction: the one just older than the restore's own, at the head; none where it wrote nothing, as a restore of the text already standing writes nothing, or the history held does not show it.
     TASKS_RESTORE: ({ taskId, seq }) =>
       Effect.gen(function* () {
-        if (!gate()) return false;
+        if (!gate()) return NOT_RESTORED;
 
         const restored = yield* serial(
           Effect.gen(function* () {
@@ -3353,7 +3358,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           }),
         );
 
-        if (restored === undefined) return false;
+        if (restored === undefined) return NOT_RESTORED;
         // Note that the waits stand outside the serial reads, so no read waits on them.
         const { held, txid } = restored;
         yield* Effect.all(
@@ -3364,7 +3369,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           { concurrency: "unbounded" },
         );
 
-        return true;
+        if (txid === undefined) return RESTORED;
+        const [head, replaced] = heldHistories.rowsOf(taskId)?.revisions ?? [];
+
+        return head?.restoredFrom?.seq === seq && replaced !== undefined
+          ? { restored: true, replaced: replaced.seq }
+          : RESTORED;
       }),
     // A start draws its task's row the moment it is asked, under the id minted for it where the
     // window named none, and stands until the list carries it (`started`). A quiet start, a

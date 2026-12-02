@@ -3446,7 +3446,7 @@ it.effect(
         history.set({ revisions: [historyRow(2, 2_000), historyRow(1, 1_000)] }, ["txid-1"]),
       );
       assert.deepEqual(yield* Fiber.join(restoring), {
-        restored: true,
+        restored: { restored: true },
         shown: [
           LIVE_READ.HISTORY,
           { [INVITES]: { rows: { revisions: [historyLine(2, 2_000), historyLine(1, 1_000)] } } },

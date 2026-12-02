@@ -940,6 +940,20 @@ export const tasksRevisionParamsSchema = EffectSchema.Struct({
   seq: descriptionRevisionSeqSchema,
 });
 
+/**
+ * A restore of one revision, as the window hears it: whether it went, and
+ * the revision it took the place of where it wrote one and the history held
+ * names it, which an Undo puts back; none where it changed nothing, as a
+ * restore of the text already standing does, or the history held does not
+ * reach it.
+ */
+export const tasksRestoreAnswerSchema = EffectSchema.Struct({
+  restored: EffectSchema.Boolean,
+  replaced: EffectSchema.optionalKey(descriptionRevisionSeqSchema),
+});
+
+export type TasksRestoreAnswer = typeof tasksRestoreAnswerSchema.Type;
+
 /** The version history's read of one revision, as the window hears it: the revision beside the one before it, or that the service did not answer. */
 export const tasksRevisionAnswerSchema = EffectSchema.Union([
   descriptionRevisionAnswerSchema,

@@ -2101,7 +2101,7 @@ export function useTasksTab(input: {
   const historySource = useMemo(
     (): DescriptionHistorySource => ({
       readPage: (taskId, before) => askAct(ACT_KIND.TASKS_REVISIONS, { taskId, before }),
-      restore: (taskId, seq) => sendRestore({ taskId, seq }),
+      restore: (taskId, seq) => sendRestore({ taskId, seq }).then(({ restored }) => restored),
     }),
     [sendRestore],
   );

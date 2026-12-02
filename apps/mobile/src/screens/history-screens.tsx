@@ -14,15 +14,11 @@ import {
 } from "@repo/features/link-grammar";
 import { providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
-import {
-  DESCRIPTION_ACTOR,
-  type DescriptionLastEdit,
-  type DescriptionRevisionLine,
-} from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, type DescriptionLastEdit } from "@repo/features/task-wire";
 import { dayAndTimeText } from "@repo/features/time-format";
 import { readingWords, showMoreWords, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectTaskHistory, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -47,7 +43,7 @@ import {
   type VersionWriter,
   WordsRow,
 } from "@repo/ui-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -111,25 +107,12 @@ function versionWriter(
 const RESTORE_BAR = "Restore";
 
 /**
- * The version a restore of `seq` took the place of, as the history held
- * once it landed reads it: the one just older than the newest version
- * restored from `seq`; none where the history holds no such version.
- */
-function displacedBy(
-  revisions: readonly DescriptionRevisionLine[] | undefined,
-  seq: number,
-): number | undefined {
-  const at = revisions?.findIndex((line) => line.restoredFrom?.seq === seq) ?? -1;
-
-  return at < 0 ? undefined : revisions?.[at + 1]?.seq;
-}
-
-/**
  * Restores a version of a task's description, as the panel's Restore this
  * version does: at once, Restored said with its Undo once it lands, which
- * puts back the version the restore took the place of, as the history read
- * once it landed says, never as a list kept from an earlier launch said it
- * as it was pressed; and a refusal said with Try again. Every restore of
+ * puts back the version the restore took the place of, as the restore's own
+ * answer names it, never as a list kept from an earlier launch said it as
+ * it was pressed, and no Undo where the restore changed nothing; and a
+ * refusal said with Try again. Every restore of
  * the description, an Undo among them, is newer than a refused one, whose
  * Try again then sends nothing. Answers once the restore settles.
  */
@@ -137,7 +120,6 @@ function useRestoreVersion(taskId: string): (seq: number) => Promise<boolean> {
   const acts = useHostActs();
   const write = useWrite();
   const notices = useFailureNotices();
-  const queryClient = useQueryClient();
 
   return (seq) => {
     const subject = { kind: WRITE_SUBJECT.TASK_DESCRIPTION, id: taskId };
@@ -147,7 +129,8 @@ function useRestoreVersion(taskId: string): (seq: number) => Promise<boolean> {
         ? undefined
         : () =>
             void write(() => acts[ACT_KIND.TASKS_RESTORE]({ taskId, seq: undoTo }), {
-              refused: (restored) => (restored ? undefined : VERSION_HISTORY_WORDS.UNDO_REFUSED),
+              refused: ({ restored }) =>
+                restored ? undefined : VERSION_HISTORY_WORDS.UNDO_REFUSED,
               unanswered: VERSION_HISTORY_WORDS.UNDO_REFUSED,
               // Note that a refused Undo offers Try again, as its words say; a newer restore of the description holds it off (`subject`).
               retry: true,
@@ -155,27 +138,33 @@ function useRestoreVersion(taskId: string): (seq: number) => Promise<boolean> {
               went: BUZZ.SUCCESS,
             });
 
-    return write(() => acts[ACT_KIND.TASKS_RESTORE]({ taskId, seq }), {
-      refused: (restored) => (restored ? undefined : VERSION_HISTORY_WORDS.RESTORE_REFUSED),
-      unanswered: VERSION_HISTORY_WORDS.RESTORE_REFUSED,
-      // Note that a refused restore offers Try again, as its words say, since nothing else on screen sends it again.
-      retry: true,
-      subject,
-      went: BUZZ.SUCCESS,
-      // Note that Restored and its Undo are said on the restore that landed, a Try again's included, the history it landed in naming the version it replaced.
-      done: () => {
-        const state = queryClient.getQueryData(appStateQuery.queryKey);
+    // The version the restore that landed took the place of, as its answer names it.
+    let replaced: number | undefined;
 
-        const revisions =
-          state === undefined ? undefined : selectTaskHistory(taskId)(state)?.rows?.revisions;
+    return write(
+      () =>
+        acts[ACT_KIND.TASKS_RESTORE]({ taskId, seq }).then((answer) => {
+          replaced = answer.replaced;
 
-        notices.say({
-          kind: NOTICE_KIND.DONE,
-          words: VERSION_HISTORY_WORDS.RESTORED,
-          undo: undoOf(displacedBy(revisions, seq)),
-        });
+          return answer;
+        }),
+      {
+        refused: ({ restored }) => (restored ? undefined : VERSION_HISTORY_WORDS.RESTORE_REFUSED),
+        unanswered: VERSION_HISTORY_WORDS.RESTORE_REFUSED,
+        // Note that a refused restore offers Try again, as its words say, since nothing else on screen sends it again.
+        retry: true,
+        subject,
+        went: BUZZ.SUCCESS,
+        // Note that Restored and its Undo are said on the restore that landed, a Try again's included, its answer naming the version it replaced.
+        done: () => {
+          notices.say({
+            kind: NOTICE_KIND.DONE,
+            words: VERSION_HISTORY_WORDS.RESTORED,
+            undo: undoOf(replaced),
+          });
+        },
       },
-    });
+    );
   };
 }
 
