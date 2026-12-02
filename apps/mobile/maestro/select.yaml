@@ -75,4 +75,8 @@ env:
 - tapOn: "Done"
 - waitForAnimationToEnd
 - assertNotVisible: "2 selected"
+# Note that the count is held gone from the bar's identifier too, where a
+# narrow iPad column carries it with no words drawn.
+- assertNotVisible:
+    id: "2 selected"
 - takeScreenshot: select-done

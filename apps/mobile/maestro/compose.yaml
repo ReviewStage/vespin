@@ -186,6 +186,12 @@ env:
 # (run 46871980527, light and dark).
 - inputText: "resend"
 - tapOn: "resend-link.ts"
+# Note that the pick is held by the list putting itself away, its "All
+# kinds" gone, since the typed words already took expiry.ts out of it, so
+# its absence alone would pass a press that fell on the field.
+- extendedWaitUntil:
+    notVisible: "All kinds"
+    timeout: 5000
 - assertNotVisible: "expiry.ts"
 - waitForAnimationToEnd:
     timeout: 5000
