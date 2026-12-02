@@ -518,9 +518,11 @@ function walkedAgents(
 
   // Note that a folded group's rows are those its fold leaves standing, as it draws them (`standsUnderFold`).
   const drawn = (tops: readonly ListedAgent[], folded: boolean) =>
-    withNested(folded ? tops.filter((agent) => standsUnderFold(agent, groups)) : tops, groups).map(
-      ({ agent }) => agent,
-    );
+    withNested(
+      folded ? tops.filter((agent) => standsUnderFold(agent, groups)) : tops,
+      groups,
+      folded,
+    ).map(({ agent }) => agent);
 
   return [
     ...drawn(
@@ -563,10 +565,14 @@ function SidebarWalk({
   // The agent the last step asked for, which stands as the walk's place while its task switch is under way.
   const asked = useRef<ListedAgent | undefined>(undefined);
 
-  // Note that the agent asked for is let go once it is shown, so a tab chosen afterward, on its task too, is where the next step starts.
+  // Note that the agent asked for is let go once it is shown, so a tab chosen afterward, on its task too, is where the next step starts, and once the window is bound for another task, so a return to its task later never revives it.
   useEffect(() => {
-    if (asked.current?.id === shown) asked.current = undefined;
-  }, [shown]);
+    const pending = asked.current;
+
+    if (pending !== undefined && (pending.id === shown || pending.taskId !== boundFor)) {
+      asked.current = undefined;
+    }
+  }, [shown, boundFor]);
 
   const pending = asked.current;
 
@@ -874,10 +880,11 @@ function SidebarColumn({
         lists.groups,
       );
 
+      // Note that a folded Pinned draws only some of its rows, so a row let go on it lands on top.
       pinAgentAt(
         pinned,
         agent,
-        drawn.slice(0, at).filter((entry) => entry.depth === 0).length,
+        folds.pinnedFolded ? 0 : drawn.slice(0, at).filter((entry) => entry.depth === 0).length,
         tasks,
       );
 

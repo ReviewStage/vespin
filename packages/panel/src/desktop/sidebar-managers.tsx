@@ -253,6 +253,7 @@ export function SidebarManagers({
         onMove={undefined}
         onDropOut={drawnFolded ? undefined : drops?.onDropOut}
         onCarried={drops?.onCarried}
+        folded={drawnFolded}
       />
     </ReplayMask>
   );
@@ -353,6 +354,7 @@ export function OtherAgents({
         onMove={undefined}
         onDropOut={drawnFolded ? undefined : drops?.onDropOut}
         onCarried={drops?.onCarried}
+        folded={drawnFolded}
       />
     </ReplayMask>
   );

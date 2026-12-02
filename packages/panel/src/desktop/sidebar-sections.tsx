@@ -716,6 +716,7 @@ function SectionRows({
         onMove={move}
         onDropOut={context.onDropAgent}
         onCarried={context.onCarried}
+        folded={folded}
       />
     </ReplayMask>
   );

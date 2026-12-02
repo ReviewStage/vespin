@@ -138,6 +138,7 @@ export function PinnedSection({
         onMove={movable ? move : undefined}
         onDropOut={onDropOut}
         onCarried={onCarried}
+        folded={!movable}
       />
     </ReplayMask>
   );

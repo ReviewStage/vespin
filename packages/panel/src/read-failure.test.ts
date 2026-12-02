@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { RepositoryChangesAnswerView } from "@repo/features/pull-request-view";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -12,6 +13,7 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { UPDATE_STATUS } from "@repo/settings/update";
 import { ErrorState } from "@repo/ui";
@@ -67,6 +69,28 @@ const TASK: TaskSummary = {
   createdAt: 1,
   updatedAt: 2,
   repository: "acme/relay",
+};
+
+/** The workspace the task and its agent stand in. */
+const WORKSPACE: Workspace = {
+  id: TASK.workspaceId,
+  name: "Personal",
+  role: WORKSPACE_ROLE.OWNER,
+  github: null,
+};
+
+/** An agent at work on the task, which the list held before its read failed. */
+const HELD_AGENT: ListedAgent = {
+  id: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a11",
+  taskId: TASK.id,
+  workspaceId: TASK.workspaceId,
+  repository: TASK.repository,
+  model: "anthropic/claude-opus-5.5",
+  effort: "high",
+  title: "Alert thresholds",
+  createdAt: 1,
+  status: AGENT_STATUS.RUNNING,
+  turnId: null,
 };
 
 beforeEach(() => {
@@ -217,9 +241,24 @@ test("a signed-in sidebar whose workspace could not be read never names the app 
   assert.equal(page.textContent?.includes(PRODUCT_NAME), false);
 });
 
-test("the sidebar's list that could not be read again while the app is offline stands with no line over it", async () => {
+test("the sidebar's agents that could not be read again while the app is offline stand with no line over them", async () => {
   handState({}, { network: { online: false, reachable: true } });
-  const page = await mount(sidebarOver(tasksControl({ listFailed: true, tasks: [TASK] })));
+
+  const page = await mount(
+    sidebarOver(
+      tasksControl({
+        listFailed: true,
+        tasks: [TASK],
+        listedAgents: [HELD_AGENT],
+        workspaces: [WORKSPACE],
+        workspace: WORKSPACE,
+      }),
+    ),
+  );
+
+  await vi.waitFor(() =>
+    assert.ok(page.textContent?.includes(HELD_AGENT.title ?? ""), "the agent held still stands"),
+  );
   // Note that the window reads as connected until the document saying it is offline reaches its query.
   await vi.waitFor(() => assert.equal(page.querySelector('[role="alert"]') === null, true));
 });

@@ -48,7 +48,8 @@ test("an open agent stands under its Manager, else under Other agents, and a fin
         runStartedAt: 30,
       }),
       agent("waiting", LOOSE_TASK),
-      agent("unread", CHIEF_TASK),
+      // Its task's Manager is one the reader cannot see, so its starter, seen, stands for nothing.
+      agent("unread", CHIEF_TASK, { startedByAgentId: RELEASE }),
       agent("shown", null),
       agent("done", MANAGED_TASK),
       agent("archived", MANAGED_TASK, { status: AGENT_STATUS.RUNNING, archivedAt: 5 }),

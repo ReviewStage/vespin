@@ -84,12 +84,18 @@ export interface SidebarAgentEntry {
 /** No agents nested, the same list each time. */
 const NONE: readonly ListedAgent[] = [];
 
-/** The agents nested under `manager`'s row: all of them while open, the shown one alone while folded. */
-function nestedUnder(manager: ListedAgent, groups: SidebarAgentGroups): readonly ListedAgent[] {
+/** The agents nested under `manager`'s row: all of them while it and its group stand open, the shown one alone while either is folded. */
+function nestedUnder(
+  manager: ListedAgent,
+  groups: SidebarAgentGroups,
+  groupFolded: boolean,
+): readonly ListedAgent[] {
   if (!isManager(manager)) return NONE;
   const agents = groups.byManager.get(manager.id) ?? NONE;
 
-  return groups.folded(manager.id) ? agents.filter((agent) => agent.id === groups.shown) : agents;
+  return groupFolded || groups.folded(manager.id)
+    ? agents.filter((agent) => agent.id === groups.shown)
+    : agents;
 }
 
 /** Whether a top row stands under its group's fold: the agent the window shows, or a Manager with that agent under it. Every folded list, and the walk, read this one rule. */
@@ -100,14 +106,20 @@ export function standsUnderFold(agent: ListedAgent, groups: SidebarAgentGroups):
   );
 }
 
-/** The rows a list draws of `tops`, its own agents in its order: each, then the agents nested under it where it is a Manager. */
+/**
+ * The rows a list draws of `tops`, its own agents in its order: each, then
+ * the agents nested under it where it is a Manager. Under its group's fold
+ * (`groupFolded`), a Manager standing there nests only the agent the window
+ * shows, as its own fold does.
+ */
 export function withNested(
   tops: readonly ListedAgent[],
   groups: SidebarAgentGroups,
+  groupFolded = false,
 ): SidebarAgentEntry[] {
   return tops.flatMap((agent) => [
     { agent, depth: 0 },
-    ...nestedUnder(agent, groups).map((nested) => ({ agent: nested, depth: 1 })),
+    ...nestedUnder(agent, groups, groupFolded).map((nested) => ({ agent: nested, depth: 1 })),
   ]);
 }
 
@@ -323,6 +335,7 @@ export function AgentRun({
   onMove,
   onDropOut,
   onCarried,
+  folded = false,
 }: {
   tops: readonly ListedAgent[];
   tasks: SidebarTasksControl;
@@ -337,9 +350,11 @@ export function AgentRun({
   onDropOut: ((agent: ListedAgent, zone: string, at: number) => void) | undefined;
   /** Hears a row lifted into a drag and that drag ended. */
   onCarried?: ((carried: boolean) => void) | undefined;
+  /** Whether these are the rows a folded group leaves standing, whose Managers nest only the agent shown. */
+  folded?: boolean | undefined;
 }): React.JSX.Element {
   const groups = useContext(SidebarAgentGroupsContext);
-  const entries = useMemo(() => withNested(tops, groups), [tops, groups]);
+  const entries = useMemo(() => withNested(tops, groups, folded), [tops, groups, folded]);
   const keys = useMemo(() => entries.map(entryKey), [entries]);
   const depths = entries.map(depthOf);
   const nests = nestsOf(depths);
@@ -348,7 +363,6 @@ export function AgentRun({
   // The rows as they stood when a row was pressed, so a drop acts on the agent picked even where a live update moved the rows since.
   const pressed = useRef<readonly SidebarAgentEntry[]>(entries);
 
-  // Note that a move counts the rows drawn, nested ones among them, so a row lands beside the top row it was let go among.
   // Note that a move counts the rows drawn, nested ones among them, so a row lands beside the top row it was let go among; the landing is read among the rows as they stand now, since the run reads the slot from the row drawn there.
   const moveAgent = (agentId: string | undefined, to: number) => {
     const from = entries.findIndex((entry) => entry.agent.id === agentId);

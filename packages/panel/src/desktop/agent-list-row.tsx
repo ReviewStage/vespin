@@ -170,14 +170,15 @@ function pinEntries(
   return [commandAction(command, () => onPin(agent.id, !pinned), subject)];
 }
 
-/** An agent's Move to section, where its workspace is known; none for an archived one, which no section keeps. */
+/** An agent's Move to section, where its workspace is known; none for an archived one, which no section keeps, or a pinned one, which stands under Pinned alone until unpinned. */
 function sectionEntry(
   agent: AgentSummary & Partial<Pick<ListedAgent, "workspaceId">>,
+  pinned: boolean,
   sections: { readonly dialogs: SectionDialogs; readonly name: string },
 ): MenuEntry | undefined {
   const { workspaceId } = agent;
 
-  if (workspaceId === undefined || agent.archivedAt !== undefined) return undefined;
+  if (workspaceId === undefined || agent.archivedAt !== undefined || pinned) return undefined;
 
   return moveToSectionEntry({ agentId: agent.id }, workspaceId, sections.dialogs, sections.name);
 }
@@ -393,7 +394,7 @@ export function AgentListRow({
             agentRowMenuGroups(rowDoors(actions.doors), {
               subject: menuSubject,
               pin: pinEntries(agent, pinned, onPin, menuSubject),
-              section: sectionEntry(agent, { dialogs: sections, name }),
+              section: sectionEntry(agent, pinned, { dialogs: sections, name }),
             }),
             rowPlace,
           ),
