@@ -405,7 +405,7 @@ export interface TasksDependencies {
   recordProductEvent: RecordProductEvent;
   taskListKinds?: TaskListKinds;
   held?: HeldKeptStore | undefined;
-  /** Where the pages read are kept across a launch, on a platform that keeps them (`page-versions-kept.ts`); none keeps them only in memory. */
+  /** Where the pages read are kept across a launch (`page-versions-kept.ts`); none keeps them only in memory. */
   keptPageVersions?: HeldKeptStore | undefined;
 }
 
