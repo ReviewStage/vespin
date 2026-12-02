@@ -42,7 +42,7 @@ import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
 import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
-import { useWrite } from "../use-write.js";
+import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
 
 /** No Manager, the same array every render. */
@@ -76,6 +76,29 @@ export function useWorkspaceManagers(workspaceId: string | undefined): readonly 
         ? NO_MANAGERS
         : sortedManagers(workspaceManagersOf(held, workspaceId), sort),
     [held, workspaceId, sort],
+  );
+}
+
+/**
+ * Reads a Manager's chat through, as Home's Unread Mark all as read does
+ * for each Manager standing there, a press the reader made, so a refusal
+ * says why in the failure notice with Try again (`useWrite`), as Mark as
+ * unread from a message does.
+ */
+export function useMarkManagerRead(): (agentId: string) => void {
+  const acts = useHostActs();
+  const write = useWrite();
+
+  return useCallback(
+    (agentId) =>
+      void write(() => acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.READ }), {
+        refused: (answer) =>
+          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
+        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+        retry: true,
+        subject: { kind: WRITE_SUBJECT.AGENT_READ, id: agentId },
+      }),
+    [acts, write],
   );
 }
 
@@ -186,6 +209,7 @@ export function useManagerChatLooks(
           refused: (answer) =>
             "failure" in answer ? messageFailureWords(answer.failure) : undefined,
           unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          subject: { kind: WRITE_SUBJECT.AGENT_READ, id: agentId },
         },
       ).then((went) => {
         if (went) return;

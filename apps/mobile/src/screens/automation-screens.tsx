@@ -111,7 +111,7 @@ import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
-import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
+import { OwnTabContext, useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { WorkspaceRunsList } from "./automation-page-screens.js";
@@ -225,16 +225,27 @@ function automationsTabs(
 }
 
 /**
- * The Automations tab's root: the workspace the app works in, under the
+ * The workspace's automations: the workspace the app works in, under the
  * system's segmented control moving between its automations, listed under
  * who owns them, and every run of them, as the desktop's page stands its
- * Automations and Runs tabs at its top; its switcher leading the bar, View
- * options on the automations alone, as the desktop offers it on its List
- * tab, and search beside it. Note that it is drawn anew for each workspace,
- * so nothing of one workspace's list stands over another's.
+ * Automations and Runs tabs at its top; View options on the automations
+ * alone, as the desktop offers it on its List tab, and search beside it. On
+ * its own stack it is a place's root, an iPad's Automations place, its
+ * switcher leading the bar; pushed on another tab's, as Home's Automations
+ * row pushes it on an iPhone, which stands no Automations tab (round 4,
+ * Nov 28, 2026), it is a page, its title inline and Back leading its bar.
+ * Note that it is drawn anew for each workspace, so nothing of one
+ * workspace's list stands over another's.
  */
 export function AutomationsScreen() {
-  return APP_SIDEBAR ? <AutomationsPageScreen /> : <AutomationsStackScreen />;
+  const own = useOwnTab();
+  const pushed = own !== IOS_TAB.AUTOMATIONS;
+
+  return APP_SIDEBAR && !pushed ? (
+    <AutomationsPageScreen />
+  ) : (
+    <AutomationsStackScreen pushed={pushed} />
+  );
 }
 
 /**
@@ -337,8 +348,8 @@ export function AutomationsListColumn() {
   );
 }
 
-/** The Automations tab's root under the Stack's bar, on an iPhone. */
-function AutomationsStackScreen() {
+/** The workspace's automations under the Stack's bar, on an iPhone: a tab's root, or a page `pushed` on another tab's stack, which stands no switcher, no New task, and an inline title. */
+function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const switcher = useWorkspaceSwitcher();
@@ -359,7 +370,9 @@ function AutomationsStackScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: AUTOMATION_PHONE_WORDS.TITLE }}>
+      <Stack.Screen
+        options={{ title: AUTOMATION_PHONE_WORDS.TITLE, headerLargeTitleEnabled: !pushed }}
+      >
         <Stack.SearchBar
           ref={field}
           placeholder={SEARCH_AUTOMATIONS}
@@ -369,7 +382,7 @@ function AutomationsStackScreen() {
           onCancelButtonPress={() => setSearch("")}
         />
       </Stack.Screen>
-      <SettingsBarButton switcher={switcher} />
+      {pushed ? null : <SettingsBarButton switcher={switcher} />}
       <Stack.Toolbar placement="right">
         {tab === AUTOMATIONS_TAB.LIST ? (
           <Stack.Toolbar.View>
@@ -383,14 +396,16 @@ function AutomationsStackScreen() {
         >
           {NEW_AUTOMATION}
         </Stack.Toolbar.Button>
-        {/* Note that New task's compose ends the bar, as every tab root's does. */}
-        <Stack.Toolbar.Button
-          icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-          accessibilityLabel={compose.label}
-          onPress={compose.onPress}
-        >
-          {compose.label}
-        </Stack.Toolbar.Button>
+        {/* Note that New task's compose ends the bar, as every tab root's does, and a page's stands none. */}
+        {pushed ? null : (
+          <Stack.Toolbar.Button
+            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
+            accessibilityLabel={compose.label}
+            onPress={compose.onPress}
+          >
+            {compose.label}
+          </Stack.Toolbar.Button>
+        )}
       </Stack.Toolbar>
       <Screen>
         {chosen === undefined ? null : tab === AUTOMATIONS_TAB.RUNS ? (

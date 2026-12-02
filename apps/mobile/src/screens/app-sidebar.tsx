@@ -1,6 +1,6 @@
 // app-sidebar.tsx -- a regular window's tab roots: an iPad's sidebar of places and tasks, headed by the workspace, the first column of the system's split view; each tab's list column beside its detail; and New task, the compose button leading the detail's bar, or the round floating over an iPhone's tab bar.
 
-import { IOS_TAB, type IosTab, iosTabOfGroup } from "@repo/features/ios-app-links";
+import { IOS_TAB, type IosTab, iosRouteOnTab, iosTabOfGroup } from "@repo/features/ios-app-links";
 import {
   AccountBarItem,
   type BarAction,
@@ -21,6 +21,7 @@ import { useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useDmsBadge } from "../agents/use-dms.js";
+import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
@@ -119,7 +120,8 @@ function useSidebarHere(): string | undefined {
  * switcher heading it, its menu holding the workspaces, Manage, and the
  * account's Settings; then the call
  * standing, while one does; its places (Search, the Inbox with what waits
- * on the reader, DMs with its unread conversations, Tasks, and Automations); then the tasks, as the Tasks list draws them, read once above the
+ * on the reader, DMs with its unread conversations, Tasks, and Automations); then the tasks, as the desktop's
+ * sidebar draws them, with no Unread (Dean, Dec 1, 2026), read once above the
  * split view (`useSidebarTasks`); the place or task in front standing
  * selected (`useSidebarHere`). Its list is the system's sidebar list, so it
  * keeps the system's selection, keyboard focus, arrow keys and pointer
@@ -154,7 +156,8 @@ export function AppSidebarPane() {
       case SIDEBAR_PLACE.TASKS:
         return router.navigate(SPLIT_TAB.TASKS);
       case SIDEBAR_PLACE.AUTOMATIONS:
-        return router.navigate("/automations");
+        // Note that the place is named on its own stack, since every tab's stack mounts Automations' list as a page too.
+        return router.navigate(iosRouteOnTab(AUTOMATIONS_ROUTE, undefined));
     }
 
     // Note that a task opens beside the sidebar on Tasks, picked through Tasks' root as its list column picks it, or opening Tasks on it from another place.

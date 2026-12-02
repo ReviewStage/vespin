@@ -19,6 +19,15 @@ import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words"
 import { COPY_DESCRIPTION, descriptionMarkdown } from "@repo/features/description-markdown";
 import type { DmRow } from "@repo/features/dms-list-model";
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
+import {
+  ADD_TASK,
+  AUTOMATIONS_ROW,
+  type HomeGroups,
+  homeGroups,
+  UNREAD_HEAD,
+  UNREAD_RUN,
+  type UnreadRun,
+} from "@repo/features/home-groups-model";
 import { RESOLVE } from "@repo/features/inbox-ask-words";
 import {
   INBOX_LINE,
@@ -127,6 +136,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
+  AddRow,
   AGENT_ROW_STATE,
   AgentRow,
   type AgentRowState,
@@ -152,6 +162,7 @@ import {
   glyphSymbol,
   KIND_BADGE,
   LEAD_COLUMN,
+  LINK_ROW_LOOK,
   LINK_ROW_TONE,
   LIST_LOOK,
   LinkRow,
@@ -228,6 +239,8 @@ import { useAgentPinned } from "../agents/agent-pins-drawn.js";
 import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/face-ask.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
+import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
+import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -337,8 +350,26 @@ import { useMoveTaskDoor } from "./move-screens.js";
 import { type OpenRelation, RELATION_KIND_SYMBOL, useOpenRelation } from "./relation-screens.js";
 import { tasksViewMenu } from "./tasks-view-menu.js";
 
-/** The Tasks tab's name, at its head and on its back button. */
-const TASKS_TITLE = "Tasks";
+/** The Tasks tab's name, at its head and on its back button: Home where Home stands, and Tasks where the list follows the desktop's sidebar (Dean, Dec 1, 2026). */
+const TASKS_TITLE = { HOME: "Home", TASKS: "Tasks" } as const;
+
+/**
+ * Whether the window stands Home rather than the desktop's tree: a compact
+ * window with no sidebar of the app's, as an iPhone's and the folded Duo's
+ * (STAG-1359's size classes). Note that an iPad stands the desktop's tree
+ * in every window, a narrow Split View's compact one included, since its
+ * sidebar stands there too and lists the same tree.
+ */
+function useHomeStands(): boolean {
+  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
+
+  return compact && !APP_SIDEBAR;
+}
+
+/** The Tasks tab's name where the calling screen stands. */
+function useTasksTitle(): string {
+  return useHomeStands() ? TASKS_TITLE.HOME : TASKS_TITLE.TASKS;
+}
 
 /** What a pushed task's screen says where the read list holds no task its link names, such as one deleted since. */
 const TASK_NOT_FOUND = "Task not found";
@@ -1192,11 +1223,6 @@ function movesIntoWords(name: string): string {
   return `“${name}” moves into it`;
 }
 
-/** New task in a group, as the panel's header + names it. */
-function newTaskInWords(title: string): string {
-  return `${SECTION_MENU_WORDS.NEW_TASK} in ${title}`;
-}
-
 /**
  * Asks for a new section's name in the system's alert, as the panel's New
  * section card asks it, saying where a task moves into it, and makes it,
@@ -1366,30 +1392,40 @@ function useNewTaskInRepository(): (repository: string) => void {
 }
 
 /**
- * The + a group's header ends in, as the panel's sidebar heads each: on a
- * section of the member's, New task in it (`useNewTaskIn`); on a
- * repository's group under its heading, New task in the repository, with
- * it already chosen; none on any other group, which the panel's sidebar
- * heads with no +, the tasks with no repository among them.
+ * What a group's Add task row, ending its rows, opens, as the panel's
+ * sidebar heads each group with a +: on a section of the member's, New task
+ * in it (`useNewTaskIn`); on a repository's group under its heading, New
+ * task in the repository, with it already chosen; none on any other group,
+ * which the panel's sidebar heads with no +, the tasks with no repository
+ * among them.
  */
-function groupAdd(
+function groupAddTask(
   group: TaskTreeGroup,
   newTaskIn: (sectionId: string) => void,
   newTaskInRepository: (repository: string) => void,
+): (() => void) | undefined {
+  if (group.title === undefined) return undefined;
+
+  if (group.kind === TASK_TREE_GROUP.SECTION) return () => newTaskIn(group.key);
+
+  if (group.kind === TASK_TREE_GROUP.REPOSITORY && group.key !== NO_REPOSITORY_KEY) {
+    return () => newTaskInRepository(group.key);
+  }
+
+  return undefined;
+}
+
+/** New task in a group, as the panel's header + names it. */
+function newTaskInWords(title: string): string {
+  return `${SECTION_MENU_WORDS.NEW_TASK} in ${title}`;
+}
+
+/** A group's header +, as an iPad's sidebar heads a group as the desktop's does, opening what its Add task row opens on an iPhone. */
+function headerAdd(
+  group: TaskTreeGroup,
+  opens: () => void,
 ): ComponentProps<typeof ListSection>["add"] {
-  const { title } = group;
-
-  if (title === undefined) return undefined;
-
-  const opens =
-    group.kind === TASK_TREE_GROUP.SECTION
-      ? () => newTaskIn(group.key)
-      : group.kind === TASK_TREE_GROUP.REPOSITORY && group.key !== NO_REPOSITORY_KEY
-        ? () => newTaskInRepository(group.key)
-        : undefined;
-
-  if (opens === undefined) return undefined;
-  const label = newTaskInWords(title);
+  const label = newTaskInWords(group.title ?? "");
 
   return { label, acts: [{ label, symbol: GLYPH.ADD, onPress: opens }] };
 }
@@ -1447,6 +1483,97 @@ function MyTasksSection({
 }
 
 /**
+ * What has news for the reader, Home's first group (`homeGroups`): each
+ * task that reads unread with the rows under it and each Manager whose chat
+ * does, newest news first, each standing here rather than in its own group.
+ * It folds as the other groups do, held while the list stands, its long
+ * press holding Mark all as read, and stands nowhere while nothing has news.
+ */
+function UnreadSection({
+  unread,
+  listing,
+  hold,
+}: {
+  readonly unread: readonly UnreadRun<ListedAgent>[];
+  readonly listing: TasksListing;
+  readonly hold: TreeHold;
+}) {
+  const asking = useAgentRowAsk();
+  const markManagerRead = useMarkManagerRead();
+
+  // Note that Mark all as read reads every task and Manager standing here that reads unread, as a group's long press reads its own, since the groups they left no longer hold them; a read sub-task an unread parent carried here is left as it stands.
+  const markAllRead = () => {
+    for (const run of unread) {
+      if (run.kind === UNREAD_RUN.MANAGER) markManagerRead(run.agent.id);
+      else {
+        for (const { task } of run.rows) {
+          if (listing.lookOf(task).unread) listing.markRead(task.id, false);
+        }
+      }
+    }
+  };
+
+  const count = unread.reduce(
+    (sum, run) => sum + (run.kind === UNREAD_RUN.MANAGER ? 1 : run.rows.length),
+    0,
+  );
+
+  return (
+    <ListSection
+      title={UNREAD_HEAD}
+      glyph={GLYPH.UNREAD}
+      leadColumn={LEAD_COLUMN.TASK}
+      look={SECTION_LOOK.GROUP}
+      count={count}
+      foldable
+      folded={hold.unreadFolded}
+      onFold={hold.setUnreadFolded}
+      menu={[
+        [
+          {
+            label: MARK_ALL_READ,
+            symbol: GLYPH.MARK_READ,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: markAllRead,
+          },
+        ],
+      ]}
+    >
+      {/* Note that a run of task rows is keyed by its place among the runs, as a group's are, so a task landing at its top keeps its rows mounted. */}
+      {unread.map((run, at) =>
+        run.kind === UNREAD_RUN.MANAGER ? (
+          <ManagerTaskRow key={run.agent.id} agent={run.agent} asking={asking} />
+        ) : (
+          <FoldedRows key={at} rows={run.rows} listing={listing} parents={treeParents(hold)} />
+        ),
+      )}
+    </ListSection>
+  );
+}
+
+/**
+ * Automations atop Home on an iPhone, where it has no tab of its own (round
+ * 4, Nov 28, 2026): a row that pushes the workspace's automations onto
+ * Home's own stack, Back returning to Home. An iPad keeps Automations as a
+ * place of its sidebar, so its Home holds no such row.
+ */
+function AutomationsRowSection() {
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
+
+  return (
+    <ListSection>
+      <LinkRow
+        symbol={GLYPH.AUTOMATION}
+        label={AUTOMATIONS_ROW}
+        look={LINK_ROW_LOOK.HOME}
+        onPress={() => router.push(onOwnTab(AUTOMATIONS_ROUTE))}
+      />
+    </ListSection>
+  );
+}
+
+/**
  * One group of the tree as its section: Pinned, Following, a section of the
  * member's, or a repository, folding under its header and count; My tasks
  * heads a repository group the tree draws no heading for. A section of the
@@ -1470,6 +1597,8 @@ function GroupSection({
 
   // Note that a group the tree heads with nothing, the reader's tasks where no repository headings stand, draws its rows under My tasks with no header of its own, which nothing could unfold.
   const headed = group.title !== undefined;
+  const addTask = groupAddTask(group, newTaskIn, newTaskInRepository);
+  const home = useHomeStands();
 
   return (
     <ListSection
@@ -1488,9 +1617,11 @@ function GroupSection({
       folded={headed && hold.folded(group)}
       onFold={(shut) => hold.setFolded(group, shut)}
       onDropLink={headed ? dropOnto(group, listing) : undefined}
-      add={groupAdd(group, newTaskIn, newTaskInRepository)}
+      add={!home && addTask !== undefined ? headerAdd(group, addTask) : undefined}
     >
       <FoldedRows rows={group.rows} listing={listing} parents={treeParents(hold)} />
+      {/* Note that a group a task is added to ends in Add task on an iPhone, as Home's sections end (round 4, Nov 28, 2026), so an empty section stands as its head and the act that fills it; an iPad's sidebar heads it with the desktop's + instead. */}
+      {!home || addTask === undefined ? null : <AddRow label={ADD_TASK} onPress={addTask} />}
     </ListSection>
   );
 }
@@ -1529,6 +1660,63 @@ function notRead(
   return <EmptyState title={READING_TASKS} symbol={GLYPH.TASK} loading />;
 }
 
+/** No Manager, the same array every render, for a list that stands none in Unread. */
+const NO_MANAGERS: readonly ListedAgent[] = [];
+
+/** Home's groups over the tree and the workspace's Managers (`homeGroups`), worked out once for each, since Home is the app's hottest list. */
+function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGroups<ListedAgent> {
+  const home = useHomeStands();
+
+  // Note that a regular window's Tasks follows the desktop's sidebar, which holds no Unread, so every row stands in its own group there (Dean, Dec 1, 2026).
+  return useMemo(
+    () => (home ? homeGroups({ tree, managers }) : { unread: [], tree, managers }),
+    [home, tree, managers],
+  );
+}
+
+/** The rows of `rows` drawn, by id: a sub-task only under a parent opened, as `FoldedRows` draws them. */
+function shownRowIds(rows: TaskTreeGroup["rows"], hold: TreeHold): readonly string[] {
+  // Note that a row stands where each row above it at a shallower depth, its parents, stands open.
+  const open: boolean[] = [];
+
+  return rows.flatMap((row) => {
+    const shown = row.depth === 0 || open[row.depth - 1] === true;
+    open[row.depth] = shown && hold.opened.has(row.task.id);
+
+    return shown ? [row.task.id] : [];
+  });
+}
+
+/** Unread's rows by id, in the order it draws them: each Manager's, and each task's drawn under a parent opened. */
+function unreadIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly string[] {
+  return home.unread.flatMap((run) =>
+    run.kind === UNREAD_RUN.MANAGER ? [run.agent.id] : shownRowIds(run.rows, hold),
+  );
+}
+
+/** Every task Unread holds by id, which counts as landed once it comes into Unread, wherever the tree's order stands it. */
+function unreadTaskIds(home: HomeGroups<ListedAgent>): readonly string[] {
+  return home.unread.flatMap((run) =>
+    run.kind === UNREAD_RUN.ROWS ? run.rows.map((row) => row.task.id) : [],
+  );
+}
+
+/**
+ * The rows Home counts as landing above the reader, by id, in an order a read
+ * leaves alone: Unread's Managers, then every task where the tree stands it,
+ * whether Unread holds it or not. Note that a task is ordered by the tree
+ * rather than by Unread, because a task leaving Unread as it is read would
+ * otherwise pass the rows it moved below, and each would count as moved up;
+ * a task new to the list still counts wherever it stands, and one coming into
+ * Unread counts by `rising` (`unreadTaskIds`).
+ */
+function newAboveKeys(home: HomeGroups<ListedAgent>, tree: TaskTree): readonly string[] {
+  return [
+    ...home.unread.flatMap((run) => (run.kind === UNREAD_RUN.MANAGER ? [run.agent.id] : [])),
+    ...treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
+  ];
+}
+
 /** The tree's groups, in the order the list draws them. */
 function treeGroups(tree: TaskTree) {
   return [
@@ -1540,29 +1728,22 @@ function treeGroups(tree: TaskTree) {
 }
 
 /**
- * The tasks the tree draws, by id, in the order it draws them: the rows of
- * each group not folded shut, My tasks' sections and groups none while My
- * tasks stands folded, and a sub-task only under a parent opened, as
- * `TreeSections` and `FoldedRows` draw them, so a task a fold hides counts
- * no new row.
+ * The rows Home draws, by id, in the order it draws them: Unread's while
+ * it stands open, its Managers' among them, then the rows of each group of the tree its rows left not
+ * folded shut, My tasks' sections and groups none while My tasks stands
+ * folded, and a sub-task only under a parent opened, as `TreeSections` and
+ * `FoldedRows` draw them, so a task a fold hides counts no new row.
  */
-function shownTaskIds(tree: TaskTree, hold: TreeHold): readonly string[] {
+function shownTaskIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly string[] {
+  const { tree } = home;
   const underMyTasks = new Set([...tree.sections, ...tree.tasks]);
 
-  return treeGroups(tree)
+  const groups = treeGroups(tree)
     .filter((group) => !(group.title !== undefined && hold.folded(group)))
     .filter((group) => !(underMyTasks.has(group) && hold.tasksFolded))
-    .flatMap((group) => {
-      // Note that a row stands where each row above it at a shallower depth, its parents, stands open.
-      const open: boolean[] = [];
+    .flatMap((group) => shownRowIds(group.rows, hold));
 
-      return group.rows.flatMap((row) => {
-        const shown = row.depth === 0 || open[row.depth - 1] === true;
-        open[row.depth] = shown && hold.opened.has(row.task.id);
-
-        return shown ? [row.task.id] : [];
-      });
-    });
+  return [...(hold.unreadFolded ? [] : unreadIds(home, hold)), ...groups];
 }
 
 /** Whether the tree lists no task at all. */
@@ -1594,16 +1775,28 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   // Note that a list its tab has not yet read says it is reading, never that it holds no task, as the tab first comes forward and its rows are read.
   const read = useWholeListRead() ? status : TASKS_READ.READING;
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, !treeEmpty(tree));
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
+  const managers = useWorkspaceManagers(listing.workspace?.id);
+  const home = useHomeGroups(tree, managers);
+
+  // Note that a Manager's row, standing in Unread alone, opens its page over the list in either window, as an agent's row on a task's page does, since the split view's detail stands a task alone.
+  const open = (id: string) => {
+    if (managers.some((agent) => agent.id === id)) router.push(onOwnTab(iosAgentRoute(id)));
+    else onSelect(id);
+  };
+
   const found = listing.found;
 
   // Note that a task landing at the top of the list holds a reader scrolled down it where they read and says how many landed, a change of workspace counting none.
   const newAbove = useMemo(
     () => ({
-      keys: treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
-      shown: shownTaskIds(tree, hold),
+      keys: newAboveKeys(home, tree),
+      rising: unreadTaskIds(home),
+      shown: shownTaskIds(home, hold),
       narrowing: [listing.workspace?.id],
     }),
-    [tree, hold, listing.workspace?.id],
+    [home, tree, hold, listing.workspace?.id],
   );
 
   if (search.trim() !== "") {
@@ -1635,18 +1828,27 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   // Note that a list still reading or that failed says so in the system's empty view, as the Inbox's does, rather than a bare list.
   const unread = treeEmpty(tree) ? notRead(read, onRefresh) : undefined;
 
-  if (unread !== undefined) return unread;
+  // Note that an iPhone keeps Automations' row over the reading or failed state too, since it is its one way to Automations.
+  if (unread !== undefined) {
+    return APP_SIDEBAR ? (
+      unread
+    ) : (
+      <RowList look={look} onRefresh={onRefresh} empty={unread}>
+        <AutomationsRowSection />
+      </RowList>
+    );
+  }
 
   // Note that a list holding no task still draws its heads, so an empty section keeps its Rename and Delete and My tasks its New section, with No tasks said under them once the tasks are read.
   return (
     <RowList
       look={look}
       selected={selected}
-      onSelect={onSelect}
+      onSelect={open}
       onRefresh={onRefresh}
       newAbove={newAbove}
     >
-      <TreeSections listing={listing} hold={hold} />
+      <TreeSections listing={listing} hold={hold} home={home} />
       {treeEmpty(tree) && read === TASKS_READ.READY ? (
         <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
       ) : null}
@@ -1655,19 +1857,26 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 }
 
 /**
- * The tree's sections inside a list: Pinned, Following, then My tasks
- * heading the member's sections and the repository groups, as the Tasks
- * list and an iPad's sidebar both draw them, as the panel's sidebar does.
- * Note that Managers stand in DMs instead (`dms-screens.tsx`).
+ * Home's sections inside a list (round 4, Nov 28, 2026): on an iPhone
+ * Automations, then Unread (`homeGroups`), Pinned, Following, then My tasks
+ * heading the member's sections and the repository groups, each task and
+ * Manager with news standing in Unread rather than its own group; in a
+ * regular window, an iPad's sidebar and list among them, the desktop's
+ * sidebar's groups alone. Note that Managers stand in DMs otherwise
+ * (`dms-screens.tsx`), and that the groups are worked out once for each tree
+ * and list of Managers, since Home is the app's hottest list.
  */
 function TreeSections({
   listing,
   hold,
+  home,
 }: {
   readonly listing: TasksListing;
   readonly hold: TreeHold;
+  /** Home's groups (`useHomeGroups`). */
+  readonly home: HomeGroups<ListedAgent>;
 }) {
-  const { tree } = listing;
+  const { tree } = home;
 
   const underMyTasks = [...tree.sections, ...tree.tasks].reduce(
     (count, group) => count + group.rows.length,
@@ -1677,8 +1886,13 @@ function TreeSections({
   const underMyTasksAny = tree.sections.length + tree.tasks.length > 0;
   const myTasksFolded = underMyTasksAny && hold.tasksFolded;
 
+  // Note that Unread is handed in only while something has news, so the first group drawn is the one its groups leave unparted.
   return (
     <PartedSections>
+      {APP_SIDEBAR ? null : <AutomationsRowSection />}
+      {home.unread.length === 0 ? null : (
+        <UnreadSection unread={home.unread} listing={listing} hold={hold} />
+      )}
       {tree.pinned === undefined ? null : (
         <GroupSection group={tree.pinned} listing={listing} hold={hold} />
       )}
@@ -3912,12 +4126,13 @@ function TasksStackList({
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
   const compose = useComposeAction();
+  const tasksTitle = useTasksTitle();
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
 
   return (
     <>
-      <Stack.Screen options={{ title: TASKS_TITLE }}>
+      <Stack.Screen options={{ title: tasksTitle }}>
         <Stack.SearchBar
           ref={field}
           placeholder={SEARCH_TASKS}
@@ -4101,7 +4316,7 @@ function tasksListColumn(
       />
     ),
     bar: {
-      title: TASKS_TITLE,
+      title: TASKS_TITLE.TASKS,
       menu: viewMenu,
       search: { placeholder: SEARCH_TASKS, text: search, onChange: setSearch },
     },
@@ -4136,7 +4351,9 @@ function TasksSplitScreen({
     <>
       {/* Note that the root keeps its title while its bar is hidden, because a page pushed over the split view names its back button by it, which iPadOS 26 shows and VoiceOver says as the route's name otherwise. */}
       {/* Note that an iPad's page column stands its screen's own header instead, which its columns draw (`TabColumns`). */}
-      {APP_SIDEBAR ? null : <Stack.Screen options={{ headerShown: false, title: TASKS_TITLE }} />}
+      {APP_SIDEBAR ? null : (
+        <Stack.Screen options={{ headerShown: false, title: TASKS_TITLE.TASKS }} />
+      )}
       <InlineSplitView
         build={build}
         {...first}
@@ -4187,9 +4404,11 @@ export function SidebarTasksProvider({ children }: { readonly children: ReactNod
   const [search, setSearch] = useState("");
   const screen = useTasksScreen({ search, setSearch });
   const hold = useTreeHold();
+  // Note that an iPad's sidebar draws the desktop's groups, with no Unread, so it reads no Manager (Dean, Dec 1, 2026).
+  const home = useHomeGroups(screen.listing.tree, NO_MANAGERS);
   const shared = useMemo(() => ({ screen, hold }), [screen, hold]);
 
-  const tasks = { sections: <TreeSections listing={screen.listing} hold={hold} /> };
+  const tasks = { sections: <TreeSections listing={screen.listing} hold={hold} home={home} /> };
 
   return (
     <SharedTasksContext value={shared}>
@@ -4279,6 +4498,7 @@ function numberedIn(id: string, workspace: string | undefined): boolean {
 export function TaskScreen() {
   const { id, workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
+  const tasksTitle = useTasksTitle();
   const colors = useColors();
   const found = useFoundTask(id, workspace);
   // Note that the page's related tasks and agents are read once its push starts, so the push waits on the task as the list holds it alone (`useTaskOverview`).
@@ -4341,7 +4561,7 @@ export function TaskScreen() {
     <>
       <Stack.Screen
         options={{
-          headerBackTitle: TASKS_TITLE,
+          headerBackTitle: tasksTitle,
           title:
             overview === undefined
               ? ""

@@ -373,6 +373,7 @@
     "./task-followers-model": "./src/task-followers-model.js",
     "./task-standing-words": "./src/task-standing-words.js",
     "./task-tree-model": "./src/task-tree-model.js",
+    "./home-groups-model": "./src/home-groups-model.js",
     "./settled-paging": "./src/settled-paging.js",
     "./inbox-older-pages": "./src/inbox-older-pages.js",
     "./inbox-service-search": "./src/inbox-service-search.js",

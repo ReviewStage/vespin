@@ -171,7 +171,7 @@ function useRowLines(): (typeof ROW_LINES)[keyof typeof ROW_LINES] {
  * margin, filling its column, 44 pt tall, its unread name in bold, as Slack's
  * channel and DM rows stand (round 4, Nov 27, 2026).
  */
-const ROW_HEAD_LOOK = {
+export const ROW_HEAD_LOOK = {
   LIST: {
     column: LEAD_COLUMN.ROW,
     mark: MARK_SIZE.GLYPH,
@@ -194,7 +194,7 @@ const ROW_HEAD_LOOK = {
   }
 >;
 
-type RowHeadLook = (typeof ROW_HEAD_LOOK)[keyof typeof ROW_HEAD_LOOK];
+export type RowHeadLook = (typeof ROW_HEAD_LOOK)[keyof typeof ROW_HEAD_LOOK];
 
 /** How a row's title is drawn: plain, or as Markdown with a search's words in bold, each by a native text of its own. */
 const TITLE_LOOK = {

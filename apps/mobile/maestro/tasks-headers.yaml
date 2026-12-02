@@ -1,4 +1,4 @@
-# tasks-headers.yaml -- the Tasks list's group headers as the desktop's sidebar heads them: a repository's + opening New task with the repository chosen, its long press holding Keep at top beside Open on GitHub, a section's long press holding Change icon, which opens the full-screen icon picker, a row's Move to holding New section, which asks for the section's name, and My tasks heading the sections and groups with New section in its + and its long press.
+# tasks-headers.yaml -- Home's group headers as the desktop's sidebar heads them: a repository's Add task row on an iPhone, or its header's + on an iPad, opening New task with the repository chosen, its long press holding Keep at top beside Open on GitHub, a section's long press holding Change icon, which opens the full-screen icon picker, a row's Move to holding New section, which asks for the section's name, and My tasks heading the sections and groups with New section in its + and its long press.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -17,31 +17,56 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertVisible: "Pinned"
-# A repository's header ends in its +, New task in it, as the desktop's
-# sidebar header's does, which opens New task with the repository chosen
-# rather than the newest one the account's tasks were about.
-# Note that on a compact window the list is lifted a quarter of the window
-# first, as `open-foot-row.yaml` lifts a row at the list's foot, because
-# ledger is the list's last group and its + stands at the trailing end,
-# where New task's floating round stands over it: the tap opened New task
-# through the round instead, on ada/relay (run 46764176803).
-- runFlow:
-    file: subflows/to-row.yaml
-    env:
-      ROW: "New task in ledger"
+# A repository's group opens New task with the repository chosen rather than
+# the newest one the account's tasks were about: on an iPhone from the Add
+# task row that ends it, as Home's groups end, told from the other groups'
+# by the nearest one under the header; on an iPad from its header's +, New
+# task in it, as the desktop's sidebar heads it (Dean, Dec 1, 2026).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - swipe:
-          start: "50%, 60%"
-          end: "50%, 35%"
-          duration: 800
-- waitForAnimationToEnd
-- takeScreenshot: tasks-headers-repository-add
-- tapOn: "New task in ledger"
+      - runFlow:
+          file: subflows/to-row.yaml
+          env:
+            ROW: "ledger"
+      - scrollUntilVisible:
+          element:
+            text: "Add task"
+            below: "ledger"
+          direction: DOWN
+      # Note that the row is moved clear of the tab bar as `clear-of-tabs.yaml`
+      # moves one, but only ledger's own, since another group's Add task
+      # standing above the bar would pass that check by its words alone.
+      - runFlow:
+          when:
+            notVisible:
+              text: "Add task"
+              below: "ledger"
+              above:
+                id: "search-tab"
+          commands:
+            - swipe:
+                start: "50%, 60%"
+                end: "50%, 35%"
+                duration: 800
+      - waitForAnimationToEnd
+      - takeScreenshot: tasks-headers-repository-add
+      - tapOn:
+          text: "Add task"
+          below: "ledger"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/to-row.yaml
+          env:
+            ROW: "New task in ledger"
+      - takeScreenshot: tasks-headers-repository-add
+      - tapOn: "New task in ledger"
 - assertVisible: "Describe the task"
 - assertVisible: "ada/ledger"
 - waitForAnimationToEnd
@@ -55,7 +80,7 @@ env:
 - runFlow:
     file: subflows/to-row.yaml
     env:
-      ROW: "New task in ledger"
+      ROW: "ledger"
 - longPressOn:
     text: "ledger"
     childOf: "ledger, [0-9]+"
@@ -75,7 +100,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     file: subflows/to-row.yaml
     env:
@@ -125,7 +150,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     file: subflows/row-menu.yaml
     env:
@@ -163,7 +188,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - scrollUntilVisible:
     element:
       text: "My tasks"
@@ -184,7 +209,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - scrollUntilVisible:
     element:
       text: "My tasks"

@@ -419,19 +419,27 @@ export function iosRouteStanding(
 }
 
 /**
+ * The tabs whose root every tab's stack mounts as a page too: Automations',
+ * which an iPhone opens from Home's row, where it stands no tab of its own
+ * (round 4, Nov 28, 2026), while an iPad keeps it as a place.
+ */
+const PUSHED_ROOTS: readonly IosTab[] = [IOS_TAB.AUTOMATIONS];
+
+/**
  * A route of the app's named on the tab whose stack opens it: `standing`,
  * the tab the person is on, for a page every tab mounts, a thread, a task,
- * an agent, or a page under them, so Back returns where it was opened from,
- * as Mail and Messages push; the route's own tab for a tab's root, which no
- * other tab mounts, and wherever no tab stands. A route outside the tabs,
- * such as a sheet's, comes back as it is.
+ * an agent, a page under them, or Automations' list, so Back returns where
+ * it was opened from, as Mail and Messages push; the route's own tab for
+ * any other tab's root, which no other tab mounts, and wherever no tab
+ * stands. A route outside the tabs, such as a sheet's, comes back as it is.
  */
 export function iosRouteOnTab(route: string, standing: IosTab | undefined): string {
   const [first, second] = route.split(/[/?#]/u).filter((segment) => segment !== "");
   const own = tabNamed(first);
 
   if (own === undefined) return route;
-  const tab = second !== undefined && standing !== undefined ? standing : own;
+  const pushed = second !== undefined || PUSHED_ROOTS.includes(own);
+  const tab = pushed && standing !== undefined ? standing : own;
 
   return `/(${tab})${route}`;
 }

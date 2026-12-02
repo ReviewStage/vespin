@@ -21,12 +21,15 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertVisible: "Pinned"
 - assertVisible: "Weekly digest email"
-# The fixture's two empty sections stand as their headers alone, each with
-# its + (New task in it), as the desktop's sidebar keeps an empty section.
-# Note that the folded Duo's short window stands them below its fold, so a
+# The fixture's two empty sections stand as their headers, as the desktop's
+# sidebar keeps an empty section: on an iPhone with the Add task row that
+# ends each of Home's sections, and on an iPad with the header's + (New task
+# in it), as the desktop's stands.
+# Note that a phone's Home stands Automations and Unread over Pinned, and
+# the folded Duo's short window stands them below its fold, so a
 # phone's list is drawn down to them (run 46795759643), and back up to
 # Pinned once they are seen, so the rows below are looked for from the
 # list's head, as on a taller phone.
@@ -35,11 +38,24 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "New task in Ideas"
+          element:
+            text: "Add task"
+            below: "Ideas"
           direction: DOWN
 - assertVisible: "Experiments"
 - assertVisible: "Ideas"
-- assertVisible: "New task in Ideas"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible:
+          text: "Add task"
+          below: "Ideas"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertVisible: "New task in Ideas"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-list
 - runFlow:
@@ -302,7 +318,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - takeScreenshot: tasks-row-read
 # A task opens on its Overview: its path in the bar, its name, its chips, and
 # who created it,
@@ -600,7 +616,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertVisible: "Pinned"
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd

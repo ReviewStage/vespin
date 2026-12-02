@@ -153,7 +153,8 @@ describe("a route opened from a tab", () => {
     ["/tasks/task-1", undefined, "/(tasks)/tasks/task-1"],
     ["/inbox", "tasks", "/(inbox)/inbox"],
     ["/automations/automation-1", "inbox", "/(inbox)/automations/automation-1"],
-    ["/automations", "tasks", "/(automations)/automations"],
+    ["/automations", "tasks", "/(tasks)/automations"],
+    ["/automations", undefined, "/(automations)/automations"],
     ["/start-task", "inbox", "/start-task"],
   ] as const)("%s from %s opens at %s", (route, standing, opened) => {
     expect(iosRouteOnTab(route, standing)).toBe(opened);

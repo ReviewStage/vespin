@@ -108,6 +108,7 @@ import {
 } from "../search/use-search.js";
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings } from "../settings-button.js";
+import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns } from "../split-columns.js";
 import { OwnTabContext, tabGroupOf, useOnTab } from "../tab-route.js";
 import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
@@ -347,6 +348,7 @@ function useOpenPicked(
  */
 function useGoTo(leave: (() => void) | undefined) {
   const router = useRouter();
+  const onTab = useOnTab();
   const openSettings = useOpenSettings();
 
   const go = (place: GoTo) => {
@@ -355,7 +357,10 @@ function useGoTo(leave: (() => void) | undefined) {
     switch (place) {
       case GO_TO.AUTOMATIONS:
         leave?.();
-        router.navigate(AUTOMATIONS_ROUTE);
+        // Note that an iPhone pushes Automations on the tab standing, as it has no tab of its own, and an iPad goes to its place, named on its own stack, as the sidebar's row goes, whatever the window's width or the Inbox's setting.
+        router.navigate(
+          APP_SIDEBAR ? iosRouteOnTab(AUTOMATIONS_ROUTE, undefined) : onTab(AUTOMATIONS_ROUTE),
+        );
 
         return;
       case GO_TO.SETTINGS:

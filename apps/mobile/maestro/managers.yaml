@@ -1,4 +1,4 @@
-# managers.yaml -- the workspace's Managers in the DMs tab: the unread one first, then the pinned ones in pin order, then the rest, none left on the Tasks list, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the list's ⋯, its press opening its chat (its messages to the account alone, its other words left out, an ask waiting on the account as its own card under its message, a message's reactions under it and any emoji given from its long press), its face changed in the full-screen face picker from its row's Change face…, its page's ⋯, and its Settings, a character, an emoji, and a Lucide glyph each in the swatch's color, its Settings from the chat's ⋯ and the page listing its repositories, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
+# managers.yaml -- the workspace's Managers in the DMs tab: the unread one first, then the pinned ones in pin order, then the rest, no group of them left on Home, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the list's ⋯, its press opening its chat (its messages to the account alone, its other words left out, an ask waiting on the account as its own card under its message, a message's reactions under it and any emoji given from its long press), its face changed in the full-screen face picker from its row's Change face…, its page's ⋯, and its Settings, a character, an emoji, and a Lucide glyph each in the swatch's color, its Settings from the chat's ⋯ and the page listing its repositories, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -34,11 +34,13 @@ env:
 - assertVisible: "Triage manager"
 - waitForAnimationToEnd
 - takeScreenshot: dms-list
-# Tasks lists no Manager now, its Pinned holding the pinned task alone.
+# Home lists no Manager's group now, its Pinned holding the pinned task
+# alone; the release Manager, unread, may stand in Home's Unread, but no
+# read one stands anywhere on Home.
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - extendedWaitUntil:
     visible: "Weekly digest email"
     timeout: 30000
@@ -366,7 +368,7 @@ env:
     commands:
       - tapOn:
           text: "Search"
-          rightOf: "Tasks"
+          rightOf: "Home|Tasks"
 - tapOn: "Search Vespin"
 - inputText: "release manager"
 - extendedWaitUntil:

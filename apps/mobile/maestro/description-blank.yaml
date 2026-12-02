@@ -15,7 +15,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - scrollUntilVisible:
     element: "Weekly digest email"
 - tapOn: "Weekly digest email"

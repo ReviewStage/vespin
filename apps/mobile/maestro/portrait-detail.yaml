@@ -38,7 +38,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Tasks
+            TAB: Home
       - assertVisible: "Pinned"
       - assertVisible: "No task selected"
       - takeScreenshot: portrait-tasks

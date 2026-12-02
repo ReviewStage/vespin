@@ -21,7 +21,7 @@ import {
 } from "@repo/features/task-tree-model";
 import { foldsPressed } from "@repo/features/view-choice-folds";
 import { openedTasksBounded, VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { deviceFold, useDeviceFold } from "../device-folds.js";
 
 /** Each of the sidebar's folds this phone keeps, under its own name in the defaults. */
@@ -44,6 +44,9 @@ export interface TreeHold {
   /** Whether My tasks stands folded, the sidebar's Tasks head, which folds the member's sections and the groups under it together. */
   readonly tasksFolded: boolean;
   readonly setTasksFolded: (folded: boolean) => void;
+  /** Whether Home's Unread stands folded, held while the list stands, since what it holds comes and goes as it is read. */
+  readonly unreadFolded: boolean;
+  readonly setUnreadFolded: (folded: boolean) => void;
   /** The parents whose sub-tasks stand open, by id. */
   readonly opened: ReadonlySet<string>;
   readonly toggleParent: (taskId: string) => void;
@@ -73,6 +76,7 @@ export function useTreeHold(): TreeHold {
   const [sections, changeSections] = useDeviceFold(FOLD.SECTIONS, NONE);
   const [groups, changeGroups] = useDeviceFold(FOLD.GROUPS, NONE);
   const [opened, changeOpened] = useDeviceFold(FOLD.OPENED, NONE);
+  const [unreadFolded, setUnreadFolded] = useState(false);
   const openedSet = useMemo(() => new Set(opened), [opened]);
   const keepTasks = (shut: boolean) => changeTasks(() => shut);
 
@@ -123,6 +127,8 @@ export function useTreeHold(): TreeHold {
     setFolded,
     tasksFolded: tasks,
     setTasksFolded: keepTasks,
+    unreadFolded,
+    setUnreadFolded,
     opened: openedSet,
     toggleParent: (taskId) =>
       changeOpened((ids) => openedTasksBounded(pressed(taskId, !ids.includes(taskId))(ids))),
