@@ -17,7 +17,7 @@ const MANAGER = { id: "manager", kind: "manager" } as const;
 
 /** The agent's own read, as the page asked it. */
 function own(read: Partial<OwnAgentRead<typeof MANAGER>>): OwnAgentRead<typeof MANAGER> {
-  return { asked: true, answered: false, failed: false, agent: undefined, ...read };
+  return { asked: true, running: false, answered: false, failed: false, agent: undefined, ...read };
 }
 
 describe("shownAgentRead", () => {
@@ -30,7 +30,7 @@ describe("shownAgentRead", () => {
     ]
   >([
     ["the list still reads", TASKS_READ.READING, own({ asked: false }), SHOWN_AGENT.READING],
-    ["its own read runs", TASKS_READ.READY, own({}), SHOWN_AGENT.READING],
+    ["its own read runs", TASKS_READ.READY, own({ running: true }), SHOWN_AGENT.READING],
     [
       "its own read names it",
       TASKS_READ.READY,
@@ -48,6 +48,12 @@ describe("shownAgentRead", () => {
       TASKS_READ.FAILED,
       own({ failed: true }),
       SHOWN_AGENT.UNREAD,
+    ],
+    [
+      "a retry runs after it answered without it",
+      TASKS_READ.READY,
+      own({ running: true, answered: true }),
+      SHOWN_AGENT.READING,
     ],
   ])(
     "an agent the list doesn't hold, where %s, stands as it is read",

@@ -23,9 +23,11 @@ type TasksReadStatus = (typeof TASKS_READ)[keyof typeof TASKS_READ];
 export interface OwnAgentRead<Agent> {
   /** Whether the read may run: only once the list answered without the agent. */
   readonly asked: boolean;
-  /** Whether it answered, the agent named or not. */
+  /** Whether it runs now, its first read or a retry. */
+  readonly running: boolean;
+  /** Whether its last read answered, the agent named or not. */
   readonly answered: boolean;
-  /** Whether it failed with no answer. */
+  /** Whether its last read failed with no answer. */
   readonly failed: boolean;
   /** The agent it named; none until it answers, or where it answered without it. */
   readonly agent: Agent | undefined;
@@ -48,9 +50,10 @@ export interface ShownAgentReading<Agent> {
 /**
  * Where one agent's read stands, from the task list and the agent's own
  * read: SHOWN once either names it; READING while the list has not
- * answered or the own read runs; and UNREAD once the own read answered
- * without it or failed, or could not be asked once the list read without
- * it, so a page offers Try again rather than a reading row nothing ends.
+ * answered or the own read runs, a retry among it; and UNREAD once the own
+ * read answered without it or failed, or could not be asked once the list
+ * read without it, so a page offers Try again rather than a reading row
+ * nothing ends.
  */
 export function shownAgentRead<Agent>(
   listed: Agent | undefined,
@@ -62,12 +65,14 @@ export function shownAgentRead<Agent>(
 
   if (agent !== undefined) return { agent, standing: SHOWN_AGENT.SHOWN, settled: true };
 
-  const ownEnded = own.answered || own.failed || (list === TASKS_READ.READY && !own.asked);
+  const listRead = list === TASKS_READ.READY;
+  const ownEnded = !own.running && (own.answered || own.failed || (listRead && !own.asked));
   const standing = listAnswered && ownEnded ? SHOWN_AGENT.UNREAD : SHOWN_AGENT.READING;
 
-  return {
-    agent,
-    standing,
-    settled: standing === SHOWN_AGENT.UNREAD && (list === TASKS_READ.READY || own.answered),
-  };
+  // Note that a retry running unsettles nothing, so a page that chose its conduct keeps it while it reads again.
+  const settled = listRead
+    ? !own.asked || own.answered || own.failed
+    : list === TASKS_READ.FAILED && own.answered;
+
+  return { agent, standing, settled };
 }

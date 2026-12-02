@@ -49,7 +49,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { effortOptions, modelOptions, useGeminiOn, useModelCatalog } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
-import { useHeldTranscript } from "./use-agent.js";
+import { useHeldTranscript, useKeepAgentChoice } from "./use-agent.js";
 
 /** No models read yet. */
 const NO_MODELS: readonly CatalogModel[] = [];
@@ -113,6 +113,7 @@ export function useAgentModelPick(
   const [note, setNote] = useState<string | undefined>(undefined);
   /** How many changes have been sent, so an answer to an earlier one is told apart from the latest. */
   const writes = useRef(0);
+  const keepChoice = useKeepAgentChoice(agentId);
   const geminiOn = useGeminiOn(agent?.workspaceId);
   const listed = read?.models ?? NO_MODELS;
   // Note that Gemini's models, its own harness's included, are offered only in a workspace with Gemini on.
@@ -178,6 +179,9 @@ export function useAgentModelPick(
       inPlace: (words) => {
         if (write === writes.current) setNote(words);
       },
+    }).then((went) => {
+      // Note that the latest change taken is laid on the agent's own read, so an agent the list doesn't hold picks on from it rather than from its first read.
+      if (went && write === writes.current) keepChoice(choice);
     });
   };
 

@@ -38,6 +38,7 @@ import {
 import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
+import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { type ShownAgentStanding, shownAgentRead } from "@repo/features/shown-agent-read";
 import { agentStillWriting } from "@repo/features/task-agents-model";
@@ -143,6 +144,23 @@ function agentPageQuery(acts: ReturnType<typeof useHostActs>, accountId: string,
   } as const;
 }
 
+/**
+ * An answer to the agent's own read with a model choice the service took laid
+ * on it, its context window gone where the choice names none; an answer that
+ * names no agent is left as it stands.
+ */
+function withChoice(
+  answer: AgentPageAnswerView | undefined,
+  choice: ModelChoice,
+): AgentPageAnswerView | undefined {
+  if (answer === undefined || "failure" in answer) return answer;
+  const { contextWindow: _, ...rest } = answer.agent;
+  const { model, effort, contextWindow } = choice;
+  const agent = { ...rest, model, effort };
+
+  return { ...answer, agent: contextWindow === undefined ? agent : { ...agent, contextWindow } };
+}
+
 /** The agent an answer to its own read carries, in the list's shape; none where it could not be read. */
 function agentOfAnswer(answer: AgentPageAnswerView): ListedAgent | undefined {
   return "failure" in answer ? undefined : listedAgentOfPage(answer.agent);
@@ -196,13 +214,15 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
 
   const { agent, standing, settled } = shownAgentRead(listed, listStatus ?? TASKS_READ.IDLE, {
     asked: enabled,
+    running: page.isFetching,
     answered: page.isSuccess,
     failed: page.isError,
     agent: page.data,
   });
 
   const { refetch } = page;
-  const retry = useCallback(() => void refetch(), [refetch]);
+  // Note that a press while a retry runs joins it rather than canceling it, so a second press never throws away a read that named the agent.
+  const retry = useCallback(() => void refetch({ cancelRefetch: false }), [refetch]);
 
   return { agent, standing, settled, retry };
 }
@@ -264,6 +284,28 @@ export function useAgentRepositories(
   }, [failures, reason]);
 
   return useMemo(() => named ?? (checkout == null ? [] : [checkout]), [named, checkout]);
+}
+
+/**
+ * Lays a model choice the service took on the agent's own read, so a page
+ * that reads an agent the list doesn't hold, which that read never follows,
+ * builds its next pick on what was chosen rather than on what it first read.
+ * An agent the list holds moves with the list, which names it first.
+ */
+export function useKeepAgentChoice(agentId: string): (choice: ModelChoice) => void {
+  const queryClient = useQueryClient();
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+
+  return useCallback(
+    (choice: ModelChoice) => {
+      if (accountId === undefined) return;
+      queryClient.setQueryData<AgentPageAnswerView>(
+        [AGENT_PAGE_QUERY, accountId, agentId],
+        (answer) => withChoice(answer, choice),
+      );
+    },
+    [accountId, agentId, queryClient],
+  );
 }
 
 /** Reads one agent afresh by its id, whether the list holds it or not; none where it could not be read. */
