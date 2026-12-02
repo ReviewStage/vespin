@@ -22,7 +22,7 @@ import { type DmsShown, useDms } from "../agents/use-dms.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { TabColumns } from "../split-columns.js";
+import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
@@ -164,11 +164,14 @@ function DmsStackScreen() {
  * The DMs root on an iPad: the conversation opened beside the list, pushed
  * on DMs' own stack, as Messages stands a conversation beside its list, and
  * none before one is, New task leading its bar; the list stands in the
- * middle column (`DmsListColumn`).
+ * middle column (`DmsListColumn`), brought over the empty page upright, as
+ * Messages opens on its conversations.
  */
 function DmsPageScreen() {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
+
+  useListOverEmptyPage(true);
 
   return (
     <TabColumns

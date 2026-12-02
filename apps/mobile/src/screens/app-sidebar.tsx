@@ -64,6 +64,7 @@ type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
 function sidebarStep(id: string, feedOn: boolean): SidebarStep {
   switch (id) {
     case SIDEBAR_PLACE.SEARCH:
+    case SIDEBAR_PLACE.DMS:
     case SIDEBAR_PLACE.TASKS:
     case SIDEBAR_PLACE.AUTOMATIONS:
       return SIDEBAR_STEP.LIST;

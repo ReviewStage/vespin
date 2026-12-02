@@ -50,7 +50,7 @@ env:
       - runFlow:
           when:
             notVisible:
-              id: "Activity|Tasks|Search|Automations"
+              id: "Activity|Tasks|DMs|Search|Automations"
             visible: "Show Sidebar"
           commands:
             - tapOn: "Show Sidebar"
