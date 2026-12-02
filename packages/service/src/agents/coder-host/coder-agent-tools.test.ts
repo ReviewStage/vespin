@@ -1549,7 +1549,7 @@ test("create_manager makes the Manager in its caller's workspace as the member w
     asker,
     await call(
       AGENT_TOOL.CREATE_MANAGER,
-      { name: "Billing", repositories: [RELAY_FULL_NAME], model: OPUS, effort: "low" },
+      { name: "Billing", model: OPUS, effort: "low" },
       "call-manager",
     ),
   );

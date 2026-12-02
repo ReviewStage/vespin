@@ -790,6 +790,23 @@ export interface GitHubAppService {
     HttpClient.HttpClient | DatabaseServices
   >;
   /**
+   * One write token for every repository of the workspace's first linked
+   * installation that GitHub still runs, minted afresh as the App for the
+   * whole installation with the permissions `repositoryWriteToken` cuts one
+   * repository's to, beside that installation's account: what a Manager in
+   * no repository of its own reaches its workspace's repositories with.
+   * Never a member's own token, so a repository added on one is not
+   * reached; none where the workspace has no running installation.
+   */
+  readonly workspaceWriteToken: (organizationId: string) => Effect.Effect<
+    Option.Option<{
+      readonly bearer: GitHubBearer;
+      readonly account: string | undefined;
+    }>,
+    GitHubWorkspaceReadFailure,
+    HttpClient.HttpClient | DatabaseServices
+  >;
+  /**
    * The App's own bot user, the account GitHub attributes the App's actions
    * to, read on an installation token the caller holds (`GET
    * /users/<slug>[bot]`) since the App's JWT reaches no user endpoint.
@@ -2026,6 +2043,14 @@ function githubAppServiceOver(
       },
     );
 
+    // Note that an installation is kept as a reach is, so a Manager's renewal on every message asks GitHub nothing.
+    const installations = yield* Cache.makeWith(installation, {
+      capacity: KEPT.CAPACITY,
+      requireServicesAt: "lookup",
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && Option.isSome(exit.value) ? KEPT.REACH_TTL : Duration.zero,
+    });
+
     /**
      * The kept reach of the repository, where the store still links its
      * installation to the workspace and running; a reach afresh otherwise.
@@ -2311,6 +2336,32 @@ function githubAppServiceOver(
           };
 
           return Result.succeed(token);
+        }),
+      workspaceWriteToken: (organizationId) =>
+        Effect.gen(function* () {
+          // Note that the links are read on every ask, so a disconnect stops the mint at once, and
+          // that the first is taken rather than the widest, since the widest would list every
+          // installation's repositories on every renewal.
+          const linked = yield* installationsOfWorkspace(organizationId);
+          const first = linked.find((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
+
+          if (first === undefined) return Option.none();
+          const kept = yield* Cache.get(installations, first.installationId);
+
+          if (Option.isNone(kept) || kept.value.suspended) return Option.none();
+          const on = kept.value;
+
+          const bearer = yield* mint(
+            on.id,
+            {
+              permissions: on.ciReadable
+                ? INSTALLATION_TOKEN_PERMISSIONS.WRITE_READING_CI
+                : INSTALLATION_TOKEN_PERMISSIONS.WRITE,
+            },
+            TOKEN_LIFE.SANDBOX,
+          );
+
+          return Option.some({ bearer, account: on.accountLogin });
         }),
       repositoriesPullRequestTokens: (organizationId, fullNames) =>
         Effect.gen(function* () {
