@@ -143,9 +143,12 @@ env:
       ROW: "How should a finished turn end\\?"
 - tapOn: "How should a finished turn end\\?"
 # Note that on a phone the tag stands under its option's words at this size,
-# below the head's fold, and is heard within its row ("A done card,
+# below the head's fold, and is heard within its row's end ("A done card,
 # Recommended, …") rather than on its own, so the head is drawn up at its
-# middle until that row's end stands (run 46763338728, iPhone 18 Pro and Duo).
+# middle until that end stands above the composer's field, inside the head's
+# own view (run 46763338728, iPhone 18 Pro and Duo). Note that it is held
+# above the field rather than only on screen, because at the fold it stood
+# on the screen under the field, which Maestro counts as shown.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -153,13 +156,19 @@ env:
       - repeat:
           times: 6
           while:
-            notVisible: ".*, Recommended, .*"
+            notVisible:
+              text: ".*, Recommended, .*"
+              above:
+                id: "composer-field"
           commands:
             - swipe:
                 start: "50%, 80%"
                 end: "50%, 62%"
                 duration: 1000
-      - assertVisible: ".*, Recommended, .*"
+      - assertVisible:
+          text: ".*, Recommended, .*"
+          above:
+            id: "composer-field"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
