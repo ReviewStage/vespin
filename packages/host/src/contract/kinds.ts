@@ -423,6 +423,15 @@ export const AGENT_ACT_KIND = {
   AGENTS_WORKSPACE_TOOLS_FOLLOW: "agents.workspaceToolsFollow",
   /** One agent's held tools, which the panel reads on app state, asked again at once, as Try again asks. */
   AGENTS_WORKSPACE_TOOLS_RETRY: "agents.workspaceToolsRetry",
+  /**
+   * One agent as its own read answers it, held for the window while it
+   * holds the stream open and a while after among those let go lately,
+   * asked again as a window comes forward: what it holds reaches the window
+   * on app state (`LIVE_READ.SHOWN_AGENTS`), so the stream carries nothing.
+   */
+  AGENTS_SHOWN_FOLLOW: "agents.shownFollow",
+  /** One agent's own held read, asked again at once, as Try again asks. */
+  AGENTS_SHOWN_RETRY: "agents.shownRetry",
   /** One image a picture in an agent's transcript names on GitHub, its bytes read by the service on the App's token. */
   AGENTS_GITHUB_IMAGE: "agents.githubImage",
 } as const;
@@ -1275,6 +1284,8 @@ export const PORT_ACT_USE = {
   AGENTS_TURN_CHANGES: ACT_USE.FETCH,
   AGENTS_WORKSPACE_TOOLS_FOLLOW: ACT_USE.READ,
   AGENTS_WORKSPACE_TOOLS_RETRY: ACT_USE.READ,
+  AGENTS_SHOWN_FOLLOW: ACT_USE.READ,
+  AGENTS_SHOWN_RETRY: ACT_USE.READ,
   AGENTS_GITHUB_IMAGE: ACT_USE.FETCH,
 
   AGENTS_INBOX_FOLLOW: ACT_USE.READ,

@@ -49,13 +49,19 @@ import {
   type ManagerChatReactParams,
   type ReplyButtonPressParams,
 } from "@repo/features/agent-view";
-import { AGENT_ARCHIVER, type AgentSummary, CONTEXT_WINDOW } from "@repo/features/agent-wire";
+import {
+  AGENT_ARCHIVER,
+  type AgentPage,
+  type AgentSummary,
+  agentPageAnswerSchema,
+  CONTEXT_WINDOW,
+} from "@repo/features/agent-wire";
 import {
   PRODUCT_ROW_KIND,
   type ProductRowKind,
   type RecordProductEvent,
 } from "@repo/features/analytics";
-import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_SOURCE, githubImageOf } from "@repo/features/github-image";
 import {
   ACCOUNT_INBOX_READ,
@@ -156,8 +162,14 @@ import {
 import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
-import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
-import type { HeldKept, HeldKeptStore } from "./held-kept.js";
+import {
+  type AccountHeld,
+  accountHeld,
+  type HeldFetch,
+  heldFetch,
+  unfetched,
+} from "./held-fetch.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -963,6 +975,45 @@ interface FetchedReads {
   readonly models: HeldFetch<string, ModelsAnswer>;
   /** The windows' hold on the models, under the account signed in. */
   readonly modelsHold: AccountHeld;
+  /** Each agent the task list doesn't hold that a window draws, as its own read answers it, by the agent. */
+  readonly shownAgents: HeldFetch<string, AgentPage>;
+}
+
+/** How many agents' own reads are kept across a launch, the oldest kept let go first. */
+const KEPT_SHOWN_AGENTS = 40;
+
+/** What an agent's own read keeps on disk: all it says of the agent but the run that started it, whose prompt and webhook payload a page never draws from what was kept. */
+function keptAgentOf({ origin: _origin, ...agent }: AgentPage): AgentPage {
+  return agent;
+}
+
+/** What failed beneath an agent's own read the service answered not found, with the facts it carried where it carried any. */
+function agentGone(cause: FailureFacts | undefined): FailureFacts {
+  return {
+    ...cause,
+    _tag: FAILURE_FACT.HOSTED_REFUSED,
+    refusal: AGENT_CALL_FAILURE.NOT_FOUND,
+  };
+}
+
+/** Whether what failed beneath an agent's own read is the service no longer finding it (`agentGone`). */
+function isAgentGone(cause: FailureFacts): boolean {
+  return (
+    cause._tag === FAILURE_FACT.HOSTED_REFUSED && cause.refusal === AGENT_CALL_FAILURE.NOT_FOUND
+  );
+}
+
+/** Each agent's own read kept in `store` across a launch, so its page names it, and says whether it is a Manager, before the service answers. */
+function keptShownAgents(store: HeldKeptStore): HeldKept<string, AgentPage> {
+  return keptHeld(store, {
+    read: "shownAgent",
+    version: 1,
+    entries: KEPT_SHOWN_AGENTS,
+    keyOf: (agentId: string) => agentId,
+    schema: agentPageAnswerSchema.fields.agent,
+    keptOf: keptAgentOf,
+    rowsOf: (agent: AgentPage) => agent,
+  });
 }
 
 /**
@@ -1011,10 +1062,30 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_MODELS_FOLLOW),
     });
 
+    const shownAgents = yield* heldFetch<typeof LIVE_READ.SHOWN_AGENTS, string>({
+      empty: NO_KEYS_HELD,
+      path: (agentId) => [agentId],
+      gate,
+      focus,
+      fetch: (agentId) =>
+        Effect.flatMap(asked(client.agent(agentId)), (answer) =>
+          "failure" in answer
+            ? answer.failure === AGENT_CALL_FAILURE.NOT_FOUND
+              ? Effect.fail(agentGone(answer.cause))
+              : unfetched(answer.cause)
+            : Effect.succeed(Option.some(answer.agent)),
+        ),
+      kept: dependencies.held === undefined ? undefined : keptShownAgents(dependencies.held),
+      // Note that an agent the service no longer finds, deleted or out of the account's reach, lets go of what the device kept of it, so its page says it could not be read rather than naming it for good.
+      refuses: isAgentGone,
+      tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_SHOWN_FOLLOW),
+    });
+
     return {
       tools,
       models,
       modelsHold: yield* accountHeld(models, accountId),
+      shownAgents,
     };
   });
 }
@@ -1038,7 +1109,7 @@ function composed(
   }: SessionReads,
   /** The pull requests' chapters, the agents' origins, the Managers' chats, and the Manager threads the account is in the windows hold. */
   { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold }: LiveFollows,
-  { tools, models, modelsHold }: FetchedReads,
+  { tools, models, modelsHold, shownAgents }: FetchedReads,
   /** The parts of the pull requests the windows' Pull request tabs hold. */
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
@@ -2036,6 +2107,11 @@ function composed(
       hold: ({ agentId }) => tools.hold(agentId),
       retry: ({ agentId }) => tools.retry(agentId),
     },
+    // An agent the task list doesn't hold is held by its own read for the windows while its page shows, and kept across a launch.
+    AGENTS_SHOWN_FOLLOW: {
+      hold: ({ agentId }) => shownAgents.hold(agentId),
+      retry: ({ agentId }) => shownAgents.retry(agentId),
+    },
     // A task's inbox is held for the windows while the Inbox shows it.
     AGENTS_INBOX_FOLLOW: {
       hold: (scope) => holders.hold(new InboxScopeKey({ kind: scope.kind, id: scope.id })),
@@ -2113,6 +2189,7 @@ function composed(
     older.clear();
     yield* preferences.end;
     yield* tools.end;
+    yield* shownAgents.end;
     yield* models.end;
     yield* parts.end;
     yield* repositoryParts.end;
@@ -2132,6 +2209,7 @@ function composed(
     yield* managerThreadsHold.open;
     yield* modelsHold.open;
     yield* tools.open;
+    yield* shownAgents.open;
     yield* parts.open;
     yield* repositoryParts.open;
   });
