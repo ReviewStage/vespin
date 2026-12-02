@@ -130,12 +130,13 @@ env:
       - assertVisible:
           id: "picture-viewer-close"
 # On an iPad the share sheet is a popover from the share button, whose acts
-# stand in the system's own process, out of the app's tree, and which takes
-# the viewer's controls out of the tree while it stands, as a context menu
-# does. So the popover is read by the region UIKit stands behind it,
-# `PopoverDismissRegion` ("dismiss popup"), the one named control it leaves,
-# and put away by a tap on that region, as a tap beside a popover puts it
-# away; the viewer's controls are then asserted back. Note that the region's
+# stand in the system's own process, out of the app's tree. So the popover is
+# read by the region UIKit stands behind it, `PopoverDismissRegion`
+# ("dismiss popup"), and put away by a tap on that region, as a tap beside a
+# popover puts it away; the region is then asserted gone and the viewer's
+# close button standing. Note that the viewer's controls stay in the tree
+# under the popover, since the flows read XCTest's whole tree
+# (`config.yaml`), so they are no sign of whether it stands. Note that the region's
 # middle falls above the popover, which stands from the share button at the
 # window's foot, so the tap lands on the region and never on an act.
 - runFlow:
@@ -144,8 +145,6 @@ env:
     commands:
       - assertVisible:
           id: "PopoverDismissRegion"
-      - assertNotVisible:
-          id: "picture-viewer-close"
       - waitForAnimationToEnd
       - takeScreenshot: keep-viewer-share
       - tapOn:
