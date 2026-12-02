@@ -82,7 +82,10 @@ appId: dev.vespin.ios
     id: "document-field"
 - tapOn: "Bold"
 - inputText: "Ship"
-- tapOn: "Turn into"
+- runFlow:
+    file: subflows/keyboard-act.yaml
+    env:
+      ACT: "Turn into"
 - tapOn: "Heading 1"
 - takeScreenshot: document-field-formatted
 - runFlow:
@@ -130,22 +133,34 @@ appId: dev.vespin.ios
 - tapOn:
     id: "document-field"
 - inputText: "Plan"
-- tapOn: "Turn into"
+- runFlow:
+    file: subflows/keyboard-act.yaml
+    env:
+      ACT: "Turn into"
 - tapOn: "Bulleted list"
 - assertNotVisible: "Strikethrough"
 - pressKey: Enter
 - inputText: "Model"
-- tapOn: "Indent"
+- runFlow:
+    file: subflows/keyboard-act.yaml
+    env:
+      ACT: "Indent"
 - takeScreenshot: document-field-nested
 - pressKey: Enter
 - pressKey: Enter
 - inputText: "Spec"
 - pressKey: Enter
 - inputText: "Ship"
-- tapOn: "Indent"
+- runFlow:
+    file: subflows/keyboard-act.yaml
+    env:
+      ACT: "Indent"
 - pressKey: Enter
 - inputText: "Next"
-- tapOn: "Outdent"
+- runFlow:
+    file: subflows/keyboard-act.yaml
+    env:
+      ACT: "Outdent"
 - takeScreenshot: document-field-nested-out
 # The field writes its words once a frame, so the Markdown is waited on
 # until it reads as the field wrote it.
