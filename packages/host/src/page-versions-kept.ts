@@ -76,30 +76,24 @@ export function pageVersionsKept(
     rowsOf: (page): KeptPage => page,
   });
 
-  /** Each page's reads in the order they were asked, and the latest asked of those kept. */
+  /** How many reads were asked, and, for each page, the latest asked of those that stand kept, a read answered from the disk counting as one. */
   let asked = 0;
   const keptAsk = new Map<string, number>();
 
-  // Note that a read is kept only where no read asked after it was kept already, so a read that lands late never puts back the version a later one replaced, while a version opened on purpose, an older one included, is kept.
-  const servedAndKept = ({ taskId, pageId }: PageAsked, served: Effect.Effect<TasksPageAnswer>) =>
-    Effect.suspend(() => {
-      asked += 1;
-      const ask = asked;
+  // Note that a read stands kept only where no read asked after it stands kept already, so a read that lands late never puts back the version a later one replaced, whether that later one was read from the service or the disk, while a version opened on purpose, an older one included, is kept.
+  const stands = (pageId: string, ask: number) => {
+    if ((keptAsk.get(pageId) ?? 0) > ask) return false;
+    keptAsk.set(pageId, ask);
 
-      return Effect.tap(served, (answer) => {
-        if (!("page" in answer) || answer.page.id !== pageId) return Effect.void;
-
-        if ((keptAsk.get(pageId) ?? 0) > ask) return Effect.void;
-        keptAsk.set(pageId, ask);
-
-        return kept.keep(pageId, { taskId, page: answer.page });
-      });
-    });
+    return true;
+  };
 
   return {
     read: ({ taskId, pageId }, version, served) =>
       Effect.gen(function* () {
         if (!keeps(taskId)) return yield* served;
+        asked += 1;
+        const ask = asked;
 
         if (version !== undefined) {
           const standing = yield* kept.loaded(pageId);
@@ -109,11 +103,19 @@ export function pageVersionsKept(
             standing.page.version === version &&
             standing.page.id === pageId
           ) {
+            stands(pageId, ask);
+
             return { page: standing.page };
           }
         }
 
-        return yield* servedAndKept({ taskId, pageId }, served);
+        const answer = yield* served;
+
+        if ("page" in answer && answer.page.id === pageId && stands(pageId, ask)) {
+          yield* kept.keep(pageId, { taskId, page: answer.page });
+        }
+
+        return answer;
       }),
   };
 }
