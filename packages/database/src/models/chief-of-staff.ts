@@ -17,13 +17,13 @@
 import { randomUUID } from "node:crypto";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, notExists, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
-import { user } from "../schemas/auth.js";
+import { member, user } from "../schemas/auth.js";
 import type { ConversationRuntime } from "../storage-vocabulary.js";
 import { createAgent } from "./agent-store.js";
 
@@ -100,6 +100,44 @@ const findAnyChiefOfStaffId = SqlSchema.findOneOption({
         .limit(1),
     ),
 });
+
+/** The workspaces the member is in where no Chief of Staff serves them yet. */
+const findWorkspacesWithoutChiefOfStaff = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ organizationId: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select({ organizationId: member.organizationId })
+        .from(member)
+        .where(
+          and(
+            eq(member.userId, userId),
+            notExists(
+              db
+                .select({ id: agentTable.id })
+                .from(agentTable)
+                .where(
+                  and(
+                    eq(agentTable.organizationId, member.organizationId),
+                    eq(agentTable.servesUserId, userId),
+                    CHIEF_OF_STAFF_ROW,
+                  ),
+                ),
+            ),
+          ),
+        ),
+    ),
+});
+
+/** The ids of the workspaces the member is in where they have no Chief of Staff yet, in no order. */
+export function workspacesWithoutChiefOfStaff(
+  userId: string,
+): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> {
+  return Effect.map(findWorkspacesWithoutChiefOfStaff(userId), (rows) =>
+    rows.map((row) => row.organizationId),
+  );
+}
 
 /** Whether a Chief of Staff serves the member in any workspace. */
 export function hasChiefOfStaff(

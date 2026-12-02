@@ -5,9 +5,9 @@ import {
   ensureChiefOfStaff,
   hasChiefOfStaff,
   type WorkspaceMembership,
+  workspacesWithoutChiefOfStaff,
 } from "@repo/database/models/chief-of-staff";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { memberWorkspaceIds } from "@repo/database/models/workspace-store";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import {
@@ -108,12 +108,19 @@ export function chiefOfStaffEnsured(
   );
 }
 
-/** The member's Chief of Staff ensured in every workspace they are in (`chiefOfStaffEnsured`), one workspace after another; a failure is logged. */
+/**
+ * The member's Chief of Staff ensured in every workspace they are in that
+ * has none yet (`chiefOfStaffEnsured`), one after another; a failure is
+ * logged. Note that the workspaces missing one are found in a single read
+ * before anything else is, because every client's workspaces read asks
+ * this on each poll, and a member with one everywhere is then asked nothing
+ * more.
+ */
 export function chiefsOfStaffEnsured(
   userId: string,
 ): Effect.Effect<void, never, ChiefOfStaffServices> {
   return catchAllButInterrupt(
-    Effect.flatMap(memberWorkspaceIds(userId), (workspaceIds) =>
+    Effect.flatMap(workspacesWithoutChiefOfStaff(userId), (workspaceIds) =>
       Effect.forEach(workspaceIds, (workspaceId) => chiefOfStaffEnsured({ userId, workspaceId }), {
         discard: true,
       }),
