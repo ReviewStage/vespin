@@ -69,7 +69,7 @@ interface HeldKeptBound {
 }
 
 /** The most one kept answer may come to, in characters of JSON, where its read names no room of its own; a read trims its answer to fit, and one past it is not kept. */
-const HELD_KEPT_CHARACTERS_EACH = 256 * 1024;
+export const HELD_KEPT_CHARACTERS_EACH = 256 * 1024;
 
 /** The most every kept answer may come to together, in characters of JSON, the oldest kept let go first past it. */
 const HELD_KEPT_CHARACTERS = 16 * 1024 * 1024;

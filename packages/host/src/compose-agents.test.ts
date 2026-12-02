@@ -719,6 +719,36 @@ it.effect(
 );
 
 it.effect(
+  "the window's rows drawing messages older than the newest page told never join them after its newest, so the window stays in order and a launch keeps the newest page",
+  () =>
+    Effect.gen(function* () {
+      const { acts, held, sealTranscript, pageNow: script, pageNewest, live } = yield* subject();
+      sealTranscript(LIVE_ANSWERED);
+      pageNewest({ ...newestPage("3:0", "", "3"), messages: [said(3, "Sending the invites.")] });
+      script(pageNow("3:0", { holds: true }));
+      yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      transcriptRows(live, 3);
+      yield* settled;
+
+      // The live read's first rows are the newest it holds, the page's message among them and two older than it.
+      const rows = [
+        windowRow(1, "Reading the invites."),
+        windowRow(2, "Writing the invites."),
+        windowRow(3, "Sending the invites."),
+      ];
+
+      live.transcript.set({
+        window: rows.map((each) => each.row),
+        windowParts: rows.map((each) => each.part),
+      });
+      yield* nextPoll;
+
+      assert.deepEqual(ids(held().at(-1)), ["m-3"]);
+    }),
+);
+
+it.effect(
   "a line of the developer's that lands awaiting its turn after a stopped turn is laid with the agent at work, never under the stopped turn's word",
   () =>
     Effect.gen(function* () {

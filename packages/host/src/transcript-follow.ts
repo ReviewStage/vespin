@@ -534,6 +534,29 @@ function toldTranscript(
   };
 }
 
+/**
+ * The drawn messages `fresh` that stand past the window held: none the rows
+ * draw before the oldest message the window holds of theirs. Note that those
+ * are older than the page the window was told, which its older page reads
+ * below it, so joining them on would lay them after its newest, out of
+ * order, and a window kept across a launch would keep them in place of the
+ * newest page (`keptMessages`); and that the rows draw oldest first
+ * (`windowMessagesOf`), so their order is the messages' own.
+ */
+function pastHeld(
+  fresh: readonly AgentTranscriptMessage[],
+  drawn: readonly AgentTranscriptMessage[],
+  held: readonly AgentTranscriptMessage[],
+): readonly AgentTranscriptMessage[] {
+  const heldIds = new Set(held.map((message) => message.id));
+  const first = drawn.findIndex((message) => heldIds.has(message.id));
+
+  if (first <= 0) return fresh;
+  const older = new Set(drawn.slice(0, first).map((message) => message.id));
+
+  return fresh.filter((message) => !older.has(message.id));
+}
+
 /** How many agents' own transcripts keep their newest messages across a launch, the oldest opened let go first. */
 const KEPT_TRANSCRIPTS = 40;
 
@@ -925,7 +948,7 @@ export function followTranscript<Key>(
         const tellDrawn = (page: AgentTranscriptPage, state: TranscriptState) =>
           Effect.gen(function* () {
             if (state.kind !== LIVE_STATE.STANDING || "failure" in page) return;
-            const fresh = heardDrawn(state.drawn);
+            const fresh = pastHeld(heardDrawn(state.drawn), state.drawn.messages, window.messages);
 
             if (fresh.length === 0) return;
             const { seq, revision } = cursorParts(window.cursor);

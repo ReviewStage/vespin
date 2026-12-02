@@ -331,8 +331,8 @@ export function pullRequestRefusals(store?: HeldKeptStore): PullRequestRefusals 
         ? undefined
         : {
             loaded: (name) => (refused.has(name.key) ? Effect.undefined : store.loaded(name)),
-            kept: (name, json, entries) =>
-              refused.has(name.key) ? Effect.void : store.kept(name, json, entries),
+            kept: (name, json, bound) =>
+              refused.has(name.key) ? Effect.void : store.kept(name, json, bound),
             forgotten: store.forgotten,
           },
     refuse: (key) =>
