@@ -34,9 +34,12 @@ env:
     commands:
       - setOrientation: LANDSCAPE_LEFT
 # Note that the launch waits up to half a minute for its first words, as
-# `pull-request.yaml`'s do.
+# `pull-request.yaml`'s do. Note too that it waits for the working line,
+# which stands at the transcript's newest end where the page opens, rather
+# than the account's sent line, which the iPhone Duo's short window on iOS
+# 27.2 stands above the window (run 46764063065).
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting on you · 1 approval"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -242,9 +245,10 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-older
-# Read back, the list offers to jump to the newest row.
+# Read back, the list offers to jump to the newest row, where the working
+# line stands.
 - tapOn: "Jump to latest"
-- assertVisible: "Add a way to resend an invite that expired."
+- assertVisible: "Waiting on you · 1 approval"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-jump
