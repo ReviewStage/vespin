@@ -573,7 +573,8 @@ function keptMessages({ messages }: AppTranscript): AgentOlderAnswer {
 export function keptTranscripts(store: HeldKeptStore): HeldKept<TranscriptKey, AppTranscript> {
   const kept = keptHeld(store, {
     read: "transcript",
-    version: 1,
+    // Note that version 2 lets go of a window an earlier build kept cut short of its newest page, which would otherwise be drawn once more before the page replaced it.
+    version: 2,
     entries: KEPT_TRANSCRIPTS,
     characters: KEPT_TRANSCRIPT_CHARACTERS,
     keyOf: (agentId: string) => agentId,
