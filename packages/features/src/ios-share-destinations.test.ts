@@ -8,17 +8,10 @@ import { SHARE_DESTINATION_BOUNDS, SHARE_DESTINATION_KIND } from "./ios-share-wi
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "./manager-face.js";
 import { TASK_STATUS, type TaskStatus, type TaskSummary } from "./task-wire.js";
 
-/**
- * ios-share-destinations.test.ts -- the share sheet's snapshot holds only
- * the account's own rows of the workspace the phone works in, and each kind
- * newest moved first, cut at its bound. Synthetic ids throughout.
- */
-
 const ACME = "workspace-acme";
 const GLOBEX = "workspace-globex";
 const FACE = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL };
 
-/** A task of `workspaceId`, last changed at `at`. */
 function task(
   id: string,
   at: number,
@@ -38,7 +31,6 @@ function task(
   };
 }
 
-/** A settled agent of `workspaceId` on `taskId` (a Manager on none), last moved at `at`. */
 function agent(
   id: string,
   at: number,
@@ -61,12 +53,10 @@ function agent(
   };
 }
 
-/** A Manager of `workspaceId`, last moved at `at`. */
 function manager(id: string, at: number, rest: Partial<ListedAgent> = {}): ListedAgent {
   return agent(id, at, null, { kind: AGENT_KIND.MANAGER, face: FACE, ...rest });
 }
 
-/** `holder`'s group of threads, each `[id, status, at]`. */
 function inbox(
   holder: TaskSummary,
   threads: readonly (readonly [string, InboxItem["status"], number])[],
@@ -102,7 +92,6 @@ test("only the account's own rows of the workspace stand, an agent only on one o
       manager("m-globex", 70, { workspaceId: GLOBEX }),
       agent("a-work", 40, work.id),
       agent("a-globex", 80, theirs.id, { workspaceId: GLOBEX }),
-      // Note that an agent on a task the account's reads never handed it stands nowhere.
       agent("a-unknown", 85, "t-unknown"),
     ],
     tasks: [work, theirs, task("t-done", 95, ACME, TASK_STATUS.DONE)],
@@ -162,7 +151,6 @@ test("each kind stands newest moved first, cut at its bound", () => {
     (_, index) => [`i-${index}`, INBOX_STATUS.OPEN, index] as const,
   );
 
-  // Note that the threads are listed oldest first, so only an order by when each moved puts the newest first.
   const { rows } = shareDestinationsOf({
     workspaceId: ACME,
     agents: [],
@@ -170,7 +158,6 @@ test("each kind stands newest moved first, cut at its bound", () => {
     inbox: [inbox(task("t-holder", -1), threads)],
   });
 
-  // Note that the two oldest of each, changed at 0 and 1, are the ones left out.
   expect(rows.map((row) => row.id)).toEqual([
     ...Array.from({ length: THREADS }, (_, index) => `i-${THREADS + 1 - index}`),
     ...Array.from({ length: TASKS }, (_, index) => `t-${TASKS + 1 - index}`),
@@ -178,7 +165,6 @@ test("each kind stands newest moved first, cut at its bound", () => {
 });
 
 test("a name cut at its bound never splits a character in two", () => {
-  // Note that an emoji is two UTF-16 units, so a cut through it would leave a lone half, which JSON writes as an escape the Swift sheet's parser refuses, losing the whole snapshot.
   const name = `${"a".repeat(SHARE_DESTINATION_BOUNDS.MAX_NAME_CHARS - 1)}🚀 launch`;
 
   const { rows } = shareDestinationsOf({
