@@ -9,6 +9,12 @@
 # (vjsplit4r's inbox-off lane). The wait is 15 seconds, since a loaded iPad
 # raised the question past 5, after the wait had given it up, and it stood
 # over every flow after accessibility-ax3 on its shard (run 46763338728).
+#
+# Note that the caller waits a minute for what the link opens, because the
+# system hands the app the link long after Open on a loaded runner: 22
+# seconds after it in run 46842042718 (iPhone 18 Pro, pull-request-files),
+# whose 15-second wait gave up before the link arrived and was read as the
+# app keeping the open screen, and 37 in run 46764403329.
 appId: dev.vespin.ios
 ---
 - openLink: "${LINK}"

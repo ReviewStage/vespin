@@ -507,6 +507,14 @@
     },
     {
       "paths": [
+        "apps/mobile/src/app/+native-intent.tsx",
+        "apps/mobile/src/open-link.ts",
+        "packages/features/src/ios-app-links.ts"
+      ],
+      "flows": ["link-same-route", "inbox-off", "navigation"]
+    },
+    {
+      "paths": [
         "apps/mobile/src/host/auth-session.ts",
         "apps/mobile/src/host/stub-auth-server.ts",
         "apps/mobile/src/host/keychain-tokens.ts",
