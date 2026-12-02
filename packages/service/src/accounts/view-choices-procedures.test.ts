@@ -16,20 +16,9 @@ import { viewChoicesRead } from "../live/reads/view-choices.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { viewChoicesProcedures } from "./view-choices-procedures.js";
 
-/**
- * The account's view choices as its devices write them and follow them
- * live, over a real dialect: a choice is kept only as its key declares it,
- * a value its key holds in the place its key is kept; a workspace the
- * account is not in keeps nothing; and each account's live read carries its
- * own choices alone, none of a workspace it has since left.
- *
- * Synthetic accounts and workspaces throughout.
- */
-
 const ORIGIN = "https://app.test";
 const KEY = VIEW_CHOICE_KEY.MANAGER_SORT;
 
-/** A workspace's owner and one more member, and an account outside it, each behind a bearer. */
 const openTeam = Effect.gen(function* () {
   const db = yield* Database;
 
@@ -56,12 +45,10 @@ const procedures = viewChoicesProcedures({
     ),
 });
 
-/** The status a write of `body` by `userId` is answered with. */
 const write = (userId: string, choice: WireRecord) =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
-    // The procedures run on oRPC's own fiber, so they are handed the test's clock and services.
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
@@ -79,7 +66,6 @@ const write = (userId: string, choice: WireRecord) =>
     return response.status;
   });
 
-/** The account's choices as a device following them live decodes them, as `workspace → value`, the account's own under `account`. */
 const liveChoicesOf = (userId: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(viewChoicesRead.statements({ userId }));
@@ -102,7 +88,6 @@ it.layer(getTestDB())("the account's view choices", (it) => {
 
       assert.equal(yield* write(owner, { key: KEY, workspaceId, value: MANAGER_SORT.NAME }), OK);
       assert.equal(yield* write(owner, { key: KEY, workspaceId, value: "by mood" }), INVALID);
-      // A workspace's choice names its workspace, so one sent for the account is not one.
       assert.equal(
         yield* write(owner, { key: KEY, workspaceId: null, value: MANAGER_SORT.NAME }),
         INVALID,
