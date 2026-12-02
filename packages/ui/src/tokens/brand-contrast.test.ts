@@ -76,6 +76,7 @@ function pairs(theme: Theme): [string, string, string, number][] {
     ["white on a destructive button", WHITE, theme.DANGER_FILL, WORDS],
     ["attention's words on the ground", theme.ATTENTION, theme.GROUND, WORDS],
     ["words on attention's fill", theme.ON_ACCENT, theme.ATTENTION_FILL, WORDS],
+    ["the system's white words on a sidebar's selection", WHITE, theme.SELECTION_FILL, WORDS],
     ["work under way on the ground", theme.WORKING, theme.GROUND, WORDS],
     ["a finished state on the ground", theme.COMPLETE, theme.GROUND, WORDS],
     ["a merged state on the ground", theme.MERGED, theme.GROUND, WORDS],

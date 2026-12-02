@@ -1,4 +1,4 @@
-// reaction-chips.tsx -- the reactions a message was given, under its words: a capsule to each kind, its emoji and how many gave it, lit in copper where the reader gave it, a press giving the reader's own or taking it back.
+// reaction-chips.tsx -- the reactions a message was given, under its words: a capsule to each kind, its emoji and how many gave it, lit in copper where the reader gave it, a press giving the reader's own or taking it back, and a long press saying who gave it.
 
 import { StyleSheet, Text, View } from "react-native";
 import { Press } from "./press.js";
@@ -55,16 +55,21 @@ export interface ReactionChipLook {
  * muted, or lit, its edge and count in the accent over a soft tint of it,
  * where the reader gave it. Each is one button, heard as who gave it
  * (`chatReactionWords`) and as selected where the reader did; a press hands
- * its key on, which gives the reader's own or takes it back. The capsules
+ * its key on, which gives the reader's own or takes it back, and a long
+ * press hands it to `onHold`, which says who gave it, as the panel's card
+ * does on hover (`ReactionSheet`). The capsules
  * wrap onto further lines rather than run past the column. Nothing where
  * none was given.
  */
 export function ReactionChips({
   reactions,
   onPress,
+  onHold,
 }: {
   readonly reactions: readonly ReactionChipLook[];
   readonly onPress: (key: string) => void;
+  /** Says who gave the reaction under `key`, on a long press. */
+  readonly onHold: (key: string) => void;
 }) {
   const colors = useColors();
 
@@ -76,6 +81,7 @@ export function ReactionChips({
         <Press
           key={reaction.key}
           onPress={() => onPress(reaction.key)}
+          onLongPress={() => onHold(reaction.key)}
           hitSlop={{ top: PRESS_REACH, bottom: PRESS_REACH }}
           accessibilityRole="button"
           accessibilityLabel={reaction.label}

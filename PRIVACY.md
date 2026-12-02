@@ -102,6 +102,16 @@ Apart from them, we generally do not keep copies of repository content beyond
 what lands in an agent's transcript, except a pull request's number, title,
 state, and checks, and any chapters you generate for it.
 
+When an agent writes how it checked its pull request, the pictures and
+recordings it showed in its own transcript may be committed to the
+repository's `pr-assets` branch, where one already exists, and drawn in the
+pull request's description. They are then repository content on GitHub:
+anyone who can read the repository can see them, everyone on a public one,
+and they stay in the repository's history after the conversation is deleted
+in Vespin. Agents are told to post only pictures of the change itself on
+test data, never a conversation, a message, customer or production data, a
+credential, or a window of your Mac.
+
 ### Credentials you save
 
 If you save an Anthropic, OpenAI, or Cursor API key, a GitHub personal access
@@ -157,7 +167,11 @@ never the Manager, you, or your workspace, and an emoji face is drawn from
 Twemoji's art, which we fetch from jsDelivr by that emoji alone. So messages in those channels may reach the agent that reads them, its
 transcript, and its traces. A private channel's messages an agent reads land
 in its transcript, which anyone who can open the task can read, whether or
-not they are in that channel. If you allow an app such as Claude Code or Cursor to connect to our MCP
+not they are in that channel. An automation your workspace sets to fire on a
+new Slack message is handed each new message in a channel the bot is in that
+it watches, with its writer's name and its link: its run's agent reads it, it
+lands in that agent's transcript and traces, and it is kept as the run's
+summary in the automation's history. If you allow an app such as Claude Code or Cursor to connect to our MCP
 server, we store a record of the app, your consent, and hashed tokens.
 
 ### Commands on your Mac

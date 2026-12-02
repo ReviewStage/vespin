@@ -21,7 +21,7 @@ import {
 import { Effect, type Scope } from "effect";
 import { type AppInstalledSkills, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
-import { followLiveRead } from "./live-read-follow.js";
+import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
 /**
  * installed-skills-follow.ts -- the skills the account sees in each workspace the windows hold, followed over the service's held poll into the sync engine's pool by their ids, told whole on their app-state slice, and every write to one drawn over them the moment it is asked.
@@ -54,11 +54,6 @@ import { followLiveRead } from "./live-read-follow.js";
 /** A skill as the pool holds it, by its id, every write to it a change of its fields, its deletion, or its making. */
 const INSTALLED_SKILL = fieldKind((row: InstalledSkillLiveRow) => row.id);
 
-/** A read the service did not answer, as the client and the gate tell it. */
-interface SkillsUnanswered {
-  readonly failure: string;
-}
-
 export interface InstalledSkillsFollowDependencies {
   /** The skills one workspace shows sealed for `userId`, its rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
@@ -66,7 +61,7 @@ export interface InstalledSkillsFollowDependencies {
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<InstalledSkillsLiveAnswer | SkillsUnanswered>;
+  ) => Effect.Effect<InstalledSkillsLiveAnswer | LiveReadUnanswered>;
   /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
   /** Whether the account gate stands open, so a follow may read. */

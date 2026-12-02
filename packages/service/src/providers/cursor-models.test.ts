@@ -77,10 +77,8 @@ const LIST = [
   },
 ];
 
-const OFFER = { experimentOn: true, apiVersion: 4 };
-
 it("offers every model Cursor lists once, at fast speed where a variant runs fast, on two context windows where a variant runs on a larger one, and on the one window it lists otherwise", () => {
-  const offered = withCursorModels([], OFFER, cursorModelsOf(LIST));
+  const offered = withCursorModels([], true, cursorModelsOf(LIST));
 
   assert.deepEqual(
     offered.map((model) => [
@@ -111,7 +109,7 @@ it("offers every model Cursor lists once, at fast speed where a variant runs fas
 it("reads each model of Cursor's list on its own: one it cannot read is left out, one with no name is named by its id, and one whose name an earlier model took carries its id", () => {
   const offered = withCursorModels(
     [],
-    OFFER,
+    true,
     cursorModelsOf([
       { id: 7, displayName: "Broken" },
       { id: "kimi-k3" },
@@ -203,11 +201,8 @@ it.each([
   );
 });
 
-it("offers no Cursor model to an account without Cursor agents on, or a client that cannot read them", () => {
-  const models = cursorModelsOf(LIST);
-
-  assert.deepEqual(withCursorModels([], { experimentOn: false, apiVersion: 4 }, models), []);
-  assert.deepEqual(withCursorModels([], { experimentOn: true, apiVersion: 3 }, models), []);
+it("offers no Cursor model to an account without Cursor agents on", () => {
+  assert.deepEqual(withCursorModels([], false, cursorModelsOf(LIST)), []);
 });
 
 /** A user row, with a Cursor key saved unless it asks for none. */

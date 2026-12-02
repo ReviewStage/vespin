@@ -236,11 +236,20 @@ export function settledDeviceAgentLine(
     const agent = yield* readAgent(userId, agentId);
 
     if (Option.isNone(agent)) return true;
+    const { conversationId } = agent.value;
+    const turn = (yield* latestTurnsOf(userId, [conversationId])).get(conversationId);
+
+    // Note that a launch the plan's limit ended holds its turn open until the reset (`NATIVE_WRITE.WAIT`), when the minute sweep
+    // launches it again, so the runner that exits after it lost nothing: failing the turn would word a limit as a lost run and carry it on.
+    const held =
+      turn?.waitsUntil != null &&
+      turn.cancelRequestedAt === null &&
+      (turn.status === TURN_STATUS.QUEUED || turn.status === TURN_STATUS.RUNNING);
+
+    if (held) return true;
     // A launch that settled before its runner was up fails the agent's first launch, where that is what it booted.
     yield* failAgentBoot(agentId, BOOT_FAILURE.MAC_UNSTARTED, yield* DateTime.nowAsDate);
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-    const { conversationId } = agent.value;
-    const turn = (yield* latestTurnsOf(userId, [conversationId])).get(conversationId);
     // Note that a launch whose turn opened is a runner gone however it ended, failed as the sweep fails one (`runner_lost`), which is
     // what a carry-on reads it by (`coder-host/carry-on.ts`); one that never took its turn, which stands queued, is worded by the step it stopped at.
     const unopened = !newest.value.stopped && turn?.status === TURN_STATUS.QUEUED;

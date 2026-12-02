@@ -237,6 +237,8 @@ export const SETTINGS_SECTION = {
   CODEX: SETTINGS_SEARCH_ROW.API_KEY_OPENAI,
   /** Cursor's row on Agents: the account's Cursor API key. */
   CURSOR: SETTINGS_SEARCH_ROW.API_KEY_CURSOR,
+  /** Gemini's row on Agents: the account's Gemini API key, drawn while any of its workspaces has Gemini on. */
+  GEMINI: SETTINGS_SEARCH_ROW.API_KEY_GOOGLE,
   /** The account's GitHub personal access token row, where a member saves the token that adds repositories to a workspace. */
   GITHUB_TOKEN: SETTINGS_SEARCH_ROW.GITHUB_ACCESS,
 } as const;
@@ -267,6 +269,7 @@ const HARNESS_SECTION = {
   [MODEL_PROVIDER.ANTHROPIC]: SETTINGS_SECTION.CLAUDE,
   [MODEL_PROVIDER.OPENAI]: SETTINGS_SECTION.CODEX,
   [MODEL_PROVIDER.CURSOR]: SETTINGS_SECTION.CURSOR,
+  [MODEL_PROVIDER.GOOGLE]: SETTINGS_SECTION.GEMINI,
 } as const satisfies Record<ModelProvider, SettingsSection>;
 
 /**

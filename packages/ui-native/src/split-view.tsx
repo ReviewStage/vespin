@@ -41,7 +41,15 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { Fragment, memo, type ReactElement, type ReactNode, useEffect } from "react";
+import {
+  createContext,
+  Fragment,
+  memo,
+  type ReactElement,
+  type ReactNode,
+  useContext,
+  useEffect,
+} from "react";
 import { useScaledSize } from "./accessibility.js";
 import { BarContent } from "./bar-content.js";
 import { font } from "./font.js";
@@ -655,26 +663,44 @@ export function SplitView({
 }
 
 /**
+ * Show Sidebar, while an iPad's split view stands its list with the sidebar
+ * folded, for the list's bar to lead with; none while the sidebar stands,
+ * and anywhere no system split view stands. Note that it stands in the
+ * place of the system's own button, which the split view puts in the list
+ * column's UIKit bar, hidden so the list's own SwiftUI bar is the column's
+ * one bar (`patches/react-native-screens@4.30.1.patch`), since no API puts
+ * UIKit's button in a SwiftUI bar.
+ */
+export const ShowSidebarContext = createContext<BarAction | undefined>(undefined);
+
+/**
  * A tab's list as the middle column of the system's own split view on an
  * iPad (UISplitViewController's supplementary column, between the sidebar
  * and the picked row's page), as Mail stands a mailbox's messages between
  * its mailboxes and the message: its rows under its bar, its title large,
- * its search, ⋯ and acts as a split view's list column holds them. It is
- * one SwiftUI host of its own, its bar its own navigation stack's.
+ * its search, ⋯ and acts as a split view's list column holds them, led by
+ * Show Sidebar while the sidebar is folded (`ShowSidebarContext`). It is
+ * one SwiftUI host of its own, its bar its own navigation stack's, the
+ * column's one bar, level with the sidebar's and the page's.
  */
 export function ListColumn({
   view,
-  bar,
+  bar = {},
 }: {
   readonly view: ReactNode;
   readonly bar?: ColumnBar | undefined;
 }) {
   const colors = useColors();
+  const showSidebar = useContext(ShowSidebarContext);
+
+  // Note that Show Sidebar leads the bar where the system's button would, before the list's own leading acts, such as Select mode's Select all, as the system's stands through Select mode in the bar it would hold.
+  const led =
+    showSidebar === undefined ? bar : { ...bar, lead: [showSidebar, ...(bar.lead ?? [])] };
 
   return (
     <Host style={{ flex: 1 }} modifiers={[tint(colors.TEXT)]}>
       <NavigationStack>
-        <Column view={view} bar={bar} sidebar system />
+        <Column view={view} bar={led} sidebar system />
       </NavigationStack>
     </Host>
   );
@@ -690,8 +716,8 @@ export function SidebarColumn({ view }: { readonly view: ReactNode }) {
   const colors = useColors();
 
   return (
-    // Note that the sidebar's list takes the brand's accent as its tint, which the system's own selection fills with, rather than the ink the screens take, which drew the selection a black capsule over its words.
-    <Host style={{ flex: 1 }} modifiers={[tint(colors.ACCENT)]}>
+    // Note that the sidebar's list takes the brand's selection fill as its tint, which the system's own selection fills with, rather than the ink the screens take, which drew the selection a black capsule over its words; it is the accent in light, and in dark the light theme's darker accent, since the system draws a selected row's words white, which read on the dark accent at about 2:1 (`SELECTION_FILL`).
+    <Host style={{ flex: 1 }} modifiers={[tint(colors.SELECTION_FILL)]}>
       {view}
     </Host>
   );

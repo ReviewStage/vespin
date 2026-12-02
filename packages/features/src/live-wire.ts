@@ -173,11 +173,19 @@ const liveCursorAnswerSchema = EffectSchema.Struct({
  * carried. Every page names the same `next`, which the reader holds every
  * row at only once that last page is joined on, so it keeps it, and
  * confirms a write by it, only then.
+ *
+ * `heldBack` says a running transaction held the settled id back as the
+ * answer was read (the snapshot's `xmin` stood below its `xmax`). An id
+ * that stands still with nothing held back is a cluster nothing wrote to,
+ * which a reader holds every row of already, so only an id held back that
+ * stands still is a stall worth reading whole around. Absent from a service
+ * before it.
  */
 const liveSyncAnswerSchema = EffectSchema.Struct({
   past: EffectSchema.optionalKey(EffectSchema.String),
   next: EffectSchema.String,
   page: EffectSchema.optionalKey(EffectSchema.String),
+  heldBack: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 /** One sealed statement as the service answers it, which Realtime's client subscribes to and renews with. */

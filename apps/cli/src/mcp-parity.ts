@@ -31,6 +31,7 @@ type McpCliRow = { readonly command: readonly [string, ...string[]] } | { readon
 export const MEMBER_MCP_CLI_PARITY = {
   [MEMBER_MCP_TOOL.LIST_WORKSPACES]: { command: ["workspace", "list"] },
   [MEMBER_MCP_TOOL.CREATE_WORKSPACE]: { command: ["workspace", "create"] },
+  [MEMBER_MCP_TOOL.SEND_FEEDBACK]: { command: ["feedback"] },
   [MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS]: { command: ["workspace", "members"] },
   [MEMBER_MCP_TOOL.SET_WORKSPACE_SLUG]: { command: ["workspace", "slug"] },
   [MEMBER_MCP_TOOL.RENAME_WORKSPACE]: { command: ["workspace", "rename"] },

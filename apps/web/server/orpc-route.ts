@@ -5,6 +5,7 @@ import { accountProcedureSeams } from "@repo/service/accounts/account-seams";
 import { supportAccessCalls } from "@repo/service/accounts/support-access-calls";
 import { hostedAdminSeams } from "@repo/service/admin/admin-route";
 import { agentBrowserServices } from "@repo/service/agents/browser/agent-browser";
+import { AgentImage } from "@repo/service/agents/coder-host/agent-image";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
 import {
   type SandboxDeleteReach,
@@ -72,6 +73,9 @@ const DEPLOYMENT_SEAMS: HostedRouterSeams = {
   supportAccess: supportAccessCalls(auth.api),
   memberMcpServerUrl: memberMcpResourceUrl(authDeployment(process.env).baseURL),
   workspaces: workspaceSeams(auth.api),
+  agentImageReference: Effect.flatMap(AgentImage, (image) => image.reference).pipe(
+    Effect.provide(agentImage),
+  ),
   sandbox: agentSandboxLayer.pipe(Layer.provide(agentImage)),
   agentBrowser: agentBrowserServices.pipe(Layer.provide(agentImage)),
   sessionSandboxes: sessionSandboxesLayer,

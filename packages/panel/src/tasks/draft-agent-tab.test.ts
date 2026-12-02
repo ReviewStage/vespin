@@ -215,7 +215,7 @@ function mount(
             createElement(
               RepositoryRemedyProvider,
               { value: doors },
-              createElement(DraftAgentTab, { draft, control }),
+              createElement(DraftAgentTab, { draft, control, workspaceId: undefined }),
             ),
           ),
         ),

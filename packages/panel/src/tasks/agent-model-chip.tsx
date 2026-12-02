@@ -1,5 +1,5 @@
-import { runtimeModelRule, runtimeModels } from "@repo/features/agent-runtime-models";
-import type { AgentPayer, AgentUsage } from "@repo/features/agent-wire";
+import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
+import { AGENT_RUNTIME, type AgentPayer, type AgentUsage } from "@repo/features/agent-wire";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
@@ -61,6 +61,12 @@ import type { AgentModelControl } from "./use-agent-model.js";
  * after the model. The reader's own plan is named where their keys hold the one the
  * page named ("Your Codex plan (ana@work.com)", masked in a screen
  * recording), a new agent's the first of the reader's plans with room left.
+ * Where the agent's workspace has the harness switch on and the reader
+ * started the agent (`AgentModelControl.switchReach`), the menu offers every
+ * other harness's models the account pays for beside its own, of the
+ * harnesses that take the agent's mode and, on a Mac, run there, each under
+ * its harness's name (`switchModels`), and a pick of one is sent as any
+ * other change is, the service moving the agent to that harness.
  */
 
 export function AgentModelChip({
@@ -131,7 +137,20 @@ export function AgentModelChip({
   // Note that who pays decides Fast on Codex, which runs a fast version on an OpenAI API key alone.
   const paidBy = payer ?? usage?.payer;
   const paying = paidByOf(payer, usage, model.runtime);
-  const offered = models === undefined ? undefined : runtimeModels(models, model.runtime, paidBy);
+
+  // Note that only an agent on a provider's own harness has one to move from; one on none, or the retired runtime, is offered every model as before.
+  const reach =
+    model.runtime === undefined || model.runtime === AGENT_RUNTIME.RETIRED
+      ? undefined
+      : model.switchReach;
+
+  const offered =
+    models === undefined
+      ? undefined
+      : reach !== undefined
+        ? switchModels(models, model.runtime, reach, paidBy)
+        : runtimeModels(models, model.runtime, paidBy);
+
   const plan = usePayerPlan(paying, payerSubscriptionId, paidBy === undefined, owner);
 
   // Each `/model` the box runs opens the menu, as a press on the chip does.
@@ -177,6 +196,7 @@ export function AgentModelChip({
           startsNew={startsNew}
           offersFast={runtimeModelRule(model.runtime, paidBy).fast}
           permissions={permissions}
+          grouped={reach !== undefined}
           onChoose={model.choose}
           lastLine={payerLastLine(paying, provider, usage, owner, plan)}
           onClose={close}

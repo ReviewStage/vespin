@@ -24,7 +24,13 @@ import { NO_KEYS_HELD } from "./app-state.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type INTEGRATION_ACTS, INTEGRATION_FOLLOWS } from "./contract/index.js";
-import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
+import {
+  type AccountHeld,
+  accountHeld,
+  type HeldFetch,
+  heldFetch,
+  unfetched,
+} from "./held-fetch.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -196,8 +202,10 @@ export function composeIntegrations(
       fetch: (userId) =>
         userId !== accountId()
           ? Effect.succeed(Option.none())
-          : Effect.map(asked(mcpClients.list()), (answer) =>
-              "failure" in answer ? Option.none() : Option.some(answer),
+          : Effect.flatMap(asked(mcpClients.list()), (answer) =>
+              "failure" in answer
+                ? unfetched("cause" in answer ? answer.cause : undefined)
+                : Effect.succeed(Option.some(answer)),
             ),
       tell: liveTold(kernel.emit, INTEGRATION_FOLLOWS.MCP_CLIENTS_FOLLOW),
     });

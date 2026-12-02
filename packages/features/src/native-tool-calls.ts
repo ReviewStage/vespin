@@ -1,5 +1,11 @@
 import { isRecord, isWireNumber, isWireString, type WireValue } from "@repo/wire";
-import { AGENT_TOOL, CLAUDE_CODE_TOOL, CODEX_TOOL, CURSOR_TOOL } from "./agent-tools.js";
+import {
+  AGENT_TOOL,
+  CLAUDE_CODE_TOOL,
+  CODEX_TOOL,
+  CURSOR_TOOL,
+  GEMINI_TOOL,
+} from "./agent-tools.js";
 import { AGENT_TODO_STATUS } from "./agent-wire.js";
 
 /**
@@ -20,7 +26,8 @@ import { AGENT_TODO_STATUS } from "./agent-wire.js";
  *
  * Each harness has one table, keyed by the names its calls are stored under,
  * which no two harnesses share: Claude Code's, Codex's (`CODEX_TOOL`,
- * `codex-moments.ts`), and Cursor's (`CURSOR_TOOL`, `cursor-moments.ts`), joined in
+ * `codex-moments.ts`), Cursor's (`CURSOR_TOOL`, `cursor-moments.ts`), and Gemini's
+ * (`GEMINI_TOOL`, `gemini-moments.ts`), joined in
  * `NATIVE_TOOL_CALLS`. Nothing here draws.
  */
 
@@ -612,11 +619,95 @@ const CURSOR_CALLS: Record<(typeof CURSOR_TOOL)[keyof typeof CURSOR_TOOL], Nativ
   [CURSOR_TOOL.CREATE_PLAN]: (call) => call,
 };
 
+/** What a Gemini call that is none of `GEMINI_TOOL`'s own kinds is drawn behind: `agy`, whose tool it named. */
+const GEMINI_AGY = "agy";
+
+/** A Gemini command's answer as the retired runtime's shell answered one: its output, and its exit code where `agy` gave one. */
+function geminiTerminalAnswer(output: WireValue | undefined): WireValue | undefined {
+  if (!isRecord(output)) return terminalAnswer(output);
+
+  return {
+    stdout: inputString(output, "output") ?? "",
+    stderr: "",
+    exitCode: isWireNumber(output.exitCode) ? output.exitCode : 0,
+  };
+}
+
+/** One file's change in a Gemini edit's input, as ACP's diff names it: its path, its words before where it stood, and its words after. */
+function geminiDiffPatch(diff: WireValue): string {
+  const path = inputString(diff, "path") ?? "";
+  const before = inputString(diff, "oldText");
+
+  // Note that a file the edit made names no words before, as `apply_patch` adds one; an empty file it edited names none, which is words.
+  if (before === undefined) {
+    return [`*** Add File: ${path}`, ...patchLines("+", inputString(diff, "newText"))].join("\n");
+  }
+
+  return patchOf(
+    path,
+    "@@",
+    patchLines("-", before),
+    patchLines("+", inputString(diff, "newText")),
+  );
+}
+
+/** A Gemini edit's input as `apply_patch` takes one: each file's change it carries, in order. */
+function geminiEditInput(input: WireValue | undefined): WireValue | undefined {
+  const diffs = isRecord(input) ? input.diffs : undefined;
+
+  if (!Array.isArray(diffs)) return input;
+
+  return { patchText: diffs.map(geminiDiffPatch).join("\n") };
+}
+
+/**
+ * Gemini's tools, each read as the call that does what it does: a command
+ * as `bash`, a read as `read_file`, a change to files as an `apply_patch`
+ * of the diffs `agy` reported, a file deleted as an `apply_patch` deleting
+ * it, and the turn's plan as `write_todos`. A move keeps its stored name,
+ * and any other call draws as `agy.<its tool>`; both draw as plain calls.
+ */
+const GEMINI_CALLS: Record<(typeof GEMINI_TOOL)[keyof typeof GEMINI_TOOL], NativeCallReading> = {
+  [GEMINI_TOOL.COMMAND]: ({ input, output }) => ({
+    tool: AGENT_TOOL.BASH,
+    input: { command: inputString(input, "command") ?? "" },
+    output: geminiTerminalAnswer(output),
+  }),
+  [GEMINI_TOOL.READ]: ({ input, output }) => ({
+    tool: AGENT_TOOL.READ_FILE,
+    input: { filePath: inputString(input, "path") ?? "" },
+    output: wordsUnder(output, "content"),
+  }),
+  [GEMINI_TOOL.EDIT]: ({ input, output }) => ({
+    tool: AGENT_TOOL.APPLY_PATCH,
+    input: geminiEditInput(input),
+    output,
+  }),
+  [GEMINI_TOOL.DELETE]: ({ input, output }) => ({
+    tool: AGENT_TOOL.APPLY_PATCH,
+    input: { patchText: `*** Delete File: ${inputString(input, "path") ?? ""}` },
+    output,
+  }),
+  [GEMINI_TOOL.PLAN]: ({ input, output }) => ({
+    tool: AGENT_TOOL.WRITE_TODOS,
+    input: todosInput(input),
+    output,
+  }),
+  [GEMINI_TOOL.MOVE]: (call) => call,
+  // Note that `agy`'s own name is drawn behind a dot, as an MCP server's tool is, which no renderer of ours takes, so a name like one of ours draws as a plain call.
+  [GEMINI_TOOL.TOOL]: ({ input, output }) => ({
+    tool: `${GEMINI_AGY}.${inputString(input, "name") ?? ""}`,
+    input: isRecord(input) ? input.input : input,
+    output,
+  }),
+};
+
 /** Every native harness's calls, by the names they are stored under. */
 const NATIVE_TOOL_CALLS: ReadonlyMap<string, NativeCallReading> = new Map([
   ...Object.entries(CLAUDE_CODE_CALLS),
   ...Object.entries(CODEX_CALLS),
   ...Object.entries(CURSOR_CALLS),
+  ...Object.entries(GEMINI_CALLS),
 ]);
 
 /** A stored call as the transcript draws it: a native harness's as the call of the same kind, and any other as it is. */

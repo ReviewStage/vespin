@@ -26,7 +26,6 @@ import { LIVE_USER_QUERY } from "@repo/features/live-wire";
 import { Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { TASKLESS_LIVE } from "../../agents/taskless-reads.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
   answerInboxAsk,
@@ -101,11 +100,8 @@ const post = (agent: InboxAgent, key: string, title: string, body: string) =>
     (posted) => Result.getOrThrow(posted).id,
   );
 
-/** A search as a build asks it: one that names itself reads items on no task, one that names nothing does not. */
-type Asker = (typeof TASKLESS_LIVE)[keyof typeof TASKLESS_LIVE];
-
-/** The search asked of the live procedures as the web route asks them, as the account, by the build `asker` names: the answer's status and its body. */
-const ask = (userId: string, query: string, asker: Asker = TASKLESS_LIVE.LEFT_OUT) =>
+/** The search asked of the live procedures as the web route asks them, as the account, by a build that names itself: the answer's status and its body. */
+const ask = (userId: string, query: string) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
@@ -124,10 +120,7 @@ const ask = (userId: string, query: string, asker: Asker = TASKLESS_LIVE.LEFT_OU
     url.searchParams.set("query", query);
     url.searchParams.set(LIVE_USER_QUERY, userId);
 
-    const built =
-      asker === TASKLESS_LIVE.CARRIED
-        ? clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" })
-        : {};
+    const built = clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" });
 
     const response = yield* hostedAnswer(
       { live: procedures },
@@ -303,7 +296,7 @@ it.layer(getTestDB())("the Inbox search read", (it) => {
       const posted = yield* post(agent, "watch", "Cut the release?", "The branch is green.");
 
       // The agent has no title, so it is shown by its model, `claude opus 5.5`.
-      assert.deepEqual(yield* searchedBy(userId, "opus", TASKLESS_LIVE.CARRIED), {
+      assert.deepEqual(yield* searchedBy(userId, "opus"), {
         items: [posted],
         tasks: [],
         agents: [agent.agentId],
@@ -359,7 +352,7 @@ it.layer(getTestDB())("the Inbox search read", (it) => {
           tasks: [shared.id],
           agents: [poster.agentId],
         });
-        assert.deepEqual(yield* foundBy(outsider, "release", TASKLESS_LIVE.CARRIED), []);
+        assert.deepEqual(yield* foundBy(outsider, "release"), []);
       }),
   );
 });

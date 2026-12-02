@@ -70,6 +70,8 @@ export interface IntegrationStatuses {
   readonly signInOf: (server: string) => SignIn | undefined;
   /** Whether the host's read failed before it ever answered anything a surface can draw. */
   readonly readFailed: boolean;
+  /** The error the host's read failed with, which its report reads; none while it stands. */
+  readonly readError: unknown;
   /** The host's read asked again at once, as Try again asks. */
   readonly read: () => Promise<void>;
   /** A sign-in begun: the server stands pending and the window waits on it, unless a connection already stands. */
@@ -284,6 +286,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
   const accounts = answer?.accounts ?? NO_ACCOUNTS;
   const addable = answer?.addable ?? NO_PROVIDERS;
   const readFailed = held.isError;
+  const readError = held.error;
 
   // Note that the statuses are the same object while nothing they read moves, so a surface keyed on them draws again only as a status does.
   return useMemo((): IntegrationStatuses => {
@@ -296,6 +299,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
       canAdd: (provider) => addable.includes(provider),
       signInOf: (server) => signIns.get(server),
       readFailed,
+      readError,
       // Note that a Try again the port refuses settles as one that landed, since the read's own failure is what the surface draws.
       read: () =>
         retryIntegrations().then(
@@ -311,6 +315,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
     accounts,
     addable,
     readFailed,
+    readError,
     retryIntegrations,
     signInBegun,
     cancelSignIn,

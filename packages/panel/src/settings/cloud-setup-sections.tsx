@@ -1,4 +1,10 @@
 import { CLOUD_SCRIPT_WORDS, scriptLastRunWords } from "@repo/features/cloud-environment-words";
+import {
+  CLOUD_SETUP_ASK,
+  CLOUD_SETUP_ASK_WORDS,
+  cloudSetupAskOf,
+} from "@repo/features/cloud-setup-brief";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
@@ -80,6 +86,7 @@ import { useTypedCodeColoring } from "../code-coloring.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { SectionIconWell, sectionGlyph } from "../desktop/section-icon-picker.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure, refusalShown } from "../failure-report.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { renameWrite } from "../rename-write.js";
@@ -91,6 +98,7 @@ import { useOpenPlace } from "../tasks/use-open-link.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionDrawn, settingsSectionHead } from "./settings-sections.js";
+import { type SetupAgentStart, useSetupAgentStart } from "./setup-agent-start.js";
 
 /**
  * cloud-setup-sections.tsx -- Settings › Cloud environment's scripts: how the workspace's cloud agent sandboxes are set up, its install script and each repository's setup script, saved by its owners and admins.
@@ -408,6 +416,7 @@ function ScriptRow({
   pictures,
   added,
   saved,
+  agent,
 }: {
   workspaceId: string;
   name: string;
@@ -421,6 +430,8 @@ function ScriptRow({
   pictures: boolean;
   /** A setup script just added and not yet saved: what Cancel does to let it go. */
   added?: { readonly onCancel: () => void } | undefined;
+  /** A setup agent's start, which a saved setup script's ⋯ offers on its repository; none for the install script. */
+  agent?: SetupAgentStart | undefined;
 }): React.JSX.Element {
   const [edited, setEdited] = useState<string | undefined>(undefined);
   const saving = useSaveScript(workspaceId);
@@ -461,9 +472,32 @@ function ScriptRow({
   // Note that ⌘S and ⌘↩ answer only what the row's Save would: an edit that may be saved or deletes, with no save already out.
   const saveKey = editing && (savable(shown) || emptied) && !saving.isPending ? save : undefined;
 
+  // Note that a run older than the save ran another script, so it asks for no fix.
+  const lastRun =
+    saved?.lastRun !== undefined && saved.lastRun.ranAt >= saved.updatedAt
+      ? saved.lastRun
+      : undefined;
+
+  const ask = cloudSetupAskOf(lastRun);
+
+  const agentAction =
+    agent === undefined || repository === undefined
+      ? []
+      : [
+          {
+            label: CLOUD_SETUP_ASK_WORDS[ask],
+            icon: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
+            disabled: agent.starting,
+            onSelect: () => agent.start({ repository, ask, exitCode: lastRun?.exitCode }),
+          },
+        ];
+
   const actions =
     manages && script !== ""
-      ? [{ label: "Delete", icon: <TrashIcon />, danger: true, onSelect: removal.ask }]
+      ? [
+          ...agentAction,
+          { label: "Delete", icon: <TrashIcon />, danger: true, onSelect: removal.ask },
+        ]
       : [];
 
   return (
@@ -563,14 +597,20 @@ function ScriptRow({
 function AddRepositoryButton({
   workspaceId,
   label,
+  icon = <PlusIcon />,
   taken,
+  disabled = false,
   onPick,
 }: {
   workspaceId: string;
-  /** The press's words: Add script, Add repository. */
+  /** The press's words: Add script, Add repository, Set up with agent. */
   label: string;
+  /** The glyph the press leads with: Add's plus where none is given. */
+  icon?: React.JSX.Element;
   /** The repositories the menu leaves out: those already listed, saved or being added. */
   taken: readonly string[];
+  /** Whether the press stands disabled, as while what a pick starts is under way. */
+  disabled?: boolean;
   onPick: (repository: string) => void;
 }): React.JSX.Element {
   const chooser = useRepositoriesIn()(workspaceId);
@@ -590,7 +630,8 @@ function AddRepositoryButton({
     <div className="relative inline-flex min-w-0" ref={menu.room}>
       <Button
         variant={BUTTON_VARIANT.OUTLINE}
-        icon={<PlusIcon />}
+        icon={icon}
+        disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={menu.open}
         aria-controls={menu.open ? menu.menuId : undefined}
@@ -624,6 +665,7 @@ function RepositoryScriptsSection({
   pictures: boolean;
 }): React.JSX.Element {
   const [added, setAdded] = useState<readonly string[]>([]);
+  const agent = useSetupAgentStart(workspaceId);
 
   // A repository added and since saved is the saved list's now, so it is let go of here.
   const unsaved = added.filter(
@@ -654,12 +696,23 @@ function RepositoryScriptsSection({
       caption={CLOUD_SCRIPT_WORDS.SETUP_CAPTION}
       action={
         manages ? (
-          <AddRepositoryButton
-            workspaceId={workspaceId}
-            label="Add script"
-            taken={taken}
-            onPick={add}
-          />
+          <Inline gap={GAP.CONTROL} wrap={false}>
+            {/* Note that every repository is offered, a scripted one too, since the agent reads what is saved and asks before it replaces it. */}
+            <AddRepositoryButton
+              workspaceId={workspaceId}
+              label={CLOUD_SETUP_ASK_WORDS[CLOUD_SETUP_ASK.SET_UP]}
+              icon={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
+              taken={[]}
+              disabled={agent.starting}
+              onPick={(repository) => agent.start({ repository, ask: CLOUD_SETUP_ASK.SET_UP })}
+            />
+            <AddRepositoryButton
+              workspaceId={workspaceId}
+              label="Add script"
+              taken={taken}
+              onPick={add}
+            />
+          </Inline>
         ) : undefined
       }
     >
@@ -677,6 +730,7 @@ function RepositoryScriptsSection({
               pictures={pictures}
               added={"added" in each ? { onCancel: () => letGo(each.repository) } : undefined}
               saved={"added" in each ? undefined : each}
+              agent={agent}
             />
           ))}
         </>
@@ -1481,6 +1535,7 @@ export function CloudSetupSections({
     <ReadFailed
       line={CLOUD_SCRIPT_WORDS.READ_FAILED}
       surface={FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_READ}
+      error={setup.error}
       onRetry={() => void setup.refetch()}
     />
   ) : answer === undefined ? (

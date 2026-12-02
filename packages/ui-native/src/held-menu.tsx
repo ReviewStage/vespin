@@ -357,8 +357,9 @@ const MESSAGE_ACT_WORDS = {
  * A message's acts, in the panel's order and then iOS's own: Copy, Copy
  * link where the message has an address, then Select text and Share, as
  * Messages and ChatGPT offer them on a held message, with what the message
- * offers of its own after Copy link, such as the panel's Edit; none for a
- * message of no words, or where no app answers them.
+ * offers of its own after Copy link, such as the panel's Edit; for a
+ * message of no words, such as a picture sent alone, or where no app answers
+ * them, what it offers of its own alone, such as Reply in thread.
  */
 function useMessageActs(
   words: string,
@@ -368,7 +369,7 @@ function useMessageActs(
 ): readonly HeldAct[] {
   const keeping = useContext(KeepingDoor);
 
-  if (keeping === undefined || words.trim() === "") return [];
+  if (keeping === undefined || words.trim() === "") return more;
 
   return [
     { label: COPY_MESSAGE, symbol: GLYPH.COPY, onPress: () => keeping.copyWords(words) },

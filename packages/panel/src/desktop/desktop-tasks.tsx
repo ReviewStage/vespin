@@ -299,10 +299,10 @@ function TaskBody({ children }: { children: React.ReactNode }): React.JSX.Elemen
 }
 
 /**
- * The row the task's topbar stands in, which a task's page closes with its
- * title's hairline (desktop.css's `task-topbar`): drawn by the loaded page
- * and its skeleton alike, so the line stands where it will as the task
- * lands; `hidden` on a phone, whose head names the task instead.
+ * The row the task's topbar stands in (desktop.css's `task-topbar`): drawn
+ * by the loaded page and its skeleton alike, so the title stands where it
+ * will as the task lands; `hidden` on a phone, whose head names the task
+ * instead.
  */
 function TaskTopbarRow({
   hidden,

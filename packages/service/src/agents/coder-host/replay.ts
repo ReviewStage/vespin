@@ -30,7 +30,13 @@ import {
   type StartNoteHeading,
   toolStep,
 } from "@repo/features/agent-replay";
-import { AGENT_TOOL, CLAUDE_CODE_TOOL, CODEX_TOOL, CURSOR_TOOL } from "@repo/features/agent-tools";
+import {
+  AGENT_TOOL,
+  CLAUDE_CODE_TOOL,
+  CODEX_TOOL,
+  CURSOR_TOOL,
+  GEMINI_TOOL,
+} from "@repo/features/agent-tools";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
@@ -177,6 +183,10 @@ const CALL_WORDS: ReadonlyMap<string, CallWords> = new Map([
   [CURSOR_TOOL.DELETE, { verb: "Deleted", key: "path" }],
   [CURSOR_TOOL.GLOB, { verb: "Searched", key: "globPattern" }],
   [CURSOR_TOOL.GREP, { verb: "Searched", key: "pattern" }],
+  [GEMINI_TOOL.COMMAND, { verb: "Ran", key: "command" }],
+  [GEMINI_TOOL.READ, { verb: "Read", key: "path" }],
+  [GEMINI_TOOL.DELETE, { verb: "Deleted", key: "path" }],
+  [GEMINI_TOOL.MOVE, { verb: "Moved", key: "path" }],
   // Note that its verb is the transcript's own, which the replay card reads back as the pull request's line.
   [
     AGENT_TOOL.OPEN_PULL_REQUEST,
@@ -184,7 +194,7 @@ const CALL_WORDS: ReadonlyMap<string, CallWords> = new Map([
   ],
 ]);
 
-/** The tools that edit the one file their input names: the retired runtime's own, Claude Code's, and Cursor's. */
+/** The tools that edit the one file their input names: the retired runtime's own, Claude Code's, Cursor's, and Gemini's. */
 const ONE_FILE_EDITS: ReadonlySet<string> = new Set([
   AGENT_TOOL.WRITE_FILE,
   CLAUDE_CODE_TOOL.WRITE,
@@ -193,6 +203,16 @@ const ONE_FILE_EDITS: ReadonlySet<string> = new Set([
   CURSOR_TOOL.WRITE,
   CURSOR_TOOL.EDIT,
   CURSOR_TOOL.DELETE,
+  GEMINI_TOOL.DELETE,
+  // Note that a Gemini move is kept by the path it moved from alone, as ACP's first location names it.
+  GEMINI_TOOL.MOVE,
+]);
+
+/** The tools that edit the files they name in a list of their own: a patch, a Codex file change, and a Gemini edit. */
+const MANY_FILE_EDITS: ReadonlySet<string> = new Set([
+  AGENT_TOOL.APPLY_PATCH,
+  CODEX_TOOL.FILE_CHANGE,
+  GEMINI_TOOL.EDIT,
 ]);
 
 /** A patch header naming a file, as `apply_patch` spells one: a file added, updated, or deleted, or where an update moves it to. */
@@ -257,18 +277,29 @@ function changedFiles(input: UnparsedWireValue): readonly string[] {
   });
 }
 
-/** The files a patch or a Codex file change edits; none for any other call. */
+/** The files a Gemini edit's diffs name, in the order written. */
+function diffFiles(input: UnparsedWireValue): readonly string[] {
+  const diffs = isRecord(input) && Array.isArray(input.diffs) ? input.diffs : [];
+
+  return diffs.flatMap((diff: UnparsedWireValue) =>
+    isRecord(diff) && isWireString(diff.path) ? [diff.path] : [],
+  );
+}
+
+/** The files a patch, a Codex file change, or a Gemini edit edits; none for any other call. */
 function patchedFiles(name: string, input: UnparsedWireValue): readonly string[] {
   if (name === AGENT_TOOL.APPLY_PATCH) return patchFiles(input);
 
   if (name === CODEX_TOOL.FILE_CHANGE) return changedFiles(input);
+
+  if (name === GEMINI_TOOL.EDIT) return diffFiles(input);
 
   return [];
 }
 
 /** What a call was done to, read from its input alone. */
 function subjectOf(name: string, input: UnparsedWireValue): string {
-  if (name === AGENT_TOOL.APPLY_PATCH || name === CODEX_TOOL.FILE_CHANGE) {
+  if (MANY_FILE_EDITS.has(name)) {
     return patchedFiles(name, input).join(", ");
   }
 
@@ -284,10 +315,9 @@ function subjectOf(name: string, input: UnparsedWireValue): string {
 export function callEntry(part: StoredToolPart): string {
   const name = part.type.slice("tool-".length);
 
-  const verb =
-    name === AGENT_TOOL.APPLY_PATCH || name === CODEX_TOOL.FILE_CHANGE
-      ? CALL_ENTRY_WORDS.EDITED
-      : (CALL_WORDS.get(name)?.verb ?? CALL_ENTRY_WORDS.USED);
+  const verb = MANY_FILE_EDITS.has(name)
+    ? CALL_ENTRY_WORDS.EDITED
+    : (CALL_WORDS.get(name)?.verb ?? CALL_ENTRY_WORDS.USED);
 
   // SAFETY: a stored part's input is the JSON the row carried; the read names one field of it and trusts no other.
   const subject = subjectOf(name, part.input as UnparsedWireValue) || name;

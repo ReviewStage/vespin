@@ -161,7 +161,7 @@ const PULL_REQUEST_REFUSAL = {
 } as const;
 
 /** The repositories the agent works in, as a refusal lists them. */
-function listedRepositories(repositories: readonly AgentRepositoryEntry[]): string {
+export function listedRepositories(repositories: readonly AgentRepositoryEntry[]): string {
   return repositories.map((each) => `\`${each.repository}\``).join(", ");
 }
 
@@ -200,6 +200,9 @@ const OPENER_EVENT = {
   [OPENED_AS.APP]: SERVER_PULL_REQUEST_OPENER.APP,
 } as const satisfies Record<OpenedAs, string>;
 
+/** What an opened pull request's answer tells the agent to do next, at the moment it can. */
+const OPENED_NEXT = `Once you have checked it, say how with ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}.`;
+
 /** What a call answers, as the model reads it: the pull request opened and as whom, or why none was. */
 export type PullRequestToolResult =
   | {
@@ -207,6 +210,7 @@ export type PullRequestToolResult =
       readonly url: string;
       readonly number: number;
       readonly openedAs: OpenedAs;
+      readonly next: string;
       readonly note?: string;
     }
   | { readonly status: typeof ACTION_RESULT_STATUS.REJECTED; readonly reason: string };
@@ -447,6 +451,7 @@ function answerOf(ended: Settled, openedAs: OpenedAs, note?: string): PullReques
     url: ended.url,
     number: ended.number,
     openedAs,
+    next: OPENED_NEXT,
     ...(note === undefined ? undefined : { note }),
   };
 }
@@ -555,7 +560,7 @@ const recordOpened = (
  * undefined; one it works in beside it, where it names that one; else why it
  * opened nothing, listing them, where it names one it does not work in.
  */
-function chosenExtra(
+export function chosenExtra(
   named: string,
   repositories: readonly AgentRepositoryEntry[],
 ): Result.Result<AgentRepositoryEntry | undefined, string> {

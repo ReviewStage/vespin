@@ -18,7 +18,7 @@ import { Database } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { runnerLinesPast } from "@repo/database/models/runner-line-store";
-import { storeWriter } from "@repo/database/models/writer";
+import { type SettledTurnListener, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -136,10 +136,11 @@ export const sandboxLaunch = (
     return launched;
   });
 
-/** The events route over the test's store, its turns handed on to the harnesses given, as a fetch answering its status; past its answer where `after` keeps that work for the case to run. */
+/** The events route over the test's store, its turns handed on to the harnesses given, as a fetch answering its status; past its answer where `after` keeps that work for the case to run, and each turn it settles told `listener`. */
 export const eventsRoute = (
   reached: Layer.Layer<NativeAgentSessions>,
   after: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
+  listener: Layer.Layer<SettledTurnListener> | Layer.Layer<never> = Layer.empty,
 ) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
@@ -150,6 +151,7 @@ export const eventsRoute = (
       Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
       reached,
       after,
+      listener,
       NO_GITHUB,
     );
 

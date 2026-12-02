@@ -137,7 +137,15 @@ test("the workspace's experiments and the account's own stand in two groups, eac
   ]);
   assert.deepEqual(
     [...page.querySelectorAll('[role="switch"]')].map((each) => each.getAttribute("aria-label")),
-    ["Suggestions", "Computer use", "Inbox feed", "Rewind restores files", "Turn changes"],
+    [
+      "Gemini",
+      "Suggestions",
+      "Switch harness mid-chat",
+      "Computer use",
+      "Inbox feed",
+      "Rewind restores files",
+      "Turn changes",
+    ],
   );
 });
 
@@ -211,7 +219,9 @@ test("an experiment's Send feedback opens the dialog about that experiment", () 
     for (const button of feedback) button.click();
   });
   assert.deepEqual(feedbackAbout, [
+    EXPERIMENT.GEMINI,
     EXPERIMENT.REPLY_BUTTONS,
+    EXPERIMENT.HARNESS_SWITCH,
     EXPERIMENT.COMPUTER_USE,
     EXPERIMENT.INBOX_FEED,
     EXPERIMENT.REWIND_FILES,

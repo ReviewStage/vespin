@@ -101,6 +101,7 @@ import { useRemind } from "./inbox-remind.js";
 import { InboxItemRow, InboxItemRows } from "./inbox-screens.js";
 import {
   type AgentAsking,
+  MANAGER_ROW_AMONG,
   ManagerTaskRow,
   StatusQuestionAsk,
   TaskAgentRow,
@@ -677,7 +678,12 @@ function StartSections({
       {managers.length === 0 ? null : (
         <ListSection title={GO_TO_WORDS.MANAGERS}>
           {managers.map((agent) => (
-            <ManagerTaskRow key={agent.id} agent={agent} asking={asking} />
+            <ManagerTaskRow
+              key={agent.id}
+              agent={agent}
+              asking={asking}
+              among={MANAGER_ROW_AMONG.MANAGERS}
+            />
           ))}
         </ListSection>
       )}

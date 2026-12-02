@@ -34,6 +34,7 @@
   --ui-color-danger-fill: light-dark(#d60020, #e2162a);
   --ui-color-attention: light-dark(#a64f00, #ff9900);
   --ui-color-attention-fill: light-dark(#a64f00, #ff9900);
+  --ui-color-selection-fill: #a64f00;
   --ui-color-working: light-dark(#0064e2, #50a8ff);
   --ui-color-starting: light-dark(#a64f00, #ff9900);
   --ui-color-complete: light-dark(#107d32, #00ca52);
@@ -73,6 +74,7 @@
   --ui-color-danger-fill: #d60020;
   --ui-color-attention: #a64f00;
   --ui-color-attention-fill: #a64f00;
+  --ui-color-selection-fill: #a64f00;
   --ui-color-working: #0064e2;
   --ui-color-starting: #a64f00;
   --ui-color-complete: #107d32;
@@ -111,6 +113,7 @@
   --ui-color-danger-fill: #e2162a;
   --ui-color-attention: #ff9900;
   --ui-color-attention-fill: #ff9900;
+  --ui-color-selection-fill: #a64f00;
   --ui-color-working: #50a8ff;
   --ui-color-starting: #ff9900;
   --ui-color-complete: #00ca52;

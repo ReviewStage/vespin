@@ -31,6 +31,8 @@ export interface DrawnAgentDefault {
   readonly choice: ModelChoice | undefined;
   /** Whether the preferences could not be read, so no default can be drawn. */
   readonly failed: boolean;
+  /** The error the preferences' read failed with, which its report reads; none while it stands. */
+  readonly error: unknown;
   /** Try again on both reads, settling once both asks land, whether or not they were refused. */
   readonly retry: () => Promise<void>;
 }
@@ -107,5 +109,5 @@ export function useAgentDefault(): DrawnAgentDefault {
     [retryPreferences, retryModels],
   );
 
-  return { choice, failed: preferences.isError, retry };
+  return { choice, failed: preferences.isError, error: preferences.error, retry };
 }

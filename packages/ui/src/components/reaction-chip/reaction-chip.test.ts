@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { MOTION_DELAY_MS } from "@repo/brand";
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { ReactionChip, ReactionRow } from "../../index.js";
 
 /**
  * reaction-chip.test.ts -- a reaction that may be pressed is a toggle named
  * by who gave it, standing pressed where the reader did, and a press reaches
- * its caller; one that may not be pressed is no press, named the same.
+ * its caller; one that may not be pressed is no press, named the same; and
+ * one handed who gave it hangs a card saying so while the pointer rests.
  */
 
 declare global {
@@ -68,4 +70,40 @@ test("a reaction that may be pressed is a toggle named by who gave it, and one t
     "3 reacted with hooray",
   );
   assert.equal(row.querySelector("ul")?.getAttribute("aria-label"), "Reactions");
+});
+
+test("a reaction handed who gave it hangs a card of their names and what they did while the pointer rests on it", () => {
+  const row = render(
+    createElement(
+      ReactionRow,
+      null,
+      createElement(ReactionChip, {
+        emoji: "🎉",
+        count: 2,
+        label: "You and Ada Lovelace reacted with :tada:",
+        card: { who: "You and Ada Lovelace", what: "reacted with :tada:" },
+        reacted: true,
+        onPress: () => undefined,
+      }),
+    ),
+  );
+
+  const chip = row.querySelector("button") ?? assert.fail("the reaction's press");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  try {
+    act(() => {
+      chip.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    });
+    act(() => {
+      vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+
+  assert.equal(
+    document.querySelector("[data-reaction-card]")?.textContent,
+    "You and Ada Lovelacereacted with :tada:",
+  );
 });
