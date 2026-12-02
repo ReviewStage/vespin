@@ -34,9 +34,13 @@ import { OpenAPIMatcher } from "@orpc/openapi/standard";
 import { ORPCError, type Router } from "@orpc/server";
 import { ResponseHeadersHandlerPlugin } from "@orpc/server/plugins";
 import type { StandardHandlerInterceptor } from "@orpc/server/standard";
-import { presentedClient } from "@repo/features/client-identity";
+import {
+  CLIENT_PLATFORM,
+  type PresentedClient,
+  presentedClient,
+} from "@repo/features/client-identity";
 import { getBodyCap, type HostedContract, RETIRED_TASK_PATHS } from "@repo/features/contract";
-import { HOST_WIRE } from "@repo/features/host-wire";
+import { HOST_WIRE, hostVersionMeets, readHostVersion } from "@repo/features/host-wire";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
 import { Context } from "effect";
@@ -92,6 +96,13 @@ export const HOSTED_BODY_CEILING_BYTES = FUNCTION_BODY_LIMIT_BYTES;
  * (`servedUnnamed` names what is not).
  */
 const HOSTED_API_FLOOR = 11;
+
+/**
+ * The oldest desktop build served, whatever API version it sends: v0.45.0
+ * sends the floor's but predates the tolerant readers (#11563), so a value
+ * a closed set gains drops its rows or fails its reads there.
+ */
+const DESKTOP_BUILD_FLOOR = "0.46.0";
 
 const HTTP_METHOD_HEAD = "HEAD";
 
@@ -198,6 +209,23 @@ function servedUnnamed(path: readonly string[], request: Request): boolean {
   return resource === TASK_FILES && procedure === PAGE_FRAME;
 }
 
+/**
+ * The minimum a client the request names falls below, its API version's
+ * floor or a desktop build's, as the refusal names it; nothing where it is
+ * served. A build whose version does not read as `MAJOR.MINOR.PATCH`, a
+ * development build's, is never refused by its build.
+ */
+function minimumMissed(client: PresentedClient): string | undefined {
+  if (client.apiVersion < HOSTED_API_FLOOR) return String(HOSTED_API_FLOOR);
+
+  const belowBuildFloor =
+    client.platform === CLIENT_PLATFORM.DESKTOP &&
+    readHostVersion(client.version) !== undefined &&
+    !hostVersionMeets(client.version, DESKTOP_BUILD_FLOOR);
+
+  return belowBuildFloor ? DESKTOP_BUILD_FLOOR : undefined;
+}
+
 /** The methods a procedure may be declared under, which an unmatched request is checked against for a 405. */
 const PROCEDURE_METHODS: readonly string[] = Object.values(HTTP_METHOD);
 
@@ -263,28 +291,26 @@ export function hostedFetch(router: HostedRouter): HostedFetch {
   };
 
   // Note that a request that names no client is refused only where it names a procedure, so a path the router does not serve stays its 404 or 405.
-  const refusedUnnamed = async (request: Request): Promise<boolean> => {
+  const unnamedMissed = async (request: Request): Promise<string | undefined> => {
     const { pathname } = new URL(request.url);
 
-    if (!isHttpPath(pathname)) return false;
+    if (!isHttpPath(pathname)) return undefined;
     const found = await matcher.match(request.method, pathname, undefined);
 
-    return found !== undefined && !servedUnnamed(found.path, request);
+    return found !== undefined && !servedUnnamed(found.path, request)
+      ? String(HOSTED_API_FLOOR)
+      : undefined;
   };
 
   return async (incoming, services) => {
     const request = counted(incoming);
     const client = presentedClient(request.headers);
 
-    if (
-      client === undefined ? await refusedUnnamed(request) : client.apiVersion < HOSTED_API_FLOOR
-    ) {
+    const missed = client === undefined ? await unnamedMissed(request) : minimumMissed(client);
+
+    if (missed !== undefined) {
       return sameOriginOnly(
-        refusalResponse(
-          request,
-          HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
-          hostUpgradeNeeded(String(HOSTED_API_FLOOR)),
-        ),
+        refusalResponse(request, HOSTED_HTTP_STATUS.UPGRADE_REQUIRED, hostUpgradeNeeded(missed)),
       );
     }
 

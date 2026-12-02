@@ -421,6 +421,51 @@ it.effect(
 );
 
 it.effect(
+  "a desktop build below its floor is refused as needing an update at the floor's API version, and every other served build is answered",
+  () =>
+    Effect.gen(function* () {
+      // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
+      const services = Context.empty() as Context.Context<WebServices>;
+      const handle = hostedFetch(unnamedRouter);
+
+      const answered = (client: string) =>
+        Effect.promise(() =>
+          handle(
+            new Request(new URL(ITEM_PATH, ORIGIN), {
+              headers: { [CLIENT_HEADER.CLIENT]: client, [CLIENT_HEADER.API_VERSION]: "11" },
+            }),
+            services,
+          ),
+        );
+
+      const refused = yield* answered("desktop/0.45.0");
+
+      assert.deepEqual(
+        [refused.status, yield* Effect.promise(() => refused.json())],
+        [
+          HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
+          { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "0.46.0" },
+        ],
+      );
+
+      const served = [
+        "desktop/0.46.0",
+        "desktop/development",
+        "ios/0.1.0",
+        "cli/0.6.0",
+        "web/abc123",
+      ];
+
+      assert.deepEqual(
+        yield* Effect.forEach(served, (client) =>
+          Effect.map(answered(client), (answer) => answer.status),
+        ),
+        served.map(() => HOSTED_HTTP_STATUS.OK),
+      );
+    }),
+);
+
+it.effect(
   "a request naming no client is refused a procedure as needing an update, but for a host daemon naming its version and a page's frame",
   () =>
     Effect.gen(function* () {
