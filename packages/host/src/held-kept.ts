@@ -27,7 +27,7 @@ import { Clock, Effect, Option, Schema } from "effect";
 import type { LocalDatabaseConnection } from "./local-database.js";
 
 /** A kept answer as the store names it: its read, the version of what that read keeps, and the key it was held under. */
-export interface HeldKeptName {
+interface HeldKeptName {
   readonly read: string;
   readonly version: number;
   readonly key: string;
