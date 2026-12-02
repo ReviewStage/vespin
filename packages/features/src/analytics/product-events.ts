@@ -795,30 +795,36 @@ export interface ProductLongTask {
   readonly duration: number;
 }
 
+/** A return's window on the performance clock: from the moment the app came back to the moment its count ends, and the moment the app came back from its next trip away where it already has. */
+export interface ProductReturnWindow {
+  readonly from: number;
+  readonly to: number;
+  readonly cameBack?: number | undefined;
+}
+
 /**
- * What `tasks` held the JavaScript thread for over a return's window, from
- * `from`, the moment the app came back, to `until`, the moment it came back
- * from its next trip away where it already has, each on the performance
- * clock. Note that a task still running at `until` is left out, because iOS
- * suspended the app while it ran, and a task's time is read on a clock that
- * runs on while the app is suspended, so it reads as the whole time away; a
- * task begun before `from` is the trip's before it, and one begun after
- * `until` is the next return's. Answers how many tasks it held, their time
- * in all, and the longest.
+ * What `tasks` held the JavaScript thread for over a return's `window`: each
+ * task begun within it. Note that a task still running as the app came back
+ * from its next trip away (`cameBack`) is left out, because iOS suspended the
+ * app while it ran, and a task's time is read on a clock that runs on while
+ * the app is suspended, so it reads as the whole time away; a task begun
+ * before `from` is the trip's before it, and one begun from `to` on is past
+ * the window, the next return's among them. Answers how many tasks it held,
+ * their time in all, and the longest.
  */
 export function productReturnHeld(
   tasks: readonly ProductLongTask[],
-  from: number,
-  until?: number,
+  window: ProductReturnWindow,
 ): { readonly count: number; readonly ms: number; readonly longest: number } {
+  const { from, to, cameBack } = window;
   let count = 0;
   let ms = 0;
   let longest = 0;
 
   for (const task of tasks) {
-    if (task.startTime < from) continue;
+    if (task.startTime < from || task.startTime >= to) continue;
 
-    if (until !== undefined && task.startTime + task.duration > until) continue;
+    if (cameBack !== undefined && task.startTime + task.duration > cameBack) continue;
     count += 1;
     ms += task.duration;
     longest = Math.max(longest, task.duration);

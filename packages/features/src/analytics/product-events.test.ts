@@ -339,7 +339,7 @@ test("a launch's load travels its held thread and its one-by-one reads as counts
   assert.equal(productResumeCounted(20_000, 180_000), false);
   assert.equal(productResumeCounted(240_000, 180_000), true);
 
-  // A return's window holds the long tasks begun since it came back, but for one still running as the app came back from its next trip away, which iOS suspended mid-task, so its 90 s reads the time away rather than the thread held; and one begun before the window, or after that next return, is another window's.
+  // A return's window holds the long tasks begun within its minute since it came back, but for one still running as the app came back from its next trip away, which iOS suspended mid-task, so its 90 s reads the time away rather than the thread held; one begun before the window, or past its minute, is another's.
   assert.deepEqual(
     productReturnHeld(
       [
@@ -347,10 +347,9 @@ test("a launch's load travels its held thread and its one-by-one reads as counts
         { startTime: 1_000, duration: 300 },
         { startTime: 5_000, duration: 1_200 },
         { startTime: 20_000, duration: 90_000 },
-        { startTime: 111_000, duration: 80 },
+        { startTime: 61_000, duration: 2_000 },
       ],
-      1_000,
-      100_000,
+      { from: 1_000, to: 61_000, cameBack: 100_000 },
     ),
     { count: 2, ms: 1_500, longest: 1_200 },
   );

@@ -89,8 +89,12 @@ export function useResumeLoadCount(): void {
       done.watch.disconnect();
       // Note that where the app already came back from a later trip away, as a window cut short by a task the trip suspended is heard to end only after it, the window ends at that return.
       const last = lastReturn();
-      const until = last !== undefined && last.returns > done.returns ? last.at : undefined;
-      const held = productReturnHeld(done.tasks, done.at, until);
+      const cameBack = last !== undefined && last.returns > done.returns ? last.at : undefined;
+      const held = productReturnHeld(done.tasks, {
+        from: done.at,
+        to: done.at + RESUME_WINDOW_MS,
+        cameBack,
+      });
 
       count(PRODUCT_SURFACE_EVENT.RESUME_LOAD, {
         long_tasks: productLoadCount(held.count),
@@ -114,10 +118,15 @@ export function useResumeLoadCount(): void {
 
       // Note that the tasks React Native held before the observer are read too, as a return heard late came back before its event ran; one begun before the return is left out as the window is counted.
       watch.observe({ type: "longtask", buffered: true });
-      const over = setTimeout(() => finish(PRODUCT_LOAD_WINDOW.WHOLE), RESUME_WINDOW_MS);
+      const at = told?.at ?? performance.now();
+      // Note that the window closes a minute after the return UIKit told, not after this event, which may have waited behind a task.
+      const over = setTimeout(
+        () => finish(PRODUCT_LOAD_WINDOW.WHOLE),
+        Math.max(0, at + RESUME_WINDOW_MS - performance.now()),
+      );
 
       returning = {
-        at: told?.at ?? performance.now(),
+        at,
         awayMs: told?.awayMs ?? awayMs,
         returns: told?.returns ?? seenReturns,
         deliveredBefore: launchDelivered(),
