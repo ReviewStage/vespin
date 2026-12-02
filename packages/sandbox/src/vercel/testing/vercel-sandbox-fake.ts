@@ -1,13 +1,3 @@
-/**
- * vercel-sandbox-fake.ts -- what Vercel Sandbox's REST API refuses of a list, a stop, or a sandbox's tags before it answers one, how each call is answered to `@vercel/sandbox`, and the `fetch` the SDK sends through, for the suites that stand a fake of it.
- *
- * A fake that answers any query would have answered the `limit=100` every
- * real list was refused for, and a fake that answers any POST would have
- * answered the bodiless stop every real one was refused for with 415, so each
- * fake's list and stop asks this first and answers what it returns where it
- * returns anything.
- */
-
 import { Layer } from "effect";
 import type { HttpClient } from "effect/http";
 import type { Sandbox } from "../../sandbox.js";
@@ -16,12 +6,6 @@ import { SandboxFetch, SandboxToken, vercelSandboxLayer } from "../vercel-sdk.js
 const TEAM = "team_fixture";
 const PROJECT = "prj_fixture";
 
-/**
- * An unsigned token naming the fixture's project and team, with no expiry.
- * Note that it names none, because `@vercel/sandbox` reads the deployment's
- * token again before each request and refreshes one past its expiry, which
- * a fixed date would one day make it ask the network for.
- */
 export function fixtureToken(): string {
   const header = Buffer.from(JSON.stringify({ alg: "none" })).toString("base64url");
 
@@ -32,21 +16,16 @@ export function fixtureToken(): string {
   return `${header}.${payload}.`;
 }
 
-/** `GET /v2/sandboxes`'s bounds on `limit`, as Vercel's REST reference states them. */
 const LIST_LIMIT = { MIN: 1, MAX: 50 } as const;
 
-/** How many tags Vercel takes on a sandbox, as its create and its update answer past it. */
 const TAG_LIMIT = 5;
 
-/** Vercel's answer to a query value or a body it does not take. */
 const INVALID_QUERY_STATUS = 400;
 
-/** Vercel's answer to a POST that is not JSON. */
 const UNSUPPORTED_MEDIA_TYPE_STATUS = 415;
 
 const JSON_MEDIA_TYPE = "application/json";
 
-/** The 400 Vercel answers a list whose query it refuses, or nothing where it would answer the list. */
 export function sandboxListRefusal(url: URL): Response | undefined {
   const limit = url.searchParams.get("limit");
 
@@ -63,7 +42,6 @@ export function sandboxListRefusal(url: URL): Response | undefined {
   );
 }
 
-/** The 415 Vercel answers a stop not sent as JSON, or nothing where it would answer the stop. */
 export function sandboxStopRefusal(init: RequestInit): Response | undefined {
   const type = new Headers(init.headers).get("content-type") ?? "";
 
@@ -75,7 +53,6 @@ export function sandboxStopRefusal(init: RequestInit): Response | undefined {
   );
 }
 
-/** The 400 Vercel answers a create or an update asking more tags than a sandbox takes, or nothing where it would take them. */
 export function sandboxTagsRefusal(
   tags: Readonly<Record<string, string>> | undefined,
 ): Response | undefined {
@@ -92,7 +69,6 @@ export function sandboxTagsRefusal(
   );
 }
 
-/** The size, place, and working directory every faked session reports, which nothing reads beyond `@vercel/sandbox`'s check of its answers. */
 const SESSION_SIZE = {
   MEMORY_MB: 4096,
   VCPUS: 2,
@@ -100,7 +76,6 @@ const SESSION_SIZE = {
   CWD: "/vercel/sandbox",
 } as const;
 
-/** A sandbox as a fake's list names it: what a lookup's and a delete's answers are built from. */
 interface ListedFake {
   readonly name: string;
   readonly status: string;
@@ -109,12 +84,10 @@ interface ListedFake {
   readonly timeout?: number;
 }
 
-/** A sandbox as a delete answers it, with the fields `@vercel/sandbox` checks beside those a list names. */
 export function sandboxDeleted<Listed extends ListedFake>(listed: Listed) {
   return { sandbox: { ...listed, persistent: true, updatedAt: listed.createdAt } };
 }
 
-/** A sandbox and its current session as a lookup answers them, with the fields `@vercel/sandbox` checks. */
 export function sandboxFound<Listed extends ListedFake>(listed: Listed) {
   return {
     ...sandboxDeleted(listed),
@@ -134,7 +107,6 @@ export function sandboxFound<Listed extends ListedFake>(listed: Listed) {
   };
 }
 
-/** A page of sandboxes as a list answers it, with the fields `@vercel/sandbox` checks. */
 export function sandboxesListed<Listed extends ListedFake>(
   sandboxes: readonly Listed[],
   next: string | null = null,
@@ -145,7 +117,6 @@ export function sandboxesListed<Listed extends ListedFake>(
   };
 }
 
-/** A session as a stop, a policy write, an extension, or a snapshot answers it, with the fields `@vercel/sandbox` checks. */
 export function sessionAnswered(session: {
   readonly id: string;
   readonly status: string;
@@ -163,7 +134,6 @@ export function sessionAnswered(session: {
   };
 }
 
-/** A command as Vercel names it, with the fields `@vercel/sandbox` checks. */
 function commandOf(command: {
   readonly id: string;
   readonly sessionId: string;
@@ -180,7 +150,6 @@ function commandOf(command: {
   };
 }
 
-/** A command as a start, a read, a kill, or a stdin write answers it. */
 export function commandAnswered(command: Parameters<typeof commandOf>[0], bytesWritten?: number) {
   return {
     command: commandOf(command),
@@ -188,20 +157,17 @@ export function commandAnswered(command: Parameters<typeof commandOf>[0], bytesW
   };
 }
 
-/** One line of a command's output as its stream carries it. */
 interface OutputLine {
   readonly stream: "stdout" | "stderr";
   readonly data: string;
 }
 
-/** Lines of JSON as Vercel streams them, which `@vercel/sandbox` reads only under their own content type. */
 function streamed(lines: readonly object[]): Response {
   return new Response(lines.map((line) => `${JSON.stringify(line)}\n`).join(""), {
     headers: { "content-type": "application/x-ndjson" },
   });
 }
 
-/** A command run to its end as a waiting run streams it: the command, what it printed, and the command again with its exit. */
 export function commandRunStreamed(
   command: { readonly id: string; readonly sessionId: string },
   run: { readonly exitCode: number; readonly stdout: string; readonly stderr: string },
@@ -218,14 +184,12 @@ export function commandRunStreamed(
   ]);
 }
 
-/** What a command printed on stderr, as its logs stream it. */
 export function commandLogsStreamed(stderr: string): Response {
   const printed: OutputLine[] = [{ stream: "stderr", data: stderr }];
 
   return streamed(printed.filter((line) => line.data !== ""));
 }
 
-/** A snapshot as a lookup, a list, or a session's snapshot answers it, with the fields `@vercel/sandbox` checks. */
 export function snapshotOf(snapshot: {
   readonly id: string;
   readonly status: string;
@@ -242,7 +206,6 @@ export function snapshotOf(snapshot: {
   };
 }
 
-/** A drive as a lookup, a create, a fork, or a delete answers it, with the fields `@vercel/sandbox` checks. */
 export function driveAnswered(drive: {
   readonly id: string;
   readonly name: string;
@@ -262,7 +225,6 @@ export function driveAnswered(drive: {
   };
 }
 
-/** A drive as a fake keeps it: its name, the drive it was forked from where it was, and whether it was deleted. */
 export interface FakeDrive {
   readonly id: string;
   readonly name: string;
@@ -270,19 +232,10 @@ export interface FakeDrive {
   deleted: boolean;
 }
 
-/** A create's mounts as `@vercel/sandbox` sends them: each path's drive and mode. */
 export type FakeMounts = Readonly<
   Record<string, { readonly drive: string; readonly mode: string }>
 >;
 
-/**
- * The drives a fake of Vercel keeps, as Vercel answers a call on one: a
- * get-or-create makes one where none stands, a fork copies one standing, a
- * delete is refused while a running sandbox mounts it (`attached`, the
- * fake's own reading), and a create mounts only drives that stand. Each of a
- * create's mounts is kept as the create sent it, opaque to the suite, which
- * reads it back by the path it was mounted at (`mountedAt`).
- */
 export function fakeDrives(
   attached: (mounts: (mounts: FakeMounts | undefined) => boolean) => boolean,
 ) {
@@ -293,20 +246,16 @@ export function fakeDrives(
 
   return {
     drives,
-    /** What a create's body mounts, kept as it was sent. */
     mountsSent: (created: { readonly mounts?: unknown }): FakeMounts | undefined =>
       // SAFETY: a create's body mounts drives by path, as Vercel's API spells them.
       created.mounts as FakeMounts | undefined,
-    /** Whether every drive a create's mounts name stands. */
     mountable: (mounts: FakeMounts | undefined) =>
       Object.values(mountsOf(mounts)).every((mount) => named(mount.drive) !== undefined),
-    /** The drive standing that a create's mounts put at the path, where one does. */
     mountedAt: (mounts: FakeMounts | undefined, at: string) => {
       const name = mountsOf(mounts)[at]?.drive;
 
       return name === undefined ? undefined : named(name);
     },
-    /** Vercel's answer to a call on a drive, or nothing where the call is on none. */
     answer: async (
       path: string,
       method: string,
@@ -362,10 +311,8 @@ export function fakeDrives(
   };
 }
 
-/** A fake's responder as `fetch`. */
 type Responder = (url: string, init: RequestInit) => Response | Promise<Response>;
 
-/** `@vercel/sandbox`'s `fetch` over a fake's responder, which the `HttpClient` the fake stands behind answers through too, under the fixture's token. */
 export function sandboxFetchOver(respond: Responder): Layer.Layer<never> {
   const send: typeof globalThis.fetch = (input, init) =>
     Promise.resolve(respond(input instanceof Request ? input.url : String(input), init ?? {}));
@@ -376,7 +323,6 @@ export function sandboxFetchOver(respond: Responder): Layer.Layer<never> {
   );
 }
 
-/** `Sandbox` as the adapter answers it over a fake's responder, under the fixture's token; the PTY's health is asked through the HTTP client the suite provides. */
 export function vercelSandboxOver(
   respond: Responder,
 ): Layer.Layer<Sandbox, never, HttpClient.HttpClient> {
