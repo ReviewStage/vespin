@@ -12,7 +12,7 @@ import {
   SplitView,
   useListColumnWidth,
 } from "@repo/ui-native";
-import { Stack } from "expo-router";
+import { Stack, useIsFocused } from "expo-router";
 import {
   type ComponentProps,
   createContext,
@@ -209,17 +209,21 @@ export function showPlaceList(): void {
  * nothing to show, such as the Inbox with no thread picked, or Search with
  * nothing found opened, as Mail opens a mailbox on its messages rather than
  * on an empty message: as the page first stands empty, as when the app
- * opens on it, as it comes back to empty, and as the window turns upright
- * over it, but never again while the reader keeps the page alone after
- * putting the list away.
+ * opens on it, as it comes back to empty or in front, and as the window
+ * turns upright over it, but never again while the reader keeps the page
+ * alone after putting the list away. Note that it asks only while the empty
+ * page is in front, since one covered by a page pushed over it, such as a
+ * person opened from Search, still runs its effects, and its list then came
+ * over that page.
  */
 export function useListOverEmptyPage(empty: boolean): void {
   const { width, height } = useWindowDimensions();
   const upright = width < height;
+  const inFront = useIsFocused();
 
   useEffect(() => {
-    if (empty && upright) showPlaceList();
-  }, [empty, upright]);
+    if (empty && upright && inFront) showPlaceList();
+  }, [empty, upright, inFront]);
 }
 
 /** The system split view's display modes that stand its list with the sidebar folded, beside the page or over it, where the system would stand its own sidebar button in the list's bar. */
