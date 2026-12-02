@@ -128,7 +128,7 @@ type PageOpened = {
   readonly title: string;
   /** Whether the page's task was found nowhere, so the page can never be read. */
   readonly lost?: boolean;
-  /** What Try again asks besides the page's own read, such as the read that finds its task, which the page cannot be read without. */
+  /** What Try again asks besides the page's own read while no task is known, such as the read that finds its task, which the page cannot be read without. */
   readonly seekAgain?: () => void;
 };
 
@@ -190,9 +190,9 @@ export function PageScreen({
   const html = usePageHtml(taskId, pageId, readAt);
   const { again: readAgain } = html;
 
-  // Note that Try again reads the page's task again too, since a page whose task's read failed has nothing to read the page on.
+  // Note that Try again reads the page's task again only where none is known, since a page whose task's read failed has nothing to read the page on, while a fresh read of a known one may fail and take its task away.
   const again = () => {
-    seekAgain?.();
+    if (taskId === undefined) seekAgain?.();
     readAgain();
   };
 
