@@ -829,7 +829,8 @@ export function PullRequestScreen() {
  * the repository even where it is not the agent's own. Only an agent the
  * phone never held waits on its own read, and one that read names no pull
  * request, or failed, says it could not be read rather than reading on for
- * good.
+ * good. Once a line names the pull request, the route keeps it while it
+ * stands open.
  */
 export function AgentPullRequestScreen() {
   const { id = "", number = "" } = useLocalSearchParams<{ id: string; number: string }>();
@@ -840,7 +841,21 @@ export function AgentPullRequestScreen() {
   // Note that two of the agent's pull requests may share the number in different repositories, so the one the list marks among them wins, open before merged, as the marked one always did.
   const line = agentMarkedPullRequest(lines.filter((each) => each.number === pulled));
 
-  const key = iosAgentPullRequestOf(agent, line, pulled);
+  const resolved = iosAgentPullRequestOf(agent, line, pulled);
+
+  // The pull request a line of the agent named for this route, held while it stands open, so a later move of the agent's lines, such as this one closing and another of its number taking the mark, never swaps the page under the reader.
+  const [held, setHeld] = useState<
+    { readonly id: string; readonly number: number; readonly key: PullRequestKey } | undefined
+  >(undefined);
+
+  const stands = held !== undefined && held.id === id && held.number === pulled;
+
+  // Note that only a key a line named is held, as React keeps a value from the last render, since one drawn from the agent's own repository before its lines are read may yet move to the line's.
+  if (!stands && line !== undefined && resolved !== undefined) {
+    setHeld({ id, number: pulled, key: resolved });
+  }
+
+  const key = stands ? held.key : resolved;
 
   if (key === undefined) {
     return (
