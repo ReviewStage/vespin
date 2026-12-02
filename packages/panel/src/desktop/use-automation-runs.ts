@@ -34,7 +34,11 @@ import { useWorkspaceExperiment } from "../workspace-experiments.js";
 
 /** The runs as the panel draws them: read, failed, or not yet read. */
 export type RunsRead =
-  | { readonly runs: readonly AutomationRunSummary[] }
+  | {
+      readonly runs: readonly AutomationRunSummary[];
+      /** The runs a Run now still out is drawn as, by the press's key, which name no run the service holds, so nothing links to them. */
+      readonly starting?: ReadonlySet<string>;
+    }
   | { readonly failed: true }
   | undefined;
 
@@ -109,10 +113,11 @@ export function useAutomationRuns(automationId: string | undefined, workspaceId?
 
   const read = useMemo((): RunsRead => {
     if (starting.length === 0) return held.read;
+    const keys = new Set(starting.map((run) => run.id));
 
     return held.read !== undefined && "runs" in held.read
-      ? { runs: [...starting, ...held.read.runs] }
-      : { runs: starting };
+      ? { runs: [...starting, ...held.read.runs], starting: keys }
+      : { runs: starting, starting: keys };
   }, [held.read, starting]);
 
   /** Runs it now under a key of the press's own; the run it made is laid on the held runs as it lands. */

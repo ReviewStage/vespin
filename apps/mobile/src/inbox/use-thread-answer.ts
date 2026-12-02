@@ -772,6 +772,7 @@ export function useThreadAnswer(
       startOut: key,
       ...(instant
         ? {
+            asNew: false,
             sending: new Map(was.sending).set(key, {
               kind: INBOX_SENDING.REPLY,
               key,
