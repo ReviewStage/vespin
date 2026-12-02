@@ -10,21 +10,22 @@
  * right after a successful refresh. A run that ends, ends the flight; the next
  * ask starts a fresh one holding the newly rotated token.
  *
- * The run itself starts synchronously the instant the returned closure is
- * called, before the Effect it hands back is ever run: the semaphore guards a
- * body that cannot suspend, so the check-and-create of the one {@link Deferred}
- * every concurrent caller then joins is one uninterruptible step regardless of
- * when — or whether — a caller runs the await that follows. That is what both
- * runs here are for — the `Effect.runSync` of the decision and the
- * `Effect.runFork` of the flight it decided on.
- * The flight is a daemon of the default runtime rather than a fiber of
- * whoever asked first, because a caller that gives up on its await must not
- * take the rotation the other callers are waiting on with it. What ends a
+ * An ask joins or starts the flight in one synchronous step as its effect
+ * runs: the semaphore guards a body that cannot suspend, so the
+ * check-and-create of the one {@link Deferred} every concurrent caller then
+ * joins is one uninterruptible step whenever a caller runs it. That is what
+ * both runs here are for — the `Effect.runSync` of the decision and the
+ * `Effect.runForkWith` of the flight it decided on.
+ * The flight is a root fiber rather than a child of whoever asked first,
+ * because a caller that gives up on its await must not take the rotation the
+ * other callers are waiting on with it. It runs on that first ask's services,
+ * its clock among them, so a flight that waits does so on the caller's own
+ * time, a test's clock included. What ends a
  * flight is that fiber's own end, so a body that fails without ever
  * suspending is over before a second ask can join it; every refresh this
  * guards reaches the token endpoint and suspends.
  */
-import { Deferred, Effect, Semaphore } from "effect";
+import { type Context, Deferred, Effect, Semaphore } from "effect";
 
 /** One flight at a time over `run`; every ask while it stands awaits that flight's outcome. */
 export function singleFlightEffect<E>(
@@ -33,14 +34,14 @@ export function singleFlightEffect<E>(
   const gate = Semaphore.makeUnsafe(1);
   let flight: Deferred.Deferred<void, E> | undefined;
 
-  function join(): Deferred.Deferred<void, E> {
+  function join(services: Context.Context<never>): Deferred.Deferred<void, E> {
     return Effect.runSync(
       gate.withPermits(1)(
         Effect.sync(() => {
           if (flight) return flight;
           const own = Deferred.makeUnsafe<void, E>();
           flight = own;
-          Effect.runFork(run()).addObserver((exit) => {
+          Effect.runForkWith(services)(run()).addObserver((exit) => {
             flight = undefined;
             Deferred.doneUnsafe(own, exit);
           });
@@ -51,5 +52,6 @@ export function singleFlightEffect<E>(
     );
   }
 
-  return () => Deferred.await(join());
+  return () =>
+    Effect.flatMap(Effect.context<never>(), (services) => Deferred.await(join(services)));
 }
