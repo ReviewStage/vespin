@@ -1088,11 +1088,23 @@ private final class HoldsPlaceView: UIView {
   private var kept: KeptRow?
   /// Whether the offset is being moved here, so the move isn't read as the reader's scroll.
   private var moving = false
+  /// What hears a field take or let go of the keyboard.
+  private var focusWatches: [NSObjectProtocol] = []
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     isUserInteractionEnabled = false
     isAccessibilityElement = false
+    // Note that the row kept is marked again as a field takes or lets go of the keyboard, since a tap from one row's field to another's moves no offset, and the row left would be held as the one taken grows.
+    let center = NotificationCenter.default
+    focusWatches = [
+      UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification,
+      UITextField.textDidBeginEditingNotification, UITextField.textDidEndEditingNotification,
+    ].map { name in
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.mark() }
+      }
+    }
   }
 
   required init?(coder: NSCoder) {
@@ -1101,6 +1113,7 @@ private final class HoldsPlaceView: UIView {
 
   deinit {
     watches.forEach { $0.invalidate() }
+    focusWatches.forEach { NotificationCenter.default.removeObserver($0) }
   }
 
   override func didMoveToWindow() {
