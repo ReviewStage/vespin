@@ -1,0 +1,55 @@
+Each time is bracketed: 'upper' is from the stamp just before Maestro's tap (an upper bound on touch to frame), 'lower' from the stamp after its tap returned (a lower bound; negative = the frame came before the tap returned).
+inbox-row first #1 (bracket width 1315 ms): first change 1221..2536, first new-page frame 1888..3203, settled 2338..3653 ms
+inbox-row repeat #2 (bracket width 1082 ms): first change 803..1885, first new-page frame 1053..2135, settled 1487..2569 ms
+inbox-row repeat #3 (bracket width 1225 ms): first change 562..1787, first new-page frame 878..2103, settled 1262..2487 ms
+inbox-row repeat #4 (bracket width 1147 ms): first change 577..1724, first new-page frame 761..1908, settled 1177..2324 ms
+inbox-row repeat #5 (bracket width 2287 ms): first change -746..1541, first new-page frame -563..1724, settled -146..2141 ms
+dock-inbox first #1 (bracket width 3551 ms): first change -3056..495, first new-page frame -3056..495, settled -2956..595 ms
+dock-inbox repeat #2 (bracket width 2395 ms): first change -644..1751, first new-page frame -511..1884, settled -144..2251 ms
+dock-inbox repeat #3 (bracket width 2416 ms): first change -855..1561, first new-page frame -605..1811, settled -121..2295 ms
+dock-inbox repeat #4 (bracket width 2430 ms): first change -632..1798, first new-page frame -632..1798, settled -282..2148 ms
+dock-inbox repeat #5 (bracket width 2368 ms): first change -756..1612, first new-page frame -589..1779, settled -173..2195 ms
+dock-pr first #1 (bracket width 2809 ms): first change -698..2111, first new-page frame -698..2111, settled -281..2528 ms
+dock-pr repeat #2 (bracket width 2368 ms): first change -588..1780, first new-page frame -538..1830, settled -71..2297 ms
+dock-pr repeat #3 (bracket width 2382 ms): first change -487..1895, first new-page frame -487..1895, settled -53..2329 ms
+dock-pr repeat #4 (bracket width 2506 ms): first change -707..1799, first new-page frame -574..1932, settled -240..2266 ms
+dock-pr repeat #5 (bracket width 2284 ms): first change -525..1759, first new-page frame -492..1792, settled 8..2292 ms
+BRACKET inbox-row: width (post-tap minus pre-tap stamp) median 1225 ms, min 1082, max 2287 (n=5) -- OVER 500 ms: this path's ranges are too wide to read as touch to frame
+BRACKET dock-inbox: width (post-tap minus pre-tap stamp) median 2416 ms, min 2368, max 3551 (n=5) -- OVER 500 ms: this path's ranges are too wide to read as touch to frame
+BRACKET dock-pr: width (post-tap minus pre-tap stamp) median 2382 ms, min 2284, max 2809 (n=5) -- OVER 500 ms: this path's ranges are too wide to read as touch to frame
+SUMMARY inbox-row first first_new_page_frame upper: median 3203, min 3203, max 3203 (n=1)
+SUMMARY inbox-row first first_new_page_frame lower: median 1888, min 1888, max 1888 (n=1)
+SUMMARY inbox-row first settled upper: median 3653, min 3653, max 3653 (n=1)
+SUMMARY inbox-row first settled lower: median 2338, min 2338, max 2338 (n=1)
+SUMMARY inbox-row first first_change upper: median 2536, min 2536, max 2536 (n=1)
+SUMMARY inbox-row first first_change lower: median 1221, min 1221, max 1221 (n=1)
+SUMMARY inbox-row repeat first_new_page_frame upper: median 2005, min 1724, max 2135 (n=4)
+SUMMARY inbox-row repeat first_new_page_frame lower: median 819, min -563, max 1053 (n=4)
+SUMMARY inbox-row repeat settled upper: median 2405, min 2141, max 2569 (n=4)
+SUMMARY inbox-row repeat settled lower: median 1219, min -146, max 1487 (n=4)
+SUMMARY inbox-row repeat first_change upper: median 1755, min 1541, max 1885 (n=4)
+SUMMARY inbox-row repeat first_change lower: median 569, min -746, max 803 (n=4)
+SUMMARY dock-inbox first first_new_page_frame upper: median 495, min 495, max 495 (n=1)
+SUMMARY dock-inbox first first_new_page_frame lower: median -3056, min -3056, max -3056 (n=1)
+SUMMARY dock-inbox first settled upper: median 595, min 595, max 595 (n=1)
+SUMMARY dock-inbox first settled lower: median -2956, min -2956, max -2956 (n=1)
+SUMMARY dock-inbox first first_change upper: median 495, min 495, max 495 (n=1)
+SUMMARY dock-inbox first first_change lower: median -3056, min -3056, max -3056 (n=1)
+SUMMARY dock-inbox repeat first_new_page_frame upper: median 1804, min 1779, max 1884 (n=4)
+SUMMARY dock-inbox repeat first_new_page_frame lower: median -597, min -632, max -511 (n=4)
+SUMMARY dock-inbox repeat settled upper: median 2223, min 2148, max 2295 (n=4)
+SUMMARY dock-inbox repeat settled lower: median -158, min -282, max -121 (n=4)
+SUMMARY dock-inbox repeat first_change upper: median 1681, min 1561, max 1798 (n=4)
+SUMMARY dock-inbox repeat first_change lower: median -700, min -855, max -632 (n=4)
+SUMMARY dock-pr first first_new_page_frame upper: median 2111, min 2111, max 2111 (n=1)
+SUMMARY dock-pr first first_new_page_frame lower: median -698, min -698, max -698 (n=1)
+SUMMARY dock-pr first settled upper: median 2528, min 2528, max 2528 (n=1)
+SUMMARY dock-pr first settled lower: median -281, min -281, max -281 (n=1)
+SUMMARY dock-pr first first_change upper: median 2111, min 2111, max 2111 (n=1)
+SUMMARY dock-pr first first_change lower: median -698, min -698, max -698 (n=1)
+SUMMARY dock-pr repeat first_new_page_frame upper: median 1862, min 1792, max 1932 (n=4)
+SUMMARY dock-pr repeat first_new_page_frame lower: median -515, min -574, max -487 (n=4)
+SUMMARY dock-pr repeat settled upper: median 2294, min 2266, max 2329 (n=4)
+SUMMARY dock-pr repeat settled lower: median -62, min -240, max 8 (n=4)
+SUMMARY dock-pr repeat first_change upper: median 1789, min 1759, max 1895 (n=4)
+SUMMARY dock-pr repeat first_change lower: median -556, min -707, max -487 (n=4)

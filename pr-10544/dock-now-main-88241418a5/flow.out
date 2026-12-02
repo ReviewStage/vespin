@@ -1,41 +1,122 @@
-1796212600397 WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
-1796212600932 WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
-1796212601497 WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
-1796212618188 Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
-1796212618222  > Flow fdocknow
-1796212618256   > On Flow Complete
-1796212618849 Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=${FIXTURE}})...WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
-1796212618911 WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
-1796212618975 WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
-1796212619040 WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
-1796212624581  COMPLETED
-1796212631563 Assert that "Recorded the invite flow" is visible... COMPLETED
-1796212632302 Wait for animation to end within 5000 ms... COMPLETED
-1796212632341 Repeat 5 times...
-1796212633599   T:inbox-row... COMPLETED
-1796212635328   Assert that ".*test plan I followed.*" is visible... COMPLETED
-1796212638020   Wait for animation to end within 3000 ms... COMPLETED
-1796212640507   T:back-from-thread... COMPLETED
-1796212640794   Assert that "Recorded the invite flow" is visible... COMPLETED
-1796212641342   Wait for animation to end within 3000 ms... COMPLETED
-1796212668648 Repeat 5 times... COMPLETED
-1796212670548 Launch app "dev.vespin.ios" (launch arguments: {fixture=${FIXTURE}, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5})... COMPLETED
-1796212677854 Assert that "Inbox, \d+ waiting" is visible... COMPLETED
-1796212678685 Wait for animation to end within 5000 ms... COMPLETED
-1796212678747 Repeat 5 times...
-1796212681898   T:dock-inbox... COMPLETED
-1796212682852   Assert that "Inbox, \d+ waiting" is not visible... COMPLETED
-1796212683387   Wait for animation to end within 3000 ms... COMPLETED
-1796212685611   T:back-from-dock-inbox... COMPLETED
-1796212685857   Assert that "Inbox, \d+ waiting" is visible... COMPLETED
-1796212686499   Wait for animation to end within 3000 ms... COMPLETED
-1796212713959 Repeat 5 times... COMPLETED
-1796212713985 Repeat 5 times...
-1796212716532   T:dock-pr... COMPLETED
-1796212716800   Assert that "Checks.*" is visible... COMPLETED
-1796212717334   Wait for animation to end within 3000 ms... COMPLETED
-1796212719403   T:back-from-dock-pr... COMPLETED
-1796212719644   Assert that "#128" is visible... COMPLETED
-1796212720266   Wait for animation to end within 3000 ms... COMPLETED
-1796212744644 Repeat 5 times... COMPLETED
-1796212744947 Set orientation PORTRAIT... COMPLETED
+1796213974821 WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @2805c96b (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+1796213974914 WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+1796213974997 WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+1796213994970 Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+1796213994999  > Flow fdocknow3
+1796213995027   > On Flow Complete
+1796213995548 Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=${FIXTURE}})...WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+1796213995591 WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
+1796213995633 WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+1796213995672 WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+1796214001009  COMPLETED
+1796214007858 Assert that "Recorded the invite flow" is visible... COMPLETED
+1796214008634 Wait for animation to end within 5000 ms... COMPLETED
+1796214008662 P:inbox-row-1... COMPLETED
+1796214009977 T:inbox-row-1... COMPLETED
+1796214011737 Assert that ".*test plan I followed.*" is visible... COMPLETED
+1796214014133 Wait for animation to end within 3000 ms... COMPLETED
+1796214016805 back-from-inbox-row-1... COMPLETED
+1796214017064 Assert that "Recorded the invite flow" is visible... COMPLETED
+1796214017618 Wait for animation to end within 3000 ms... COMPLETED
+1796214017646 P:inbox-row-2... COMPLETED
+1796214018728 T:inbox-row-2... COMPLETED
+1796214019386 Assert that ".*test plan I followed.*" is visible... COMPLETED
+1796214021943 Wait for animation to end within 3000 ms... COMPLETED
+1796214024261 back-from-inbox-row-2... COMPLETED
+1796214024516 Assert that "Recorded the invite flow" is visible... COMPLETED
+1796214025197 Wait for animation to end within 3000 ms... COMPLETED
+1796214025228 P:inbox-row-3... COMPLETED
+1796214026453 T:inbox-row-3... COMPLETED
+1796214026959 Assert that ".*test plan I followed.*" is visible... COMPLETED
+1796214029732 Wait for animation to end within 3000 ms... COMPLETED
+1796214032164 back-from-inbox-row-3... COMPLETED
+1796214032414 Assert that "Recorded the invite flow" is visible... COMPLETED
+1796214033127 Wait for animation to end within 3000 ms... COMPLETED
+1796214033157 P:inbox-row-4... COMPLETED
+1796214034304 T:inbox-row-4... COMPLETED
+1796214034706 Assert that ".*test plan I followed.*" is visible... COMPLETED
+1796214037319 Wait for animation to end within 3000 ms... COMPLETED
+1796214039719 back-from-inbox-row-4... COMPLETED
+1796214039956 Assert that "Recorded the invite flow" is visible... COMPLETED
+1796214040564 Wait for animation to end within 3000 ms... COMPLETED
+1796214040607 P:inbox-row-5... COMPLETED
+1796214042894 T:inbox-row-5... COMPLETED
+1796214043120 Assert that ".*test plan I followed.*" is visible... COMPLETED
+1796214043731 Wait for animation to end within 3000 ms... COMPLETED
+1796214046059 back-from-inbox-row-5... COMPLETED
+1796214046308 Assert that "Recorded the invite flow" is visible... COMPLETED
+1796214046875 Wait for animation to end within 3000 ms... COMPLETED
+1796214049046 Launch app "dev.vespin.ios" (launch arguments: {fixture=${FIXTURE}, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5})... COMPLETED
+1796214056238 Assert that "Inbox, \d+ waiting" is visible... COMPLETED
+1796214056839 Wait for animation to end within 5000 ms... COMPLETED
+1796214056870 P:dock-inbox-1... COMPLETED
+1796214060421 T:dock-inbox-1... COMPLETED
+1796214061335 Assert that "Inbox, \d+ waiting" is not visible... COMPLETED
+1796214061909 Wait for animation to end within 3000 ms... COMPLETED
+1796214064307 back-from-dock-inbox-1... COMPLETED
+1796214064547 Assert that "Inbox, \d+ waiting" is visible... COMPLETED
+1796214065217 Wait for animation to end within 3000 ms... COMPLETED
+1796214065247 P:dock-inbox-2... COMPLETED
+1796214067642 T:dock-inbox-2... COMPLETED
+1796214068389 Assert that "Inbox, \d+ waiting" is not visible... COMPLETED
+1796214068933 Wait for animation to end within 3000 ms... COMPLETED
+1796214071240 back-from-dock-inbox-2... COMPLETED
+1796214071584 Assert that "Inbox, \d+ waiting" is visible... COMPLETED
+1796214072228 Wait for animation to end within 3000 ms... COMPLETED
+1796214072270 P:dock-inbox-3... COMPLETED
+1796214074686 T:dock-inbox-3... COMPLETED
+1796214075478 Assert that "Inbox, \d+ waiting" is not visible... COMPLETED
+1796214076023 Wait for animation to end within 3000 ms... COMPLETED
+1796214078243 back-from-dock-inbox-3... COMPLETED
+1796214078497 Assert that "Inbox, \d+ waiting" is visible... COMPLETED
+1796214079140 Wait for animation to end within 3000 ms... COMPLETED
+1796214079167 P:dock-inbox-4... COMPLETED
+1796214081597 T:dock-inbox-4... COMPLETED
+1796214082376 Assert that "Inbox, \d+ waiting" is not visible... COMPLETED
+1796214082973 Wait for animation to end within 3000 ms... COMPLETED
+1796214085385 back-from-dock-inbox-4... COMPLETED
+1796214085630 Assert that "Inbox, \d+ waiting" is visible... COMPLETED
+1796214086260 Wait for animation to end within 3000 ms... COMPLETED
+1796214086286 P:dock-inbox-5... COMPLETED
+1796214088654 T:dock-inbox-5... COMPLETED
+1796214089400 Assert that "Inbox, \d+ waiting" is not visible... COMPLETED
+1796214089995 Wait for animation to end within 3000 ms... COMPLETED
+1796214092377 back-from-dock-inbox-5... COMPLETED
+1796214092623 Assert that "Inbox, \d+ waiting" is visible... COMPLETED
+1796214093293 Wait for animation to end within 3000 ms... COMPLETED
+1796214093320 P:dock-pr-1... COMPLETED
+1796214096129 T:dock-pr-1... COMPLETED
+1796214096392 Assert that "Checks.*" is visible... COMPLETED
+1796214096934 Wait for animation to end within 3000 ms... COMPLETED
+1796214098990 back-from-dock-pr-1... COMPLETED
+1796214099235 Assert that "#128" is visible... COMPLETED
+1796214099973 Wait for animation to end within 3000 ms... COMPLETED
+1796214100001 P:dock-pr-2... COMPLETED
+1796214102369 T:dock-pr-2... COMPLETED
+1796214102623 Assert that "Checks.*" is visible... COMPLETED
+1796214103134 Wait for animation to end within 3000 ms... COMPLETED
+1796214105172 back-from-dock-pr-2... COMPLETED
+1796214105418 Assert that "#128" is visible... COMPLETED
+1796214106010 Wait for animation to end within 3000 ms... COMPLETED
+1796214106036 P:dock-pr-3... COMPLETED
+1796214108418 T:dock-pr-3... COMPLETED
+1796214108666 Assert that "Checks.*" is visible... COMPLETED
+1796214109229 Wait for animation to end within 3000 ms... COMPLETED
+1796214111260 back-from-dock-pr-3... COMPLETED
+1796214111503 Assert that "#128" is visible... COMPLETED
+1796214112125 Wait for animation to end within 3000 ms... COMPLETED
+1796214112149 P:dock-pr-4... COMPLETED
+1796214114655 T:dock-pr-4... COMPLETED
+1796214114903 Assert that "Checks.*" is visible... COMPLETED
+1796214115451 Wait for animation to end within 3000 ms... COMPLETED
+1796214117523 back-from-dock-pr-4... COMPLETED
+1796214117763 Assert that "#128" is visible... COMPLETED
+1796214118364 Wait for animation to end within 3000 ms... COMPLETED
+1796214118389 P:dock-pr-5... COMPLETED
+1796214120673 T:dock-pr-5... COMPLETED
+1796214120929 Assert that "Checks.*" is visible... COMPLETED
+1796214121490 Wait for animation to end within 3000 ms... COMPLETED
+1796214123464 back-from-dock-pr-5... COMPLETED
+1796214123700 Assert that "#128" is visible... COMPLETED
+1796214124281 Wait for animation to end within 3000 ms... COMPLETED
+1796214124676 Set orientation PORTRAIT... COMPLETED
