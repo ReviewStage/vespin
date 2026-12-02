@@ -36,6 +36,7 @@ import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
+import { useTaskLive } from "../tasks/task-live.js";
 import { useTaskRelationWrites } from "../tasks/use-relations.js";
 import { useTaskOverview, useWorkspaceTasksRead } from "../tasks/use-tasks.js";
 import { TaskMissing } from "./task-missing.js";
@@ -124,6 +125,8 @@ export function TaskRelationScreen({
   const colors = useColors();
   const overview = useTaskOverview(taskId);
   const handed = useHandedTask(taskId);
+  // Note that a pick turns on the task's relations as the service holds them, so the tasks stand dimmed while what the phone shows is an earlier session's.
+  const live = useTaskLive(taskId);
   const task = overview?.task ?? handed;
   const drawn = useWorkspaceTasksRead(task?.workspaceId);
   const writes = useTaskRelationWrites();
@@ -202,7 +205,7 @@ export function TaskRelationScreen({
   const pick = (id: string) => {
     const picked = byId.get(id);
 
-    if (overview === undefined || picked === undefined || picked.why !== undefined) return;
+    if (!live || overview === undefined || picked === undefined || picked.why !== undefined) return;
     writes.relate(subject.id, kind, id);
     closeSheet();
   };
@@ -226,7 +229,8 @@ export function TaskRelationScreen({
         {candidates.length === 0 && newSubTask === null && drawn.read && overview !== undefined ? (
           <EmptyState title={NO_TASKS_MATCH} symbol={GLYPH.NOT_FOUND} />
         ) : (
-          <RowList look={LIST_LOOK.PLAIN} onSelect={pick}>
+          // Note that the list is drawn anew as the task's state turns live, so a row tapped while it stood dimmed holds no native selection past it.
+          <RowList key={live ? "live" : "kept"} look={LIST_LOOK.PLAIN} onSelect={pick}>
             <ListSection>
               {newSubTask}
               {candidates.map(({ task, key, why }) => (
@@ -236,7 +240,7 @@ export function TaskRelationScreen({
                   name={task.name}
                   status={task.status}
                   relation={why ?? key ?? ""}
-                  faded={why !== undefined}
+                  faded={why !== undefined || !live}
                 />
               ))}
             </ListSection>
