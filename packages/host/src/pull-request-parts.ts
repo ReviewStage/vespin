@@ -267,6 +267,26 @@ function deniedOrKeptOver<Answer extends object>(
   return isDenied(answer) ? Option.some(answer) : keptOver(answer, held);
 }
 
+/**
+ * One ask of a part held by its repository, laid as `deniedOrKeptOver`
+ * lays it; a refusal that the reader may no longer read the pull request is
+ * kept at once in place of what `kept` holds, rather than as the hold lets
+ * go, so a process ended with the screen still open never draws what was
+ * read before their access went at the next launch.
+ */
+function askedOver<View extends object>(
+  ask: (key: RepositoryPullRequestKey) => Effect.Effect<View>,
+  kept: HeldKept<RepositoryPullRequestKey, View> | undefined,
+): (key: RepositoryPullRequestKey, held: View | undefined) => Effect.Effect<Option.Option<View>> {
+  return (key, held) =>
+    Effect.flatMap(ask(key), (answer) =>
+      Effect.as(
+        kept !== undefined && isDenied(answer) ? kept.keep(key, answer) : Effect.void,
+        deniedOrKeptOver(answer, held),
+      ),
+    );
+}
+
 /** How many pull requests' parts are kept across a launch, those opened most recently, each part apart. */
 const KEPT_PULL_REQUESTS = 20;
 
@@ -547,8 +567,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key, held) =>
-        Effect.map(ask.pullRequest(key), (answer) => deniedOrKeptOver(answer, held)),
+      fetch: askedOver(ask.pullRequest, kept?.pullRequest),
       kept: kept?.pullRequest,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST],
     });
@@ -561,7 +580,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key, held) => Effect.map(ask.checks(key), (answer) => deniedOrKeptOver(answer, held)),
+      fetch: askedOver(ask.checks, kept?.checks),
       kept: kept?.checks,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS],
     });
@@ -574,8 +593,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key, held) =>
-        Effect.map(ask.conversation(key), (answer) => deniedOrKeptOver(answer, held)),
+      fetch: askedOver(ask.conversation, kept?.conversation),
       kept: kept?.conversation,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
     });
@@ -588,8 +606,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key, held) =>
-        Effect.map(ask.published(key), (answer) => deniedOrKeptOver(answer, held)),
+      fetch: askedOver(ask.published, undefined),
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED],
     });
 
@@ -601,8 +618,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key, held) =>
-        Effect.map(ask.reviewOptions(key), (answer) => deniedOrKeptOver(answer, held)),
+      fetch: askedOver(ask.reviewOptions, undefined),
       tell: tell[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
     });
 

@@ -311,7 +311,7 @@ function repositorySubject(
   options: {
     readonly held?: HeldKeptStore;
     readonly silent?: boolean;
-    readonly denied?: boolean;
+    readonly denied?: { denied: boolean };
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -328,7 +328,7 @@ function repositorySubject(
           options.silent === true
             ? Effect.never
             : Effect.succeed(
-                options.denied === true
+                options.denied?.denied === true
                   ? { failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND }
                   : failing.has(part)
                     ? { failure: AGENT_CALL_FAILURE.UNANSWERED }
@@ -453,30 +453,28 @@ it.effect(
 );
 
 it.effect(
-  "a refusal that the reader may no longer read a pull request takes the place of what was read and kept before, on the screen and on the disk",
+  "a refusal that the reader may no longer read a pull request takes the place of what was read and kept before, on the screen and on the disk at once, while the window still holds it",
   () =>
     Effect.gen(function* () {
       const held = memoryHeldKept();
       const part = { part: PULL_REQUEST_PART.CONVERSATION, ...HELD } as const;
       const denied = { failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND };
+      const access = { denied: false };
 
       const read = (subject: { told: Map<string, ToldPart> }) =>
         subject.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION);
 
-      const before = yield* repositorySubject(new Set(), { held });
-      yield* Effect.scoped(Effect.andThen(before.parts.hold(part), settled));
+      const open = yield* repositorySubject(new Set(), { held, denied: access });
+      yield* open.parts.hold(part);
+      yield* settled;
+      access.denied = true;
+      yield* open.parts.retry(part);
+      yield* settled;
+      assert.deepEqual(read(open), {
+        [WORKSPACE]: { "acme/relay": { "42": { rows: denied } } },
+      });
 
-      const removed = yield* repositorySubject(new Set(), { held, denied: true });
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* removed.parts.hold(part);
-          yield* settled;
-          assert.deepEqual(read(removed), {
-            [WORKSPACE]: { "acme/relay": { "42": { rows: denied } } },
-          });
-        }),
-      );
-
+      // Note that the window still holds the pull request, as a process ended with its screen open leaves it.
       const after = yield* repositorySubject(new Set(), { held, silent: true });
       yield* after.parts.hold(part);
       yield* settled;

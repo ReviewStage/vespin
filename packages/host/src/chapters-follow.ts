@@ -87,6 +87,7 @@ function followChapters(
   dependencies: ChaptersFollowDependencies,
   key: RepositoryPullRequestKey,
   answers: HeldAnswers<PullRequestChaptersAnswer>,
+  kept: HeldKept<RepositoryPullRequestKey, PullRequestChaptersAnswer> | undefined,
 ): Effect.Effect<void> {
   // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
   const userId = dependencies.accountId();
@@ -106,21 +107,29 @@ function followChapters(
   return pushLive({
     seal: (poll, after) =>
       dependencies.gate() && userId !== undefined
-        ? Effect.map(dependencies.seal(key, poll, userId, after), (sealed) => {
-            if ("failure" in sealed) {
-              // Note that a refusal saying the reader may no longer read the pull request takes the place of the chapters read before, on the screen and the disk, as no pull request.
-              if (isDenied(sealed)) answers.answered(NO_PULL_REQUEST);
+        ? dependencies.seal(key, poll, userId, after).pipe(
+            // Note that a refusal saying the reader may no longer read the pull request is kept at once in place of the chapters read before, so a process ended with the screen open never draws them again.
+            Effect.tap((sealed) =>
+              kept !== undefined && "failure" in sealed && isDenied(sealed)
+                ? kept.keep(key, NO_PULL_REQUEST)
+                : Effect.void,
+            ),
+            Effect.map((sealed) => {
+              if ("failure" in sealed) {
+                // Note that such a refusal takes the place of the chapters read before on the screen too, as no pull request.
+                if (isDenied(sealed)) answers.answered(NO_PULL_REQUEST);
 
-              return pushedFailure(sealed, stands());
-            }
+                return pushedFailure(sealed, stands());
+              }
 
-            if (generator === undefined || !sameGenerator(sealed, generator)) {
-              generator = sealed;
-              draw();
-            }
+              if (generator === undefined || !sameGenerator(sealed, generator)) {
+                generator = sealed;
+                draw();
+              }
 
-            return sealed;
-          })
+              return sealed;
+            }),
+          )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: (parts) => Option.some(parts.chapters),
     publish: (chapters) =>
@@ -144,12 +153,14 @@ function followChapters(
 export function heldRepositoryChapters(
   dependencies: ChaptersFollowDependencies,
 ): Effect.Effect<HeldSlice<RepositoryPullRequestKey>, never, Scope.Scope> {
+  const kept = dependencies.held === undefined ? undefined : keptChapters(dependencies.held);
+
   return heldSlice<typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS, RepositoryPullRequestKey>({
     empty: NO_KEYS_HELD,
     path: (key) => [key.workspaceId, key.repository, String(key.number)],
     gate: dependencies.gate,
-    follow: (key, answers) => followChapters(dependencies, key, answers),
+    follow: (key, answers) => followChapters(dependencies, key, answers, kept),
     tell: dependencies.tell,
-    kept: dependencies.held === undefined ? undefined : keptChapters(dependencies.held),
+    kept,
   });
 }
