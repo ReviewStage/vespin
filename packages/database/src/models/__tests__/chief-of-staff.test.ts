@@ -9,18 +9,12 @@ import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { turns } from "../../schemas/storage.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
-import { getTestDB, joinWorkspace, openWorkspace, plansOf } from "../../testing/index.js";
-import {
-  CHIEF_OF_STAFF_NAME,
-  ensureChiefOfStaff,
-  membersWithoutChiefOfStaff,
-  workspacesWithoutChiefOfStaff,
-} from "../chief-of-staff.js";
+import { getTestDB, openWorkspace } from "../../testing/index.js";
+import { CHIEF_OF_STAFF_NAME, ensureChiefOfStaff } from "../chief-of-staff.js";
 
 /**
  * chief-of-staff.test.ts -- a member's Chief of Staff made once, under their
- * own account, and the sweep's read of the members still without one, over
- * a real dialect. Synthetic accounts.
+ * own account, over a real dialect. Synthetic accounts.
  */
 
 const CHOICE = {
@@ -117,46 +111,5 @@ it.layer(getTestDB())("a member's Chief of Staff", (it) => {
       assert.equal(made, false);
       assert.deepEqual(yield* ownedAgents(stranger), []);
     }),
-  );
-
-  it.effect(
-    "is missing, to the sweep's read, for each member who has none, in any workspace, and no other",
-    () =>
-      Effect.gen(function* () {
-        const ada = yield* openAccount;
-        const dean = yield* openAccount;
-        const workspaceId = yield* openWorkspace(ada);
-        const elsewhere = yield* openWorkspace(ada);
-        yield* joinWorkspace(workspaceId, dean);
-        yield* ensureChiefOfStaff({ userId: ada, workspaceId }, CHOICE);
-
-        // Note that the read takes members of every workspace, so it is read whole and narrowed to this test's.
-        const missing = (yield* membersWithoutChiefOfStaff(10_000)).filter(
-          (each) => each.userId === ada || each.userId === dean,
-        );
-
-        assert.deepEqual(
-          missing.toSorted((one, other) => one.workspaceId.localeCompare(other.workspaceId)),
-          [
-            { userId: dean, workspaceId },
-            { userId: ada, workspaceId: elsewhere },
-          ].toSorted((one, other) => one.workspaceId.localeCompare(other.workspaceId)),
-        );
-      }),
-  );
-
-  it.effect(
-    "is looked for, by the sweep's read and an account's own, on the index it is unique on",
-    () =>
-      Effect.gen(function* () {
-        const planned = [
-          ...(yield* plansOf(membersWithoutChiefOfStaff(50))),
-          ...(yield* plansOf(workspacesWithoutChiefOfStaff("user-planned"))),
-        ];
-
-        assert.equal(planned.length, 2);
-
-        for (const { plan } of planned) assert.match(plan, /agent_chief_of_staff/);
-      }),
   );
 });

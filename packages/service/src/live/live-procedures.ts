@@ -248,7 +248,6 @@ import {
 import { Duration, Effect, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { pluginWriteOrUnavailable } from "../accounts/workspace-create.js";
-import { chiefsOfStaffEnsuredFor } from "../agents/chief-of-staff.js";
 import { heldUntil } from "../http/held-read.js";
 import {
   HOSTED_REFUSAL,
@@ -1204,8 +1203,6 @@ export function liveProcedures(seams: LiveProcedureSeams) {
       yield* pluginWriteOrUnavailable(
         ensurePersonalWorkspace(asked.context.userId, seams.workspaces),
       );
-      // So too the account's Chief of Staff in each of its workspaces, which reaches its panel through the live reads as any agent made does.
-      yield* chiefsOfStaffEnsuredFor(asked.context.userId);
 
       return yield* answerWorkspaces(asked);
     }),

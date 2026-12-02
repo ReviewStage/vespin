@@ -1,5 +1,5 @@
 /**
- * chief-of-staff.ts -- a member's Chief of Staff made where they have none, and the memberships still without one: an account's, and every workspace's.
+ * chief-of-staff.ts -- a member's Chief of Staff made where they have none.
  *
  * Every member of a workspace has one Chief of Staff there: a Manager on
  * no task, theirs alone, made under their own account, which it serves
@@ -20,7 +20,6 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
-import { member } from "../schemas/auth.js";
 import type { ConversationRuntime } from "../storage-vocabulary.js";
 import { createAgent } from "./agent-store.js";
 
@@ -47,9 +46,6 @@ export interface WorkspaceMembership {
  */
 const CHIEF_OF_STAFF_ROW = sql`${agentTable.managerRole} = ${literal(MANAGER_ROLE.CHIEF_OF_STAFF)}`;
 
-/** A member row whose member has no Chief of Staff in its workspace, probed on the `agent_chief_of_staff` index. */
-const WITHOUT_CHIEF_OF_STAFF = sql`not exists (select 1 from ${agentTable} where ${agentTable.organizationId} = ${member.organizationId} and ${agentTable.servesUserId} = ${member.userId} and ${CHIEF_OF_STAFF_ROW})`;
-
 const MembershipRowSchema = Schema.Struct({ userId: Schema.String, workspaceId: Schema.String });
 
 /** The member's Chief of Staff in the workspace, archived or not, by id; none where they have none. */
@@ -69,38 +65,6 @@ const findChiefOfStaffId = SqlSchema.findOneOption({
           ),
         )
         .limit(1),
-    ),
-});
-
-/**
- * Up to `limit` members, of any workspace, who have no Chief of Staff there.
- * Note that each member is probed on the `agent_chief_of_staff` index, the
- * same columns it is unique on, so once every member has one this reads
- * the member rows and no agent row.
- */
-const findMembersWithoutChiefOfStaff = SqlSchema.findAll({
-  Request: Schema.Struct({ limit: Schema.Number }),
-  Result: MembershipRowSchema,
-  execute: ({ limit }) =>
-    Database.use((db) =>
-      db
-        .select({ userId: member.userId, workspaceId: member.organizationId })
-        .from(member)
-        .where(WITHOUT_CHIEF_OF_STAFF)
-        .limit(limit),
-    ),
-});
-
-/** The workspaces the account is a member of where it has no Chief of Staff, probed on `agent_chief_of_staff` as the sweep's read is. */
-const findWorkspacesWithoutChiefOfStaff = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String }),
-  Result: MembershipRowSchema,
-  execute: ({ userId }) =>
-    Database.use((db) =>
-      db
-        .select({ userId: member.userId, workspaceId: member.organizationId })
-        .from(member)
-        .where(and(eq(member.userId, userId), WITHOUT_CHIEF_OF_STAFF)),
     ),
 });
 
@@ -144,18 +108,4 @@ export function ensureChiefOfStaff(
 
     return Option.isSome(made) && made.value.created;
   });
-}
-
-/** Up to `limit` members, of any workspace, who have no Chief of Staff there yet, in no order. */
-export function membersWithoutChiefOfStaff(
-  limit: number,
-): Effect.Effect<readonly WorkspaceMembership[], StoreFailure, DatabaseServices> {
-  return findMembersWithoutChiefOfStaff({ limit });
-}
-
-/** The account's memberships, in every workspace it is in, where it has no Chief of Staff yet, in no order. */
-export function workspacesWithoutChiefOfStaff(
-  userId: string,
-): Effect.Effect<readonly WorkspaceMembership[], StoreFailure, DatabaseServices> {
-  return findWorkspacesWithoutChiefOfStaff({ userId });
 }

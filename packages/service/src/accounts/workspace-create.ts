@@ -57,7 +57,7 @@ export const createdWorkspace = Effect.fn("web/createdWorkspace")(function* (
 ) {
   yield* pluginWriteOrUnavailable(ensurePersonalWorkspace(userId, seams));
   const organizationId = yield* pluginWriteOrUnavailable(createWorkspace(userId, name, seams));
-  // Its maker's Chief of Staff there; a failure is logged and left to the sweep, the workspace standing.
+  // Its maker's Chief of Staff there; a failure is logged, the workspace standing.
   yield* chiefOfStaffEnsured({ userId, workspaceId: organizationId });
   yield* recordServerEvent(
     SERVER_EVENT.WORKSPACE_CREATE,

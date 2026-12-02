@@ -117,7 +117,7 @@ function workspaceOfSignUp(
 /**
  * The Chief of Staff of the account an accepted invitation names, in the
  * workspace it joined (`chief-of-staff.ts`), made before the answer
- * leaves; a failure is logged there and left to the sweep, the invitation
+ * leaves; a failure is logged there, the invitation
  * standing either way.
  */
 function chiefOfStaffOfJoin(count: AuthCount): Effect.Effect<void, never, DatabaseServices> {
