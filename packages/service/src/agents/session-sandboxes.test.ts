@@ -21,20 +21,8 @@ import {
   sessionSandboxesLayer,
 } from "./session-sandboxes.js";
 
-/**
- * A session's sandboxes deleted through `Sandbox` as an archive deletes
- * them: every sandbox carrying the session's tag goes, with the drive it
- * owns where it owns one, one from before drives as well, and a delete the
- * sandbox refused fails as it answered. An
- * agent's sandbox unused for `SANDBOX_RELEASE.UNUSED_FOR` is released by the
- * sweep, deleted and recorded released, one touched after the sweep found
- * it due is left standing.
- * Synthetic accounts, agents, and sandbox names throughout.
- */
-
 const SESSION = "wrun_fixture";
 
-/** The session's sandboxes as the memory has them, one up on a drive of its own forked from a base and one stopped with none, a call refused where the test names one. */
 function standing(refused?: (typeof SANDBOX_CALL)[keyof typeof SANDBOX_CALL]) {
   const sandbox = memorySandbox({
     fail: (call) => (call === refused ? new SandboxUnavailable({ call }) : undefined),
@@ -92,7 +80,6 @@ it.effect("a delete the sandbox refused fails as it answered", () =>
   }),
 );
 
-/** An agent's sandbox standing in the memory and opened in the ledger now, with the memory it stands in and the account, workspace, and agent it was opened for. */
 const openedSandbox = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
   yield* Effect.flatMap(Database, (db) =>
@@ -119,7 +106,6 @@ const stateOf = (name: string) =>
     (rows) => rows.map((row) => row.state),
   );
 
-/** The sweep run at the clock's now, answering the releases it published. */
 const swept = () =>
   Effect.gen(function* () {
     const published: string[] = [];
@@ -133,7 +119,6 @@ const swept = () =>
     return published;
   });
 
-/** One release consumed. */
 const consumed = (name: string) =>
   consumeSandboxRelease(name).pipe(
     Effect.provideService(SandboxReleases, { publish: () => Effect.void }),

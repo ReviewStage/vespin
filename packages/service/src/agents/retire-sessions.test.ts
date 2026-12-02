@@ -1,4 +1,3 @@
-// retire-sessions.test.ts -- a delete's retires end within their budget, whatever the sessions do, so the delete behind them still runs.
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import type { StandingSession } from "@repo/database/models/recorded-session";
@@ -9,12 +8,6 @@ import { Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { type Retiring, retireSessions } from "./retire-sessions.js";
 import { SESSION_RESET_OUTCOME } from "./sessions/agent-sessions.js";
-
-/**
- * The sessions are a fake that writes down each session it retired, and
- * answers a session named in `hanging` never, as a reset that never
- * returns would. Synthetic session ids throughout.
- */
 
 function sessionsNamed(count: number, prefix: string): StandingSession[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -45,8 +38,6 @@ it.layer(getTestDB())("sessions retired", (it) => {
     "a large account's retires end eight seconds in, however many are left waiting, so the erase behind them runs",
     () =>
       Effect.gen(function* () {
-        // Twelve sessions never answered: each alone would give up at five seconds, four at a
-        // time, so the three rounds without a budget would run to fifteen.
         const hung = sessionsNamed(12, "hung");
         const { sessionsAt } = sessionsRetiring(new Set(hung.map(({ sessionId }) => sessionId)));
         const retiring = yield* Effect.forkChild(retireSessions(sessionsAt, hung));
