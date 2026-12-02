@@ -179,12 +179,28 @@ APPEARANCES=(light dark)
 # minute, so this script runs as few `maestro test`s as it can.
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 
-# Boots the simulator `$1`, hands it the app, and warms its notification
-# stack (`warm_notifications`).
+# Boots the simulator `$1`, hands it the app, warms its notification stack
+# (`warm_notifications`), and answers the system's question before a link
+# opens the app (`answer_link_consent`).
 prepare_simulator() {
     xcrun simctl bootstatus "$1" -b
     xcrun simctl install "$1" "$app"
     warm_notifications "$1"
+    answer_link_consent "$1"
+}
+
+# Answers "Open in “Vespin”?" once on the booted simulator `$1`, holding the
+# app, through maestro/warm/link-consent.yaml, whose header says why. Its
+# output goes to a temporary directory, removed after, and a failure is only
+# said, since a flow can still answer the question itself.
+answer_link_consent() {
+    echo "==> answering the link question at $(date -u +%H:%M:%S)" >&2
+    local warm_output
+    warm_output=$(mktemp -d)
+    if ! run_maestro "$1" "$warm_output" "$APP_DIRECTORY/maestro/warm/link-consent.yaml" >&2; then
+        echo "warning: the link question was not answered; the first flow to open a link answers it" >&2
+    fi
+    rm -rf "$warm_output"
 }
 
 # Sets the simulator `$1`'s appearance to `$2`. Note that the simulator's own

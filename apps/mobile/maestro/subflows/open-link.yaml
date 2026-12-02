@@ -14,7 +14,10 @@
 # system hands the app the link long after Open on a loaded runner: 22
 # seconds after it in run 46842042718 (iPhone 18 Pro, pull-request-files),
 # whose 15-second wait gave up before the link arrived and was read as the
-# app keeping the open screen, and 37 in run 46764403329.
+# app keeping the open screen, and 37 in run 46764403329. Only a simulator's
+# first link draws the question, so `scripts/simulator-screenshots.sh`
+# answers it before the flows (`maestro/warm/link-consent.yaml`), and a
+# flow's link opens with none; the minute covers a run where that failed.
 appId: dev.vespin.ios
 ---
 - openLink: "${LINK}"
