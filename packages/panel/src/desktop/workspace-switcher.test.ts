@@ -171,10 +171,12 @@ test("the head names the listed workspace alone, and its menu offers that worksp
   );
 
   open(page.switcher());
+
   const offered = menuItems().map((item) => [
     labelOf(item),
     item.querySelector(".ui-menu-item-detail")?.textContent ?? null,
   ]);
+
   choose("acme");
   open(page.switcher());
   choose("Workspace settings");

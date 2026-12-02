@@ -99,6 +99,7 @@ function hintOver(control: HTMLElement): string | null | undefined {
 
 test("+ under the tiles opens New workspace", () => {
   const opened: string[] = [];
+
   const page = mount({ workspaces: [PERSONAL, ACME], workspace: PERSONAL }, () =>
     opened.push("new"),
   );
