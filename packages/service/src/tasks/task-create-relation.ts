@@ -322,7 +322,7 @@ export type TaskCreateAsked = Omit<
   readonly repository?: string | null;
   /** The member it is assigned to, null for no one; left out for its parent's, or no one at the top. */
   readonly assigneeId?: string | null;
-  /** The Manager it is under, null or left out for none. */
+  /** The Manager it is under, null for none; left out for its parent's, or none at the top. */
   readonly managerAgentId?: string | null;
   readonly relations: readonly TaskCreateRelation[];
   /** Who the description's text is written by, as its first revision names them, where the task starts with text. */
@@ -339,7 +339,7 @@ export interface TaskCreated extends TaskStartCommitted {
  * Makes the task `userId` asked for, the make every door shares, each door
  * holding who may ask for what first. A child, by `parentTaskId` or a
  * sub-task relation, takes its parent's repository and, where it names no
- * assignee, its parent's (`taskParentOf`); a parent of others takes theirs
+ * assignee or Manager, its parent's (`taskParentOf`); a parent of others takes theirs
  * (`relationsAsked`); a repository is reached as the workspace reaches it.
  * The task, its description's first revision, and every relation are one write
  * (`createTaskRelated`). A make under an id that made its task answers it,
@@ -365,7 +365,7 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     organizationId,
     repository,
     assigneeId: assigneeAsked,
-    managerAgentId,
+    managerAgentId: managerAsked,
     ...fields
   } = asked;
 
@@ -406,13 +406,14 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
         }));
 
   const assigneeId = assigneeAsked === undefined ? parent?.assigneeId : assigneeAsked;
+  const managed = managerAsked === undefined ? parent?.managerAgentId : managerAsked;
 
   const started = {
     ...fields,
     organizationId,
     ...reached,
     ...(assigneeId === null || assigneeId === undefined ? undefined : { assigneeId }),
-    ...(managerAgentId === null || managerAgentId === undefined ? undefined : { managerAgentId }),
+    ...(managed === null || managed === undefined ? undefined : { managerAgentId: managed }),
     ...(parent === undefined ? undefined : { parentTaskId: parent.id }),
   };
 
