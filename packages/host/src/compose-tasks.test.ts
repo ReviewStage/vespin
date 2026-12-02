@@ -43,6 +43,7 @@ import {
 import {
   COMMENT_SUBJECT,
   HOST_LIVE,
+  IDLE_TASKS_VIEW,
   type ListedTasksView,
   PICTURE_KEEP_FAILURE,
   TASK_CALL_FAILURE,
@@ -58,6 +59,7 @@ import { TestClock } from "effect/testing";
 import type { AppDescriptionComments } from "./app-state.js";
 import type { TasksClient } from "./compose-tasks.js";
 import { FIXTURE_IDS, FIXTURE_PAGE } from "./fixture-stage.js";
+import { HELD_STANDING, taskListStanding } from "./held-read.js";
 import { localCopy } from "./local-copy.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
@@ -310,6 +312,7 @@ it.effect(
       const quit = yield* Scope.make();
       const first = yield* Scope.provide(quit)(launched);
       yield* first.listed();
+      assert.equal(taskListStanding(first.last() ?? IDLE_TASKS_VIEW), HELD_STANDING.LIVE);
       // Note that the follow polls past the sync id its answer was read at, which is the id the database kept it at.
       const keptAt = asked.at(-1);
       yield* Scope.close(quit, Exit.void);
@@ -324,6 +327,8 @@ it.effect(
         last()?.tasks.map((each) => each.name),
         ["Teammate invitations"],
       );
+      // Note that a list drawn from disk is an earlier session's, so it never stands as the service's word, even read and failed since.
+      assert.equal(taskListStanding(last() ?? IDLE_TASKS_VIEW), HELD_STANDING.KEPT);
       // Note that the kept rows are drawn just after the list stands, so a window is never told the list is ready while it still lists none of them.
       assert.deepEqual(
         told.filter((view) => view.listStatus === TASKS_READ.READY && view.tasks.length === 0),

@@ -2329,6 +2329,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     tasks,
     listed: true,
     listStatus: TASKS_READ.READY,
+    listAnswered: true,
     taskAgents: [
       ...(list.taskAgents ?? []).filter(
         (agent) =>
