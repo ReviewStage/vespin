@@ -411,7 +411,7 @@
         "packages/ui-native/src/mention-source-model.ts",
         "apps/mobile/modules/pill-field/ios/OfferList.swift"
       ],
-      "flows": ["compose", "inbox-feed", "pill-field"]
+      "flows": ["compose", "inbox-feed", "mention-list", "pill-field"]
     },
     {
       "paths": [
