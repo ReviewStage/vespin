@@ -14,7 +14,8 @@
  * its own token, so the service clears that token alone and push-to-starts
  * a fresh activity next time, and a sign-out ends it on the phone. A fixture run, which no push reaches, starts an
  * activity of the fixture's content state where its launch asks for one
- * (`-liveActivity true`, as `maestro/live-activity.yaml` launches), so a
+ * (`-liveActivity true`, as `maestro/live-activity.yaml` launches, or
+ * `-liveActivity one`, as `maestro/live-activity-one.yaml` does), so a
  * flow can shoot the Dynamic Island and the Lock Screen, and ends any
  * activity otherwise, so none outlasts its flow.
  */
@@ -29,7 +30,11 @@ import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SERVICE_ORIGIN } from "../host/compose-mobile.js";
 import { APP_VERSION, useHostActs } from "../host/host-provider.js";
-import { LAUNCH_LIVE_ACTIVITY, launchLiveActivity } from "../host/launch-arguments.js";
+import {
+  LAUNCH_LIVE_ACTIVITY,
+  type LaunchLiveActivity,
+  launchLiveActivity,
+} from "../host/launch-arguments.js";
 import { registeredPushDevice, useFixtureRun, usePushDeviceKey } from "../push-device.js";
 import { type KeptPhone, liveActivityModule } from "./live-activity-module.js";
 
@@ -44,25 +49,42 @@ function fixtureContentState(now: number): LiveActivityContentState {
   return {
     running: 3,
     waiting: 1,
-    agents: [
-      {
-        id: "fixture-live-activity-invites",
-        title: "Resend expired invites",
-        startedAt: now - FIXTURE_TURN_AGES.INVITES,
-      },
-      {
-        id: "fixture-live-activity-refresh",
-        title: "Fix the token refresh",
-        startedAt: now - FIXTURE_TURN_AGES.REFRESH,
-      },
-      {
-        id: "fixture-live-activity-activities",
-        title: "Add Live Activities",
-        startedAt: now - FIXTURE_TURN_AGES.ACTIVITIES,
-      },
-    ],
+    agents: fixtureAgents(now),
   };
 }
+
+/** The fixture's activity with its newest agent alone working and no ask waiting, as of `now`, so the header stands without its asks and the compact island with its count. */
+function fixtureOneState(now: number): LiveActivityContentState {
+  return { running: 1, waiting: 0, agents: fixtureAgents(now).slice(0, 1) };
+}
+
+/** The fixture's three running agents, the newest turn first, as of `now`. */
+function fixtureAgents(now: number): LiveActivityContentState["agents"] {
+  return [
+    {
+      id: "fixture-live-activity-invites",
+      title: "Resend expired invites",
+      startedAt: now - FIXTURE_TURN_AGES.INVITES,
+    },
+    {
+      id: "fixture-live-activity-refresh",
+      title: "Fix the token refresh",
+      startedAt: now - FIXTURE_TURN_AGES.REFRESH,
+    },
+    {
+      id: "fixture-live-activity-activities",
+      title: "Add Live Activities",
+      startedAt: now - FIXTURE_TURN_AGES.ACTIVITIES,
+    },
+  ];
+}
+
+/** The fixture's activity each `-liveActivity` asks for, as of `now`. */
+const FIXTURE_STATES: Record<LaunchLiveActivity, (now: number) => LiveActivityContentState> = {
+  [LAUNCH_LIVE_ACTIVITY.WORKING]: fixtureContentState,
+  [LAUNCH_LIVE_ACTIVITY.ONE]: fixtureOneState,
+  [LAUNCH_LIVE_ACTIVITY.DONE]: () => FIXTURE_DONE_STATE,
+};
 
 /** Logs what the service did not take of a token or an end; the next launch tells it again. */
 function logRefusal(answer: { readonly failure: string } | { readonly done: true }): void {
@@ -234,15 +256,14 @@ export function useLiveActivity(signedIn: boolean): void {
 
     const asked = launchLiveActivity();
 
-    const state =
-      asked === LAUNCH_LIVE_ACTIVITY.DONE ? FIXTURE_DONE_STATE : fixtureContentState(Date.now());
-
     // Note that the state is encoded through the service's own Schema, so the widget decodes the bytes a push would carry.
     const started =
       asked === undefined
         ? liveActivityModule.endAll()
         : liveActivityModule.startFixture(
-            JSON.stringify(Schema.encodeSync(liveActivityContentStateSchema)(state)),
+            JSON.stringify(
+              Schema.encodeSync(liveActivityContentStateSchema)(FIXTURE_STATES[asked](Date.now())),
+            ),
           );
 
     started.catch((cause: unknown) =>

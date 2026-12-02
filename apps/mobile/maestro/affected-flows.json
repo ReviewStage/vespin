@@ -492,7 +492,7 @@
         "apps/mobile/modules/live-activity/",
         "apps/mobile/live-activity/"
       ],
-      "flows": ["live-activity"]
+      "flows": ["live-activity", "live-activity-one"]
     },
     {
       "paths": [
