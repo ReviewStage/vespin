@@ -75,8 +75,9 @@ test("a Generate answers chapters told for the head of the pull request asked", 
 test("every patch the ready pull request's files carry reads as a unified diff", () => {
   const answer = fixtureChanges(FIXTURE_PULL_REQUEST.READY);
   const files = "failure" in answer ? [] : (answer.pullRequest?.files ?? []);
+
   const unreadable = files.filter(
-    (file) => typeof file.patch === "string" && patchHunks(file.patch) === undefined,
+    (file) => file.patch !== null && patchHunks(file.patch) === undefined,
   );
 
   expect(files.length).toBeGreaterThan(0);
