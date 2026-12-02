@@ -57,7 +57,7 @@ const CONNECT_AGENT_COPY = {
   [NOTICE_LOOK.CHAT]: {
     NONE_TITLE: "Connect an agent so your Chief of Staff can work",
     NONE_DETAIL: "It runs on your Claude or Codex plan, or an API key.",
-    OTHER_DETAIL: "Connect it, or choose another model in its settings.",
+    OTHER_DETAIL: "Send waits until it's connected.",
   },
 } as const satisfies Record<NoticeLook, Record<string, string>>;
 

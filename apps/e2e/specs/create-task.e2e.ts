@@ -16,7 +16,7 @@ test.use({ memberAsk: { setupFinished: true } });
  * the page's own copy of its start, and opens it from the Tasks page's
  * list, where a task no agent works on stands, the sidebar listing agents.
  *
- * Note that the fresh load is Home's rather than the task's own address,
+ * Note that the fresh load is the workspace's root rather than the task's own address,
  * because a task's page loaded straight from its address stays on "Reading
  * the task" in the suite today, a fault outside this journey.
  */

@@ -855,6 +855,7 @@ test("on a phone the Tasks page stands over a bar of the window's places, its ow
   });
 
   assert.deepEqual(barItems(page).map(barName), [
+    "Chief of Staff",
     "Inbox",
     "Tasks",
     "Automations",
@@ -900,6 +901,7 @@ test("on a phone the places bar stands over the Tasks page though the task left 
   });
 
   assert.deepEqual(barItems(page).map(barName), [
+    "Chief of Staff",
     "Inbox",
     "Tasks",
     "Automations",
@@ -967,9 +969,10 @@ test("on a phone the bar's Inbox wears the count of what the Inbox's view lists,
   const none = await mountNarrow({ at: SHELL_AT.BOARD });
   assert.deepEqual(
     barItems(none)
-      .slice(0, 4)
+      .slice(0, 5)
       .map((item) => [spokenName(item), item.textContent]),
     [
+      ["Chief of Staff", "Chief of Staff"],
       ["Inbox", "Inbox"],
       ["Tasks", "Tasks"],
       ["Automations", "Automations"],

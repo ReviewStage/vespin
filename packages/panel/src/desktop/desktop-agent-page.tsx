@@ -127,6 +127,8 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
+import { useChiefAsks } from "../tasks/chief-composer.js";
+import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
@@ -630,6 +632,8 @@ function OwnAgentPage({
   const setView = (next: ManagerView) => held.view.setState(() => next);
   // Note that a page narrowed to a phone's room while another view stood goes back to the chat, which no row leads away from there.
   const view = tabbed ? chosenView : MANAGER_VIEW.MESSAGES;
+  // Note that ⌘N on the reader's own Chief of Staff's page goes back to its chat, whose box it hands the caret (`chief-composer.ts`).
+  useChiefAsks(() => setView(MANAGER_VIEW.MESSAGES), manager && isOwnChiefOfStaff(agent, tasks.me));
   // A link to one of the Manager's messages goes back to its chat, where the message is landed on.
   const messageAsked = useMessageAsked(agent.id);
 
