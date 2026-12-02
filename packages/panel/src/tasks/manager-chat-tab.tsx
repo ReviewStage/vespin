@@ -1578,6 +1578,11 @@ interface ThreadNewLooking {
   readonly opened: ThreadOpening | undefined;
 }
 
+/** Whether `mark` reads its thread through `at` or later, as a look since then reads it. */
+function readSince(mark: NewLineMark, at: number): boolean {
+  return mark.readThrough !== null && mark.readThrough >= at;
+}
+
 /**
  * The id of the reply a thread's tab stands New over: the first reply
  * someone else wrote past the reader's own mark of the thread (`thread_read`,
@@ -1616,7 +1621,7 @@ function useThreadNewLine({
     },
   });
 
-  // Note that the threads page the device kept from an earlier launch may hold a mark another device has since moved, so the line waits on the service's own page, as the phone's does, and a stay that finds it kept lets go of the mark its card's press read, which that page drew.
+  // Note that the threads page the device kept from an earlier launch may hold a mark another device has since moved, so the line waits on the service's own page, as the phone's does.
   const { data: threadsKept = false } = useQuery({
     ...appStateQuery,
     select: (state) =>
@@ -1624,10 +1629,19 @@ function useThreadNewLine({
   });
 
   // Note that each stay on the tab holds its own line, so one shown again weighs New afresh, by the threads read's mark alone, since the press's mark stood for the stay it opened, which keeps it as the tab mounts.
-  const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds(), opened: opened?.mark }));
+  const [stay, setStay] = useState(() => ({
+    shown,
+    holds: newLineHolds(),
+    opened: opened?.mark,
+    at: Date.now(),
+    overKept: false,
+  }));
 
-  if (stay.shown !== shown) setStay({ shown, holds: newLineHolds(), opened: undefined });
-  else if (threadsKept && stay.opened !== undefined) setStay({ ...stay, opened: undefined });
+  if (stay.shown !== shown) {
+    setStay({ shown, holds: newLineHolds(), opened: undefined, at: Date.now(), overKept: false });
+  } else if (threadsKept && stay.opened !== undefined && !stay.overKept) {
+    setStay({ ...stay, overKept: true });
+  }
 
   // Note that the press's mark is let go once the tab keeps it, so the tab drawn again, as its strip's press brings it back, weighs the mark the threads read then holds.
   const takenOpening = opened?.taken;
@@ -1636,7 +1650,14 @@ function useThreadNewLine({
   }, [takenOpening]);
 
   const lines = replies.map((reply) => threadLineMessage(reply.message, readerId));
-  const mark = stay.opened ?? held?.mark;
+
+  // Note that a press's mark read off the kept page gives way to the service's, but not where the service's says the thread was read since the stay began, as the opening's own look reads it.
+  const live = threadsKept ? undefined : held?.mark;
+
+  const mark =
+    stay.overKept && live !== undefined && !readSince(live, stay.at)
+      ? live
+      : (stay.opened ?? held?.mark);
 
   // Note that the replies the threads read holds are weighed beside the chat's, since it may deliver one the chat has yet to.
   const delivered = (held?.replies ?? NOT_IN_THREADS.replies).map((reply) =>

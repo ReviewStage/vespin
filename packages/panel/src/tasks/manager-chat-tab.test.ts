@@ -911,14 +911,29 @@ test.each(THREAD_OPENINGS)(
   },
 );
 
-/** How a thread's tab opens over the threads page the device kept: by that page's mark alone, or by the mark its card's press read off it. */
+/** How a thread's tab opens over the threads page the device kept, its reply unread there: by that page's mark alone, or by the mark its card's press read off it; and whether the service's page then says another device read the reply before the tab opened, or the opening's own look read it since. */
 const KEPT_OPENINGS = [
-  { opening: "the kept page's mark" },
-  { opening: "its card's press", openedMark: { unread: true, readThrough: 1_500 } },
+  {
+    opening: "the kept page's mark, the reply read elsewhere",
+    readElsewhere: true,
+    newOver: undefined,
+  },
+  {
+    opening: "its card's press, the reply read elsewhere",
+    openedMark: { unread: true, readThrough: 1_500 },
+    readElsewhere: true,
+    newOver: undefined,
+  },
+  {
+    opening: "its card's press, the reply read by the opening's own look",
+    openedMark: { unread: true, readThrough: 1_500 },
+    readElsewhere: false,
+    newOver: "Which repo?",
+  },
 ] as const;
 
 test.each(KEPT_OPENINGS)(
-  "a thread's tab opened over the threads page the device kept, by $opening, takes no New from its mark, but from the service's page once it answers",
+  "a thread's tab opened over the threads page the device kept, by $opening, takes New from the service's page, the opening's own look aside",
   async (kept) => {
     const thread = [
       row("first", 1, "On it."),
@@ -928,8 +943,8 @@ test.each(KEPT_OPENINGS)(
     const [root, reply] = thread;
     assert.ok(root !== undefined && reply !== undefined);
 
-    /** The thread as a threads page holds it, its reply read through where `read` says. */
-    const view = (read: boolean): ManagerThreadView => ({
+    /** The thread as a threads page holds it: unread, or read through `readThrough`. */
+    const view = (readThrough?: number): ManagerThreadView => ({
       agentId: MANAGER.id,
       rootId: "first",
       rootSeq: 1,
@@ -938,8 +953,8 @@ test.each(KEPT_OPENINGS)(
       managerTitle: null,
       managerFace: null,
       lastActivityAt: 2_000,
-      unread: !read,
-      readThrough: read ? 2_500 : 1_500,
+      unread: readThrough === undefined,
+      readThrough: readThrough ?? 1_500,
       markedUnread: false,
       remindAt: null,
       remindThrough: null,
@@ -948,14 +963,16 @@ test.each(KEPT_OPENINGS)(
       askedEarlier: [],
     });
 
-    // The phone kept the reply unread; another device has since read it.
+    // The Mac kept the reply unread; it was read since, on another device before the tab opened, or by the opening's own look after.
     const { container } = await drawChat(thread, {
       opened: "first",
       alone: true,
-      threads: [view(false)],
+      threads: [view()],
       threadsKept: true,
       ...("openedMark" in kept ? { openedMark: kept.openedMark } : undefined),
     });
+
+    const read = view(kept.readElsewhere ? 2_500 : Date.now() + 60_000);
 
     act(() => {
       const client = testQueryClientNow();
@@ -963,13 +980,13 @@ test.each(KEPT_OPENINGS)(
 
       client.setQueryData(appStateQuery.queryKey, {
         ...document,
-        [LIVE_READ.MANAGER_THREADS]: { [DEAN.userId]: { rows: { threads: [view(true)] } } },
+        [LIVE_READ.MANAGER_THREADS]: { [DEAN.userId]: { rows: { threads: [read] } } },
       });
-      client.setQueryData(managerThreadsQuery(DEAN.userId).queryKey, { threads: [view(true)] });
+      client.setQueryData(managerThreadsQuery(DEAN.userId).queryKey, { threads: [read] });
     });
     await settleQueries();
 
-    assert.equal(newOver(container), undefined);
+    assert.equal(newOver(container), kept.newOver);
   },
 );
 
