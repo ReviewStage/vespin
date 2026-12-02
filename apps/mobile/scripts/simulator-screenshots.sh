@@ -299,15 +299,20 @@ run_suite() {
     # Note that Maestro runs in the background under `watch_suite`, its
     # console kept beside its output as well as printed, since the console
     # alone says each flow as it finishes, which a rerun after a hang reads.
-    maestro --udid "$1" test \
-        ${config[@]+"${config[@]}"} \
-        --env "FLOATING_TABS=$floating_tabs" \
-        --env "DYNAMIC_ISLAND=$dynamic_island" \
-        --test-output-dir "$2" \
-        --debug-output "$2/debug" \
-        --flatten-debug-output \
-        --format junit --output "$2/report.xml" \
-        "$APP_DIRECTORY/maestro" > >(tee "$2/console.log") 2>&1 &
+    # Note too that Maestro and the `tee` that keeps its console run as one
+    # background pipeline, which is waited on whole, so the console is
+    # written out to its last line before anything reads it.
+    {
+        maestro --udid "$1" test \
+            ${config[@]+"${config[@]}"} \
+            --env "FLOATING_TABS=$floating_tabs" \
+            --env "DYNAMIC_ISLAND=$dynamic_island" \
+            --test-output-dir "$2" \
+            --debug-output "$2/debug" \
+            --flatten-debug-output \
+            --format junit --output "$2/report.xml" \
+            "$APP_DIRECTORY/maestro" 2>&1 | tee "$2/console.log"
+    } &
     local suite=$! watcher status=0
     watch_suite "$suite" "$2" "$1" &
     watcher=$!
@@ -456,9 +461,13 @@ rerun_hung() {
         printf '%s, %s: Maestro hung in %s, run again after a reboot with the %s flows left\n\n' \
             "$name" "$3" "$hung" "${#left[@]}" >>"$GITHUB_STEP_SUMMARY"
     fi
-    xcrun simctl shutdown "$1"
-    xcrun simctl bootstatus "$1" -b
-    set_appearance "$1" "$3"
+    # Note that each step of the reboot is checked, because this runs under
+    # `||`, where a failed command does not stop the script, and a shutdown
+    # that failed would leave the hung simulator booted for the rerun.
+    xcrun simctl shutdown "$1" || return 1
+    xcrun simctl bootstatus "$1" -b || return 1
+    warm_notifications "$1" || return 1
+    set_appearance "$1" "$3" || return 1
     ((${#left[@]} > 0)) || return 1
     if ! run_suite "$1" "$2/after-hang" "${left[@]}"; then
         if [[ -f "$2/after-hang/hung" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
