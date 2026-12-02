@@ -36,11 +36,15 @@ export { StackSubtitle } from "./bar-title.js";
 export { BRAND_MARK_ASSET, BrandMark } from "./brand-mark.js";
 
 export {
+  BAR_PRESS_LOOK,
+  type BarPress,
+  type BarPressLook,
   BUTTON_LOOK,
   BUTTON_SIZE,
   Button,
   type ButtonLook,
   type ButtonSize,
+  barPress,
   CHIP_LOOK,
   Chip,
   type ChipLook,
