@@ -250,15 +250,16 @@ function mount(
       ),
     );
 
-  const render = (task: Task, door: typeof onEdit = onEdit) =>
+  const render = (task: Task, door: typeof onEdit = onEdit) => {
+    const props = { task, edit: descriptionEditMutation(task.id, door), onRename };
+
     draw(
-      createElement(DescriptionBody, {
-        task,
-        edit: descriptionEditMutation(task.id, door),
-        onRename,
-        sectionLinks,
-      }),
+      createElement(
+        DescriptionBody,
+        sectionLinks === undefined ? props : { ...props, sectionLinks },
+      ),
     );
+  };
 
   const renderPage = (task: Task, edit: TaskEdit) =>
     draw(createElement(TaskPage, { task, edit, onRename }));
@@ -377,6 +378,7 @@ test("a yearless leap day typed in the date picker is saved in the description",
   const start = [...dialog.querySelectorAll("label")].find(
     (label) => label.textContent === "Start",
   );
+
   const field = start?.control;
   assert.ok(field instanceof HTMLInputElement);
 
