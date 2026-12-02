@@ -44,6 +44,7 @@
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
+          "packages/ui-native/src/start-page.tsx",
           "packages/ui-native/src/thread-page.tsx",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"
@@ -76,6 +77,7 @@
           "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
+          "packages/ui-native/src/start-page.tsx",
           "packages/ui-native/src/thread-page.tsx",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"
