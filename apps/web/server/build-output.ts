@@ -7,9 +7,8 @@ import { basename, dirname, join, posix } from "node:path";
  * a build writes this tree, `@vercel/static-build` adopts it as the
  * deployment's final form instead of serving `dist/` and detecting nothing
  * else (`packages/static-build/src/index.ts`, the Build Output v3 branch
- * after the build command), so this is what deploys under the Vite preset
- * today and what the `web` service of a services deployment deploys later,
- * where Vercel builds no `api/` at all.
+ * after the build command), so this is what the `web` service deploys under
+ * its Vite preset, where Vercel builds no `api/` at all.
  *
  * A `.func` is a filesystem mount: what is under it deploys and nothing above
  * it does, so each function's bundle is inlined whole (`function-bundles.ts`)

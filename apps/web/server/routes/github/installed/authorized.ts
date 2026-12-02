@@ -5,9 +5,9 @@ import { routeFromHttpRouter } from "../../../route-effect.js";
 
 /**
  * The callback a workspace's connect returns through after authorizing the
- * App once. The logic lives in `packages/service/src/github/github-install-app.ts`; this file
- * only hands the group to the route adaptor, beside the native agents, whose
- * workspace drive fills regenerate the workspace's drive once it connects.
+ * App once. The logic lives in `packages/service/src/github/github-install-app.ts`.
+ * The native agents' workspace drive fills regenerate the workspace's drive
+ * once it connects.
  */
 export default routeFromHttpRouter(
   githubInstallApp({ resolveSessionUserId: resolveBrowserSessionUserId }),
