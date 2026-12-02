@@ -2,6 +2,8 @@
 
 import assert from "node:assert/strict";
 import type { ApprovalAnswerRequest } from "@repo/features/agent-approval-wire";
+import { type AgentBoot, BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
+import { BOOT_WORDS, bootFailedWords } from "@repo/features/agent-boot-words";
 import {
   AGENT_CALL_FAILURE,
   type AgentMarkReadParams,
@@ -211,6 +213,8 @@ async function drawChat(
     readonly manager?: AgentSummary;
     readonly sending?: readonly ManagerChatSending[];
     readonly transcript?: readonly AgentTranscriptMessage[];
+    /** The Manager's first launch as its transcript's page carries it; none once it settled. */
+    readonly boot?: AgentBoot;
     readonly opened?: string;
     /** Where the page older than `rows` stands, where the chat's start is not read. */
     readonly before?: number;
@@ -314,6 +318,7 @@ async function drawChat(
       cursor: "1:0",
       status: AGENT_STATUS.COMPLETED,
       title: null,
+      ...(held.boot === undefined ? undefined : { boot: held.boot }),
     },
   ]);
 
@@ -1046,6 +1051,31 @@ test("a message on its way stands in its sender's run as its row will, under the
   assert.equal(
     container.querySelector('[role="log"] [data-manager-working]')?.textContent,
     "Iris is working…",
+  );
+});
+
+test("a Manager's first message waiting for its workspace's drive says Building… in the working line's place", async () => {
+  const { container } = await drawChat([row("ask", 1, "What's open?", DEAN)], {
+    manager: { ...MANAGER, status: AGENT_STATUS.STARTING, turnId: null },
+    boot: { phase: BOOT_PHASE.STARTING, since: 1_000, building: true },
+  });
+
+  assert.ok(container.textContent?.includes(BOOT_WORDS.BUILDING));
+  assert.equal(container.querySelector('[role="log"] [data-manager-working]'), null);
+});
+
+test("a Manager's first launch that failed says why after the messages, with Retry", async () => {
+  const failed = await drawChat([row("ask", 1, "What's open?", DEAN)], {
+    boot: { phase: BOOT_PHASE.FAILED, since: 1_000, failure: BOOT_FAILURE.MACHINE_UNAVAILABLE },
+  });
+
+  assert.ok(
+    failed.container.textContent?.includes(bootFailedWords(BOOT_FAILURE.MACHINE_UNAVAILABLE)),
+  );
+  assert.ok(
+    [...failed.container.querySelectorAll("button")].some(
+      (each) => each.textContent === BOOT_WORDS.RETRY,
+    ),
   );
 });
 
