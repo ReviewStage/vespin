@@ -54,45 +54,29 @@ env:
 # Its row's leading swipe reveals Pin, as a task row's does, and the same
 # swipe then reveals Unpin, which takes the pin back. Note that a regular
 # window, whose swipes read as taps under Maestro's driver, is left out, and
-# that the rest stands only where the swipe revealed Pin, because the folded
-# Duo's, beside its tab rail, reveals nothing under the driver and leaves
-# the list as it stood.
+# that each swipe is slow and short, across the first row, because the
+# driver's own swipe from the row ran most of the folded Duo's narrow window,
+# a full swipe that pins at once and leaves Pin unrevealed.
 - runFlow:
     when:
       notVisible: "No conversation selected"
     commands:
       - swipe:
-          from: "Release manager"
-          direction: RIGHT
+          start: "12%, 16%"
+          end: "45%, 16%"
+          duration: 800
       - waitForAnimationToEnd
-      # Note that where the swipe revealed nothing, as on the folded Duo, it is
-      # tried again slowly across the first row and short of the tab rail at
-      # the window's trailing edge, to tell the driver's drag from the row's
-      # swipe, its frame kept beside the first.
-      - runFlow:
-          when:
-            notVisible: "Pin"
-          commands:
-            - swipe:
-                start: "12%, 16%"
-                end: "65%, 16%"
-                duration: 800
-            - waitForAnimationToEnd
-            - takeScreenshot: managers-swipe-pin-slow
       - takeScreenshot: managers-swipe-pin
-      - runFlow:
-          when:
-            visible: "Pin"
-          commands:
-            - tapOn: "Pin"
-            - waitForAnimationToEnd
-            - swipe:
-                from: "Release manager"
-                direction: RIGHT
-            - waitForAnimationToEnd
-            - takeScreenshot: managers-swipe-unpin
-            - tapOn: "Unpin"
-            - waitForAnimationToEnd
+      - tapOn: "Pin"
+      - waitForAnimationToEnd
+      - swipe:
+          start: "12%, 16%"
+          end: "45%, 16%"
+          duration: 800
+      - waitForAnimationToEnd
+      - takeScreenshot: managers-swipe-unpin
+      - tapOn: "Unpin"
+      - waitForAnimationToEnd
 # Its row's long press lifts the panel's Manager card as its preview (its
 # face, name, where it stands with its model, who started it, and its
 # counts), and offers Change face… beside Rename, as the panel's Manager
