@@ -120,13 +120,13 @@ function UsageSection({ status }: { status: BillingStatusAnswer }): React.JSX.El
 function StatusSection({
   workspace,
   status,
-  stale,
+  readFresh,
   onSetupOpened,
 }: {
   workspace: Workspace;
   status: BillingStatusAnswer;
-  /** Whether the latest read of the status failed, so `status` may no longer say whether billing is set up. */
-  stale: boolean;
+  /** The status read again, where the latest read failed and `status` may no longer say whether billing is set up; undefined while it stands read. */
+  readFresh: (() => Promise<BillingStatusAnswer>) | undefined;
   /** Called once Stripe's Checkout has opened, so the page reads the status until setup is recorded. */
   onSetupOpened: () => void;
 }): React.JSX.Element {
@@ -143,15 +143,18 @@ function StatusSection({
       ? undefined
       : { tone: SETTINGS_ROW_STATE.PLAIN, name: WORDS.NOT_SET_UP, line: WORDS.NOT_SET_UP_LINE };
 
+  // Note that a status whose refresh failed may still say setup is missing after Checkout saved the card, so the press reads it again first and opens the Stripe page the fresh status calls for; a read that fails again is the press's refusal.
+  let setupSent = false;
+
   const press = () =>
     void opening
-      .run(() =>
-        (status.setUp ? sendPortal({ workspaceId }) : sendSetup({ workspaceId })).then(
-          () => undefined,
-        ),
-      )
+      .run(async () => {
+        const current = readFresh === undefined ? status : await readFresh();
+        setupSent = !current.setUp;
+        await (current.setUp ? sendPortal({ workspaceId }) : sendSetup({ workspaceId }));
+      })
       .then((opened) => {
-        if (opened && !status.setUp) onSetupOpened();
+        if (opened && setupSent) onSetupOpened();
       });
 
   return (
@@ -171,8 +174,6 @@ function StatusSection({
           <Button
             variant={BUTTON_VARIANT.OUTLINE}
             busy={opening.running}
-            // Note that a status whose refresh failed may still say setup is missing after Checkout saved the card, so neither Stripe page opens until a read succeeds again.
-            disabled={stale}
             busyLabel={status.setUp ? WORDS.MANAGING : WORDS.SETTING_UP}
             onClick={press}
           >
@@ -226,7 +227,11 @@ export function BillingPage({ workspace }: { workspace: Workspace }): React.JSX.
       <StatusSection
         workspace={workspace}
         status={status}
-        stale={billing.isError}
+        readFresh={
+          billing.isError
+            ? () => billing.refetch({ throwOnError: true }).then((read) => read.data ?? status)
+            : undefined
+        }
         onSetupOpened={() => setWaitingSince(Date.now())}
       />
     </Fragment>

@@ -16,9 +16,9 @@ import { BillingPage } from "./billing-page.js";
 /**
  * Settings › Billing over a bridge answering as the host would: billing
  * already drawn stays drawn when the read the window's regained focus sends
- * fails, and Set up billing waits for a read that succeeds, since the
- * failed one may have missed a card Checkout just saved. Synthetic
- * workspace and amounts.
+ * fails, and a press then reads the status again before it opens Stripe,
+ * since the failed read may have missed a card Checkout just saved.
+ * Synthetic workspace and amounts.
  */
 
 const ACME: Workspace = {
@@ -45,15 +45,24 @@ afterEach(() => {
   focusManager.setFocused(undefined);
 });
 
-test("billing already drawn stays drawn, its setup held, when the read on regained focus fails", async () => {
-  let readFails = false;
+test("a press after a failed refresh reads the status again before opening Stripe", async () => {
+  // The service answers the status as the test sets it, and nothing at all while it is down.
+  let answered: BillingStatusAnswer | undefined = STATUS;
+  const sent: string[] = [];
   fakeActs({
-    act: (request: AnyAct): Promise<FakeActAnswer> =>
-      Promise.resolve(
-        request.kind === ACT_KIND.WORKSPACE_BILLING_STATUS && !readFails
-          ? { status: FAKE_ANSWER.DONE, value: STATUS }
-          : { status: FAKE_ANSWER.REFUSED, reason: "The service did not answer." },
-      ),
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request.kind);
+
+      if (request.kind !== ACT_KIND.WORKSPACE_BILLING_STATUS) {
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+      }
+
+      return Promise.resolve(
+        answered === undefined
+          ? { status: FAKE_ANSWER.REFUSED, reason: "The service did not answer." }
+          : { status: FAKE_ANSWER.DONE, value: answered },
+      );
+    },
   });
 
   const container = document.createElement("div");
@@ -63,8 +72,8 @@ test("billing already drawn stays drawn, its setup held, when the read on regain
   act(() => root.render(withQueryClient(createElement(BillingPage, { workspace: ACME }))));
   await vi.waitFor(() => assert.match(container.textContent ?? "", /\$12\.34/));
 
-  // The window loses focus, the read starts failing, and the window regains focus.
-  readFails = true;
+  // The service goes down while the window is away, and the read on its return fails.
+  answered = undefined;
   act(() => focusManager.setFocused(false));
   await act(async () => focusManager.setFocused(true));
   await vi.waitFor(() =>
@@ -79,10 +88,16 @@ test("billing already drawn stays drawn, its setup held, when the read on regain
   assert.match(container.textContent ?? "", /\$12\.34/);
   assert.doesNotMatch(container.textContent ?? "", /Billing could not be read/);
 
+  // The service is back, and Checkout saved the card while the page could not read it.
+  answered = { ...STATUS, setUp: true };
+  sent.length = 0;
+
   const setUp =
     [...container.querySelectorAll("button")].find(
       (each) => each.textContent === "Set up billing",
     ) ?? assert.fail("no Set up billing button");
 
-  assert.equal(setUp.disabled, true);
+  act(() => setUp.click());
+  await vi.waitFor(() => assert.equal(sent.includes(ACT_KIND.WORKSPACE_BILLING_PORTAL), true));
+  assert.deepEqual(sent, [ACT_KIND.WORKSPACE_BILLING_STATUS, ACT_KIND.WORKSPACE_BILLING_PORTAL]);
 });
