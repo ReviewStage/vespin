@@ -11,7 +11,7 @@ import type { SettingsStore } from "./settings-store.js";
 export const EXPERIMENT_UNANSWERED = "Could not save that switch. Try again.";
 
 /** Why an experiment's switch did not move: the account it was pressed for signed out before the service answered. */
-export const EXPERIMENT_ACCOUNT_CHANGED = "The account changed before that switch landed.";
+const EXPERIMENT_ACCOUNT_CHANGED = "The account changed before that switch landed.";
 
 /** The concern's one way to write an experiment, and how many writes it has sent. */
 export interface ExperimentWriter {

@@ -16,7 +16,7 @@ import type { ActPortContext, ActSender } from "./base.js";
 import { actPortHandlerOf, type PlatformActProcedures } from "./index.js";
 
 /** What a call on the port came to: its answer, or the sentence it was refused with. */
-export type SettledAct<Answer> = { readonly answer: Answer } | { readonly refused: string };
+type SettledAct<Answer> = { readonly answer: Answer } | { readonly refused: string };
 
 /** A test's act port: a client for each window it calls as, and the channels it opened, closed. */
 export interface TestActPort<Sender> {
@@ -98,7 +98,7 @@ export function testActPort<Sender>(
 }
 
 /** One call on the port, settled to its answer or the sentence of its refusal. */
-export async function settledAct<Answer>(call: Promise<Answer>): Promise<SettledAct<Answer>> {
+async function settledAct<Answer>(call: Promise<Answer>): Promise<SettledAct<Answer>> {
   try {
     return { answer: await call };
   } catch (error) {

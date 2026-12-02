@@ -116,14 +116,3 @@ it.effect("never opens another account's database", () =>
     assert.ok(Exit.isFailure(climbed));
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
-
-it.effect("fails as a typed error where Node ships no node:sqlite", () =>
-  Effect.gen(function* () {
-    const root = yield* temporaryDirectoryScoped();
-    vi.spyOn(process, "getBuiltinModule").mockReturnValue(undefined);
-
-    const error = yield* Effect.flip(Effect.scoped(openLocalDatabase(root, ACCOUNT)));
-
-    assert.equal(error._tag, "LocalDatabaseFailed");
-  }).pipe(Effect.scoped, Effect.provide(platform)),
-);

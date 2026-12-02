@@ -75,7 +75,7 @@ import type { RunMode } from "./run-mode.js";
  */
 
 /** How long a connection waits before it opens its socket again. */
-export const TERMINAL_RECONNECT = {
+const TERMINAL_RECONNECT = {
   /** The first wait after a drop, doubling on each drop before the shell attaches again. */
   FIRST: Duration.millis(500),
   /** The longest wait after a drop. */
@@ -83,7 +83,7 @@ export const TERMINAL_RECONNECT = {
 } as const;
 
 /** How long a connection waits to ask again where the list says the sandbox opened and the relay still answers starting. */
-export const TERMINAL_OPENING_RETRY = {
+const TERMINAL_OPENING_RETRY = {
   /** The first wait, doubling on each ask that still answers starting. */
   FIRST: Duration.seconds(1),
   /** The longest wait. */
@@ -91,10 +91,7 @@ export const TERMINAL_OPENING_RETRY = {
 } as const;
 
 /** The service's side of the terminals, as this concern asks it. */
-export type TerminalClient = Pick<
-  HostedTerminalClient,
-  "list" | "create" | "rename" | "kill" | "resume"
->;
+type TerminalClient = Pick<HostedTerminalClient, "list" | "create" | "rename" | "kill" | "resume">;
 
 export interface TerminalsDependencies {
   kernel: Pick<HostKernel, "hostedServiceBaseUrl" | "emit"> & {

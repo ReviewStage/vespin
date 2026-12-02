@@ -54,7 +54,7 @@ import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-conce
 import type { HostKernel } from "./host-kernel.js";
 import type { RunMode } from "./run-mode.js";
 
-export const PORT_FORWARD = {
+const PORT_FORWARD = {
   /** How often the forwarded agent's listening ports are read while forwarding is on. */
   LOOK_EVERY: Duration.seconds(3),
   /** How many random bytes name this Mac to the service as the one forwarding. */

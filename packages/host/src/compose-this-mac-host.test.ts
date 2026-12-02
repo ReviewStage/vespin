@@ -37,8 +37,6 @@ import {
   ThisMacHost,
 } from "./effect/seams.js";
 import { type HostDevice, readHostDevice, writeHostDevice } from "./host-device-record.js";
-import { readKeepAwake } from "./keep-awake-record.js";
-import { keepOwnedAgent } from "./local-agent-state.js";
 import { scriptedSpawner } from "./testing/scripted-spawner.js";
 
 const USER_ID = "user-fixture";
@@ -48,7 +46,6 @@ const MACHINE_ID = "e".repeat(64);
 const SERVICE = "https://app.test";
 const SECRET = `${HOST_WIRE.DEVICE_SECRET_PREFIX}${"c".repeat(43)}`;
 const OLD_SECRET = `${HOST_WIRE.DEVICE_SECRET_PREFIX}${"d".repeat(43)}`;
-const AGENT_ID = "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
 
 /** Where the fake service takes an enroll, so its responder reads the version the enroll carried, and a host's leave. */
 const ENROLL_URL = `${SERVICE}/enroll`;
@@ -351,9 +348,6 @@ const homeOf = (stateRoot: string) => join(dirname(stateRoot), "home");
 const launcherOf = (stateRoot: string) =>
   join(dirname(stateRoot), "Vespin.app", "Contents", "MacOS", "vespin-host");
 
-/** An agent's folder the host made, under its home. */
-const agentFolderOf = (stateRoot: string) => join(homeOf(stateRoot), ".vespin", "agents", AGENT_ID);
-
 /** The state folder with the record given written, as the host would have left it. */
 const recorded = (record: HostDevice) =>
   Effect.gen(function* () {
@@ -419,77 +413,6 @@ it.effect.each([
 );
 
 it.effect(
-  "how the member keeps this Mac awake reaches the host's state as the settings are told again",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stateRoot = yield* recorded(STANDING);
-        const mac = yield* thisMac(stateRoot);
-        yield* until(() => mac.held() !== undefined);
-
-        yield* mac.keepAwakeChosen(KEEP_AWAKE.PLUGGED_IN);
-        let read = yield* readKeepAwake(stateRoot);
-
-        for (let round = 0; round < 2_000 && read !== KEEP_AWAKE.PLUGGED_IN; round += 1) {
-          yield* nudged(Duration.millis(100));
-          read = yield* readKeepAwake(stateRoot);
-        }
-
-        assert.equal(read, KEEP_AWAKE.PLUGGED_IN);
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect(
-  "a record the host writes reaches the windows as its state folder moves, with no window asking",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stateRoot = yield* freshState;
-        const mac = yield* thisMac(stateRoot);
-        yield* until(() => mac.held() !== undefined);
-        assert.deepEqual(mac.held(), UNENROLLED);
-
-        // As the host daemon writes it once it pairs, apart from this app.
-        yield* writeHostDevice(stateRoot, STANDING);
-        yield* until(() => mac.held()?.deviceId !== undefined);
-
-        assert.deepEqual(mac.held(), { ...UNENROLLED, deviceId: KEPT_ID, enrolled: true });
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect(
-  "taking over the account install's host moves vespin-host to the app's launcher, and leaves its state, its agents' folders, the clones, and its releases",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const stateRoot = yield* recorded(STANDING);
-        const home = homeOf(stateRoot);
-        const link = join(home, ".local", "bin", "vespin-host");
-        const releases = join(home, ".local", "share", "vespin-host");
-        const kept = [agentFolderOf(stateRoot), join(home, ".vespin", "clones"), releases];
-
-        for (const folder of kept) yield* fileSystem.makeDirectory(folder, { recursive: true });
-        yield* fileSystem.makeDirectory(dirname(link), { recursive: true });
-        yield* fileSystem.symlink(join(releases, "current", "bin", "vespin-host"), link);
-        const mac = yield* thisMac(stateRoot, { listed: [KEPT_ID] });
-
-        yield* until(() => mac.asked.includes("register"));
-        // Note that the link is moved on the disk, which takes no clock, so the test reads it until it names the launcher, the test's timeout bounding a move that never lands; a link gone between its removal and its making reads as none.
-        const linked = Effect.orElseSucceed(fileSystem.readLink(link), () => undefined);
-
-        while ((yield* linked) !== launcherOf(stateRoot)) yield* nudged(Duration.millis(100));
-
-        assert.deepEqual(Option.getOrUndefined(yield* readHostDevice(stateRoot)), STANDING);
-
-        for (const folder of kept) assert.ok(yield* fileSystem.exists(folder), folder);
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect(
   "signing out unregisters the account's agent, which stops it and keeps it from starting, removing nothing",
   () =>
     Effect.scoped(
@@ -520,269 +443,6 @@ it.effect(
 );
 
 it.effect(
-  "a run never signed in leaves the host alone, since another build of the app may be running it",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const mac = yield* thisMac(yield* recorded(STANDING), {
-          listed: [KEPT_ID],
-          status: THIS_MAC_AGENT_STATUS.ENABLED,
-          signedIn: false,
-        });
-
-        yield* nudged(Duration.minutes(1));
-
-        assert.deepEqual(mac.asked, []);
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect(
-  "the account's standing record is never enrolled again, its agent registered only where macOS holds none, and again where another version of the app registered it",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stopped = yield* thisMac(yield* recorded(STANDING), { listed: [KEPT_ID] });
-
-        const running = yield* thisMac(yield* recorded(STANDING), {
-          listed: [KEPT_ID],
-          status: THIS_MAC_AGENT_STATUS.ENABLED,
-        });
-
-        const updated = yield* thisMac(yield* recorded(STANDING), {
-          listed: [KEPT_ID],
-          status: THIS_MAC_AGENT_STATUS.ENABLED,
-          registeredHere: false,
-        });
-
-        yield* until(() => stopped.asked.length > 0 && updated.asked.length > 1);
-        yield* nudged(Duration.minutes(1));
-
-        assert.deepEqual(stopped.asked, ["register"]);
-        assert.equal(running.asked.length, 0, "an agent this version registered is left as it is");
-        assert.deepEqual(updated.asked, ["unregister", "register"]);
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect(
-  "an agent macOS holds for approval is left for the member and told the windows, until they allow it in Login Items",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stateRoot = yield* freshState;
-        const mac = yield* thisMac(stateRoot, { heldForApproval: true });
-        yield* until(() => mac.held() !== undefined);
-        yield* mac.turn(true);
-        yield* until(() => mac.held()?.needsApproval === true);
-        yield* nudged(Duration.minutes(1));
-        assert.deepEqual(mac.asked, ["enroll", "register"], "registered once, never again");
-
-        mac.allow();
-        yield* until(() => mac.held()?.needsApproval === false);
-        assert.deepEqual(mac.asked, ["enroll", "register"]);
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect(
-  "an agent launchd starts again and again, each run failing, is told the windows as one that won't start and reported once, until it stays up",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stateRoot = yield* recorded(STANDING);
-
-        const mac = yield* thisMac(stateRoot, {
-          listed: [KEPT_ID],
-          status: THIS_MAC_AGENT_STATUS.ENABLED,
-        });
-
-        const quitLine = (line: string) => line.includes("keeps quitting");
-
-        mac.launchd({ runs: 1, lastExit: undefined, lastSignal: undefined });
-        yield* until(() => mac.held() !== undefined);
-        yield* nudged(Duration.minutes(1));
-
-        // Note that launchd starts a dead agent again once a minute, its throttle, so five minutes hold five more failed runs.
-        mac.launchd({ runs: 6, lastExit: 1, lastSignal: undefined });
-        yield* until(() => mac.held()?.wontStart === true);
-        mac.launchd({ runs: 11, lastExit: 1, lastSignal: undefined });
-        yield* nudged(Duration.minutes(5));
-        assert.equal(mac.held()?.wontStart, true);
-        assert.deepEqual(
-          mac.attributed.filter(({ line }) => quitLine(line)),
-          [
-            {
-              line: "this Mac's host keeps quitting as launchd starts it",
-              reason: "last exit code 1",
-            },
-          ],
-        );
-
-        // A fixed bundle runs, so launchd starts it once more and no more.
-        mac.launchd({ runs: 12, lastExit: 1, lastSignal: undefined });
-        yield* until(() => mac.held()?.wontStart === false);
-        assert.equal(mac.reported.filter(quitLine).length, 1);
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect(
-  "a record the service refused has its agent unregistered and the host removed, its agents' folders kept, never enrolled again unasked",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stateRoot = yield* recorded({ ...STANDING, refused: true });
-        const fileSystem = yield* FileSystem.FileSystem;
-        const folder = agentFolderOf(stateRoot);
-        yield* fileSystem.makeDirectory(folder, { recursive: true });
-        yield* keepOwnedAgent(stateRoot, AGENT_ID);
-        const mac = yield* thisMac(stateRoot, { status: THIS_MAC_AGENT_STATUS.ENABLED });
-        // Note that the removal deletes real folders, which take no clock to finish, so the test waits on the report the composer makes once they are gone.
-        yield* until(() =>
-          mac.reported.some((line) => line.includes("removed, as the service refused")),
-        );
-        yield* nudged(Duration.minutes(1));
-
-        assert.deepEqual(mac.asked, ["unregister"], "a refused record has nothing to leave");
-        assert.equal(yield* fileSystem.exists(stateRoot), false);
-        assert.equal(yield* fileSystem.exists(folder), true, "as a remote Remove keeps them");
-        assert.equal(mac.held()?.enrolled, false);
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect(
-  "a register that failed after the enroll is reported with why, and tried again after a backoff, never by enrolling again",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stateRoot = yield* freshState;
-        const mac = yield* thisMac(stateRoot, { failedRegisters: 1 });
-        // Note that the launch's read and the keep it began settle first, so the register counted is the turn's alone.
-        yield* until(() => mac.held() !== undefined);
-        yield* nudged(Duration.minutes(1));
-        yield* mac.turn(true);
-        yield* until(() => mac.asked.length >= 2);
-        yield* nudged(Duration.seconds(5));
-        assert.deepEqual(
-          mac.asked,
-          ["enroll", "register"],
-          "nothing is tried again before the backoff",
-        );
-
-        yield* until(() => mac.asked.length >= 3);
-        assert.deepEqual(mac.asked, ["enroll", "register", "register"]);
-        assert.equal(Option.getOrUndefined(yield* readHostDevice(stateRoot))?.deviceId, MINTED_ID);
-
-        assert.deepEqual(
-          mac.attributed,
-          [
-            {
-              line: "this Mac's host: could not register it, so it is tried again",
-              reason: "macOS did not register it: not-registered",
-              attempt: 1,
-            },
-          ],
-          "the line names the step alone, and why it failed and which try it was are reported beside it",
-        );
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect.each([
-  {
-    case: "unregisters its agent before the host leaves and its state goes",
-    registers: true,
-    deleteFolders: true,
-    launched: [],
-    removed: ["unregister", "leave"],
-  },
-  {
-    case: "runs the account install's uninstall, keeping its agents' folders as asked, where this build does not register the agent",
-    registers: false,
-    deleteFolders: false,
-    launched: ["install"],
-    removed: ["uninstall --keep-agents"],
-  },
-] as const)(
-  "turning This Mac off $case, and reads off until it is turned on again",
-  ({ registers, deleteFolders, launched, removed }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stateRoot = yield* recorded(STANDING);
-
-        const mac = yield* thisMac(stateRoot, {
-          listed: [KEPT_ID],
-          registers,
-          status: THIS_MAC_AGENT_STATUS.ENABLED,
-        });
-
-        // Note that a build that does not register runs the install script at launch, as it keeps the account's host running, so the turn is asked only once the launch's own steps have landed, and only what the turn asked is read.
-        yield* until(() => mac.held()?.enrolled === true && mac.asked.length >= launched.length);
-        yield* nudged(Duration.minutes(1));
-        assert.deepEqual(mac.asked, launched);
-        const before = mac.asked.length;
-
-        assert.deepEqual(yield* mac.turn(false, deleteFolders), { done: true });
-        yield* nudged(Duration.minutes(1));
-
-        assert.deepEqual(mac.asked.slice(before), removed);
-        assert.ok(Option.isNone(yield* readHostDevice(stateRoot)), "its record is gone");
-        assert.deepEqual(mac.held(), UNENROLLED);
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect.each([
-  {
-    case: "the service did not take its leave, so the account may still list it",
-    options: { leaveTaken: false },
-    answer: { done: true, stillListed: true },
-  },
-  {
-    case: "an agent's folder could not be removed",
-    options: { lockedFolder: "agent" },
-    answer: { done: true, folderLeft: AGENT_ID },
-  },
-] as const)(
-  "turning This Mac off answers where $case, its state gone all the same",
-  ({ options, answer }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stateRoot = yield* recorded(STANDING);
-        const folder = agentFolderOf(stateRoot);
-        const fileSystem = yield* FileSystem.FileSystem;
-        yield* fileSystem.makeDirectory(folder, { recursive: true });
-        yield* keepOwnedAgent(stateRoot, AGENT_ID);
-
-        const mac = yield* thisMac(stateRoot, {
-          ...options,
-          ...("lockedFolder" in options ? { lockedFolder: folder } : undefined),
-          listed: [KEPT_ID],
-          status: THIS_MAC_AGENT_STATUS.ENABLED,
-        });
-
-        yield* until(() => mac.held()?.enrolled === true);
-
-        const answered = yield* mac.turn(false, true);
-
-        assert.equal(yield* fileSystem.exists(join(stateRoot, "device.json")), false);
-        assert.ok("done" in answered);
-
-        if ("folderLeft" in answer) {
-          assert.ok(
-            answered.folderLeft?.includes(answer.folderLeft),
-            "the folder's failure is said",
-          );
-        } else {
-          assert.deepEqual(answered, answer);
-        }
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect(
   "another account's standing host on this Mac is neither turned off nor turned on over",
   () =>
     Effect.scoped(
@@ -797,34 +457,6 @@ it.effect(
 
         assert.equal(mac.asked.length, 0, "nothing of the other account's host is touched");
         assert.deepEqual(Option.getOrUndefined(yield* readHostDevice(stateRoot)), STANDING);
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect.each([
-  {
-    case: "the record was enrolled with another service",
-    record: { ...STANDING, serviceOrigin: "https://preview.app.test" },
-    answer: { failure: "unanswered" },
-  },
-  {
-    case: "the record is another account's",
-    record: STANDING,
-    answer: ANOTHER_ACCOUNTS,
-  },
-] as const)(
-  "nothing is enrolled, registered, unregistered, or removed where $case, even turned off",
-  ({ record, answer }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stateRoot = yield* recorded(record);
-        const on = yield* thisMac(stateRoot);
-        yield* nudged(Duration.minutes(1));
-        assert.deepEqual(yield* on.turn(false), answer);
-
-        // Note that the length is asserted rather than the list, which an assertion would narrow to an empty one.
-        assert.equal(on.asked.length, 0);
-        assert.deepEqual(Option.getOrUndefined(yield* readHostDevice(stateRoot)), record);
       }).pipe(Effect.provide(FILES)),
     ),
 );

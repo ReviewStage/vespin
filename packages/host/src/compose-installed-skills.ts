@@ -44,7 +44,7 @@ import type { RunMode } from "./run-mode.js";
  */
 
 /** The service's side of installed skills, as this concern asks it. */
-export type InstalledSkillsClient = Pick<
+type InstalledSkillsClient = Pick<
   HostedInstalledSkillClient,
   | "liveRead"
   | "read"

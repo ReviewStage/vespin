@@ -306,7 +306,7 @@ export function agentSnapshotScript(input: {
  * there is taken away and made again, and a mirror whose worktree stands is
  * left as it is.
  */
-export function mirrorPrefetchScript(input: {
+function mirrorPrefetchScript(input: {
   /** The repository as `owner/name`, cloned from GitHub the first time. */
   readonly repository: string;
   readonly clone: string;
@@ -351,7 +351,7 @@ export function mirrorPrefetchScript(input: {
  * takes away what it made (`UNMADE`). A mirror whose worktree stands is
  * left as it is.
  */
-export function mirrorWorktreeScript(input: {
+function mirrorWorktreeScript(input: {
   /** The repository as `owner/name`, cloned from GitHub the first time. */
   readonly repository: string;
   readonly clone: string;

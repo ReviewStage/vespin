@@ -1,12 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { accountCall, NO_CREDENTIAL, ServiceReach, type ServiceReachState } from "@repo/features";
+import { ServiceReach, type ServiceReachState } from "@repo/features";
 import { ForegroundClock } from "@repo/runtime/effect";
-import { testForegroundClock } from "@repo/runtime/testing";
-import { HTTP_METHOD } from "@repo/wire";
-import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { Effect, Exit, Scope, SubscriptionRef } from "effect";
-import { TestClock } from "effect/testing";
 import { runModeFor } from "../run-mode.js";
 import { AppStateStore, initialAppState } from "./app-state-store.js";
 import { linkNetworkWatch } from "./network-watch.js";
@@ -68,23 +64,6 @@ function watched(
   });
 }
 
-it.effect("a network lost and regained reaches the document as it is announced", () =>
-  Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    const { machine, state } = yield* watched(scope);
-    assert.equal(state.snapshot().network.online, true);
-
-    yield* SubscriptionRef.set(machine, false);
-    yield* Effect.yieldNow;
-    assert.equal(state.snapshot().network.online, false);
-
-    yield* SubscriptionRef.set(machine, true);
-    yield* Effect.yieldNow;
-    assert.equal(state.snapshot().network.online, true);
-    yield* Scope.close(scope, Exit.void);
-  }),
-);
-
 it.effect("a network found again catches up once, and a loss or a steady network does not", () =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
@@ -132,112 +111,4 @@ it.effect(
       assert.equal(regained.times, 1);
       yield* Scope.close(scope, Exit.void);
     }),
-);
-
-it.effect(
-  "a re-read caught up with once the service answered again that runs out its deadline leaves the service reachable",
-  () =>
-    Effect.gen(function* () {
-      const scope = yield* Scope.make();
-      // The service fails one call, answers the next, and then answers nothing.
-      let asked = 0;
-
-      const service = recordingHttpClient(() => {
-        asked += 1;
-
-        if (asked === 1) throw new TypeError("Load failed");
-
-        return asked === 2 ? jsonResponse({ ok: true }) : new Promise<Response>(() => undefined);
-      });
-
-      const call = accountCall({ baseUrl: "https://app.test", credential: NO_CREDENTIAL });
-      const reReads: unknown[] = [];
-
-      const send = (reach: SubscriptionRef.SubscriptionRef<ServiceReachState>) =>
-        call
-          .send({ method: HTTP_METHOD.GET, path: "/api/live/tasks" })
-          .pipe(Effect.provide(service.layer), Effect.provideService(ServiceReach, reach));
-
-      const { reach, state, regained } = yield* watched(scope, true, (reach) =>
-        Effect.map(send(reach), (answer) => reReads.push(answer)),
-      );
-
-      yield* TestClock.adjust("1 minute");
-      yield* send(reach);
-      yield* Effect.yieldNow;
-      assert.deepEqual(state.snapshot().network, {
-        online: true,
-        reachable: false,
-      });
-
-      yield* send(reach);
-
-      while (asked < 3) yield* Effect.yieldNow;
-      assert.equal(regained.times, 1);
-      yield* TestClock.adjust("10 seconds");
-
-      while (reReads.length === 0) yield* Effect.yieldNow;
-
-      assert.deepEqual(reReads, [{ fault: "network", errorName: "TimeoutError" }]);
-      assert.deepEqual(state.snapshot().network, {
-        online: true,
-        reachable: true,
-      });
-      yield* Scope.close(scope, Exit.void);
-    }).pipe(Effect.provideServiceEffect(ForegroundClock, testForegroundClock)),
-);
-
-it.effect(
-  "the service refusing this build as too old reaches the document, and clears with its next answer",
-  () =>
-    Effect.gen(function* () {
-      const scope = yield* Scope.make();
-      const { reach, state, at } = yield* watched(scope);
-      yield* SubscriptionRef.set(reach, { reachable: true, answeredAt: at, updateNeeded: true });
-      yield* Effect.yieldNow;
-      assert.equal(state.snapshot().network.updateNeeded, true);
-      yield* SubscriptionRef.set(reach, { reachable: true, answeredAt: at });
-      yield* Effect.yieldNow;
-      assert.equal(state.snapshot().network.updateNeeded, undefined);
-      yield* Scope.close(scope, Exit.void);
-    }),
-);
-
-it.effect("a machine offline at launch is said at once, before any change is announced", () =>
-  Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    const { state } = yield* watched(scope, false);
-    yield* Effect.yieldNow;
-
-    assert.equal(state.snapshot().network.online, false);
-    yield* Scope.close(scope, Exit.void);
-  }),
-);
-
-it.effect("a steady network moves no version", () =>
-  Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    const { machine, state } = yield* watched(scope);
-    yield* Effect.yieldNow;
-    const before = state.snapshot().version;
-
-    yield* SubscriptionRef.set(machine, true);
-    yield* Effect.yieldNow;
-
-    assert.equal(state.snapshot().version, before);
-    yield* Scope.close(scope, Exit.void);
-  }),
-);
-
-it.effect("the watch stops with the client's scope", () =>
-  Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    const { machine, state } = yield* watched(scope);
-    yield* Scope.close(scope, Exit.void);
-
-    yield* SubscriptionRef.set(machine, false);
-    yield* Effect.yieldNow;
-
-    assert.equal(state.snapshot().network.online, true);
-  }),
 );

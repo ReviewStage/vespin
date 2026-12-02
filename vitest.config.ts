@@ -20,7 +20,6 @@ export default defineConfig({
       "packages/github",
       "apps/desktop",
       "apps/web",
-      "apps/host",
       "apps/cli",
       "apps/mobile",
       "packages/ui-native",

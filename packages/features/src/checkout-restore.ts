@@ -23,7 +23,7 @@
 import { Schema as EffectSchema } from "effect";
 
 /** The variables the script reads the snapshot from: the commit, `HEAD` then (empty in a repository that had none), and the branch then (empty on a detached `HEAD`). */
-export const CHECKOUT_RESTORE_VARIABLE = {
+const CHECKOUT_RESTORE_VARIABLE = {
   COMMIT: "APP_SNAPSHOT_COMMIT",
   HEAD: "APP_SNAPSHOT_HEAD",
   BRANCH: "APP_SNAPSHOT_BRANCH",

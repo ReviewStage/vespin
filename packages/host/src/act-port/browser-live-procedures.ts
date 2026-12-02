@@ -31,7 +31,7 @@ import { type ActSender, actPortFor, type PlatformActProcedures } from "./base.j
 type BrowserLiveActKind = (typeof BROWSER_LIVE_ACT_KIND)[keyof typeof BROWSER_LIVE_ACT_KIND];
 
 /** Main's end of one attached view's channel. */
-export interface MainBrowserLivePort {
+interface MainBrowserLivePort {
   post(message: BrowserLivePortOutbound): void;
   /** Hears each message the panel sends, unread. */
   onMessage(listener: (message: WireBoundaryInput) => void): void;

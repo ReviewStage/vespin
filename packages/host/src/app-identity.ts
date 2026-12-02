@@ -36,7 +36,7 @@ const RELEASE_APP_NAME = PRODUCT_NAME;
  * instance's single-instance lock; the app-identity test holds them together.
  */
 const DEVELOPMENT_APP_NAME = `${RELEASE_APP_NAME} Dev`;
-export const AD_HOC_APP_NAME = `${RELEASE_APP_NAME} Test`;
+const AD_HOC_APP_NAME = `${RELEASE_APP_NAME} Test`;
 
 /**
  * A development instance's name: lower-case words of letters and digits

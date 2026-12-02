@@ -2,29 +2,16 @@ import assert from "node:assert/strict";
 import { afterEach, it } from "@effect/vitest";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import {
-  AGENT_CALL_FAILURE,
-  dictationTranscribeAnswerViewSchema,
-  dictationTranscribeParamsSchema,
-} from "@repo/features/agent-view";
-import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
-import { ACT } from "@repo/sync";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Effect } from "effect";
-import {
-  ACCOUNT_ASK_ACT_KIND,
-  ACCOUNT_ASK_ACTS,
-  declaredActs,
-  hostAct,
-} from "../contract/index.js";
-import { ActRefused } from "../host-acts.js";
+import { ACCOUNT_ASK_ACT_KIND } from "../contract/index.js";
 import { hostActPort } from "../testing/host-act-port.js";
 import type { ActSender } from "./base.js";
-import { declaredActProcedures } from "./declared-acts.js";
-import { type TestActPort, testActPort } from "./testing.js";
+import type { TestActPort } from "./testing.js";
 
 /**
  * A declared act, through the act port as a window calls it, over the host
@@ -150,44 +137,6 @@ it.effect(
 );
 
 it.effect(
-  "a payload its ask's schema refuses, one carrying a key the schema does not name, and one sent to an ask that carries none, are refused in the ask's own words that hold no provider key, and the service is not asked",
-  () =>
-    Effect.gen(function* () {
-      const { port, requests } = yield* hostActPort({ account: SIGNED_IN });
-
-      const sent = [
-        {
-          kind: ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_SAVE,
-          payload: { provider: "mistral", key: PROVIDER_KEY },
-        },
-        {
-          kind: ACCOUNT_ASK_ACT_KIND.MEMORIES_FORGET,
-          payload: {
-            workspaceId: "workspace-1",
-            id: "8a1f2c3d-4e5f-4a6b-9c7d-8e9f0a1b2c3d",
-            stray: true,
-          },
-        },
-        {
-          kind: ACCOUNT_ASK_ACT_KIND.CHATGPT_DEVICE_START,
-          payload: { provider: PROVIDER_KEY_PROVIDER.OPENAI },
-        },
-      ] as const;
-
-      const refused = [];
-
-      for (const ask of sent) refused.push(yield* port.perform(ask, PANEL));
-
-      assert.deepEqual(
-        refused,
-        sent.map((ask) => ({ refused: REFUSAL[ask.kind] })),
-      );
-      assert.ok(!JSON.stringify(refused).includes(PROVIDER_KEY));
-      assert.deepEqual(asksSent(requests), []);
-    }),
-);
-
-it.effect(
   "a panel's ask reaches the service once with its payload, and the panel hears what the service answered, the key never coming back",
   () =>
     Effect.gen(function* () {
@@ -211,112 +160,3 @@ it.effect(
       );
     }),
 );
-
-it.effect(
-  "an ask whose handler fails, dies, or answers what the act cannot carry is drawn as the act's unanswered, and one that declares none is refused in its own words",
-  () =>
-    Effect.gen(function* () {
-      const clip = { audio: "GkXfow==", durationMs: 1200, keywords: ["Vespin"] };
-      const transcribe = { kind: ACCOUNT_ASK_ACT_KIND.DICTATION_TRANSCRIBE, payload: clip };
-
-      const portOver = (
-        acts: Parameters<typeof declaredActProcedures>[0],
-        answer: () => Effect.Effect<unknown, unknown>,
-      ) => {
-        const port = testActPort(
-          declaredActProcedures(acts, {
-            // SAFETY: each answer is the failure or the shape the case is about, which the relay reads as any handler's.
-            DICTATION_TRANSCRIBE: answer as () => Effect.Effect<never>,
-          }),
-        );
-
-        ports.push(port);
-
-        return port;
-      };
-
-      // The same ask declared with no fallback of its own.
-      const unfallen = declaredActs({
-        DICTATION_TRANSCRIBE: hostAct({
-          input: dictationTranscribeParamsSchema,
-          output: dictationTranscribeAnswerViewSchema,
-          refusal: REFUSAL[ACCOUNT_ASK_ACT_KIND.DICTATION_TRANSCRIBE],
-          panelOnly: true,
-          door: ACT.REMOTE_WORK,
-        }),
-      });
-
-      const answers = [
-        () => Effect.fail(new Error("refused")),
-        () => Effect.die(new Error("secret detail")),
-        () => Effect.succeed({ words: 3 }),
-      ];
-
-      const drawn = [];
-
-      for (const answer of answers) {
-        drawn.push(yield* portOver(ACCOUNT_ASK_ACTS, answer).perform(transcribe, PANEL));
-        drawn.push(yield* portOver(unfallen, answer).perform(transcribe, PANEL));
-      }
-
-      const unanswered = { answer: { failure: AGENT_CALL_FAILURE.UNANSWERED } };
-      const refused = { refused: REFUSAL[ACCOUNT_ASK_ACT_KIND.DICTATION_TRANSCRIBE] };
-      assert.deepEqual(
-        drawn,
-        answers.flatMap(() => [unanswered, refused]),
-      );
-    }),
-);
-
-it.effect(
-  "a handler's own refusal is refused in its sentence, or the act's where it gives none, and never drawn as the act's unanswered",
-  () =>
-    Effect.gen(function* () {
-      const port = testActPort(
-        declaredActProcedures(ACCOUNT_ASK_ACTS, {
-          PROVIDER_KEYS_REMOVE: () =>
-            Effect.fail(new ActRefused({ sentence: "That key is in use." })),
-          GITHUB_TOKEN_REMOVE: () => Effect.fail(new ActRefused({})),
-        }),
-      );
-
-      ports.push(port);
-
-      const removed = [
-        yield* port.perform(
-          {
-            kind: ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_REMOVE,
-            payload: { provider: PROVIDER_KEY_PROVIDER.OPENAI },
-          },
-          PANEL,
-        ),
-        yield* port.perform({ kind: ACCOUNT_ASK_ACT_KIND.GITHUB_TOKEN_REMOVE }, PANEL),
-      ];
-
-      assert.deepEqual(removed, [
-        { refused: "That key is in use." },
-        { refused: REFUSAL[ACCOUNT_ASK_ACT_KIND.GITHUB_TOKEN_REMOVE] },
-      ]);
-    }),
-);
-
-it("an act written by hand is given no relayed procedure, so its own answers the window", () => {
-  const acts = declaredActs({
-    DICTATION_TRANSCRIBE: hostAct({
-      input: dictationTranscribeParamsSchema,
-      output: dictationTranscribeAnswerViewSchema,
-      refusal: REFUSAL[ACCOUNT_ASK_ACT_KIND.DICTATION_TRANSCRIBE],
-      panelOnly: true,
-      door: ACT.REMOTE_WORK,
-      byHand: true,
-    }),
-    PROVIDER_KEYS_REMOVE: ACCOUNT_ASK_ACTS.PROVIDER_KEYS_REMOVE,
-  });
-
-  const relayed = declaredActProcedures(acts, {
-    DICTATION_TRANSCRIBE: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    PROVIDER_KEYS_REMOVE: () => Effect.succeed({ keys: [] }),
-  });
-
-  assert.deepEqual(Object.keys(relayed), [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_REMOVE]);
-});

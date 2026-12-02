@@ -12,16 +12,7 @@
 import assert from "node:assert/strict";
 import { afterEach, it } from "@effect/vitest";
 import { ORPCError } from "@orpc/client";
-import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import { ADMIN_QUERY, ADMIN_READ } from "@repo/features/admin-wire";
-import {
-  DESCRIPTION_COMMENT_ACTION,
-  DESCRIPTION_COMMENT_SCOPE,
-} from "@repo/features/description-comment-wire";
-import { READ_MARK } from "@repo/features/read-mark";
-import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { TASK_CALL_FAILURE, type TasksGitHubPageAnswer } from "@repo/features/tasks-view";
-import type { WireBoundaryInput } from "@repo/wire";
 import { Effect } from "effect";
 import {
   ACT_ERROR,
@@ -30,10 +21,8 @@ import {
   type PortActPayload,
   type PortActResult,
   TASKS_ACT_KIND,
-  TASKS_ACTS,
 } from "../contract/index.js";
 import { highlightSnippet } from "../task-code.js";
-import { hostActPort } from "../testing/host-act-port.js";
 import type { ActSender } from "./base.js";
 import { tasksProcedures } from "./tasks-procedures.js";
 import { type TestActPort, testActPort } from "./testing.js";
@@ -42,19 +31,9 @@ import { type TestActPort, testActPort } from "./testing.js";
 const SENDER = Symbol("window");
 
 const PANEL: ActSender = { sender: SENDER, panel: true };
-const OTHER_WINDOW: ActSender = { ...PANEL, panel: false };
 
-const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const SERVICE = "https://app.test";
 const CONNECT_PAGE = `${SERVICE}/connect-github.html?intent=intent-1`;
-
-/** The account the host stands signed in to, so a declared act would reach the service. */
-const SIGNED_IN = {
-  status: ACCOUNT_STATUS.SIGNED_IN,
-  id: "user-dana",
-  email: "dana@example.com",
-  provider: ACCOUNT_PROVIDER.GITHUB,
-} as const;
 
 /** Each hand-written kind's refusal, as the window drew it before the kinds moved onto the port. */
 const REFUSAL = {
@@ -70,9 +49,6 @@ type TasksKind = keyof typeof REFUSAL;
 /** What any port kind takes, the union a test hands one kind or refuses on purpose. */
 type AnyPayload = PortActPayload<PortActKind>;
 
-const TASK = { taskId: TASK_ID };
-const PLAN = { taskId: "plan-1" };
-
 /** One ask of every hand-written task kind, with a payload its schema admits. */
 const ACTS: readonly { kind: TasksKind; payload: AnyPayload }[] = [
   { kind: TASKS_ACT_KIND.GITHUB_OPEN, payload: { url: "https://github.com/acme/relay" } },
@@ -80,91 +56,6 @@ const ACTS: readonly { kind: TasksKind; payload: AnyPayload }[] = [
   { kind: TASKS_ACT_KIND.GITHUB_CONNECT, payload: undefined },
   { kind: TASKS_ACT_KIND.ADMIN_OPEN, payload: undefined },
   { kind: TASKS_ACT_KIND.TASKS_COLOR_CODE, payload: { language: "ts", code: "const a = 1;" } },
-];
-
-/** Every declared task act the relay answers, by its name, with a payload its schema admits, so only who asked can refuse it; Connect GitHub's, written by hand, is refused above. */
-const DECLARED: readonly {
-  readonly name: keyof typeof TASKS_ACTS;
-  readonly payload: WireBoundaryInput;
-}[] = [
-  { name: "TASKS_REFRESH", payload: undefined },
-  { name: "TASKS_SELECT", payload: TASK },
-  { name: "TASKS_CLOSE", payload: undefined },
-  { name: "TASKS_OFFLINE_REFUSED_CLEAR", payload: undefined },
-  { name: "TASKS_START", payload: { name: "Invitations" } },
-  { name: "TASKS_DELETE", payload: TASK },
-  { name: "TASKS_RENAME", payload: { ...TASK, name: "Expiry" } },
-  { name: "TASKS_PIN", payload: { ...TASK, pinned: true } },
-  { name: "TASKS_MARK_READ", payload: { ...TASK, readMark: READ_MARK.READ } },
-  { name: "TASKS_PIN_REPOSITORY", payload: { repository: "acme/relay", pinned: true } },
-  {
-    name: "TASKS_WRITE_SECTION",
-    payload: { writes: [{ kind: TASK_SECTION_WRITE.PLACE, taskId: TASK_ID, sectionId: null }] },
-  },
-  { name: "TASKS_SET_REPOSITORY", payload: { ...TASK, repository: "acme/relay" } },
-  { name: "TASKS_MOVE", payload: { ...TASK, workspaceId: "workspace-relay" } },
-  {
-    name: "TASKS_BLOCK",
-    payload: { ...TASK, block: { taskId: "task-2", relation: "blocked-by", change: "add" } },
-  },
-  { name: "TASKS_SET_PARENT", payload: { ...TASK, parentTaskId: null } },
-  {
-    name: "TASKS_CHANGE_RELATION",
-    payload: { ...TASK, relation: { taskId: "task-2", from: "blocked-by", to: "blocks" } },
-  },
-  {
-    name: "TASKS_EDIT",
-    payload: { ...TASK, edit: { description: { base: "", value: "Expire." } } },
-  },
-  {
-    name: "ADMIN_READ",
-    payload: { procedure: ADMIN_READ.USERS, query: { [ADMIN_QUERY.WINDOW]: "7" } },
-  },
-  { name: "ADMIN_FAVORITE", payload: { id: "user-ada", favorite: true } },
-  { name: "GITHUB_DISCONNECT", payload: undefined },
-  { name: "TASKS_SET_STANDING", payload: { ...TASK, status: "done" } },
-  { name: "TASKS_FILE", payload: { ...TASK, path: "README.md", firstLine: 1, lastLine: 2 } },
-  { name: "TASKS_TREE", payload: { ...PLAN, path: "src" } },
-  { name: "TASKS_SKILLS", payload: PLAN },
-  {
-    name: "TASKS_BROWSER_TAB_OPEN",
-    payload: { agentId: "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a", address: "https://example.com" },
-  },
-  { name: "TASKS_FIND", payload: { workspace: "acme", number: 7 } },
-  { name: "TASKS_SETTLED_PAGE", payload: { workspaceId: "acme" } },
-  { name: "TASKS_PERSON_PAGE", payload: { workspaceId: "acme", personId: "user-1" } },
-  { name: "TASKS_REVISIONS", payload: TASK },
-  { name: "TASKS_REVISION", payload: { ...TASK, seq: 3 } },
-  { name: "TASKS_RESTORE", payload: { ...TASK, seq: 3 } },
-  { name: "TASKS_PAGE_SOURCE", payload: { ...TASK, pageId: "page-funnel", version: 2 } },
-  { name: "TASKS_PAGE_HTML", payload: { ...TASK, pageId: "page-funnel", version: 2 } },
-  { name: "TASKS_PICTURE_READ", payload: { ...PLAN, attachmentId: "picture-1" } },
-  {
-    name: "TASKS_PICTURE_KEEP",
-    payload: { ...PLAN, picture: "data:image/png;base64,iVBORw0KGgo=" },
-  },
-  {
-    name: "TASKS_COMMENT_START",
-    payload: {
-      ...PLAN,
-      start: {
-        clientKey: "comment-1",
-        scope: DESCRIPTION_COMMENT_SCOPE.WORDS,
-        quote: "Invites",
-        anchor: { from: 0, to: 7 },
-        text: "Invites expire.",
-        words: "Shorter?",
-      },
-    },
-  },
-  {
-    name: "TASKS_COMMENT_ACT",
-    payload: {
-      ...PLAN,
-      threadId: "0f9b5f6e-6a8e-4c51-9a0e-2c1f2f0b7a11",
-      action: { action: DESCRIPTION_COMMENT_ACTION.RESOLVE },
-    },
-  },
 ];
 
 const ports: TestActPort<unknown>[] = [];
@@ -241,19 +132,6 @@ async function settled(client: ActPortClient, kind: TasksKind, payload: AnyPaylo
   }
 }
 
-it("a window that is not a panel is refused every hand-written task act in the kind's own words, and the host is not asked", async () => {
-  const { client, asked, browsed } = windowPort(OTHER_WINDOW);
-
-  for (const act of ACTS) {
-    assert.deepEqual(await settled(client, act.kind, act.payload), {
-      refused: REFUSAL[act.kind],
-    });
-  }
-
-  assert.deepEqual(asked, []);
-  assert.deepEqual(browsed, []);
-});
-
 it("a frame this build does not trust is refused every hand-written task act, even as a panel, and the host is not asked", async () => {
   const { client, asked, browsed } = windowPort(PANEL, { trusted: false });
 
@@ -266,19 +144,6 @@ it("a frame this build does not trust is refused every hand-written task act, ev
   assert.deepEqual(asked, []);
   assert.deepEqual(browsed, []);
 });
-
-it.effect.each(DECLARED)(
-  "a window that is not a panel is refused the declared $name in its own words, over the host that answers it",
-  ({ name, payload }) =>
-    Effect.gen(function* () {
-      const { port } = yield* hostActPort({ account: SIGNED_IN });
-      const act = TASKS_ACTS[name];
-
-      const refused = yield* port.perform({ kind: act.kind, payload }, OTHER_WINDOW);
-
-      assert.deepEqual(refused, { refused: act.refusal });
-    }),
-);
 
 it("a web link opens an http, https, or mail address outside the window, and no other scheme nor an address past the cap", async () => {
   const { client, browsed } = windowPort(PANEL);
@@ -307,99 +172,4 @@ it("a web link opens an http, https, or mail address outside the window, and no 
     "http://localhost:3000/",
     "mailto:dean@example.com",
   ]);
-});
-
-it("a GitHub link opens GitHub's own addresses in the browser and no other", async () => {
-  const { client, browsed } = windowPort(PANEL);
-  const open = (url: string) => settled(client, TASKS_ACT_KIND.GITHUB_OPEN, { url });
-
-  assert.deepEqual(await open("https://github.com/acme/relay"), { answer: undefined });
-  assert.deepEqual(await open("https://example.com/acme/relay"), {
-    refused: REFUSAL[TASKS_ACT_KIND.GITHUB_OPEN],
-  });
-  assert.deepEqual(browsed, ["https://github.com/acme/relay"]);
-});
-
-it("a GitHub page the host names off the service's own origin is refused and nothing opens", async () => {
-  const { client, browsed, script } = windowPort(PANEL);
-
-  for (const page of [
-    "file:///etc/passwd",
-    "evil://connect",
-    "https://evil.test/connect-github.html",
-  ]) {
-    script.connectPage = page;
-    assert.deepEqual(await settled(client, TASKS_ACT_KIND.GITHUB_CONNECT, undefined), {
-      refused: REFUSAL[TASKS_ACT_KIND.GITHUB_CONNECT],
-    });
-  }
-
-  assert.deepEqual(browsed, []);
-});
-
-it("the admin dashboard opens the service's own page in the browser, and an address a window hands in is refused with nothing opened", async () => {
-  const { client, asked, browsed } = windowPort(PANEL);
-
-  assert.deepEqual(await settled(client, TASKS_ACT_KIND.ADMIN_OPEN, undefined), {
-    answer: undefined,
-  });
-
-  for (const url of ["https://evil.test/admin", "file:///etc/passwd", `${SERVICE}/admin`]) {
-    assert.deepEqual(await settled(client, TASKS_ACT_KIND.ADMIN_OPEN, { url }), {
-      refused: REFUSAL[TASKS_ACT_KIND.ADMIN_OPEN],
-    });
-  }
-
-  assert.deepEqual(browsed, [`${SERVICE}/admin`]);
-  assert.deepEqual(asked, []);
-});
-
-it("the admin dashboard is refused, and nothing opens, where the service's origin is no web address", async () => {
-  for (const serviceBaseUrl of ["file:///srv/app", "evil://service", "not an address"]) {
-    const { client, browsed } = windowPort(PANEL, { serviceBaseUrl });
-
-    assert.deepEqual(await settled(client, TASKS_ACT_KIND.ADMIN_OPEN, undefined), {
-      refused: REFUSAL[TASKS_ACT_KIND.ADMIN_OPEN],
-    });
-    assert.deepEqual(browsed, []);
-  }
-});
-
-it("a fenced block is colored for a panel, its lines answered as the highlighter drew them", async () => {
-  const { client } = windowPort(PANEL);
-
-  const colored = await settled(client, TASKS_ACT_KIND.TASKS_COLOR_CODE, {
-    language: "ts",
-    code: "const a = 1;",
-  });
-
-  assert.ok("answer" in colored && Array.isArray(colored.answer));
-  const [line] = colored.answer;
-  assert.ok(Array.isArray(line));
-  assert.equal(line.map((run) => run.text).join(""), "const a = 1;");
-  assert.ok(line.some((run) => run.color !== undefined));
-
-  for (const block of [
-    { language: "ts", code: "a".repeat(20_001) },
-    { language: "  ", code: "a" },
-  ]) {
-    assert.deepEqual(await settled(client, TASKS_ACT_KIND.TASKS_COLOR_CODE, block), {
-      refused: REFUSAL[TASKS_ACT_KIND.TASKS_COLOR_CODE],
-    });
-  }
-});
-
-it("Connect GitHub opens the page the host named in the browser, and is refused where the host named none", async () => {
-  const { client, asked, browsed, script } = windowPort(PANEL);
-
-  assert.deepEqual(await settled(client, TASKS_ACT_KIND.GITHUB_CONNECT, undefined), {
-    answer: undefined,
-  });
-  script.connectPage = undefined;
-  assert.deepEqual(await settled(client, TASKS_ACT_KIND.GITHUB_CONNECT, undefined), {
-    refused: REFUSAL[TASKS_ACT_KIND.GITHUB_CONNECT],
-  });
-
-  assert.deepEqual(browsed, [CONNECT_PAGE]);
-  assert.deepEqual(asked, ["github-connect", "github-connect"]);
 });

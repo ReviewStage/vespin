@@ -56,7 +56,7 @@ import { actPortFor, type PlatformActProcedures, refuseUnlessPanel } from "./bas
 import type { HostTerminalPort, TerminalPortSeam } from "./terminal-procedures.js";
 
 /** The signals a run action's process group is sent: TERM to stop it, KILL where it outlives the grace, HUP as its tab closes, as a closed terminal hangs up. */
-export const MAC_SHELL_SIGNAL = {
+const MAC_SHELL_SIGNAL = {
   TERM: "SIGTERM",
   KILL: "SIGKILL",
   HUP: "SIGHUP",

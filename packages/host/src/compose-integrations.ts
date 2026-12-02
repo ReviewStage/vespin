@@ -77,13 +77,13 @@ import type { WindowFocus } from "./window-focus.js";
  */
 
 /** The service's side of the integrations, as this concern asks it. */
-export type IntegrationsClient = Pick<
+type IntegrationsClient = Pick<
   HostedIntegrationsClient,
   "liveRead" | "settle" | "github" | "connect" | "cancel" | "disconnect" | "tools" | "rename"
 >;
 
 /** The service's side of the outside MCP clients, as this concern asks it. */
-export type McpClientsClient = Pick<HostedMcpClientsClient, "list" | "revoke">;
+type McpClientsClient = Pick<HostedMcpClientsClient, "list" | "revoke">;
 
 export interface IntegrationsDependencies {
   kernel: Pick<HostKernel, "emit"> & { runMode: Pick<RunMode, "sendsNetwork"> };

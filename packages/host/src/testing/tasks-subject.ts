@@ -131,7 +131,6 @@ import { type PolledLive, polledLive } from "./polled-live.js";
 type TasksActName = keyof typeof TASKS_ACTS;
 
 export const INVITES = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
-export const SECTION_ID = "3c9e1a2b-4d5f-4a6b-8c7d-9e0f1a2b3c4d";
 
 /** The text the edit tests' task opens on. */
 export const INVITES_TEXT = "# Teammate invitations";
@@ -153,10 +152,10 @@ export function task(id: string, name: string, body: string, updatedAt: number):
 }
 
 /** The instant the fake service stamps every pin with. */
-export const MARKED_AT = 5_000;
+const MARKED_AT = 5_000;
 
 /** The Manager the fake service names any Manager a task is put under by: its name and face. */
-export const FAKE_MANAGER = {
+const FAKE_MANAGER = {
   name: "Rollout",
   face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
 } as const;
@@ -374,10 +373,7 @@ export const ACME: Workspace = {
   memberCount: 3,
 };
 
-/** A workspace's photo as the window sends it: a WebP's `data:` URL. */
-export const PHOTO_URL = "data:image/webp;base64,UklGRgAAAABXRUJQ";
-
-export const RELAY: Workspace = {
+const RELAY: Workspace = {
   id: "workspace-relay",
   name: "Relay Labs",
   slug: "relay-labs",
@@ -391,7 +387,7 @@ export const RELAY: Workspace = {
 export type RecordPart = "description" | "pages" | "calls" | "code";
 
 /** The parts a subject's comments' live read delivers. */
-export type CommentPart = "threads" | "entries" | "files";
+type CommentPart = "threads" | "entries" | "files";
 
 /** A live read the service answers not found, as one the account does not reach. */
 export const NOT_FOUND_LIVE = { failure: TASK_CALL_FAILURE.NOT_FOUND } as const;
@@ -423,7 +419,7 @@ function sidebarLiveRows(sections: TaskSections | undefined, pins: readonly Repo
 }
 
 /** The workspaces as the live statements' rows carry them, the account's own first one being Ada's. */
-export function workspacesLiveRows(workspaces: readonly Workspace[]) {
+function workspacesLiveRows(workspaces: readonly Workspace[]) {
   return {
     workspaces: workspaces.map((each) => ({
       id: each.id,
@@ -454,21 +450,7 @@ export function workspacesLiveRows(workspaces: readonly Workspace[]) {
   };
 }
 
-export const INSTALL_URL = "https://github.com/apps/luke/installations/new?state=intent-1";
-
-export const ADA: WorkspaceMember = {
-  userId: "user-ada",
-  name: "Ada Lovelace",
-  email: "ada@app.test",
-  role: WORKSPACE_ROLE.ADMIN,
-};
-
-export const GRACE: WorkspaceMember = {
-  userId: "user-grace",
-  name: "Grace Hopper",
-  email: "grace@app.test",
-  role: WORKSPACE_ROLE.MEMBER,
-};
+const INSTALL_URL = "https://github.com/apps/luke/installations/new?state=intent-1";
 
 const UNANSWERED_WORKSPACE = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 

@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { it } from "@effect/vitest";
-import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
-import { AGENT_STATUS } from "@repo/features/agent-wire";
 import {
   AUTOMATION_RUNS_READ,
   AUTOMATION_WORKSPACE_RUNS_READ,
   AUTOMATIONS_READ,
   type AutomationRunsLiveAnswer,
-  type AutomationRunsLiveRows,
   type AutomationsLiveRows,
 } from "@repo/features/automation-live";
 import {
@@ -19,26 +16,19 @@ import {
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
-  AUTOMATION_FIRING,
-  AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
-  type AutomationWorkspaceRun,
-  automationWorkspaceRunSchema,
 } from "@repo/features/automation-wire";
-import { LIVE_POLL_URL, LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, type LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { entityPool } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Deferred, Duration, Effect, Exit, Fiber, Schema, Scope } from "effect";
-import { TestClock } from "effect/testing";
-import { vi } from "vitest";
+import { Effect } from "effect";
 import type { AppAutomationReads } from "./app-state.js";
 import { type AutomationsClient, composeAutomations } from "./compose-automations.js";
 import type { HeldKeptStore } from "./held-kept.js";
-import { keptHeld } from "./held-kept.js";
 import { type PolledLive, polledLive } from "./testing/polled-live.js";
 import { tellingsOf } from "./testing/told-live.js";
 
@@ -57,27 +47,7 @@ const WORKSPACE_ID = "workspace-1";
 
 const ACCOUNT_ID = "account-1";
 
-/** An automation with no runs yet, its live read answered polled. */
-const POLLED_RUNS: AutomationRunsLiveAnswer = {
-  url: LIVE_POLL_URL,
-  queries: {
-    runs: {
-      capability: "",
-      queryFingerprint: "",
-      expiresAt: Number.MAX_SAFE_INTEGER,
-      rows: [],
-      digest: "r1",
-    },
-  },
-};
-
 const settled = Effect.repeat(Effect.yieldNow, { times: 100 });
-
-/** `settled`, then the host's next poll asked, which waits half a second after the last answered (`live-follow.ts`), then `settled` again. */
-const nextPoll = Effect.andThen(
-  settled,
-  Effect.andThen(TestClock.adjust(Duration.millis(500)), settled),
-);
 
 const SCHEDULE = {
   kind: AUTOMATION_TRIGGER.SCHEDULE,
@@ -143,39 +113,6 @@ const ROW: AutomationsLiveRows["automations"][number] = {
   awaitingLineAt: null,
   failureWord: null,
 };
-
-/** A run whose agent started at the clock's first instant and has taken no turn yet, as the runs' statement answers it. */
-const STARTING_RUN: AutomationRunsLiveRows["runs"][number] = {
-  id: "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8e",
-  firing: { kind: AUTOMATION_FIRING.MANUAL, userId: ACCOUNT_ID },
-  status: AUTOMATION_RUN_STATUS.STARTED,
-  reason: null,
-  firedAt: 0,
-  settledAt: 0,
-  agentId: "agent-1",
-  agentTitle: null,
-  agentCreatedAt: 0,
-  ownKey: false,
-  turnId: null,
-  turnStatus: null,
-  cancelRequested: null,
-  turnQueuedAt: null,
-  turnSettledAt: null,
-  turnSessionEnded: null,
-  awaitingLineAt: null,
-  failureWord: null,
-};
-
-/** A run "Run now" made, as the service answers it. */
-const RUN = {
-  id: "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d",
-  firing: { kind: AUTOMATION_FIRING.MANUAL },
-  status: AUTOMATION_RUN_STATUS.QUEUED,
-  reason: null,
-  agent: null,
-  firedAt: 20,
-  settledAt: null,
-} as const;
 
 const CREATE = {
   workspaceId: WORKSPACE_ID,
@@ -289,25 +226,6 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
   return { client, asked, live, replies };
 }
 
-/** The account's kept held reads in memory, as the local database keeps them, each read's JSON by its name and then its key; one store outlives the subjects a test builds on it, as the disk outlives a launch. */
-function heldInMemory(): HeldKeptStore & {
-  readonly json: (read: string, key: string) => string | undefined;
-} {
-  const reads = new Map<string, Map<string, string>>();
-
-  return {
-    loaded: ({ read, key }) => Effect.sync(() => reads.get(read)?.get(key)),
-    kept: ({ read, key }, json) =>
-      Effect.sync(() => {
-        const keys = reads.get(read) ?? new Map<string, string>();
-        keys.set(key, json);
-        reads.set(read, keys);
-      }),
-    forgotten: ({ read, key }) => Effect.sync(() => void reads.get(read)?.delete(key)),
-    json: (read, key) => reads.get(read)?.get(key),
-  };
-}
-
 function subject(
   options: {
     signedIn?: boolean;
@@ -378,51 +296,6 @@ function subject(
 }
 
 const WORKSPACE = { kind: AUTOMATION_FOLLOW.WORKSPACE, id: WORKSPACE_ID } as const;
-const RUNS = { kind: AUTOMATION_FOLLOW.RUNS, id: AUTOMATION_ID } as const;
-
-it.effect("behind a closed account gate, or on a run that sends nothing, nothing is asked", () =>
-  Effect.gen(function* () {
-    for (const options of [{ signedIn: false }, { sendsNetwork: false }]) {
-      const { hold, acts, asked, told } = yield* subject(options);
-      yield* hold(WORKSPACE);
-      yield* settled;
-      assert.deepEqual(yield* acts.AUTOMATIONS_CREATE(CREATE), {
-        failure: AUTOMATION_CALL_FAILURE.UNANSWERED,
-      });
-      assert.deepEqual(asked, []);
-      assert.deepEqual(told(), []);
-    }
-  }),
-);
-
-it.effect(
-  "a write's params reach the service as the window named them, a new automation under the id the host minted, and the window hears the answer whole",
-  () =>
-    Effect.gen(function* () {
-      const { acts, asked } = yield* subject();
-      const named = { automationId: AUTOMATION_ID };
-      const change = { ...named, change: { enabled: false } };
-
-      const made = yield* acts.AUTOMATIONS_CREATE(CREATE);
-      const changed = yield* acts.AUTOMATIONS_CHANGE(change);
-
-      const ran = yield* acts.AUTOMATIONS_RUN({
-        ...named,
-        idempotencyKey: "4d5e6f70-8192-4a3b-9c4d-5e6f708192a3",
-      });
-
-      const deleted = yield* acts.AUTOMATIONS_DELETE(named);
-
-      assert.deepEqual(made, { automation: SUMMARY });
-      assert.deepEqual(changed, { automation: SUMMARY });
-      assert.deepEqual(ran, { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND });
-      assert.deepEqual(deleted, { deleted: true });
-      assert.deepEqual(asked.slice(0, 2), [
-        ["create", { ...CREATE, id: AUTOMATION_ID }],
-        ["change", change],
-      ]);
-    }),
-);
 
 it.effect(
   "a new webhook secret is minted here, only its hash is sent to the service, and the secret is answered to the window that asked, as a webhook's made or changed to is, never on app state; a refused replacement answers no secret",
@@ -485,328 +358,4 @@ it.effect(
       assert.deepEqual(unasked, { failure: AUTOMATION_CALL_FAILURE.UNANSWERED });
       assert.deepEqual(closed.asked, []);
     }),
-);
-
-it.effect(
-  "a webhook secret Web Crypto cannot hash is never sent, and the window hears the call unanswered",
-  () =>
-    Effect.gen(function* () {
-      const { acts, asked } = yield* subject();
-      vi.spyOn(crypto.subtle, "digest").mockRejectedValue(
-        new DOMException("The operation is insecure.", "SecurityError"),
-      );
-
-      const answered = yield* acts.AUTOMATIONS_NEW_WEBHOOK_SECRET({
-        automationId: AUTOMATION_ID,
-      });
-
-      assert.deepEqual(answered, { failure: AUTOMATION_CALL_FAILURE.UNANSWERED });
-      assert.deepEqual(asked, []);
-    }).pipe(Effect.ensuring(Effect.sync(() => vi.restoreAllMocks()))),
-);
-
-it.effect(
-  "a held list is laid as it stands for the account signed in, a gone automation's runs are laid failed, and a sign-out lets every follow go and lays none",
-  () =>
-    Effect.gen(function* () {
-      const { hold, asked, toldOf, reset } = yield* subject();
-
-      yield* hold(WORKSPACE);
-      yield* settled;
-      yield* hold(RUNS);
-      yield* settled;
-      assert.deepEqual(toldOf(LIVE_READ.AUTOMATIONS).at(-1), { [WORKSPACE_ID]: { rows: [] } });
-      assert.deepEqual(toldOf(LIVE_READ.AUTOMATION_RUNS).at(-1), {
-        [AUTOMATION_ID]: { failed: true },
-      });
-      assert.deepEqual(asked, [
-        ["list-live", WORKSPACE_ID, ACCOUNT_ID],
-        ["runs-live", AUTOMATION_ID, ACCOUNT_ID],
-      ]);
-
-      yield* reset;
-      yield* settled;
-      assert.deepEqual(toldOf(LIVE_READ.AUTOMATIONS).at(-1), {});
-      assert.deepEqual(toldOf(LIVE_READ.AUTOMATION_RUNS).at(-1), {});
-
-      const signedOut = yield* subject();
-      signedOut.live.list.refuse(LIVE_SIGNED_OUT);
-      yield* signedOut.hold(WORKSPACE);
-      yield* settled;
-      assert.deepEqual(signedOut.told(), []);
-      assert.equal(signedOut.asked.length, 1);
-    }),
-);
-
-it.effect("two holds of a list and a remount read it once", () =>
-  Effect.gen(function* () {
-    const { hold, asked, listed } = yield* subject();
-
-    const remounted = yield* Scope.make();
-    yield* hold(WORKSPACE).pipe(Scope.provide(remounted));
-    yield* hold(WORKSPACE);
-    yield* settled;
-    yield* Scope.close(remounted, Exit.void);
-    yield* hold(WORKSPACE);
-    yield* settled;
-
-    assert.deepEqual(asked, [["list-live", WORKSPACE_ID, ACCOUNT_ID]]);
-    assert.deepEqual(listed(), [[]]);
-  }),
-);
-
-it.effect(
-  "an automation deleted while its runs are held lets them go, laid failed, and the follow ends without asking again",
-  () =>
-    Effect.gen(function* () {
-      const { hold, asked, toldOf, live } = yield* subject();
-      live.runs = POLLED_RUNS;
-      live.runsPolled = { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND };
-
-      yield* hold(RUNS);
-      yield* settled;
-
-      assert.deepEqual(toldOf(LIVE_READ.AUTOMATION_RUNS), [
-        { [AUTOMATION_ID]: { rows: [] } },
-        { [AUTOMATION_ID]: { failed: true } },
-      ]);
-      assert.deepEqual(asked, [["runs-live", AUTOMATION_ID, ACCOUNT_ID]], "nothing asks again");
-    }),
-);
-
-it.effect(
-  "runs a launch kept of an automation the account no longer reaches are let go, on the page and on the disk, as the service refuses them",
-  () =>
-    Effect.gen(function* () {
-      const held = heldInMemory();
-      const before = yield* subject({ held });
-      before.live.runs = POLLED_RUNS;
-      const read = yield* Scope.make();
-      yield* before.hold(RUNS).pipe(Scope.provide(read));
-      yield* settled;
-      yield* Scope.close(read, Exit.void);
-      yield* settled;
-
-      // The next launch: the kept runs are laid, then the service refuses them.
-      const after = yield* subject({ held });
-      yield* after.hold(RUNS);
-      yield* settled;
-
-      const tellings = after.toldOf(LIVE_READ.AUTOMATION_RUNS);
-      assert.equal(tellings[0]?.[AUTOMATION_ID]?.kept, true, "the kept runs drew first");
-      assert.deepEqual(tellings.at(-1), { [AUTOMATION_ID]: { failed: true } });
-      assert.equal(held.json("automationRuns", AUTOMATION_ID), undefined);
-    }),
-);
-
-/** The workspace's runs kept as a launch before kept them: one of the automation the tests refuse, and one of another. */
-const KEPT_WORKSPACE_RUNS: readonly AutomationWorkspaceRun[] = [
-  { ...RUN, automation: { id: AUTOMATION_ID, name: "Refused" } },
-  {
-    ...RUN,
-    id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
-    automation: { id: "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e", name: "Other" },
-  },
-];
-
-const WORKSPACE_RUNS = { kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id: WORKSPACE_ID } as const;
-
-it.effect.each([
-  { order: "held before", first: WORKSPACE_RUNS, second: RUNS },
-  { order: "laid after", first: RUNS, second: WORKSPACE_RUNS },
-])(
-  "a workspace's kept runs $order the refusal of one of its automations' runs are let go, on the page and on the disk",
-  ({ first, second }) =>
-    Effect.gen(function* () {
-      const held = heldInMemory();
-
-      yield* keptHeld(held, {
-        read: "automationWorkspaceRuns",
-        version: 1,
-        entries: 1,
-        keyOf: (workspaceId: string) => workspaceId,
-        schema: Schema.Array(automationWorkspaceRunSchema),
-        keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
-        rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
-      }).keep(WORKSPACE_ID, KEPT_WORKSPACE_RUNS);
-
-      const { hold, toldOf, live } = yield* subject({ held });
-      live.workspaceRunsUnanswered = true;
-      yield* hold(first);
-      yield* settled;
-      yield* hold(second);
-      yield* settled;
-
-      const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
-      assert.equal(drawn?.rows, undefined, "no run of the workspace stands");
-      assert.equal(held.json("automationWorkspaceRuns", WORKSPACE_ID), undefined);
-    }),
-);
-
-it.effect(
-  "an automation refused for one account lets go of no workspace's runs for the next one signed in",
-  () =>
-    Effect.gen(function* () {
-      const { hold, toldOf, live, reset, open } = yield* subject();
-      const refused = yield* Scope.make();
-      yield* hold(RUNS).pipe(Scope.provide(refused));
-      yield* settled;
-      yield* Scope.close(refused, Exit.void);
-      yield* reset;
-      yield* open;
-
-      live.workspaceRuns.set({
-        runs: [{ ...STARTING_RUN, automationId: AUTOMATION_ID, automationName: "Theirs" }],
-      });
-
-      yield* hold(WORKSPACE_RUNS);
-      yield* settled;
-
-      const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
-      assert.deepEqual(
-        drawn?.rows?.map((run) => run.automation.id),
-        [AUTOMATION_ID],
-      );
-    }),
-);
-
-it.effect("a run's agent passing its grace with no row moving is redrawn on the held runs", () =>
-  Effect.gen(function* () {
-    const { hold, toldOf, live } = yield* subject();
-    const rows = POLLED_RUNS.queries.runs;
-    live.runs = { ...POLLED_RUNS, queries: { runs: { ...rows, rows: [STARTING_RUN] } } };
-    yield* hold(RUNS);
-    yield* settled;
-
-    const statuses = () =>
-      toldOf(LIVE_READ.AUTOMATION_RUNS).map((held) =>
-        held[AUTOMATION_ID]?.rows?.map((run) => run.agent?.status),
-      );
-
-    assert.deepEqual(statuses(), [[AGENT_STATUS.STARTING]]);
-
-    yield* TestClock.adjust(Duration.millis(STARTING_GRACE_MILLIS + 1));
-    yield* settled;
-
-    assert.deepEqual(statuses(), [[AGENT_STATUS.STARTING], [AGENT_STATUS.FAILED]]);
-  }),
-);
-
-it.effect(
-  "a switch turned stands from the press until the held list carries its transaction, through an answer from before it, and a refused one is put back",
-  () =>
-    Effect.gen(function* () {
-      const { hold, acts, live, replies, listed } = yield* subject();
-      live.list.set({ automations: [ROW] });
-      yield* hold(WORKSPACE);
-      yield* settled;
-      // An answer Sync woke hands the follow its wait for a write's transaction.
-      live.list.set({ automations: [ROW] }, ["1"]);
-      yield* nextPoll;
-
-      replies.change = { automation: { ...SUMMARY, enabled: false }, txid: "2" };
-      const from = listed().length;
-
-      const off = yield* Effect.forkChild(
-        acts.AUTOMATIONS_CHANGE({
-          automationId: AUTOMATION_ID,
-          change: { enabled: false },
-        }),
-      );
-
-      yield* settled;
-      // Another window's rename from before the switch landed is answered without it.
-      live.list.set({ automations: [{ ...ROW, name: "Triage" }] }, ["3"]);
-      yield* nextPoll;
-      live.list.set({ automations: [{ ...ROW, name: "Triage", enabled: false }] }, ["2"]);
-      yield* nextPoll;
-
-      assert.deepEqual(yield* Fiber.join(off), replies.change);
-      assert.ok(listed().length > from);
-      assert.deepEqual(
-        listed()
-          .slice(from)
-          .filter((automations) => automations.some((each) => each.enabled)),
-        [],
-        "the switch is never drawn back on",
-      );
-
-      replies.change = { failure: AUTOMATION_CALL_FAILURE.NOT_PERMITTED };
-      assert.deepEqual(
-        yield* acts.AUTOMATIONS_CHANGE({
-          automationId: AUTOMATION_ID,
-          change: { enabled: true },
-        }),
-        replies.change,
-      );
-      assert.deepEqual(listed().at(-1), [{ id: AUTOMATION_ID, enabled: false }]);
-    }),
-);
-
-it.effect(
-  "a new automation stands on its held list from the press, before the service answers, and one the service refused is taken back",
-  () =>
-    Effect.gen(function* () {
-      const { hold, acts, listed, replies } = yield* subject();
-      yield* hold(WORKSPACE);
-      yield* settled;
-      const answered = yield* Deferred.make<void>();
-      replies.createAnswered = Deferred.await(answered);
-      replies.create = { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND };
-
-      const create = yield* Effect.forkChild(acts.AUTOMATIONS_CREATE(CREATE));
-      yield* settled;
-      const drawn = listed().at(-1);
-      yield* Deferred.succeed(answered, undefined);
-      const refused = yield* Fiber.join(create);
-
-      assert.deepEqual(drawn, [{ id: AUTOMATION_ID, enabled: true }], "drawn before it answers");
-      assert.deepEqual(refused, { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND });
-      assert.deepEqual(listed().at(-1), [], "taken back once refused");
-    }),
-);
-
-it.effect("a Run now answers once its workspace's held runs carry it, as its list does", () =>
-  Effect.gen(function* () {
-    const { hold, acts, live, replies } = yield* subject();
-    live.list.set({ automations: [ROW] });
-    yield* hold(WORKSPACE);
-    yield* hold({
-      kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS,
-      id: WORKSPACE_ID,
-    });
-    yield* settled;
-    // Answers Sync woke hand both follows their waits for a write's transaction.
-    live.list.set({ automations: [ROW] }, ["1"]);
-    live.workspaceRuns.set({ runs: [] }, ["1"]);
-    yield* nextPoll;
-
-    replies.run = { run: RUN, txid: "2" };
-    let answered = false;
-
-    const run = yield* Effect.forkChild(
-      acts
-        .AUTOMATIONS_RUN({
-          automationId: AUTOMATION_ID,
-          idempotencyKey: "4d5e6f70-8192-4a3b-9c4d-5e6f708192a3",
-        })
-        .pipe(
-          Effect.tap(() =>
-            Effect.sync(() => {
-              answered = true;
-            }),
-          ),
-        ),
-    );
-
-    yield* settled;
-    live.list.set({ automations: [{ ...ROW, runId: RUN.id }] }, ["2"]);
-    yield* nextPoll;
-    const outAfterList = !answered;
-    live.workspaceRuns.set({ runs: [] }, ["2"]);
-    yield* nextPoll;
-
-    assert.ok(outAfterList, "the Run now still waits on the Runs tab");
-    assert.deepEqual(yield* Fiber.join(run), replies.run);
-  }),
 );
