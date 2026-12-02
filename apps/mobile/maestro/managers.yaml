@@ -65,6 +65,20 @@ env:
           from: "Release manager"
           direction: RIGHT
       - waitForAnimationToEnd
+      # Note that where the swipe revealed nothing, as on the folded Duo, it is
+      # tried again slowly across the first row and short of the tab rail at
+      # the window's trailing edge, to tell the driver's drag from the row's
+      # swipe, its frame kept beside the first.
+      - runFlow:
+          when:
+            notVisible: "Pin"
+          commands:
+            - swipe:
+                start: "12%, 16%"
+                end: "65%, 16%"
+                duration: 800
+            - waitForAnimationToEnd
+            - takeScreenshot: managers-swipe-pin-slow
       - takeScreenshot: managers-swipe-pin
       - runFlow:
           when:
