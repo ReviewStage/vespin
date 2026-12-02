@@ -41,7 +41,7 @@ const created = (callId: string, id: string, subject: string) =>
 const updated = (callId: string, taskId: string, status: string) =>
   call(callId, "TaskUpdate", { taskId, status }, `Updated task #${taskId} status`);
 
-test("Cursor's cancelled item does not hide the latest list or count as completed work", () => {
+test("Cursor's canceled item does not hide the latest list or count as completed work", () => {
   const cursorWrite = (id: string, todos: readonly WireRecord[]) => ({
     ...call(id, CURSOR_TOOL.UPDATE_TODOS, { todos }),
     state: "output-available",
@@ -63,7 +63,7 @@ test("Cursor's cancelled item does not hide the latest list or count as complete
     callId: "final",
     todos: [
       { content: "Add tests", status: DONE },
-      { content: "Capture an optional screenshot", status: "cancelled" },
+      { content: "Capture an optional screenshot", status: "canceled" },
     ],
   });
   assert.equal(dockedTodos(standing, true), undefined);
@@ -71,7 +71,7 @@ test("Cursor's cancelled item does not hide the latest list or count as complete
   assert.equal(view.subject, "1 of 2 done");
   assert.deepEqual(view.input, {
     kind: TOOL_BLOCK.TEXT,
-    text: "- [x] Add tests\n- Capture an optional screenshot (cancelled)",
+    text: "- [x] Add tests\n- Capture an optional screenshot (canceled)",
   });
 });
 

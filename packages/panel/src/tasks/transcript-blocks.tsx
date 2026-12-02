@@ -1960,7 +1960,7 @@ const TODO_LOOK = {
   [AGENT_TODO_STATUS.PENDING]: { Icon: CircleIcon, label: "Pending" },
   [AGENT_TODO_STATUS.IN_PROGRESS]: { Icon: CircleDotDashedIcon, label: "In progress" },
   [AGENT_TODO_STATUS.DONE]: { Icon: CircleCheckIcon, label: "Done" },
-  [AGENT_TODO_STATUS.CANCELLED]: { Icon: CircleXIcon, label: "Cancelled" },
+  [AGENT_TODO_STATUS.CANCELED]: { Icon: CircleXIcon, label: "Canceled" },
 } as const satisfies Record<AgentTodoStatus, { Icon: LucideIcon; label: string }>;
 
 export type TranscriptTodosProps = Omit<ComponentProps<typeof Tool>, "children"> &
@@ -2020,7 +2020,7 @@ function TodoItem({ todo, live }: { todo: AgentTodos["todos"][number]; live: boo
   const working = live && todo.status === AGENT_TODO_STATUS.IN_PROGRESS;
   const arrived = todo.status !== first;
   const done = todo.status === AGENT_TODO_STATUS.DONE;
-  const settled = done || todo.status === AGENT_TODO_STATUS.CANCELLED;
+  const settled = done || todo.status === AGENT_TODO_STATUS.CANCELED;
 
   return (
     <li className="todo-item flex items-start gap-icon-gap" data-todo-status={todo.status}>

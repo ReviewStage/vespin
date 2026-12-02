@@ -670,8 +670,8 @@ function todoLine(todo: AgentTodos["todos"][number]): string {
       return `- [ ] ${todo.content} (in progress)`;
     case AGENT_TODO_STATUS.DONE:
       return `- [x] ${todo.content}`;
-    case AGENT_TODO_STATUS.CANCELLED:
-      return `- ${todo.content} (cancelled)`;
+    case AGENT_TODO_STATUS.CANCELED:
+      return `- ${todo.content} (canceled)`;
   }
 }
 
