@@ -168,12 +168,14 @@ export function TabStack() {
   return (
     <Stack
       activityEnabled={COVERED_SCREENS_REST}
-      // Note that a page pushed in an iPad's page column comes forward, as Mail's message does once picked, because an upright window may stand the list or the sidebar over the column, and a pick there, such as an automation's or a search result's, pushes rather than picks beside the list; a page closing leaves the columns as they stand.
-      screenListeners={{
+      // Note that a page pushed in an iPad's page column comes forward, as Mail's message does once picked, because an upright window may stand the list or the sidebar over the column, and a pick there, such as an automation's or a search result's, pushes rather than picks beside the list; a page closing leaves the columns as they stand, and so does the stack's root, whose appearing as the app opens or a place is picked reports the same start of a transition, and which put away the list just brought over it (run 46873381476).
+      screenListeners={({ navigation, route }) => ({
         transitionStart: (event) => {
-          if (!event.data.closing) showPickedPage();
+          if (event.data.closing || navigation.getState().routes[0]?.key === route.key) return;
+
+          showPickedPage();
         },
-      }}
+      })}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
         headerUserInterfaceStyle: scheme,
