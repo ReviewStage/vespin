@@ -129,18 +129,24 @@ env:
 # rows count what is viewed, as the panel's tabs do: the file GitHub holds
 # viewed (`docs/invitations.md`), and the test marked Viewed from its own
 # screen, which with it makes "Test and document it" whole, so Files
-# changed reads 2/8 viewed and Chapters 1/3 viewed.
+# changed reads 2/38 viewed and Chapters 1/3 viewed. Note that the list is
+# known by a file near its top, since the test stands below the fold, and
+# scrolled at its middle rather than through `open-row.yaml`, which on an
+# iPad drags the list column beside the page.
 - runFlow:
     file: subflows/open-row.yaml
     env:
       ROW: "Files changed.*"
 - extendedWaitUntil:
-    visible: "resend.test.ts"
+    visible: "invitations.md"
     timeout: 30000
-- runFlow:
-    file: subflows/open-row.yaml
-    env:
-      ROW: "resend.test.ts"
+- scrollUntilVisible:
+    element: "resend.test.ts"
+    direction: DOWN
+    timeout: 60000
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn: "resend.test.ts"
 - extendedWaitUntil:
     visible: ".*sends an expired invitation again.*"
     timeout: 15000
@@ -150,7 +156,7 @@ env:
 - tapOn:
     id: "BackButton"
 - extendedWaitUntil:
-    visible: "resend.ts"
+    visible: "resend.test.ts"
     timeout: 10000
 - tapOn:
     id: "BackButton"
