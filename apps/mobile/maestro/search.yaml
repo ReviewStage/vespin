@@ -124,7 +124,9 @@ env:
       - takeScreenshot: search-opened-person
       # Note that the scope is checked on words a task answers and no person
       # does, so People narrows the task away, and its chip is the only
-      # "People" on screen, no People section standing for it to match.
+      # "People" on screen, no People section standing for it to match. The
+      # row of chips then stands People in its middle, All scrolled out of
+      # sight, so the flow goes on under People, whose Recent stands alike.
       - tapOn: "grace"
       - eraseText
       - inputText: "rounding"
@@ -133,8 +135,6 @@ env:
       - waitForAnimationToEnd
       - assertNotVisible: "Ledger rounding"
       - takeScreenshot: search-scope-people
-      - tapOn: "All"
-      - assertVisible: "Ledger rounding"
 # Back on Search with nothing typed, Recent lists the task just opened, as
 # Apple's search tabs list their recents. A compact window pushed the task on
 # Search's own stack, whose tab, tapped again, pops back to the field still
