@@ -1,4 +1,4 @@
-# search-field-room.yaml -- with the keyboard up, a list's rows scroll clear of the search field iOS 26 floats on it: Search's last row found, its Start a task, is pressed and opens New task rather than standing behind the field, a drag up the rows scrolls them with the keyboard left up, and a Tasks search stands its rows the same way.
+# search-field-room.yaml -- with the keyboard up, a list's rows scroll clear of the search field iOS 26 floats on it: Search's last row found, its Start a task, is pressed and opens New task rather than standing behind the field, drags up the rows scroll them to their end with the keyboard left up, and a Tasks search stands its rows the same way.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -32,18 +32,24 @@ env:
       # The keyboard stands, its space key the sign of it.
       - assertVisible: "space"
       - takeScreenshot: search-field-room-typed
-      # A slow drag up the rows scrolls them rather than lowering the
+      # Drags up the rows scroll them to their end rather than lowering the
       # keyboard, which a drag down alone takes with it, as Mail's results do.
-      - swipe:
-          start: 50%, 45%
-          end: 50%, 28%
-          duration: 1200
+      # Note that the fixture's results outrun the room over the field, so
+      # the drags are repeated past the end, where the list stands still.
+      - repeat:
+          times: 4
+          commands:
+            - swipe:
+                start: 50%, 45%
+                end: 50%, 20%
+                duration: 800
       - waitForAnimationToEnd
       - assertVisible: "space"
       - takeScreenshot: search-field-room-scrolled
-      # Note that the last row found is pressed where it stands, so a row the
-      # field still covered took the press into the field and opened nothing:
-      # the rows scroll up to the field's top edge, not only the keyboard's.
+      # Note that the last row found is pressed where it stands, scrolled as
+      # far as the list goes, so a row the field or the keyboard still
+      # covered took the press and opened nothing: the rows scroll up to the
+      # field's top edge.
       - tapOn: "Start a task: “rounding”"
       - extendedWaitUntil:
           visible: "ada/relay"
@@ -68,8 +74,8 @@ env:
       - takeScreenshot: tasks-field-room-typed
       - swipe:
           start: 50%, 45%
-          end: 50%, 28%
-          duration: 1200
+          end: 50%, 20%
+          duration: 800
       - waitForAnimationToEnd
       - assertVisible: "space"
       - takeScreenshot: tasks-field-room-scrolled

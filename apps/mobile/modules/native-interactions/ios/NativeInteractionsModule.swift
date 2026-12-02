@@ -651,18 +651,18 @@ internal struct SideMarginsModifier: ViewModifier, Record {
 
 /// A list whose rows scroll clear of a search field floating on the keyboard, as the rows of Apple's own search tabs do: the field's room is added to the list's bottom content and indicator margins while it stands there.
 ///
-/// Note that SwiftUI insets a hosted list for the keyboard alone, its
-/// `keyboard` safe area region reaching the keyboard's top, while iOS 26
-/// stands a search tab's field, and a compact bar's integrated one, on its
-/// own glass over the keyboard, outside any safe area the hosting controller
-/// is told of. So the last rows of the results stood behind the field, and a
+/// Note that iOS 26 stands a search tab's field, and a compact bar's
+/// integrated one, on its own glass over the keyboard, outside any safe area
+/// the hosting controller is told of, and a `Host`'s list inside a
+/// react-native-screens screen was seen inset for neither, its rows scrolling
+/// on under the keyboard. So the last rows of the results stood behind the field, and a
 /// short list could not scroll them clear (STAG-7938). So the list carries a
 /// probe that, each time the keyboard settles or the list is laid out, finds
 /// its screen's search bar while its field takes the keyboard's words and, where it stands on the keyboard
-/// over the list's lower half, measures how far it reaches above the
-/// keyboard's top; that room is the list's extra bottom margin, so every row
-/// scrolls up to the field's top edge, as the keyboard's own inset brings
-/// them to the keyboard's. Nothing is measured by hand: the field's frame and
+/// over the list's lower half, measures how much of the list the field and
+/// the keyboard cover past the bottom inset it already keeps; that room is
+/// the list's extra bottom margin, so every row scrolls up to the field's top
+/// edge. Nothing is measured by hand: the field's frame and
 /// the keyboard's are UIKit's own, so the room follows any field height,
 /// text size, or keyboard. Note that iOS 26 publishes no guide for the
 /// floating field: the keyboard layout guide covers the keyboard alone, and
@@ -698,6 +698,7 @@ private struct FloatingFieldRoomProbe: UIViewRepresentable {
     view.onRoom = { next in
       if abs(next - room) > 0.5 { room = next }
     }
+    view.applied = room
     view.measure()
   }
 }
@@ -709,6 +710,10 @@ private final class FloatingFieldRoomView: UIView {
   private var keyboard: CGRect?
   /// The room last told, so a layout that changes nothing tells nothing.
   private var told: CGFloat = 0
+  /// The room the list's margins hold now, as SwiftUI last handed the probe.
+  var applied: CGFloat = 0
+  /// The bottom inset the list keeps of its own, its safe area's and any the keyboard's, read while it holds no room of ours.
+  private var base: CGFloat = 0
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -761,10 +766,11 @@ private final class FloatingFieldRoomView: UIView {
   }
 
   private func fieldRoom() -> CGFloat {
+    guard let window, let list = nearestScrollViews().first else { return 0 }
+    // Note that the list's own bottom inset is read only while it holds none of ours, so the room never counts itself.
+    if applied == 0, told == 0 { base = list.adjustedContentInset.bottom }
     // Note that the field is the screen's own search controller's, taking the keyboard's words, so a composer docked on the keyboard, which already leaves its own room under the rows (`GlassDock`), never counts.
-    guard let window, let keyboard, let list = nearestScrollViews().first, let bar = focusedSearchBar(),
-      bar.window === window
-    else { return 0 }
+    guard let keyboard, let bar = focusedSearchBar(), bar.window === window else { return 0 }
     let screen = window.windowScene?.screen ?? window.screen
     let keyboardTop = window.convert(keyboard, from: screen.coordinateSpace).minY
     let listFrame = list.convert(list.bounds, to: nil)
@@ -773,7 +779,8 @@ private final class FloatingFieldRoomView: UIView {
     let onKeyboard = fieldFrame.maxY <= keyboardTop + 1 && fieldFrame.minY < keyboardTop
     let overFoot = fieldFrame.midY > listFrame.midY && fieldFrame.minY < listFrame.maxY
     guard onKeyboard, overFoot else { return 0 }
-    return max(0, min(keyboardTop, listFrame.maxY) - fieldFrame.minY)
+    // Note that what the field and the keyboard cover is the list's height from the field's top down, less the inset the list already keeps there, so the room is right whether or not the hosting controller insets the list for the keyboard, which a `Host` inside a react-native-screens screen was seen not to (STAG-7938's run, Dec 2).
+    return max(0, listFrame.maxY - fieldFrame.minY - base)
   }
 
   /// The search bar of the search controller the probe's screen stands, while its field takes the keyboard's words; none otherwise.
