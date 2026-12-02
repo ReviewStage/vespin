@@ -545,8 +545,8 @@ function walkedAgents(
  * last press asked for while the window is still bound for its task
  * (`boundFor`), not from the one shown, because presses faster than the task
  * switch's round trip would otherwise each step from the same row; once the
- * switch lands or is refused, the window is bound elsewhere and the walk
- * steps from the agent shown again. A part of its own, so the agent shown
+ * agent asked for is shown it is let go, and once the switch is refused the
+ * window is bound elsewhere, so the walk steps from the agent shown again. A part of its own, so the agent shown
  * moving draws it and not the column.
  */
 function SidebarWalk({
@@ -562,6 +562,12 @@ function SidebarWalk({
   const boundFor = useSidebarOpen((open) => open.tasks.boundFor);
   // The agent the last step asked for, which stands as the walk's place while its task switch is under way.
   const asked = useRef<ListedAgent | undefined>(undefined);
+
+  // Note that the agent asked for is let go once it is shown, so a tab chosen afterward, on its task too, is where the next step starts.
+  useEffect(() => {
+    if (asked.current?.id === shown) asked.current = undefined;
+  }, [shown]);
+
   const pending = asked.current;
 
   const from =

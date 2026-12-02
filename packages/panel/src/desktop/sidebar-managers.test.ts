@@ -1103,3 +1103,58 @@ test("⌥↓ pressed again before a task switch lands steps on from the agent ju
     ON_TASKS.slice(1).map((agent) => agent.id),
   );
 });
+
+/** Three agents at work on one task, the newest first under Other agents. */
+const ON_ONE_TASK: readonly ListedAgent[] = ON_TASKS.map((agent) => ({
+  ...agent,
+  taskId: "0a1b2c3d-0000-4000-8000-000000000080",
+}));
+
+/** The sidebar over `ON_ONE_TASK`, each agent's tab shown as soon as it is asked for, as a tab of the open task is. */
+function OnOneTask({ asked }: { asked: string[] }): React.JSX.Element {
+  const [first] = ON_ONE_TASK;
+  const [tab, setTab] = useState(first?.id ?? "");
+  const listed = { workspaces: [WORKSPACE], workspace: WORKSPACE, listedAgents: ON_ONE_TASK };
+  const base = tasksControl(listed);
+
+  const tasks = tasksControl({
+    ...listed,
+    boundFor: first?.taskId ?? undefined,
+    mainTabs: { ...base.mainTabs, tab: agentTab(tab) },
+    onShowAgent: (_taskId, agentId) => {
+      asked.push(agentId);
+      setTab(agentId);
+    },
+  });
+
+  return drawnSidebar(sidebarProps(tasks));
+}
+
+test("after ⌥↓ lands and another agent's row is pressed, ⌥↓ steps on from the agent pressed", async () => {
+  handState({});
+  writeListedTasks({});
+  fakeActPort(fakeActPortCalls());
+  const asked: string[] = [];
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(OnOneTask, { asked }))));
+  await settleQueries();
+
+  const [first, second] = ON_ONE_TASK;
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.NEXT_TASK), "⌥↓ is offered");
+  });
+
+  const row = [
+    ...container.querySelectorAll<HTMLButtonElement>('nav[aria-label="Other agents"] button'),
+  ].find((button) => button.textContent?.includes(first?.title ?? "?"));
+
+  assert.ok(row, "the first agent's row stands");
+  act(() => row.click());
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.NEXT_TASK), "⌥↓ is offered again");
+  });
+
+  assert.deepEqual(asked, [second?.id, first?.id, second?.id]);
+});
