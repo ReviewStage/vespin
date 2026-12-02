@@ -86,6 +86,7 @@
           "apps/mobile/src/surface-open.ts",
           "apps/mobile/src/tab-",
           "packages/ui-native/src/dock-chips.tsx",
+          "packages/ui-native/src/failure-notice.tsx",
           "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
