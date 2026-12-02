@@ -291,32 +291,44 @@ simulator_booted() {
     xcrun simctl list devices | grep -F "$1" | grep -qF '(Booted)'
 }
 
+# Boots again the simulator `$1`, which went down (`boot_simulator`), hands
+# it the app where an erase took it, and warms its notification stack again,
+# since a cold notification daemon left sign-in.yaml's permission read
+# pending (STAG-8992).
+restore_simulator() {
+    echo "==> $1 went down during the link warm-up; booting it again" >&2
+    boot_simulator "$1" || return 1
+    if ! xcrun simctl get_app_container "$1" "$bundle_id" >/dev/null 2>&1; then
+        xcrun simctl install "$1" "$app" || return 1
+    fi
+    warm_notifications "$1"
+}
+
 # Answers "Open in “Vespin”?" once on the booted simulator `$1`, holding the
 # app (`run_link_consent`), whose flow's header says why: as the simulator is
 # readied, and again after each reboot and `warm_notifications`' fresh
 # install. A failure is only said, since a flow can still answer the question
 # itself. Note that where the simulator went down meanwhile, as an iPad's
 # stood shut down after a warm-up whose driver never started in six minutes,
-# and the suite then failed every flow unread (run 46893965353), it is booted
-# again (`boot_simulator`), handed the app where an erase took it, its
-# notification stack warmed again, and the question answered once more, since
-# an erase takes the answer too. Note too that a simulator still booted is
-# never booted again, so a healthy one never risks `boot_simulator`'s erase.
+# and the suite then failed every flow unread (run 46893965353), it is
+# restored (`restore_simulator`) and the question answered once more, since
+# an erase takes the answer too; where that leaves it down again, it is
+# restored once more and the question left to the first flow, so the lane
+# always goes on to its flows on a booted simulator. Note too that a
+# simulator still booted is never booted again, so a healthy one never risks
+# `boot_simulator`'s erase.
 answer_link_consent() {
     echo "==> answering the link question at $(date -u +%H:%M:%S)" >&2
     if ! run_link_consent "$1"; then
         echo "warning: the link question was not answered; the first flow to open a link answers it" >&2
     fi
     simulator_booted "$1" && return 0
-    echo "==> $1 went down during the link warm-up; booting it again" >&2
-    boot_simulator "$1" || return 1
-    if ! xcrun simctl get_app_container "$1" "$bundle_id" >/dev/null 2>&1; then
-        xcrun simctl install "$1" "$app" || return 1
-    fi
-    warm_notifications "$1" || return 1
+    restore_simulator "$1" || return 1
     if ! run_link_consent "$1"; then
         echo "warning: the link question was not answered after the boot either; the first flow to open a link answers it" >&2
     fi
+    simulator_booted "$1" && return 0
+    restore_simulator "$1"
 }
 
 # Sets the simulator `$1`'s appearance to `$2`. Note that the simulator's own
