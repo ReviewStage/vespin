@@ -105,8 +105,8 @@ const PAGE_FRAME: keyof HostedContract["taskFiles"] = "pageFrame";
 /**
  * The procedures desktop v0.45.0 calls naming no client, by resource: it
  * sends the floor's API version but predates the build naming every call
- * (#11624), so its account access, preferences, and usage counts go out
- * unnamed. They go when the floor passes 11.
+ * (#11624), so its account access, preferences, support access grant and
+ * revoke, and usage counts go out unnamed. They go when the floor passes 11.
  */
 const RELEASED_UNNAMED: ReadonlyMap<string, ReadonlySet<string>> = new Map<
   keyof HostedContract,
@@ -121,6 +121,10 @@ const RELEASED_UNNAMED: ReadonlyMap<string, ReadonlySet<string>> = new Map<
     ] satisfies readonly (keyof HostedContract["account"])[]),
   ],
   ["events", new Set(["record"] satisfies readonly (keyof HostedContract["events"])[])],
+  [
+    "supportAccess",
+    new Set(["grant", "revoke"] satisfies readonly (keyof HostedContract["supportAccess"])[]),
+  ],
 ]);
 
 /** oRPC's own code for a body past its cap, which the encoder answers as the hosted vocabulary's `request-too-large` (`errors.ts`). */
