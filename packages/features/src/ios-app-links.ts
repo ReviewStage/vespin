@@ -93,6 +93,8 @@ const IOS_ROUTE = {
   PULL_REQUEST_THREAD: "thread",
   /** A new comment on a pull request, under its own route. */
   PULL_REQUEST_COMMENT: "comment",
+  /** One file a pull request changes, its diff, under its own route, the file named by its path in the query. */
+  PULL_REQUEST_FILE: "file",
   /** A person's page in the workspace the phone works in. */
   PERSON: "/tasks/person",
   /** One thread of a Manager's chat, by the message it hangs on, under its agent's route. */
@@ -335,17 +337,36 @@ export function iosPullRequestCommentRoute(pullRequest: {
   return `${iosRepositoryPullRequestRoute(pullRequest)}/${IOS_ROUTE.PULL_REQUEST_COMMENT}`;
 }
 
+/** The query a pull request's file's route names the file by. */
+const IOS_PULL_REQUEST_FILE_PARAM = "path";
+
+/** The app's route for one file a pull request changes, its diff, by the pull request's workspace, repository, and number, and the file's path. */
+export function iosPullRequestFileRoute(
+  pullRequest: {
+    readonly workspaceId: string;
+    readonly repository: string;
+    readonly number: number;
+  },
+  path: string,
+): string {
+  const query = new URLSearchParams({ [IOS_PULL_REQUEST_FILE_PARAM]: path });
+
+  return `${iosRepositoryPullRequestRoute(pullRequest)}/${IOS_ROUTE.PULL_REQUEST_FILE}?${query}`;
+}
+
 /**
  * The tabs whose stacks the app's pages are pushed onto, each mounting the
  * thread, task, and agent screens in a route group of its own name
- * (`(inbox)`, `(tasks)`, `(search)`, `(automations)`), so one tab's link can
- * open on another's stack.
+ * (`(inbox)`, `(tasks)`, `(search)`, `(automations)`, `(dms)`), so one tab's
+ * link can open on another's stack.
  */
 export const IOS_TAB = {
   INBOX: "inbox",
   TASKS: "tasks",
   SEARCH: "search",
   AUTOMATIONS: "automations",
+  /** DMs, the reader's Managers and agents, one conversation each. */
+  DMS: "dms",
 } as const;
 
 export type IosTab = (typeof IOS_TAB)[keyof typeof IOS_TAB];

@@ -16,6 +16,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { TASK_STATUS_TONE } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import type { WorkspaceMachine } from "@repo/features/workspace-wire";
+import { fileTypeAsset } from "./file-type-look.js";
 import { type Glyph, runsOnGlyph } from "./glyph.js";
 import type { PictureRef } from "./picture-source.js";
 import { STATUS_MARK_SYMBOL } from "./status-mark-model.js";
@@ -46,6 +47,8 @@ export const CHIP_MARK = {
   APP_ICON: "app-icon",
   /** A machine's device glyph wearing the dot of whether it is online, as the panel's machine chip leads. */
   MACHINE: "machine",
+  /** A file's type icon in its ink, as the window's file tree draws it. */
+  FILE: "file",
 } as const;
 
 /** What a chip leads with for the entity it names, where the app holds it. */
@@ -78,7 +81,9 @@ export type ChipMark =
       /** Its icon as a Mac posted it or a call kept it; none where the app holds neither. */
       readonly icon: PictureRef | undefined;
     }
-  | { readonly kind: typeof CHIP_MARK.MACHINE; readonly glyph: Glyph; readonly tone: StatusTone };
+  | { readonly kind: typeof CHIP_MARK.MACHINE; readonly glyph: Glyph; readonly tone: StatusTone }
+  /** The asset catalog's name of the file's type icon (`fileTypeAsset`). */
+  | { readonly kind: typeof CHIP_MARK.FILE; readonly asset: string };
 
 /** An entity's mark by what the app holds of it; none where it holds nothing, which leaves the chip its kind's glyph. */
 export type ChipMarkOf = (entity: Entity) => ChipMark | undefined;
@@ -160,7 +165,8 @@ export function entityFound(entity: Entity, foundTaskId: string | undefined): En
  * (or a version of its description) its status ring in its tone, a Manager
  * its face, any other agent its harness's mark, a person their face, a workspace its tile, a
  * link its provider's mark (`linkMark`), an MCP server or one of its tools its
- * provider's mark, the app our own Keel mark, and an app on a Mac its own
+ * provider's mark, a file its type's icon in its ink, the app our own Keel
+ * mark, and an app on a Mac its own
  * icon, as a Mac posted it, else as the reader's own Macs answer when
  * asked (`AppIconAskProvider`). Every other kind, and any the app holds
  * nothing of, keeps its kind's own glyph.
@@ -189,6 +195,8 @@ export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | unde
 
     case ENTITY_KIND.LINK:
       return linkMark(entity);
+    case ENTITY_KIND.FILE:
+      return { kind: CHIP_MARK.FILE, asset: fileTypeAsset(entity.path) };
     case ENTITY_KIND.SERVER:
     case ENTITY_KIND.TOOL:
       return { kind: CHIP_MARK.PROVIDER, provider: entity.provider };

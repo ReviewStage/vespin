@@ -17,6 +17,7 @@ import { MESSAGE_AUTHOR, MESSAGE_CHANNEL, MESSAGE_ROLE, START_LINE_BRIEF } from 
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
+  CALL_GROUP_PLACE,
   CALL_STANDING,
   CARD_LEAD,
   chatCardPictures,
@@ -1530,6 +1531,112 @@ describe("a call about another agent", () => {
   });
 });
 
+describe("a call that posted an ask", () => {
+  const ASK = { type: "decide", options: [{ label: "7 days" }, { label: "14 days" }] };
+
+  /** A post on the thread `key`, item `item`, asking `ask` where given. */
+  const post = (callId: string, key: string, item: string, ask?: typeof ASK) => ({
+    type: "tool-post_thread",
+    toolCallId: callId,
+    state: "output-available",
+    input:
+      ask === undefined ? { key, body: "Invite expiry?" } : { key, body: "Invite expiry?", ask },
+    output: { status: "accepted", thread: { key, id: item }, open: [] },
+  });
+
+  /** A finished turn of `parts`, which folds its run of calls. */
+  const turn = (id: string, parts: readonly ReturnType<typeof post>[]) => ({
+    id,
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts,
+    finishedAt: 1,
+  });
+
+  const LATER = {
+    id: "later",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [{ type: "text", text: "Posted." }],
+  };
+
+  /** The items of `messages` read with `item-1` and `item-2` asking the reader and `toggles`. */
+  const itemsOf = (
+    messages: Parameters<typeof transcriptItems>[0],
+    toggles: TranscriptToggles = NO_TOGGLES,
+  ) =>
+    transcriptItems(messages, {
+      writing: false,
+      readerId: undefined,
+      toggles,
+      now: 2,
+      pullRequests: [],
+      placeAddress: (place) => JSON.stringify(place),
+      askingThreads: new Set(["item-1", "item-2"]),
+    });
+
+  /** The calls the items draw as the ask they posted. */
+  const askCards = (items: readonly TranscriptItem[]) =>
+    items.flatMap((item) =>
+      item.kind === TRANSCRIPT_ITEM.CALL && item.postsAsk ? [item.callId] : [],
+    );
+
+  it("draws, for each thread, the newest call that posted an ask on it as the ask, never a post asking nothing", () => {
+    const items = itemsOf([
+      turn("work", [
+        post("first-ask", "invite-ttl", "item-1", ASK),
+        post("second-ask", "invite-ttl", "item-1", ASK),
+        post("note", "invite-ttl", "item-1"),
+        post("other-ask", "limits", "item-2", ASK),
+        post("plain", "copy", "item-3"),
+      ]),
+      LATER,
+    ]);
+
+    expect(askCards(items).toSorted()).toEqual(["other-ask", "second-ask"]);
+  });
+
+  it("stands a finished turn's fold open where a call in it posted an ask still waiting on the reader", () => {
+    const items = itemsOf([
+      turn("work", [post("note", "copy", "item-3"), post("ask", "invite-ttl", "item-1", ASK)]),
+      LATER,
+    ]);
+
+    expect(askCards(items)).toEqual(["ask"]);
+  });
+
+  it("stands the ask's card apart from its step's card, which closes before it", () => {
+    const items = itemsOf([
+      turn("work", [post("note", "copy", "item-3"), post("ask", "invite-ttl", "item-1", ASK)]),
+      LATER,
+    ]);
+
+    const call = (callId: string) =>
+      items.find((item) => item.kind === TRANSCRIPT_ITEM.CALL && item.callId === callId);
+
+    expect(call("note")?.group).toBeDefined();
+    expect(call("ask")?.group).toBeUndefined();
+  });
+
+  it("never hands an ask to an older call where the reader folded away the newer one", () => {
+    const messages = [
+      turn("first", [
+        post("note-1", "copy", "item-3"),
+        post("old-ask", "invite-ttl", "item-1", ASK),
+      ]),
+      turn("second", [
+        post("note-2", "copy", "item-3"),
+        post("new-ask", "invite-ttl", "item-1", ASK),
+      ]),
+      LATER,
+    ];
+
+    const opened = itemsOf(messages);
+    const folded = itemsOf(messages, pressed(NO_TOGGLES, opened, TRANSCRIPT_ITEM.FOLD, 1));
+
+    expect(askCards(opened)).toEqual(["new-ask"]);
+    expect(askCards(folded)).toEqual([]);
+  });
+});
+
 describe("a call whose answer its page carried cut", () => {
   const CUT = { messageId: "work", index: 0, bytes: 2048, head: "first lines", tail: "last lines" };
 
@@ -1691,6 +1798,198 @@ describe("what the agent thought", () => {
       expect(openCuts(items)).toEqual(asks ? [CUT] : []);
     },
   );
+});
+
+describe("a step's card", () => {
+  const READING = { writing: false, readerId: undefined, now: 2, pullRequests: [] };
+
+  const LOOK = {
+    type: "tool-lookup",
+    toolCallId: "look",
+    state: "output-available",
+    input: { q: "x" },
+    output: "found",
+  };
+
+  // A thought alone before the agent's words, a run of calls with a thought between them, then words and one call alone.
+  const WORK = {
+    id: "work",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [
+      { type: "reasoning", text: "Plan the read." },
+      { type: "text", text: "Looking." },
+      LOOK,
+      { type: "reasoning", text: "The schema has no expiry column." },
+      { ...LOOK, toolCallId: "look-again" },
+      { type: "text", text: "Found it." },
+      { ...LOOK, toolCallId: "look-last" },
+    ],
+    finishedAt: 1,
+  } as const;
+
+  /** Each item's kind and where it stands in its card. */
+  const carded = (items: readonly TranscriptItem[]) =>
+    items.map((item) => [item.kind, item.group?.place, item.group?.depth]);
+
+  it("holds each step's calls and what its open fold holds, never a thought alone or the agent's words", () => {
+    const closed = transcriptItems([WORK], { ...READING, toggles: NO_TOGGLES });
+
+    expect(carded(closed)).toEqual([
+      [TRANSCRIPT_ITEM.THOUGHT, undefined, undefined],
+      [TRANSCRIPT_ITEM.WORDS, undefined, undefined],
+      [TRANSCRIPT_ITEM.FOLD, CALL_GROUP_PLACE.ALONE, 0],
+      [TRANSCRIPT_ITEM.WORDS, undefined, undefined],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.ALONE, 0],
+    ]);
+
+    const opened = transcriptItems([WORK], {
+      ...READING,
+      toggles: pressed(NO_TOGGLES, closed, TRANSCRIPT_ITEM.FOLD),
+    });
+
+    // Note that the rows the fold holds stand in its card, a step further in than the card itself.
+    expect(carded(opened)).toEqual([
+      [TRANSCRIPT_ITEM.THOUGHT, undefined, undefined],
+      [TRANSCRIPT_ITEM.WORDS, undefined, undefined],
+      [TRANSCRIPT_ITEM.FOLD, CALL_GROUP_PLACE.FIRST, 0],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.MIDDLE, 0],
+      [TRANSCRIPT_ITEM.THOUGHT, CALL_GROUP_PLACE.MIDDLE, 0],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.LAST, 0],
+      [TRANSCRIPT_ITEM.WORDS, undefined, undefined],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.ALONE, 0],
+    ]);
+  });
+
+  // One run of four calls: one that answered, one the turn's stop settled with no answer, a worker the plan's limit cut off, and a worker that was canceled.
+  const SETTLED = {
+    id: "settled",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [
+      LOOK,
+      {
+        ...LOOK,
+        toolCallId: "stopped",
+        output: { status: "unknown", reason: "The turn was canceled before the call answered." },
+      },
+      {
+        type: "tool-delegate",
+        toolCallId: "limited",
+        state: "output-available",
+        input: { task: "List the columns." },
+        output: { usageLimit: { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: null } },
+      },
+      {
+        type: "tool-delegate",
+        toolCallId: "canceled",
+        state: "output-available",
+        input: { task: "Count the rows." },
+        output: { status: "started" },
+      },
+    ],
+    finishedAt: 1,
+  } as const;
+
+  const SETTLED_READING = {
+    ...READING,
+    workers: new Map([
+      [
+        "canceled",
+        {
+          callId: "canceled",
+          status: AGENT_STATUS.CANCELED,
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          startedAt: 1,
+        },
+      ],
+    ]),
+  };
+
+  /** The run's rows, its fold opened. */
+  const settledRows = () => {
+    const closed = transcriptItems([SETTLED], { ...SETTLED_READING, toggles: NO_TOGGLES });
+
+    return transcriptItems([SETTLED], {
+      ...SETTLED_READING,
+      toggles: pressed(NO_TOGGLES, closed, TRANSCRIPT_ITEM.FOLD),
+    });
+  };
+
+  it("checks only a call that ended well, never one settled with no answer, cut off by the limit, or canceled", () => {
+    const checks = settledRows().flatMap((item) =>
+      item.kind === TRANSCRIPT_ITEM.CALL || item.kind === TRANSCRIPT_ITEM.WORKER
+        ? [[item.callId, item.checked]]
+        : [],
+    );
+
+    expect(checks).toEqual([
+      ["look", true],
+      ["stopped", false],
+      ["limited", false],
+      ["canceled", false],
+    ]);
+  });
+
+  it("closes before a notice an open fold holds, which stands at the margin", () => {
+    expect(carded(settledRows())).toEqual([
+      [TRANSCRIPT_ITEM.FOLD, CALL_GROUP_PLACE.FIRST, 0],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.MIDDLE, 0],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.MIDDLE, 0],
+      [TRANSCRIPT_ITEM.WORKER, CALL_GROUP_PLACE.LAST, 0],
+      [TRANSCRIPT_ITEM.NOTICE, undefined, undefined],
+      [TRANSCRIPT_ITEM.WORKER, CALL_GROUP_PLACE.ALONE, 1],
+    ]);
+  });
+
+  it("closes before a pull request an open fold holds, which stands as its own card", () => {
+    const opened = {
+      id: "opened",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        LOOK,
+        {
+          type: "tool-open_pull_request",
+          toolCallId: "pull",
+          state: "output-available",
+          input: { title: "Resend an expired invite" },
+          output: { number: 131, url: "https://github.com/ada/relay/pull/131" },
+        },
+        { ...LOOK, toolCallId: "look-after" },
+      ],
+      finishedAt: 1,
+    } as const;
+
+    const closed = transcriptItems([opened], { ...READING, toggles: NO_TOGGLES });
+
+    const unfolded = transcriptItems([opened], {
+      ...READING,
+      toggles: pressed(NO_TOGGLES, closed, TRANSCRIPT_ITEM.FOLD),
+    });
+
+    // Note that the rows after it are still the fold's, so their card stands a step further in.
+    expect(carded(unfolded)).toEqual([
+      [TRANSCRIPT_ITEM.FOLD, CALL_GROUP_PLACE.FIRST, 0],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.LAST, 0],
+      [TRANSCRIPT_ITEM.PULL_REQUEST, undefined, undefined],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.ALONE, 1],
+    ]);
+  });
+
+  it("closes on a call waiting on the reader, whose answer stands in a card of its own after it", () => {
+    const items = transcriptItems([WORK], {
+      ...READING,
+      toggles: NO_TOGGLES,
+      waitingCalls: new Set(["look"]),
+    });
+
+    expect(carded(items).slice(2, 6)).toEqual([
+      [TRANSCRIPT_ITEM.FOLD, CALL_GROUP_PLACE.FIRST, 0],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.LAST, 0],
+      // Note that the rows after it are still the fold's, so their card stands a step further in.
+      [TRANSCRIPT_ITEM.THOUGHT, CALL_GROUP_PLACE.FIRST, 1],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.LAST, 1],
+    ]);
+  });
 });
 
 describe("rowsNear", () => {

@@ -79,6 +79,39 @@ interface PressedAt {
   readonly y: number;
 }
 
+/** What the description's words as read tell of the room they stand in on the page, which the field taking their place keeps as it comes to stand. */
+export interface DescriptionRoom {
+  /** The blocks drawn now, by their Markdown. */
+  readonly drawn: (blocks: readonly string[]) => void;
+  /** A block's row laid out, by its Markdown, and how tall it stands in the page's list (`WordsRow`'s `onRoom`). */
+  readonly laid: (block: string, room: number) => void;
+}
+
+/** The room the blocks drawn now stand in, kept by each block's Markdown while the section stands, so a block laid out before an edit, and scrolled out of sight since, still counts. */
+interface KeptRoom extends DescriptionRoom {
+  /** The room the blocks drawn now stand in together, of those laid out. */
+  readonly total: () => number;
+}
+
+/** A section's kept room, before any block is laid out. */
+function roomMade(): KeptRoom {
+  const rooms = new Map<string, number>();
+  let shown: readonly string[] = [];
+
+  return {
+    drawn: (blocks) => {
+      shown = blocks;
+      const kept = new Set(blocks);
+
+      for (const block of rooms.keys()) if (!kept.has(block)) rooms.delete(block);
+    },
+    laid: (block, room) => {
+      rooms.set(block, room);
+    },
+    total: () => shown.reduce((sum, block) => sum + (rooms.get(block) ?? 0), 0),
+  };
+}
+
 /** The description edited in place, as the page draws it. */
 export interface InlineDescription {
   /** Whether the words stand as the field, the caret in them; read otherwise. */
@@ -92,6 +125,10 @@ export interface InlineDescription {
   readonly field: RefObject<DocumentFieldHandle | null>;
   /** Where the field takes the keyboard as it comes to stand: where the press landed, or the words' start. */
   readonly opensAt: DocumentFieldOpening | undefined;
+  /** What the words as read tell of the room they stand in, while they are read. */
+  readonly room: DescriptionRoom;
+  /** The room the field's row keeps while the words are edited: the room the words as read stood in, so the page never shrinks under the reader; none where none was laid out. */
+  readonly fieldRoom: number | undefined;
   readonly draft: string;
   readonly onChange: (words: string) => void;
   /** Whether the field takes keys: not while a save it waits on is out. */
@@ -200,6 +237,8 @@ export function useInlineDescription(
   const live = useRef(editor);
   const field = useRef<DocumentFieldHandle | null>(null);
   const [opening, setOpening] = useState<DocumentFieldOpening | undefined>(undefined);
+  const [room] = useState(roomMade);
+  const [fieldRoom, setFieldRoom] = useState<number | undefined>(undefined);
   // Whether the page still stands, so a Try again after it went sends nothing it no longer holds.
   const standing = useRef(true);
 
@@ -357,6 +396,8 @@ export function useInlineDescription(
     if (editing) return;
     // Note that the field takes the keyboard itself once it stands, where the press landed, so nothing here waits on it.
     setOpening(at ?? OPENS_AT_START);
+    // Note that the field's row keeps the room the read rows stood in, since the field lays out its words only once it stands, and a list that lost their height at once could stand at its top with the field's row below the screen, never built, so never taking the keyboard. Blank words stand as their prompt, no read rows, so the room kept from words cleared since holds nothing of them.
+    setFieldRoom(body.trim() === "" ? undefined : room.total() || undefined);
     // Note that the field opens on the words as the page last read them, the base its saves are laid against.
     update(editorOpened(body));
     setEditing(true);
@@ -401,6 +442,8 @@ export function useInlineDescription(
     },
     field,
     opensAt: opening,
+    room,
+    fieldRoom,
     draft: editor.draft,
     onChange: (words) => update(editorTyped(live.current, words)),
     editable: editor.sending === undefined || !editor.closing,

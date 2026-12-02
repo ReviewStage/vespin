@@ -3,7 +3,7 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
-import { askHeadWords, INBOX_BOX_WORDS, RESOLVE } from "@repo/features/inbox-ask-words";
+import { askHeadWords, RESOLVE } from "@repo/features/inbox-ask-words";
 import { INBOX_PREVIEW_TAIL, type InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_ENTRY,
@@ -33,7 +33,7 @@ import {
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import { INBOX_ASK, INBOX_STATUS, type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
+import { INBOX_STATUS, type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
@@ -62,6 +62,7 @@ import { type ShownHolds, shownHolds } from "@repo/features/shown-replies-model"
 import { ACT_KIND } from "@repo/host/acts";
 import { selectManagerChat, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
+  ASK_GLYPH,
   type ChatCardPicture,
   chatCardPictures,
   FEED_FOOT,
@@ -75,7 +76,6 @@ import {
   feedCardBody,
   feedFootOf,
   GLYPH,
-  type Glyph,
   type ListScopes,
   type MarkdownWordPicture,
   type MessageReminded,
@@ -115,6 +115,7 @@ import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
   heldChatAsk,
   openAskMedia,
+  REPLY_WORDS,
   type RowFiles,
   type RowMessageLinks,
   rowItem,
@@ -133,21 +134,11 @@ const UNNAMED_MANAGER = "Manager";
 /** What an agent is called where the task list does not hold it. */
 const UNLISTED_AGENT = "Agent";
 
-/** What a card's reply press says while no ask waits on the reader, as the box it opens asks. */
-const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
-
 /** What a card says of an agent the reader started that failed, after its name. */
 const FAILED_WORDS = "failed";
 
 /** What a mark that did not go says. */
 const MARK_REFUSED = "The thread wasn't marked.";
-
-/** Each ask's glyph on a card's reply press, as its row's line wears it. */
-const ASK_GLYPH = {
-  [INBOX_ASK.DECIDE]: GLYPH.DECIDE,
-  [INBOX_ASK.DO]: GLYPH.DO,
-  [INBOX_ASK.ANSWER]: GLYPH.ANSWER,
-} as const satisfies Record<InboxAsk["type"], Glyph>;
 
 /** What a card's foot stands for: the thread's open ask waiting on the reader, or a reply. */
 type FootAsk = InboxAsk | undefined;

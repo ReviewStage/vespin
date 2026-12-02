@@ -4,6 +4,8 @@ export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
+export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
+
 export { ArchivedBar, ArchivedNote } from "./agent-end.js";
 
 export {
@@ -11,11 +13,13 @@ export {
   type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
+  ASK_GLYPH,
   type AskAct,
   AskActs,
   AskNote,
   type AskResolve,
   type AskStep,
+  OpenAskCard,
   ResolvableAsk,
   StepList,
 } from "./ask-card.js";
@@ -137,6 +141,8 @@ export {
   type ThreadComment,
   ThreadRow,
 } from "./conversation-rows.js";
+
+export { DiffView } from "./diff-view.js";
 
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
@@ -276,6 +282,8 @@ export {
   writeSent,
   writeSettled,
 } from "./latest-writes-model.js";
+
+export { changesSubtitle } from "./line-counts.js";
 
 export {
   ListRow,
@@ -625,6 +633,7 @@ export {
   WORDS_EDGE,
   type WordsEdge,
   WordsRow,
+  WordsRowSkeleton,
 } from "./task-rows.js";
 
 export {

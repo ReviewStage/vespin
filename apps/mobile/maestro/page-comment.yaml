@@ -93,13 +93,18 @@ env:
 # The words commented on now stand tinted in the page. A tap elsewhere in
 # the same paragraph, on the first word of its second line, opens nothing,
 # since a thread on words opens from those words alone.
+# Note that a phone presses the paragraph at a point of its own, its second
+# line's start, rather than of the window, because the folded Duo stands the
+# paragraph higher, and the window's point there fell on "Invites" itself and
+# opened its thread (#11984's run 46815630458, light and dark).
 - takeScreenshot: page-comment-marked
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - tapOn:
-          point: "8%,31%"
+          text: "Invites sent in the staging workspace.*"
+          point: "4%,80%"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}

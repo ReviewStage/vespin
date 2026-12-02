@@ -20,6 +20,7 @@ import {
 import { useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
+import { useDmsBadge } from "../agents/use-dms.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
@@ -40,6 +41,7 @@ const SIDEBAR_PLACE = {
   CALL: "place-call",
   SEARCH: "place-search",
   INBOX: "place-inbox",
+  DMS: "place-dms",
   TASKS: "place-tasks",
   AUTOMATIONS: "place-automations",
 } as const;
@@ -51,6 +53,7 @@ const PLACE_WORDS = {
   [SIDEBAR_PLACE.CALL]: "Call",
   [SIDEBAR_PLACE.SEARCH]: "Search",
   [SIDEBAR_PLACE.INBOX]: "Activity",
+  [SIDEBAR_PLACE.DMS]: "DMs",
   [SIDEBAR_PLACE.TASKS]: "Tasks",
   [SIDEBAR_PLACE.AUTOMATIONS]: "Automations",
 } as const satisfies Record<SidebarPlace, string>;
@@ -81,6 +84,7 @@ const TAB_PLACE = {
   [IOS_TAB.TASKS]: SIDEBAR_PLACE.TASKS,
   [IOS_TAB.AUTOMATIONS]: SIDEBAR_PLACE.AUTOMATIONS,
   [IOS_TAB.SEARCH]: SIDEBAR_PLACE.SEARCH,
+  [IOS_TAB.DMS]: SIDEBAR_PLACE.DMS,
 } as const satisfies Record<IosTab, SidebarPlace>;
 
 /**
@@ -115,7 +119,7 @@ function useSidebarHere(): string | undefined {
  * switcher heading it, its menu holding the workspaces, Manage, and the
  * account's Settings; then the call
  * standing, while one does; its places (Search, the Inbox with what waits
- * on the reader, Tasks, and Automations); then the tasks, as the Tasks list draws them, read once above the
+ * on the reader, DMs with its unread conversations, Tasks, and Automations); then the tasks, as the Tasks list draws them, read once above the
  * split view (`useSidebarTasks`); the place or task in front standing
  * selected (`useSidebarHere`). Its list is the system's sidebar list, so it
  * keeps the system's selection, keyboard focus, arrow keys and pointer
@@ -127,6 +131,7 @@ export function AppSidebarPane() {
   const switcher = useWorkspaceSwitcher();
   const inboxShown = useInboxShown();
   const waiting = useInboxTabBadge();
+  const unreadDms = useDmsBadge();
   const tasks = useSidebarTasks();
   const here = useSidebarHere();
   const call = useStandingCallCard();
@@ -144,13 +149,13 @@ export function AppSidebarPane() {
         return router.navigate("/search");
       case SIDEBAR_PLACE.INBOX:
         return router.navigate("/inbox");
+      case SIDEBAR_PLACE.DMS:
+        return router.navigate("/dms");
       case SIDEBAR_PLACE.TASKS:
         return router.navigate(SPLIT_TAB.TASKS);
       case SIDEBAR_PLACE.AUTOMATIONS:
         return router.navigate("/automations");
     }
-
-    if (tasks?.opens(id) === true) return;
 
     // Note that a task opens beside the sidebar on Tasks, picked through Tasks' root as its list column picks it, or opening Tasks on it from another place.
     pickTask(id);
@@ -184,6 +189,13 @@ export function AppSidebarPane() {
                 count={waiting}
               />
             ) : null}
+            {/* Note that DMs counts its conversations that read unread, as the iPhone's tab does. */}
+            <PlaceRow
+              id={SIDEBAR_PLACE.DMS}
+              symbol={GLYPH.DMS}
+              label={PLACE_WORDS[SIDEBAR_PLACE.DMS]}
+              count={unreadDms}
+            />
             <PlaceRow
               id={SIDEBAR_PLACE.TASKS}
               symbol={GLYPH.TASK}
