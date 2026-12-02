@@ -11,6 +11,12 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
+# Note that the launch is waited out by the Inbox's first row before the row
+# is scrolled to, since a phone's scroll starts at once and read SpringBoard
+# on a loaded runner (scripts/maestro-launch-waits.mjs).
+- extendedWaitUntil:
+    visible: "Verify the digest's sender domain"
+    timeout: 30000
 - runFlow:
     file: subflows/open-row.yaml
     env:
