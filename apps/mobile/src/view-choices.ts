@@ -128,6 +128,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   const own = workspaceId === undefined ? undefined : pendingViewChoice(pending, key, workspaceId);
 
   // Note that the choice is drawn at once, let go at once where refused, and where kept, once the read the client holds carries it or moves, read from the client as the answer lands rather than from this draw's rows.
+  // Note that a choice is a value set whole, the same whatever stood before it, so one made over choices the phone kept is sent at once, as any is; an act read off the choice standing waits for the service's answer (`answered`).
   const choose = (value: ViewChoiceValue<Key> | null): Promise<boolean> => {
     if (workspaceId === undefined || accountId === undefined) return Promise.resolve(false);
 
