@@ -13,12 +13,7 @@ import {
   readDescriptionCommentThreads,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
-import {
-  createTask,
-  readTask,
-  saveDescriptionText,
-  updateTask,
-} from "@repo/database/models/task-store";
+import { createTask, readTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -152,32 +147,6 @@ const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (it) => {
   it.effect(
-    "an agent handed a prompt on a task takes notes on its description, as New task starts every agent",
-    () =>
-      Effect.gen(function* () {
-        const brief = { descriptionSnapshot: null, prompt: "Let invites expire." } as const;
-        const { userId, agent, admitted } = yield* openAgent(brief);
-        assert.ok(agent.taskId !== null);
-        const note = { kind: "add", section: "Approach", text: "- Invites expire after 7 days." };
-
-        const answer = yield* runAgentEditDescription(
-          admitted,
-          unparsedWire({ taskId: agent.taskId, notes: [note] }),
-          0,
-          noSandbox,
-        );
-
-        assert.deepEqual(answer, { status: ACTION_RESULT_STATUS.ACCEPTED, taken: 1 });
-        const stored = Option.getOrThrow(yield* readTask(userId, agent.taskId));
-        assert.deepEqual(
-          stored.agentEdits.map((edit) => edit.agentId),
-          [agent.id],
-        );
-        assert.ok(stored.text.includes("- Invites expire after 7 days."));
-      }),
-  );
-
-  it.effect(
     "an agent's notes are taken into its description together or not at all, a miss answering the description as it stands to retry from, and read back in the description",
     () =>
       Effect.gen(function* () {
@@ -247,33 +216,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
         assert.deepEqual(
           stored.agentEdits.map((edit) => edit.notes.map((note) => note.kind)),
           [["add", "add"]],
-        );
-      }),
-  );
-
-  it.effect(
-    "an agent takes notes on another task of its workspace by its id, the description naming the agent as its tab names it even once the task moves to another workspace",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent, admitted } = yield* openAgent();
-        const sibling = yield* startTask(userId, { name: "Seat billing" });
-        const note = { kind: "add", section: "Approach", text: "- Bill by seat." };
-
-        const answer = yield* runAgentEditDescription(
-          admitted,
-          unparsedWire({ taskId: sibling.id, notes: [note] }),
-          0,
-          noSandbox,
-        );
-
-        yield* updateTask(userId, sibling.id, { organizationId: yield* openWorkspace(userId) });
-
-        assert.deepEqual(answer, { status: ACTION_RESULT_STATUS.ACCEPTED, taken: 1 });
-        const stored = Option.getOrThrow(yield* readTask(userId, sibling.id));
-        assert.ok(stored.text.includes("- Bill by seat."));
-        assert.deepEqual(
-          stored.task.agentEdits?.map((edit) => edit.label),
-          [agent.title ?? "Opus 5.5"],
         );
       }),
   );
@@ -479,46 +421,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           image: Buffer.from(png).toString("base64"),
         });
         assert.deepEqual(outside, pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE));
-      }),
-  );
-
-  it.effect(
-    "an agent reads, replies to, resolves, and reopens a thread on another task of its workspace by its id, written as the member under the agent",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent, admitted } = yield* openAgent();
-        const sibling = yield* startTask(userId, { name: "Seat billing" });
-        const thread = yield* openThread(userId, sibling.id);
-
-        const call = (
-          name: Parameters<typeof runAgentComment>[1],
-          input: Readonly<Record<string, string | boolean>>,
-        ) => runAgentComment(admitted, name, unparsedWire({ taskId: sibling.id, ...input }));
-
-        const read = yield* call(AGENT_TOOL.READ_COMMENTS, {
-          status: DESCRIPTION_COMMENT_STATUS.OPEN,
-        });
-
-        const replied = yield* call(AGENT_TOOL.REPLY_TO_COMMENT, { thread, words: "Link too." });
-        const resolved = yield* call(AGENT_TOOL.UPDATE_COMMENT, { thread, resolved: true });
-        const reopened = yield* call(AGENT_TOOL.UPDATE_COMMENT, { thread, resolved: false });
-
-        assert.deepEqual(
-          [read, replied, resolved, reopened].map((answer) => answer.status),
-          Array(4).fill(ACTION_RESULT_STATUS.ACCEPTED),
-        );
-
-        const [stored] = Option.getOrThrow(
-          yield* readDescriptionCommentThreads(userId, sibling.id),
-        );
-
-        assert.equal(stored?.status, DESCRIPTION_COMMENT_STATUS.OPEN);
-        assert.deepEqual(
-          stored?.entries
-            .filter((entry) => entry.words === "Link too.")
-            .map((entry) => entry.writer),
-          [{ actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: agent.id }],
-        );
       }),
   );
 

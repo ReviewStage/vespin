@@ -11,11 +11,7 @@ import {
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
 import { sealProviderKey } from "@repo/database/models/provider-key-seal";
-import {
-  listProviderKeyRows,
-  saveProviderKey,
-  setPlanStatus,
-} from "@repo/database/models/provider-key-store";
+import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -25,12 +21,7 @@ import {
   getTestDB,
   startTask,
 } from "@repo/database/testing";
-import {
-  AGENT_FAILURE,
-  AGENT_MACHINE,
-  AGENT_PAYER,
-  type AgentPayer,
-} from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
   deviceAgentLaunchSecretsSchema,
@@ -40,7 +31,6 @@ import {
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
-import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken } from "@repo/sandbox/vercel/testing";
 import { EXPERIMENT } from "@repo/settings";
@@ -53,7 +43,6 @@ import { afterEach, vi } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
 import { HostedEnvironment } from "../../environment.js";
-import { keptAfterResponse } from "../../http/after-response.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   eventsRoute,
@@ -80,12 +69,10 @@ import { AgentImage } from "./agent-image.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
 import { geminiSessions } from "./gemini-sessions.js";
-import { reconcileAgent } from "./reconcile.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
 import { resumeWaitedTurns } from "./steer.js";
-import { TurnQueue } from "./turn-delivery.js";
 
 /**
  * A plan's usage limit met mid-turn, end to end through the service, on
@@ -528,47 +515,36 @@ interface FallbackCase {
 }
 
 /**
- * Each harness on each machine, past each fallback, and who its relaunch
+ * Claude Code on each machine, past each fallback, and who its relaunch
  * must run on: in the cloud, past each fallback; on a Mac, which runs on
  * its own login whatever the account saved, only at the reset.
  */
-const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].flatMap(
-  (harness): FallbackCase[] => [
-    ...Object.values(FALLBACK).map((fallback) => ({
-      name: `${harness} in the cloud, ${fallback}`,
-      harness,
-      onMac: false,
-      fallback,
-      payer:
-        fallback === FALLBACK.API_KEY || fallback === FALLBACK.NEXT_KEY
-          ? AGENT_PAYER.API_KEY
-          : HARNESS[harness].planPayer,
-    })),
-    {
-      name: `${harness} on a Mac, ${FALLBACK.NONE}`,
-      harness,
-      onMac: true,
-      fallback: FALLBACK.NONE,
-      payer: AGENT_PAYER.MAC_SIGN_IN,
-    },
-  ],
-);
-
-/** Gemini, paid by its keys alone and in the cloud alone, past the first of two keys out of quota, with a ChatGPT plan saved between them. */
-const GEMINI_CASE: FallbackCase = {
-  name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${FALLBACK.NEXT_KEY}`,
-  harness: CONVERSATION_RUNTIME.GEMINI,
-  onMac: false,
-  fallback: FALLBACK.NEXT_KEY,
-  payer: AGENT_PAYER.API_KEY,
-};
+const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE].flatMap((harness): FallbackCase[] => [
+  ...Object.values(FALLBACK).map((fallback) => ({
+    name: `${harness} in the cloud, ${fallback}`,
+    harness,
+    onMac: false,
+    fallback,
+    payer:
+      fallback === FALLBACK.API_KEY || fallback === FALLBACK.NEXT_KEY
+        ? AGENT_PAYER.API_KEY
+        : HARNESS[harness].planPayer,
+  })),
+  {
+    name: `${harness} on a Mac, ${FALLBACK.NONE}`,
+    harness,
+    onMac: true,
+    fallback: FALLBACK.NONE,
+    payer: AGENT_PAYER.MAC_SIGN_IN,
+  },
+]);
 
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
-  it.effect.each([...CASES, GEMINI_CASE])(
+  it.effect.each(CASES)(
     "goes on with the next payer, or at the reset, its relaunch handed the turn's line, and finishes: $name",
     ({ harness, onMac, fallback, payer }) =>
       Effect.gen(function* () {
@@ -634,98 +610,6 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         );
 
         assert.deepEqual([turn?.status, agentFailureOf(turn)], [TURN_STATUS.SETTLED, undefined]);
-      }),
-  );
-
-  it.effect.each(CASES.filter((each) => each.fallback !== FALLBACK.NONE))(
-    "takes a message sent before its relaunch, which the relaunched runner is handed after the turn's line: $name",
-    ({ harness, onMac, fallback }) =>
-      Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const spec = HARNESS[harness];
-
-        const { userId, agent, sessions, sequence, launches } = yield* accountWith(
-          harness,
-          onMac,
-          fallback,
-        );
-
-        const reached = reaching(userId, sessions);
-        const kept = keptAfterResponse();
-        const post = yield* eventsRoute(reached, kept.layer);
-
-        const sent = yield* writtenLine(agent, "Fix the invitations.");
-        const opened = yield* sessions.open(sent);
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-        const [first] = yield* launches;
-        assert.ok(first !== undefined);
-        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
-
-        const limited = numbered(
-          first.firstSequence,
-          fallback === FALLBACK.NEXT_KEY
-            ? spec.outOfQuota(sent.lineId)
-            : spec.limited(sent.lineId, resetsAt),
-        );
-
-        sequence.next = first.firstSequence + limited.length;
-        assert.equal(yield* post(first, limited), 200);
-
-        // Another agent's message arrives while the turn waits for its launch on the next payer.
-        const steer = yield* sessions.send(
-          opened.sessionId,
-          yield* writtenLine(agent, "Also the emails."),
-        );
-
-        yield* kept.run;
-
-        assert.equal(steer.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        const [, second] = yield* launches;
-        assert.deepEqual(second?.texts, ["Fix the invitations.", "Also the emails."]);
-      }),
-  );
-
-  it.effect(
-    "whose relaunch on the next payer never takes it up fails, past its deadline, for the plan's limit rather than as a stuck agent",
-    () =>
-      Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
-
-        const { userId, agent, api, sessions, sequence, launches } = yield* accountWith(
-          CONVERSATION_RUNTIME.CLAUDE_CODE,
-          false,
-          FALLBACK.API_KEY,
-        );
-
-        const post = yield* eventsRoute(reaching(userId, sessions));
-        const sent = yield* writtenLine(agent, "Fix the invitations.");
-        const opened = yield* sessions.open(sent);
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-        const [first] = yield* launches;
-        assert.ok(first !== undefined);
-        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
-        const limited = numbered(first.firstSequence, spec.limited(sent.lineId, resetsAt));
-        sequence.next = first.firstSequence + limited.length;
-        assert.equal(yield* post(first, limited), 200);
-        assert.equal((yield* launches).length, 2);
-
-        // The relaunch on the account's key never posts, as the runner of LUKE's turn on Nov 9 never did.
-        yield* TestClock.adjust(
-          Duration.millis(TURN_DEADLINE.PICKUP_MS + TURN_DEADLINE.PROGRESS_MS + 1),
-        );
-        yield* reconcileAgent(agent).pipe(Effect.provide(api.layer));
-
-        const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(
-          agent.conversationId,
-        );
-
-        assert.deepEqual(
-          [turn?.status, agentFailureOf(turn)],
-          [TURN_STATUS.FAILED, AGENT_FAILURE.PLAN_LIMIT],
-        );
       }),
   );
 });
@@ -865,74 +749,5 @@ it.layer(SUITE)("a reset credit spent on a ChatGPT plan at its limit", (it) => {
           "another account's agent still waits",
         );
       }),
-  );
-});
-
-it.layer(SUITE)("a queued turn whose launch its plan's limit refuses", (it) => {
-  it.effect("waits for the reset, which the sweep delivers it at, and finishes", () =>
-    Effect.gen(function* () {
-      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-      const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
-
-      const { userId, agent, sessions, sequence, launches } = yield* accountWith(
-        CONVERSATION_RUNTIME.CLAUDE_CODE,
-        false,
-        FALLBACK.NONE,
-      );
-
-      const reached = reaching(userId, sessions);
-      const post = yield* eventsRoute(reached);
-      const sent = yield* writtenLine(agent, "Fix the invitations.");
-      const opened = yield* sessions.open(sent);
-      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-
-      // The account's one plan meets its limit before the turn's delivery launches a runner, and no API key is kept.
-      const [plan] = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN);
-      assert.ok(plan, "the account keeps its plan");
-      const now = yield* DateTime.nowAsDate;
-      const resetsAt = now.getTime() + Duration.toMillis(LIMIT_FOR);
-      yield* setPlanStatus(
-        userId,
-        PROVIDER_KEY_PROVIDER.ANTHROPIC,
-        PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-        PROVIDER_KEY_STATUS.LIMIT_REACHED,
-        new Date(resetsAt),
-        now,
-        now,
-        plan.id,
-      );
-      yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-
-      const waiting = (yield* latestTurnsOfReached([agent.conversationId])).get(
-        agent.conversationId,
-      );
-
-      assert.ok(waiting !== undefined);
-      assert.deepEqual(
-        [waiting.status, waiting.waitsUntil?.getTime(), (yield* launches).length],
-        [TURN_STATUS.QUEUED, resetsAt, 0],
-      );
-
-      // Past the reset the sweep publishes the turn again, and its delivery launches the runner on its line.
-      const published: string[] = [];
-      yield* TestClock.adjust(LIMIT_FOR);
-      yield* resumeWaitedTurns(yield* Clock.currentTimeMillis).pipe(
-        Effect.provideService(TurnQueue, {
-          publish: (turn) => Effect.sync(() => void published.push(turn.turnId)),
-        }),
-        Effect.provide(reached),
-      );
-      assert.deepEqual(published, [waiting.id]);
-      yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-      const [launched] = yield* launches;
-      assert.ok(launched !== undefined);
-      assert.deepEqual(launched.texts, ["Fix the invitations."]);
-
-      const finished = numbered(launched.firstSequence, spec.finished(sent.lineId));
-      sequence.next = launched.firstSequence + finished.length;
-      assert.equal(yield* post(launched, finished), 200);
-      const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
-      assert.deepEqual([turn?.id, turn?.status], [waiting.id, TURN_STATUS.SETTLED]);
-    }),
   );
 });

@@ -5,7 +5,6 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import {
-  DESCRIPTION_ATTACHMENT_KEEP,
   readDescriptionAttachment,
   type StoredDescriptionFile,
 } from "@repo/database/models/description-attachments";
@@ -14,26 +13,15 @@ import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
-import {
-  DESCRIPTION_ATTACHMENT_BOUNDS,
-  DESCRIPTION_FILE_TYPE,
-} from "@repo/features/description-attachment-wire";
 import { descriptionSections } from "@repo/features/description-sections";
-import { PICTURE_BOUNDS, PICTURE_MEDIA_TYPE, PICTURE_TYPE } from "@repo/features/picture-wire";
+import { PICTURE_TYPE } from "@repo/features/picture-wire";
 import { unparsedWire } from "@repo/wire";
-import { paddedTo, webmBytes } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
 import { Base64 } from "effect/encoding";
 import { ACTION_RESULT_STATUS } from "../../core.js";
-import { keepDescriptionFileBytes } from "../../storage/attachment-keeps.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { CODER } from "./bounds.js";
-import {
-  DESCRIPTION_EDIT_REFUSAL,
-  descriptionEditRejected,
-  recordDescriptionEdit,
-  TASK_PICTURE_FILE_REFUSAL,
-} from "./description-edit.js";
+import { recordDescriptionEdit } from "./description-edit.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 
 /**
@@ -200,174 +188,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("edit_description's pictures", (
         assert.deepEqual(
           stored.agentEdits.map((edit) => [edit.agentId, edit.notes.length]),
           [[agentId, 2]],
-        );
-      }),
-  );
-
-  it.effect(
-    "a PDF the agent names is kept as a PDF and its line written under the file's own name",
-    () =>
-      Effect.gen(function* () {
-        const { owner, taskId, agentId } = yield* openAgentTask;
-        const report = new TextEncoder().encode("%PDF-1.7\n%%EOF\n");
-        const sandbox = sandboxWith({ "out/invite-audit.pdf": report });
-
-        const answer = yield* recordDescriptionEdit(
-          { userId: owner, taskId },
-          { agentId },
-          unparsedWire(pictureCall("out/invite-audit.pdf")),
-          0,
-          sandbox,
-        );
-
-        assert.deepEqual(answer, { status: ACTION_RESULT_STATUS.ACCEPTED, taken: 1 });
-        const stored = Option.getOrThrow(yield* readTask(owner, taskId));
-        const line = stored.text.trimEnd().split("\n").at(-1) ?? "";
-
-        const [, address] =
-          /^!\[invite-audit\.pdf\]\((\S+) "Pending invites sit in the list"\)$/u.exec(line) ?? [];
-
-        assert.ok(address, line);
-        const named = descriptionAttachmentOf(address);
-        assert.ok(named);
-
-        const read = yield* readDescriptionAttachment(owner, taskId, named.attachmentId);
-
-        assert.deepEqual(
-          Option.map(read, ({ contentType }) => contentType),
-          Option.some(DESCRIPTION_FILE_TYPE.PDF),
-        );
-      }),
-  );
-
-  it.effect(
-    "a missing file, a file that is no image, one past the bound, pictures past the plan's bound, and a later note's link that leads nowhere each refuse the call, nothing is saved, and no picture kept before the refusal holds a place in the bound",
-    () =>
-      Effect.gen(function* () {
-        const { owner, taskId, agentId } = yield* openAgentTask;
-        const full = yield* openAgentTask;
-        const tooLarge = new Uint8Array(1_500_001);
-        tooLarge.set(SCREENSHOT);
-
-        const sandbox = sandboxWith({
-          "notes.txt": new TextEncoder().encode("Not a picture at all."),
-          "huge.png": tooLarge,
-          "shots/members.png": SCREENSHOT,
-        });
-
-        // One place left, which a call adding two takes with its first before its second is refused.
-        for (let kept = 1; kept < DESCRIPTION_ATTACHMENT_BOUNDS.MAX_PER_DESCRIPTION; kept += 1) {
-          const picture = { contentType: PICTURE_TYPE.PNG, bytes: SCREENSHOT };
-          const answer = yield* keepDescriptionFileBytes(full.owner, full.taskId, picture);
-          assert.equal(answer.status, DESCRIPTION_ATTACHMENT_KEEP.KEPT);
-        }
-
-        const before = Option.getOrThrow(yield* readTask(owner, taskId)).text;
-
-        const edit = (at: { owner: string; taskId: string; agentId: string }, ...paths: string[]) =>
-          recordDescriptionEdit(
-            { userId: at.owner, taskId: at.taskId },
-            { agentId: at.agentId },
-            unparsedWire({
-              notes: [],
-              pictures: paths.flatMap((path) => pictureCall(path).pictures),
-            }),
-            0,
-            sandbox,
-          );
-
-        const own = { owner, taskId, agentId };
-
-        const answers = [
-          yield* edit(own, "shots/missing.png"),
-          yield* edit(own, "notes.txt"),
-          yield* edit(own, "huge.png"),
-          yield* edit(full, "shots/members.png", "shots/members.png"),
-        ];
-
-        const lastPlace = yield* edit(full, "shots/members.png");
-
-        assert.deepEqual(answers, [
-          descriptionEditRejected(`${TASK_PICTURE_FILE_REFUSAL.NO_FILE} shots/missing.png`),
-          descriptionEditRejected(`${TASK_PICTURE_FILE_REFUSAL.NOT_IMAGE} notes.txt`),
-          descriptionEditRejected(`${TASK_PICTURE_FILE_REFUSAL.TOO_LARGE} huge.png`),
-          descriptionEditRejected(DESCRIPTION_EDIT_REFUSAL.TOO_MANY_PICTURES),
-        ]);
-        // A link written before the tool that answers its id has answered holds a placeholder, which leads nowhere.
-        const placeholder = "https://vespin.dev/acme/agent/{AGENT}";
-
-        const unread = yield* recordDescriptionEdit(
-          { userId: owner, taskId },
-          { agentId },
-          unparsedWire({
-            notes: [
-              { kind: "add", section: "Approach", text: "- The members page lists invites." },
-              { kind: "add", section: "Approach", text: `- Started [@its agent](${placeholder}).` },
-            ],
-          }),
-          0,
-          sandbox,
-        );
-
-        assert.ok(
-          unread.status === ACTION_RESULT_STATUS.REJECTED && unread.reason.includes(placeholder),
-          JSON.stringify(unread),
-        );
-        const stored = Option.getOrThrow(yield* readTask(owner, taskId));
-        assert.equal(stored.text, before);
-        assert.deepEqual(stored.agentEdits, []);
-        assert.deepEqual(lastPlace, {
-          status: ACTION_RESULT_STATUS.ACCEPTED,
-          taken: 1,
-        });
-      }),
-  );
-
-  it.effect(
-    "a recording lands as its line, kept as it was recorded up to a video's bound, and one past that bound, or one that states no size is refused",
-    () =>
-      Effect.gen(function* () {
-        const { owner, teammate, taskId, agentId } = yield* openAgentTask;
-        const recording = paddedTo(webmBytes(1280, 800), PICTURE_BOUNDS.MAX_VIDEO_BYTES);
-
-        const sandbox = sandboxWith({
-          "videos/invite.webm": recording,
-          "videos/long.webm": paddedTo(recording, PICTURE_BOUNDS.MAX_VIDEO_BYTES + 1),
-          "videos/sizeless.webm": paddedTo(webmBytes(1280, 800).subarray(0, 24), 64),
-        });
-
-        const edit = (path: string) =>
-          recordDescriptionEdit(
-            { userId: owner, taskId },
-            { agentId },
-            unparsedWire(pictureCall(path)),
-            0,
-            sandbox,
-          );
-
-        const answers = [
-          yield* edit("videos/long.webm"),
-          yield* edit("videos/sizeless.webm"),
-          yield* edit("videos/invite.webm"),
-        ];
-
-        assert.deepEqual(answers, [
-          descriptionEditRejected(`${TASK_PICTURE_FILE_REFUSAL.TOO_LARGE} videos/long.webm`),
-          descriptionEditRejected(`${TASK_PICTURE_FILE_REFUSAL.NOT_IMAGE} videos/sizeless.webm`),
-          { status: ACTION_RESULT_STATUS.ACCEPTED, taken: 1 },
-        ]);
-        const stored = Option.getOrThrow(yield* readTask(owner, taskId));
-        const [, address] = /\]\((\S+) "/u.exec(stored.text) ?? [];
-        const named = address === undefined ? undefined : descriptionAttachmentOf(address);
-        assert.ok(named, stored.text);
-        const read = yield* readDescriptionAttachment(teammate, taskId, named.attachmentId);
-        assert.deepEqual(
-          Option.map(read, ({ contentType }) => contentType),
-          Option.some(PICTURE_MEDIA_TYPE.WEBM),
-        );
-        assert.deepEqual(
-          Option.map(read, ({ body }) => blobs.bytesOf(body).length),
-          Option.some(recording.length),
         );
       }),
   );

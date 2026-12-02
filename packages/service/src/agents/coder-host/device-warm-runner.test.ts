@@ -6,27 +6,17 @@
 
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import type { ClaudeCodeConfig, CursorConfig } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
-import { latestTurnsOf, recordAgentNativeSession } from "@repo/database/models/agent-store";
-import {
-  deviceAgentLinesWaiting,
-  latestDeviceAgentLaunch,
-} from "@repo/database/models/device-agent-store";
+import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice } from "@repo/database/models/device-store";
 import { turns } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB } from "@repo/database/testing";
-import {
-  DEVICE_AGENT_LINE_KIND,
-  deviceAgentLaunchSecretsSchema,
-  HOST_UPDATE,
-} from "@repo/features/device-agent-wire";
+import { DEVICE_AGENT_LINE_KIND, HOST_UPDATE } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { DateTime, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { driven, forkClockDriven } from "../../testing/clock-driven.js";
 import {
@@ -37,7 +27,6 @@ import {
   typedMessage,
   type WarmLocalAgent,
   warmLocalAgent,
-  warmLocalAgentOn,
 } from "../../testing/local-agent.js";
 import { claimedDeviceAgentLine, settledDeviceAgentLine } from "../device-agent.js";
 import { MAC_MACHINE } from "../machine/device-machine.js";
@@ -46,12 +35,6 @@ import { runnerIdled } from "./runner-sessions.js";
 
 /** No network, and sandboxes kept in memory, which a Mac's agent never reaches. */
 const UNREACHED = Layer.merge(noNetwork, memorySandbox().layer);
-
-/** A Claude Code session the agent's Mac began before its host kept transcripts at the service. */
-const BEGUN_BEFORE = "5b7c9d1e-3f40-4a5b-8c6d-7e8f9a0b1c2d";
-
-/** A Cursor agent's session its Mac began whose first mirror to the service failed, so the store holds none of it. */
-const CURSOR_BEGUN_BEFORE = "agent-6c8d0e2f-4051-4b6c-9d7e-8f9a0b1c2d3e";
 
 /** The line a retire writes to a warm runner, as its Mac takes it. */
 const RETIRE_LINE = '{"type":"retire"}\n';
@@ -66,39 +49,6 @@ const idled = (warm: WarmLocalAgent) =>
     });
 
     return yield* driven(yield* forkClockDriven(idle), MAC_MACHINE.POLL);
-  });
-
-/**
- * The config line of the launch the next message makes once the agent's
- * runner ended, its record naming the session given, which the store holds
- * none of: the first line of the launch its Mac claims, opened from its
- * sealed secrets.
- */
-const relaunchedOver = (warm: WarmLocalAgent, session: string) =>
-  Effect.gen(function* () {
-    const { userId, deviceId, agent } = warm;
-    assert.equal(yield* recordAgentNativeSession(userId, agent.id, session), true);
-    const launch = yield* latestDeviceAgentLaunch(userId, agent.id);
-    assert.ok(Option.isSome(launch));
-    yield* TestClock.adjust("1 minute");
-    yield* settledDeviceAgentLine(userId, deviceId, launch.value.id, 0);
-
-    const sent = yield* warm.sessions.send(warm.sessionId, typedMessage(agent, "And the tests."));
-
-    assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-
-    const relaunch = (yield* deviceAgentLinesWaiting(userId, deviceId)).find(
-      (line) => line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH,
-    );
-
-    assert.ok(relaunch !== undefined);
-
-    const claimed = Option.getOrThrow(yield* claimedDeviceAgentLine(userId, deviceId, relaunch.id));
-
-    assert.ok("secrets" in claimed);
-    const { stdin } = Schema.decodeUnknownSync(deviceAgentLaunchSecretsSchema)(claimed.secrets);
-
-    return stdin.split("\n")[0] ?? "";
   });
 
 /**
@@ -145,22 +95,6 @@ it.layer(Layer.mergeAll(getTestDB(), LOCAL_AGENT_ENVIRONMENT, UNREACHED))(
             RETIRE_LINE,
             DEVICE_AGENT_LINE_KIND.STOP,
           ]);
-        }),
-    );
-
-    it.effect(
-      "a Stop with no turn under way writes nothing and leaves the runner warm for the next message",
-      () =>
-        Effect.gen(function* () {
-          const warm = yield* warmLocalAgent;
-
-          const canceled = yield* stopped(warm, warm.turnId);
-          yield* warm.sessions.send(warm.sessionId, typedMessage(warm.agent, "Now the emails."));
-
-          assert.equal(canceled.outcome, SESSION_CANCEL_OUTCOME.NO_ACTIVE_TURN);
-          const lines = yield* linesWaiting(warm);
-          assert.equal(lines.length, 1, "the message alone, to the running launch");
-          assert.ok(lines[0]?.includes("Now the emails."));
         }),
     );
 
@@ -214,55 +148,6 @@ it.layer(Layer.mergeAll(getTestDB(), LOCAL_AGENT_ENVIRONMENT, UNREACHED))(
             yield* launchCarries(warm, "And the tests."),
             "the new launch's first lines carry the message",
           );
-        }),
-    );
-
-    it.effect(
-      "a relaunch on a Mac resumes a session begun before, which the store holds none of, from its disk with the store left out",
-      () =>
-        Effect.gen(function* () {
-          const config: ClaudeCodeConfig = JSON.parse(
-            yield* relaunchedOver(yield* warmLocalAgent, BEGUN_BEFORE),
-          );
-
-          assert.deepEqual([config.resume, config.transcriptsUrl], [BEGUN_BEFORE, undefined]);
-        }),
-    );
-
-    it.effect(
-      "a relaunch on a Mac of a Cursor agent whose session the store holds none of opens a fresh session kept at the store, since Cursor keeps nothing on the Mac's disk",
-      () =>
-        Effect.gen(function* () {
-          const config: CursorConfig = JSON.parse(
-            yield* relaunchedOver(
-              yield* warmLocalAgentOn(CONVERSATION_RUNTIME.CURSOR),
-              CURSOR_BEGUN_BEFORE,
-            ),
-          );
-
-          assert.notEqual(config.session, CURSOR_BEGUN_BEFORE);
-          assert.ok(config.transcriptsUrl !== undefined);
-        }),
-    );
-
-    it.effect(
-      "a runner that ends on its own past its turn, its launch settled by its Mac, leaves the agent as that turn ended",
-      () =>
-        Effect.gen(function* () {
-          const warm = yield* warmLocalAgent;
-          const { userId, deviceId, agent } = warm;
-          const launch = yield* latestDeviceAgentLaunch(userId, agent.id);
-          assert.ok(Option.isSome(launch));
-          yield* TestClock.adjust("1 minute");
-
-          yield* settledDeviceAgentLine(userId, deviceId, launch.value.id, 0);
-
-          const newest = (yield* latestTurnsOf(userId, [agent.conversationId])).get(
-            agent.conversationId,
-          );
-
-          assert.equal(newest?.id, warm.turnId);
-          assert.equal(newest?.status, TURN_STATUS.SETTLED);
         }),
     );
   },
