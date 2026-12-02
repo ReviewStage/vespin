@@ -675,6 +675,8 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     const forgotten = MutableHashMap.empty<Key, true>();
     /** How many bytes of JSON each key let go came to as it was let go. */
     const sizes = MutableHashMap.empty<Key, number>();
+    /** Each key's rows as the service last answered them (`answered`), what a keep writes, never rows laid over them from what stands (`lay`, `redrawn`), such as a write drawn before the service takes it. */
+    const served = MutableHashMap.empty<Key, AppHostReads[Slice]>();
 
     const lay = (key: Key, read: AppHostRead<AppHostReads[Slice]> | undefined) => {
       // SAFETY: a read laid at a key's path keeps the slice's own shape, which that path is declared by.
@@ -684,22 +686,19 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
 
     const readOf = (key: Key) => readAt(held, options.path(key));
 
-    // Note that only an answer the service gave is kept, never a kept one laid back that no answer has replaced yet, nor one its `denied` names, whose kept copy was let go, nor a key forgotten, so a window letting it go never writes it back.
+    // Note that only an answer the service gave is kept, as it gave it (`served`), never a write drawn over it that the service may yet refuse, such as a reminder set as the network drops; nor a kept one laid back that no answer has replaced yet, nor one its `denied` names, whose kept copy was let go, nor a key forgotten, so a window letting it go never writes it back.
     const keepNow = (key: Key) =>
       Effect.suspend(() => {
-        const read = readOf(key);
+        const rows = Option.getOrUndefined(MutableHashMap.get(served, key));
 
         if (
           keptAnswers === undefined ||
-          read?.rows === undefined ||
-          read.kept === true ||
+          rows === undefined ||
+          readOf(key)?.kept === true ||
           MutableHashMap.has(forgotten, key)
         ) {
           return Effect.void;
         }
-
-        // SAFETY: what a key's path holds is that key's read (`HostReadKeyPath`), whose rows are its slice's.
-        const rows = read.rows as AppHostReads[Slice];
 
         return options.denied?.(rows) === true ? Effect.void : keptAnswers.keep(key, rows);
       });
@@ -729,6 +728,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
 
     const answers = (key: Key): HeldAnswers<AppHostReads[Slice]> => ({
       answered: (rows) => {
+        MutableHashMap.set(served, key, rows);
         lay(key, { rows });
 
         if (keptAnswers !== undefined) {
@@ -794,10 +794,12 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       (key) =>
         Effect.sync(() => {
           MutableHashMap.remove(sizes, key);
+          MutableHashMap.remove(served, key);
           lay(key, undefined);
         }),
       Effect.sync(() => {
         MutableHashMap.clear(sizes);
+        MutableHashMap.clear(served);
         held = options.empty;
         options.tell(held);
       }),
@@ -844,6 +846,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
             Effect.sync(() => {
               MutableHashMap.set(forgotten, key, true);
               MutableHashMap.remove(sizes, key);
+              MutableHashMap.remove(served, key);
               lay(key, undefined);
             }),
             forgetNow(key),

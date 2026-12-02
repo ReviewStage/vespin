@@ -2614,6 +2614,36 @@ it.effect(
 );
 
 it.effect(
+  "the account's Manager threads are kept as the service last answered them, never with a reminder drawn on them before the service takes it",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const { root, reply, rows } = oneManagerThread();
+      const name = { read: "managerThreads", version: 1, key: "user-dana" };
+      const store = yield* localStore(stateRoot);
+      const harness = yield* subject({ held: store.local.held });
+      yield* store.local.open("user-dana", harness.refused);
+      harness.live.managerThreads.set(rows);
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+
+      yield* harness.acts.AGENTS_REMIND_THREAD({
+        agentId: AGENT_ID,
+        thread: root.id,
+        until: NOW + 60_000,
+        messageId: reply.id,
+      });
+      yield* TestClock.adjust(Duration.seconds(10));
+      yield* settled;
+
+      const kept = yield* store.local.held?.loaded(name) ?? Effect.succeed(undefined);
+      assert.ok(kept?.includes(root.id));
+      assert.ok(kept !== undefined && !kept.includes(String(NOW + 60_000)));
+      yield* store.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
   "an agent's transcript read before a relaunch is drawn from the account's local database as a window holds it after, marked kept through a read that fails, its first newest page replaces it whole, and deleting the agent lets go of it on disk",
   () =>
     Effect.gen(function* () {
