@@ -38,6 +38,8 @@ import { FindScope } from "../find-in-tab.js";
 import { managerThreadsQuery } from "../live-reads.js";
 import { MemberDirectory } from "../member-directory.js";
 import { OpenPersonProvider } from "../person-door.js";
+import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { ShellRoomContext } from "../stage-room.js";
 import { FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { copyingInto, fakeAppPlatform } from "../testing/app-platform.js";
 import { handMembers, handState } from "../testing/app-state.js";
@@ -55,6 +57,7 @@ import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { standingToastWords } from "../testing/toast.js";
 import { ToastHost } from "../toast.js";
 import { appStateQuery } from "../use-app-state.js";
+import { askChiefComposer } from "./chief-composer.js";
 import { ManagerChatTab, ManagerThreadTab } from "./manager-chat-tab.js";
 import { ThreadDoorsProvider } from "./manager-chat-threads.js";
 
@@ -229,6 +232,8 @@ async function drawChat(
     readonly linkedUnder?: string;
     /** The catalog as last read, which says whether anything of the reader's runs the Manager's model; unread where none is named. */
     readonly models?: readonly CatalogModel[];
+    /** The room the panel's stage gives; wide where none is named. */
+    readonly room?: ShellRoom;
   } = {},
 ) {
   const manager = held.manager ?? MANAGER;
@@ -330,28 +335,32 @@ async function drawChat(
     root.render(
       withQueryClient(
         createElement(
-          OpenPersonProvider,
-          { value: (userId: string) => people.push(userId) },
-          createElement(MemberDirectory, {
-            workspace: { id: "workspace-acme", memberCount: 2 },
-            readerId: DEAN.userId,
-            children: createElement(
-              LinkWorkspaceProvider,
-              { value: held.linkedUnder },
-              createElement(
-                FindScope,
-                { active: held.findable === true, subject: { agent: manager.id } },
-                createElement(ChatBesideThread, {
-                  agent: manager,
-                  control,
-                  opened: held.opened,
-                  alone: held.alone === true,
-                  openedMark: held.openedMark,
-                }),
-                createElement(ToastHost),
+          ShellRoomContext,
+          { value: held.room ?? SHELL_ROOM.WIDE },
+          createElement(
+            OpenPersonProvider,
+            { value: (userId: string) => people.push(userId) },
+            createElement(MemberDirectory, {
+              workspace: { id: "workspace-acme", memberCount: 2 },
+              readerId: DEAN.userId,
+              children: createElement(
+                LinkWorkspaceProvider,
+                { value: held.linkedUnder },
+                createElement(
+                  FindScope,
+                  { active: held.findable === true, subject: { agent: manager.id } },
+                  createElement(ChatBesideThread, {
+                    agent: manager,
+                    control,
+                    opened: held.opened,
+                    alone: held.alone === true,
+                    openedMark: held.openedMark,
+                  }),
+                  createElement(ToastHost),
+                ),
               ),
-            ),
-          }),
+            }),
+          ),
         ),
       ),
     ),
@@ -487,6 +496,25 @@ test("the reader's own Chief of Staff's chat opens on a card asking for an agent
       sent: shared.sent,
     },
     { card: false, sent: ["Read the repo"] },
+  );
+});
+
+test("⌘N's ask made as a phone moves to the reader's own Chief of Staff hands its box the caret once the chat it opens stands", async () => {
+  const chief = {
+    ...MANAGER,
+    id: "6e3c8d2f-9b5a-4f4c-8d7e-3a2b1c0d9e8f",
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  };
+
+  askChiefComposer();
+  const { container } = await drawChat([], { manager: chief, room: SHELL_ROOM.NARROW });
+
+  await vi.waitFor(() =>
+    assert.equal(
+      container.querySelector(".ProseMirror")?.contains(document.activeElement),
+      true,
+      "the box holds the caret",
+    ),
   );
 });
 
