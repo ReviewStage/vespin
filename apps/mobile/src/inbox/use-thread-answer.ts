@@ -772,7 +772,6 @@ export function useThreadAnswer(
       startOut: key,
       ...(instant
         ? {
-            asNew: false,
             sending: new Map(was.sending).set(key, {
               kind: INBOX_SENDING.REPLY,
               key,
@@ -835,7 +834,8 @@ export function useThreadAnswer(
       });
 
       if (!went || startedId === undefined || heldNow(itemId).started?.key !== key) return;
-      hold(itemId, ({ started: _sent, ...was }) => ({ ...was, asNew: false }));
+      // Note that an instant start let go of Send as new as the box gave up its words, so a choice made since stands.
+      hold(itemId, ({ started: _sent, ...was }) => (instant ? was : { ...was, asNew: false }));
       onStarted?.(startedId);
     });
   };
@@ -852,7 +852,11 @@ export function useThreadAnswer(
         ? before.key
         : randomUUID();
 
-    hold(itemId, (was) => ({ ...was, draft: { ...was.draft, note: "", attachments: [] } }));
+    hold(itemId, (was) => ({
+      ...was,
+      draft: { ...was.draft, note: "", attachments: [] },
+      ...(instant ? { asNew: false } : undefined),
+    }));
     startUnder(text, attachments, key);
 
     return true;
