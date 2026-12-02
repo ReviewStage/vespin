@@ -571,7 +571,9 @@ you opened most recently, each one's description, up to 40, its description's
 comment threads, up to 40, its pages' titles, up to 40, who saved the newest 50
 versions of its description and when, up to 20, and the comment threads of the pages
 you opened most recently, up to 20, as they last showed them, so one opens at
-once while the app asks for what changed. All
+once while the app asks for what changed, and the view choices you last made on any
+device (how Tasks are grouped and filtered, and how Managers and DMs are
+sorted), so those lists stand as you left them from the first moment. All
 of it is in a local database kept for each account you sign in with,
 `local.sqlite`, which only your user account on the Mac can read. It is not
 encrypted under a key of Vespin's own: like the rest of your files, it is

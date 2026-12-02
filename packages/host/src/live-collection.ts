@@ -520,8 +520,8 @@ export type SliceKeyed = {
 
 /** What a held read's follow tells of its key as its read moves. */
 export interface HeldAnswers<Rows> {
-  /** The rows its read answered, which stand as where it is until the next answer. */
-  readonly answered: (rows: Rows) => void;
+  /** The rows its read answered, which stand as where it is until the next answer; `confirmed`, where the read draws writes over them, the same rows as the service alone answered them, which is what a kept read keeps. */
+  readonly answered: (rows: Rows, confirmed?: () => Rows) => void;
   /** That its read did not answer, with what failed beneath it where the read said: failed where it never has, left as it stands where it already failed the same way (`sameFailureFacts`), and kept as it stood otherwise, since its next answer brings it up to date. */
   readonly unanswered: (cause?: FailureFacts) => void;
   /** That its read is asked again, as Try again asks: unread meanwhile where it had failed, so it draws as loading. */
@@ -673,6 +673,8 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     const settling = yield* FiberMap.make<Key>();
     /** The keys whose kept copy was let go for good, as a thing deleted asks, which keep nothing more for the session, since what was deleted never answers again. */
     const forgotten = MutableHashMap.empty<Key, true>();
+    /** Each key's rows as the service alone last answered them, where its read draws writes over what it tells, which is what is kept of it. */
+    const confirmed = MutableHashMap.empty<Key, AppHostReads[Slice]>();
     /** How many bytes of JSON each key let go came to as it was let go. */
     const sizes = MutableHashMap.empty<Key, number>();
 
@@ -701,7 +703,12 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         // SAFETY: what a key's path holds is that key's read (`HostReadKeyPath`), whose rows are its slice's.
         const rows = read.rows as AppHostReads[Slice];
 
-        return options.denied?.(rows) === true ? Effect.void : keptAnswers.keep(key, rows);
+        return options.denied?.(rows) === true
+          ? Effect.void
+          : keptAnswers.keep(
+              key,
+              Option.getOrElse(MutableHashMap.get(confirmed, key), () => rows),
+            );
       });
 
     // Note that an answer starts a stretch of `KEEP_EVERY` where none runs, and the answer standing as it ends is kept, later answers riding along rather than putting it off, so a read held for a whole session keeps what it last answered and one that never rests still writes.
@@ -728,8 +735,13 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     }
 
     const answers = (key: Key): HeldAnswers<AppHostReads[Slice]> => ({
-      answered: (rows) => {
+      answered: (rows, confirmedRows) => {
         lay(key, { rows });
+
+        // Note that a write still out is never kept, since a launch that ends before the service answers it would draw it next time as the account's.
+        if (keptAnswers !== undefined && confirmedRows !== undefined) {
+          MutableHashMap.set(confirmed, key, confirmedRows());
+        }
 
         if (keptAnswers !== undefined) {
           Queue.offerUnsafe(keeping, { key, forget: options.denied?.(rows) === true });
@@ -794,10 +806,12 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       (key) =>
         Effect.sync(() => {
           MutableHashMap.remove(sizes, key);
+          MutableHashMap.remove(confirmed, key);
           lay(key, undefined);
         }),
       Effect.sync(() => {
         MutableHashMap.clear(sizes);
+        MutableHashMap.clear(confirmed);
         held = options.empty;
         options.tell(held);
       }),

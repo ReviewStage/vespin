@@ -49,6 +49,7 @@ import {
   type ModelChoices,
   type PickOption,
   runsOnGlyph,
+  START_LAYOUT,
   StartPage,
   sectionChoice,
   sectionGlyph,
@@ -1503,6 +1504,10 @@ export function NewTaskScreen({
       ),
   );
 
+  // Note that an iPad's form sheet stands the page fitted at its top, its capsules under the words as Mail's compose stands its fields, rather than the words at the head of a tall sheet and the capsules on the keyboard at its foot. The layout is the window's as the sheet opens and holds for the sheet's life, as its presentation does, because a switch on a resize mounted the field anew, its caret sent to the end and its undo lost.
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const [layout] = useState(() => (regular ? START_LAYOUT.FITTED : START_LAYOUT.DOCKED));
+
   // Note that a picture still being read holds Start, since the start would go without it.
   const ready =
     drafted && placed && !starting && !pictures.reading && dictationIdle(dictated.dictation);
@@ -1521,6 +1526,7 @@ export function NewTaskScreen({
         onDismiss={() => setModelsShown(false)}
       />
       <StartPage
+        layout={layout}
         head={head}
         words={{
           placeholder: forAutomation ? CREATE_WITH_AGENT_WORDS.PLACEHOLDER : WORDS.TASK_PLACEHOLDER,
