@@ -9,13 +9,13 @@ import {
   type QueuedMessageRow,
   readAgentQueue,
 } from "@repo/database/models/agent-queue-store";
-import { readAgent, recordAgentPayer } from "@repo/database/models/agent-store";
+import { type Agent, readAgent, recordAgentPayer } from "@repo/database/models/agent-store";
 import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import { sentLineStands } from "@repo/database/models/message-reads";
 import { listTaskFollowers, unfollowTask } from "@repo/database/models/task-follower-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace } from "@repo/database/testing";
+import { getTestDB, joinWorkspace, leaveWorkspace, openTaskAgent } from "@repo/database/testing";
 import { AGENT_QUEUE_BOUNDS, QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import {
   AGENT_ATTACHMENT_TYPE,
@@ -26,6 +26,7 @@ import {
   agentMessageAnswerSchema,
   agentMessagesAnswerSchema,
   agentQueueAnswerSchema,
+  MANAGER_ROLE,
   QUEUE_CHANGE,
   VOICE_SPEAKER,
 } from "@repo/features/agent-wire";
@@ -37,6 +38,7 @@ import { DateTime, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import {
+  HOSTED_API_ERROR,
   MESSAGE_ROLE,
   RUN_EVENT,
   RUN_STATUS,
@@ -679,7 +681,7 @@ it.layer(SUITE)("an agent's queue", (it) => {
     ending: typeof RUN_STATUS.SUCCEEDED | typeof RUN_STATUS.FAILED = RUN_STATUS.SUCCEEDED,
   ) =>
     Effect.gen(function* () {
-      const { agent, ask, owner, target, writer, turnId, github } = yield* messagedAgent(
+      const { agent, ask, owner, other, target, writer, turnId, github } = yield* messagedAgent(
         agentSessions,
         {
           running: true,
@@ -712,8 +714,8 @@ it.layer(SUITE)("an agent's queue", (it) => {
       const turnEnded = queueAtTurnEnd(sessionsFor, stored).pipe(Effect.provide(reach));
 
       /** One queued message handed on, as a hand-off does once it read the queue's head. */
-      const handedOn = (message: QueuedMessageRow) =>
-        sendQueued(sessionsFor, stored, message).pipe(Effect.provide(reach));
+      const handedOn = (message: QueuedMessageRow, to: Agent = stored) =>
+        sendQueued(sessionsFor, to, message).pipe(Effect.provide(reach));
 
       // Note that the read at once says whether it would have held, and when the clock alone moves it, which the page itself does not carry.
       const queued = Effect.map(
@@ -733,7 +735,7 @@ it.layer(SUITE)("an agent's queue", (it) => {
         },
       );
 
-      return { agent, ask, owner, turnEnded, handedOn, queued, stored };
+      return { agent, ask, owner, other, turnEnded, handedOn, queued, stored };
     });
 
   /** How many times the harness was handed words holding `text`. */
@@ -888,6 +890,42 @@ it.layer(SUITE)("an agent's queue", (it) => {
           ["First"],
           "the message waits to be sent again under its key",
         );
+      }),
+  );
+
+  it.effect(
+    "another agent's line held in a Chief of Staff's queue goes while its starter is a member, and is refused once they left the workspace",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+
+        const { other, handedOn, stored } = yield* queuedBehindEndedTurn(agentSessions, [
+          "From billing",
+        ]);
+
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`update agent set manager_role = ${MANAGER_ROLE.CHIEF_OF_STAFF}, serves_user_id = user_id where id = ${stored.id}`;
+        const chief = { ...stored, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF };
+        yield* joinWorkspace(stored.organizationId, other);
+        const sending = yield* openTaskAgent(other, stored.organizationId, stored.taskId ?? "");
+
+        const sender = {
+          kind: MESSAGE_SENDER.AGENT,
+          agentId: sending,
+          name: "Billing",
+          model: "m",
+        };
+
+        const head = Option.getOrThrow(yield* claimQueueHead(stored.id));
+        const held = { ...head, line: { ...head.line, sender } };
+        yield* leaveWorkspace(stored.organizationId, other);
+        const refused = yield* Effect.flip(handedOn(held, chief));
+
+        assert.equal(refused.error, HOSTED_API_ERROR.NOT_PERMITTED);
+        assert.equal(handedCount(agentSessions, "From billing"), 0);
+        yield* joinWorkspace(stored.organizationId, other);
+        yield* handedOn(held, chief);
+        assert.equal(handedCount(agentSessions, "From billing"), 1);
       }),
   );
 

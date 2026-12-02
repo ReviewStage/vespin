@@ -2349,6 +2349,19 @@ const findVisibleAgent = SqlSchema.findOneOption({
     ),
 });
 
+const findAgentStarter = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({ userId: agentTable.userId })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId))
+        .limit(1),
+    ),
+});
+
 const findMessageableAgent = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: AgentRowSchema,
@@ -3191,6 +3204,20 @@ export function readVisibleAgent(
   agentId: string,
 ): AgentStoreEffect<Option.Option<Agent>> {
   return findVisibleAgent({ userId, agentId });
+}
+
+/**
+ * The account that started the agent under this id, read whoever asks;
+ * nothing for an agent gone. Note that it answers no row of the agent's
+ * but whose it is, for a check the service makes on its own account, such
+ * as whether the agent that sent a line held in a Chief of Staff's queue
+ * may still write to it (`admitsHandedSender`).
+ */
+export function readAgentStarter(agentId: string): AgentStoreEffect<Option.Option<string>> {
+  return Effect.map(
+    findAgentStarter(agentId),
+    Option.map((row) => row.userId),
+  );
 }
 
 /**

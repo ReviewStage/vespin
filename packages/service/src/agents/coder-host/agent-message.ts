@@ -1,4 +1,4 @@
-import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
+import type { Agent } from "@repo/database/models/agent-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -6,7 +6,6 @@ import {
   AGENT_MESSAGE_LEAD,
   AGENT_STATUS,
   agentMessageReplyLine,
-  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
@@ -23,7 +22,7 @@ import {
 } from "../../core.js";
 import type { HostedRefusal } from "../../http/http-effect.js";
 import { settledTaskRefusal } from "../../tasks/task-finish.js";
-import { controlsAgent, writesToAgent } from "../agent-reach.js";
+import { handedAs, senderWrites } from "../agent-reach.js";
 import {
   type AgentCall,
   type AgentToolServices,
@@ -240,31 +239,6 @@ export function messageRefusalWords(refusal: HostedRefusal): string {
     ? words
     : `${words} It resets at ${new Date(refusal.resetsAt).toISOString()}.`;
 }
-
-/**
- * The account the line is handed to the agent under: the sender's, or a
- * Chief of Staff's own member's, since none but that member reads it, so
- * the steer's reads of it as the sender's would find no agent. Note that
- * the line is written in the agent's conversation, its member's, either way.
- */
-function handedAs(userId: string, target: Agent): string {
-  return target.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? target.userId : userId;
-}
-
-/**
- * Whether the sender may write to an agent the line is handed to under
- * another account (`handedAs`): as a steer would ask it of the sender, its
- * GitHub token and Mac (`controlsAgent`) and the plan it runs on
- * (`writesToAgent`), the plan read as the agent's member, the sender being
- * unable to read the agent at all. So a teammate's message never spends a
- * plan that is its member's alone.
- */
-const senderWrites = Effect.fnUntraced(function* (userId: string, target: Agent) {
-  if (!controlsAgent(userId, target)) return false;
-  const routing = yield* readAgentRouting(target.userId, target.id);
-
-  return Option.isSome(routing) && (yield* writesToAgent(userId, target, routing.value));
-});
 
 /** The line the other agent receives: who sent it, by its mention link, the words, and how to answer. */
 function messageLine(sender: Agent, senderMention: string, text: string): string {

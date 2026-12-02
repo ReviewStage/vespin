@@ -32,12 +32,19 @@ import {
   type Agent,
   type AgentRouting,
   readAgentRouting,
+  readAgentStarter,
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
-import type { ConversationTarget } from "@repo/database/models/writer";
-import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import type { ConversationTarget, LineSender } from "@repo/database/models/writer";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import {
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  type AgentPayer,
+  MANAGER_ROLE,
+} from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, planPayerOfHarness } from "@repo/features/harness-spec";
 import { Effect, Option, type Scope } from "effect";
@@ -242,4 +249,61 @@ export const admitsPlanWriter = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (!(yield* hostedStoreOrUnavailable(writesToAgent(userId, agent, routing.value)))) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
+});
+
+/**
+ * The account the line is handed to the agent under: the sender's, or a
+ * Chief of Staff's own member's, since none but that member reads it, so
+ * the steer's reads of it as the sender's would find no agent. Note that
+ * the line is written in the agent's conversation, its member's, either way.
+ */
+export function handedAs(userId: string, target: Agent): string {
+  return target.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? target.userId : userId;
+}
+
+/**
+ * Whether the sender may write to an agent the line is handed to under
+ * another account (`handedAs`): as a steer would ask it of the sender, its
+ * GitHub token and Mac (`controlsAgent`) and the plan it runs on
+ * (`writesToAgent`), the plan read as the agent's member, the sender being
+ * unable to read the agent at all. So a teammate's message never spends a
+ * plan that is its member's alone.
+ */
+export const senderWrites = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  target: Agent,
+) {
+  if (!controlsAgent(userId, target)) return false;
+  const routing = yield* readAgentRouting(target.userId, target.id);
+
+  return Option.isSome(routing) && (yield* writesToAgent(userId, target, routing.value));
+});
+
+/**
+ * Whether a line another agent sent may go into the agent now: any line
+ * into an agent the line is handed to under its sender's own account, which
+ * the steer then asks of that account; and one into a Chief of Staff, handed
+ * under its member's (`handedAs`), only while the sending agent's starter
+ * is still a member of its workspace and may write to it (`senderWrites`).
+ * Note that a queue holds such a line under the member's account, so a send
+ * past a switch or a boot asks this again of the sender, whose standing may
+ * have moved since.
+ */
+export const admitsHandedSender = /* @__PURE__ */ Effect.fnUntraced(function* (
+  target: Agent,
+  sender: LineSender | undefined,
+) {
+  if (target.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF) return true;
+
+  if (sender?.kind !== MESSAGE_SENDER.AGENT) return true;
+  const starter = yield* readAgentStarter(sender.agentId);
+
+  if (Option.isNone(starter)) return false;
+
+  if (starter.value === target.userId) return true;
+
+  return (
+    (yield* isWorkspaceMember(starter.value, target.organizationId)) &&
+    (yield* senderWrites(starter.value, target))
+  );
 });
