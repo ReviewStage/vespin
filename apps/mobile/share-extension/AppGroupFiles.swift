@@ -24,8 +24,11 @@ enum AppGroupFiles {
   }
 
   /// Keeps `json` as the draft for the app and each of `pictures`, in order, as its picture files, in place of any kept before; whether all of it was kept.
+  ///
+  /// The draft kept before goes first, its JSON then its pictures, and the new JSON is written last, so a write that fails midway leaves no draft rather than one naming another share's pictures, and the page says the share was not kept.
   static func keep(_ json: String, pictures: [Data]) -> Bool {
     guard let url = file(draftFile), pictures.count <= pictureFiles.count else { return false }
+    try? FileManager.default.removeItem(at: url)
     for name in pictureFiles { if let old = file(name) { try? FileManager.default.removeItem(at: old) } }
     for (picture, name) in zip(pictures, pictureFiles) {
       guard let kept = file(name), (try? picture.write(to: kept, options: protection)) != nil
