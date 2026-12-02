@@ -87,12 +87,35 @@ env:
     timeout: 20000
 # Note that the card's last option is scrolled to the middle of the screen,
 # since an option standing behind the floating tab bar reads as visible to
-# a scroll that stops on it, and the one under it stays off screen.
-- scrollUntilVisible:
-    element: "Hold for the audit log"
-    direction: DOWN
-    timeout: 15000
-    centerElement: true
+# a scroll that stops on it, and the one under it stays off screen; an
+# iPad's narrow feed column, which Maestro's centering never moves, since it
+# swipes at the window's middle, on the page beside it, is drawn up in slow
+# steps of its own until the option shows.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Hold for the audit log"
+          direction: DOWN
+          timeout: 15000
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - repeat:
+          times: 10
+          while:
+            notVisible: "Hold for the audit log"
+          commands:
+            - swipe:
+                start: "15%, 75%"
+                end: "15%, 55%"
+                duration: 1200
+            - waitForAnimationToEnd:
+                timeout: 5000
+      - assertVisible: "Hold for the audit log"
 - assertVisible: "Ship without it"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -167,6 +190,19 @@ env:
           direction: DOWN
           timeout: 20000
           centerElement: true
+# Note that an iPad's column is drawn up a further eighth of the window, since
+# the box stood at its foot, where the keyboard rose over the people it
+# offers above its field, and a press on Grace Hopper landed on a key.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "15%, 70%"
+          end: "15%, 57%"
+          duration: 1200
+      - waitForAnimationToEnd:
+          timeout: 5000
 - tapOn:
     id: "feed-card-composer-field"
     below: "Merge it, the dialog looks right."
@@ -178,7 +214,13 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-mention-offered
-- tapOn: "Grace Hopper"
+# Note that the person is the highest one named so under the list's People
+# (`index: 0`), since Maestro reads the whole tree (`config.yaml`), where
+# the feed's cards name Grace Hopper too.
+- tapOn:
+    text: "Grace Hopper"
+    below: "People"
+    index: 0
 - assertNotVisible: "People"
 - waitForAnimationToEnd:
     timeout: 5000
