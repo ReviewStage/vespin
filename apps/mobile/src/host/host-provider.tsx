@@ -25,7 +25,9 @@ import {
 import { AppState } from "react-native";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
 import {
+  hearLaunchPhases,
   LAUNCH_PHASE,
+  launchPhaseMs,
   noteHostStarting,
   noteHostStood,
   noteLaunchPhase,
@@ -252,26 +254,83 @@ export function useTaskListRowsOf<Row extends object>(
   });
 }
 
+/** How long the launch's settled read waits on an idle moment at most, so a thread kept busy still begins it. */
+const LAUNCH_SETTLED_IDLE_MS = 2000;
+
+/** Whether this launch's Inbox has first drawn and its account gate opened, so the work it deferred may begin. */
+function launchDrawn(): boolean {
+  return (
+    launchPhaseMs(LAUNCH_PHASE.INBOX) !== undefined &&
+    launchPhaseMs(LAUNCH_PHASE.GATE_OPEN) !== undefined
+  );
+}
+
+/** Whether this launch has settled (`useLaunchSettled`), once said for every reader. */
+const LAUNCH_SETTLED = { settled: false, waiting: false, hearers: new Set<() => void>() };
+
+/** Says the launch settled, once its Inbox has drawn and its gate opened and the JS thread is next idle, to every reader at once. */
+function settleWhenDrawn(): void {
+  if (LAUNCH_SETTLED.settled || LAUNCH_SETTLED.waiting || !launchDrawn()) return;
+  LAUNCH_SETTLED.waiting = true;
+
+  requestIdleCallback(
+    () => {
+      LAUNCH_SETTLED.settled = true;
+
+      for (const heard of LAUNCH_SETTLED.hearers) heard();
+    },
+    { timeout: LAUNCH_SETTLED_IDLE_MS },
+  );
+}
+
+/** Hears the launch settling, until the returned stop is called. */
+function hearLaunchSettled(heard: () => void): () => void {
+  LAUNCH_SETTLED.hearers.add(heard);
+  const stopPhases = hearLaunchPhases(settleWhenDrawn);
+  settleWhenDrawn();
+
+  return () => {
+    LAUNCH_SETTLED.hearers.delete(heard);
+    stopPhases();
+  };
+}
+
 /**
- * Whether a place reads the task list whole: once the tab it stands on has
- * come in front, and from then on. Note that every tab mounts at launch, so
+ * Whether this launch has settled: its Inbox first drawn, its account gate
+ * opened, and the JS thread then idle (or `LAUNCH_SETTLED_IDLE_MS` gone), as
+ * Slack reads its other channels from its local store once the first one
+ * stands, so a tab first brought forward finds them read. Note that a
+ * launch that never reaches either phase, as one signed out, never
+ * settles, leaving each tab to begin as it comes in front.
+ */
+export function useLaunchSettled(): boolean {
+  return useSyncExternalStore(hearLaunchSettled, () => LAUNCH_SETTLED.settled);
+}
+
+/**
+ * Whether a place reads the task list whole: once the launch has settled
+ * (`useLaunchSettled`) or the tab it stands on has come in front, and from
+ * then on, so a first visit draws the kept rows already read rather than
+ * saying it is reading. Note that every tab mounts at launch, so
  * a tab standing behind that read the list whole took each of an account's
  * thousands of rows through its sorted reads as they landed, and a first
  * read of all of them as they were drawn, both on the JS thread the Inbox
  * draws on in the launch's first seconds; behind, it reads nothing until
- * it is first brought forward. A read begun holds every row in its first
+ * the launch has settled or it is first brought forward. A read begun holds every row in its first
  * render, and stays, so a page pushed over the tab, or the tab left, never
  * drops what it read only to read it again. Note that the tab's coming in
  * front is read deferred (`useDeferredValue`), because a read's first render
  * builds its live queries over every row, about 0.3 s of JS at a busy
  * account's size, and inside the tap's own commit it held the tab's switch
  * that long: the tab now commits at once, saying it is reading, and React
- * renders the read right after.
+ * renders the read right after. The launch settling is read deferred too,
+ * so its first render gives way to a tap.
  */
 export function useWholeListRead(): boolean {
   const inFront = useDeferredValue(useIsFocused());
+  const settled = useDeferredValue(useLaunchSettled());
   const [begun, begin] = useState(false);
-  const reading = begun || inFront;
+  const reading = begun || inFront || settled;
 
   useEffect(() => {
     if (reading) begin(true);

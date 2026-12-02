@@ -1765,7 +1765,7 @@ export function subject(
         // SAFETY: the held threads are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),
       /** The account gate opening, as the host opens it. */
-      open: Effect.andThen(composer.open, accountAsks.open),
+      open: Effect.andThen(composer.open, Effect.andThen(accountAsks.laid, accountAsks.open)),
       /** The account gate closing, as the host closes it. */
       reset: Effect.andThen(composer.reset, accountAsks.reset),
     };

@@ -567,7 +567,9 @@ Inbox last showed them, so it can draw your Inbox at once when it opens. It
 also keeps the newest messages of the Manager chats and agent transcripts you
 opened most recently, up to 40 of each, as they last showed them, the commands
 and tools an agent ran and what they answered among them, so one opens at once
-while the app asks for what changed. All
+while the app asks for what changed, and the view choices you last made on any
+device (how Tasks are grouped and filtered, and how Managers and DMs are
+sorted), so those lists stand as you left them from the first moment. All
 of it is in a local database kept for each account you sign in with,
 `local.sqlite`, which only your user account on the Mac can read. It is not
 encrypted under a key of Vespin's own: like the rest of your files, it is
