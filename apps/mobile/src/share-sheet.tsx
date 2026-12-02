@@ -101,14 +101,15 @@ function useShareReads() {
     return [...recent.rows, ...windowRows(onTasks).filter(({ id }) => !ids.has(id))];
   }, [recent, chosenId, agentsRead.status, agentTaskIds.length, onTasks]);
 
-  const { groups: inbox } = useChosenInbox();
+  const { groups: inbox, read: inboxRead } = useChosenInbox();
 
+  // Note that nothing is offered until the Inbox's rows are read too, so a thread never drops out of the places while they load, nor a snapshot is written without it.
   const destinations = useMemo(
     () =>
-      chosenId === undefined || tasks === undefined
+      chosenId === undefined || tasks === undefined || !inboxRead
         ? undefined
         : shareDestinationsOf({ workspaceId: chosenId, agents, tasks, inbox }),
-    [chosenId, agents, tasks, inbox],
+    [chosenId, agents, tasks, inbox, inboxRead],
   );
 
   return { chosenId, tasks, destinations };
