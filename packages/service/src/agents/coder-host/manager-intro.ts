@@ -33,8 +33,8 @@ import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
 import { agentLineSender, STEER_OUTCOME, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-/** The key every Manager's kickoff goes under, one per conversation, so a second ask finds the first's line and sends nothing. */
-const INTRO_KEY = "manager-intro";
+/** The key every Manager's kickoff goes under, one per conversation, so a second ask finds the first's line and sends nothing; a queue held while its first launch boots shows no line under it (`wireQueue`). */
+export const MANAGER_INTRO_KEY = "manager-intro";
 
 /** The name a Manager's introduction gives where it is a Chief of Staff, and where it has no title. */
 const INTRO_NAME = {
@@ -109,7 +109,7 @@ const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   const outcome = yield* Effect.flatMap(agentSessions, (sessions) =>
     steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
       text: managerKickoff(agent),
-      clientKey: INTRO_KEY,
+      clientKey: MANAGER_INTRO_KEY,
       sender: agentLineSender(agent),
       metadata: APP_LINE_METADATA,
     }),
