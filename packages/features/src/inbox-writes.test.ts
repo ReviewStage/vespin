@@ -20,7 +20,6 @@ import {
 const ASK = "b1b2c3d4-0000-4000-8000-000000000001";
 const READER = { userId: "user-ada", name: "Ada Lovelace" };
 
-/** A thread whose agent asks to pick a day. */
 const ITEM: InboxItem = {
   id: "item-digest",
   agentId: "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21",
@@ -95,7 +94,6 @@ describe("inboxSendingDrawn", () => {
       base64: "/9j/",
     });
 
-    // The read that carries the reply names its picture under the service's own attachment, which is still drawn from the send's bytes.
     const read = [
       ...(ITEM.thread ?? []),
       {
@@ -113,7 +111,6 @@ describe("inboxSendingDrawn", () => {
       base64: "/9j/",
     });
 
-    // A reply that answers the ask carries its picture at once too.
     const answered = inboxSendingDrawn(
       ITEM,
       [
@@ -135,7 +132,6 @@ describe("inboxSendingDrawn", () => {
   });
 
   it("hands a sent picture back with the size its header states, read as it was sent", () => {
-    // A PNG's signature, then its IHDR chunk stating 640 by 480 pixels, written out by hand.
     const png = Uint8Array.from([
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
       0x52, 0x00, 0x00, 0x02, 0x80, 0x00, 0x00, 0x01, 0xe0, 0x08, 0x06, 0x00, 0x00, 0x00,
@@ -207,7 +203,6 @@ describe("inboxRowSendingDrawn", () => {
   it("never draws a reply the service took again once newer messages pushed it past the row's tail, and draws one still out at the foot", () => {
     const reply = { kind: INBOX_SENDING.REPLY, key: "key-sent", text: "On it", at: 2_000 };
 
-    // Note that the row carries only its six newest messages, every one the agent's and newer than the reply.
     const row = inboxRowOf({
       ...ITEM,
       unread: true,
