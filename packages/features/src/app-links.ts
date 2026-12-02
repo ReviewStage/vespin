@@ -19,7 +19,7 @@ function isAppLink(argument: string): boolean {
   return colon > 0 && isAppLinkProtocol(argument.slice(0, colon + 1));
 }
 
-export function placeOfAppLink(url: string): ShownLink | undefined {
+function placeOfAppLink(url: string): ShownLink | undefined {
   return isAppLink(url) ? readShownLink(url) : undefined;
 }
 

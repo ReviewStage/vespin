@@ -124,6 +124,17 @@ log a saved credential or include it in analytics, error reports, or screen
 recordings. We never send one to your devices, except to run an agent on your
 own machine (see Agents on your own machines below).
 
+If you connect your Google AI plan for Gemini agents, we keep the sign-in
+Google's Antigravity CLI wrote as you signed in, sealed the same way, until
+you disconnect the plan or delete your account. When your plan pays for one
+of your agent's turns, we write it into that agent's own sandbox, readable
+only by the sandbox's agent user, for the Antigravity CLI to use and renew
+there. We never use it ourselves. That copy is kept outside the agent's
+checkout and drive, so it goes when the sandbox stops (Section 7 says when).
+The agent's commands run as that user, so they can read it, and what they
+print reaches the agent's model and its transcript. A member of your
+workspace who can open that agent's Terminal can read it there too.
+
 A workspace's owners and admins can save environment variables for the
 workspace, which we store sealed the same way. Each of the workspace's cloud
 agents is handed them as environment variables in its sandbox as it starts a
@@ -599,8 +610,8 @@ encrypted under a key of Vespin's own: like the rest of your files, it is
 protected by your Mac's disk encryption (FileVault) where you turn it on. The
 app deletes it when you sign out. The Vespin iOS app keeps the same database
 on your iPhone, in its own storage, protected by the iPhone's Data
-Protection, and deletes it when you sign out. In it the iOS app also keeps, of the
-pull requests you opened most recently, up to 20, each one's title,
+Protection, and deletes it when you sign out. In it the app also keeps, on the
+Mac as on the iPhone, of the pull requests you opened most recently, up to 20, each one's title,
 description, state, checks, chapters, and conversation (its newest comments,
 reviews, and review threads, with who wrote them) as GitHub last answered
 them, so one opens at once; it lets go of a pull request's copy as soon as

@@ -1,10 +1,12 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useTaskRowRead } from "./task-windows.js";
+import { useTaskRow } from "./task-windows.js";
+import { taskListedOnce } from "./use-tasks.js";
 
 const HAND_LIFE_MILLIS = 3000;
 
@@ -45,7 +47,19 @@ export function useHandTask(): (task: TaskSummary) => void {
 
 export function useHandedTask(taskId: string | undefined): TaskSummary | undefined {
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const read = useTaskRowRead(taskId);
+  const row = useTaskRow(taskId);
+
+  const { data: ownRead } = useQuery({
+    ...appStateQuery,
+    select: (state: AppStateSnapshot) =>
+      taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId]?.rows,
+  });
+
+  const [listed, setListed] = useState(() => taskId !== undefined && taskListedOnce(taskId));
+
+  if (!listed && row !== undefined) setListed(true);
+
+  const ownTask = !listed && ownRead !== undefined && "task" in ownRead ? ownRead.task : undefined;
 
   const [taken] = useState(() =>
     taskId !== undefined &&
@@ -61,5 +75,11 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
     if (taken !== undefined && handed === taken) handed = undefined;
   }, [taken]);
 
-  return read.row ?? (read.answered ? undefined : taken?.task);
+  const [retired, setRetired] = useState(false);
+
+  if (!retired && (row !== undefined || ownTask !== undefined)) setRetired(true);
+
+  const gone = ownRead !== undefined && "gone" in ownRead;
+
+  return row ?? ownTask ?? (retired || gone ? undefined : taken?.task);
 }

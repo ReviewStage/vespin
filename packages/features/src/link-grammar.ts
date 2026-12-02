@@ -175,12 +175,6 @@ const LINES_FRAGMENT = /^#L(\d{1,9})(?:-L(\d{1,9}))?$/u;
 
 const PAGE_NUMBER = /^[1-9]\d{0,8}$/u;
 
-const LINEAR_HOST = "linear.app";
-
-const LINEAR_ISSUE_STEP = "issue";
-
-const LINEAR_IDENTIFIER = /^[A-Z][A-Z0-9_]{0,9}-[1-9]\d{0,8}$/u;
-
 const MENTION_PROTOCOL = "mention:";
 
 const LEGACY_PROTOCOL = "luke:";
@@ -969,18 +963,6 @@ export function issueAddressOf(target: string): NumberedAddress | undefined {
   return page?.kind === GITHUB_PAGE.ISSUE
     ? { repository: page.repository, number: page.number }
     : undefined;
-}
-
-export function readLinearIssue(target: string): string | undefined {
-  const url = parsedUrl(target);
-
-  if (url === undefined || url.hostname !== LINEAR_HOST) return undefined;
-  const [first, , step, identifier] = url.pathname.split("/");
-
-  if (first !== "" || step !== LINEAR_ISSUE_STEP || identifier === undefined) return undefined;
-  const upper = identifier.toUpperCase();
-
-  return LINEAR_IDENTIFIER.test(upper) ? upper : undefined;
 }
 
 export const OPENABLE_LINK = {

@@ -120,7 +120,7 @@ The workspace's tasks, newest first, 50 a page, and your sidebar sections.
 
 ### read_task
 
-One task, by its id or its key, such as ACME-42: its key, status, priority, repository, assignee, blockers, and brief.
+One task, by its id or its key, such as ACME-42: its key, status, priority, repository, assignee, blockers, brief, and description.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -129,7 +129,7 @@ One task, by its id or its key, such as ACME-42: its key, status, priority, repo
 
 ### create_task
 
-Creates a task you own, with no agent on it.
+Creates a task you own, with a description to start from where given, and no agent on it.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -137,6 +137,7 @@ Creates a task you own, with no agent on it.
 | `name` | string, required | The task's name, as the developer would name it in the sidebar. (1–200 characters) |
 | `repository` | string or null | The GitHub repository its agents work in, as owner/name, which the workspace's GitHub installation must reach, or null for none; required, but left out where you give a parentTaskId or subTaskIds, whose repository it takes. |
 | `brief` | string | The developer's own words about the task, which Vespin is handed when they open a call on it; their words where they gave them, left out otherwise. (up to 16000 characters) |
+| `description` | string | The description's body to start it with, as Markdown under its sections' ## headings, without the # title, which the task's name is; an agent started on it with no prompt is handed it. Left out, it starts empty. (up to 200000 characters) |
 | `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled`, required | Where the task stands: todo for work to start, backlog for work filed for later. |
 | `priority` | `none` \| `urgent` \| `high` \| `medium` \| `low` | How much the task matters; none for a task no one has weighed yet. |
 | `assignee` | string or null | The member the task is assigned to, who is on it now, by their mention link as list_tasks or another read names them, `[@Name](https://vespin.dev/&lt;workspace&gt;/person/&lt;id&gt;)`, or its address alone; a member of the task's workspace. null for no one. |
@@ -153,7 +154,7 @@ Changes a task's name, repository, status, priority, assignee, pin, section, par
 | --- | --- | --- |
 | `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
 | `taskId` | string, required | The task, by its id as list_tasks or list_agents answered it, or by its key, such as ACME-42. (1–64 characters) |
-| `name` | string | Its new name, as the sidebar shows it. (1–200 characters) |
+| `name` | string | Its new name, as the sidebar shows it, which its description's heading follows. (1–200 characters) |
 | `repository` | string or null | The GitHub repository its agents work in, as owner/name, which the workspace's GitHub installation must reach; null for none. |
 | `pinned` | boolean | true to pin it in the member's sidebar, false to unpin it; their pin alone, no other member's. |
 | `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Where the task now stands. |
@@ -282,14 +283,14 @@ The agent's pull request: its state, checks, reviewers, and changed files, or on
 
 ### start_agent
 
-Starts an agent on a task, or from another agent on its task. Make a new task first with `create_task`. Answers once its session opens, which can take a minute or two. The agent doesn't report back to the caller. No start names who pays: each turn of a cloud agent runs on the first of your subscriptions and API keys for the model's provider that has room (where none has, your first API key, or with no key the subscription whose limit resets soonest), and moves to the next when one hits its limit, which can switch between a subscription and a key. An agent on a device runs on that machine's own login, whatever you keep.
+Starts an agent on a task, on the task's description itself or on a prompt given in its place, or from another agent on its task. Make a new task first with `create_task`. Answers once its session opens, which can take a minute or two. The agent doesn't report back to the caller. No start names who pays: each turn of a cloud agent runs on the first of your subscriptions and API keys for the model's provider that has room (where none has, your first API key, or with no key the subscription whose limit resets soonest), and moves to the next when one hits its limit, which can switch between a subscription and a key. An agent on a device runs on that machine's own login, whatever you keep.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
 | `taskId` | string, required | The task to start the agent on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in; with from, the task of the agent it starts from. (1–64 characters) |
-| `prompt` | string | What the agent should do, typed to it as its first message: everything it needs to start on its work, or the developer's words where they named the job. Every start takes one but a start from another agent, which takes none. (1–64000 characters) |
-| `note` | string | Everything else the agent should hear as it starts (what to start with, what to watch out for, what to leave alone), handed to it after the prompt in the same first message; leave it out where there is nothing beyond the prompt. (1–64000 characters) |
+| `prompt` | string | What the agent should do, typed to it as its first message; the developer's words where they named the job. Leave it out to start the agent on the task's description itself. (1–64000 characters) |
+| `note` | string | Everything else the agent should hear as it starts (what to start with, what to watch out for, what to leave alone), handed to it after the description or the prompt in the same first message; leave it out where there is nothing beyond the description. (1–64000 characters) |
 | `title` | string | The agent's title from the start, how the developer sees it named, such as the pull request it will open; leave it out to have it named from what it is told. (1–80 characters) |
 | `branch` | string | The branch of the task's repository to clone the agent's checkout at and cut its own branch from, such as the repository's default branch or the head branch of a pull request it builds on; it must already be on GitHub. Required on a task with a repository, except with from; leave it out for a task with no repository or a start from another agent. (1–255 characters) |
 | `model` | string | The model to run on, by its catalog id (such as anthropic/claude-opus-5.5), as list_models lists it. Every start names it but one with from, which runs on the model of the agent it starts from unless it names another. (1–200 characters) |
@@ -327,7 +328,7 @@ Stops the agent's turn. Its work so far stands. Every stop also cancels a wakeup
 
 ### update_agent
 
-Changes an agent's title, model, effort, context window, pin, or MCP servers.
+Changes an agent's title, model, effort, context window, pin, or MCP servers, or a Manager's face.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -338,6 +339,7 @@ Changes an agent's title, model, effort, context window, pin, or MCP servers.
 | `contextWindow` | `standard` \| `long` | The context window it runs on, standard or long, as list_models' contextWindows lists the model's; required with a model that lists two, and refused with one whose list is empty. |
 | `pinned` | boolean | Whether the member keeps it pinned in their sidebar, the pin theirs alone. |
 | `disabledServers` | array of string | The MCP servers switched off for the agent, by connection name, the whole list, which replaces the one standing; empty switches every server back on. Its next turn reads it. (up to 32 items) |
+| `face` | object | A Manager's face, the whole of it, as its Settings pick it: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, worn in the character's place, or neither. Refused for a coding agent. |
 
 ### archive_agent
 
@@ -396,7 +398,7 @@ Shares one port of a cloud agent's sandbox by link, or stops sharing.
 | Input | Type | Description |
 | --- | --- | --- |
 | `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `port` | integer or null, required | The port to share, one a server listens on as list_agent_ports lists them; null to stop sharing. |
+| `port` | integer or null, required | The port to share, one a server listens on as list_agent_ports lists them; null to stop sharing. (1024–65535) |
 
 ### list_agent_browser_tabs
 
@@ -619,17 +621,17 @@ Generates chapters on your own key of the provider you name, Anthropic or OpenAI
 | `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered: required with repository; leave it out with agentId, whose agent settles it. (1–48 characters) |
 | `provider` | `anthropic` \| `openai`, required | The provider whose API key the member saved to generate on, one of the chaptersProviders list_models answers. |
 
-## Comments on pages
+## Comments
 
 ### read_comments
 
-The comment threads on one of a task's pages.
+The comment threads on a task's description, or on one of its pages where you name the page.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose pages' comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
-| `page` | string, required | One of the task's pages, by the id a mention of it or a link to it names, whose threads to read. (1–36 characters) |
+| `taskId` | string, required | The task whose description's comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `page` | string | One of the task's pages, by the id a mention of it or a link to it names, to read its threads instead of the description's. (1–36 characters) |
 | `status` | `open` \| `resolved`, required | Which threads to read: open or resolved. |
 
 ### reply_to_comment
@@ -639,7 +641,7 @@ Replies in a thread. Every agent in it is sent the reply.
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose pages' comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `taskId` | string, required | The task whose description's comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
 | `thread` | string, required | The thread's id, as read_comments lists it. (1–36 characters) |
 | `words` | string, required | The comment, in plain words, as the member's own: every member of the workspace reads it under the member's name. (up to 8000 characters) |
 
@@ -650,7 +652,7 @@ Resolves or reopens a thread.
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose pages' comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `taskId` | string, required | The task whose description's comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
 | `thread` | string, required | The thread's id, as read_comments lists it. (1–36 characters) |
 | `resolved` | boolean, required | true to resolve the thread once what it asked is settled; false to reopen a resolved one where it is unsettled again. |
 
@@ -811,7 +813,7 @@ Creates an automation on a schedule, a GitHub event, or a Sentry event. Webhook 
 | `model` | string, required | Catalog id from list_models, given with effort. (1–200 characters) |
 | `effort` | string, required | (1–200 characters) |
 | `disabledServers` | array of string | The member's connections each run's agent is not handed, by what they connect, such as neon, sentry, or notion-2 for a second Notion account; the whole list. (up to 32 items) |
-| `agentId` | string or null | Hand every run to this agent, by its list_agents id, so runs share its conversation; null for a new agent each run, the default. |
+| `agentId` | string or null | Hand every run to this agent, by its list_agents id, so runs share its memory; null for a new agent each run, the default. |
 | `scope` | `personal` \| `workspace`, required | personal is its creator's alone; workspace is every member's. |
 | `archiveSuccessful` | boolean, required | Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open. |
 | `slackDelivery` | boolean, required | Send each run's result to the member on Slack from Vespin's bot, so the run's agent needs no Slack of its own; the workspace must have the bot connected. |
@@ -832,7 +834,7 @@ Changes an automation. A new trigger replaces the old one whole.
 | `model` | string | Catalog id from list_models, given with effort. (1–200 characters) |
 | `effort` | string | (1–200 characters) |
 | `disabledServers` | array of string | The member's connections each run's agent is not handed, by what they connect, such as neon, sentry, or notion-2 for a second Notion account; the whole list. (up to 32 items) |
-| `agentId` | string or null | Hand every run to this agent, by its list_agents id, so runs share its conversation; null for a new agent each run, the default. |
+| `agentId` | string or null | Hand every run to this agent, by its list_agents id, so runs share its memory; null for a new agent each run, the default. |
 | `scope` | `personal` \| `workspace` | personal is its creator's alone; workspace is every member's. |
 | `archiveSuccessful` | boolean | Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open. |
 | `slackDelivery` | boolean | Send each run's result to the member on Slack from Vespin's bot, so the run's agent needs no Slack of its own; the workspace must have the bot connected. |

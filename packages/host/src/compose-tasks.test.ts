@@ -6,7 +6,7 @@ import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import {
   HOST_LIVE,
   IDLE_TASKS_VIEW,
@@ -16,7 +16,7 @@ import {
 import { GATEWAY_METHOD } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool } from "@repo/sync";
-import { Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
+import { Deferred, Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppState } from "./app-state.js";
 import { HELD_STANDING, taskListStanding } from "./held-read.js";
@@ -36,7 +36,7 @@ import {
   INVITES,
   INVITES_TEXT,
   listAnswers,
-  type NOT_FOUND_LIVE,
+  NOT_FOUND_LIVE,
   nextPoll,
   PERSONAL,
   planRow,
@@ -299,6 +299,44 @@ it.effect(
 );
 
 it.effect(
+  "a task deleted here lets go of what the device held and kept of it, its description and its history alike, so neither is written back as its window lets it go",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("tasks-deleted-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
+      service.historyLives[INVITES] = history;
+      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
+
+      const quit = yield* Scope.make();
+      const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(quit));
+      const harness = yield* subject(service, { held: local.held }).pipe(Scope.provide(quit));
+      yield* local.open("user-dana", opened).pipe(Scope.provide(quit));
+      yield* harness.call("TASKS_REFRESH", undefined);
+      yield* harness.listed();
+      yield* harness.holdDescription(INVITES);
+      yield* harness.follow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      yield* answered(() => history.set({ revisions: [historyRow(1, 1_000)] }));
+
+      // The task's page stands open through the delete, as deleting a task from its own page does, and lets go after.
+      assert.equal(yield* harness.call("TASKS_DELETE", { taskId: INVITES }), true);
+      yield* followSettled;
+      assert.deepEqual(harness.held(INVITES)?.rows, { gone: true });
+      yield* harness.unfollow("TASKS_HELD_FOLLOW", { taskId: INVITES });
+      yield* harness.unfollow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      yield* Scope.close(quit, Exit.void);
+
+      const next = yield* localCopy(yield* sqliteBackend(root));
+      yield* next.open("user-dana", opened);
+      const kept = (read: string) => next.held.loaded({ read, version: 1, key: INVITES });
+      assert.equal(yield* kept("taskDescription"), undefined);
+      assert.equal(yield* kept("taskHistory"), undefined);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
   "the developer's edit is saved on the service and the open description takes the plan it answered, which stands with its list row until the record and the list carry its transaction",
   () =>
     Effect.gen(function* () {
@@ -470,6 +508,9 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
+const recordLive = () =>
+  polledLive<RecordPart, typeof NOT_FOUND_LIVE>(["description", "pages", "calls", "code"]);
+
 function polledRecord(service: FakeService, taskId: string) {
   return polledLive<RecordPart, typeof NOT_FOUND_LIVE>(
     ["description", "pages", "calls", "code"],
@@ -483,6 +524,62 @@ function polledRecord(service: FakeService, taskId: string) {
     }),
   );
 }
+
+it.effect(
+  "a poll that finds the open task gone, as a teammate's delete or a lost access leaves it, ends its record's follow rather than asking again, draws the task gone, and reads it anew once its record seals again",
+  () =>
+    Effect.gen(function* () {
+      const invites = task(INVITES, "Teammate invitations", "# Teammate invitations", 10);
+      const service = fakeService([invites]);
+      const record = recordLive();
+      service.recordLives[INVITES] = record;
+      const { openTask, held, retry } = yield* subject(service);
+      yield* openTask(INVITES);
+      yield* followSettled;
+      yield* answered(() => record.set({ description: [], pages: [], calls: [], code: [] }));
+      assert.equal(record.held(), 1);
+
+      record.refuse(NOT_FOUND_LIVE);
+      yield* followSettled;
+      yield* TestClock.adjust(Duration.hours(1));
+      yield* followSettled;
+      assert.equal(record.held(), 0);
+      const polls = record.polls();
+      yield* TestClock.adjust(Duration.hours(1));
+      yield* followSettled;
+      assert.equal(record.polls(), polls, "a follow whose task is gone asks no more");
+      assert.deepEqual(held(INVITES)?.rows, { gone: true }, "the task is drawn gone");
+
+      // The workspace's access comes back, and Try again seals the record anew, which reads the description in the gone one's place.
+      record.refuse(undefined);
+      yield* retry("TASKS_HELD_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      assert.deepEqual(held(INVITES)?.rows, { task: invites });
+    }),
+);
+
+it.effect(
+  "a read of a task's description still out as the task is deleted here lands nothing over its gone",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const { call, listed, holdDescription, held, settled } = yield* subject(service);
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+      // The read answers the task as it stood before the delete, and lands after the delete is answered.
+      const lands = yield* Deferred.make<void>();
+      const { open } = service;
+      service.open = (taskId) =>
+        Effect.flatMap(open(taskId), (answer) => Effect.as(Deferred.await(lands), answer));
+      yield* holdDescription(INVITES);
+      yield* settled;
+
+      assert.equal(yield* call("TASKS_DELETE", { taskId: INVITES }), true);
+      yield* Deferred.succeed(lands, undefined);
+      yield* settled;
+      assert.deepEqual(held(INVITES)?.rows, { gone: true });
+    }),
+);
 
 it.effect("a read answering an older save than the held description lands nothing", () =>
   Effect.gen(function* () {
@@ -519,6 +616,25 @@ it.effect("a read answering an older save than the held description lands nothin
     );
   }),
 );
+
+function historyRow(seq: number, at: number) {
+  return {
+    seq,
+    actor: DESCRIPTION_ACTOR.DEVELOPER,
+    editorId: "user-dean",
+    editorName: "Dean",
+    liveSessionId: null,
+    agentId: null,
+    agentModel: null,
+    agentTitle: null,
+    callId: null,
+    changes: 1,
+    restoredFrom: null,
+    at,
+    startedAt: at,
+    restoredAt: null,
+  };
+}
 
 const LIVE_NOW = 1_800_000_000_000;
 

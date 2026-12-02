@@ -22,6 +22,7 @@ export interface FakePermission {
 
 export interface FakePrompt {
   readonly updates?: readonly Schema.Json[];
+  readonly signedOut?: boolean;
   readonly permissions?: readonly FakePermission[];
   readonly hang?: boolean;
   readonly error?: { readonly code: number; readonly message: string };
@@ -31,6 +32,7 @@ export interface FakePrompt {
 
 export interface FakeAgyScript {
   readonly sessions?: readonly string[];
+  readonly signedOut?: boolean;
   readonly replay?: readonly Schema.Json[];
   readonly images?: boolean;
   readonly prompts: readonly FakePrompt[];
@@ -212,6 +214,16 @@ export function fakeAgy(
         Effect.gen(function* () {
           for (const each of prompt.updates ?? []) yield* update(sessionId, each);
 
+          if (prompt.signedOut === true) {
+            yield* write({
+              jsonrpc: "2.0",
+              id,
+              error: { code: -32000, message: "Authentication required" },
+            });
+
+            return;
+          }
+
           for (const permission of prompt.permissions ?? []) {
             if (!(yield* ask(sessionId, permission))) {
               yield* write({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
@@ -243,6 +255,21 @@ export function fakeAgy(
           });
         });
 
+      const loaded = (id: number | string | undefined, sessionId: string) =>
+        Effect.gen(function* () {
+          if (!(script.sessions ?? []).includes(sessionId)) {
+            return yield* write({
+              jsonrpc: "2.0",
+              id: id ?? 0,
+              error: { code: -32002, message: `Session not found: ${sessionId}` },
+            });
+          }
+
+          for (const each of script.replay ?? []) yield* update(sessionId, each);
+
+          return yield* write({ jsonrpc: "2.0", id: id ?? 0, result: {} });
+        });
+
       const take = (message: FakeMessage) =>
         Effect.gen(function* () {
           record.received.push(message);
@@ -269,24 +296,22 @@ export function fakeAgy(
                 result: initializeResult(script.images ?? true),
               });
             case "session/new":
+            case "session/load":
+              if (script.signedOut === true) {
+                return yield* write({
+                  jsonrpc: "2.0",
+                  id: id ?? 0,
+                  error: { code: -32000, message: "Authentication required" },
+                });
+              }
+
+              if (method === "session/load") return yield* loaded(id, sessionId);
+
               return yield* write({
                 jsonrpc: "2.0",
                 id: id ?? 0,
                 result: { sessionId: FAKE_SESSION },
               });
-            case "session/load": {
-              if (!(script.sessions ?? []).includes(sessionId)) {
-                return yield* write({
-                  jsonrpc: "2.0",
-                  id: id ?? 0,
-                  error: { code: -32002, message: `Session not found: ${sessionId}` },
-                });
-              }
-
-              for (const each of script.replay ?? []) yield* update(sessionId, each);
-
-              return yield* write({ jsonrpc: "2.0", id: id ?? 0, result: {} });
-            }
 
             case "session/set_model":
               return yield* write({ jsonrpc: "2.0", id: id ?? 0, result: {} });
