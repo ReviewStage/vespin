@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { SETTLED_STATUS, type TaskNames } from "@repo/features/tasks-model";
 import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
@@ -166,4 +167,39 @@ test("Mark done on a task whose agent runs sends nothing until confirmed, then a
   act(() => (stop ?? assert.fail("the act is offered")).click());
   await settle();
   assert.deepEqual(payloads, [{ taskId: NOTES.id, status: TASK_STATUS.DONE, stopAgents: true }]);
+});
+
+test("taking a task off a Manager no longer offered, as one archived since, sends nothing until confirmed, then sends the change", async () => {
+  const archived: WrittenTasksView = {
+    ...VIEW,
+    tasks: [
+      {
+        ...NOTES,
+        manager: {
+          agentId: "00000000-0000-4000-8000-00000000aaaa",
+          name: "Rollout",
+          face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
+        },
+      },
+    ],
+  };
+
+  const { writes, payloads } = await mountWrites(() => Promise.resolve(true), archived);
+
+  act(() => void writes().onSetTaskStanding(NOTES.id, { managerAgentId: null }));
+  await settle();
+
+  const dialog =
+    document.querySelector<HTMLElement>('[role="alertdialog"]') ?? assert.fail("it asks first");
+
+  assert.match(dialog.textContent ?? "", /Rollout is archived/u);
+  assert.deepEqual(payloads, [], "nothing is sent before the answer");
+
+  const change = [...dialog.querySelectorAll("button")].find(
+    (button) => button.textContent === "Change Manager",
+  );
+
+  act(() => (change ?? assert.fail("the act is offered")).click());
+  await settle();
+  assert.deepEqual(payloads, [{ taskId: NOTES.id, managerAgentId: null }]);
 });

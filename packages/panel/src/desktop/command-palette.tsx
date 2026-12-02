@@ -2998,6 +2998,7 @@ export function CommandPalette({
         inputRef={keystrokes}
       />
       {standing.dialog}
+      {standingDoor.dialog}
     </>
   );
 }

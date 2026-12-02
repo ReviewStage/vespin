@@ -9,6 +9,8 @@
  * agents are running at Done or Canceled asks first, in red, since it stops
  * them and the work they are in the middle of; confirmed, it is sent as a
  * settle that stops them, and the surface draws the question beside it.
+ * Moving a task off a Manager archived since asks first too, in red, since
+ * the service refuses to put it back under that Manager, so it takes no Undo.
  */
 
 import { ENTITY_KIND } from "@repo/features/entity-kind";
@@ -22,7 +24,6 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import {
-  type SettledStatus,
   type StatusChange,
   type StopAgentsWords,
   settleChanges,
@@ -82,14 +83,27 @@ function standingNote(standing: TaskStanding): string {
 /** What a question asks before it is asked, which no reader sees. */
 const NO_WORDS: StopAgentsWords = { title: "", body: "", verb: "" };
 
-/** What the act's button says while the stop goes out. */
-const STOPPING = "Stopping agents";
+/** What the act's button says while the stop goes out, or the Manager's change. */
+const RUNNING = {
+  STOPPING: "Stopping agents",
+  CHANGING_MANAGER: "Changing Manager",
+} as const;
 
-/** A settle held for its question while the tasks' agents run: the changes it sends once confirmed, and what it asks. */
-interface HeldSettle {
-  readonly changes: readonly StatusChange[];
-  readonly status: SettledStatus;
+/** What moving a task off a Manager archived since asks, naming that Manager. */
+function archivedManagerWords(name: string | undefined): StopAgentsWords {
+  return {
+    title: "Change an archived Manager?",
+    body: `${name ?? "Its Manager"} is archived, so the task can't be put back under it.`,
+    verb: "Change Manager",
+  };
+}
+
+/** A change held for its question: what it asks, what its button says while it goes out, where a refusal is filed, and what it sends once confirmed. */
+interface HeldAsk {
   readonly words: StopAgentsWords;
+  readonly running: string;
+  readonly surface: typeof FAILURE_SURFACE.TASK_SETTLE | typeof FAILURE_SURFACE.TASK_STANDING;
+  readonly run: () => void;
 }
 
 /** The tasks as the list holds them, or the open document where the list does not hold one yet. */
@@ -258,15 +272,13 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     });
   };
 
-  // A settle confirmed is sent as one that stops the tasks' agents; the question stands while the surface does.
-  const [held, setHeld] = useState<HeldSettle>();
+  // A settle confirmed is sent as one that stops the tasks' agents, and a change off an archived Manager as asked; the question stands while the surface does.
+  const [held, setHeld] = useState<HeldAsk>();
 
   const confirm = useConfirmDialog(
     { subject: held !== undefined, surfaceOpen: true },
-    neverBusyAct(() => {
-      if (held !== undefined) settled(held.changes, held.status, true);
-    }),
-    confirmFailure(FAILURE_SURFACE.TASK_SETTLE),
+    neverBusyAct(() => held?.run()),
+    confirmFailure(held?.surface ?? FAILURE_SURFACE.TASK_SETTLE),
   );
 
   // Done or Canceled asks first where an agent of a task it changes is running.
@@ -281,7 +293,12 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     const working = changed.reduce((count, task) => count + workingAgents(rows, task), 0);
 
     if (working === 0) return false;
-    setHeld({ changes: asked, status, words: settleStopWords(status, working) });
+    setHeld({
+      words: settleStopWords(status, working),
+      running: RUNNING.STOPPING,
+      surface: FAILURE_SURFACE.TASK_SETTLE,
+      run: () => settled(asked, status, true),
+    });
     confirm.ask();
 
     return true;
@@ -314,9 +331,19 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
 
     const { assigneeId, managerAgentId, ...rest } = standing;
 
-    // Note that a change from a Manager no longer offered, as one archived since, takes no Undo, since the service refuses to put a task back under it.
+    // Note that a change from a Manager no longer offered, as one archived since, asks first and takes no Undo, since the service refuses to put a task back under it.
     if (managerAgentId !== undefined && !managerRestorable(taskId)) {
-      return sendStanding(taskId, standing, names);
+      const was = standingTasksOf(standingDoors.rows(), [taskId])[0]?.manager?.name;
+
+      setHeld({
+        words: archivedManagerWords(was),
+        running: RUNNING.CHANGING_MANAGER,
+        surface: FAILURE_SURFACE.TASK_STANDING,
+        run: () => void sendStanding(taskId, standing, names),
+      });
+      confirm.ask();
+
+      return Promise.resolve(KEPT);
     }
 
     const assignee =
@@ -357,7 +384,7 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
         confirm={confirm}
         question={{
           ...(held?.words ?? NO_WORDS),
-          running: STOPPING,
+          running: held?.running ?? RUNNING.STOPPING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
           replayUnmasked: true,
         }}
