@@ -239,6 +239,10 @@
       "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus"]
     },
     {
+      "paths": ["apps/mobile/modules/native-interactions/"],
+      "flows": ["inbox-feed", "navigation", "skeleton", "transcript-open"]
+    },
+    {
       "paths": [
         "apps/mobile/src/screens/inbox-remind.tsx",
         "packages/ui-native/src/remind-sheet.tsx",

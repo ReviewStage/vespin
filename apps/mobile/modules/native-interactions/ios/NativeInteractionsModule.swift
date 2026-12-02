@@ -1049,6 +1049,9 @@ private final class HoldsPlaceView: UIView {
   /// The topmost row on the screen, and how far below the visible top its top stood when last seen.
   private weak var anchor: UICollectionViewCell?
   private var anchorTop: CGFloat = 0
+  /// Where that row stood among the list's rows, and how many rows the list held, when it was kept.
+  private var anchorPath: IndexPath?
+  private var anchorCount = 0
   /// Whether the offset is being moved here, so the move isn't read as the reader's scroll.
   private var moving = false
 
@@ -1111,6 +1114,29 @@ private final class HoldsPlaceView: UIView {
       .min { $0.frame.minY < $1.frame.minY }
     anchor = top
     anchorTop = (top?.frame.minY ?? 0) - list.contentOffset.y
+    anchorPath = top.flatMap { list.indexPath(for: $0) }
+    anchorCount = rowCount(of: list)
+  }
+
+  /// How many rows the list holds, across its sections.
+  private func rowCount(of list: UICollectionView) -> Int {
+    (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }
+  }
+
+  /// Where the kept row stands now among the list's rows.
+  ///
+  /// Note that while no row landed or left, the row is found where it stood,
+  /// since SwiftUI hands a row's cell to another row as it draws a row anew,
+  /// such as a feed card whose box stands an `@`'s list: the cell then
+  /// named a row thousands of points away, and the list jumped there with
+  /// the keyboard up (STAG-8895). Only where rows landed or left is the row
+  /// followed by its cell, which moves with it in that update.
+  private func anchorPlace(in list: UICollectionView) -> IndexPath? {
+    if rowCount(of: list) != anchorCount { return anchor.flatMap { list.indexPath(for: $0) } }
+    guard let path = anchorPath, path.section < list.numberOfSections,
+      path.item < list.numberOfItems(inSection: path.section)
+    else { return nil }
+    return path
   }
 
   /// Moves the offset by however far the kept row moved as the content's size changed, unless the list stands at its very top, where a row landing above shows.
@@ -1123,9 +1149,9 @@ private final class HoldsPlaceView: UIView {
   /// there, so nothing marks it again until the reader scrolls.
   private func hold() {
     // Note that a list under the reader's finger, or still gliding from it, is theirs to move, so the offset stands as the system has it.
-    guard !moving, let list, let anchor, !list.isTracking, !list.isDragging, !list.isDecelerating else { return }
+    guard !moving, let list, !list.isTracking, !list.isDragging, !list.isDecelerating else { return }
     let top = topOffset(of: list)
-    guard list.contentOffset.y > top + 0.5, let path = list.indexPath(for: anchor),
+    guard list.contentOffset.y > top + 0.5, let path = anchorPlace(in: list),
       let placed = list.collectionViewLayout.layoutAttributesForItem(at: path)
     else { return }
     let moved = placed.frame.minY - (list.contentOffset.y + anchorTop)
