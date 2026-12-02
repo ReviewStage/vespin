@@ -11,12 +11,12 @@ import {
   Effect,
   Exit,
   Fiber,
+  Predicate,
   PubSub,
   Result,
   type Scope,
   Stream,
 } from "effect";
-import { identity } from "effect/Function";
 import {
   LOOPBACK_CONSENT_CANCELED,
   type LoopbackConsent,
@@ -58,6 +58,13 @@ const GRANT_RESEND_WINDOW = Duration.seconds(45);
 
 /** The wait before the first resend of a grant whose answer was lost, doubled before each one after. */
 const GRANT_RESEND_FIRST_WAIT = Duration.seconds(1);
+
+/**
+ * How much of the platform's hold a grant needs left before it is sent: the
+ * account client's 15-second deadline on one request, and the store write
+ * that keeps its answer after it.
+ */
+const GRANT_NEEDS_HELD = Duration.seconds(20);
 
 /** Why a session hand-off from a browser signed in as someone else is refused. */
 const OTHER_BROWSER_ACCOUNT = `That browser is signed in to a different ${PRODUCT_NAME} account.`;
@@ -156,6 +163,16 @@ interface AccountSessionStore {
 /** A sign-in the developer withdrew, or a later attempt took the generation from: an ordinary end, never reported. */
 class SignInCanceled extends Data.TaggedError("SignInCanceled") {}
 
+/** A grant left unsent because the platform would stop the app before it and its write could finish. */
+class GrantOutlivesHold extends Data.TaggedError("GrantOutlivesHold") {}
+
+/** A renewal where the platform names no window: nothing will stop the app, so its time is unbounded. */
+function unheld<A, E>(
+  use: (timeLeft: Effect.Effect<Duration.Duration>) => Effect.Effect<A, E>,
+): Effect.Effect<A, E> {
+  return use(Effect.succeed(Duration.infinity));
+}
+
 /**
  * A sign-in that could not be completed: `failure` is the key the panel says
  * it in, and `message` the consent's own reason, for the host's log alone.
@@ -202,10 +219,20 @@ const ACCOUNT_STANDING = {
 
 type AccountStanding = (typeof ACCOUNT_STANDING)[keyof typeof ACCOUNT_STANDING];
 
-/** Whether a resend's failure leaves its grant still unanswered: a lost answer, or an `invalid_grant` that may be the first grant's rotation still being written (`#grant`). */
-function resendRetried(failure: AccountClientFailure): boolean {
+/**
+ * Whether a send's failure leaves its grant to be sent again (`#grant`): a
+ * lost answer, or, on a resend, an `invalid_grant` that may be the first
+ * grant's rotation still being written; never a send the hold left unsent.
+ */
+function sentAgainAfter(
+  failure: AccountClientFailure | GrantOutlivesHold,
+  resend: boolean,
+): boolean {
+  if (Predicate.isTagged(failure, "GrantOutlivesHold")) return false;
+
   return (
-    grantUnanswered(failure) || accountFailureAction(failure) === ACCOUNT_FAILURE_ACTION.SIGN_OUT
+    grantUnanswered(failure) ||
+    (resend && accountFailureAction(failure) === ACCOUNT_FAILURE_ACTION.SIGN_OUT)
   );
 }
 
@@ -241,8 +268,14 @@ function reportingFailure<A, E>(
 export interface AccountRenewalWindow {
   /** Whether a renewal may start now, as the platform reads its app's own state. */
   readonly open: () => boolean;
-  /** Runs a renewal's grant and the write that keeps its answer, while the platform keeps the app running through both. */
-  readonly whileFinishing: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>;
+  /**
+   * Runs a renewal's grant and the write that keeps its answer, while the
+   * platform keeps the app running through both, handing it how much longer
+   * that hold keeps the app running: none where the platform refused it.
+   */
+  readonly whileFinishing: <A, E>(
+    use: (timeLeft: Effect.Effect<Duration.Duration>) => Effect.Effect<A, E>,
+  ) => Effect.Effect<A, E>;
 }
 
 interface AccountSessionManagerOptions {
@@ -578,12 +611,12 @@ export class AccountSessionManager {
 
       // Note that a renewal waits for the window rather than risk an answer the platform never lets the app keep; the caller's refused call fails as it would offline.
       if (window !== undefined && !window.open()) return;
-      const finishing = window?.whileFinishing ?? identity;
+      const finishing = window?.whileFinishing ?? unheld;
 
       // The grant and the write that keeps its answer run as one, so the platform holds the app through both.
-      const granted = yield* finishing(
+      const granted = yield* finishing((timeLeft) =>
         Effect.gen({ self: this }, function* () {
-          const renewed = yield* Effect.result(this.#grant(stored.refreshToken));
+          const renewed = yield* Effect.result(this.#grant(stored.refreshToken, timeLeft));
 
           if (Result.isFailure(renewed)) return { failure: renewed.failure };
           const account = { ...stored, ...renewed.success };
@@ -593,7 +626,12 @@ export class AccountSessionManager {
       );
 
       if ("failure" in granted) {
-        if (accountFailureAction(granted.failure) === ACCOUNT_FAILURE_ACTION.SIGN_OUT) {
+        const failure = granted.failure;
+
+        // Note that a grant left unsent spent nothing, so the account stays on the pair it holds.
+        if (Predicate.isTagged(failure, "GrantOutlivesHold")) return;
+
+        if (accountFailureAction(failure) === ACCOUNT_FAILURE_ACTION.SIGN_OUT) {
           this.#options.report(RENEWAL_REFUSED);
           yield* this.#signOutRefused(generation);
         }
@@ -660,28 +698,56 @@ export class AccountSessionManager {
    * the service marks the spent token revoked before it saves the answer it
    * replays, so a resend that lands while the first grant is still being
    * written is refused, and the next one is answered.
+   *
+   * Each send, the first and every resend, goes only while the platform's
+   * hold has room for it and its write (`timeLeft`), since an app stopped
+   * mid-grant loses the answer of a rotation that send may itself have made:
+   * a first send that never reached the service leaves its resend the one
+   * that rotates. A send left unsent fails as `GrantOutlivesHold` and spends
+   * nothing; the token it held back is the one the next renewal presents.
    */
-  #grant(refreshToken: string): Effect.Effect<AccountTokens, AccountClientFailure> {
+  #grant(
+    refreshToken: string,
+    timeLeft: Effect.Effect<Duration.Duration>,
+  ): Effect.Effect<AccountTokens, AccountClientFailure | GrantOutlivesHold> {
     return Effect.gen({ self: this }, function* () {
-      const held = this.#unanswered;
+      const held = this.#unanswered?.refreshToken === refreshToken ? this.#unanswered : undefined;
+      // Whether this token's grant is known to be unanswered, from an earlier renewal or a send of this one.
+      let lost = held !== undefined;
 
       const deadline =
-        held?.refreshToken === refreshToken
-          ? held.deadline
-          : (yield* Clock.currentTimeMillis) + Duration.toMillis(GRANT_RESEND_WINDOW);
+        held?.deadline ?? (yield* Clock.currentTimeMillis) + Duration.toMillis(GRANT_RESEND_WINDOW);
 
-      const send = this.#options.client.refresh(refreshToken);
+      const send = Effect.gen({ self: this }, function* () {
+        if (Duration.isLessThan(yield* timeLeft, GRANT_NEEDS_HELD)) {
+          return yield* new GrantOutlivesHold();
+        }
+
+        return yield* this.#options.client.refresh(refreshToken);
+      });
+
       let sent = yield* Effect.result(send);
       let wait = GRANT_RESEND_FIRST_WAIT;
 
-      // The first send's refusal is the service's verdict; only a lost answer is sent again.
-      if (Result.isFailure(sent) && !grantUnanswered(sent.failure)) {
-        this.#unanswered = undefined;
+      // Note that a grant still unanswered keeps its window for the next renewal of its token.
+      const settle = () => {
+        const failure = Result.isFailure(sent) ? sent.failure : undefined;
 
-        return yield* Effect.fromResult(sent);
-      }
+        const unanswered =
+          failure !== undefined &&
+          (Predicate.isTagged(failure, "GrantOutlivesHold") ? lost : grantUnanswered(failure));
+
+        this.#unanswered = unanswered ? { refreshToken, deadline } : undefined;
+
+        return Effect.fromResult(sent);
+      };
+
+      // The first send's refusal is the service's verdict, unless its token's grant is still unanswered, when it is a resend.
+      if (Result.isFailure(sent) && !sentAgainAfter(sent.failure, lost)) return yield* settle();
 
       while (Result.isFailure(sent)) {
+        lost = true;
+
         // A wait no resend could follow inside the window is never begun, so the renewal's callers aren't held through it.
         if ((yield* Clock.currentTimeMillis) + Duration.toMillis(wait) >= deadline) break;
         yield* Effect.sleep(wait);
@@ -690,16 +756,10 @@ export class AccountSessionManager {
         sent = yield* Effect.result(send);
         wait = Duration.times(wait, 2);
 
-        if (Result.isFailure(sent) && !resendRetried(sent.failure)) break;
+        if (Result.isFailure(sent) && !sentAgainAfter(sent.failure, true)) break;
       }
 
-      // Note that a grant still unanswered keeps its window for the next renewal of its token.
-      this.#unanswered =
-        Result.isFailure(sent) && grantUnanswered(sent.failure)
-          ? { refreshToken, deadline }
-          : undefined;
-
-      return yield* Effect.fromResult(sent);
+      return yield* settle();
     });
   }
 
