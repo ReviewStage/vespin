@@ -83,7 +83,7 @@ export function TaskCrumbMenu({
   useAnnounceShown(ANNOUNCE.ALERT, rename.refused ? RENAME_FAILED_NOTE : "");
   const unread = useUnreadTasks({ staged: false })(task);
 
-  const items = useTaskMenuItems(taskRowTab(tasks), task.id, task.name, {
+  const items = useTaskMenuItems(taskRowTab(tasks), task.id, {
     rename: rename.begin,
     drawn: true,
     unread,

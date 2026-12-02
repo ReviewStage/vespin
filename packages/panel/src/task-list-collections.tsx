@@ -637,10 +637,7 @@ export interface TaskListRows {
 }
 
 /** What a reader by id reads of an agent: its task and what it is named by (`agentName`), which a step of its turn never moves. */
-export type NamedAgentRow = Pick<
-  ListedAgent,
-  "id" | "taskId" | "title" | "model" | "automationName"
->;
+type NamedAgentRow = Pick<ListedAgent, "id" | "taskId" | "title" | "model" | "automationName">;
 
 /** What a reader by id reads of an agent's row; none for no row. */
 function namedAgentOf(row: ListedAgent | undefined): NamedAgentRow | undefined {

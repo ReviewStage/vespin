@@ -1,6 +1,5 @@
 import {
   AGENT_BOUNDS,
-  AGENT_KIND,
   type AgentPullRequest,
   type AgentSummary,
   type ListedAgent,
@@ -13,7 +12,7 @@ import {
   startedHeard,
   startedShown,
 } from "@repo/features/task-agents-model";
-import { managerChatUnread } from "@repo/features/workspace-managers-model";
+import { isManager, managerChatUnread } from "@repo/features/workspace-managers-model";
 import { selectAgentPinned } from "@repo/host/app-state-reads";
 import {
   BUTTON_SIZE,
@@ -42,6 +41,7 @@ import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState 
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { failedUnderMark } from "../state-glyph.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { RENAME_FAILED } from "../tasks/agent-model.js";
 import type { AgentSubject } from "../tasks/agent-ref.js";
 import { changesAddressOf, useChangesPeople } from "../tasks/changes-people.js";
@@ -52,6 +52,7 @@ import { RunsOnPlace } from "../tasks/runs-on.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
+import { useUnreadTasks } from "../tasks/use-task-looks.js";
 import { appStateQuery, selectFixtureStaged, selectSignedIn } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";
@@ -102,7 +103,7 @@ import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
  * it, and Settings…; Archive, asking first while a teammate's agent still
  * works, where a task's Status stands; Pin, or Unpin once the reader pinned
  * it, which stands it under the sidebar's Pinned (an archived agent's row
- * offers neither), and a Manager's Move to, its sections; and last,
+ * offers neither), and Move to, its sections; and last,
  * Permanently delete, asked first. A rename refused is
  * said under the name. A finger's row draws no ⋯ (`more`), its menu a long
  * press away. Its list chooses its rows together as a task list does, by
@@ -120,8 +121,11 @@ import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
  * draw it, the row is a sidebar task's row instead (`ListRow`, dense, in
  * the sidebar's ink): its glyph where a task's status glyph stands, its name
  * in the body's type, and its trailing run and time at its end as a task's
- * marks and time stand, so it lines up with the task rows under it. Its
- * menu, rename, and unread and current marks are the same either way.
+ * marks and time stand, so it lines up with the rows under it. Its menu,
+ * rename, and current mark are the same either way; an agent on a task
+ * there reads unread by its task's read mark, which is what keeps it in the
+ * sidebar, and its pull request's chip presses for itself, beside the row's
+ * press (`metaPresses`).
  *
  * A Manager's row being renamed draws its face as a well in the glyph's
  * place (`ManagerFaceWell`), as a section's head being named draws its icon,
@@ -166,15 +170,15 @@ function pinEntries(
   return [commandAction(command, () => onPin(agent.id, !pinned), subject)];
 }
 
-/** A Manager's Move to section, where its workspace is known; none for another agent, or an archived one, which no section keeps. */
+/** An agent's Move to section, where its workspace is known; none for an archived one, which no section keeps, or a pinned one, which stands under Pinned alone until unpinned. */
 function sectionEntry(
   agent: AgentSummary & Partial<Pick<ListedAgent, "workspaceId">>,
+  pinned: boolean,
   sections: { readonly dialogs: SectionDialogs; readonly name: string },
 ): MenuEntry | undefined {
   const { workspaceId } = agent;
-  const manager = agent.kind === AGENT_KIND.MANAGER && agent.taskId === null;
 
-  if (!manager || workspaceId === undefined || agent.archivedAt !== undefined) return undefined;
+  if (workspaceId === undefined || agent.archivedAt !== undefined || pinned) return undefined;
 
   return moveToSectionEntry({ agentId: agent.id }, workspaceId, sections.dialogs, sections.name);
 }
@@ -258,6 +262,13 @@ export function AgentListRow({
 
   const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
   const markedUnread = useChatMarkedUnread(agent.id);
+  const taskUnread = useUnreadTasks({ staged });
+
+  const sidebarTask = useTaskListRow(
+    useTaskListCollections().tasks,
+    look === AGENT_ROW_LOOK.SIDEBAR && !isManager(agent) ? (agent.taskId ?? undefined) : undefined,
+  );
+
   const selectPinned = useMemo(() => selectAgentPinned(agent.id), [agent.id]);
   const pinned = useQuery({ ...appStateQuery, select: selectPinned }).data === true;
   const onPin = useAgentPinWrite();
@@ -383,7 +394,7 @@ export function AgentListRow({
             agentRowMenuGroups(rowDoors(actions.doors), {
               subject: menuSubject,
               pin: pinEntries(agent, pinned, onPin, menuSubject),
-              section: sectionEntry(agent, { dialogs: sections, name }),
+              section: sectionEntry(agent, pinned, { dialogs: sections, name }),
             }),
             rowPlace,
           ),
@@ -391,7 +402,12 @@ export function AgentListRow({
           true,
         );
 
-  const unread = !staged && (!current || markedUnread) && managerChatUnread(agent);
+  // A sidebar row of an agent on a task reads unread by its task's mark, which is what holds it in the sidebar; a Manager's by its chat.
+  const unread =
+    sidebarTask === undefined
+      ? !staged && (!current || markedUnread) && managerChatUnread(agent)
+      : taskUnread(sidebarTask);
+
   const hint = card === undefined || editing ? undefined : { Hint: RowHint, label: name };
 
   const row =
@@ -411,6 +427,8 @@ export function AgentListRow({
             )
           }
           description={note === undefined ? undefined : <span>{note}</span>}
+          // Note that the pull request's chip presses for itself, so the metadata stands beside the row's press rather than inside it.
+          metaPresses
           meta={
             editing ? null : (
               <span className={SIDEBAR_ROW_TIME}>
