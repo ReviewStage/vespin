@@ -142,13 +142,17 @@ env:
     env:
       ROW: "How should a finished turn end\\?"
 - tapOn: "How should a finished turn end\\?"
-# Note that on a phone the tag stands under its option's words at this size,
-# below the head's fold, and is heard within its row's end ("A done card,
-# Recommended, …") rather than on its own, so the head is drawn up at its
-# middle until that end stands above the composer's field, inside the head's
-# own view (run 46763338728, iPhone 18 Pro and Duo). Note that it is held
-# above the field rather than only on screen, because at the fold it stood
-# on the screen under the field, which Maestro counts as shown.
+# Note that on a phone the tag stands under its option's words and detail at
+# this size, below the head's fold (run 46763338728, iPhone 18 Pro and Duo),
+# so the head is drawn up at its middle until the next option, Two states
+# of the dock, stands above the composer's field: the tag stands over that
+# option's row, so it then stands whole inside the head's own view. Note
+# that the next option is read rather than the tag's own option, because
+# Maestro's `above` compares top edges and that option's end starts at its
+# row's top, far over the tag, so it passed above the field with the tag
+# still under it; and that a row is held above the field rather than only on
+# screen, because at the fold it stood on the screen under the field, which
+# Maestro counts as shown.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -157,7 +161,7 @@ env:
           times: 6
           while:
             notVisible:
-              text: ".*, Recommended, .*"
+              text: "Two states of the dock.*"
               above:
                 id: "composer-field"
           commands:
@@ -166,7 +170,7 @@ env:
                 end: "50%, 62%"
                 duration: 1000
       - assertVisible:
-          text: ".*, Recommended, .*"
+          text: "Two states of the dock.*"
           above:
             id: "composer-field"
 - runFlow:
