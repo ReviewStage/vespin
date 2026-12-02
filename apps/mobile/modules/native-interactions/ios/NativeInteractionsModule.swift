@@ -1251,17 +1251,17 @@ private final class HoldsPlaceView: UIView {
 
 // MARK: - Keeping the focused field in view
 
-/// A list that keeps the field holding the keyboard where it stood over the keyboard as the row it stands in grows, as the system keeps a focused field in view, such as a feed card's box over which an `@` offers its list.
+/// A list that keeps the field holding the keyboard over the keyboard as the row it stands in grows, as the system keeps a focused field in view, such as a feed card's box over which an `@` offers its list.
 ///
 /// Note that a `List` scrolls a field into view as it takes the keyboard,
 /// but not as the row around it grows afterwards: a feed card whose box
 /// stands an `@`'s list over its field grows above the field and pushes it
 /// down, under the keyboard. So the list carries a probe that keeps the
-/// focused field and where on the screen it stood while in view; as the
-/// content's size changes, it moves the offset so a field pushed under the
-/// visible bottom, the keyboard's top where the keyboard covers it, stands
-/// where it stood again, the list it grew above standing over it. A field the reader
-/// scrolled out of view is theirs: it is left until they bring it back.
+/// focused field and its row's height; as that row grows, it moves the
+/// offset so a field pushed under the visible bottom, the keyboard's top
+/// where the keyboard covers it, stands just over it again, the list it
+/// grew above standing over it. A field the reader scrolled out of view is
+/// theirs: it is left until they bring it back.
 internal struct KeepsFieldInViewModifier: ViewModifier, Record {
   func body(content: Content) -> some View {
     content.background(KeepsFieldInViewProbe())
@@ -1279,7 +1279,7 @@ private struct KeepsFieldInViewProbe: UIViewRepresentable {
   }
 }
 
-/// How far over the visible bottom a field is kept at the least.
+/// How far over the visible bottom a field is lifted to.
 private let fieldMargin: CGFloat = 8
 
 private extension UIResponder {
@@ -1307,9 +1307,9 @@ private final class KeepsFieldInViewView: UIView {
   private var keyboardWatches: [NSObjectProtocol] = []
   /// The keyboard's frame on the screen as it was last told, none while it is down.
   private var keyboard: CGRect?
-  /// The field kept, and where on the screen its bottom stood while in view, in the list's own points from its top: infinite for a field that never stood in view, kept just over the visible bottom, and none once the reader scrolled it out of view.
+  /// The field kept, and whether it is still held, which it is no longer once the reader scrolled it out of view.
   private weak var field: UIView?
-  private var fieldAt: CGFloat?
+  private var held = false
   /// The height of the field's row as last seen, so only that row's growth moves the field.
   private var fieldRow: CGFloat?
   /// Whether the offset is being moved here, so the move isn't read as a scroll.
@@ -1431,40 +1431,37 @@ private final class KeepsFieldInViewView: UIView {
     return (rect, row.frame.height, visibleBottom(of: list, around: rect))
   }
 
-  /// Takes up the field holding the keyboard as it changes: kept where it stands while in view, else just over the visible bottom, since a field that takes the keyboard is meant to be seen.
+  /// Takes up the field holding the keyboard as it changes, held, since a field that takes the keyboard is meant to be seen, and its row's height.
   private func take(_ focused: UIView?, in list: UICollectionView) {
     guard focused !== field else { return }
     field = focused
-    fieldAt = nil
+    held = focused != nil
     fieldRow = nil
-    guard let focused else { return }
-    fieldAt = .infinity
-    guard let stands = standing(of: focused, in: list) else { return }
+    guard let focused, let stands = standing(of: focused, in: list) else { return }
     fieldRow = stands.row
-    if stands.rect.maxY <= stands.bottom { fieldAt = stands.rect.maxY - list.contentOffset.y }
   }
 
-  /// Keeps where on the screen the field's bottom stands as the list scrolls, and lets it go once the reader scrolls it out of view.
+  /// Holds the field again as the list brings it into view, and lets it go once the reader scrolls it out of view.
   private func mark() {
     guard !moving, let list else { return }
     take(focusedField(in: list), in: list)
     guard let field else { return }
     // Note that the row's height is left to `keep`, since `holdsPlace` may move the offset within the very update that grew the row, before `keep` reads it.
     if let stands = standing(of: field, in: list), stands.rect.maxY <= stands.bottom {
-      fieldAt = stands.rect.maxY - list.contentOffset.y
+      held = true
     } else if list.isTracking || list.isDragging || list.isDecelerating {
-      fieldAt = nil
+      held = false
     }
   }
 
-  /// Moves the offset so a field its own row's growth pushed under the visible bottom stands where it stood on the screen again, never under that bottom.
+  /// Moves the offset so a field its own row's growth pushed under the visible bottom stands just over it again.
   ///
   /// Note that only the field's own row growing moves it, since rows
-  /// landing or measured above are `holdsPlace`'s to hold. And the place
-  /// kept is on the screen rather than a distance from the visible bottom,
-  /// since that bottom moves from the list's foot to a floating keyboard's
-  /// top as the field grows into the keyboard, and a distance kept from the
-  /// one would be read against the other.
+  /// landing or measured above are `holdsPlace`'s to hold. And the field is
+  /// lifted just over the visible bottom rather than back where it stood,
+  /// since the list grown above it then keeps the most room under the bar:
+  /// lifted back where it stood, a tall `@` list ran under the iPhone Duo's
+  /// large title, and its first person could not be tapped.
   ///
   /// Note that a row read as grown with its field still in view keeps the
   /// height it had before, unless this is the read after the pass settled,
@@ -1478,8 +1475,8 @@ private final class KeepsFieldInViewView: UIView {
     let grew = fieldRow.map { stands.row > $0 + 0.5 } ?? false
     let under = stands.rect.maxY > stands.bottom
     if !grew || under || settled { fieldRow = stands.row }
-    guard grew, let kept = fieldAt, under else { return }
-    let target = min(kept, stands.bottom - list.contentOffset.y - fieldMargin)
+    guard grew, held, under else { return }
+    let target = stands.bottom - list.contentOffset.y - fieldMargin
     let moved = stands.rect.maxY - list.contentOffset.y - target
     let top = -list.adjustedContentInset.top
     let bottom = max(top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
