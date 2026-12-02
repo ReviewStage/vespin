@@ -95,12 +95,34 @@ env:
     timeout: 20000
 # Note that the card's last option is scrolled to the middle of the screen,
 # since an option standing behind the floating tab bar reads as visible to
-# a scroll that stops on it, and the one under it stays off screen.
-- scrollUntilVisible:
-    element: "Hold for the audit log"
-    direction: DOWN
-    timeout: 15000
-    centerElement: true
+# a scroll that stops on it, and the one under it stays off screen. An
+# iPad's feed is the narrow column beside the page it opens, which
+# Maestro's centering, swiping at the window's middle, never moves, so there
+# the column itself is drawn up in short steps until the option shows.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Hold for the audit log"
+          direction: DOWN
+          timeout: 15000
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - repeat:
+          times: 10
+          while:
+            notVisible: "Hold for the audit log"
+          commands:
+            - swipe:
+                start: "15%, 70%"
+                end: "15%, 55%"
+                duration: 1200
+            - waitForAnimationToEnd:
+                timeout: 5000
 - assertVisible: "Ship without it"
 - waitForAnimationToEnd:
     timeout: 5000
