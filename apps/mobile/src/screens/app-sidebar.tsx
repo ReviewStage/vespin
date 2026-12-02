@@ -17,7 +17,7 @@ import {
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
 } from "@repo/ui-native";
-import { useIsFocused, useRouter, useSegments } from "expo-router";
+import { type Href, useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -53,12 +53,12 @@ const SIDEBAR_PLACE = {
 
 type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
 
-/** The place each of the sidebar's place rows opens, by its id; the call, a task, and an agent open none. */
-const PLACE_TABS: ReadonlyMap<string, IosTab> = new Map([
-  [SIDEBAR_PLACE.SEARCH, IOS_TAB.SEARCH],
-  [SIDEBAR_PLACE.INBOX, IOS_TAB.INBOX],
-  [SIDEBAR_PLACE.TASKS, IOS_TAB.TASKS],
-  [SIDEBAR_PLACE.AUTOMATIONS, IOS_TAB.AUTOMATIONS],
+/** The place each of the sidebar's place rows opens, its tab and its root route, by the row's id; the call, a task, and an agent open none. */
+const PLACE_ROUTES: ReadonlyMap<string, { readonly tab: IosTab; readonly route: Href }> = new Map([
+  [SIDEBAR_PLACE.SEARCH, { tab: IOS_TAB.SEARCH, route: "/search" }],
+  [SIDEBAR_PLACE.INBOX, { tab: IOS_TAB.INBOX, route: "/inbox" }],
+  [SIDEBAR_PLACE.TASKS, { tab: IOS_TAB.TASKS, route: SPLIT_TAB.TASKS }],
+  [SIDEBAR_PLACE.AUTOMATIONS, { tab: IOS_TAB.AUTOMATIONS, route: "/automations" }],
 ]);
 
 /**
@@ -70,7 +70,7 @@ const PLACE_TABS: ReadonlyMap<string, IosTab> = new Map([
  * while its feed stands alone in the page column.
  */
 function sidebarStep(id: string, feedOn: boolean): SidebarStep {
-  const place = PLACE_TABS.get(id);
+  const place = PLACE_ROUTES.get(id)?.tab;
 
   return place === undefined || listStandsAside(place, feedOn)
     ? SIDEBAR_STEP.PAGE
@@ -183,6 +183,7 @@ export function AppSidebarPane() {
   const call = useStandingCallCard();
   const pickTask = usePickInPlace(SPLIT_TAB.TASKS);
   const feedOn = useInboxFeedOn();
+  const standing = iosTabOfGroup(tabGroupOf(useSegments()));
   // The row a press opened a page from without picking it, a Manager's or the call's, handed to the list for one render (`useOpenedEcho`).
   const [opened, echoOpened] = useOpenedEcho();
 
@@ -195,14 +196,13 @@ export function AppSidebarPane() {
         echoOpened(id);
 
         return call?.open();
-      case SIDEBAR_PLACE.SEARCH:
-        return router.navigate("/search");
-      case SIDEBAR_PLACE.INBOX:
-        return router.navigate("/inbox");
-      case SIDEBAR_PLACE.TASKS:
-        return router.navigate(SPLIT_TAB.TASKS);
-      case SIDEBAR_PLACE.AUTOMATIONS:
-        return router.navigate("/automations");
+    }
+
+    const place = PLACE_ROUTES.get(id);
+
+    // Note that a press on the place standing takes it back to its root, the pages pushed over it gone, as a press on the tab in front does in iPadOS, since the sidebar is the app's tab bar; a press on another place opens it as it was left.
+    if (place !== undefined) {
+      return place.tab === standing ? router.dismissTo(place.route) : router.navigate(place.route);
     }
 
     if (tasks?.opens(id) === true) {
