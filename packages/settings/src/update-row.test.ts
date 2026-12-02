@@ -5,7 +5,6 @@ import { UPDATE_ROW_ACTION, updateInSidebar, updateNeededLine, updateRow } from 
 
 const RELEASE: RunningBuild = { packaged: true };
 
-/** What `run.sh` launches: unpackaged, so no updater stands behind it. */
 const UNINSTALLABLE_IDLE: UpdateSnapshot = {
   status: UPDATE_STATUS.IDLE,
   currentVersion: "0.11.0",
@@ -123,7 +122,6 @@ test("the sidebar carries a release only while it has something to press: its re
     updateInSidebar(supported({ status: UPDATE_STATUS.ERROR, latestVersion: "0.2.0" })),
     true,
   );
-  // Note that a download runs silently: nothing is pressed until it lands.
   assert.equal(
     updateInSidebar(supported({ status: UPDATE_STATUS.DOWNLOADING, latestVersion: "0.2.0" })),
     false,
