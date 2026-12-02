@@ -21,7 +21,6 @@ import {
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { appStateIn } from "../use-app-state.js";
 
-/** The value a copy field shows beside its "Copy {what}", or nothing where none stands. */
 function copyFieldValue(page: HTMLElement, what: string): HTMLElement | undefined {
   let at: Element | null | undefined = [...page.querySelectorAll("button")].find(
     (each) => each.getAttribute("aria-label") === `Copy ${what}`,
@@ -37,7 +36,6 @@ function copyFieldValue(page: HTMLElement, what: string): HTMLElement | undefine
   return undefined;
 }
 
-/** Whether a copy button shows its copy landed, its glyph turned to the check, once the clipboard took it. */
 function copiedShown(copyButton: HTMLButtonElement): boolean {
   return copyButton.querySelector(".ui-copy-glyph")?.getAttribute("data-state") === "copied";
 }
