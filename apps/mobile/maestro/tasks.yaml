@@ -141,9 +141,8 @@ env:
           env:
             ROW: Usage alerts
             ITEM: Rename
-      - tapOn:
-          text: "Status"
-          below: "Mark as (un)?read"
+      - runFlow:
+          file: subflows/menu-status.yaml
       - tapOn: "Done"
 - assertNotVisible: "Usage alerts"
 - takeScreenshot: tasks-marked-done
