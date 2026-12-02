@@ -434,6 +434,12 @@ for name in "$@"; do
             failed=1
         fi
     done
+    # Note that the last rounds' grant is taken back before the simulator is
+    # shut down, because a named simulator is booted again by the next run,
+    # whose first suite leaves the grant alone.
+    if ((granted)); then
+        set_notifications "$udid" unset || failed=1
+    fi
     xcrun simctl shutdown "$udid"
     udid=""
 done
