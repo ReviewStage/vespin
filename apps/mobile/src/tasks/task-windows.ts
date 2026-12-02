@@ -377,9 +377,17 @@ export function useTaskRow(taskId: string | undefined): TaskSummary | undefined 
   return stored ? windowRows(kept)[0] : copied;
 }
 
-/** Whether the list's read of the task `taskId` names has answered, with the task or without it; never while none is named. */
-export function useTaskRowAnswered(taskId: string | undefined): boolean {
+/** The list's read of one task: its row where it holds it, and whether the read has answered, with the task or without it. */
+export interface TaskRowRead {
+  readonly row: TaskSummary | undefined;
+  readonly answered: boolean;
+}
+
+/** The task `taskId` names as the list draws it (`useTaskRow`), and whether the list's read of it has answered; never answered while none is named. */
+export function useTaskRowRead(taskId: string | undefined): TaskRowRead {
   const { stored } = useTaskListRowsSource();
+  const { tasks } = useTaskListCollections();
+  const copied = useTaskListRow(tasks, stored ? undefined : taskId);
 
   const kept = useKeptTasks(
     stored && taskId !== undefined
@@ -388,7 +396,10 @@ export function useTaskRowAnswered(taskId: string | undefined): boolean {
   );
 
   // Note that the client copy is read at once, so it has always answered.
-  return taskId !== undefined && (!stored || kept.status === WINDOW_READ.ROWS);
+  return {
+    row: stored ? windowRows(kept)[0] : copied,
+    answered: taskId !== undefined && (!stored || kept.status === WINDOW_READ.ROWS),
+  };
 }
 
 /**

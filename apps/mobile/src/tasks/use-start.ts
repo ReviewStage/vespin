@@ -344,7 +344,9 @@ export interface RepositoryPick {
 
 /** The repositories a workspace's GitHub reaches, by full name, whether their list has been read or could not be, and what reads it again. */
 export interface WorkspaceRepositories {
+  /** The repositories as the service answered them this session, or as the phone kept them until it does. */
   readonly listed: readonly string[];
+  /** Whether the service answered the list this session, so none listed means the workspace reaches none, and a repository it doesn't list is gone; a list the phone kept says neither. */
   readonly read: boolean;
   /** Whether the list could not be read before it listed anything. */
   readonly failed: boolean;
@@ -372,7 +374,8 @@ export function useWorkspaceRepositories(workspaceId: string | undefined): Works
   return useMemo(
     () => ({
       listed: rows?.repositories.map(({ fullName }) => fullName) ?? NO_REPOSITORIES,
-      read: rows !== undefined,
+      // Note that a kept list is drawn but never taken as the service's word, so a draft's repository picked from a list newer than the kept one stands until the live list answers.
+      read: read.standing === HELD_STANDING.LIVE,
       failed,
       retry: () => {
         if (workspaceId === undefined) return;

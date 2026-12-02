@@ -23,7 +23,7 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useTaskRowAnswered } from "./task-windows.js";
+import { useTaskRowRead } from "./task-windows.js";
 
 /** How long a hand waits for the sheet it opens, in milliseconds: well past a push's mount, and far short of any sign-out and back. */
 const HAND_LIFE_MILLIS = 3000;
@@ -70,16 +70,18 @@ export function useHandTask(): (task: TaskSummary) => void {
 }
 
 /**
- * The row handed for the task `taskId` names, as it stood when the sheet
- * opened, while the list's read of it has not answered; none where the door
- * handed none, handed another task, or handed it for another account than
- * the one signed in, and none once the list's read answers. Note that the
- * hand is taken once, as the sheet mounts, so a later door's hand never
- * moves a sheet already open.
+ * The row that stands for the task `taskId` names while the sheet's own
+ * read of it is on its way: the list's row once its read answers with it,
+ * so a sheet whose fuller read still reads the rows around the task keeps
+ * drawing it; the row handed as the sheet opened while the list's read has
+ * not answered; and none once that read answers without the task, or where
+ * the door handed none, handed another task, or handed it for another
+ * account than the one signed in. Note that the hand is taken once, as the
+ * sheet mounts, so a later door's hand never moves a sheet already open.
  */
 export function useHandedTask(taskId: string | undefined): TaskSummary | undefined {
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const answered = useTaskRowAnswered(taskId);
+  const read = useTaskRowRead(taskId);
 
   const [taken] = useState(() =>
     taskId !== undefined &&
@@ -96,5 +98,5 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
     if (taken !== undefined && handed === taken) handed = undefined;
   }, [taken]);
 
-  return answered ? undefined : taken?.task;
+  return read.row ?? (read.answered ? undefined : taken?.task);
 }

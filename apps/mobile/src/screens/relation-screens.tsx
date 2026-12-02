@@ -224,10 +224,14 @@ export function TaskRelationScreen({
   }
 
   const workspaceName = workspaces.find((each) => each.id === subject.workspaceId)?.name;
-  const candidates = candidatesFor(subject, drawn.tasks, kind, workspaceName, search);
+
+  // Note that no task is offered while only the handed row stands, since a pick turns on the task's own relations as its read holds them, and a row drawn but refused would hold the list's native selection past the read's landing.
+  const candidates =
+    overview === undefined ? [] : candidatesFor(subject, drawn.tasks, kind, workspaceName, search);
+
   const byId = new Map(candidates.map((each) => [each.task.id, each]));
 
-  // Note that a relation turns on the task's own relations as drawn, so every task stands dimmed and picks nothing while only the handed row stands, until the sheet's own read holds the task.
+  // Note that a relation turns on the task's own relations as drawn, so a pick waits for the sheet's own read of the task, which offers no task until then.
   const pick = (id: string) => {
     const picked = byId.get(id);
 
@@ -253,7 +257,7 @@ export function TaskRelationScreen({
       {bar}
       <Screen>
         {/* Note that No tasks match is said only once the workspace's tasks are read, never of a list still on its way from the phone's kept rows. */}
-        {candidates.length === 0 && newSubTask === null && drawn.read ? (
+        {candidates.length === 0 && newSubTask === null && drawn.read && overview !== undefined ? (
           <EmptyState title={NO_TASKS_MATCH} symbol={GLYPH.NOT_FOUND} />
         ) : (
           <RowList look={LIST_LOOK.PLAIN} onSelect={pick}>
@@ -266,7 +270,7 @@ export function TaskRelationScreen({
                   name={task.name}
                   status={task.status}
                   relation={why ?? key ?? ""}
-                  faded={why !== undefined || overview === undefined}
+                  faded={why !== undefined}
                 />
               ))}
             </ListSection>
