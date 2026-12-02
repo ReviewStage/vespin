@@ -531,7 +531,7 @@ export function FailureNoticeColumn({ children }: { readonly children: ReactNode
 
   if (stage === undefined) throw new Error("A column drew a notice place outside its provider.");
 
-  const { standColumn, pressIn, top, shown, gone } = stage;
+  const { standColumn, pressIn, top, shown, gone, columns } = stage;
   // Whether the column stands at any width, since the split view keeps a column it narrows to none mounted, as the list beside the Inbox feed.
   const [wide, setWide] = useState(false);
 
@@ -546,7 +546,10 @@ export function FailureNoticeColumn({ children }: { readonly children: ReactNode
     >
       {children}
       <NoticeBanner
-        notice={top === undefined && shown?.column === column ? shown : undefined}
+        // Note that the column holds its notice only while it stands as a place, the same check the root's banner makes, so a column narrowed to no width hands its notice to the root whole, never timing it out or saying it aloud a second time from where it cannot be seen.
+        notice={
+          top === undefined && shown?.column === column && columns.has(column) ? shown : undefined
+        }
         onGone={gone}
         sheet={false}
       />
