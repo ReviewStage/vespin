@@ -193,6 +193,23 @@ function memoryIdsOf(told: WireValue | undefined): readonly string[] | undefined
 }
 
 it.effect(
+  "a workspace's memories a poll finds the account no longer reaches, as a workspace it left, are let go rather than drawn on",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      yield* harness.acts.MEMORIES_FOLLOW.hold({ workspaceId: WORKSPACE_ID });
+      yield* settled;
+      harness.live.memories.set({ memories: [memoryRow(MEMORY)] });
+      yield* nextPoll;
+      assert.deepEqual(memoryIdsOf(harness.memories().at(-1)), [MEMORY.id]);
+
+      harness.live.memories.refuse({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* nextPoll;
+      assert.equal(memoryIdsOf(harness.memories().at(-1)), undefined);
+    }),
+);
+
+it.effect(
   "a forget draws its memory gone before the service answers and keeps it gone through an answer from before it until the read carries its transaction, and a refused forget puts back the memory it drew gone",
   () =>
     Effect.gen(function* () {
