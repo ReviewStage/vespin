@@ -63,6 +63,8 @@ export interface HeldFetch<Key, Rows> {
   readonly reread: (named: (key: Key) => boolean) => Effect.Effect<void>;
   /** Lays `rows` as `key`'s answer where its read is followed, as a write whose own answer is the whole read does; nothing where it is not. */
   readonly answered: (key: Key, rows: Rows) => Effect.Effect<void>;
+  /** The rows `key` holds now, kept or answered; none where it holds none. */
+  readonly rowsOf: (key: Key) => Rows | undefined;
   /** Follows every held key anew, as the account gate opening asks. */
   readonly open: Effect.Effect<void>;
   /** Lets every key go and tells none held: the session ended. */
@@ -244,6 +246,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
 
           if (loop.asking) loop.overtaken = true;
         }),
+      rowsOf: slice.rowsOf,
       open: slice.open,
       end: slice.end,
     };
