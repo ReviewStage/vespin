@@ -87,7 +87,13 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import { agentMarkedPullRequest } from "@repo/features/task-agents-model";
 import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import {
+  HELD_STANDING,
+  type HeldStanding,
+  heldValue,
+  taskListStanding,
+} from "@repo/host/held-read";
 import {
   askForName,
   BAR_PRESS_LOOK,
@@ -134,10 +140,12 @@ import {
   WordsRow,
   WriteNoteRow,
 } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useFollowedAgent, useShownAgentRead } from "../agents/use-agent.js";
+import { appStateQuery } from "../host/app-state-query.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { usePullRequestDrawnCount } from "../pull-requests/pull-request-drawn.js";
@@ -820,58 +828,55 @@ export function PullRequestScreen() {
   return <PullRequestPage pullRequest={key} agentId={agent} />;
 }
 
+/** Where the task list stands, as the route reads which of an agent's pull requests a number names (`taskListStanding`). */
+function selectListStanding(state: AppStateSnapshot): HeldStanding {
+  return taskListStanding(state.tasks);
+}
+
 /**
  * An agent's pull request by the agent and its number, as an older link,
  * handoff, or launch names it (`iosPullRequestRoute`): opened by its
- * repository and number, as every other way in opens one, from the agent's
- * row and its line for the pull request under that number, which the phone
- * keeps, so an agent it holds opens the page at once, and the line names
- * the repository even where it is not the agent's own. Only an agent the
- * phone never held waits on its own read, and one that read names no pull
- * request, or failed, says it could not be read rather than reading on for
- * good. Once the agent's one line under the number names the pull request,
- * the route keeps it while it stands open.
+ * repository and number, as every other way in opens one. One rule names
+ * it: where one of the agent's lines the phone keeps stands under the
+ * number, that line's repository at once; otherwise, once the service has
+ * answered the task list this session (`LIVE`), the line the list marks
+ * among those under the number, open before merged, or the agent's own
+ * repository where none stands; and until then the route reads. Once named,
+ * the route holds that pull request while it stands open, so nothing the
+ * list reads after swaps the page, or a sheet's words, from under the
+ * reader. An agent the service says is none of the reader's, or names no
+ * repository, says it could not be read rather than reading on for good.
  */
 export function AgentPullRequestScreen() {
   const { id = "", number = "" } = useLocalSearchParams<{ id: string; number: string }>();
   const pulled = Number(number);
   const { agent, settled } = useShownAgentRead(id);
   const lines = useAgentPullRequestLines(id);
-
+  const { data: listStanding } = useQuery({ ...appStateQuery, select: selectListStanding });
+  const live = listStanding === HELD_STANDING.LIVE;
   const numbered = lines.filter((each) => each.number === pulled);
-  // Note that two of the agent's pull requests may share the number in different repositories, so the one the list marks among them wins, open before merged, as the marked one always did.
-  const line = agentMarkedPullRequest(numbered);
+  const named = numbered.length === 1 || live;
 
-  const resolved = iosAgentPullRequestOf(agent, line, pulled);
-
-  // The pull request a line of the agent named for this route, held while it stands open, so a later move of the agent's lines, such as this one closing and another of its number taking the mark, never swaps the page under the reader.
+  // The pull request the route named, held while it stands open, by the agent and number it was named for.
   const [held, setHeld] = useState<
     { readonly id: string; readonly number: number; readonly key: PullRequestKey } | undefined
   >(undefined);
 
   const stands = held !== undefined && held.id === id && held.number === pulled;
 
-  // Note that only a key the agent's one line under the number named is held, as React keeps a value from the last render, since one drawn from the agent's own repository before its lines are read may yet move to the line's; and where the number names more than one of the agent's pull requests, none is held until the reader acts on the page, since which of them the list marks follows the service as it catches up, and the page follows it until then.
-  if (!stands && numbered.length === 1 && resolved !== undefined) {
-    setHeld({ id, number: pulled, key: resolved });
-  }
+  const resolved = named
+    ? iosAgentPullRequestOf(agent, agentMarkedPullRequest(numbered), pulled)
+    : undefined;
+
+  // Note that the key is held as it is first named, as React keeps a value from the last render.
+  if (!stands && resolved !== undefined) setHeld({ id, number: pulled, key: resolved });
 
   const key = stands ? held.key : resolved;
-
-  // The pull request on the page held as the reader starts acting on it, whichever of the agent's it is; the same hold where one already stands.
-  const engaged = useCallback(() => {
-    if (key === undefined) return;
-    setHeld((was) =>
-      was !== undefined && was.id === id && was.number === pulled
-        ? was
-        : { id, number: pulled, key },
-    );
-  }, [id, pulled, key]);
 
   if (key === undefined) {
     return (
       <Screen>
-        {settled ? (
+        {settled && (agent === undefined || live) ? (
           <EmptyState title={PULL_REQUEST_READ_WORDS.FAILED} symbol={GLYPH.FAILED} readFailed />
         ) : (
           <EmptyState title={PULL_REQUEST_READ_WORDS.READING} symbol={GLYPH.PULL_REQUEST} loading />
@@ -880,7 +885,7 @@ export function AgentPullRequestScreen() {
     );
   }
 
-  return <PullRequestPage pullRequest={key} agentId={id} onEngaged={engaged} />;
+  return <PullRequestPage pullRequest={key} agentId={id} />;
 }
 
 /**
@@ -892,12 +897,9 @@ export function AgentPullRequestScreen() {
 function PullRequestPage({
   pullRequest: key,
   agentId = "",
-  onEngaged,
 }: {
   readonly pullRequest: PullRequestKey;
   readonly agentId?: string | undefined;
-  /** Told as the reader starts acting on the pull request, so the route that named it holds it while they do. */
-  readonly onEngaged?: (() => void) | undefined;
 }) {
   const id = agentId;
   useSurfaceOpen(PRODUCT_SURFACE.PULL_REQUEST, String(key.number));
@@ -972,19 +974,6 @@ function PullRequestPage({
   const notices = useFailureNotices();
   // The pull request whose Close stands asked about, since it is or may be in the merge queue.
   const [closing, setClosing] = useState<PullRequestKey | undefined>(undefined);
-
-  // Note that the reader acting on the page, a review being written, a question asked, a title typed, or a change out, is told to the route that opened it, which then holds this pull request, so nothing it reads later swaps the page, or a sheet's words, from under them.
-  const engaged =
-    writing !== undefined ||
-    asked !== undefined ||
-    closing !== undefined ||
-    discarding !== null ||
-    retitled !== undefined ||
-    writes.pending !== undefined;
-
-  useEffect(() => {
-    if (engaged) onEngaged?.();
-  }, [engaged, onEngaged]);
   const asks = asked !== undefined && asked.action === offered && sameKey(asked.on, key);
   const open = pullRequest?.state === PULL_REQUEST_STATE.OPEN;
   const inQueue = open && queued !== null;
