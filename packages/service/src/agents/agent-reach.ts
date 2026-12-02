@@ -280,30 +280,41 @@ export const senderWrites = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 /**
- * Whether a line another agent sent may go into the agent now: any line
- * into an agent the line is handed to under its sender's own account, which
- * the steer then asks of that account; and one into a Chief of Staff, handed
- * under its member's (`handedAs`), only while the sending agent's starter
- * is still a member of its workspace and may write to it (`senderWrites`).
- * Note that a queue holds such a line under the member's account, so a send
- * past a switch or a boot asks this again of the sender, whose standing may
- * have moved since.
+ * The account another agent's line into a Chief of Staff stands for, which
+ * a send held under the Chief of Staff's member (`handedAs`) asks again as
+ * it goes (`handedSenderWrites`): the sending agent's starter, where that is
+ * not the member; none for any other line, which goes under its sender's
+ * own account. Note that a sending agent since deleted stands for no account
+ * at all, which no workspace holds, so its line is refused.
  */
-export const admitsHandedSender = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const handedForOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   target: Agent,
   sender: LineSender | undefined,
 ) {
-  if (target.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF) return true;
+  if (target.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF || sender?.kind !== MESSAGE_SENDER.AGENT) {
+    return Option.none<string>();
+  }
 
-  if (sender?.kind !== MESSAGE_SENDER.AGENT) return true;
   const starter = yield* readAgentStarter(sender.agentId);
 
-  if (Option.isNone(starter)) return false;
+  if (Option.isSome(starter) && starter.value === target.userId) return Option.none<string>();
 
-  if (starter.value === target.userId) return true;
+  return Option.some(Option.getOrElse(starter, () => ""));
+});
 
+/**
+ * Whether the account a line handed under another stands for (`handedForOf`)
+ * may still write to the agent: a member of its workspace, free to write to
+ * it on its token, Mac, and the plan read now (`senderWrites`). The steer asks
+ * it under the conversation's dispatch claim, so a switch to a plan its
+ * member's alone that lands before the line goes refuses it.
+ */
+export const handedSenderWrites = /* @__PURE__ */ Effect.fnUntraced(function* (
+  handedFor: string,
+  target: Agent,
+) {
   return (
-    (yield* isWorkspaceMember(starter.value, target.organizationId)) &&
-    (yield* senderWrites(starter.value, target))
+    (yield* isWorkspaceMember(handedFor, target.organizationId)) &&
+    (yield* senderWrites(handedFor, target))
   );
 });

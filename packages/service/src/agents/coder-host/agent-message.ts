@@ -280,6 +280,7 @@ export const steerAgentMessage = (
         clientKey: call.clientKey,
         sender: agentLineSender(sender),
         metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+        ...(handedAs(userId, target) === userId ? undefined : { handedFor: userId }),
       },
     ).pipe(Effect.result);
   });
