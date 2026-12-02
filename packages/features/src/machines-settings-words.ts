@@ -22,6 +22,7 @@ export const MACHINE_SETTINGS_WORDS = {
     "Each machine's own settings for agents' terminal commands and apps. A machine takes a change as soon as it's online.",
   NONE: `No machine has joined yet. Sign in to ${PRODUCT_NAME} on a Mac to add it here.`,
   COMMANDS: "Terminal commands",
+  commandsFact: (mode: string) => `Commands: ${mode}`,
   APPS: "Computer use",
   ALLOWED_APPS: "Always-allowed apps",
   APPS_OFF: "Computer use off",
