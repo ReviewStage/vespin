@@ -91,11 +91,14 @@ permissions:
 
 # Note that a push to `main` never cancels the build before it, since each
 # merge would restart a half-hour build and the busiest days would keep none;
-# only the newest push waits behind the running one. Note too that an edit
-# of a pull request's title or description takes a group of its own, so the
-# run it starts, which runs nothing, never cancels the pull request's run.
+# only the newest push waits behind the running one. Each event queues apart,
+# because a push sharing `main`'s group with a run dispatched there by hand
+# waited out that run's hours of flows, each newer push canceling the one
+# waiting, and kept no build all the while. Note too that an edit of a pull
+# request's title or description takes a group of its own, so the run it
+# starts, which runs nothing, never cancels the pull request's run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.action == 'edited' && !github.event.changes.base && github.run_id || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.action == 'edited' && !github.event.changes.base && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
