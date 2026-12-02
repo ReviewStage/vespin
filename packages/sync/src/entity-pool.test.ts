@@ -678,3 +678,57 @@ it.effect("a kept read the store holds nothing of stands empty, with no cursor",
     assert.equal(rows.loaded, false);
   }),
 );
+
+it.effect(
+  "a waiting write sent again goes only once an earlier write on its keys still in flight is answered, and after it where that one comes back unanswered",
+  () =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+      const gate = yield* Deferred.make<void>();
+      const unanswered = new Set(["Deploy 0", "Triage unread"]);
+
+      const rename: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+        kind: ROW,
+        keys: (row) => [row.id],
+        change: (row) => () => ({ name: row.name }),
+        send: (row) =>
+          Effect.gen(function* () {
+            sent.push(row.name);
+
+            if (row.name === "Triage unread") yield* Deferred.await(gate);
+
+            if (unanswered.delete(row.name)) {
+              return { refused: "not renamed", unanswered: true as const };
+            }
+
+            return { answer: "renamed", txid: undefined };
+          }),
+        queue: {
+          name: "rename",
+          input: Schema.Struct({ id: Schema.String, name: Schema.String, runs: Schema.Number }),
+          queued: () => "waits",
+        },
+      };
+
+      const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+
+      // The first write on row 1 is sent and held in flight; one on row 2 then waits, so the next on row 1 is laid behind it and sent again from there.
+      const inFlight = yield* Effect.forkChild(
+        pool.write(rename, { id: "1", name: "Triage unread", runs: 0 }),
+      );
+
+      yield* settled;
+      yield* pool.write(rename, { id: "2", name: "Deploy 0", runs: 0 });
+      yield* pool.write(rename, { id: "1", name: "Triage read", runs: 0 });
+      yield* settled;
+      const whileInFlight = [...sent];
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(inFlight);
+      yield* pool.resend;
+      yield* settled;
+
+      assert.deepEqual(whileInFlight, ["Triage unread", "Deploy 0", "Deploy 0"]);
+      assert.deepEqual(sent.slice(whileInFlight.length), ["Triage unread", "Triage read"]);
+      assert.deepEqual(pool.queued(), []);
+    }).pipe(Effect.scoped),
+);
