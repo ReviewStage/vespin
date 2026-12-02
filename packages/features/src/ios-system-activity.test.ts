@@ -21,17 +21,8 @@ import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
 import { TASK_STATUS, type TaskSummary } from "./task-wire.js";
 import { WORKSPACE_ROLE, type Workspace } from "./workspace-wire.js";
 
-/**
- * ios-system-activity.test.ts -- what a screen hands the system, Handoff's
- * activity and Spotlight's items, opens that same screen when it comes back
- * to the app; and the index takes only what changed, lets a workspace's
- * items go once another is chosen, and takes a launch's lists even where
- * the system never answers emptying it.
- */
-
 const READER = "user-ada";
 
-/** Every promise already settling has settled. */
 function settled(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
@@ -81,13 +72,11 @@ const ELSEWHERE = task("task-2", OTHER.id);
 const ASK = { holder: taskHolder(INVITES), item: thread("item-1", "Which expiry?", "Pick one.") };
 const ELSEWHERE_ASK = { holder: taskHolder(ELSEWHERE), item: thread("item-2", "Elsewhere", "") };
 
-/** What the desktop window holds: the two tasks, the other workspace's numbered 42 too. */
 const DESK_READS = {
   tasks: [INVITES, task("task-3", OTHER.id, { number: 42 })],
   workspaces: [ACME, OTHER],
 };
 
-/** What the desktop window advertises while it shows `place` in Acme. */
 function deskShows(place: LinkDestination): Omit<IosActivity, "title"> {
   const activity = desktopHandoffOf({ workspace: "acme", place }, DESK_READS);
 
@@ -96,8 +85,6 @@ function deskShows(place: LinkDestination): Omit<IosActivity, "title"> {
   return activity;
 }
 
-// Note that the regression these catch is a screen's activity naming a page the app routes elsewhere, or
-// nowhere: a pull request's page is its agent's Changes, which only its number brings back to its screen.
 describe("a screen's activity, continued on another of the member's devices", () => {
   it.each([
     [
@@ -129,7 +116,6 @@ describe("a screen's activity, continued on another of the member's devices", ()
       "https://vespin.dev/acme/agent/agent-1/changes",
       "/tasks/agent/agent-1/pull/7",
     ],
-    // Note that a desktop window names a task by its number, which the other workspace's task shares.
     [
       "a task the desktop shows",
       deskShows({ kind: LINK_DESTINATION.TASK, taskId: "42" }),
@@ -160,7 +146,6 @@ describe("a screen's activity, continued on another of the member's devices", ()
     expect(
       desktopHandoffOf({ workspace: "acme", place: { kind: LINK_DESTINATION.BOARD } }, DESK_READS),
     ).toBe(undefined);
-    // Note that a task the window holds no row for hands off nothing, since its number may name another workspace's task on the phone.
     expect(
       desktopHandoffOf(
         { workspace: "acme", place: { kind: LINK_DESTINATION.TASK, taskId: "99" } },
@@ -233,7 +218,6 @@ describe("the Spotlight index", () => {
       remove: async (ids) => {
         for (const id of ids) held.delete(id);
       },
-      // Note that the simulator's CoreSpotlight skips a delete-all on an index never written ("no set exists") and its answer never came back to the app.
       removeAll: () => new Promise<void>(() => undefined),
     };
 

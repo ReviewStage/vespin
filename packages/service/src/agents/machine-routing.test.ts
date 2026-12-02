@@ -1,22 +1,3 @@
-/**
- * machine-routing.test.ts -- which machine an agent's call goes to, over a real dialect.
- *
- * A call goes to the agent's pick, else to its owner's default machine from
- * Settings, followed as it changes; a machine
- * so chosen that cannot take it refuses it, naming the machines that can,
- * in words for the model and as data for the transcript, with why. The
- * owner's machines always count, a follower's only while their switch is
- * on, and a local agent's own machine always counts for it but takes none
- * of its terminal commands. A shell command never goes to a machine set to
- * Never. Where none of the owner's machines listens but a Mac from before
- * machines claimed does, the call goes to the account. A Manager, an agent
- * on no task, reaches its own followers' machines as a task's agent reaches
- * the task's, and with no pick sends a call to the default machine of the
- * member who asked for its turn, where they let it.
- *
- * Synthetic accounts, workspaces, and machines throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -56,7 +37,6 @@ import { defaultMachinesOf, MACHINE_ROUTE, type MachineRoute, routeOf } from "./
 
 const NO_MACHINE = "Not run: no machine can take it.";
 
-/** The developer who started the agent, and a teammate in their workspace, each by name. */
 const openPeople = Effect.gen(function* () {
   const db = yield* Database;
   const [owner, teammate] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -84,7 +64,6 @@ const openPeople = Effect.gen(function* () {
   return { owner, teammate, workspace, taskId, agentId, target };
 });
 
-/** A Manager the owner started in the workspace, on no task; its id and the conversation its calls are made in. */
 const openManager = (owner: string, workspace: string) =>
   Effect.gen(function* () {
     const started = yield* createAgent(owner, {
@@ -105,10 +84,8 @@ const openManager = (owner: string, workspace: string) =>
     return { managerId: id, target: { userId: owner, conversationId } };
   });
 
-/** How many machines joined so far, so each joins after the last and the first is the default until another is picked. */
 let joined = 0;
 
-/** A machine of the account, listening now where `online`, with the command mode given; its id. */
 const openMachine = (
   userId: string,
   name: string,
@@ -130,7 +107,6 @@ const openMachine = (
     return id;
   });
 
-/** Where a call of the kind given goes, with the account's own listener answering as given. */
 const route = (
   target: { readonly userId: string; readonly conversationId: string },
   ask: {
@@ -144,7 +120,6 @@ const route = (
     noMachine: NO_MACHINE,
   });
 
-/** The agent of the id set to run on the machine of the id given, as a local agent does, or picking it, as its composer chip does. */
 const setAgent = (agentId: string, set: { deviceId?: string; targetDeviceId?: string | null }) =>
   Database.use((db) => db.update(agentTable).set(set).where(eq(agentTable.id, agentId)));
 
@@ -264,7 +239,6 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         yield* openWorkspace(outsider);
         const bens = yield* openMachine(teammate, "Studio", true);
         const eves = yield* openMachine(outsider, "Mini", true);
-        // Note that a row naming someone outside the workspace is written beneath the store, which never adds one, so only the read's own gate keeps it out.
         yield* Database.use((db) =>
           db.insert(agentFollower).values({ agentId: managerId, userId: outsider, machines: true }),
         );
@@ -365,7 +339,6 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         const computer = { kind: MACHINE_COMMAND_KIND.COMPUTER };
         const appsOnDefault = yield* route(target, computer);
 
-        // Note that the starter's own switch is off and the task is a teammate's, yet the machine the agent runs on still counts for it.
         yield* followTask(owner, { taskId, followerId: owner, machines: false });
         yield* setFollowerMachines(owner, taskId, false);
 

@@ -1,5 +1,3 @@
-// preview-link-names.ts -- what the app holds to say each place of ours a plain line spells bare by its chip's name, an Inbox row's preview and a thread's title, as the panel's row says it: read by key for the places those words name alone.
-
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { inboxPreviewPlaces } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, type ReadLink, taskNumberOf } from "@repo/features/link-grammar";
@@ -15,10 +13,8 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useAgentRowsOf, useTaskRowsOf, useTaskWindow } from "../tasks/task-windows.js";
 
-/** No names of a kind. */
 const NONE: ReadonlyMap<string, string> = new Map();
 
-/** The ids a line's places name the task list's rows and members by: tasks by id, tasks by number, agents, and people. */
 interface LineIds {
   readonly tasks: readonly string[];
   readonly numbers: readonly number[];
@@ -26,7 +22,6 @@ interface LineIds {
   readonly people: readonly string[];
 }
 
-/** The ids `places` names, each kind's apart. */
 function lineIdsOf(places: readonly ReadLink[]): LineIds {
   const tasks: string[] = [];
   const numbers: number[] = [];
@@ -47,15 +42,6 @@ function lineIdsOf(places: readonly ReadLink[]): LineIds {
   return { tasks, numbers, agents, people };
 }
 
-/**
- * The names plain words say each of `places`, places of ours they spell
- * bare, by (`inboxPreview`'s and `cardTitle`'s `links`): a task's name by its id or by its number in
- * the workspace its link names, an agent's as its tab names it, and a
- * member's of the chosen workspace, read by key for the places the line
- * names alone, so a row naming none reads nothing. None where the line
- * spells no place of ours. A task the app does not list is said by its
- * kind, as the panel's row says one.
- */
 export function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames | undefined {
   const ids = useMemo(() => lineIdsOf(places), [places]);
   const byId = useTaskRowsOf(ids.tasks);
@@ -100,7 +86,6 @@ export function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames |
   }, [places, byId, byNumber, agentRows, ids.people, member, workspaces]);
 }
 
-/** The names an Inbox row says each place of ours its title and its line spell bare by (`usePlainLinkNames`). */
 export function useRowLinkNames(item: InboxRow): PlainLinkNames | undefined {
   const places = useMemo(
     () => [...placesSpelledIn(item.title), ...inboxPreviewPlaces(item)],
@@ -110,7 +95,6 @@ export function useRowLinkNames(item: InboxRow): PlainLinkNames | undefined {
   return usePlainLinkNames(places);
 }
 
-/** The names a thread's title says each place of ours it spells bare by (`usePlainLinkNames`). */
 export function useTitleLinkNames(title: string): PlainLinkNames | undefined {
   const places = useMemo(() => placesSpelledIn(title), [title]);
 

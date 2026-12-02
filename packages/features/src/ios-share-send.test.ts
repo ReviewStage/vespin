@@ -6,12 +6,6 @@ import { SHARE_DESTINATION_KIND, type ShareDestination } from "./ios-share-wire.
 import { TASK_STATUS } from "./task-wire.js";
 import { TASK_CALL_FAILURE } from "./tasks-view.js";
 
-/**
- * ios-share-send.test.ts -- a share sends each place ticked the one write
- * its own composer makes, under that place's key, and nothing to a place the
- * snapshot no longer holds. Synthetic ids throughout.
- */
-
 const ROWS: readonly ShareDestination[] = [
   { kind: SHARE_DESTINATION_KIND.MANAGER, id: "m-ios", name: "iOS engineer", at: 1 },
   { kind: SHARE_DESTINATION_KIND.AGENT, id: "a-fix", name: "Refresh fix", task: "Refresh", at: 2 },
@@ -32,7 +26,6 @@ const ROWS: readonly ShareDestination[] = [
   },
 ];
 
-/** The key each place's write goes under, minted once for the page. */
 const KEYS = new Map([
   ["m-ios", "key-1"],
   ["a-fix", "key-2"],

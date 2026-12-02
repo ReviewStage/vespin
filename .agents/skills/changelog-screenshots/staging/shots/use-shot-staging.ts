@@ -1,13 +1,3 @@
-/**
- * use-shot-staging.ts -- the one fixture-only effect that lays a shot's window out: the sidebar, the side panel, the plan's column, Settings, the version history, and ⌘K, each once, the first render it can be.
- *
- * Throwaway (`README.md`). Called from `App` with the Plans tab and the
- * sidebar. Each step of the shot's layout (`ShotLayout`) and each step of
- * its own (`ShotSpec.steps`) runs once, the first render on which what it
- * needs is drawn: a plan's tab once the plan is drawn, an agent's once the
- * agent is listed, a full-screen panel once the panel is open.
- */
-
 import { useEffect, useRef } from "react";
 import { APP_COMMAND } from "#shared/shortcuts";
 import { runAppCommand } from "../app-commands";
@@ -18,13 +8,11 @@ import { armPaletteQuery } from "./palette-query";
 import { currentShot } from "./shot-profiles";
 import type { ShotSpec, ShotStageContext, ShotStep } from "./shot-spec";
 
-/** The open plan, once it is drawn; none before. */
 function drawnTask(context: ShotStageContext): string | undefined {
   const { tasks } = context;
   return tasks.region.kind === DOCUMENT_REGION.READY ? tasks.activeTaskId : undefined;
 }
 
-/** Whether a side panel tab can be chosen yet: a Changes tab once the agents are read, a page's once the plan names it. */
 function tabReady(context: ShotStageContext, tab: SidePanelTab): boolean {
   const { tasks } = context;
   if (typeof tab === "object" && "changes" in tab)
@@ -34,7 +22,6 @@ function tabReady(context: ShotStageContext, tab: SidePanelTab): boolean {
   return true;
 }
 
-/** The steps a shot's layout asks for, in the order they run. */
 function layoutSteps(shot: ShotSpec): ShotStep[] {
   const layout = shot.layout ?? {};
   const steps: ShotStep[] = [];
@@ -136,7 +123,6 @@ function layoutSteps(shot: ShotSpec): ShotStep[] {
   return steps;
 }
 
-/** Stages the shot this run is for, if any; `known` once the state has arrived and the window is past its gate. */
 export function useShotStaging(context: ShotStageContext, known: boolean): void {
   const done = useRef(new Set<string>());
   const latest = useRef(context);
