@@ -183,20 +183,46 @@ springboard_pid() {
         awk '$3 == "com.apple.SpringBoard" && $1 ~ /^[0-9]+$/ { print $1 }'
 }
 
-# Boots the simulator `$1`, waits until it is ready, and restarts its
-# SpringBoard. Note that the SpringBoard a boot starts, the first boot's and
-# a reboot's alike, may never serve UserNotifications: the app's launch-time
-# read of its notification settings reached SpringBoard's
-# `usernotificationservice` and was never answered, SpringBoard logging no
-# `UserNotificationsServer` line at all, so no notification ask drew and no
-# prompt rose (run 46801614081's first boot, and run 46809766587's light
-# lane after a reboot). A SpringBoard restarted once the simulator is up
-# answers, as the one applesimutils restarts in the notification flow did
-# for every lane after it. So it is stopped here as applesimutils stops it,
-# launchd starts it again, and this waits up to a minute for the new one.
+# Prints the path of the simulator `$1`'s BulletinBoard section info, the
+# store SpringBoard's notification server loads its apps' settings from.
+section_info_path() {
+    xcrun simctl list devices --json |
+        node -e '
+          const udid = process.argv[1];
+          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          const found = Object.values(devices).flat().find((device) => device.udid === udid);
+          process.stdout.write(found ? `${found.dataPath}/Library/BulletinBoard/VersionedSectionInfo.plist` : "");
+        ' "$1"
+}
+
+# Boots the simulator `$1`, waits until it is ready and BulletinBoard has
+# written its section info, and restarts its SpringBoard. Note that the
+# SpringBoard a boot starts, the first boot's and a reboot's alike, may never
+# serve UserNotifications: the app's launch-time read of its notification
+# settings reached SpringBoard's `usernotificationservice` and was never
+# answered, SpringBoard logging no BulletinBoard or `UserNotificationsServer`
+# line at all, so no notification ask drew and no prompt rose (run
+# 46801614081's first boot, run 46809766587's light lane after a reboot).
+# Nor does a restart as soon as the boot is done (run 46822804065's light
+# lane, SpringBoard restarted 2.5 minutes after the boot). The SpringBoard
+# applesimutils restarts in the notification flow serves them, in every lane
+# after it; applesimutils restarts it only once the section info stands,
+# waiting on that file, so this waits on it too, up to five minutes, then
+# stops SpringBoard as applesimutils does, and waits up to a minute for the
+# one launchd starts again. Each wait's length is logged.
 boot_simulator() {
-    local old new tries=0
+    local sections old new waited=0 tries=0
     xcrun simctl bootstatus "$1" -b
+    sections=$(section_info_path "$1")
+    while [[ ! -f "$sections" ]]; do
+        if ((waited >= 300)); then
+            echo "warning: BulletinBoard wrote no section info within five minutes of the boot" >&2
+            break
+        fi
+        sleep 5
+        waited=$((waited + 5))
+    done
+    echo "==> BulletinBoard's section info stood ${waited}s after the boot"
     old=$(springboard_pid "$1")
     xcrun simctl spawn "$1" launchctl stop com.apple.SpringBoard
     while new=$(springboard_pid "$1"); [[ -z "$new" || "$new" == "$old" ]]; do
