@@ -709,6 +709,7 @@ export function composeAgents(
       accountId: dependencies.accountId,
       gate,
       tell: liveTold(dependencies.kernel.emit, CHAPTERS_FOLLOWS.CHAPTERS_REPOSITORY_FOLLOW),
+      held: dependencies.held,
     });
 
     const origins = yield* heldAgentOrigins({
@@ -847,6 +848,7 @@ export function composeAgents(
           ),
         accountId: dependencies.accountId,
       },
+      held: dependencies.held,
       tell: repositoryPartsTold(dependencies.kernel.emit),
     });
 

@@ -23,6 +23,7 @@ import { listedAgentOf } from "@repo/features/task-list-live";
 import { Duration, Effect, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppHeldById, AppRepositoryPullRequestParts } from "./app-state.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import type { ListMove } from "./list-moves.js";
 import {
   agentPullRequests,
@@ -290,8 +291,24 @@ type ToldPart = AppRepositoryPullRequestParts[keyof AppRepositoryPullRequestPart
 /** The pull request a window holds by its repository, in every part below. */
 const HELD = { workspaceId: WORKSPACE, repository: "acme/relay", number: 42 } as const;
 
-/** The parts of a pull request held by its repository over a fake service, each ask written down by its part, each part's telling kept by its read, its moves as `live` answers them, and each part in `failing` failing. */
-function repositorySubject(failing: Set<PullRequestPart> = new Set()) {
+/** The account's disk as the held reads keep their answers on it, in memory, each read's answers by their name. */
+function memoryHeldKept(): HeldKeptStore {
+  const rows = new Map<string, string>();
+
+  const nameOf = (name: { read: string; version: number; key: string }) =>
+    JSON.stringify([name.read, name.version, name.key]);
+
+  return {
+    loaded: (name) => Effect.sync(() => rows.get(nameOf(name))),
+    kept: (name, json) => Effect.sync(() => void rows.set(nameOf(name), json)),
+  };
+}
+
+/** The parts of a pull request held by its repository over a fake service, each ask written down by its part, each part's telling kept by its read, its moves as `live` answers them, each part in `failing` failing, kept across a launch in `held` where it is given, and every ask left unanswered where `silent`. */
+function repositorySubject(
+  failing: Set<PullRequestPart> = new Set(),
+  options: { readonly held?: HeldKeptStore; readonly silent?: boolean } = {},
+) {
   return Effect.gen(function* () {
     const asked: string[] = [];
     const told = new Map<string, ToldPart>();
@@ -301,11 +318,14 @@ function repositorySubject(failing: Set<PullRequestPart> = new Set()) {
     const answering =
       <Answer>(part: PullRequestPart, answer: Answer) =>
       (_key: RepositoryPullRequestKey) =>
-        Effect.sync(() => {
-          asked.push(part);
-
-          return failing.has(part) ? { failure: AGENT_CALL_FAILURE.UNANSWERED } : answer;
-        });
+        Effect.andThen(
+          Effect.sync(() => void asked.push(part)),
+          options.silent === true
+            ? Effect.never
+            : Effect.succeed(
+                failing.has(part) ? { failure: AGENT_CALL_FAILURE.UNANSWERED } : answer,
+              ),
+        );
 
     const telling = (read: string) => (held: ToldPart) => void told.set(read, held);
 
@@ -334,6 +354,7 @@ function repositorySubject(failing: Set<PullRequestPart> = new Set()) {
           poll ? live.poll(after) : Effect.succeed(live.first()),
         accountId: () => "user-reader",
       },
+      held: options.held,
       tell: {
         [LIVE_READ.REPOSITORY_PULL_REQUEST]: telling(LIVE_READ.REPOSITORY_PULL_REQUEST),
         [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: telling(
@@ -394,5 +415,30 @@ it.effect(
           "acme/relay": { "42": { rows: { failure: AGENT_CALL_FAILURE.UNANSWERED } } },
         },
       });
+    }),
+);
+
+it.effect(
+  "a pull request's parts read before a relaunch are laid kept as a window holds them after, before the service answers, and a part whose read failed is never kept",
+  () =>
+    Effect.gen(function* () {
+      const held = memoryHeldKept();
+      const before = yield* repositorySubject(new Set([PULL_REQUEST_PART.CHECKS]), { held });
+      const shown = [PULL_REQUEST_PART.PULL_REQUEST, PULL_REQUEST_PART.CHECKS] as const;
+      yield* Effect.scoped(
+        Effect.andThen(
+          Effect.forEach(shown, (part) => before.parts.hold({ part, ...HELD })),
+          settled,
+        ),
+      );
+
+      const after = yield* repositorySubject(new Set(), { held, silent: true });
+      yield* Effect.forEach(shown, (part) => after.parts.hold({ part, ...HELD }));
+      yield* settled;
+
+      assert.deepEqual(after.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST), {
+        [WORKSPACE]: { "acme/relay": { "42": { rows: overview(OWN, 42), kept: true } } },
+      });
+      assert.equal(after.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS), undefined);
     }),
 );

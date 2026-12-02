@@ -20,12 +20,7 @@ import {
   iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
 import { pullRequestActivity } from "@repo/features/ios-system-activity";
-import {
-  GITHUB_PAGE,
-  gitHubPageLink,
-  pullRequestAddressOf,
-  samePullRequest,
-} from "@repo/features/link-grammar";
+import { GITHUB_PAGE, gitHubPageLink, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { formatCount } from "@repo/features/number-format";
 import { PENDING_WORD, pendingStarts, withPendingReplies } from "@repo/features/pending-review";
 import {
@@ -86,7 +81,7 @@ import {
   REVIEWER_KIND,
 } from "@repo/features/pull-request-write-wire";
 import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
-import { answerFailed, landedAnswer } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   askForName,
   BAR_PRESS_LOOK,
@@ -154,6 +149,7 @@ import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapte
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useAgentPullRequestLine } from "../tasks/task-windows.js";
 
 /** What the bar's ⋯ menu and the state chip are named, in the panel's words. */
 const MENU_WORDS = {
@@ -454,15 +450,16 @@ function pickerNote(options: ReviewOptions, offered: number, none: string): read
     onPress: () => undefined,
   });
 
-  if (answerFailed(options.read)) {
+  if (options.read.standing === HELD_STANDING.NEVER_FAILED) {
     return [
       said(REVIEW_PICKER_WORDS.FAILED, GLYPH.FAILED),
       { ...said(REVIEW_PICKER_WORDS.RETRY, GLYPH.RETRY), disabled: false, onPress: options.retry },
     ];
   }
 
-  if (landedAnswer(options.read) === undefined)
+  if (options.read.standing === HELD_STANDING.NEVER) {
     return [said(REVIEW_PICKER_WORDS.READING, GLYPH.WAIT)];
+  }
 
   return offered === 0 ? [said(none, GLYPH.NOT_FOUND)] : [];
 }
@@ -484,7 +481,7 @@ function headPickersOf(
   write: (request: PullRequestActionRequest) => void,
   busy: boolean,
 ): readonly HeadPicker[] {
-  const offered = landedAnswer(options.read);
+  const offered = heldValue(options.read);
   const labels = offered?.labels ?? [];
   const users = (offered?.users ?? []).filter((user) => user.login !== pullRequest.author?.login);
   const teams = offered?.teams ?? [];
@@ -863,9 +860,7 @@ function PullRequestPage({
   const openLink = useOpenLink(key.workspaceId);
   const agent = useFollowedAgent(id);
 
-  const listed = useAgentPullRequests(id).find(
-    (each) => each.number === key.number && samePullRequest(each.url, gitHubPullRequestUrl(key)),
-  );
+  const listed = useAgentPullRequestLine(id, gitHubPullRequestUrl(key));
 
   const parts = usePullRequestParts(key);
   const retry = usePullRequestRetry(key);
@@ -881,9 +876,9 @@ function PullRequestPage({
   const [asked, setAsked] = useState<AskedPress | undefined>(undefined);
   // The review whose words its sheet asks for, by the pull request it was asked on.
   const [writing, setWriting] = useState<ReviewWriting | undefined>(undefined);
-  const pullRequest = landedAnswer(parts.pullRequest)?.pullRequest ?? undefined;
-  const checks = landedAnswer(parts.checks)?.pullRequest?.checks;
-  const conversation = landedAnswer(parts.conversation)?.pullRequest ?? undefined;
+  const pullRequest = heldValue(parts.pullRequest)?.pullRequest ?? undefined;
+  const checks = heldValue(parts.checks)?.pullRequest?.checks;
+  const conversation = heldValue(parts.conversation)?.pullRequest ?? undefined;
   // The member's own pending review, and how many comments submitting it publishes, as the panel counts them.
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
@@ -1111,8 +1106,8 @@ function PullRequestPage({
     </>
   );
 
-  // Note that the page draws at once and each part as it lands, as the panel's tab does, every part still read standing as its own skeleton; only a pull request nothing names and whose read failed stands as the failure alone, since no part has a heading to stand under.
-  const readFailed = answerFailed(parts.pullRequest);
+  // Note that the page draws at once from what the phone kept and each part as it lands, as the panel's tab does, every part never read standing as its own skeleton; only a pull request nothing names and whose read never answered stands as the failure alone, since no part has a heading to stand under.
+  const readFailed = parts.pullRequest.standing === HELD_STANDING.NEVER_FAILED;
 
   if ((title === undefined || state === undefined) && readFailed) {
     return page(
@@ -1125,7 +1120,7 @@ function PullRequestPage({
     );
   }
 
-  const reading = pullRequest === undefined && !readFailed;
+  const reading = parts.pullRequest.standing === HELD_STANDING.NEVER;
 
   const action = pullRequest === undefined ? undefined : mergeActionFor(pullRequest);
 
@@ -1368,7 +1363,7 @@ function PullRequestPage({
           mark={{ symbol: GLYPH.CHECKS, tone: STATUS_TONE.NEUTRAL }}
           title={PAGE_ROW_WORDS.CHECKS}
           count={checksRowCount(summary, checks)}
-          reading={checks === undefined && !answerFailed(parts.checks)}
+          reading={parts.checks.standing === HELD_STANDING.NEVER}
           pushes
         />
         <MarkRow
@@ -1398,7 +1393,7 @@ function PullRequestPage({
         foldable
       >
         {conversation === undefined ? (
-          answerFailed(parts.conversation) ? (
+          parts.conversation.standing === HELD_STANDING.NEVER_FAILED ? (
             <MarkRow
               id={OPENS_ROW.ON_GITHUB}
               mark={{ symbol: GLYPH.THREAD, tone: STATUS_TONE.NEUTRAL }}
