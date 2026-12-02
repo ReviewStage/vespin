@@ -357,10 +357,14 @@ function automationFollows(
                   }
                 }),
             ),
+            // Note that a history about to be drawn holding a refused automation's runs, as a grace's redraw of an answer from before the refusal would, is let go rather than drawn, as the rule above lets go of one held.
             historyAtEdges(
               automationWorkspaceRunsOfLiveRows,
               automationWorkspaceRunsGraceEdge,
-              answers.answered,
+              (runs) =>
+                runs.some((run) => refusedHere.has(run.automation.id))
+                  ? answers.refused()
+                  : answers.answered(runs),
             ),
           ),
           (take) =>
@@ -405,7 +409,7 @@ export function composeAutomations(
     };
 
     const lists: Held["lists"] = new Map();
-    /** The automations whose runs the service refused this session, whose workspace's kept runs are let go rather than laid back. */
+    /** The automations whose runs the service refused this session: a workspace's runs holding theirs, kept, held, or about to be drawn, are let go, until a relaunch. */
     const refusedHere = new Set<string>();
     const follows = automationFollows(dependencies, asked, waits, lists, refusedHere);
     const follow = AUTOMATION_FOLLOWS.AUTOMATIONS_FOLLOW;
