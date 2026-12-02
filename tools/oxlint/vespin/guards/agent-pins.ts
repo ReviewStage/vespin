@@ -55,7 +55,7 @@ interface HostCliPin {
 }
 
 /** The versions each side states, as the guard reads them. */
-export interface AgentPins {
+interface AgentPins {
   readonly runnerSdkDependency: string | undefined;
   readonly pinnedSdk: string;
   readonly pinnedClaude: string;
@@ -78,7 +78,7 @@ export interface AgentPins {
 }
 
 /** Where the pins disagree, each as a line naming both sides. */
-export function pinProblems(pins: AgentPins): readonly string[] {
+function pinProblems(pins: AgentPins): readonly string[] {
   const problems: string[] = [];
   const differ = (what: string, left: string | undefined, right: string): void => {
     if (left !== right) problems.push(`${what}: ${left ?? "nothing"} against ${right}`);

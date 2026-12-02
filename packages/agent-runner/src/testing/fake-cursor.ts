@@ -26,7 +26,7 @@ import { Effect, Layer } from "effect";
 import { type CursorAgentHandle, type CursorRun, CursorSdk } from "../cursor-sdk.js";
 
 /** An update the SDK hands the send's `onDelta` alone, as it does a model call's end, in its place among the run's messages. */
-export interface FakeDelta {
+interface FakeDelta {
   readonly delta: InteractionUpdate;
 }
 
@@ -65,7 +65,7 @@ interface CursorRecord {
 }
 
 /** The blob a run's end checkpoints, named for the run, `bytes` long where given. */
-export function fakeBlobOf(run: number, bytes?: number) {
+function fakeBlobOf(run: number, bytes?: number) {
   const words = new TextEncoder().encode(`conversation through run ${run}`);
 
   return {

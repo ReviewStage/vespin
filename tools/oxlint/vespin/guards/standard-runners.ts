@@ -84,7 +84,7 @@ function runnerFields(job: Record<string, unknown>): readonly { place: string; v
 }
 
 /** Each job of a workflow's text whose runner is not a standard label, as `job: place label`. */
-export function runnerProblems(workflow: string): readonly string[] {
+function runnerProblems(workflow: string): readonly string[] {
   const jobs = entriesOf(entriesOf(parse(workflow)).jobs);
   return Object.entries(jobs).flatMap(([name, value]) => {
     const job = entriesOf(value);

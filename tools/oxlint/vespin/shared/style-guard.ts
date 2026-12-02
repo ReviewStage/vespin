@@ -11,7 +11,7 @@ import { parseSync } from "oxc-parser";
  * it, and an exception is a file named here, never a mark on a line.
  */
 
-export const STYLE_RULE = {
+const STYLE_RULE = {
   COLOR: "literal-color",
   TYPE: "literal-type",
   RADIUS: "literal-radius",

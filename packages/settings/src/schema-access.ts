@@ -150,7 +150,7 @@ type PreferenceSource = (typeof PREFERENCE_SOURCE)[keyof typeof PREFERENCE_SOURC
  * others. Builds before this rule do not pass it over: v0.18.0's reader
  * refuses the whole of a wire record that names a key it does not know, so
  * the shared part keeps to the keys that build reads, and a new preference
- * rides a part of its own (`account-preferences.test.ts` pins the list). A
+ * rides a part of its own. A
  * known key holding what its guard refuses is passed over in a stored
  * record, and refuses the whole of a wire one, which a client or the
  * service sent wrong.

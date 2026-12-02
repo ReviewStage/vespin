@@ -25,13 +25,13 @@ import type { RepositoryGuard } from "./guard.ts";
  */
 
 /** A list a rule reads, by name, with the paths it names. */
-export interface NamedList {
+interface NamedList {
   readonly name: string;
   readonly paths: readonly string[];
 }
 
 /** Each path a list names that is not there, and each file on both of two lists that must not share one. */
-export function listProblems(
+function listProblems(
   lists: readonly NamedList[],
   exists: (file: string) => boolean,
   apart: readonly (readonly [NamedList, NamedList])[],

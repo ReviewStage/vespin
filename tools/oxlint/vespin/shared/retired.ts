@@ -98,7 +98,7 @@ export interface Retirement {
  * misses a field, or carries one the schema does not know throws, naming the
  * file, so a typo fails the lint rather than guarding nothing.
  */
-export function parseRetiredFile(file: string, text: string): readonly Retirement[] {
+function parseRetiredFile(file: string, text: string): readonly Retirement[] {
   let decoded: typeof RetiredFileSchema.Type;
   try {
     decoded = decodeRetiredFile(text);
@@ -137,7 +137,7 @@ export function parseRetiredFile(file: string, text: string): readonly Retiremen
 }
 
 /** Every retirement in `directory`'s JSON files, in file order. */
-export function readRetired(directory: string = RETIRED_DIRECTORY): readonly Retirement[] {
+function readRetired(directory: string = RETIRED_DIRECTORY): readonly Retirement[] {
   return readdirSync(directory)
     .filter((name) => name.endsWith(".json"))
     .sort()

@@ -75,7 +75,7 @@ function specifierName(node: ESTree.Node): string {
 }
 
 /** The rule over a given list of retirements; the plugin's own reads `tools/oxlint/vespin/retired/`. */
-export function retiredRuleFor(retirements: readonly Retirement[]) {
+function retiredRuleFor(retirements: readonly Retirement[]) {
   return defineRule({
     meta: {
       type: "problem",

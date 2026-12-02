@@ -145,7 +145,7 @@ function sentryOptions(
 type ProfilingNode = typeof import("@sentry/profiling-node");
 
 /** How the profiler's module is imported: the installed one, or one a test stands in that cannot load. */
-export const ProfilerImport = Context.Reference<() => Promise<ProfilingNode>>(
+const ProfilerImport = Context.Reference<() => Promise<ProfilingNode>>(
   "@repo/agent-runner/ProfilerImport",
   { defaultValue: () => () => import("@sentry/profiling-node") },
 );

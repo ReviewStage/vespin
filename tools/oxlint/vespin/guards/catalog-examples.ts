@@ -26,7 +26,7 @@ const PASCAL_CASE = /^[A-Z][a-z0-9]/u;
 const GLYPH_SUFFIX = "Icon";
 
 /** The value names a barrel exports, read through each `export *` and named re-export it follows. */
-export function exportedValues(
+function exportedValues(
   barrel: string,
   read: (file: string) => ModuleRecord,
   resolve: (from: string, specifier: string) => string | undefined,
@@ -53,12 +53,12 @@ export function exportedValues(
 }
 
 /** The components among a barrel's names: PascalCase values, glyphs aside. */
-export function componentsOf(names: ReadonlySet<string>): readonly string[] {
+function componentsOf(names: ReadonlySet<string>): readonly string[] {
   return [...names].filter((name) => PASCAL_CASE.test(name) && !name.endsWith(GLYPH_SUFFIX)).sort();
 }
 
 /** The `@repo/ui` names a module imports as values and then uses, by the name the barrel exports them under. */
-export function drawnFrom(module: ModuleRecord): ReadonlySet<string> {
+function drawnFrom(module: ModuleRecord): ReadonlySet<string> {
   const used = namesUsed(module.program);
   const drawn = new Set<string>();
   for (const edge of module.imports) {
@@ -89,7 +89,7 @@ function exampleFiles(registry: string, examples: string): readonly string[] {
 }
 
 /** Each component no example draws and no row exempts, and each row that no longer stands for an undrawn export. */
-export function catalogProblems(
+function catalogProblems(
   components: readonly string[],
   drawn: ReadonlySet<string>,
   exempt: {

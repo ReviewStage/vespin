@@ -65,7 +65,7 @@ function metaOf(html: string): ReadonlyMap<string, string> {
 }
 
 /** Where a page's head misses an icon, links another, or names no theme color. */
-export function headProblems(page: string, html: string): readonly string[] {
+function headProblems(page: string, html: string): readonly string[] {
   const problems: string[] = [];
   const icons = linksOf(html).filter((link) => link.rel.includes("icon"));
   const expected = ICONS.map(({ rel, href }) => `${rel} ${href}`).join(", ");
@@ -91,7 +91,7 @@ const LEADING_SITE_NAME = /^Vespin\s*[:|\-–—]\s*/u;
  * Graph tags, or its title opens on a lowercase word once iMessage drops
  * "Vespin: " from it.
  */
-export function cardProblems(page: string, html: string): readonly string[] {
+function cardProblems(page: string, html: string): readonly string[] {
   const tags = metaOf(html);
   // Note that a page with no card at all is left alone, but one that kept the rest of its card is read.
   if (![...tags.keys()].some((key) => key.startsWith("og:") || key.startsWith("twitter:")))
@@ -114,7 +114,7 @@ export function cardProblems(page: string, html: string): readonly string[] {
 }
 
 /** Where a pasted link's card differs from the landing page's, or leaves Vespin's name or one description. */
-export function unfurlProblems(app: string, landing: string): readonly string[] {
+function unfurlProblems(app: string, landing: string): readonly string[] {
   const tags = metaOf(app);
   const card = metaOf(landing);
   const problems: string[] = [];
@@ -196,7 +196,7 @@ function directivesOf(policy: string): ReadonlyMap<string, readonly string[]> {
 }
 
 /** Where the framed page loads anything, or carries a style its policy does not admit by digest. */
-export function framedPageProblems(html: string, policy: string | undefined): readonly string[] {
+function framedPageProblems(html: string, policy: string | undefined): readonly string[] {
   const problems: string[] = [];
   const digests = [...html.matchAll(/<style>([\s\S]*?)<\/style>/gu)].map(
     ([, style = ""]) => `'sha256-${createHash("sha256").update(style).digest("base64")}'`,
@@ -218,7 +218,7 @@ export function framedPageProblems(html: string, policy: string | undefined): re
 }
 
 /** Where a Tailwind entry leaves out `@repo/ui`'s sources or theme, or takes it before Tailwind's own. */
-export function themeImportProblems(file: string, sheet: string): readonly string[] {
+function themeImportProblems(file: string, sheet: string): readonly string[] {
   // Note that an import inside a comment is no import, so comments are taken out before reading.
   const css = sheet.replace(/\/\*[\s\S]*?\*\//gu, "");
   const tailwind = TAILWIND_UTILITIES.exec(css);
@@ -232,7 +232,7 @@ export function themeImportProblems(file: string, sheet: string): readonly strin
 }
 
 /** Where a sheet's root leaves a phone's browser free to inflate its text, in either spelling. */
-export function textSizeProblems(file: string, sheet: string): readonly string[] {
+function textSizeProblems(file: string, sheet: string): readonly string[] {
   const css = sheet.replace(/\/\*[\s\S]*?\*\//gu, "");
   const root = /(?:^|\})\s*:root\s*\{([^}]*)\}/u.exec(css)?.[1] ?? "";
   // Note that the last declaration of a property is the one that stands, as the cascade reads it.

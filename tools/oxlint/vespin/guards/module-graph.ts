@@ -34,7 +34,7 @@ function nameOf(name: { kind: string; name: string | null }): string {
 }
 
 /** What `source` imports, re-exports, and declares, read from its text as `file`. */
-export function moduleRecord(file: string, source: string): ModuleRecord {
+function moduleRecord(file: string, source: string): ModuleRecord {
   const parsed = parseSync(file, source);
   const imports = parsed.module.staticImports.map((one) => ({
     specifier: one.moduleRequest.value,

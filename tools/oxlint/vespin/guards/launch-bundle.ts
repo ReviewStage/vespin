@@ -19,7 +19,7 @@ const ENTRY = "app.tsx";
 const KEPT_OUT = ["settings/settings-panel.tsx", "tasks/tasks-fixture.ts"] as const;
 
 /** The files an entry reaches through static value imports of its own relative modules, each with the chain that reached it. */
-export function reachedFrom(
+function reachedFrom(
   entry: string,
   read: (file: string) => ModuleRecord,
   resolve: (from: string, specifier: string) => string | undefined,
