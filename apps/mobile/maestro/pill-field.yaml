@@ -157,7 +157,10 @@ appId: dev.vespin.ios
       ACT: "Indent"
 - pressKey: Enter
 - inputText: "Next"
-- tapOn: "Outdent"
+- runFlow:
+    file: subflows/keyboard-act.yaml
+    env:
+      ACT: "Outdent"
 - takeScreenshot: document-field-nested-out
 # The field writes its words once a frame, so the Markdown is waited on
 # until it reads as the field wrote it.

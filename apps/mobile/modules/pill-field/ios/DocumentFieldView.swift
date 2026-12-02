@@ -1507,7 +1507,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     return UIMenu(title: formats.title, children: [marks, blocks])
   }
 
-  /// The marks a person reaches for least, the last two (Strikethrough and Code). They stand last on the bar, after the link and the `@`, so a window too narrow for every button, the folded iPhone Duo's, folds them into the bar's own More first and the `@` stays on the bar.
+  /// The marks a person reaches for least, the last two (Strikethrough and Code). They stand last on the bar, after the link, the `@` and Turn into, so a window too narrow for every button, the folded iPhone Duo's, folds them into the bar's own More first and the `@` and Turn into stay on the bar.
   private func rarerMarks() -> [FormatActRecord] {
     guard let formats else { return [] }
     return Array(formats.marks.suffix(2))
@@ -1590,15 +1590,16 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     moveItems != nil && caretParagraph()?.facts.isListItem == true
   }
 
-  /// Lays the bar's buttons out: in a list item, the marks aside give their place to Outdent and Indent.
+  /// Lays the bar's buttons out: the marks, the link and the `@`, then Turn into, then the rarer marks, which in a list item give their place to Outdent and Indent.
   private func layBar(inList: Bool) {
     guard let bar, let formats else { return }
     barInList = inList
-    let aside: Set<String> = inList ? Set(marksAside().map(\.act)) : []
-    var items = barItems.filter { !aside.contains($0.act) }.map(\.item)
-    if inList, let moveItems { items += [moveItems.outdent, moveItems.indent] }
+    let rarer = Set(rarerMarks().map(\.act))
+    let leading = barItems.filter { !rarer.contains($0.act) }.map(\.item)
+    var trailing = barItems.filter { rarer.contains($0.act) }.map(\.item)
+    if inList, let moveItems { trailing = [moveItems.outdent, moveItems.indent] }
 
-    // Note that the item carries Turn into's words as its title too, which name it in the bar's More where a narrow window folds it; the bar draws its glyph.
+    // Note that Turn into stands before the rarer marks, so a window too narrow for every button, the folded iPhone Duo's, folds them into the bar's More and keeps Turn into on the bar: a block picked from its menu inside More never reached the field, the menu being built as it opens. Note that the item carries Turn into's words as its title too, which name it in More where a narrower window still folds it; the bar draws its glyph.
     let blocks = UIBarButtonItem(title: formats.blocksTitle, image: glyphImage(formats.blocksGlyph), primaryAction: nil, menu: nil)
     blocks.accessibilityLabel = formats.blocksTitle
     // Note that the blocks stand in Turn into's own order wherever the menu opens, rather than turned over to start nearest the button.
@@ -1612,7 +1613,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
         answer(aside.isEmpty ? blocks : [UIMenu(options: .displayInline, children: aside)] + blocks)
       },
     ])
-    bar.setItems(items + [.flexibleSpace(), blocks], animated: false)
+    bar.setItems(leading + [blocks] + trailing, animated: false)
     bar.sizeToFit()
   }
 
