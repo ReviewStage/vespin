@@ -1,73 +1,3 @@
-/**
- * gemini.ts -- one launch of Gemini for an agent: Google's Antigravity CLI (`agy acp`, pinned and unmodified) fetched and checked where the sandbox lacks it, spawned on the account's Gemini API key in the cloud, spoken to over ACP on its stdio, its conversation made or loaded, the service's lines turned into prompts and cancels, every update it writes posted out, its tool calls answered as the agent's mode says, and the launch ended, or kept warm, once the agent's turn is over.
- *
- * One controller fiber owns the launch's state and acts on one signal at a
- * time, as Cursor's does (`cursor.ts`): a line the service wrote, a prompt
- * answered, `agy` gone. `agy`'s notifications are posted by the reader as it
- * writes them (`acp.ts`), so their order is its own; the controller only
- * decides.
- *
- * Turns. A message with no prompt going is sent as one (`session/prompt`),
- * which takes it as ACCEPTED says, the checkout recorded before it where it
- * opens the agent's turn. `agy` takes nothing into a prompt going, so a
- * message sent meanwhile waits, merged with any others, and goes as the next
- * prompt once that one is answered. The agent's turn is over once a prompt
- * is answered with none left waiting: the launch ends as `turn_ended`, or,
- * where the config asks it to stay warm, posts IDLE and waits for the
- * service's next message (`RUNNER_WARM`). A message line marked `compact`
- * runs `agy`'s own `/compact` as a prompt of its own once no prompt goes;
- * a conversation with nothing in it has nothing to compact, so its turn is
- * over at once. A line marked `goal` goes as words, as it does to a runner
- * from before the mark, and a leading slash command in a message is `agy`'s
- * to run. A Stop cancels the prompt going (`session/cancel`), and ends the
- * launch as `stopped` once `agy` answers it, or within
- * `RUNNER_CONTROL.ANSWER_MS` where it never does. A prompt `agy` fails, or
- * cancels with no Stop, ends the launch as `failed` with its words, as does
- * `agy` exiting. A prompt that hears nothing for
- * `GEMINI_UNANSWERED.SILENCE_MS` while none of its tool calls runs or waits
- * on the member ends the launch as `failed` too (`watchSilence`), as
- * Cursor's does, though for longer (`GEMINI_UNANSWERED`). Each prompt's
- * answer, its `stopReason` and `usage` as `agy` counted them, is posted as
- * `GEMINI_EVENT.PROMPT_ENDED`, marked `compact` where it answered a
- * compaction.
- *
- * Conversations. A config naming `agy`'s `session` loads it
- * (`session/load`), and `agy` replays its history as it loads, which the
- * launch reads but never posts again. A session `agy` no longer holds, as
- * on a sandbox made anew on an empty drive, is said lost: the launch takes
- * its first message, opening the turn, and ends `FAILED` with
- * `GEMINI_SESSION_LOST_DETAIL`, which the service goes on with in a fresh
- * session handed the agent's steps so far. Its sessions stand on the agent's drive, linked from its home
- * (`AGY_FOLDER`), so a stop alone loses none. `agy` opens a
- * session on a model of its own choosing, and a load resets it, so the
- * launch sets the agent's model and thinking level (`session/set_model`,
- * `gemini-4-neon-high`) after each open, and again before a prompt where a
- * model line changed them.
- *
- * Instructions. Our coder instructions lead the first prompt a
- * conversation is sent, and the first after it is compacted, as Cursor's
- * do: a conversation made anew, or one whose replayed history holds no
- * message of the member's, has them due.
- *
- * Modes. `agy` is never handed `--dangerously-skip-permissions`, so every
- * call it does not run on its own reaches the launch as ACP's
- * `session/request_permission`, which `gemini-permissions.ts` answers by the
- * agent's mode: at once, or held for the member as every harness's asks are
- * (`approvals.ts`). A message the member sends while one waits denies it
- * and goes as the next prompt, since a refusal ends `agy`'s turn; a Stop or
- * the launch's end withdraws it.
- *
- * Secrets. `agy` runs on the account's key from `GEMINI_API_KEY`, the
- * provider `settings.json` names (`modelProvider: "gemini"`); in the cloud
- * the key is a placeholder, swapped for the real one at the firewall on
- * Google's API. `agy` is handed none of the runner's other credentials, nor
- * its bearer but as our MCP servers' header. Its commands run under bash,
- * which reads `BASH_ENV` before each, so a file there takes the key out of
- * every command's environment; it stays readable at `/proc/<agy pid>/environ`,
- * as the runner's own environment does beside every harness. `agy` runs in
- * the cloud's sandbox alone: no Mac or host is handed a Gemini config.
- */
-
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -143,7 +73,6 @@ import { RUNNER_SPAN } from "./trace.js";
 
 const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(InputLineSchema));
 
-/** The ACP methods the launch speaks, as `agy` spells them. */
 const ACP = {
   INITIALIZE: "initialize",
   SESSION_NEW: "session/new",
@@ -154,13 +83,10 @@ const ACP = {
   REQUEST_PERMISSION: "session/request_permission",
 } as const;
 
-/** The ACP version the launch speaks, the one `agy` answers. */
 const ACP_PROTOCOL_VERSION = 1;
 
-/** `agy`'s error code for a session it does not hold. */
 const SESSION_NOT_FOUND = -32002;
 
-/** The kinds of session update the launch reads, as ACP spells them. */
 const UPDATE = {
   USER_MESSAGE_CHUNK: "user_message_chunk",
   AGENT_MESSAGE_CHUNK: "agent_message_chunk",
@@ -169,62 +95,40 @@ const UPDATE = {
   TOOL_CALL_UPDATE: "tool_call_update",
 } as const;
 
-/** A tool call's statuses that say it has not ended: waiting on its permission, or running. */
 const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
 
-/** A prompt's `stopReason` for a turn `agy` canceled. */
 const STOP_CANCELED = "cancelled";
 
-/** The kinds of option `agy` offers a permission request, as ACP spells them. */
 const OPTION_KIND = {
   ALLOW_ONCE: "allow_once",
   REJECT_ONCE: "reject_once",
 } as const;
 
-/** A permission request's answer where the prompt was canceled, as ACP spells it. */
 const CANCELED_OUTCOME = { outcome: { outcome: "cancelled" } } as const;
 
-/** `agy`'s own command that compacts the conversation, sent as a prompt's words. */
 const COMPACT_COMMAND = "/compact";
 
-/** `agy acp`'s argv: ACP on stdio, telemetry off. */
 const AGY_ARGS = ["acp", "--disable-telemetry"] as const;
 
-/** What `agy` is handed of its own switches: its self-updater off, since the pin is the build it runs. */
 const AGY_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "1" } as const;
 
-/** How long a request waits on `agy`'s answer: an open, which may start its MCP servers, the longer. A prompt waits as long as its turn runs. */
 const REQUEST_TIMEOUT = {
   OPEN: Duration.minutes(2),
   DEFAULT: Duration.seconds(30),
 } as const;
 
-/**
- * How long the launch waits on `agy`'s install before it ends the launch,
- * the install's process killed: a first launch fetches about 100 MB from
- * Google, and a stalled fetch must not hold the launch past the service's
- * progress deadline without its last event.
- */
 const INSTALL_TIMEOUT = Duration.minutes(5);
 
-/** Where `agy` keeps its settings, under the home it runs in. */
 const SETTINGS = { FOLDER: AGY_FOLDER.IN_HOME, FILE: "settings.json" } as const;
 
-/**
- * How `agy` signs in to Gemini: on the account's API key, the provider its
- * settings name. A plan's sign-in, `agy`'s own credential file written into
- * the sandbox, is one more login here, whose settings name no provider.
- */
 const GEMINI_LOGIN = { API_KEY: "api_key" } as const;
 
 type GeminiLogin = (typeof GEMINI_LOGIN)[keyof typeof GEMINI_LOGIN];
 
-/** The settings each login has `agy` read, beside whatever it keeps there itself. */
 const LOGIN_SETTINGS: Record<GeminiLogin, Record<string, string>> = {
   [GEMINI_LOGIN.API_KEY]: { modelProvider: "gemini" },
 };
 
-/** The runner's own variables `agy` is never handed: the bearer, and every other account's credential. */
 const WITHHELD_FROM_AGY = [
   RUNNER_ENV.BEARER,
   RUNNER_ENV.CLAUDE_TOKEN,
@@ -233,19 +137,14 @@ const WITHHELD_FROM_AGY = [
   RUNNER_ENV.CURSOR_API_KEY,
 ] as const;
 
-/** The variable bash reads a file of before each command it runs. */
 const BASH_ENV = "BASH_ENV";
 
-/** What a launch with no key to run Gemini on ends with. */
 const NO_KEY = "no Gemini API key was handed to the launch";
 
-/** What a launch whose sandbox gave the runner no home ends with. */
 const NO_HOME = "the launch's environment names no HOME for agy";
 
-/** Why a step of the launch failed, which ends it. */
 class GeminiFailed extends Data.TaggedError("GeminiFailed")<{ readonly detail: string }> {}
 
-/** The words of a failure. */
 function detailOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
@@ -272,14 +171,12 @@ const RequestPermissionSchema = Schema.Struct({
   options: Schema.Array(Schema.Struct({ optionId: Schema.String, kind: Schema.String })),
 });
 
-/** A `session/update` notification as the launch posts and hears it. */
 const SessionUpdateSchema = Schema.Struct({
   jsonrpc: Schema.optionalKey(Schema.Literal("2.0")),
   method: Schema.Literal(GEMINI_SESSION_UPDATE),
   params: Schema.Struct({ sessionId: Schema.String, update: Schema.Json }),
 });
 
-/** What the launch reads of an update to hear it: its kind, and the call and status it names. */
 const HeardUpdateSchema = Schema.Struct({
   sessionUpdate: Schema.String,
   toolCallId: Schema.optionalKey(Schema.String),
@@ -297,26 +194,21 @@ const decodeRequestPermission = Schema.decodeUnknownOption(RequestPermissionSche
 const decodeSessionUpdate = Schema.decodeUnknownOption(SessionUpdateSchema);
 const decodeHeardUpdate = Schema.decodeUnknownOption(HeardUpdateSchema);
 
-/** What a prompt's silence is read from: when it last heard an update, on `monotonicMillis`, and its tool calls under way. */
 interface Heard {
   at: number;
   readonly calls: Set<string>;
 }
 
-/** One prompt sent: what its silence is read from, and whether it compacts the conversation. */
 interface Prompt {
   readonly heard: Heard;
   readonly compact: boolean;
 }
 
-/** What the controller acts on, one at a time. */
 const SIGNAL = {
   LINE: "line",
   INPUT_CLOSED: "input_closed",
   PROMPT_ENDED: "prompt_ended",
-  /** A Stop's cancel left the prompt going past `RUNNER_CONTROL.ANSWER_MS`. */
   CANCEL_UNANSWERED: "cancel_unanswered",
-  /** A prompt heard nothing for `GEMINI_UNANSWERED.SILENCE_MS` with none of its tool calls under way. */
   PROMPT_SILENT: "prompt_silent",
   EXITED: "exited",
   CUT_OFF: "cut_off",
@@ -328,7 +220,6 @@ type Signal =
   | {
       readonly kind: typeof SIGNAL.PROMPT_ENDED;
       readonly prompt: Prompt;
-      /** `agy`'s reason, where it answered; none where the request failed, with why. */
       readonly stopReason: string | undefined;
       readonly error: string | undefined;
     }
@@ -342,7 +233,6 @@ const LAUNCH_STATE = {
   PROMPT: "prompt",
 } as const;
 
-/** Where the launch stands: idle, warm where its turn is over and its IDLE posted or it started warm; or a prompt going, stopping once a Stop canceled it. */
 type LaunchState =
   | { readonly kind: typeof LAUNCH_STATE.IDLE; readonly warm: boolean }
   | {
@@ -353,19 +243,12 @@ type LaunchState =
 
 const IDLE: LaunchState = { kind: LAUNCH_STATE.IDLE, warm: false };
 
-/** A message the service sent, as `agy` takes it, and the service's lines it carries: one, or several merged into one prompt. */
 interface Outgoing {
   readonly lines: readonly string[];
   readonly text: string;
   readonly images: readonly { readonly data: string; readonly mimeType: string }[];
 }
 
-/**
- * What the reader and the request handler share with the controller: where
- * events and signals go, the asks, the rules a call is answered by, whether
- * updates are posted yet (not while a load replays history), whether the
- * replay held a message of the member's, and the prompt going's silence.
- */
 interface Seen {
   readonly context: LaunchContext<GeminiConfig>;
   readonly signals: Queue.Queue<Signal>;
@@ -377,7 +260,6 @@ interface Seen {
   heard: Heard | undefined;
 }
 
-/** The launch's state, which the controller alone changes. */
 interface GeminiLaunch {
   readonly seen: Seen;
   readonly context: LaunchContext<GeminiConfig>;
@@ -385,57 +267,38 @@ interface GeminiLaunch {
   readonly agent: AcpAgent;
   readonly approvals: Approvals;
   readonly sessionId: string;
-  /** Whether `agy` no longer held the session the config named, which the launch's first message ends it on (`GEMINI_SESSION_LOST_DETAIL`). */
   readonly lost: boolean;
-  /** Whether `agy` takes pictures in a prompt. */
   readonly images: boolean;
   state: LaunchState;
-  /** Messages for the next prompt. */
   waiting: Outgoing[];
-  /** A compaction the service asked for while a prompt went, run once none does; several asked meanwhile are one, each line said taken. */
   compactNext: Outgoing | undefined;
-  /** Whether the service closed stdin: no message can come, so a turn over ends the launch rather than keeping it warm. */
   inputClosed: boolean;
   model: string;
   effort: GeminiEffort;
-  /** The model id `agy` was last set to. */
   modelId: string;
   instructionsDue: boolean;
-  /** Whether the conversation holds anything to compact. */
   conversed: boolean;
-  /** The service's lines this launch has said it took, each said once. */
   readonly accepted: Set<string>;
-  /** Whether the agent's turn is under way, as the service holds it: a prompt that goes on for it records no checkout. */
   open: boolean;
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
-  /** The snapshot the turn under way opened on, until its end reads the turn's files from it. */
   opening: string | undefined;
   readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
 }
 
-/** Ends the launch: the outcome the controller's loop stops on. */
 function ended(end: RunnerEnd, failure = ""): LaunchOutcome {
   return { end, failure };
 }
 
-/** `agy`'s id for a model at a thinking level. */
 function modelIdOf(model: string, effort: GeminiEffort): string {
   return `${model}-${effort}`;
 }
 
-/** Whether an effort a model line names is one `agy` takes. */
 function isGeminiEffort(effort: string): effort is GeminiEffort {
   return Object.values<string>(GEMINI_EFFORT).includes(effort);
 }
 
-/**
- * Milliseconds on the monotonic clock, which a prompt's silence is measured
- * on. Note that the wall clock is not, because a clock set forward would
- * count as silence and end a prompt that just spoke.
- */
 const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) => Number(nanos / 1_000_000n));
 
-/** A message line's blocks as `agy` takes them: its words joined, and its pictures. */
 function outgoingOf(lineId: string, content: readonly ContentBlock[]): Outgoing {
   return {
     lines: [lineId],
@@ -448,7 +311,6 @@ function outgoingOf(lineId: string, content: readonly ContentBlock[]): Outgoing 
   };
 }
 
-/** Messages merged into one prompt, in order. */
 function merged(messages: readonly Outgoing[]): Outgoing {
   return {
     lines: messages.flatMap((message) => message.lines),
@@ -457,12 +319,10 @@ function merged(messages: readonly Outgoing[]): Outgoing {
   };
 }
 
-/** A message's words led by our instructions. */
 function withInstructions(instructions: string, text: string): string {
   return `<coder_instructions>\n${instructions}\n</coder_instructions>\n\n${text}`;
 }
 
-/** The environment `agy` runs with: the runner's, less every credential but the key it runs on, with the image's tools, its own switches, and the file that keeps the key from its commands. */
 function agyEnvironment(
   env: Readonly<Record<string, string | undefined>>,
   apiKey: string,
@@ -480,7 +340,6 @@ function agyEnvironment(
   };
 }
 
-/** The file bash reads before each of `agy`'s commands: the key, and itself, taken out of the command's environment. */
 function writeBashEnv(): string {
   const folder = mkdtempSync(join(tmpdir(), "vespin-agy-"));
   const path = join(folder, "bash-env.sh");
@@ -489,7 +348,6 @@ function writeBashEnv(): string {
   return path;
 }
 
-/** `agy`'s settings under `home`, the login's written over what it keeps there itself. */
 function writeSettings(home: string, login: GeminiLogin): void {
   const folder = join(home, SETTINGS.FOLDER);
   const path = join(folder, SETTINGS.FILE);
@@ -504,7 +362,6 @@ function writeSettings(home: string, login: GeminiLogin): void {
   });
 }
 
-/** ACCEPTED for each of the lines the launch has not said it took yet, the first carrying the checkout recorded before its prompt. */
 const accepted = Effect.fn("agent-runner/gemini/accepted")(function* (
   launch: GeminiLaunch,
   lines: readonly string[],
@@ -522,7 +379,6 @@ const accepted = Effect.fn("agent-runner/gemini/accepted")(function* (
   }
 });
 
-/** Notes an update the prompt going heard: heard now, and the tool call it starts or ends. */
 function hear(heard: Heard, update: Schema.Json, now: number) {
   heard.at = now;
   const read = decodeHeardUpdate(update);
@@ -530,7 +386,6 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
   if (Option.isNone(read)) return;
   const { sessionUpdate, toolCallId, status } = read.value;
 
-  // Note that the model writes again only once it holds every call's answer, so a call still said under way is one `agy` gave up on.
   if (
     sessionUpdate === UPDATE.AGENT_MESSAGE_CHUNK ||
     sessionUpdate === UPDATE.AGENT_THOUGHT_CHUNK
@@ -546,7 +401,6 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
   else heard.calls.delete(toolCallId);
 }
 
-/** One of `agy`'s notifications: posted as it wrote it, and heard, once the conversation is open; while a load replays it, read for a message of the member's alone. */
 function takeNotification(seen: Seen, method: string, message: Schema.Json): Effect.Effect<void> {
   const update = decodeSessionUpdate(message);
 
@@ -572,7 +426,6 @@ function takeNotification(seen: Seen, method: string, message: Schema.Json): Eff
   });
 }
 
-/** A permission request's answer: the option of the kind given that `agy` offered, or a cancel where it offered none. */
 function selected(
   options: readonly { readonly optionId: string; readonly kind: string }[],
   kind: (typeof OPTION_KIND)[keyof typeof OPTION_KIND],
@@ -584,13 +437,6 @@ function selected(
     : { outcome: { outcome: "selected", optionId: option.optionId } };
 }
 
-/**
- * Answers a call `agy` asked about: refused at once, in every mode, where it
- * is a command naming `agy`'s login (`gemini-permissions.ts`); at once where
- * the mode's rules allow it; and otherwise held for the member's answer (`approvals.ts`), an Always
- * allow kept for the rest of the launch, a withdrawn or ended ask answered
- * as canceled, and a denied one refused.
- */
 function answerPermission(
   seen: Seen,
   params: Schema.Json | undefined,
@@ -645,13 +491,6 @@ function answerPermission(
   );
 }
 
-/**
- * Signals the prompt silent once it has heard nothing for
- * `GEMINI_UNANSWERED.SILENCE_MS` with none of its tool calls under way. Note
- * that a call under way holds the watch off however long it runs or waits
- * on the member, and its end is heard as an update, from which the silence
- * counts afresh.
- */
 const watchSilence = Effect.fn("agent-runner/gemini/watchSilence")(function* (
   launch: GeminiLaunch,
   prompt: Prompt,
@@ -673,7 +512,6 @@ const watchSilence = Effect.fn("agent-runner/gemini/watchSilence")(function* (
   yield* Queue.offer(launch.signals, { kind: SIGNAL.PROMPT_SILENT, prompt });
 });
 
-/** Sets `agy` to the agent's model and thinking level where it is not on them already. */
 const applyModel = Effect.fn("agent-runner/gemini/applyModel")(function* (launch: GeminiLaunch) {
   const modelId = modelIdOf(launch.model, launch.effort);
 
@@ -691,11 +529,6 @@ const applyModel = Effect.fn("agent-runner/gemini/applyModel")(function* (launch
   launch.modelId = modelId;
 });
 
-/**
- * Sends one prompt and follows it: its answer posted and signaled, or its
- * failure, and its silence watched while it goes. The prompt's request waits
- * as long as the turn runs, so it runs in a fiber of its own.
- */
 const follow = Effect.fn("agent-runner/gemini/follow")(function* (
   launch: GeminiLaunch,
   prompt: Prompt,
@@ -742,22 +575,18 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
     Effect.flatMap((signal) => Queue.offer(signals, signal)),
   );
 
-  // The watch is the following fiber's child, so it ends once the prompt's end is signaled.
   yield* Effect.forkScoped(
     Effect.andThen(Effect.forkChild(watchSilence(launch, prompt)), answered),
   );
 });
 
-/** Sends the messages given, merged, as the agent's next prompt, or `agy`'s `/compact` in their place. */
 const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
   launch: GeminiLaunch,
   messages: readonly Outgoing[],
   compact: boolean,
 ) {
   const outgoing = merged(messages);
-  // The model is set before any line is said taken, so a model `agy` refuses fails the launch with its lines still the service's to hand on.
   yield* applyModel(launch);
-  // The checkout is recorded before the prompt can touch it, where the prompt opens the agent's turn.
   const first = outgoing.lines[0];
 
   const snapshot =
@@ -786,7 +615,6 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
       }))
     : [];
 
-  // A compaction drops the instructions from what the model reads, so the next prompt leads with them again.
   launch.instructionsDue = compact;
   launch.conversed = true;
   const prompt: Prompt = { heard: { at: yield* monotonicMillis, calls: new Set() }, compact };
@@ -795,7 +623,6 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
   yield* follow(launch, prompt, [{ type: "text", text }, ...pictures]);
 });
 
-/** Compacts the conversation in the message's place; one with nothing in it has nothing to compact, so its turn is over at once. Answers the launch's outcome where that ends it. */
 const startCompact = Effect.fn("agent-runner/gemini/startCompact")(function* (
   launch: GeminiLaunch,
   outgoing: Outgoing,
@@ -811,7 +638,6 @@ const startCompact = Effect.fn("agent-runner/gemini/startCompact")(function* (
   return undefined;
 });
 
-/** Cancels the prompt going, every ask it holds withdrawn, and ends the launch where it has not ended within `RUNNER_CONTROL.ANSWER_MS`. */
 const cancel = Effect.fn("agent-runner/gemini/cancel")(function* (
   launch: GeminiLaunch,
   prompt: Prompt,
@@ -824,19 +650,15 @@ const cancel = Effect.fn("agent-runner/gemini/cancel")(function* (
   );
 });
 
-/** A message line, acted on: sent as a prompt, or left for the next prompt or a compaction; answers the launch's outcome where a compaction ends it. */
 const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
   launch: GeminiLaunch,
   line: Extract<InputLine, { type: typeof INPUT_LINE.MESSAGE }>,
 ) {
   yield* launch.context.trace.taken;
-  // A message sent while a call waits on the member's answer denies the call, and goes on as the member's words.
   yield* denyForMessage(launch.approvals, line.content);
   const outgoing = outgoingOf(line.uuid ?? randomUUID(), line.content);
 
-  // A launch whose session `agy` no longer held takes the message, opening its turn, and ends on it as the session lost.
   if (launch.lost) {
-    // Note that the turn it opens still records the checkout before it, as a prompt's does, for a rewind to restore.
     const opening = line.uuid === undefined ? undefined : yield* launch.snapshot(line.uuid);
     yield* accepted(launch, outgoing.lines, opening);
 
@@ -845,7 +667,6 @@ const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
 
   const { state } = launch;
 
-  // A compaction waits for the prompt going to be answered, as it compacts the conversation whole.
   if (line.compact === true) {
     if (state.kind === LAUNCH_STATE.IDLE) return yield* startCompact(launch, outgoing);
     const asked = launch.compactNext;
@@ -865,12 +686,10 @@ const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
   return undefined;
 });
 
-/** A Stop line, acted on: the prompt going canceled, or the launch ended where none goes. */
 const takeStop = Effect.fn("agent-runner/gemini/takeStop")(function* (
   launch: GeminiLaunch,
   line: Extract<InputLine, { type: typeof INPUT_LINE.STOP }>,
 ) {
-  // A stop for another launch's turn is not this launch's to take.
   if (line.launch !== undefined && line.launch !== launch.context.config.firstSequence) {
     yield* Effect.logWarning("agent-runner: skipped a stop for another launch");
 
@@ -886,11 +705,9 @@ const takeStop = Effect.fn("agent-runner/gemini/takeStop")(function* (
   return undefined;
 });
 
-/** A retire line: the launch ends where it is warm with nothing waiting. */
 const takeRetire = Effect.fn("agent-runner/gemini/takeRetire")(function* (launch: GeminiLaunch) {
   const { state } = launch;
 
-  // Lines are taken one at a time, so a message ahead of this one already took the launch out of warm.
   if (state.kind === LAUNCH_STATE.IDLE && state.warm && launch.waiting.length === 0) {
     return ended(RUNNER_END.IDLED);
   }
@@ -900,7 +717,6 @@ const takeRetire = Effect.fn("agent-runner/gemini/takeRetire")(function* (launch
   return undefined;
 });
 
-/** A model line: the model and thinking level the next prompt runs on. */
 const takeModel = Effect.fn("agent-runner/gemini/takeModel")(function* (
   launch: GeminiLaunch,
   line: Extract<InputLine, { type: typeof INPUT_LINE.MODEL }>,
@@ -913,7 +729,6 @@ const takeModel = Effect.fn("agent-runner/gemini/takeModel")(function* (
   else yield* Effect.logWarning("agent-runner: skipped an effort Gemini does not take");
 });
 
-/** One of the service's lines, acted on; answers the launch's outcome where the line ends it. */
 const takeLine = Effect.fn("agent-runner/gemini/takeLine")(function* (
   launch: GeminiLaunch,
   text: string,
@@ -921,7 +736,6 @@ const takeLine = Effect.fn("agent-runner/gemini/takeLine")(function* (
   const line = decodeLine(text);
 
   if (Option.isNone(line)) {
-    // Note that we never echo the line, because a message carries the user's words.
     yield* Effect.logWarning("agent-runner: skipped a stdin line it could not read");
 
     return undefined;
@@ -936,7 +750,6 @@ const takeLine = Effect.fn("agent-runner/gemini/takeLine")(function* (
       return yield* takeStop(launch, value);
     case INPUT_LINE.RETIRE:
       return yield* takeRetire(launch);
-    // Note that a warm launch's window is its wait for the next signal, which this one already ran again from now.
     case INPUT_LINE.WARM:
       return undefined;
     case INPUT_LINE.APPROVAL: {
@@ -956,7 +769,6 @@ const takeLine = Effect.fn("agent-runner/gemini/takeLine")(function* (
   }
 });
 
-/** What comes after a prompt answered: the messages left for another, a compaction asked for meanwhile, or the agent's turn over. */
 const settle = Effect.fn("agent-runner/gemini/settle")(function* (launch: GeminiLaunch) {
   if (launch.waiting.length > 0) {
     const waiting = launch.waiting;
@@ -978,9 +790,7 @@ const settle = Effect.fn("agent-runner/gemini/settle")(function* (launch: Gemini
   return yield* turnOver(launch);
 });
 
-/** The agent's turn is over: the launch ends, or, where the config asks it to stay warm, posts IDLE and waits for the service's next message. */
 const turnOver = Effect.fn("agent-runner/gemini/turnOver")(function* (launch: GeminiLaunch) {
-  // Note that a launch whose stdin closed is not kept warm, because no message can come to it.
   if (launch.context.config.warm !== true || launch.inputClosed) {
     return ended(RUNNER_END.TURN_ENDED);
   }
@@ -995,7 +805,6 @@ const turnOver = Effect.fn("agent-runner/gemini/turnOver")(function* (launch: Ge
   return undefined;
 });
 
-/** The files the turn under way changed since the snapshot it opened on, its opening let go; none where no snapshot stands. */
 function turnFilesOf(launch: GeminiLaunch): Effect.Effect<TurnFilesSummary | undefined> {
   const from = launch.opening;
   launch.opening = undefined;
@@ -1003,7 +812,6 @@ function turnFilesOf(launch: GeminiLaunch): Effect.Effect<TurnFilesSummary | und
   return from === undefined ? Effect.succeed(undefined) : launch.filesSince(from);
 }
 
-/** The prompt going was answered: the launch ends, or goes on as `settle` says. */
 const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(function* (
   launch: GeminiLaunch,
   signal: Extract<Signal, { kind: typeof SIGNAL.PROMPT_ENDED }>,
@@ -1014,7 +822,6 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
   launch.state = IDLE;
   launch.seen.heard = undefined;
 
-  // A stopped prompt's own messages end with it; those still waiting for a prompt, whenever they were sent, go as the next.
   if (state.stopping) {
     const waiting = launch.waiting;
     launch.waiting = [];
@@ -1034,7 +841,6 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
   return yield* settle(launch);
 });
 
-/** Acts on one signal; answers the launch's outcome where it ends it. */
 function takeSignal(
   launch: GeminiLaunch,
   signal: Signal,
@@ -1043,7 +849,6 @@ function takeSignal(
     case SIGNAL.LINE:
       return takeLine(launch, signal.text);
     case SIGNAL.INPUT_CLOSED: {
-      // A prompt still going is let finish; the launch ends with it.
       launch.inputClosed = true;
 
       const idle =
@@ -1087,7 +892,6 @@ function takeSignal(
   }
 }
 
-/** Keeps the pinned `agy` in the sandbox, fetching and checking it where it is not kept yet (`agy-install.ts`); answers its path. */
 const installAgy = Effect.fn("agent-runner/gemini/installAgy")(function* (
   env: Readonly<Record<string, string | undefined>>,
 ) {
@@ -1120,7 +924,6 @@ const installAgy = Effect.fn("agent-runner/gemini/installAgy")(function* (
 
       return path;
     }).pipe(
-      // Note that the timeout interrupts inside the scope, so the install's process is killed as it closes.
       Effect.timeoutOrElse({
         duration: INSTALL_TIMEOUT,
         orElse: () =>
@@ -1130,10 +933,6 @@ const installAgy = Effect.fn("agent-runner/gemini/installAgy")(function* (
   ).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(failed(error.message))));
 });
 
-/**
- * The conversation opened: the config's loaded where `agy` holds it, or one
- * made anew; answers `agy`'s id for it and whether it was made.
- */
 const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
   agent: AcpAgent,
   config: GeminiConfig,
@@ -1172,9 +971,6 @@ const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
 
   if (Result.isSuccess(loaded)) return { sessionId: session, made: false, lost: false };
 
-  // Note that a sandbox made anew on an empty drive holds none of `agy`'s sessions, so the launch
-  // opens on a new one but says the session lost at its first message, which the service goes on
-  // with in a fresh session handed the agent's steps (`GEMINI_SESSION_LOST_DETAIL`).
   if (loaded.failure.code === SESSION_NOT_FOUND) {
     yield* Effect.logWarning("agent-runner: agy no longer holds the session");
 
@@ -1186,7 +982,6 @@ const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
   });
 });
 
-/** The service's lines joined to the signals in a loop of their own, so a line is never held up behind what the controller is waiting on. */
 function forwardLines(context: LaunchContext<GeminiConfig>, signals: Queue.Queue<Signal>) {
   return Stream.fromQueue(context.lines).pipe(
     Stream.runForEach((text) => Queue.offer(signals, { kind: SIGNAL.LINE, text })),
@@ -1195,12 +990,6 @@ function forwardLines(context: LaunchContext<GeminiConfig>, signals: Queue.Queue
   );
 }
 
-/**
- * The launch opened: `agy` kept, its settings written, spawned, its
- * conversation made or loaded on the agent's model, and the service's lines
- * and its cut-off then joining the signals. Fails with the words the launch
- * ends with where it could not open.
- */
 const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   context: LaunchContext<GeminiConfig>,
   apiKey: string,
@@ -1236,7 +1025,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     heard: undefined,
   };
 
-  // Our MCP servers reach the service under the runner's bearer, a placeholder in the cloud's sandbox, as Claude Code's do there.
   const mcpServers = servers.map((server) => ({
     type: "http",
     name: server.name,
@@ -1308,14 +1096,12 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     sessionId: opened.session.sessionId,
     lost: opened.session.lost,
     images: opened.images,
-    // Note that a warm launch is warm from its start, so one launched with no message waits for its first as one past an IDLE does.
     state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
     waiting: [],
     compactNext: undefined,
     inputClosed: false,
     model: config.model,
     effort: config.effort,
-    // Note that `agy` opens and loads a session on a model of its own, so the agent's is set whatever it last ran on.
     modelId: "",
     instructionsDue: opened.session.made || !seen.replayedMember,
     conversed: !opened.session.made && seen.replayedMember,
@@ -1332,7 +1118,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   yield* applyModel(launch);
   seen.posting = true;
 
-  // Note that a session opened in place of one lost is never recorded, since the launch ends at its first message.
   if (!launch.lost) {
     yield* context.sink.emit({
       type: GEMINI_EVENT.SESSION,
@@ -1347,7 +1132,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   return launch;
 });
 
-/** The controller's next signal; none where a warm launch's window passed with none. */
 function nextSignal(launch: GeminiLaunch): Effect.Effect<Option.Option<Signal>> {
   const { state, signals, context } = launch;
 
@@ -1357,11 +1141,9 @@ function nextSignal(launch: GeminiLaunch): Effect.Effect<Option.Option<Signal>> 
   return Queue.take(signals).pipe(Effect.timeoutOption(window));
 }
 
-/** Acts on the launch's signals, one at a time, until one ends it; answers how it ended. */
 const control = Effect.fn("agent-runner/gemini/control")(
   function* (launch: GeminiLaunch) {
     for (;;) {
-      // A warm launch waits at most its window for the next signal, and ends where none came.
       const next = yield* nextSignal(launch);
 
       if (Option.isNone(next)) return ended(RUNNER_END.IDLED);
@@ -1373,7 +1155,6 @@ const control = Effect.fn("agent-runner/gemini/control")(
   Effect.catch((error) => Effect.succeed(ended(RUNNER_END.FAILED, error.detail))),
 );
 
-/** Waits for the prompt given to be answered, or `agy` gone, every other signal let go, since the launch is ending. */
 function promptAnswered(launch: GeminiLaunch, prompt: Prompt): Effect.Effect<void> {
   return Queue.take(launch.signals).pipe(
     Effect.repeat({
@@ -1385,12 +1166,10 @@ function promptAnswered(launch: GeminiLaunch, prompt: Prompt): Effect.Effect<voi
   );
 }
 
-/** The launch let go once its controller ended it: the prompt cut short canceled and its answer awaited, and the turn's files read. */
 const closeLaunch = Effect.fn("agent-runner/gemini/closeLaunch")(function* (
   launch: GeminiLaunch,
   outcome: LaunchOutcome,
 ) {
-  // A prompt the end cut short is canceled, and its answer awaited a moment, before the turn's files are read and the launch's last event posted; closing the launch's scope then ends `agy`.
   const { state } = launch;
 
   if (state.kind === LAUNCH_STATE.PROMPT) {
@@ -1400,16 +1179,11 @@ const closeLaunch = Effect.fn("agent-runner/gemini/closeLaunch")(function* (
     );
   }
 
-  // A turn the end cut short, or ended without an IDLE, still says what it changed.
   const files = yield* turnFilesOf(launch);
 
   return files === undefined ? outcome : { ...outcome, files };
 });
 
-/**
- * One Gemini launch, from its config to the moment `agy` is let go.
- * Answers why it ended, and the failure where it failed.
- */
 export const runGemini = Effect.fn("agent-runner/runGemini")(function* (
   context: LaunchContext<GeminiConfig>,
 ) {
@@ -1433,7 +1207,6 @@ export const runGemini = Effect.fn("agent-runner/runGemini")(function* (
     return yield* closeLaunch(opened.success, done);
   });
 
-  // Every ask still waiting is answered before the launch's last event, as every harness's is.
   yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
 
   return outcome;
