@@ -33,7 +33,7 @@ import { NativeText as Text } from "./native-text.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
+import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { LINE_HEIGHT_SCALE, PROSE_SIZE, TEXT_FONT } from "./tokens/type.js";
 
 /** The selected words' weight in CSS's numbers: regular, and a step heavier under Bold Text, as `NativeText` steps the words drawn beside them. */
@@ -42,6 +42,16 @@ const BOLD_TEXT_WEIGHT = 500;
 
 /** What a message's own Copy is called, as the panel's Copy under a message names it. */
 const COPY_MESSAGE = "Copy message";
+
+/**
+ * How far a held message's card reaches past its words, so they stand inset
+ * on it when lifted, as a bubble's words stand in from its edge: across, into
+ * the gap beside its writer's face and the row's margin, but no further than
+ * a washed row's tint reaches past them (`MessageRow`'s reminded tint), so the
+ * card never stands out of the tint; and down, into the gap between its
+ * writer's line and its words, so at rest the card covers nothing drawn.
+ */
+const CARD_REACH = { ACROSS: SPACE.CHIP, WASHED: SPACE.TIGHT, DOWN: SPACE.TIGHT } as const;
 
 const styles = StyleSheet.create({
   // Note that the menu and its host span the width they stand in, since a host sized by its SwiftUI alone would stand no wider than nothing.
@@ -666,12 +676,22 @@ export function HeldMenu({
 
   if (acts.length === 0 && groups.length === 0) return children;
 
+  // Note that views lifted on a ground stand inset on it by its reach, taken back outside it so they stand where they stood, and a width measured there takes the reach back off; a ground of a wash over the page reaches only as far as the wash does.
+  const across =
+    ground === undefined ? 0 : ground.length > 1 ? CARD_REACH.WASHED : CARD_REACH.ACROSS;
+  const down = ground === undefined ? 0 : CARD_REACH.DOWN;
+
   return (
-    <View style={styles.host} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+    <View
+      style={[styles.host, { marginHorizontal: -across, marginVertical: -down }]}
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width - across * 2)}
+    >
       <InlineHost matchContents={{ vertical: true }} style={styles.host}>
         <HeldSwiftMenu acts={acts} groups={groups} title={title} ground={ground}>
           <HostedViews matchContents={{ vertical: true }}>
-            <View style={width === undefined ? undefined : { width }}>{children}</View>
+            <View style={{ paddingHorizontal: across, paddingVertical: down }}>
+              <View style={width === undefined ? undefined : { width }}>{children}</View>
+            </View>
           </HostedViews>
         </HeldSwiftMenu>
       </InlineHost>
