@@ -253,6 +253,7 @@ function publishLines(
     `Work on a branch named \`${CODER.BRANCH_PREFIX}<slug>\` cut from ${from}, never on ${from} itself, unless your first message names an open pull request's branch to push to.`,
     authorshipLine(authorship),
     `Open a pull request with \`${AGENT_TOOL.OPEN_PULL_REQUEST}\`${base}, never \`gh pr create\`${posts ? ", and post it in a thread once it is ready for review" : ""}.`,
+    `Once your pull request is open, and again after a push that changes what you checked, say how you checked it with \`${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}\`: the tests and checks you ran, what you clicked through or reproduced, and the pictures you showed with \`${AGENT_TOOL.SHOW_MEDIA}\` where the change is visible.`,
     `After you push, wait on the checks with \`${AGENT_TOOL.SCHEDULE_WAKEUP}\` rather than a command that watches CI.`,
     memberToken
       ? "You work on the developer's own GitHub token, so `gh pr` does not work: use `gh api repos/{owner}/{repo}/…`, and read your pull request's reviews yourself, since nothing on it reaches you."

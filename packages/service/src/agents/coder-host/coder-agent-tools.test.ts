@@ -238,6 +238,7 @@ import {
 } from "./manager-chat-tools.js";
 import { CREATE_MANAGER_TOOL } from "./manager-create.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
+import { PULL_REQUEST_EVIDENCE_TOOL } from "./pull-request-evidence.js";
 import type { SummaryModelOf } from "./replay-summary.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { SEND_TO_USER_TOOL } from "./send-to-user-tool.js";
@@ -2146,6 +2147,14 @@ test("edit_sandbox_setup and edit_run_action show the model the recorded input",
     GOLDEN_ROOT,
     "edit-run-action-input",
     EDIT_RUN_ACTION_TOOL.inputSchema,
+  );
+});
+
+test("post_pull_request_evidence shows the model the recorded input", async () => {
+  await settleJsonSchemaGolden(
+    GOLDEN_ROOT,
+    "post-pull-request-evidence-input",
+    PULL_REQUEST_EVIDENCE_TOOL.inputSchema,
   );
 });
 

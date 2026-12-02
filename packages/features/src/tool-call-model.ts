@@ -1052,6 +1052,26 @@ function setupCallView(
   };
 }
 
+/** What a refused How I checked this section's line says in place of its verb. */
+const EVIDENCE_REFUSED = "Could not write How I checked this on";
+
+/** A `post_pull_request_evidence` call's row: the pull request it wrote on by its number; a refusal folds open its reason. */
+function pullRequestEvidenceView(
+  input: WireValue | undefined,
+  output: WireValue | undefined,
+): ToolCallView {
+  const number = isRecord(input) && isWireNumber(input.number) ? input.number : undefined;
+  const reason = stringAt(output, "reason");
+
+  return {
+    kind: CALL_KIND.PULL_REQUEST_EVIDENCE,
+    subject: number === undefined ? "" : `#${number}`,
+    ...(reason === undefined ? undefined : { description: EVIDENCE_REFUSED, refused: true }),
+    input: input === undefined ? textBlock("") : jsonBlock(input),
+    output: answerOrReason(output, reason),
+  };
+}
+
 /** What a refused Slack message's line says in place of its verb, since it sent nothing. */
 const SLACK_MESSAGE_REFUSED = "Didn't send on Slack:";
 
@@ -1702,6 +1722,8 @@ const AGENT_TOOL_VIEWS = {
   [AGENT_TOOL.LIST_THREADS]: READ_INBOX_CALL,
   [AGENT_TOOL.READ_THREAD]: READ_INBOX_CALL,
   [AGENT_TOOL.OPEN_PULL_REQUEST]: ({ input, output }) => openedPullRequestView(input, output),
+  [AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE]: ({ input, output }) =>
+    pullRequestEvidenceView(input, output),
   [AGENT_TOOL.LOAD_SKILL]: ({ input, output }) => {
     const skillName = loadedSkill(input);
 
@@ -2187,6 +2209,7 @@ const TOOL_TARGETS: ReadonlyMap<string, (call: TargetedCall) => ToolTarget | und
   [RETIRED_TOOL.RESOLVE_THREAD, namedDescription],
   [RETIRED_TOOL.REOPEN_THREAD, namedDescription],
   [AGENT_TOOL.OPEN_PULL_REQUEST, openedPullRequest],
+  [AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE, openedPullRequest],
   [AGENT_TOOL.POST_THREAD, namedThread],
   [RETIRED_TOOL.POST_THREAD, namedThread],
   [RETIRED_TOOL.POST_TO_INBOX, namedThread],

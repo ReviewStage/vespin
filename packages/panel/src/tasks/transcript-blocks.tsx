@@ -1293,6 +1293,7 @@ const CALL_ICON = {
   [CALL_KIND.READ_PAGE]: () => <EntityGlyph kind={ENTITY_KIND.PAGE} />,
   [CALL_KIND.SHOW_IMAGE]: ImageIcon,
   [CALL_KIND.OPEN_PULL_REQUEST]: () => <EntityGlyph kind={ENTITY_KIND.PULL_REQUEST} />,
+  [CALL_KIND.PULL_REQUEST_EVIDENCE]: () => <EntityGlyph kind={ENTITY_KIND.PULL_REQUEST} />,
   [CALL_KIND.SLEEP]: TimerIcon,
   [CALL_KIND.SCHEDULE_WAKEUP]: AlarmClockCheckIcon,
   [CALL_KIND.CANCEL_WAKEUP]: AlarmClockOffIcon,

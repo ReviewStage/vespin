@@ -309,6 +309,68 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       }),
   );
 
+  it.effect(
+    "keeps several plans: a start that adds lands at the bottom, one naming a plan connects in its place, the account orders them, and disconnecting one leaves another's reconnect standing",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask } = yield* openAccounts(true);
+
+        const connect = (body?: WireBoundaryInput) =>
+          Effect.gen(function* () {
+            const started = yield* ask(owner, PATH.START, body);
+            const loginId = String(started.body.loginId);
+            yield* ask(owner, PATH.POLL, { loginId });
+            yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+            const connected = yield* ask(owner, PATH.POLL, { loginId });
+            assert.equal(connected.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
+          });
+
+        const plans = Effect.map(
+          listProviderKeyRows(owner, PROVIDER_KEY_KIND.GEMINI_PLAN),
+          (rows) => rows.map((row) => row.id),
+        );
+
+        yield* connect();
+        yield* connect({ add: true });
+        const [first, second] = yield* plans;
+        assert.ok(first !== undefined && second !== undefined && first !== second);
+
+        // Note that a reconnect of the first keeps both, the first still first.
+        yield* connect({ subscriptionId: first });
+        assert.deepEqual(yield* plans, [first, second]);
+
+        const reordered = yield* ask(
+          owner,
+          "/api/account/provider-keys/order",
+          {
+            provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+            kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+            subscriptionIds: [second, first],
+          },
+          "PUT",
+        );
+
+        assert.equal(reordered.status, 200);
+        assert.deepEqual(yield* plans, [second, first]);
+
+        // Note that disconnecting one plan leaves another's reconnect standing.
+        const reconnecting = yield* ask(owner, PATH.START, { subscriptionId: first });
+        const loginId = String(reconnecting.body.loginId);
+        yield* ask(
+          owner,
+          `/api/account/provider-keys?provider=${PROVIDER_KEY_PROVIDER.GOOGLE}&kind=${PROVIDER_KEY_KIND.GEMINI_PLAN}&subscriptionId=${second}`,
+          undefined,
+          "DELETE",
+        );
+
+        assert.equal(
+          (yield* ask(owner, PATH.POLL, { loginId })).body.outcome,
+          GEMINI_PLAN_LOGIN.AWAITING_CODE,
+        );
+        assert.deepEqual(yield* plans, [first]);
+      }),
+  );
+
   it.effect("with Gemini off in every workspace of the account, no login starts", () =>
     Effect.gen(function* () {
       const { owner, sandbox, ask } = yield* openAccounts(false);

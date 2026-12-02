@@ -128,6 +128,8 @@ export const CALL_KIND = {
   SHOW_IMAGE: "show-image",
   /** A pull request a coding agent opened (`open_pull_request`), its row naming it by its number and title, which opens its Pull request tab; a refusal folds open its reason instead. */
   OPEN_PULL_REQUEST: "open-pull-request",
+  /** The How I checked this section a coding agent wrote into its pull request's description (`post_pull_request_evidence`), its row naming the pull request; a refusal folds open its reason instead. */
+  PULL_REQUEST_EVIDENCE: "pull-request-evidence",
   /** A pause a coding agent took (`sleep`) before it checked again on what takes time, its row naming how long. */
   SLEEP: "sleep",
   /** One message a coding agent sent in its Slack thread (`send_slack_message`), its row saying the words. */
@@ -251,6 +253,10 @@ export const CALL_WORDS = {
   [CALL_KIND.READ_PAGE]: { verb: "Read the page", code: false },
   [CALL_KIND.SHOW_IMAGE]: { verb: "Showed", code: true },
   [CALL_KIND.OPEN_PULL_REQUEST]: { verb: "Opened pull request", code: false },
+  [CALL_KIND.PULL_REQUEST_EVIDENCE]: {
+    verb: "Wrote How I checked this on pull request",
+    code: false,
+  },
   [CALL_KIND.SLEEP]: { verb: "Waited", code: false },
   [CALL_KIND.SCHEDULE_WAKEUP]: { verb: "Set a wakeup in", code: false },
   [CALL_KIND.CANCEL_WAKEUP]: { verb: "Canceled the wakeup", code: false },
@@ -432,6 +438,7 @@ const MADE_CALL_WORDS = {
   [CALL_KIND.READ_TASK]: "Read",
   [CALL_KIND.UPDATE_TASK]: "Updated",
   [CALL_KIND.OPEN_PULL_REQUEST]: "Opened",
+  [CALL_KIND.PULL_REQUEST_EVIDENCE]: "Wrote How I checked this on",
 } as const satisfies Partial<Record<CallKind, string>>;
 
 export type MadeCallKind = keyof typeof MADE_CALL_WORDS;
@@ -537,6 +544,7 @@ export function callLine(
     kind === CALL_KIND.BROWSER ||
     kind === CALL_KIND.COMPUTER ||
     kind === CALL_KIND.OPEN_PULL_REQUEST ||
+    kind === CALL_KIND.PULL_REQUEST_EVIDENCE ||
     kind === CALL_KIND.SLACK_MESSAGE ||
     kind === CALL_KIND.READ_SANDBOX_SETUP ||
     kind === CALL_KIND.EDIT_SANDBOX_SETUP ||

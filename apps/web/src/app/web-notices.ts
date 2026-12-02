@@ -14,9 +14,10 @@
  * The badge is the installed app's own where it runs installed; elsewhere,
  * an uninstalled tab included, where a browser that names the app badge
  * draws nothing, it is a count before the tab's title, "(2) Inbox — Acme",
- * kept there as the panel names the tab again. Either counts what waits on
- * the account as the Inbox's Open lists it, every workspace's
- * (`agent-notices.ts`'s `countedOf`).
+ * or a dot, "(•) Inbox — Acme", kept there as the panel names the tab
+ * again. Either says what the Dock does of the account's Inbox, every
+ * workspace's (`agent-notices.ts`'s `badgeAt`): how many threads need the
+ * developer, a dot where none does but one is unread, or nothing.
  *
  * A chime plays in the tab itself, which runs the host and is its one
  * window, through `@repo/ui`'s player. A browser keeps the tab's sound
@@ -26,6 +27,7 @@
  * clip here plays it, or the chime while none has loaded.
  */
 
+import { FEED_BADGE, type FeedBadge } from "@repo/features/inbox-feed-model";
 import type { AgentNoticeDoorsSurface } from "@repo/host/agent-notices";
 import { NOTIFICATIONS_STATUS, type NotificationsStatus } from "@repo/settings/settings-controls";
 import { playCompletionSound } from "@repo/ui/completion-sound";
@@ -33,12 +35,27 @@ import { playCompletionSound } from "@repo/ui/completion-sound";
 /** The display mode the site runs in once installed (`public/manifest.webmanifest`'s `display`). */
 const INSTALLED_DISPLAY = "(display-mode: standalone)";
 
-/** The count the badge writes before the tab's title, which a new count replaces. */
-const TITLE_COUNT = /^\(\d+\) /u;
+/** The count or the dot the badge writes before the tab's title, which a new one replaces. */
+const TITLE_COUNT = /^\((?:\d+|•)\) /u;
 
-/** A badge as the tab draws it: the count set, and taken down. */
+/** No badge, as the tab stands before the first and once it is taken down. */
+const NO_BADGE: FeedBadge = { kind: FEED_BADGE.NONE };
+
+/** What the badge writes before the tab's title: its count, its dot, or nothing. */
+function titleMark(badge: FeedBadge): string {
+  switch (badge.kind) {
+    case FEED_BADGE.COUNT:
+      return `(${badge.count}) `;
+    case FEED_BADGE.DOT:
+      return "(•) ";
+    default:
+      return "";
+  }
+}
+
+/** A badge as the tab draws it: set, and taken down. */
 interface BadgeDoor {
-  readonly set: (count: number) => void;
+  readonly set: (badge: FeedBadge) => void;
   readonly close: () => void;
 }
 
@@ -49,37 +66,48 @@ export interface WebNoticeDoors extends AgentNoticeDoorsSurface {
 }
 
 /**
- * The count before the tab's title. Note that the title is watched once a
- * count stands, because the panel names the tab again as it moves and would
- * drop the count until the next one.
+ * The count or the dot before the tab's title. Note that the title is
+ * watched once one stands, because the panel names the tab again as it
+ * moves and would drop it until the next one.
  */
 function titleBadge(): BadgeDoor {
-  let count = 0;
+  let mark = "";
   let watch: MutationObserver | undefined;
 
   const apply = () => {
-    const bare = document.title.replace(TITLE_COUNT, "");
-    const next = count > 0 ? `(${count}) ${bare}` : bare;
+    const next = `${mark}${document.title.replace(TITLE_COUNT, "")}`;
 
     if (document.title !== next) document.title = next;
   };
 
   return {
-    set: (next) => {
-      count = next;
+    set: (badge) => {
+      mark = titleMark(badge);
       apply();
 
-      if (watch !== undefined || count === 0) return;
+      if (watch !== undefined || mark === "") return;
       watch = new MutationObserver(apply);
       watch.observe(document.head, { childList: true, subtree: true, characterData: true });
     },
     close: () => {
       watch?.disconnect();
       watch = undefined;
-      count = 0;
+      mark = "";
       apply();
     },
   };
+}
+
+/** The installed app's badge for `badge`: its count, a dot where the browser is handed none, or none. */
+function appBadge(badge: FeedBadge): Promise<void> {
+  switch (badge.kind) {
+    case FEED_BADGE.COUNT:
+      return navigator.setAppBadge(badge.count);
+    case FEED_BADGE.DOT:
+      return navigator.setAppBadge();
+    default:
+      return navigator.clearAppBadge();
+  }
 }
 
 /** Whether the site runs as the installed app, where alone an app badge is drawn. */
@@ -87,16 +115,15 @@ function runsInstalled(): boolean {
   return "matchMedia" in window && window.matchMedia(INSTALLED_DISPLAY).matches;
 }
 
-/** The badge: the installed app's own where it runs installed and the browser offers one, else the count before the title. */
+/** The badge: the installed app's own where it runs installed and the browser offers one, else the count or the dot before the title. */
 function badgeDoor(): BadgeDoor {
   if ("setAppBadge" in navigator && runsInstalled()) {
-    const set = (count: number) => {
-      const asked = count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge();
+    const set = (badge: FeedBadge) => {
       // Note that a refusal is dropped, because a badge the browser will not draw says nothing the window's counts have not.
-      asked.catch(() => undefined);
+      appBadge(badge).catch(() => undefined);
     };
 
-    return { set, close: () => set(0) };
+    return { set, close: () => set(NO_BADGE) };
   }
 
   return titleBadge();
