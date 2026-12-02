@@ -10,6 +10,7 @@ import {
   sectionOfAgent,
   unplaceWrite,
 } from "@repo/features/task-sections-model";
+import { HELD_STANDING } from "@repo/host/held-read";
 import type { UpdateControl } from "@repo/settings/settings-controls";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -625,23 +626,25 @@ interface SidebarColumnProps {
 
 /**
  * Times the window's first usable screen: its start to the sidebar's first
- * task list read answered, saying how many tasks the read answered, every
- * workspace's, since the workspace chosen may not stand yet. A window whose
- * first read fails is left untimed rather than timed through the
- * developer's Retry. Note that a window opening signed out is not left,
- * because every window opens so until the account's session is restored.
+ * task list drawn, kept or the service's, saying how many tasks it held,
+ * every workspace's, since the workspace chosen may not stand yet. A window
+ * whose first read fails is left untimed rather than timed through the
+ * developer's Retry, and so is one opening signed out, whose list waits on
+ * a sign-in rather than on the launch.
  */
 function useFirstUsableSpan(tasks: SidebarTasksControl): void {
-  const { listRead, listFailed } = tasks;
+  const { listStanding, signedIn } = tasks;
   const collections = useTaskListCollections();
-  // Note that the count is read as the span ends, since the collections hold the read the moment it answers.
+  // Note that the count is read as the span ends, since the collections hold the list the moment it stands.
   useEffect(() => {
-    if (listFailed) leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
-    else if (listRead)
+    if (!signedIn || listStanding === HELD_STANDING.NEVER_FAILED) {
+      leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+    } else if (listStanding !== HELD_STANDING.NEVER) {
       endWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE, () => ({
         [PANEL_SPAN_ATTRIBUTE.TASK_COUNT]: collections.tasks.size,
       }));
-  }, [listRead, listFailed, collections]);
+    }
+  }, [listStanding, signedIn, collections]);
 }
 
 /**
@@ -1114,8 +1117,8 @@ function SidebarColumn({
                   inSight={overlay.inSight}
                   runs={runsPlace}
                 />
-                {/* The list is empty before its first read lands, so that it holds none says nothing until the service has answered. */}
-                {tasks.signedIn && !tasks.listRead && !tasks.listFailed ? (
+                {/* A list this device never read is empty until its first read lands, so that it holds none says nothing until then. */}
+                {tasks.signedIn && tasks.listStanding === HELD_STANDING.NEVER ? (
                   <AgentRowsSkeleton widths={LIST_SKELETON} />
                 ) : null}
                 {tasks.signedIn ? null : (
