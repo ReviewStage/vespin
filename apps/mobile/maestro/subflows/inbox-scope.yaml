@@ -1,13 +1,16 @@
 # inbox-scope.yaml -- shows Activity's scope `SCOPE` names (Questions, Open, All, or Reminders), from the scope `SHOWN` names: by its segment where the scopes stand as the segmented control under the title, as in a compact window, or else by the menu picker a split view's narrow list column stands them in, opened first by its button, which names the scope shown.
 #
 # Note that the scopes stand as the list's first row, so a list scrolled
-# down is drawn back up until they stand below the bar's More, at the
-# window's leading edge, where
-# an iPad's list column stands and a scroll at the window's middle would
-# move the page beside it (`to-row.yaml`). Below More, because a list left
-# scrolled by Remind me's sheet stood the scopes under the bar's glass, where
-# Maestro still read them visible and its tap on Reminders landed on the bar,
-# Open staying selected (vjnat11506, and this check's first run on the Duo).
+# down is drawn back up until they show, and then once more, at the
+# window's leading edge, where an iPad's list column stands and a scroll at
+# the window's middle would move the page beside it (`to-row.yaml`). Once
+# more, because a list left scrolled, by Remind me's sheet or by All's older
+# threads, stood the scopes partly under the bar, where Maestro still read
+# them visible and its tap landed on the bar, the scope shown staying
+# selected (vjnat11506, and this check's runs on the Duo and the iPhone);
+# and since no selector reads a row against the bar's lower edge, the swipe
+# that brings the list to its top is made whatever it shows, a pull at the
+# top only reading the Inbox again.
 # Then the way is chosen by what
 # the screen shows rather than by the device, since an iPad and an unfolded
 # iPhone Duo alike stand the picker: where `SCOPE` stands, it is a segment.
@@ -20,15 +23,18 @@ appId: dev.vespin.ios
 - repeat:
     times: 20
     while:
-      notVisible:
-        text: ${SHOWN}
-        below: "More"
+      notVisible: ${SHOWN}
     commands:
       - swipe:
           start: "15%, 40%"
           end: "15%, 80%"
           duration: 600
       - waitForAnimationToEnd
+- swipe:
+    start: "15%, 40%"
+    end: "15%, 80%"
+    duration: 600
+- waitForAnimationToEnd
 - runFlow:
     when:
       notVisible: ${SCOPE}
