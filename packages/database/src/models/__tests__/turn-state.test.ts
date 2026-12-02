@@ -15,7 +15,7 @@ import { messages, turns } from "../../schemas/storage.js";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import { getTestDB, startTask } from "../../testing/index.js";
 import { createAgent } from "../agent-store.js";
-import { progressTurns } from "../turn-state.js";
+import { lapsedTurnsOf, pastCap, progressTurns, releaseWaitedTurns } from "../turn-state.js";
 import { type ConversationTarget, STORE_WRITE_REFUSAL, storeWriter } from "../writer.js";
 
 /**
@@ -265,6 +265,37 @@ it.layer(getTestDB())("a turn's one record", (it) => {
           0,
           "a Stop's deadline is not progress's to push",
         );
+      }),
+  );
+
+  it.effect(
+    "a running turn held for a limit's reset past its cap is not lapsed before the reset, and once released runs its cap from the reset",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* Clock.currentTimeMillis;
+        const { target } = yield* openAgent;
+        const writer = yield* storeWriter({ tools: {} });
+        yield* sent(target, "first");
+        const [turn] = yield* turnsOf(target);
+        assert.ok(turn !== undefined);
+        yield* started(target, turn.id, 1);
+        // A weekly limit's reset, well past the turn's cap from its start.
+        const reset = at + 2 * TURN_DEADLINE.CAP_MS;
+        yield* writer.holdTurn(target, { turnId: turn.id, until: new Date(reset) });
+
+        const pastStartCap = new Date(at + TURN_DEADLINE.CAP_MS + 60_000);
+        assert.deepEqual(yield* lapsedTurnsOf(target.conversationId, pastStartCap), []);
+
+        // Released at its reset, inside the progress deadline the hold gave it, though a day past its start's cap.
+        assert.equal((yield* releaseWaitedTurns(new Date(reset), 10)).length, 1);
+        assert.deepEqual(
+          yield* lapsedTurnsOf(target.conversationId, new Date(reset + 120_000)),
+          [],
+        );
+
+        const pastResetCap = new Date(reset + TURN_DEADLINE.CAP_MS + 60_000);
+        const [lapsed] = yield* lapsedTurnsOf(target.conversationId, pastResetCap);
+        assert.ok(lapsed !== undefined && pastCap(lapsed, pastResetCap));
       }),
   );
 });
