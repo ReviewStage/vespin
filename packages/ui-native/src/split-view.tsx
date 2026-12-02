@@ -50,7 +50,7 @@ import {
   useContext,
   useEffect,
 } from "react";
-import { useWindowDimensions } from "react-native";
+import { Dimensions, useWindowDimensions } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { BarContent } from "./bar-content.js";
 import { type ColumnWidth, listColumnWidth } from "./column-width-model.js";
@@ -86,12 +86,13 @@ const LIST_COLUMN_WIDTH = { min: 280, ideal: 320, max: 480 } as const;
  * A split view's list column's widths at the reader's text size in the
  * window as it stands (`listColumnWidth`): `base` up to the accessibility
  * sizes, and past them wide enough that its heads and rows wrap between
- * words, as the window turns and the reader's size changes.
+ * words, as the window's width and the reader's size change, and no
+ * other way as a full-screen iPad turns.
  */
 export function useListColumnWidth(base: ColumnWidth): ColumnWidth {
   const { width, fontScale } = useWindowDimensions();
 
-  return listColumnWidth(base, fontScale, width);
+  return listColumnWidth(base, fontScale, width, Dimensions.get("screen"));
 }
 
 /** What parts a thread's path, as the panel's crumbs part a task from its agent. */

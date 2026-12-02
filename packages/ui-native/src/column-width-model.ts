@@ -27,23 +27,36 @@ const DIVIDER_SLACK = 15;
  */
 export const PAGE_LEAST_WIDTH = PAGE_ROOM - DIVIDER_SLACK;
 
+/** A screen's or a window's size in points, as React Native's `Dimensions` gives it. */
+export type Size = {
+  readonly width: number;
+  readonly height: number;
+};
+
 /**
  * The list column's widths at a text scale (`fontScale`) in a window this
- * wide: `base` up to the accessibility sizes; past them, the width it opens
- * at grows as its words do from the largest standard size, as Apple's own
- * sidebars widen with Dynamic Type, no wider than leaves the page
- * `PAGE_ROOM`, and held there, since a narrower list breaks its words again.
+ * wide on this screen: `base` up to the accessibility sizes; past them, the
+ * width it opens at grows as its words do from the largest standard size,
+ * as Apple's own sidebars widen with Dynamic Type, no wider than leaves the
+ * page `PAGE_ROOM` in the window or in the screen held upright, whichever
+ * is narrower, and held there, since a narrower list breaks its words again.
  * A window with no room past `base`'s own width beside such a page, as a
  * half-width iPad window, keeps `base` whole, so its list still stands
  * beside the page rather than past what the window holds.
+ * Note that the room is read from the screen held upright too, because a
+ * turn of a full-screen iPad then leaves every width as it stands: the
+ * widths a turn changed reached the split view only after UIKit had laid
+ * the turned window out, and its page kept the width it stood at before,
+ * running past the window's edge at AX5 (the iPad audit's ax5-tasks-landscape).
  */
 export function listColumnWidth(
   base: ColumnWidth,
   textScale: number,
   windowWidth: number,
+  screen: Size,
 ): ColumnWidth {
   const growth = textScale / ACCESSIBILITY_SCALE;
-  const room = windowWidth - PAGE_ROOM;
+  const room = Math.min(windowWidth, screen.width, screen.height) - PAGE_ROOM;
 
   if (growth <= 1 || room <= base.ideal) return base;
 

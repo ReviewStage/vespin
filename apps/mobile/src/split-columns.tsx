@@ -70,8 +70,9 @@ let splitHost: SplitHostCommands | null = null;
  */
 function sidebarBeside(listStands = true): boolean {
   const { width, height, fontScale } = Dimensions.get("window");
-  const sidebar = listColumnWidth(SIDEBAR_WIDTH, fontScale, width);
-  const list = listColumnWidth(LIST_WIDTH, fontScale, width);
+  const screen = Dimensions.get("screen");
+  const sidebar = listColumnWidth(SIDEBAR_WIDTH, fontScale, width, screen);
+  const list = listColumnWidth(LIST_WIDTH, fontScale, width, screen);
   const widened = list !== LIST_WIDTH && listStands;
 
   if (width < height) return false;
