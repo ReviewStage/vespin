@@ -75,6 +75,10 @@ import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 /** The card's title, and what its + is named. */
 export const NEW_MANAGER = "New Manager";
 
+/** What a Manager does, said where one is made and where none stands yet. */
+export const MANAGER_ABOUT =
+  "A Manager turns what you ask for into tasks and starts agents on them.";
+
 /** No device, before the member's devices are read. */
 const NO_DEVICES: readonly never[] = [];
 
@@ -171,6 +175,7 @@ function ManagerCard({
     <Dialog
       open={form.open}
       title={words.title}
+      subtitle={MANAGER_ABOUT}
       replayUnmasked
       busy={form.settling}
       refused={form.refusal !== undefined}

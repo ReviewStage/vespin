@@ -20,6 +20,11 @@ test("a fresh member with no task sees the empty state", async ({ page, signedIn
 
   await page.goto("/app");
 
-  await expect(page.getByText("No Managers yet.", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(
+      "No Managers yet. A Manager turns what you ask for into tasks and starts agents on them.",
+      { exact: true },
+    ),
+  ).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Welcome.*, Journey$/);
 });

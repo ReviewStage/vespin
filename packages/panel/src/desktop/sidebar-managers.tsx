@@ -8,7 +8,8 @@
  * agents that work under it (`@repo/features/sidebar-agents-model`), every
  * member's alike. Its head wears the Manager's glyph (`GLYPH.MANAGER`) and
  * folds the section, kept across launches, the open Manager still standing
- * under the fold; its + opens New Manager (`new-manager-dialog.tsx`), its
+ * under the fold; its + opens New Manager (`new-manager-dialog.tsx`), standing
+ * at rest while there is none, beside a line saying what a Manager does; its
  * New section names a section of the reader's own at the foot of the
  * sections, and its View options' Sort by lists the Managers by recent
  * activity, name, or date created, kept per workspace on the account, so
@@ -38,6 +39,7 @@ import {
 import {
   BUTTON_SIZE,
   GROUP_ACTION_STATE,
+  GROUP_ACTIONS,
   GroupAction,
   GroupHeader,
   IconButton,
@@ -58,7 +60,7 @@ import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectFixtureStaged } from "../use-app-state.js";
 import { ActionMenu, type MenuSubmenu } from "./action-menu.js";
 import type { FoldedGroups } from "./folded-groups.js";
-import { NEW_MANAGER, useNewManagerDialog } from "./new-manager-dialog.js";
+import { MANAGER_ABOUT, NEW_MANAGER, useNewManagerDialog } from "./new-manager-dialog.js";
 import { AgentRun, SidebarAgentGroupsContext, standsUnderFold } from "./sidebar-agent-rows.js";
 import { sidebarHead } from "./sidebar-fold.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
@@ -238,6 +240,7 @@ export function SidebarManagers({
 
   const folded = folds.managersFolded;
   const shown = tasks.shown && inSight;
+  const none = managers?.length === 0;
 
   // The open Manager's row, and the Manager of the agent the window shows, stand under the head while the section is folded, as Pinned's open rows do.
   const standing = sorted.filter((agent) => standsUnderFold(agent, groups));
@@ -276,6 +279,8 @@ export function SidebarManagers({
         )}
         glyph={<GLYPH.MANAGER />}
         label={MANAGERS_HEAD}
+        // Note that with no Manager the head's + stands at rest, since nothing else here says how to make one.
+        actionsShown={none ? GROUP_ACTIONS.AT_REST : GROUP_ACTIONS.ON_HOVER}
         standing={standing.length === 0 ? undefined : rows(standing, true)}
         actions={
           <>
@@ -302,8 +307,8 @@ export function SidebarManagers({
           </>
         }
       >
-        {managers?.length === 0 ? (
-          <NoteLine look={NOTE_LINE_LOOK.ROWS}>No Managers yet.</NoteLine>
+        {none ? (
+          <NoteLine look={NOTE_LINE_LOOK.ROWS}>No Managers yet. {MANAGER_ABOUT}</NoteLine>
         ) : null}
         {sorted.length === 0 ? null : rows(sorted, false)}
       </GroupHeader>

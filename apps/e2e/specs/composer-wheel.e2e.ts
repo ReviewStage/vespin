@@ -22,7 +22,12 @@ test("the wheel over an empty composer scrolls the page under it", async ({ page
   expect(signedIn.taskId).toBeUndefined();
 
   await page.goto("/app");
-  await expect(page.getByText("No Managers yet.", { exact: true })).toBeAttached();
+  await expect(
+    page.getByText(
+      "No Managers yet. A Manager turns what you ask for into tasks and starts agents on them.",
+      { exact: true },
+    ),
+  ).toBeAttached();
 
   const heading = page.getByRole("main").getByRole("heading", { level: 1 });
   const field = page.getByRole("textbox", { name: "Task prompt" });

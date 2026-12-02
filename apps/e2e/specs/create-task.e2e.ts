@@ -24,7 +24,12 @@ test("a member creates a task and sees it listed and opened", async ({ page, sig
   expect(signedIn.taskId).toBeUndefined();
 
   await page.goto("/app");
-  await expect(page.getByText("No Managers yet.", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(
+      "No Managers yet. A Manager turns what you ask for into tasks and starts agents on them.",
+      { exact: true },
+    ),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "New task" }).click();
   await expect(page.getByRole("textbox", { name: "Task prompt" })).toBeFocused();
