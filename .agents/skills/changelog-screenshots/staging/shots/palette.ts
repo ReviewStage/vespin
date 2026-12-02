@@ -1,14 +1,3 @@
-/**
- * palette.ts -- shot L, "A command palette": ⌘K open over the plan, "invite" typed, matching a plan, the plan's agents and a subagent, and files of its repository.
- *
- * Throwaway (`README.md`). The side panel is closed and the palette stands
- * on All, its filter chips showing. The files are a canned listing of
- * acme/relay; the subagent is a worker of Luke's on the plan's last call.
- * No action or setting has "invite" in its words, so those kinds stay
- * empty under this query; "delete" (Permanently delete plan, Delete
- * account) would fill them at the cost of the rest.
- */
-
 import {
   TASK_WORK_PART,
   TASK_WORK_STATE,
@@ -22,7 +11,6 @@ import { codingAgentAnswers } from "./coding-agent";
 import { TASK_REPOSITORY, SHOT_ID, shotTasksView } from "./plan-document";
 import type { ShotSpec } from "./shot-spec";
 
-/** acme/relay's files, as one recursive listing names them. */
 const FILES = [
   "package.json",
   "README.md",
@@ -48,7 +36,6 @@ const FILES = [
   "web/pages/settings/members.tsx",
 ];
 
-/** The listing, folders implied by the paths named. */
 function tree(): TasksTreeAnswer {
   return {
     folder: {
@@ -61,7 +48,6 @@ function tree(): TasksTreeAnswer {
   };
 }
 
-/** Luke's last turn on the plan's call: a worker he sent to read how invite links expire. */
 function work() {
   return [
     {
@@ -113,5 +99,4 @@ export function paletteShot(): ShotSpec {
   };
 }
 
-/** The plan the palette stands over, for a test or a step to name. */
 export const PALETTE_TASK_ID = SHOT_ID.TASK;
