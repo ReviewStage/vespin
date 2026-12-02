@@ -188,27 +188,53 @@ env:
 # app's one mention source (`MentionSourceProvider`), as every composer's
 # `@` does, and a press stands the picked person as their pill in the words,
 # the reply carrying their `/person/` link.
-# Note that the box stands under the account's own reply, which a phone
-# scrolls to the middle of the screen, so the reply stands in sight and its
-# card's box is the first under it; a box looked for under a reply already
-# scrolled out of sight was any card's (run 46811004301).
+# Note that on a phone the box stands under the account's own reply, which
+# is drawn up in slow swipes until it shows and then on until it passes
+# above the window, and eased back down under the bar (`scroll-to.yaml`'s
+# BELOW), which stands it a quarter to two fifths down, its box under it
+# clear of the keyboard that rises; a centered scroll flung these tall cards
+# past the middle, leaving the box under the bar, where its tap scrolled the
+# feed to its top (runs 46811004301, 46824113833). Each slow swipe moves the
+# list less than the window, so the reply can't be passed between reads.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
-    file: subflows/scroll-to.yaml
-    env:
-      ELEMENT: "Merge it, the dialog looks right."
-# Note that an iPad's column is drawn up a further eighth of the window, since
-# the box stood at its foot, where the keyboard rose over the people it
-# offers above its field, and a press on Grace Hopper landed on a key.
+    commands:
+      - repeat:
+          times: 10
+          while:
+            notVisible: "Merge it, the dialog looks right."
+          commands:
+            - swipe:
+                start: "50%, 70%"
+                end: "50%, 35%"
+                duration: 2000
+      - repeat:
+          times: 6
+          while:
+            visible: "Merge it, the dialog looks right."
+          commands:
+            - swipe:
+                start: "50%, 70%"
+                end: "50%, 35%"
+                duration: 2000
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: "Merge it, the dialog looks right."
+            BELOW: "Activity"
+# Note that an iPad's column is drawn up a further third of the window, in
+# one slow swipe, since the box stood at its foot, where the keyboard rose
+# over the people it offers above its field, and an eighth left it there
+# still (run 46824113833).
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - swipe:
-          start: "15%, 70%"
-          end: "15%, 57%"
-          duration: 1200
+          start: "15%, 75%"
+          end: "15%, 40%"
+          duration: 2000
       - waitForAnimationToEnd:
           timeout: 5000
 # Note that the box is the highest one under the account's reply
