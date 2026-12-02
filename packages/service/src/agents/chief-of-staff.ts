@@ -27,7 +27,7 @@ import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
-import { Cause, Duration, Effect, Schedule } from "effect";
+import { Duration, Effect, Schedule } from "effect";
 import { providerModelOf } from "../providers/model-catalog.js";
 import { startingPermissionMode } from "./coder-host/permission-mode.js";
 
@@ -69,34 +69,25 @@ function madeOn(
 
 /**
  * The member's Chief of Staff in the workspace made where they have none:
- * whether this made it. Note that a default that could not be read makes it
- * on the app's own, because a model is changed in its Settings any time,
- * and a make that failed is tried again a few times, because the flow it
- * hangs off has already committed and nothing makes it later.
+ * whether this made it. Note that the member's defaults are read with the
+ * make and tried again with it, a few times, because the flow it hangs off
+ * has already committed and nothing makes it later, and a guess in their
+ * place could start it on a harness no credential of theirs runs.
  */
 const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   Effect.gen(function* () {
-    const preferences = yield* readAccountPreferences(membership.userId).pipe(
-      Effect.catch((failure) =>
-        Effect.as(
-          Effect.logWarning(
-            `Chief of Staff made on the default model: ${causeKind(Cause.fail(failure))}`,
-          ),
-          undefined,
-        ),
-      ),
-    );
+    const preferences = yield* readAccountPreferences(membership.userId);
 
     return yield* ensureChiefOfStaff(
       membership,
       madeOn(preferences?.agent, preferences?.preferences.agentPermissionMode),
-    ).pipe(
-      Effect.retry({
-        schedule: Schedule.exponential(MAKE_RETRY.FIRST),
-        times: MAKE_RETRY.TIMES,
-      }),
     );
-  });
+  }).pipe(
+    Effect.retry({
+      schedule: Schedule.exponential(MAKE_RETRY.FIRST),
+      times: MAKE_RETRY.TIMES,
+    }),
+  );
 
 /**
  * The member's Chief of Staff in the workspace made where they have none,

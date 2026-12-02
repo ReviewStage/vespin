@@ -1,10 +1,11 @@
 -- Every member of every workspace who has no Chief of Staff there is made one, as `ensureChiefOfStaff` makes one: a blank
--- Manager on no task, owned by and serving that member, named Chief of Staff, on the app's default model and effort
--- (`AGENT_DEFAULT_CHOICE`) and Claude Code, on the member's Default permissions, its conversation opened empty, and its face picked by the walk a new Manager's
--- takes (`manager-faces.ts`), in the order the members joined. It runs after the conversion (`chief_of_staff_conversion`),
--- so a member whose Manager was converted keeps it. Note that it only inserts, one member's two rows at a time, and takes
--- no lock past theirs, and that a member a sign-up or a join made one for meanwhile is passed over by the unique index
--- (`agent_chief_of_staff`), its unused conversation taken back, so running it again makes nothing, and a member whose
+-- Manager on no task, owned by and serving that member, named Chief of Staff, on the member's default model where it is
+-- Anthropic's or OpenAI's and the app's (`AGENT_DEFAULT_CHOICE`) otherwise, on that model's harness and the member's
+-- Default permissions, its conversation opened empty, and its face picked by the walk a new Manager's takes
+-- (`manager-faces.ts`), in the order the members joined. It runs after the conversion (`chief_of_staff_conversion`), so a
+-- member whose Manager was converted keeps it. Note that it only inserts, one member's two rows at a time, and takes no
+-- lock past theirs; that a member a sign-up or a join made one for meanwhile is passed over by the unique index
+-- (`agent_chief_of_staff`), its unused conversation taken back, so running it again makes nothing; and that a member whose
 -- account or workspace is deleted while it runs is passed over.
 DO $backfill$
 DECLARE
@@ -19,6 +20,10 @@ DECLARE
 	candidate jsonb;
 	picked jsonb;
 	inserted int;
+	chosen record;
+	made_model text;
+	made_effort text;
+	made_runtime text;
 BEGIN
 	FOR missing IN
 		SELECT "member"."user_id", "member"."organization_id" FROM "member"
@@ -52,15 +57,25 @@ BEGIN
 		-- Note that a member whose account or workspace a delete took since the loop read them fails a foreign key, and their
 		-- rows alone are taken back, so the backfill goes on for the rest rather than failing the whole deploy's migration.
 		BEGIN
-			INSERT INTO "conversations" ("user_id", "kind", "runtime") VALUES (missing."user_id", 'agent', 'claude_code')
+			-- The member's own default where it is a model of Anthropic's or OpenAI's, on that provider's harness, as `madeOn` picks,
+		-- and the app's default (`AGENT_DEFAULT_CHOICE`) on Claude Code otherwise, so no member is left on a harness they cannot run.
+		SELECT "agent_model", "agent_effort" INTO chosen FROM "account_preference" WHERE "user_id" = missing."user_id";
+		IF chosen."agent_model" LIKE 'anthropic/%' AND chosen."agent_effort" IS NOT NULL THEN
+			made_model := chosen."agent_model"; made_effort := chosen."agent_effort"; made_runtime := 'claude_code';
+		ELSIF chosen."agent_model" LIKE 'openai/%' AND chosen."agent_effort" IS NOT NULL THEN
+			made_model := chosen."agent_model"; made_effort := chosen."agent_effort"; made_runtime := 'codex';
+		ELSE
+			made_model := 'anthropic/claude-opus-5.5'; made_effort := 'high'; made_runtime := 'claude_code';
+		END IF;
+		INSERT INTO "conversations" ("user_id", "kind", "runtime") VALUES (missing."user_id", 'agent', made_runtime)
 			RETURNING "id" INTO opened_id;
 			INSERT INTO "agent" (
 				"id", "user_id", "organization_id", "task_id", "conversation_id", "title", "idempotency_key", "model", "effort",
 				"kind", "manager_role", "serves_user_id", "face", "permission_mode"
 			) VALUES (
 				made_id, missing."user_id", missing."organization_id", NULL, opened_id, 'Chief of Staff', gen_random_uuid()::text,
-				'anthropic/claude-opus-5.5', 'high', 'manager', 'chief_of_staff', missing."user_id", picked,
-				-- The member's Default permissions, every one of which Claude Code takes, and full access where they chose none.
+				made_model, made_effort, 'manager', 'chief_of_staff', missing."user_id", picked,
+				-- The member's Default permissions, every one of which Claude Code and Codex take, and full access where they chose none.
 				coalesce(
 					(SELECT "agent_permission_mode" FROM "account_preference"
 					WHERE "user_id" = missing."user_id" AND "agent_permission_mode" IN ('full_access', 'ask', 'auto')),
