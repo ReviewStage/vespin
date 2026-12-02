@@ -27,23 +27,10 @@ import { hostActPort } from "../testing/host-act-port.js";
 import type { ActSender } from "./base.js";
 import type { TestActPort } from "./testing.js";
 
-/**
- * A live follow, through the act port as a window holds it, over the host
- * that follows it: only a panel of this build's own renderer holds a
- * followed read or asks it again; any other window, a frame this build does
- * not trust, and a key its schema does not take are refused in the follow's
- * own words before the service is asked. Two panels holding the same read
- * share one follow, the service asked once, and its slice is told to the
- * client whole; Try again asks it once more. The service never answers
- * here, so each slice is told failed, as a window draws one it could not
- * read.
- */
-
 const PANEL: ActSender = { sender: Symbol("panel"), panel: true };
 const SECOND_PANEL: ActSender = { sender: Symbol("second panel"), panel: true };
 const OTHER_WINDOW: ActSender = { sender: Symbol("takeover"), panel: false };
 
-/** The account the host stands signed in to, so a follow reads. */
 const SIGNED_IN = {
   status: ACCOUNT_STATUS.SIGNED_IN,
   id: "user-dana",
@@ -55,7 +42,6 @@ const AGENT_ID = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const WORKSPACE_ID = "workspace-1";
 
-/** Each follow as a window holds it: its hold's and Try again's kinds and words, as the window drew them before they were declared, the key it holds by, the service path its read asks, where its slice holds the key, and, for a read told failed in words of its own, where those words stand and what they say. */
 const FOLLOWS = [
   {
     follow: AGENT_ACT_KIND.HOSTS_FOLLOW,
@@ -66,7 +52,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_HOSTS,
     slice: LIVE_READ.HOSTS,
     at: [SIGNED_IN.id],
-    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -79,7 +64,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_WORKSPACE_MEMORIES,
     slice: LIVE_READ.MEMORIES,
     at: [WORKSPACE_ID, WORKSPACE_OWN_MEMORIES],
-    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -102,7 +86,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT,
     slice: LIVE_READ.MANAGER_CHAT,
     at: [AGENT_ID],
-    // Note that the chat is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -115,7 +98,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_MANAGER_THREADS,
     slice: LIVE_READ.MANAGER_THREADS,
     at: [SIGNED_IN.id],
-    // Note that the threads are told failed with what failed beneath them, whose trace differs each run, so their flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -138,7 +120,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS,
     slice: LIVE_READ.PROVIDER_KEYS,
     at: [SIGNED_IN.id],
-    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -171,7 +152,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_INSTALLED_SKILLS,
     slice: LIVE_READ.INSTALLED_SKILLS,
     at: [WORKSPACE_ID],
-    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -184,7 +164,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_INTEGRATION_STATUSES,
     slice: LIVE_READ.INTEGRATIONS,
     at: [SIGNED_IN.id],
-    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -207,7 +186,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.ACCOUNT_MCP_CLIENTS,
     slice: LIVE_READ.MCP_CLIENTS,
     at: [SIGNED_IN.id],
-    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -220,7 +198,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_WORKSPACE_MEMBERS,
     slice: LIVE_READ.WORKSPACE_MEMBERS,
     at: [WORKSPACE_ID],
-    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -233,7 +210,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_WORKSPACE_INVITATIONS,
     slice: LIVE_READ.WORKSPACE_INVITATIONS,
     at: [WORKSPACE_ID],
-    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -246,7 +222,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.LIVE_WORKSPACE_INTEGRATIONS,
     slice: LIVE_READ.WORKSPACE_INTEGRATIONS,
     at: [WORKSPACE_ID],
-    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -269,7 +244,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.GITHUB_TOKEN_REPOSITORIES,
     slice: LIVE_READ.TOKEN_REPOSITORIES,
     at: [WORKSPACE_ID],
-    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -282,7 +256,6 @@ const FOLLOWS = [
     path: HOSTED_SERVICE_PATH.GITHUB_REPOSITORIES,
     slice: LIVE_READ.REPOSITORY_LISTS,
     at: [WORKSPACE_ID],
-    // Note that the read is told failed with what failed beneath it, whose trace differs each run, so its flag alone is read.
     failedAt: ["failed"],
     failed: true,
   },
@@ -417,20 +390,16 @@ afterEach(() => {
   for (const port of ports.splice(0)) port.close();
 });
 
-/** Turns the event loop until `ready` holds, as a page waits on its port. */
 async function until(ready: () => boolean): Promise<void> {
   for (let turn = 0; turn < 200 && !ready(); turn += 1) await nextTurn();
 }
 
-/** A level of a held slice: its keys by id, each holding a level below or a key's read. */
 type SliceLevel = { readonly [id: string]: WireBoundaryInput };
 
-/** Whether `value` is a level whose keys can be read by id, rather than a primitive or nothing. */
 function isSliceLevel(value: WireBoundaryInput): value is SliceLevel {
   return Predicate.isObjectOrArray(value);
 }
 
-/** What `held` holds at `at`, the key's path in its slice. */
 function readAt<Held>(held: Held, at: readonly string[]): WireBoundaryInput {
   return at.reduce<WireBoundaryInput>(
     (level, id) => (isSliceLevel(level) ? level[id] : undefined),
