@@ -430,8 +430,11 @@ A flow is written one way throughout:
   it is an iPad's, the unfolded iPhone Duo's, or a Split View pane, stands
   list and detail side by side in `NavigationSplitView`, and New task is
   the compose button leading the detail's bar, as Mail stands compose over
-  the message; a compact window ends each tab root's own bar with it, and
-  the tab bar holds no round + (the developer, Nov 24, 2026).
+  the message. On an iPad, which stands no tab bar, it leads the first
+  content column's bar instead, the list's (or Activity's feed's), whether
+  the sidebar stands or not (STAG-1359), and the page's only while no list
+  stands beside it. A compact window ends each tab root's own bar with it,
+  and the tab bar holds no round + (the developer, Nov 24, 2026).
   The tab bar is `sidebarAdaptable`, so a regular window stands iPadOS's
   own tab sidebar beside each tab's list and detail, as Apple's tab
   guidance has it, and the Tasks list draws Pinned, Following, and the

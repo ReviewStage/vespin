@@ -502,8 +502,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   split view stands at the app's root (UISplitViewController, expo-router's
   `SplitView`), as Mail's does: its sidebar column the app's sidebar
   (`SidebarColumn`, the system's sidebar list, `LIST_LOOK.SIDEBAR`, headed
-  by the workspace switcher with New task's glyph at its end,
-  `WorkspaceSwitcherRow`, whose menu holds the account and Settings, then a
+  by the workspace switcher, `WorkspaceSwitcherRow`, whose menu holds the account and Settings, then a
   `PlaceRow` for each place and the tasks), then the list of the place
   picked (`ListColumn`, reading what the place holds above the split view,
   as its page does), then the picked
