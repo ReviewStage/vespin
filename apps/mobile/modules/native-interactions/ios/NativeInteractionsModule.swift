@@ -653,16 +653,16 @@ internal struct SideMarginsModifier: ViewModifier, Record {
 /// A list whose rows scroll clear of a search field floating on the keyboard, as the rows of Apple's own search tabs do: the field's room is added to the list's bottom content and indicator margins while it stands there.
 ///
 /// Note that SwiftUI insets a hosted list for the keyboard alone, its last
-/// row scrolling up to the keyboard's top, while iOS 26 stands a search
+/// row scrolling up to about the keyboard's top, while iOS 26 stands a search
 /// tab's field, and a compact bar's integrated one, on its own glass over the
 /// keyboard, outside any safe area the hosting controller is told of. So the last rows of the results stood behind the field, and a
 /// short list could not scroll them clear (STAG-7938). So the list carries a
 /// probe that, each time the keyboard settles or the list is laid out, finds
 /// the search field taking the keyboard's words and, where it stands on the keyboard
-/// over the list's lower half, measures how far it reaches above the
-/// keyboard's top; that room is the list's extra bottom margin, so every row
-/// scrolls up to the field's top edge, as the keyboard's own inset brings
-/// them to the keyboard's. Nothing is measured by hand: the field's frame and
+/// over the list's lower half, measures how far it reaches above the edge
+/// the list's rows already stand clear of, the bottom safe area SwiftUI gives
+/// the list, keyboard included; that room is the list's extra bottom margin,
+/// so every row scrolls up to the field's top edge. Nothing is measured by hand: the field's frame and
 /// the keyboard's are UIKit's own, so the room follows any field height,
 /// text size, or keyboard. Note that iOS 26 publishes no guide for the
 /// floating field: the keyboard layout guide covers the keyboard alone, and
@@ -677,18 +677,22 @@ internal struct FloatingFieldRoomModifier: ViewModifier, Record {
 /// The room held for the field, and the margins it sets.
 private struct FloatingFieldRoom: ViewModifier {
   @State private var room: CGFloat = 0
+  /// The bottom safe area SwiftUI stands the list's rows clear of, the keyboard's included where it insets for it.
+  @State private var inset: CGFloat = 0
 
   func body(content: Content) -> some View {
     content
+      .onGeometryChange(for: CGFloat.self, of: { proxy in proxy.safeAreaInsets.bottom }) { inset = $0 }
       .contentMargins(.bottom, room, for: .scrollContent)
       .contentMargins(.bottom, room, for: .scrollIndicators)
-      .background(FloatingFieldRoomProbe(room: $room))
+      .background(FloatingFieldRoomProbe(room: $room, inset: inset))
   }
 }
 
 /// The probe a list carries: an empty view behind it that measures the field over the keyboard each time the keyboard settles or the list is laid out.
 private struct FloatingFieldRoomProbe: UIViewRepresentable {
   @Binding var room: CGFloat
+  let inset: CGFloat
 
   func makeUIView(context: Context) -> FloatingFieldRoomView {
     FloatingFieldRoomView()
@@ -698,6 +702,7 @@ private struct FloatingFieldRoomProbe: UIViewRepresentable {
     view.onRoom = { next in
       if abs(next - room) > 0.5 { room = next }
     }
+    view.inset = inset
     view.measure()
   }
 }
@@ -709,6 +714,8 @@ private final class FloatingFieldRoomView: UIView {
   private var keyboard: CGRect?
   /// The room last told, so a layout that changes nothing tells nothing.
   private var told: CGFloat = 0
+  /// The bottom safe area SwiftUI already stands the list's rows clear of, as its geometry last told it.
+  var inset: CGFloat = 0
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -756,8 +763,6 @@ private final class FloatingFieldRoomView: UIView {
     let next = fieldRoom()
     guard abs(next - told) > 0.5 else { return }
     told = next
-    // Note that each change of the room is logged, so a simulator run's log says what it measured.
-    NSLog("[Vespin] floatingFieldRoom room: %.1f", next)
     // Note that the room is told after this pass, since the probe is measured while SwiftUI lays the list out, and state changed then is dropped.
     DispatchQueue.main.async { [weak self] in self?.onRoom?(next) }
   }
@@ -775,8 +780,8 @@ private final class FloatingFieldRoomView: UIView {
     let onKeyboard = fieldFrame.maxY <= keyboardTop + 1 && fieldFrame.minY < keyboardTop
     let overFoot = fieldFrame.midY > listFrame.midY && fieldFrame.minY < listFrame.maxY
     guard onKeyboard, overFoot else { return 0 }
-    // Note that the hosting controller already insets the list up to the keyboard's top, as the PR's simulator run showed its last row standing there, so the room is the field's reach above it.
-    return max(0, min(keyboardTop, listFrame.maxY) - fieldFrame.minY)
+    // Note that the room is how far the field reaches above the edge the list's rows already stand clear of, its bottom safe area as SwiftUI gives it, rather than above the keyboard's top, because that edge stood short of the keyboard's top on the folded iPhone Duo (STAG-7938's run, Dec 2).
+    return max(0, listFrame.maxY - inset - fieldFrame.minY)
   }
 }
 
