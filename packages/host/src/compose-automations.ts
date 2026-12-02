@@ -18,6 +18,12 @@ import {
   type AutomationIdParams,
   type AutomationView,
 } from "@repo/features/automation-view";
+import {
+  type AutomationRunSummary,
+  type AutomationWorkspaceRun,
+  automationRunSummarySchema,
+  automationWorkspaceRunSchema,
+} from "@repo/features/automation-wire";
 import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   declaredWrite,
@@ -26,7 +32,7 @@ import {
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Data, Effect, Result, type Scope } from "effect";
+import { Data, Effect, Result, Schema, type Scope } from "effect";
 import { Base64Url, Hex } from "effect/encoding";
 import * as HttpClient from "effect/http/HttpClient";
 import { type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
@@ -44,6 +50,7 @@ import { followAutomationRead, historyAtEdges } from "./automation-follow.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type AUTOMATION_ACTS, AUTOMATION_FOLLOWS } from "./contract/index.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
@@ -89,6 +96,8 @@ export interface AutomationsDependencies {
   client: AutomationsClient;
   /** The sync engine's pool, which a held workspace's automations stand in. */
   pool: EntityPool;
+  /** Where the account keeps each automation's and workspace's runs last read across a launch; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
 }
 
 export interface AutomationsComposer extends Composer {
@@ -136,6 +145,44 @@ type Asked = <Answer>(
 ) => Effect.Effect<Answer | typeof UNANSWERED>;
 
 const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
+
+/** How many runs a kept history holds, its newest, enough for the first screen of an automation's page or the workspace's runs. */
+const KEPT_RUNS_EACH = 50;
+
+/** How many automations, and how many workspaces, keep their runs across a launch, the oldest kept let go first. */
+const KEPT_RUN_HISTORIES = 20;
+
+/**
+ * Each automation's newest runs last read, kept in `store` by the
+ * automation, so its page draws its history at once on a launch while the
+ * read asks for what changed.
+ */
+function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRunSummary[]> {
+  return keptHeld(store, {
+    read: "automationRuns",
+    version: 1,
+    entries: KEPT_RUN_HISTORIES,
+    keyOf: (automationId: string) => automationId,
+    schema: Schema.Array(automationRunSummarySchema),
+    keptOf: (runs: readonly AutomationRunSummary[]) => runs.slice(0, KEPT_RUNS_EACH),
+    rowsOf: (runs): readonly AutomationRunSummary[] => runs,
+  });
+}
+
+/** Each workspace's newest runs last read, kept in `store` by the workspace, as an automation's are (`keptRuns`). */
+function keptWorkspaceRuns(
+  store: HeldKeptStore,
+): HeldKept<string, readonly AutomationWorkspaceRun[]> {
+  return keptHeld(store, {
+    read: "automationWorkspaceRuns",
+    version: 1,
+    entries: KEPT_RUN_HISTORIES,
+    keyOf: (workspaceId: string) => workspaceId,
+    schema: Schema.Array(automationWorkspaceRunSchema),
+    keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs.slice(0, KEPT_RUNS_EACH),
+    rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
+  });
+}
 
 /** The bytes of randomness in a webhook secret the host mints, as many as the service's own. */
 const WEBHOOK_SECRET_BYTES = 32;
@@ -332,6 +379,7 @@ export function composeAutomations(
         gate,
         follow: follows[AUTOMATION_FOLLOW.RUNS],
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_RUNS),
+        kept: dependencies.held === undefined ? undefined : keptRuns(dependencies.held),
       }),
       [AUTOMATION_FOLLOW.WORKSPACE_RUNS]: heldSlice<
         typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS,
@@ -342,6 +390,7 @@ export function composeAutomations(
         gate,
         follow: follows[AUTOMATION_FOLLOW.WORKSPACE_RUNS],
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_WORKSPACE_RUNS),
+        kept: dependencies.held === undefined ? undefined : keptWorkspaceRuns(dependencies.held),
       }),
     });
 
