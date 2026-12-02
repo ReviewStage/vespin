@@ -1118,7 +1118,13 @@ function ManagerThreadCard({
   // Note that the root stands first whatever was written before it, so a line laid ahead of it stands after it among the replies.
   const root = messages.find((message) => message.id === thread.root.id);
   const replies = [...messages.filter((message) => message !== root), ...sending];
-  const laidIn = lines.length - 1 - thread.replies.length + sending.length;
+
+  // Note that a resolve is a row of its own only where it carried a note; its line stands under the message it follows (`withResolveLines`).
+  const rows = lines.filter(
+    (line) => line.kind !== CHAT_THREAD_LINE.RESOLVED || line.resolve.note !== undefined,
+  );
+
+  const laidIn = rows.length - 1 - thread.replies.length + sending.length;
 
   const weighed = {
     root,
