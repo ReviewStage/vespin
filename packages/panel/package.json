@@ -89,7 +89,7 @@
     "@repo/wire": "workspace:*",
     "@orpc/client": "catalog:",
     "@pierre/diffs": "1.6.1",
-    "@pierre/trees": "1.0.0-beta.6",
+    "@pierre/trees": "1.0.0",
     "@tanstack/react-db": "catalog:",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",
