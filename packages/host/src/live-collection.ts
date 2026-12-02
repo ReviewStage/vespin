@@ -1,27 +1,3 @@
-/**
- * live-collection.ts -- the host's TanStack DB collections: each fed, whole and by key, the rows a followed read answers, and changed over them by a write drawn the moment it is asked.
- *
- * A read the host follows answers every row it shows each time any moves
- * (`live-follow.ts`). Its collection takes each answer by key, one sync
- * transaction writing an insert, an update, or a delete for each row that
- * moved and nothing for the rest, so a reader of it hears only what moved
- * (`@repo/sync`'s `syncedCollection`, which never truncates).
- *
- * A write is drawn over a read's rows by the sync engine's pool
- * (`@repo/sync`), never here; a write the service answers with no
- * transaction stands there until the rows its read answered carry it
- * (`carriedWaits`).
- *
- * Every collection here lives for as long as the scope that made it, never
- * by TanStack's own timer (`@repo/sync`'s `KEPT_BY_SCOPE`). How long a
- * read's scope stands is its lifetime class, declared here once rather than
- * by each read: an account read (`accountReads`) stands for the signed-in
- * session, and a read a window holds (`heldReads`) stands while any window
- * holds it and among the few let go latest after. A read a window holds by
- * key is laid on its app-state slice by `heldSlice`, at the path its slice
- * declares (`HOST_READ_SLICE`).
- */
-
 import { type FailureFacts, sameFailureFacts } from "@repo/features/failure-facts";
 import type { LiveRead } from "@repo/features/live-wire";
 import {
@@ -62,20 +38,12 @@ import {
 import type { HeldKept } from "./held-kept.js";
 import { TX_WAIT_TIMEOUT } from "./live-follow.js";
 
-/** Every row a collection, or a live query, shows now, what a standing write drew among them. */
 export function rowsOf<Row extends object>(collection: {
   readonly toArray: readonly Row[];
 }): WithoutVirtualProps<Row>[] {
   return collection.toArray.map((stored) => rowOf<WithoutVirtualProps<Row>, Row>(stored));
 }
 
-/**
- * `draw`, at the host's own instant, as the returned effect asks, and again
- * at the instant each draw answers the clock alone next moves what it drew,
- * for as long as the scope stands, the wait for an edge drawn since
- * replacing the wait for the one before. Note that a live query reads no
- * clock, so what moves with the clock is built here, from its rows.
- */
 export function drawnAtEdges(
   draw: (at: number) => number | undefined,
 ): Effect.Effect<Effect.Effect<void>, never, Scope.Scope> {
@@ -105,38 +73,18 @@ export function drawnAtEdges(
   });
 }
 
-/**
- * How long a draw that can wait waits for the changes landing beside it
- * (`drawnPerTick`). Note that it is a quarter second because the task list's
- * follow answers in bursts 26–38 ms apart and most of them within 300 ms of
- * the one before (measured live on a large account), each answer a whole
- * draw of the list and a document pushed to every window, while a change
- * another machine made already crossed the network, so a quarter second
- * more is beneath notice; at most four such draws a second follow.
- */
 export const DRAW_TICK = Duration.millis(250);
 
-/** A draw at once, and the same draw batched with every other asked within one tick. */
 export interface TickDrawn {
-  /** Draws now, as a write the member just made asks, standing for any draw batched meanwhile. */
   readonly drawn: Effect.Effect<void>;
-  /**
-   * Draws at the end of the tick the first change since the last draw opened,
-   * once for every change asked within it. Note that it is a batch, never a
-   * debounce: a change asked while one is due arms no later draw, so a
-   * steady stream of changes still draws once a tick.
-   */
   readonly soon: Effect.Effect<void>;
 }
 
-/** `draw` at once or batched per `DRAW_TICK`, a batch due when the scope closes drawing nothing. */
 export function drawnPerTick(
   draw: Effect.Effect<void>,
 ): Effect.Effect<TickDrawn, never, Scope.Scope> {
   return Effect.map(Effect.scope, (scope) => {
-    /** Whether a change asked since the last draw waits on the tick. */
     let due = false;
-    /** Whether a tick is armed, which every change asked before it ends rides. */
     let armed = false;
 
     const drawn = Effect.suspend(() => {
@@ -164,26 +112,13 @@ export function drawnPerTick(
   });
 }
 
-/** A collection a followed read answers whole, and the door its answers come in by. */
 export interface AnsweredCollection<Row extends object, Key extends string> {
   readonly collection: RowCollection<Row, Key>;
-  /**
-   * Takes the rows the read answered, whole: one sync transaction writing
-   * each that moved, or none where nothing did, answering the keys it wrote.
-   */
   readonly answer: (rows: readonly Row[]) => readonly Key[];
-  /**
-   * Takes what a write's own answer says of one row in the read's place,
-   * where the read can confirm no write yet: the row as the read last
-   * answered it, with the `fields` it gives laid over it. A row the read
-   * never answered is left alone.
-   */
   readonly confirmRow: (key: Key, fields: (row: Row) => Partial<Row>) => void;
-  /** Takes a write's own answer that one row is gone in the read's place, as `confirmRow` takes a change. */
   readonly confirmGone: (key: Key) => void;
 }
 
-/** A collection of rows keyed by `getKey`, ready and empty until its read first answers, for as long as the scope stands. */
 export function answeredCollection<Row extends object, Key extends string>(options: {
   readonly getKey: (row: Row) => Key;
 }): Effect.Effect<AnsweredCollection<Row, Key>, never, Scope.Scope> {
@@ -210,32 +145,18 @@ export function answeredCollection<Row extends object, Key extends string>(optio
   });
 }
 
-/** The waits on a read's own rows, each until they carry what a write changed. */
 export interface CarriedWaits<Row> {
-  /** Settles every wait the rows the read answered now satisfy; the read calls it after each answer. */
   readonly answered: Effect.Effect<void>;
-  /**
-   * Waits until the rows the read answered satisfy `until`, at once where
-   * they do already: how a write whose service hands no transaction stands
-   * until the read carries it (`@repo/sync`'s `Written.carried`). It settles
-   * too once the scope closes, so a read that ends holds no write, and gives
-   * up after `TX_WAIT_TIMEOUT`, said in the log, since the write committed.
-   * Note that it reads the rows the read answered, never what the read
-   * shows, since a write's draw stands over them meanwhile.
-   */
   readonly carried: (until: (rows: readonly Row[]) => boolean) => Effect.Effect<void>;
 }
 
-/** The waits on the rows `answered` reads, each as the read last answered them, for as long as the scope stands. */
 export function carriedWaits<Row>(
   answered: () => readonly Row[],
 ): Effect.Effect<CarriedWaits<Row>, never, Scope.Scope> {
   return Effect.gen(function* () {
-    /** Each wait standing, by what it waits for. */
     const waits = new Map<Deferred.Deferred<void>, (rows: readonly Row[]) => boolean>();
     let open = true;
 
-    /** Settles every wait the rows now satisfy, or every one where `all` says the scope closed. */
     const settle = (all: boolean) => {
       const rows = answered();
 
@@ -274,43 +195,22 @@ export function carriedWaits<Row>(
   });
 }
 
-/**
- * What a write's service call answered: the caller's own answer, the
- * transaction it committed in, and the row's fields as the service then
- * holds them, or that it is gone, taken in the read's place where it hands
- * no wait; where the answer says none of them, the fields the write drew
- * are taken instead.
- */
 interface RowWritten<Row, Answer> {
   readonly answer: Answer;
   readonly txid: string | undefined;
   readonly fields?: Partial<Row> | typeof ROW_GONE;
 }
 
-/** A write the service refused, which takes back what it drew, and what the caller answers for it. */
 interface RowRefused<Answer> {
   readonly refused: Answer;
 }
 
-/**
- * A write to one row: what the row's fields become, from the row as it is
- * drawn now, or that it is gone, and the service call that writes it,
- * answering what the caller answers either way.
- */
 export type RowWrite<Row> = <Answer>(
   key: string,
   change: (row: Row) => Partial<Row> | typeof ROW_GONE,
   written: Effect.Effect<RowWritten<Row, Answer> | RowRefused<Answer>>,
 ) => Effect.Effect<Answer>;
 
-/**
- * A write to one row of `kind`, declared for the one call and written on
- * `pool`: drawn at once over every read that holds the row, standing until
- * those reads carry it, and taken back where the service refused it. It
- * serves the row writes still served by hand (`gateway-door.ts`), and a
- * write the service already answered, held over its row until the reads
- * carry it.
- */
 export function rowWriteOn<Row extends object>(
   pool: EntityPool,
   kind: RowKind<Row, FieldChange<Row>>,
@@ -337,35 +237,19 @@ export function rowWriteOn<Row extends object>(
     );
 }
 
-/** One account read, for the account it is opened for, until its fiber is let go. */
 type AccountRead = (userId: string) => Effect.Effect<void>;
 
-/**
- * The reads that stand for the signed-in session, as the Inbox's feed does:
- * each opened once for the account signed in, by its name, and every one
- * closed together when the session ends, so no read handles a sign-out or
- * an account switch itself.
- */
 export interface AccountReads<Name extends string> {
-  /** Opens `name`'s read for the account signed in unless it stands for it already, closing the last account's reads first; nothing while nobody is signed in. */
   readonly open: (name: Name, read: AccountRead) => Effect.Effect<void>;
-  /** Opens `name`'s read again at once, as Try again asks, rather than waiting on its own restart. */
   readonly reopen: (name: Name, read: AccountRead) => Effect.Effect<void>;
-  /** Closes every read: the session ended, by a sign-out or another account signing in. */
   readonly end: Effect.Effect<void>;
 }
 
-/**
- * The account lifetime for the account `accountId` names now, its reads
- * closed with the caller's scope; `ended` runs once a session's reads are
- * closed, so what they drew is let go before the next account's draw.
- */
 export function accountReads<Name extends string>(
   accountId: () => string | undefined,
   ended: Effect.Effect<void>,
 ): Effect.Effect<AccountReads<Name>, never, Scope.Scope> {
   return Effect.map(FiberMap.make<Name>(), (reads) => {
-    /** The account every standing read is for; none while none stands. */
     let session: string | undefined;
 
     const end = Effect.suspend(() => {
@@ -379,7 +263,6 @@ export function accountReads<Name extends string>(
       Effect.gen(function* () {
         const userId = accountId();
 
-        // Note that another account's reads are closed before this one's opens, so nothing it drew reaches the next.
         if (userId !== session) yield* end;
 
         if (userId === undefined) return;
@@ -395,56 +278,31 @@ export function accountReads<Name extends string>(
   });
 }
 
-/** How many reads no window holds any longer stay open, the latest let go kept, so a window stepping back to one draws it from where it stands rather than from cold. */
 const RECENT_READS = 8;
 
-/** How a held lifetime keeps the reads no window holds any longer. */
 interface LetGo<Key> {
-  /** Whether a read let go stops following, what it told standing until it is closed, so one nobody looks at moves nothing; it follows anew once held again. */
   readonly pause: boolean;
-  /** Which of the reads let go lately stay, from those let go, the latest last, in that order. */
   readonly kept: (recent: readonly Key[]) => readonly Key[];
 }
 
-/**
- * The reads the windows hold, as a plan's inbox is: each
- * opened by the first window's hold and kept while any holds it; once the
- * last lets go it stays among those let go lately that `LetGo` keeps, open
- * or paused, until later ones push it out, or the session ends.
- */
 interface HeldReads<Key> {
-  /** Holds `key`'s read for the caller's scope, opening it unless it stands. */
   readonly hold: (key: Key) => Effect.Effect<void, never, Scope.Scope>;
-  /** Whether any window holds `key` now, rather than having let it go lately or never held it. */
   readonly held: (key: Key) => boolean;
-  /** Opens `key`'s read again at once, as Try again asks, where a window holds it, or let it go lately and it stands open; nothing otherwise. */
   readonly reopen: (key: Key) => Effect.Effect<void>;
-  /** Opens every read a window holds again, as the account signing in asks, so a hold taken while nobody was signed in reads now. */
   readonly reopenHeld: Effect.Effect<void>;
-  /** Closes every read let go lately that `which` names; one a window holds stands. */
   readonly drop: (which: (key: Key) => boolean) => Effect.Effect<void>;
-  /** Closes every read, those let go lately among them: the session ended. The windows' holds stand, for `reopenHeld`. */
   readonly end: Effect.Effect<void>;
 }
 
-/**
- * The held lifetime over `read`, each key's read run as its own fiber until
- * it is closed, or paused where `letGo` says; `closed` runs as one key's
- * read is closed for good, and `ended` once every read is, so what each
- * told is let go.
- */
 function heldReads<Key>(
   read: (key: Key) => Effect.Effect<void>,
   closed: (key: Key) => Effect.Effect<void>,
   ended: Effect.Effect<void>,
-  /** How the reads let go lately are kept; the latest `RECENT_READS`, open, where none is said. */
   letGo: LetGo<Key> = { pause: false, kept: (recent) => recent.slice(-RECENT_READS) },
 ): Effect.Effect<HeldReads<Key>, never, Scope.Scope> {
   return Effect.gen(function* () {
     const fibers = yield* FiberMap.make<Key>();
-    /** How many windows hold each read. */
     const holders = MutableHashMap.empty<Key, number>();
-    /** The reads let go by every window, the latest last. */
     let recent: Key[] = [];
     const holdersOf = (key: Key) => Option.getOrElse(MutableHashMap.get(holders, key), () => 0);
     const notRecent = (key: Key) => recent.filter((other) => !Equal.equals(other, key));
@@ -464,7 +322,6 @@ function heldReads<Key>(
         recent = [...notRecent(key), key];
 
         if (letGo.pause) yield* FiberMap.remove(fibers, key);
-        // Note that a read let go is closed only once later ones push it out, so a window stepping back a few draws from where it stands.
         const kept = letGo.kept(recent);
 
         for (const gone of recent) {
@@ -512,72 +369,42 @@ function heldReads<Key>(
   });
 }
 
-/** A held read whose keys stand in its slice itself, as every read on `heldSlice` does; the feed's stand under its rows. */
 export type SliceKeyed = {
   [Slice in HostReadSlice &
     LiveRead]: (typeof HOST_READ_SLICE)[Slice]["on"] extends typeof KEYS_ON.SLICE ? Slice : never;
 }[HostReadSlice & LiveRead];
 
-/** What a held read's follow tells of its key as its read moves. */
 export interface HeldAnswers<Rows> {
-  /** The rows its read answered, which stand as where it is until the next answer; `confirmed`, where the read draws writes over them, the same rows as the service alone answered them, which is what a kept read keeps. */
   readonly answered: (rows: Rows, confirmed?: () => Rows) => void;
-  /** That its read did not answer, with what failed beneath it where the read said: failed where it never has, left as it stands where it already failed the same way (`sameFailureFacts`), and kept as it stood otherwise, since its next answer brings it up to date. */
   readonly unanswered: (cause?: FailureFacts) => void;
-  /** That its read is asked again, as Try again asks: unread meanwhile where it had failed, so it draws as loading. */
   readonly retried: () => void;
-  /** The rows its read holds now, as its last answer left them; none before it first answers. */
   readonly rows: () => Rows | undefined;
-  /** Rows laid from what stands rather than from the service, such as a send drawn on them or a page that could not be read beside them, which stand as the kept answer while that is what they were laid over. */
   readonly redrawn: (rows: Rows) => void;
-  /** That its read was refused for good, a thing deleted or no longer reached: what it held is let go, the device's kept copy among it, at once, and it stands failed, with what failed beneath it where the read said. */
   readonly refused: (cause?: FailureFacts) => void;
-  /** Whether what it holds is the answer the device kept from an earlier session, which no answer of the service's has replaced yet. */
   readonly kept: () => boolean;
 }
 
-/** The keys the windows hold of one held read, and what the host does for them. */
 export interface HeldSlice<Key> {
-  /** Holds `key`'s read for the caller's scope, following it unless it stands. */
   readonly hold: HeldReads<Key>["hold"];
   readonly held: HeldReads<Key>["held"];
-  /** Reads `key` again at once, as Try again asks, telling it unread meanwhile where it had failed. */
   readonly retry: (key: Key) => Effect.Effect<void>;
-  /** Follows every held key anew, as the account gate opening asks. */
   readonly open: Effect.Effect<void>;
-  /** Closes every key let go lately that `which` names, dropping what it holds, as an agent archived asks; one a window holds stands. */
   readonly drop: HeldReads<Key>["drop"];
-  /** Lets every follow go and tells no key held: the session ended. */
   readonly end: Effect.Effect<void>;
 }
 
-/**
- * What the keys let go lately may come to, measured as each is let go: how
- * many, how many bytes of JSON in all, and how many one may come to, one
- * past that closed at once rather than crowd the rest out. A key a window
- * holds counts against none of it, and is never closed.
- */
 export interface HeldBudget {
   readonly reads: number;
   readonly bytes: number;
   readonly bytesEach: number;
 }
 
-/** A held slice's rows by key, read and laid apart from its follows, as a write's answer lays a key's. */
 export interface HeldRows<Key, Rows> {
-  /** The rows `key` holds on the slice now; none where its read has not answered, or nobody holds it. */
   readonly rowsOf: (key: Key) => Rows | undefined;
-  /**
-   * Lays `rows` at `key` as an answer of its read would be, as a write's
-   * answer is drawn before its read carries it. Note that a key nobody holds
-   * stands laid until one holds it and lets it go, or the session ends.
-   */
   readonly lay: (key: Key, rows: Rows) => void;
-  /** Lets go of what the device kept of `key`'s read, and of the rows it holds in memory, as a thing deleted asks, keeping nothing more of it for the session. */
   readonly forget: (key: Key) => Effect.Effect<void>;
 }
 
-/** `keyed` with `read` laid at `path`, or the key there dropped where it is none, every other key and level the very one held. */
 function withKeyLaid<Read extends object>(
   keyed: SliceLevel,
   path: readonly string[],
@@ -595,21 +422,17 @@ function withKeyLaid<Read extends object>(
     return { ...keyed, [id]: laid };
   }
 
-  // Note that a key dropped leaves every other key where it stood, as deleting it from a copy would.
   return read === undefined
     ? Object.fromEntries(Object.entries(keyed).filter(([key]) => key !== id))
     : { ...keyed, [id]: read };
 }
 
-/** A level of a held slice: its keys by id, each holding a level below or a key's read, as Effect's record reads it. */
 type SliceLevel = ReadonlyRecord<string, unknown>;
 
-/** Whether `value` is a level whose keys can be read by id, rather than a primitive or nothing. */
 function isSliceLevel(value: unknown): value is SliceLevel {
   return Predicate.isObjectOrArray(value);
 }
 
-/** The read `keyed` holds at `path`; none where it holds none. */
 function readAt<Level extends object>(
   keyed: Level,
   path: readonly string[],
@@ -626,56 +449,26 @@ function readAt<Level extends object>(
 
 const encoder = new TextEncoder();
 
-/** How often at most a held read's answers are kept, the latest as each stretch ends, so a read answering as fast as a chat writes is written a few times a minute rather than on each answer. */
 const KEEP_EVERY = Duration.seconds(10);
 
-/**
- * The held lifetime over one read the windows hold by key (`heldReads`),
- * told whole on its slice as each key's read moves: laid at the key's path
- * as its follow last answered it, kept where a later read does not answer,
- * and failed where it never answered; one let go for good is dropped, and
- * every one once the session ends. A key let go stays among the latest
- * `RECENT_READS`, open, or, where the read says so, paused, its rows
- * standing, among those its budget keeps. Behind a closed gate a held key
- * is followed only once the gate opens (`open`). A read kept across a
- * launch (`kept`) lays a key's kept answer, marked kept, where a window
- * holds it and nothing stands, before its follow first answers, and keeps
- * the service's answers at most once every ten seconds, the latest as each
- * stretch ends, and again as a
- * window lets it go, apart from the answer's own fiber. Note that the
- * slice is told as a statement, the moment it moves, so a follow that
- * answers from a callback tells it as one that answers from a fiber does.
- */
 export function heldSlice<Slice extends SliceKeyed, Key>(options: {
-  /** The slice with no key held, as the host stands before any window holds one and after the session ends. */
   readonly empty: AppState[Slice];
   readonly path: (key: Key) => HostReadKeyPath<Slice>;
-  /** Whether the account gate stands open, so a follow may read. */
   readonly gate: () => boolean;
-  /** `key`'s read followed until let go, each answer and each failure to answer told through `answers`; one held again after a pause follows on from the rows it left. */
   readonly follow: (key: Key, answers: HeldAnswers<AppHostReads[Slice]>) => Effect.Effect<void>;
   readonly tell: (slice: AppState[Slice]) => void;
-  /** Whether a key let go stops following, its rows standing until it is closed, so one nobody looks at moves nothing; none keeps it open. */
   readonly pause?: boolean;
-  /** What the keys let go lately may come to; none keeps the latest `RECENT_READS`. */
   readonly budget?: HeldBudget;
-  /** What the read keeps of its answers across a launch (`held-kept.ts`); none keeps nothing past the session. */
   readonly kept?: HeldKept<Key, AppHostReads[Slice]> | undefined;
-  /** Whether rows its follow answered say it was refused for good, a thing deleted or no longer reached, which let go of the device's kept copy at once rather than being kept; none says none are. */
   readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
 }): Effect.Effect<HeldSlice<Key> & HeldRows<Key, AppHostReads[Slice]>, never, Scope.Scope> {
   return Effect.gen(function* () {
     let held = options.empty;
     const keptAnswers = options.kept;
-    /** The keys whose answer is to be kept, or whose kept copy let go, written by a fiber of their own so no answer waits on the disk. */
     const keeping = yield* Queue.unbounded<{ readonly key: Key; readonly forget: boolean }>();
-    /** Each key's keep waiting out its stretch (`KEEP_EVERY`), which keeps the answer standing as it ends. */
     const settling = yield* FiberMap.make<Key>();
-    /** The keys whose kept copy was let go for good, as a thing deleted asks, which keep nothing more for the session, since what was deleted never answers again. */
     const forgotten = MutableHashMap.empty<Key, true>();
-    /** How many bytes of JSON each key let go came to as it was let go. */
     const sizes = MutableHashMap.empty<Key, number>();
-    /** Each key's rows as the service last answered them (`answered`), what a keep writes, never rows laid over them from what stands (`lay`, `redrawn`), such as a write drawn before the service takes it. */
     const served = MutableHashMap.empty<Key, AppHostReads[Slice]>();
 
     const lay = (key: Key, read: AppHostRead<AppHostReads[Slice]> | undefined) => {
@@ -686,7 +479,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
 
     const readOf = (key: Key) => readAt(held, options.path(key));
 
-    // Note that only an answer the service gave is kept, as it gave it (`served`), never a write drawn over it that the service may yet refuse, such as a reminder set as the network drops; nor a kept one laid back that no answer has replaced yet, nor one its `denied` names, whose kept copy was let go, nor a key forgotten, so a window letting it go never writes it back.
     const keepNow = (key: Key) =>
       Effect.suspend(() => {
         const rows = Option.getOrUndefined(MutableHashMap.get(served, key));
@@ -703,8 +495,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         return options.denied?.(rows) === true ? Effect.void : keptAnswers.keep(key, rows);
       });
 
-    // Note that an answer starts a stretch of `KEEP_EVERY` where none runs, and the answer standing as it ends is kept, later answers riding along rather than putting it off, so a read held for a whole session keeps what it last answered and one that never rests still writes.
-    // Note that a copy let go goes at once, its keep waiting to settle let go with it, so a refusal is never followed by the answer it replaced.
     const forgetNow = (key: Key) =>
       keptAnswers === undefined
         ? Effect.void
@@ -728,7 +518,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
 
     const answers = (key: Key): HeldAnswers<AppHostReads[Slice]> => ({
       answered: (rows, confirmedRows) => {
-        // Note that a read that draws writes over what it tells keeps the service's rows alone (`confirmedRows`), since a launch that ends before the service answers a write still out would draw it next time as the account's.
         MutableHashMap.set(
           served,
           key,
@@ -741,7 +530,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         }
       },
       redrawn: (rows) => lay(key, readOf(key)?.kept === true ? { rows, kept: true } : { rows }),
-      // Note that a refusal lets go of the service's last answer too, so no keep after it, the window's let-go among them, writes back what was deleted.
       refused: (cause) => {
         MutableHashMap.remove(served, key);
         lay(key, cause === undefined ? { failed: true } : { failed: true, cause });
@@ -749,10 +537,8 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         if (keptAnswers !== undefined) Queue.offerUnsafe(keeping, { key, forget: true });
       },
       kept: () => readOf(key)?.kept === true,
-      // Note that a read that stops answering keeps its rows, since its next answer brings them up to date.
       unanswered: (cause) => {
         const read = readOf(key);
-        // Note that a read failed again as it already stands failed is left as it is, because each attempt's facts name a trace of their own, so laying them moved the slice, and every window, on each restart of a read that keeps failing.
         const repeated = read?.failed === true && sameFailureFacts(read.cause, cause);
 
         if (read?.rows === undefined && !repeated) {
@@ -776,7 +562,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
 
     const budget = options.budget;
 
-    /** The keys let go lately the budget keeps, the latest first in: each past `bytesEach` closed, and every one from the first past the count or the bytes on. */
     const kept = (recent: readonly Key[]): readonly Key[] => {
       if (budget === undefined) return recent.slice(-RECENT_READS);
       const keeping: Key[] = [];
@@ -814,8 +599,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     );
 
     return {
-      // Note that a key held again moves once more, so it is measured anew as it is next let go.
-      // Note that a kept answer is laid only where nothing stands, so rows a window still draws are never drawn over, and it is laid before the hold starts the follow, which reads on from it.
       hold: (key) =>
         Effect.gen(function* () {
           MutableHashMap.remove(sizes, key);
@@ -830,7 +613,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           }
 
           yield* reads.hold(key);
-          // Note that the answer is kept before the hold's own release, which a read that is not paused may close, except to a shared store, which kept each answer as it came.
           yield* Effect.addFinalizer(() =>
             Effect.andThen(
               FiberMap.remove(settling, key),
@@ -841,12 +623,10 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       held: reads.held,
       retry: (key) => Effect.andThen(Effect.sync(answers(key).retried), reads.reopen(key)),
       rowsOf: (key) => answers(key).rows(),
-      // Note that rows laid apart from a follow move what a key let go comes to, so it is measured anew, and that rows laid over a kept answer, such as a send drawn on it, are still the kept answer until the service's replaces it.
       lay: (key, rows) => {
         MutableHashMap.remove(sizes, key);
         lay(key, readOf(key)?.kept === true ? { rows, kept: true } : { rows });
       },
-      // Note that a key forgotten keeps nothing more, its let-go keep and any page still on its way among it, and draws nothing of what it held, so neither a page closing after the delete nor a link opening it again before any answer says it is gone draws or writes back what was deleted.
       forget: (key) =>
         Effect.andThen(
           Effect.andThen(
