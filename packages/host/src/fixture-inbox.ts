@@ -56,6 +56,7 @@ import {
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
+  type AgentPage,
   type AgentQueueChange,
   type AgentStatus,
   type AgentSummary,
@@ -3667,6 +3668,10 @@ export function inboxAppState(
         rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])),
       },
     },
+    // Note that every staged agent stands as its own read answers it, so a page of one the list doesn't hold, such as the fallbacks agent, names it as a live run's would.
+    [LIVE_READ.SHOWN_AGENTS]: Object.fromEntries(
+      stagedAgents().map((agent) => [agent.id, { rows: stagedAgentPage(agent) }]),
+    ),
     [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
@@ -4264,6 +4269,11 @@ function stagedItem(itemId: string): InboxItem | undefined {
 
 /** One staged agent by its id, on whichever task it works, or a Manager, on none. */
 function stagedAgent(agentId: string): AgentSummary | undefined {
+  return stagedAgents().find((each) => each.id === agentId);
+}
+
+/** Every agent the profiles stage, listed or not. */
+function stagedAgents(): readonly AgentSummary[] {
   return [
     ...AGENTS.values(),
     MANAGER,
@@ -4279,7 +4289,27 @@ function stagedAgent(agentId: string): AgentSummary | undefined {
     ...ENDED_AGENTS,
     FALLBACKS_AGENT,
     FAILED_ALERTS_AGENT,
-  ].find((each) => each.id === agentId);
+  ];
+}
+
+/** A staged agent as its own read answers it: in the fixture's workspace, working in its task's repository, or in every repository a Manager works in. */
+function stagedAgentPage(held: AgentSummary): AgentPage {
+  const task = [...OWN_TASKS, ...LISTED_TASKS].find((each) => each.id === held.taskId);
+
+  const repositories: readonly string[] =
+    held.id === AGENT.MANAGER
+      ? MANAGER_REPOSITORIES
+      : task?.repository == null
+        ? []
+        : [task.repository];
+
+  return {
+    ...held,
+    automationId: null,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: repositories[0] ?? null,
+    repositories,
+  };
 }
 
 /* ----- The automations ----- */
@@ -4950,25 +4980,9 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_PAGE]: ({ agentId }) => {
     const held = stagedAgent(agentId);
 
-    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-    const task = [...OWN_TASKS, ...LISTED_TASKS].find((each) => each.id === held.taskId);
-
-    const repositories: readonly string[] =
-      held.id === AGENT.MANAGER
-        ? MANAGER_REPOSITORIES
-        : task?.repository == null
-          ? []
-          : [task.repository];
-
-    return {
-      agent: {
-        ...held,
-        automationId: null,
-        workspaceId: FIXTURE_IDS.WORKSPACE,
-        repository: repositories[0] ?? null,
-        repositories,
-      },
-    };
+    return held === undefined
+      ? { failure: AGENT_CALL_FAILURE.NOT_FOUND }
+      : { agent: stagedAgentPage(held) };
   },
   [ACT_KIND.AGENTS_STOP]: ({ agentId }) => {
     const held = stagedAgent(agentId);

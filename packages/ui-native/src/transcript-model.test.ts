@@ -1209,8 +1209,8 @@ describe("transcriptItems", () => {
 
     expect(foot?.kind === TRANSCRIPT_ITEM.FOOT ? foot.copy : undefined).toBe(copy);
   });
-  // Note that the regression this catches is a worker's page whose first read failed standing as its task alone, which hides the empty state that says so with Try again.
-  it("draws a worker's page from its task only once a page of it is read", () => {
+  // Note that the regression this catches is a worker's page spinning until its own first page is read though its owner already holds its task, or one whose first read failed standing as its task alone, which hides the empty state that says so with Try again.
+  it("draws a worker's page from its task at once, and from nothing where its first read failed", () => {
     const reading = {
       writing: false,
       readerId: undefined,
@@ -1219,14 +1219,15 @@ describe("transcriptItems", () => {
       pullRequests: [],
     };
 
-    expect(workerTranscriptItems({ messages: [], pages: 0 }, "Check the tests.", reading)).toEqual(
-      [],
-    );
+    const words = (items: readonly TranscriptItem[]) =>
+      items.map((item) => (item.kind === TRANSCRIPT_ITEM.SAID ? item.words : item.kind));
+
+    expect(words(workerTranscriptItems(undefined, "Check the tests.", false, reading))).toEqual([
+      "Check the tests.",
+    ]);
     expect(
-      workerTranscriptItems({ messages: [], pages: 1 }, "Check the tests.", reading).map((item) =>
-        item.kind === TRANSCRIPT_ITEM.SAID ? item.words : item.kind,
-      ),
-    ).toEqual(["Check the tests."]);
+      workerTranscriptItems({ messages: [], pages: 0 }, "Check the tests.", true, reading),
+    ).toEqual([]);
   });
   // Note that the regression this catches is a worker's row reading its call's state, which settles the moment the worker is under way, so a worker still at work would stand done.
   it("draws a delegation as its worker's row, where it stands and the pair it runs on read from the worker's own session over its call, and why one that never began failed under it", () => {

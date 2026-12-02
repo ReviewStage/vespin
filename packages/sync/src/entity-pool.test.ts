@@ -12,6 +12,7 @@ import {
   type KeptLoad,
   type KeptRead,
   type PoolStore,
+  QUEUE_BOUND,
   type WriteDeclaration,
 } from "./entity-pool.js";
 
@@ -277,6 +278,47 @@ it.effect(
         "sent once more, under the key it was kept with",
       );
       assert.deepEqual(after.queued(), []);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "writes laid back from the store wait to be sent again however many there are, so laying them back sends none, and a newer write on their row waits behind them",
+  () =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+
+      const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: ROW,
+        keys: () => ["1"],
+        change: (name) => () => ({ name }),
+        send: (name) =>
+          Effect.sync(() => {
+            sent.push(name);
+
+            return { refused: "not renamed", unanswered: true as const };
+          }),
+        queue: { name: "rename", input: Schema.String, queued: () => "waits" },
+      };
+
+      const pool = yield* entityPool({ mintKey: () => "key-new", replayRefused: Effect.void });
+
+      // Note that a store may hold more than the bound, since a write is kept before it is first sent and a quit leaves one in flight kept.
+      const kept = Array.from({ length: QUEUE_BOUND + 1 }, (_, at) => ({
+        name: "rename",
+        key: `key-${at}`,
+        input: `Triage ${at}`,
+      }));
+
+      yield* pool.requeue(kept, [anyWrite(rename)]);
+      const sentLayingBack = [...sent];
+      // A newer rename of the same row, asked past the bound, waits behind them, so the oldest is sent again first rather than the newest ahead of it.
+      const answered = yield* pool.write(rename, "Triage newest");
+      yield* settled;
+
+      assert.deepEqual(sentLayingBack, []);
+      assert.equal(answered, "waits");
+      assert.deepEqual(sent, ["Triage 0"]);
+      assert.equal(pool.queued().length, QUEUE_BOUND + 2);
     }).pipe(Effect.scoped),
 );
 

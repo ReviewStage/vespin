@@ -12,6 +12,7 @@ import {
   type AgentAgentAnswer,
   type AgentChatSendAnswerView,
   type AgentMessageAnswerView,
+  type AgentPageAnswerView,
   type AgentQueueAnswerView,
   type DevicePresenceAnswerView,
   type HostDoneAnswerView,
@@ -122,9 +123,10 @@ export const AGENT: AgentSummary = {
 };
 
 /** The agent as its own page reads it, with the automation whose run started it. */
-const PAGE: AgentPage = {
+export const PAGE: AgentPage = {
   ...AGENT,
   automationId: "5a0c4d2e-8f1b-4c3a-9e7d-2b6f1a8c9d04",
+  origin: { prompt: "Triage the overnight alerts.", body: '{"alert":"disk full"}' },
   workspaceId: "workspace-1",
   repository: "acme/relay",
 };
@@ -343,6 +345,8 @@ function fakeService() {
   let messageSendGate: Effect.Effect<void> = Effect.void;
   // What a message sent to a Manager's chat answers; none answers it taken, under one id.
   let chatAnswer: AgentChatSendAnswerView | undefined;
+  let agentPageAnswer: AgentPageAnswerView | undefined;
+  let agentPageGate: Effect.Effect<void> = Effect.void;
   let chatSendGate: Effect.Effect<void> = Effect.void;
   // What a reaction to a message of a Manager's chat answers; taken, changing what stood, from the start.
   let reactAnswer: ManagerChatReactAnswerView = { changed: true };
@@ -822,11 +826,13 @@ function fakeService() {
         return { thread, remindAt: until };
       }),
     agent: (agentId) =>
-      Effect.sync(() => {
-        asked.push(`page:${agentId}`);
-
-        return { agent: PAGE };
-      }),
+      Effect.andThen(
+        Effect.sync(() => void asked.push(`page:${agentId}`)),
+        Effect.andThen(
+          Effect.suspend(() => agentPageGate),
+          Effect.sync(() => agentPageAnswer ?? { agent: PAGE }),
+        ),
+      ),
     pullRequest: (agentId) =>
       Effect.sync(() => {
         asked.push(`pull-request:${agentId}`);
@@ -1175,6 +1181,14 @@ function fakeService() {
     answerMessage: (answer: AgentMessageAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       messageAnswer = answer;
       messageSendGate = gate;
+    },
+    /** What an agent's own read waits on before the service answers it; nothing from the start. */
+    holdAgentPage: (gate: Effect.Effect<void>) => {
+      agentPageGate = gate;
+    },
+    /** What an agent's own read answers from now on, its page where none is named. */
+    answerAgentPage: (answer: AgentPageAnswerView | undefined) => {
+      agentPageAnswer = answer;
     },
     /** What a message sent to a Manager's chat answers from now on, once `gate` lets it. */
     answerChat: (answer: AgentChatSendAnswerView, gate: Effect.Effect<void> = Effect.void) => {
@@ -1677,6 +1691,8 @@ export function subject(
       answerQueue: service.answerQueue,
       answerMessage: service.answerMessage,
       answerChat: service.answerChat,
+      answerAgentPage: service.answerAgentPage,
+      holdAgentPage: service.holdAgentPage,
       answerReact: service.answerReact,
       sealScope: service.sealScope,
       sealAccount: service.sealAccount,
@@ -1740,6 +1756,8 @@ export function subject(
       transcriptReads: () =>
         // SAFETY: the held transcripts are the host's own, told as built.
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
+      /** Every telling of the agents the host holds by their own reads for the windows, whole, in order. */
+      shownAgents: () => toldLive(LIVE_READ.SHOWN_AGENTS),
       /** Every telling of the Manager chat threads the host holds for the windows, whole, in order. */
       managerThreads: () =>
         // SAFETY: the held threads are the host's own, told as built.

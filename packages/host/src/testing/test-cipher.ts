@@ -9,7 +9,7 @@
 import type { SecretCipher } from "../settings-store.js";
 
 /** What every text `testCipher` seals begins with. */
-export const TEST_CIPHER_PREFIX = "sealed:";
+const TEST_CIPHER_PREFIX = "sealed:";
 
 /** Stands in for Electron's Keychain-backed `safeStorage`, available or not. */
 export function testCipher(available = true): SecretCipher {
