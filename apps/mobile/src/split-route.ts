@@ -187,6 +187,7 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
     } else {
       // Note that a pick from an iPad's list column under a page pushed over the root goes back to the root, as Mail's message list replaces the message, because the list stands beside every page of its place; and that the item is picked only once the root's transition in has ended, because a detail swapped for the new item while the page still covered the split view crashed inside SwiftUI's own List as the pop drew it again.
       dropWaitingPick();
+
       const stop = navigation.addListener("transitionEnd", (event) => {
         if (event.data.closing) return;
         stop();
@@ -194,6 +195,7 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
         pick(id);
         navigation.setParams({ selected: id });
       });
+
       waitingPick = stop;
 
       router.dismissTo({ pathname: tab });
