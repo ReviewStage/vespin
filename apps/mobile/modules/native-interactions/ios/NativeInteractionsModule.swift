@@ -1023,18 +1023,48 @@ internal struct RowMinHeightModifier: ViewModifier, Record {
 /// Scrolled to its very top, the list moves nothing, so a new row shows at
 /// the top as before.
 internal struct HoldsPlaceModifier: ViewModifier, Record {
+  /// The keys of the list's keyed rows in the order they stand, where its caller hands them, and how many rows stand before them.
+  @Field var keys: [String] = []
+  @Field var lead: Int = 0
+  @Field var keyed: Bool = false
+
   func body(content: Content) -> some View {
-    content.background(HoldsPlaceProbe())
+    content.background(HoldsPlaceProbe(rows: keyed ? KeyedRows(keys: keys, lead: lead) : nil))
   }
+}
+
+/// A list's rows as its caller keys them: one section, `lead` rows before the keyed ones, each keyed one's place by its key, and any rows after them.
+private struct KeyedRows {
+  let lead: Int
+  let keys: [String]
+  let places: [String: Int]
+
+  var count: Int { keys.count }
+
+  init(keys: [String], lead: Int) {
+    self.lead = lead
+    self.keys = keys
+    places = Dictionary(keys.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+  }
+}
+
+/// A row the hold keeps, as a keyed list names it: one of the rows before the keyed ones by its place, a keyed row by its key, or one of the rows after them by its place from the end.
+private enum KeptRow {
+  case lead(Int)
+  case key(String)
+  case tail(Int)
 }
 
 /// The probe a list carries: an empty view behind it that watches the list's collection view each time it's placed or laid out.
 private struct HoldsPlaceProbe: UIViewRepresentable {
+  let rows: KeyedRows?
+
   func makeUIView(context: Context) -> HoldsPlaceView {
     HoldsPlaceView()
   }
 
   func updateUIView(_ view: HoldsPlaceView, context: Context) {
+    view.rows = rows
     view.watch()
   }
 }
@@ -1062,6 +1092,9 @@ private final class HoldsPlaceView: UIView {
   private var anchorPath: IndexPath?
   private var anchorCount = 0
   private var others: [(cell: HeldCell, path: IndexPath)] = []
+  /// The list's rows as its caller keys them, and the kept row as they name it; none where the list hands no keys.
+  var rows: KeyedRows?
+  private var kept: KeptRow?
   /// Whether the offset is being moved here, so the move isn't read as the reader's scroll.
   private var moving = false
 
@@ -1126,6 +1159,7 @@ private final class HoldsPlaceView: UIView {
     anchorTop = (top?.frame.minY ?? 0) - list.contentOffset.y
     anchorPath = top.flatMap { list.indexPath(for: $0) }
     anchorCount = rowCount(of: list)
+    kept = anchorPath.flatMap { keptRow(at: $0, in: list) }
     others = list.visibleCells.compactMap { cell in
       guard cell !== top, let path = list.indexPath(for: cell) else { return nil }
       return (HeldCell(cell), path)
@@ -1137,18 +1171,54 @@ private final class HoldsPlaceView: UIView {
     (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }
   }
 
+  /// The keyed list's one section, and its rows as the caller's keys name them, where the list stands as those keys say; none otherwise.
+  private func keyedRows(of list: UICollectionView) -> (rows: KeyedRows, count: Int)? {
+    guard let rows, list.numberOfSections == 1 else { return nil }
+    let count = list.numberOfItems(inSection: 0)
+    guard count >= rows.lead + rows.count else { return nil }
+    return (rows, count)
+  }
+
+  /// The row at `path` as a keyed list names it.
+  private func keptRow(at path: IndexPath, in list: UICollectionView) -> KeptRow? {
+    guard let keyed = keyedRows(of: list) else { return nil }
+    let (rows, count) = keyed
+    let item = path.item
+    if item < rows.lead { return .lead(item) }
+    if item >= rows.lead + rows.count { return .tail(count - item) }
+    return .key(rows.keys[item - rows.lead])
+  }
+
+  /// Where a row a keyed list names stands now; none where it left.
+  private func place(of row: KeptRow, in list: UICollectionView) -> IndexPath? {
+    guard let keyed = keyedRows(of: list) else { return nil }
+    let (rows, count) = keyed
+    let item: Int?
+    switch row {
+    case .lead(let at): item = at
+    case .key(let key): item = rows.places[key].map { rows.lead + $0 }
+    case .tail(let fromEnd): item = count - fromEnd
+    }
+    guard let item, item >= 0, item < count else { return nil }
+    return IndexPath(item: item, section: 0)
+  }
+
   /// Where the kept row stands now among the list's rows.
   ///
   /// Note that SwiftUI hands a row's cell to another row as it draws a row
   /// anew, such as a feed card whose box stands an `@`'s list: the cell then
   /// named a row thousands of points away, and the list jumped there with
-  /// the keyboard up (STAG-8895). Rows landing, leaving or moving above
+  /// the keyboard up (STAG-8895). So a list whose caller hands its rows'
+  /// keys, such as the feed, finds the row by its key. In one that hands
+  /// none, such as a sectioned list, rows landing, leaving or moving above
   /// carry every cell on the screen to a new place together, while a cell
   /// handed to another row moves alone. So where most of the other cells
   /// kept their places, the row is found where it stood; where they moved,
   /// or with none to tell by and the count of rows changed, it is followed
   /// by its cell, which moves with it.
   private func anchorPlace(in list: UICollectionView) -> IndexPath? {
+    // Note that a list whose caller keys its rows finds the kept row by its key, whatever its cell or its place among the rows did.
+    if rows != nil, let kept, keyedRows(of: list) != nil { return place(of: kept, in: list) }
     let followed = anchor.flatMap { list.indexPath(for: $0) }
     guard followed != anchorPath else { return followed }
     let now = others.compactMap { other in other.cell.value.flatMap { list.indexPath(for: $0) }.map { ($0, other.path) } }
