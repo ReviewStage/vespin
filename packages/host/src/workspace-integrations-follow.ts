@@ -167,16 +167,17 @@ function slackBotRowOf(rows: WorkspaceIntegrationsLiveRows): readonly SlackBotRo
   return [{ ...installation, channelRepositories }];
 }
 
-/** The workspace's integrations as the reads hold them now, every write standing drawn over them. */
+/** The workspace's integrations as the reads hold them now, every write standing drawn over them, or, `confirmed`, as the service alone answered them, which is what is kept. */
 function integrationsOf(
   configured: IntegrationsConfigured,
   sentry: HeldRows<SentryInstallationLiveRow>,
   slack: HeldRows<SlackBotRow>,
+  confirmed = false,
 ): WorkspaceIntegrations {
-  const bots = slack.rows();
+  const bots = confirmed ? slack.synced() : slack.rows();
 
   return workspaceIntegrationsOfLive(configured, {
-    sentryInstallations: sentry.rows(),
+    sentryInstallations: confirmed ? sentry.synced() : sentry.rows(),
     slackInstallation: bots,
     slackChannelRepositories: bots.flatMap((bot) =>
       Object.entries(bot.channelRepositories).map(([channelId, repository]) => ({
@@ -232,7 +233,11 @@ function followIntegrations(
       let refused = false;
 
       const drawn: Effect.Effect<void> = Effect.sync(() => {
-        if (answered) answers.answered(integrationsOf(configured, sentry, slack));
+        if (answered) {
+          answers.answered(integrationsOf(configured, sentry, slack), () =>
+            integrationsOf(configured, sentry, slack, true),
+          );
+        }
       });
 
       const read = {

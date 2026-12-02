@@ -434,7 +434,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const tasks = yield* served(
       composeTasks({
         kernel,
-        instant,
         account,
         accountId,
         member,

@@ -63,7 +63,7 @@ import {
   experimentScope,
   isExperiment,
 } from "@repo/settings";
-import { declaredWrite, type EntityPool } from "@repo/sync";
+import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import {
   Clock,
   Duration,
@@ -305,14 +305,6 @@ function listedChannel({
 
 /** The workspaces whose Settings reads a device keeps, the most recently read first. */
 const KEPT_WORKSPACES = 16;
-
-/** A Slack channel as a device keeps it: its name, whether it is private, and whether the bot is in it, never a message. */
-const keptSlackChannelSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  private: Schema.Boolean,
-  member: Schema.Boolean,
-});
 
 /**
  * One of a workspace's Settings reads kept in `store` under `read`, by the
@@ -753,13 +745,8 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
     const { kernel, client } = dependencies;
 
     const slackChannels = yield* heldFetch<typeof LIVE_READ.SLACK_CHANNELS, string>({
-      kept: keptWorkspaceRead(
-        dependencies,
-        "slackChannels",
-        Schema.Array(keptSlackChannelSchema),
-        (channels: readonly SlackListedChannel[]) => channels,
-        (kept): readonly SlackListedChannel[] => kept,
-      ),
+      // Note that the team's channels, private ones among them, are answered only to an owner or admin, a role a launch cannot confirm before the service answers, so none is kept.
+      kept: ephemeral(NOT_KEPT.PRIVATE),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate,

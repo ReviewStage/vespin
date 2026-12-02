@@ -221,8 +221,14 @@ function followIntegrations(
 
     const draw = () => {
       if (!taken || beside === undefined || github === undefined) return;
-      const rows = connections.rows();
-      answers.answered(integrationStatusesOfLive(rows, beside.offered, beside.multiple, github));
+      const { offered, multiple } = beside;
+      const githubNow = github;
+
+      const drawnWith = (rows: readonly IntegrationLiveRow[]) =>
+        integrationStatusesOfLive(rows, offered, multiple, githubNow);
+
+      // Note that what is kept is the service's rows alone, never a rename still standing over them.
+      answers.answered(drawnWith(connections.rows()), () => drawnWith(connections.synced()));
       askPending();
       askLabels();
     };
