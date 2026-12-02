@@ -12,23 +12,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# CI is Linux only: the packaged macOS app is proven by the release workflow
-# before anything ships, and the iOS app's simulators run by hand
-# (`ios-simulators.yml`). Every job below bar `CI`, which only reads the
-# others' results, is independent and runs at once, so a run takes as long as
-# its longest job: the tests, which are the bulk of `check.sh`, are spread
-# across runners rather than run behind the lint and typecheck.
-#
-# The TypeScript checks and the tests run through Turborepo (`turbo.json`),
-# which replays a task whose inputs it has already seen pass. Its cache is
-# Vercel's Remote Cache, given the TURBO_TOKEN and TURBO_TEAM secrets and
-# shared with every machine that runs the checks, so a re-run or a push that
-# leaves a workspace alone replays that workspace's tasks. Note that no
-# `.turbo/cache` is kept between runs: an actions/cache entry per commit only
-# repeated what the Remote Cache serves. A fork's pull request gets no
-# secrets, so turbo says "Remote caching disabled" and runs every task.
-# `scripts/turbo.mjs` hands the token to turbo on its command line, so no task
-# sees it in its environment and no cached log can carry it.
 jobs:
   portable:
     name: TypeScript checks
@@ -42,17 +25,6 @@ jobs:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
-  # One job per slice of the tests, so a run takes about as long as its slowest
-  # slice rather than two large suites back to back. Each of the four largest
-  # suites, and @repo/database's, runs in jobs of its own, the longest of them
-  # cut into vitest shards with `-- --shard=<i>/<n>`, which turbo hashes, so
-  # each shard is cached on its own; a shard count is set here alone and is
-  # sized to keep a slice near two minutes when it misses the cache. The last
-  # job runs every other workspace's tests, one workspace at a time
-  # (`scripts/check.mjs` says why), bar the ones it leaves out with
-  # `--filter=!`. `scripts/repository-checks.sh` fails unless every workspace
-  # with tests runs in exactly one of these jobs, or in every shard of one
-  # set, so no test file can fall outside every job or run twice.
   tests:
     name: Tests (${{ matrix.slice }})
     runs-on: ubuntu-24.04
@@ -94,27 +66,11 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/setup
-      # Note that the flag comes before the task, because a shard's task ends
-      # in `--`, past which turbo hands every word to vitest.
       - run: node scripts/turbo.mjs run --concurrency=1 ${{ matrix.task }}
         env:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
-  # What only a real Postgres can prove, and nothing more: the generated
-  # migrations apply on the major production runs (Neon, 18.x), so a statement
-  # PGlite accepts and Postgres refuses is caught before a deployment's
-  # `db:migrate` finds it, and they end at the declared schema, its tables
-  # (`apps/web/tests/storage-schema.test.ts`) and its columns
-  # (`drizzle-schema.test.ts`), read back through the real `pg` driver from
-  # what `db:migrate` built (`@repo/database/testing` clones it as a template). The store tests
-  # themselves run on PGlite, the same Postgres 18, in the test jobs above, but
-  # for the database package's `*.postgres.test.ts`, two connections contending
-  # for one lock, which PGlite's one connection cannot hold apart: its
-  # `vitest.config.ts` leaves them out wherever no URL names a Postgres, so
-  # they run here alone.
-  # The image comes from whichever of three registries answers first, because each one
-  # rate-limits anonymous pulls.
   postgres:
     name: Postgres migrations and store
     runs-on: ubuntu-24.04
@@ -168,16 +124,6 @@ jobs:
       - name: The store's lock and claim tests on a real Postgres
         run: pnpm exec vitest run --project database .postgres.test.ts
 
-  # The image every cloud agent's sandbox boots from (`apps/web/agent-image/`),
-  # pushed to the project's Vercel Container Registry as Vercel's guide does
-  # it (https://vercel.com/docs/container-registry/github-actions), under the
-  # tag its staged build context digests to, which the web build names too
-  # (`apps/web/scripts/agent-image.ts`). A pull request's run pushes the one
-  # its Preview names, and the merge queue's the one `main` deploys, so no
-  # deploy names an image not yet pushed. A tag already pushed is not built
-  # again, and the job ends only once Vercel has prepared the image for
-  # Sandbox, which a sandbox cannot boot before. It signs in with GitHub's
-  # OIDC token, which the team's VCR policy trusts, so no secret is kept.
   agent-image:
     name: Agent image
     runs-on: ubuntu-24.04
@@ -228,12 +174,6 @@ jobs:
           image: ${{ steps.stage.outputs.image }}
           timeout-seconds: 1800
 
-  # The one check the ruleset requires, so a job or slice added above is
-  # required without a ruleset edit. It passes only where every job it needs
-  # succeeded or was skipped by its own `if`. Note that it runs whatever
-  # became of them, because a job skipped behind a failed `needs` reports
-  # skipped too, and a skipped required check counts as passed; the failed job
-  # it stood behind is what fails this one.
   ci:
     name: CI
     if: ${{ always() }}

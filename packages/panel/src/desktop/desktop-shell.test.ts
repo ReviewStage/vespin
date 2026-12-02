@@ -77,7 +77,6 @@ import { SIDEBAR_OVERLAY, type SidebarCollapse } from "./sidebar-collapse.js";
 const ignore = () => undefined;
 const _accepted = () => Promise.resolve({ status: ACTION_RESULT_STATUS.ACCEPTED });
 
-/** A signed-in account's Settings, every press ignored. */
 const SETTINGS: SettingsPanelProps = {
   account: {
     status: ACCOUNT_STATUS.SIGNED_IN,
@@ -118,7 +117,6 @@ let root: Root | undefined;
 
 beforeEach(() => {
   fakeAppPlatform(QUIET_PANEL);
-  // The window's motion as a Mac with none reduced answers it.
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: () => ({
@@ -136,15 +134,12 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** The router the shell this test draws stands under, read before each test (`shell-router.ts`). */
 const routed = shellRouterEachTest();
 
-/** `shell` drawn under the test's router, standing where `standing` says, else where its props say. */
 function underRouter(shell: ReactElement, standing?: string): ReactElement {
   return routed().under(shell, standing);
 }
 
-/** The shell's props over `plans`, every other door ignored, the sidebar folded unless patched. */
 function shellProps(
   tasks: TasksControl,
   tab: PanelTab,
@@ -188,20 +183,12 @@ function shellProps(
   };
 }
 
-/** The tasks' state a shell under test is handed, and the routed place it stands at where that is the router's alone, the Board or a person's page. */
 interface ShellOverrides extends TasksControlOverrides {
   readonly at?: string;
-  /** Where the Inbox item its address names stands, as the door that chose it held it. */
   readonly held?: InboxChoice;
-  /** Hears a routed place left, as the window's history leaves it. */
   readonly leave?: () => void;
 }
 
-/**
- * The window's shell with no task open and the sidebar folded, the Inbox
- * open over it or not, New task opening its dialog and Cancel putting it
- * away as the tab does.
- */
 function mount(
   inboxOpen: boolean,
   { at: routedTo, leave, ...overrides }: ShellOverrides = {},
@@ -219,7 +206,6 @@ function mount(
 
     const tasks = tasksControl({
       page: TASKS_PAGE.HOME,
-      // Home stands where the router stands it, on no place over it, as the window's root reads it.
       atHome: home,
       newTask: {
         ...control.newTask,
@@ -266,7 +252,6 @@ function mount(
   return container;
 }
 
-/** The buttons beside the traffic lights, by name. */
 function titleBarButtons(page: HTMLElement): string[] {
   const controls = page.querySelector(".title-bar-controls:not([data-edge])");
   assert.ok(controls, "the title bar's buttons stand");
@@ -276,7 +261,6 @@ function titleBarButtons(page: HTMLElement): string[] {
   );
 }
 
-/** The shell on the tasks with its tab chosen from outside, so a test can open Settings and leave it. */
 async function mountSwitching(): Promise<(tab: PanelTab) => Promise<void>> {
   const container = document.createElement("div");
   document.body.append(container);
@@ -295,7 +279,6 @@ async function mountSwitching(): Promise<(tab: PanelTab) => Promise<void>> {
         ),
       ),
     );
-    // The router goes where the tab stands, Settings or the places, and draws it once its chunk is read.
     await act(() => routed().settled());
   };
 
@@ -392,12 +375,6 @@ test("leaving Settings does not hand the keyboard to the one control left of a n
 
 type DrawLoadingNarrowResult = { page: HTMLElement; went: string[] };
 
-/**
- * The shell in a narrow room on `tab` over `overrides`, Settings standing on
- * its list or its page as `listed` says, over a history whose Back goes to
- * the Inbox, drawn once and not waited on, so a page still loading stands
- * its frame; every way out and back to a list written down.
- */
 function drawLoadingNarrow(
   tab: PanelTab,
   overrides: Partial<TasksControl>,
@@ -451,7 +428,6 @@ async function mountLoadingNarrow(
   at?: string,
 ): Promise<{ page: HTMLElement; went: string[] }> {
   const drawn = drawLoadingNarrow(tab, overrides, listed, at);
-  // The router goes to the place, whose frame stands while its chunk is read.
   await act(async () => {
     await Promise.resolve();
   });
@@ -536,7 +512,6 @@ test("an account with no plan raises New task from the title bar over the window
   );
 });
 
-/** The sidebar's row named `name`: the button whose first words a reader hears are it. */
 function rowNamed(within: ParentNode, name: string): HTMLButtonElement | undefined {
   return [...within.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) =>
@@ -545,12 +520,10 @@ function rowNamed(within: ParentNode, name: string): HTMLButtonElement | undefin
   );
 }
 
-/** The sidebar's row named `name`, where one stands. */
 function placeRow(page: HTMLElement, name: string): HTMLButtonElement | undefined {
   return rowNamed(page.querySelector("aside.desktop-sidebar") ?? page, name);
 }
 
-/** The sidebar's Chief of Staff row, named so while the live list carries none. */
 function homeRow(page: HTMLElement): HTMLButtonElement {
   return placeRow(page, "Chief of Staff") ?? assert.fail("the Chief of Staff row stands");
 }
@@ -589,7 +562,6 @@ test("a sidebar row over a page holding unsaved work moves the window only once 
   function Shell() {
     const placeLeave = usePlaceLeave();
     stand = placeLeave.stand;
-    // Home is the router's move there, as the window's own Home door is.
     const tasks = tasksControl({ placeLeave, onGoHome: () => routed().go(SHELL_AT.PLACES) });
 
     return createElement(
@@ -690,7 +662,6 @@ test("a window opening on the sign-in screen leaves its first usable screen unti
     });
 
     act(() => root?.render(withQueryClient(underRouter(overListedTasks(tasks, shell)))));
-    // The list's first read lands, as it would once the reader signs in.
     endWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
     act(() => root?.unmount());
   };
@@ -702,7 +673,6 @@ test("a window opening on the sign-in screen leaves its first usable screen unti
   assert.deepEqual(timed, [PANEL_SPAN.WINDOW_FIRST_USABLE]);
 });
 
-/** Lets every promise settled so far run its continuations. */
 async function settle(): Promise<void> {
   await act(async () => {
     for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
@@ -711,13 +681,11 @@ async function settle(): Promise<void> {
 
 test("⌘/ is offered in a browser, where its own chords are listed, and opens Keyboard shortcuts in one step", async () => {
   handCapabilities(DESKTOP_CAPABILITIES.filter((each) => each !== HOST_CAPABILITY.DESKTOP_APP));
-  // Note that a command is asked once, so the document it is offered by is in the client from the first frame.
   await writeHandedAppState();
   const tabs: PanelTab[] = [];
   mount(false, {}, PANEL_TAB.TASKS, (tab) => tabs.push(tab));
   await settle();
   assert.equal(runAppCommand(APP_COMMAND.KEYBOARD_SHORTCUTS), true);
-  // Note that choosing the page is what opens Settings on it, so no tab change makes a second step before it.
   assert.deepEqual(tabs, []);
 });
 
@@ -738,7 +706,6 @@ test("New task, by its chord or the sidebar's glyph, which stands at the app's h
   );
   const byRow = card() !== null;
 
-  // Note that leaving would stand the window's state, a task or Home, behind the card in the Inbox's place.
   assert.deepEqual([byChord, byRow, tabs], [true, true, []]);
   act(() => root?.unmount());
 
@@ -765,7 +732,6 @@ test("the Tasks row pressed while the Board stands leaves nothing, the Board bei
   act(() => row.click());
   await settle();
 
-  // Note that leaving would stand the window's state over the Board, which opening the Board standing does not undo.
   assert.deepEqual([tabs, history.location.pathname, history.length], [[], SHELL_AT.BOARD, before]);
 });
 
@@ -792,7 +758,6 @@ test("the sidebar offers no Issues row, with every experiment on, since Vespin k
   assert.equal(placeRow(page, "Issues"), undefined);
 });
 
-/** The shell in a narrow room, a phone's, over `overrides`, the sidebar patched as given. */
 async function mountNarrow(
   { at, held, ...overrides }: ShellOverrides,
   sidebarPatch: Partial<SidebarCollapse> = {},
@@ -827,12 +792,10 @@ async function mountNarrow(
   return container;
 }
 
-/** The places bar's items by their words, where the bar stands. */
 function barItems(page: HTMLElement): HTMLButtonElement[] {
   return [...page.querySelectorAll<HTMLButtonElement>('nav[aria-label="Places"] button')];
 }
 
-/** What a bar item is named: its words, or its label where it is a glyph alone, as New task is. */
 function barName(item: HTMLButtonElement): string {
   return item.getAttribute("aria-label") ?? item.textContent ?? "";
 }
@@ -910,9 +873,7 @@ test("on a phone the places bar stands over the Tasks page though the task left 
   ]);
 });
 
-/** What a reader hears an item named: its words, less what is drawn for the eye alone. */
 function spokenName(item: HTMLElement): string {
-  // Note that a name given outright is what a reader hears, over the words drawn.
   const named = item.getAttribute("aria-label");
 
   if (named !== null) return named;
@@ -925,7 +886,6 @@ function spokenName(item: HTMLElement): string {
 }
 
 test("on a phone the bar's Inbox wears the count of what the Inbox's view lists, named in the sidebar's words, and none at zero", async () => {
-  // Note that the account's feed holds the three open questions, which Open, the view a fresh profile shows, lists.
   window.localStorage.clear();
 
   const asks: readonly InboxItem[] = ["q-1", "q-2", "q-3"].map((id) => ({
@@ -1077,7 +1037,6 @@ test("while the Automations pages are still loading their frame stands the list 
   act(() => root?.unmount());
   document.body.innerHTML = "";
 
-  // Note that the window's state has landed in the test's Query client, so Automations opens within one render, before their chunk can.
   const page = mount(
     false,
     { workspaces: [ACME], workspace: ACME, at: SHELL_AT.AUTOMATIONS },
@@ -1086,7 +1045,6 @@ test("while the Automations pages are still loading their frame stands the list 
     {},
   );
 
-  // The router goes to the pages, whose frame stands while their chunk is read.
   await act(async () => {
     await Promise.resolve();
   });
@@ -1106,12 +1064,10 @@ test("while the Automations pages are still loading their frame stands the list 
 test("while a version history's chunk is still loading, its Back row and Escape leave the history for its task in its step, with no step behind it, as they do once it stands, and on a phone its list stands headed as it will be, by the way out and its title", async () => {
   const closed: string[] = [];
   const history = { ...tasksControl().history, open: true };
-  // The history's chunk is held on its way for the whole case, so its frame stands by construction rather than by timing.
   routed().router.routesById["/version-history"].lazy(() => Promise.withResolvers<never>().promise);
   handState({});
   const page = mount(false, { history, leave: () => closed.push("closed") });
   const { history: entries } = routed().router;
-  // The router goes to the history, whose frame stands while its chunk is read.
   await act(async () => {
     await Promise.resolve();
   });
@@ -1138,7 +1094,6 @@ test("while a version history's chunk is still loading, its Back row and Escape 
   assert.deepEqual(closed, [], "rather than a step after it");
   act(() => root?.unmount());
 
-  // Note that the chunk is still on its way, so the phone's frame stands once the router is back on the history.
   const phone = await mountLoadingNarrow(
     PANEL_TAB.TASKS,
     { history: { ...history, listed: true } },
@@ -1175,7 +1130,6 @@ test("the Automations page stands in the plan's place, titled for the listed wor
   assert.deepEqual(closed, [], "nothing closes it");
 });
 
-/** Every place in the window the developer can stand, as the shell is handed it. */
 const PLACE = {
   HOME: "the workspace's root",
   OTHER_TASK: "another plan",
@@ -1190,10 +1144,8 @@ const PLACE = {
 
 type Place = (typeof PLACE)[keyof typeof PLACE];
 
-/** A draft agent's tab, which the column shows beside a panel. */
 const DRAFT_TAB = draftTab("draft");
 
-/** The tab and the tasks' state that stand the window in a place. */
 function placed(place: Place) {
   const control = tasksControl();
 
@@ -1209,11 +1161,9 @@ function placed(place: Place) {
     [PLACE.AGENT_PAGE]: { agentView: { ...control.agentView, agentId: "agent-page-1" } },
     [PLACE.PERSON_PAGE]: {},
     [PLACE.AUTOMATIONS]: {},
-    // Note that the panel fills the window over an agent's tab, since the task's details take its room.
     [PLACE.SIDE_PANEL_FULL_SCREEN]: {
       ...onTask,
       mainTabs: { ...control.mainTabs, tabs: [MAIN_TAB.OVERVIEW, DRAFT_TAB], tab: DRAFT_TAB },
-      // The panel fills the window on a File tab of the plan.
       sidePanel: {
         ...control.sidePanel,
         open: true,
@@ -1235,13 +1185,11 @@ function placed(place: Place) {
   };
 }
 
-/** The shell standing in a place. */
 function PlacedShell({
   place,
   patch,
 }: {
   place: Place;
-  /** What the tasks' state holds beyond the place's own. */
   patch?: Partial<TasksControl>;
 }): React.JSX.Element {
   const placedIn = placed(place);
@@ -1284,10 +1232,8 @@ function PlacedShell({
   });
 }
 
-/** Every act the window sent over the bridge, by kind, in order. */
 let sentActs: string[] = [];
 
-/** The port kinds this window's fake refuses rather than answers with nothing. */
 const REFUSED_ON_PORT: readonly string[] = Object.values({
   ...ACCOUNT_ACT_KIND,
   ...AGENT_ACT_KIND,
@@ -1300,12 +1246,6 @@ const REFUSED_ON_PORT: readonly string[] = Object.values({
   ...WINDOW_SURFACE_ACT_KIND,
 }).filter((kind) => kind !== AGENT_ACT_KIND.AGENTS_SHOWN);
 
-/**
- * The bridge as the window meets it, every act written down, and the chunks
- * of Settings and of the pages drawn on demand
- * (`pages-on-demand.ts`) already loaded, as each is once it has opened once,
- * so each stands within a settle.
- */
 async function handBridge(experiments: ExperimentChoices = {}): Promise<void> {
   await Promise.all([
     import("./desktop-settings.js"),
@@ -1321,7 +1261,6 @@ async function handBridge(experiments: ExperimentChoices = {}): Promise<void> {
   fakeActPortAnswering((request) => {
     sentActs.push(request.kind);
 
-    // A read of the account's automations, integrations, or its coding agents, or their Inbox, an account or settings act, a task kind, and the platform's updater, Browser tab, and window acts are refused.
     if (REFUSED_ON_PORT.includes(request.kind)) return Promise.reject(refusedOnPort("Not here."));
 
     return Promise.resolve(undefined);
@@ -1330,7 +1269,6 @@ async function handBridge(experiments: ExperimentChoices = {}): Promise<void> {
 
 const PLACES = Object.values(PLACE);
 
-/** Where the router stands for a place it draws, Settings, a task, an agent's page, and a version history; none for Home, under the places the shell's props say. */
 function routedAt(place: Place): string | undefined {
   if (place === PLACE.SETTINGS) return SHELL_AT.SETTINGS;
 
@@ -1368,7 +1306,6 @@ test("the side panel's toggle stands beside a task's agents, and neither over th
 
   assert.deepEqual(toggled, {
     [PLACE.HOME]: false,
-    // Note that the task stands on its details.
     [PLACE.OTHER_TASK]: false,
     [PLACE.INBOX]: false,
     [PLACE.AGENT_PAGE]: false,
@@ -1475,15 +1412,12 @@ test("⌘F opens a find over every page that stands in the window, and Settings 
   }
 
   assert.deepEqual(found, {
-    // Note that the root opens on the Chief of Staff's page, whose chat finds in itself once it lands.
     [PLACE.HOME]: false,
     [PLACE.OTHER_TASK]: true,
     [PLACE.INBOX]: true,
-    // Note that an agent's page only opens its agent on its task, so it holds nothing to find.
     [PLACE.AGENT_PAGE]: false,
     [PLACE.PERSON_PAGE]: true,
     [PLACE.AUTOMATIONS]: true,
-    // Note that the panel filling the window holds the keys, and finds in the tab it shows.
     [PLACE.SIDE_PANEL_FULL_SCREEN]: true,
     [PLACE.SETTINGS]: false,
     [PLACE.VERSION_HISTORY]: true,
@@ -1533,7 +1467,6 @@ test("a plan's chip in a description's version history hangs the plan's card, as
 test("⌘K's Admin opens the Admin place for an admin alone, and is offered nothing for anyone else", async () => {
   const listed = { workspaces: [ACME], workspace: ACME };
   handState({}, { access: { admin: false } });
-  // Note that a command is asked once, so the document it is offered by is in the client from the first frame.
   await writeHandedAppState();
   mount(false, listed);
   await settle();
@@ -1582,7 +1515,6 @@ test("Admin stands in the plan's place beside the sidebar, no row of it marked, 
   assert.deepEqual(tabs, [], "by its navigation alone, as the Board's row does");
 });
 
-/** The offline status in the title bar beside the traffic lights, if one stands. */
 function titleBarOffline(page: HTMLElement): Element | null {
   return page.querySelector('.title-bar-controls .offline-mark[aria-label="Offline"]');
 }
@@ -1601,7 +1533,6 @@ test("with the sidebar folded, the Mac offline says so in the title bar beside N
   await vi.waitFor(() => assert.equal(titleBarOffline(online) === null, true));
 });
 
-/** What a strip right under a phone's header says, if one stands there. */
 function stripUnderPhoneHead(page: HTMLElement): string | undefined {
   const under = page.querySelector('header.ui-toolbar[data-look="phone"]')?.nextElementSibling;
 
@@ -1752,7 +1683,6 @@ test("on a phone an open task, which draws no sidebar toggle, still answers the 
   assert.equal(toggled, 1);
 });
 
-/** A finger's swipe from `from` to `to` across the screen, at the height of the page's middle. */
 function fingerSwipe(target: HTMLElement, from: number, to: number, pointerType = "touch"): void {
   const at = (type: string, x: number) =>
     new PointerEvent(type, {
@@ -1831,7 +1761,6 @@ test("on a phone no page draws the title bar's controls over its own head, an In
 
 test("a find on the Tasks page stands as it was after a visit to Admin over it", async () => {
   handState({}, { access: { admin: true } });
-  // The Tasks page is a chunk of its own, read the first time it is drawn.
   await import("./tasks-page.js");
   const container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -1846,7 +1775,6 @@ test("a find on the Tasks page stands as it was after a visit to Admin over it",
     return createElement(DesktopShell, shellProps(tasks, PANEL_TAB.TASKS, ignore, {}));
   }
 
-  // The Board is the router's place, which the window stands at before Admin and comes back to after it.
   act(() => root?.render(withQueryClient(underRouter(createElement(Shell), SHELL_AT.BOARD))));
   await act(() => routed().settled());
   await settle();
@@ -1859,7 +1787,6 @@ test("a find on the Tasks page stands as it was after a visit to Admin over it",
 
   const input = field();
   assert.ok(input, "the find bar stands");
-  // Note that the value goes in through the prototype's setter, because React tracks the field's own.
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "auth");
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1874,7 +1801,6 @@ test("a find on the Tasks page stands as it was after a visit to Admin over it",
   assert.equal(field()?.value, "auth", "the find stands as it was");
 });
 
-/** Whether a reader is shown `element`: nothing over it hides it, as a box drawn with `display: none` is hidden from the screen and the accessibility tree alike. */
 function shownToReader(element: Element): boolean {
   for (let at: Element | null = element; at !== null; at = at.parentElement) {
     if (at.hasAttribute("hidden") || getComputedStyle(at).display === "none") return false;
@@ -1894,7 +1820,6 @@ test("the Inbox left stays drawn, hidden from a reader, and comes back as it sto
     return createElement(DesktopShell, shellProps(tasks, PANEL_TAB.TASKS, ignore, {}));
   }
 
-  // The Inbox and the Board are the router's places, which the window moves to as each opens and off as it is left.
   const stand = async (open: { inbox: boolean; board: boolean }) => {
     act(() => {
       routed().go(open.board ? SHELL_AT.BOARD : open.inbox ? SHELL_AT.INBOX : SHELL_AT.PLACES);
@@ -1910,7 +1835,6 @@ test("the Inbox left stays drawn, hidden from a reader, and comes back as it sto
 
   const input = search();
   assert.ok(input, "the Inbox's search stands");
-  // Note that the value goes in through the prototype's setter, because React tracks the field's own.
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "zzz");
     input.dispatchEvent(new Event("input", { bubbles: true }));

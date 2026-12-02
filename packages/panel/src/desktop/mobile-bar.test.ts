@@ -6,11 +6,6 @@ import { SHELL_ROOM } from "../shell-room.js";
 import { tasksControl } from "../testing/tasks-control.js";
 import { mobileBarShown } from "./mobile-bar.js";
 
-/**
- * mobile-bar.test.ts -- a phone's bar stands over the Inbox's list, and
- * gives the whole screen to an item chosen over it.
- */
-
 const CHOSEN = { taskId: "task-1", itemId: "item-1" } as const;
 
 test.each([

@@ -71,6 +71,7 @@
         "paths": [
           "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/compose.yaml",
+          "apps/mobile/maestro/description-blank.yaml",
           "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
@@ -133,6 +134,18 @@
     {
       "paths": ["apps/mobile/scripts/simulator-screenshots.sh", "apps/mobile/maestro/warm/"],
       "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
+    },
+    {
+      "paths": ["apps/mobile/src/app/_layout.tsx", "apps/mobile/src/app/(app)/_layout.tsx"],
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "sidebar",
+        "setup",
+        "share-page",
+        "sign-in"
+      ]
     },
     {
       "paths": [
@@ -621,7 +634,8 @@
         "navigation",
         "transcript-open",
         "share-page",
-        "parent-row-menu"
+        "parent-row-menu",
+        "description-blank"
       ]
     },
     {

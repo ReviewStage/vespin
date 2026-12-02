@@ -1,54 +1,21 @@
-/**
- * preview-relay.ts -- the relay a shared port is served through in its sandbox: a small Node server that passes each request on to the port on the sandbox's loopback, its Host header turned to `localhost`, and that brings the port's server back after the sandbox wakes.
- *
- * A dev server often answers only the hosts it was told of: Vite refuses
- * any other with "Blocked request. This host is not allowed", and a shared
- * port's preview reaches the sandbox at its route on Vercel's sandbox domain.
- * Every such server answers `localhost`, so the route goes to this relay
- * instead of the port itself, and the relay hands the port each request as
- * if it came from the sandbox's own loopback, a WebSocket's upgrade among
- * them. It runs detached, as root, for as long as the share stands, one at a
- * time, found again by the marker its command line carries.
- *
- * A stopped sandbox keeps its drive and nothing else, so its dev server is
- * gone when it wakes, made again from the image on that drive. When a port
- * is shared, the relay records how the server on it was started, in a file
- * on the agent's own drive beside the checkout's record (`RECORD_PATH`): the
- * command the agent's shell ran (the listener's ancestor whose parent is a
- * shell, or the listener itself where no shell stands above it), its folder, its user, and its `PATH` and `HOME`, never the rest of
- * its environment, which may carry credentials. When a preview wakes the
- * sandbox, the relay is started from that record instead: it runs the
- * command again where nothing listens on the port, and answers 503 with
- * `STARTING_HEADER` until the server takes connections. A server that stops
- * while the sandbox runs is never started again: the relay answers
- * `NOT_RUNNING_HEADER` for it instead.
- */
-
 import type { CommandAsk, DetachedCommandAsk } from "@repo/sandbox";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 
-/** What marks the relay's process, so a new share or a stop ends the one before. */
 const RELAY_MARKER = "vespin-preview-relay";
 
-/** How far above the shared port its relay listens: the shared port is below it, the relay at or past it. */
 const RELAY_OFFSET = 32_768;
 
-/** Where the shared port and how its server was started are kept: in our state folder on the agent's own drive, which a sandbox made again mounts. */
 const RECORD_PATH = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}/preview.json`;
 
-/** How the relay is started: recording the server on the port at a share, or bringing it back from the record at a wake. */
 const RELAY_MODE = { RECORD: "record", RESTORE: "restore" } as const;
 
 type RelayMode = (typeof RELAY_MODE)[keyof typeof RELAY_MODE];
 
-/** The response header the relay answers with while a server it started again after a wake is still coming up. */
 export const STARTING_HEADER = "x-vespin-preview-starting";
 
-/** The response header the relay answers with where nothing listens on the shared port and it started nothing: the server stopped while the sandbox ran. */
 export const NOT_RUNNING_HEADER = "x-vespin-preview-not-running";
 
-/** The relay as Node runs it, its arguments the marker, the mode, the record's path, and, when recording, the port. */
 const RELAY_SOURCE = `"use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -152,45 +119,34 @@ server.on("upgrade", (req, socket, head) => {
 server.listen(port + ${RELAY_OFFSET}, "0.0.0.0");
 `;
 
-/** A command run as root, which the relay's process and its record need. */
 function asRoot(command: string, args: readonly string[]): CommandAsk {
   return { command: "sudo", args: ["-n", command, ...args] };
 }
 
-/** The relay started in a mode, detached, as root. */
 function relay(mode: RelayMode, port?: number): DetachedCommandAsk {
   const args = ["-e", RELAY_SOURCE, RELAY_MARKER, mode, RECORD_PATH];
 
   return { command: "node", args: port === undefined ? args : [...args, String(port)], sudo: true };
 }
 
-/** The port a shared port's relay listens on, which its route serves. */
 export function relayPortOf(port: number): number {
   return port + RELAY_OFFSET;
 }
 
-/** The shared port a route's port stands for: the relay's port taken back, or the port itself for a route opened before the relay. */
 export function sharedPortOf(routePort: number): number {
   return routePort >= RELAY_OFFSET ? routePort - RELAY_OFFSET : routePort;
 }
 
-/** Whether a port can be shared through a relay, whose port must be one a socket can take. */
 export function relayable(port: number): boolean {
   return port < RELAY_OFFSET;
 }
 
-/** Ends whatever relay a share before left running; a sandbox with none ends nothing. */
-// Note that the pattern brackets its first letter, so it never matches a shell that runs pkill with it.
 export const STOP_RELAY = asRoot("pkill", ["-f", `[${RELAY_MARKER[0]}]${RELAY_MARKER.slice(1)}`]);
 
-/** Forgets the record, so a share stopped on purpose never comes back on a wake. */
 export const FORGET_RECORD = asRoot("rm", ["-f", RECORD_PATH]);
 
-/** Reads the record, whose `port` is the port shared before the sandbox stopped; empty where none was. */
 export const READ_RECORD = asRoot("cat", [RECORD_PATH]);
 
-/** Starts the relay for the port as it is shared, recording how the server on it was started. */
 export const recordingRelay = (port: number) => relay(RELAY_MODE.RECORD, port);
 
-/** Starts the relay from the record as a preview wakes the sandbox, starting the server again where none listens. */
 export const restoringRelay = () => relay(RELAY_MODE.RESTORE);

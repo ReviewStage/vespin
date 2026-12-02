@@ -1,4 +1,3 @@
-/** renderer-revival.test.ts -- a panel window is shown on its page's first frame, and a renderer that dies is stood back up after a pause, a bounded number of times before a load succeeds. */
 import { EventEmitter } from "node:events";
 import type { RunMode } from "@repo/host";
 import type { BaseWindow, MessageBoxOptions, WebContents } from "electron";
@@ -6,25 +5,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { PanelManager, type PanelSystem } from "./panel-manager";
 import { STAND_IN_DISPLAY } from "./stand-in-display";
 
-/**
- * What a window does once its renderer dies or its page fails to load: the
- * panel loads its page again after a pause, and past the bound with no load
- * finished between, it asks whether to reload once more.
- *
- * Note that Electron's doors are stood in for, because they are the
- * operating system's (its windows, its renderers, its sheets) and answer
- * nothing outside an Electron process, and that the pause is waited out on a
- * fake timer, since it is a plain `setTimeout`.
- */
-
 const windows: FakeBrowserWindow[] = [];
 
 type Sheets = { answers: number[]; shownOn: (BaseWindow | MessageBoxOptions)[] };
 
-/** The answers the next sheets give, by button, and the windows each was shown on. */
 const sheets: Sheets = { answers: [], shownOn: [] };
 
-/** Whether a quit asked for tears the launch down, or a live call holds it; and whether it was asked. */
 const quit = { goes: true, asked: false, tearingDown: false };
 
 class FakeWebContents extends EventEmitter {
@@ -35,7 +21,6 @@ class FakeWebContents extends EventEmitter {
 
 class FakeBrowserWindow extends EventEmitter {
   readonly webContents = new FakeWebContents();
-  /** How many times a page was loaded into the window. */
   loads = 0;
   shown = false;
   destroyed = false;
@@ -60,14 +45,8 @@ class FakeBrowserWindow extends EventEmitter {
   };
 }
 
-/**
- * Electron's window class, stood in for by the fake above. Note that it is
- * held as unknown, because the fake answers only the part of a
- * `BrowserWindow` the panel calls, which no type short of Electron's own names.
- */
 const STAND_IN_WINDOW: unknown = FakeBrowserWindow;
 
-/** Electron as the panel meets it: these windows, one display, a quit, and sheets answered from `sheets`. */
 // SAFETY: the panel reaches only these members of Electron, each stood in for here.
 const SYSTEM: PanelSystem = {
   BrowserWindow: STAND_IN_WINDOW as PanelSystem["BrowserWindow"],
@@ -100,10 +79,8 @@ const RUN_MODE: RunMode = {
   sendsNetwork: false,
 };
 
-/** Longer than the pause before a revival. */
 const PAST_THE_PAUSE_MS = 5_000;
 
-/** The panel's one window, its first page drawn, and every reason its renderer was reported gone. */
 function drawnPanel() {
   const gone: string[] = [];
 
@@ -128,7 +105,6 @@ function drawnPanel() {
   return { window, gone, panels };
 }
 
-/** The renderer behind `window` crashes. */
 function crash(window: FakeBrowserWindow): void {
   window.webContents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 1 });
 }
@@ -233,7 +209,6 @@ test("past the bound the panel stops reloading and asks, and Reload loads it onc
   expect(gone.at(-1)).toBe(
     "The panel renderer went (crashed). It stopped reloading, so the developer was asked.",
   );
-  // Reload was answered: the page loads at once, and the count starts over.
   expect(window.loads).toBe(5);
 
   for (let death = 0; death < 3; death += 1) {
@@ -244,7 +219,6 @@ test("past the bound the panel stops reloading and asks, and Reload loads it onc
   expect(window.loads).toBe(8);
 });
 
-/** Crashes the panel's renderer past the bound and lets the sheet answer `answer`. */
 async function crashPastTheBound(window: FakeBrowserWindow, answer: number) {
   sheets.answers.push(answer);
 
