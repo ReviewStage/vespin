@@ -40,12 +40,7 @@ import {
 } from "effect";
 import type { AppTranscript, AppTranscriptNewestRead, AppTranscriptRead } from "./app-state.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
-import {
-  HELD_KEPT_CHARACTERS_EACH,
-  type HeldKept,
-  type HeldKeptStore,
-  keptHeld,
-} from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import type { HeldAnswers } from "./live-collection.js";
 import {
   decodedLiveRows,
@@ -542,31 +537,21 @@ function toldTranscript(
 /** How many agents' own transcripts keep their newest messages across a launch, the oldest opened let go first. */
 const KEPT_TRANSCRIPTS = 40;
 
-/** How much of a kept answer's room its messages may take, past which the oldest are left out, leaving the rest for the answer around them. */
-const KEPT_MESSAGES_CHARACTERS = HELD_KEPT_CHARACTERS_EACH - 4 * 1024;
-
 /**
- * What an agent's own transcript keeps across a launch: its newest messages
- * that fit a kept answer's room, newest first counted, never its cursor, its
- * word on the agent, or the messages on their way, which the local database
- * keeps apart. Note that each message is measured alone, from the newest
- * back, so a transcript past the room costs the JSON of what is kept and no
- * more.
+ * What an agent's own transcript keeps across a launch: its newest page
+ * whole, as many of its newest messages as the service's newest page
+ * carries (`AGENT_BOUNDS.NEWEST_PAGE`), never its cursor, its word on the
+ * agent, or the messages on their way, which the local database keeps apart.
+ * Note that it keeps no fewer than that page, because the newest page read
+ * on the next launch replaces the kept window whole (`toldTranscript`), and
+ * a window holding fewer would have the page draw older messages, and the
+ * work a Manager's chat folds over them, above what was drawn; and that a
+ * page past a kept answer's room is kept not at all
+ * (`HELD_KEPT_CHARACTERS_EACH`), so a launch then draws the page whole as it
+ * lands rather than part of it first.
  */
 function keptMessages({ messages }: AppTranscript): AgentOlderAnswer {
-  let room = KEPT_MESSAGES_CHARACTERS;
-  let from = messages.length;
-
-  while (from > 0) {
-    const message = messages[from - 1];
-    const size = message === undefined ? 0 : JSON.stringify(message).length;
-
-    if (size > room) break;
-    room -= size;
-    from -= 1;
-  }
-
-  return { messages: messages.slice(from) };
+  return { messages: messages.slice(-AGENT_BOUNDS.NEWEST_PAGE) };
 }
 
 /**

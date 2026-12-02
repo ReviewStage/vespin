@@ -2784,6 +2784,49 @@ it.effect(
 );
 
 it.effect(
+  "an agent's transcript whose newest page outgrows a kept answer's room keeps none of it, so the next launch never draws part of the page the service then answers whole",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      // A newest page of 50 messages of 6,000 characters each, past a kept answer's room of 256 KiB.
+      const page = newestPage("50:0", "", "1");
+
+      const long = {
+        ...page,
+        messages: Array.from({ length: 50 }, (_, at) => ({
+          id: `m-${at + 1}:0`,
+          role: "assistant" as const,
+          parts: [{ type: "text" as const, text: "w".repeat(6_000) }],
+        })),
+      };
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest(long);
+      before.pageNow(pageNow("50:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      after.sealTranscript(LIVE_ANSWERED);
+      after.pageNewest(OFFLINE);
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      assert.equal(opened(after)?.rows?.messages.length ?? 0, 0);
+      assert.equal(opened(after)?.kept, undefined);
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
   "an agent's transcript the account no longer reaches lets go of what the device kept of it, even as its window lets it go, so the next launch draws nothing of it",
   () =>
     Effect.gen(function* () {
