@@ -3,8 +3,7 @@
  *
  * A read is declared once in features, which can name no table, and bound
  * once here, in its own file under `reads/`, which holds its statements and
- * its binding and nothing else. The registry (`../sync/live-queries.ts`)
- * holds every binding, and one handler answers every bound read
+ * its binding and nothing else. One handler answers every bound read
  * (`answerBoundRead`, `live-procedures.ts`): the caller admitted, the params
  * bound, the parts sealed as the read's mode answers them, and the fields
  * beside them read.
@@ -385,30 +384,6 @@ export interface BoundLiveRead<
   readonly delta?: BoundDelta<Read>;
 }
 
-/** Any bound read, as the registry holds it and its tests read it: what Sync wakes it on and its statements, whatever its declaration names. */
-export interface AnyBoundRead {
-  readonly declaration: AnyLiveRead;
-  readonly name: LiveReadName;
-  readonly params: readonly string[];
-  readonly reads: readonly SyncTable[];
-  topics(params: Readonly<Record<string, string>>): LiveTopics;
-  statements(
-    params: Readonly<Record<string, string>>,
-    past?: string,
-  ): Option.Option<Readonly<Record<string, LiveStatement>>>;
-  readonly cursor?: {
-    standing(
-      params: Readonly<Record<string, string>>,
-    ): Effect.Effect<LiveCursorStanding, StoreFailure, DatabaseServices>;
-  };
-  readonly delta?: {
-    statements(
-      params: Readonly<Record<string, string>>,
-      moved: SyncMoved,
-    ): Option.Option<Readonly<Record<string, LiveStatement>>>;
-  };
-}
-
 /** Every part's statement built, or none where one can't be. */
 function allBuilt<Read extends AnyLiveRead>(
   statements: PartStatements<Read>,
@@ -517,18 +492,4 @@ function boundDelta<Read extends AnyLiveRead>(
           },
         }),
   };
-}
-
-/** The bound reads by the name each answers. Fails where two bind one read. */
-export function liveReadRegistry(
-  reads: readonly AnyBoundRead[],
-): ReadonlyMap<LiveReadName, AnyBoundRead> {
-  const registry = new Map<LiveReadName, AnyBoundRead>();
-
-  for (const read of reads) {
-    if (registry.has(read.name)) throw new Error(`the live read ${read.name} is bound twice`);
-    registry.set(read.name, read);
-  }
-
-  return registry;
 }

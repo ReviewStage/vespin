@@ -44,7 +44,7 @@ import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
  * (`agentSandboxName`), or a UUID for a legacy one opened before
  * `getOrCreate` (`legacySandboxOf`).
  */
-export const SANDBOX_NAME = "agent-sandbox-";
+const SANDBOX_NAME = "agent-sandbox-";
 
 /**
  * The tag a sandbox we open carries beside its session's: the agent it was

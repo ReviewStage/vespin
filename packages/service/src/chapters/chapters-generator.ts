@@ -166,12 +166,12 @@ const answerChapterSchema = Schema.Struct({
 type AnswerChapter = typeof answerChapterSchema.Type;
 
 /** The one-pass answer: the chapters in reading order. */
-export const chaptersAnswerSchema = Schema.Struct({
+const chaptersAnswerSchema = Schema.Struct({
   chapters: Schema.Array(answerChapterSchema),
 });
 
 /** The repair's answer: where each left-out hunk goes, an existing chapter by its number with the risk it earns, or a new chapter. */
-export const repairAnswerSchema = Schema.Struct({
+const repairAnswerSchema = Schema.Struct({
   placements: describeWire(
     Schema.Array(
       Schema.Struct({

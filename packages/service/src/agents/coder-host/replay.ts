@@ -130,7 +130,7 @@ import { CURSOR_START } from "./transcript.js";
  * new agent to the default branch.
  */
 
-export const REPLAY_BOUNDS = {
+const REPLAY_BOUNDS = {
   /** The most characters of a step's one-line summary drawn from words; the step's words themselves are replayed whole. */
   SUMMARY_CHARS: 160,
   /** The most rows of the source's transcript read, the newest at or before where it is cut, besides its brief, and the most read after a fork's cut for the files it edited. */

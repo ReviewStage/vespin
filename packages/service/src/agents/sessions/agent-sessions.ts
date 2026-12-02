@@ -128,7 +128,7 @@ const SessionFailedSchema = EffectSchema.Struct({
   runtimeRefusal: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(RUNTIME_REFUSAL))),
 });
 
-export type SessionFailed = typeof SessionFailedSchema.Type;
+type SessionFailed = typeof SessionFailedSchema.Type;
 
 type SessionOpened =
   | { readonly outcome: typeof SESSION_SEND_OUTCOME.ACCEPTED; readonly sessionId: string }

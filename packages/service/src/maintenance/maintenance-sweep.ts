@@ -105,7 +105,7 @@ interface MaintenanceSweepAnswer {
 }
 
 /** What a sweep that failed answers in its place: the failure is logged, and the other sweeps run on. */
-export const SWEEP_FAILED = { failed: true } as const;
+const SWEEP_FAILED = { failed: true } as const;
 
 type Swept<A> = A | typeof SWEEP_FAILED;
 

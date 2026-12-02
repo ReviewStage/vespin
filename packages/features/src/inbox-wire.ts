@@ -1374,7 +1374,7 @@ export const inboxAnsweredSchema = EffectSchema.Struct({
 });
 
 /** How the developer's answer opens, in the message that hands it to the agent. */
-export const INBOX_ANSWER_LEAD = "Thread answer";
+const INBOX_ANSWER_LEAD = "Thread answer";
 
 /**
  * A member's close of one item without an answer: the revision they were
@@ -1626,7 +1626,7 @@ export type InboxReadAllRequest = typeof inboxReadAllRequestSchema.Type;
 export const inboxReadAllSchema = EffectSchema.Struct({ marked: countedNumber, ...writtenIn });
 
 /** How a member's message on an item's thread opens, in the message that hands it to the agent. */
-export const INBOX_MESSAGE_LEAD = "Thread message";
+const INBOX_MESSAGE_LEAD = "Thread message";
 
 /**
  * The message a member's message on an item's thread reaches the agent as:

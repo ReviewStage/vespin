@@ -65,7 +65,7 @@ import { readEither } from "@repo/wire/effect";
 import { Result, Schema, Stream } from "effect";
 
 /** GPT-Live's server events the loop reads; every other one passes it by. */
-export const LIVE_SERVER_EVENT = {
+const LIVE_SERVER_EVENT = {
   INPUT_TRANSCRIPT_DELTA: "session.input_transcript.delta",
   OUTPUT_TRANSCRIPT_DELTA: "session.output_transcript.delta",
   DELEGATION_CREATED: "session.delegation.created",
@@ -75,7 +75,7 @@ export const LIVE_SERVER_EVENT = {
 } as const;
 
 /** GPT-Live's client events the loop answers with. */
-export const LIVE_CLIENT_EVENT = {
+const LIVE_CLIENT_EVENT = {
   /** Context the voice may use later without saying it on arrival. */
   THINKING_APPEND: "session.thinking.append",
   /** Context the voice says aloud, in its own words. */

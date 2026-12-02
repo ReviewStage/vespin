@@ -33,7 +33,7 @@ import { HOSTED_REFUSAL, hostedNotFoundRoute, hostedRefusing } from "../http/htt
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 
 /** The variables the app is named from; a blank value is absent. */
-export const APPLE_APP_ENVIRONMENT = {
+const APPLE_APP_ENVIRONMENT = {
   /** The Apple Developer Team ID the app is signed under, which every app ID begins with. */
   TEAM_ID: "APPLE_TEAM_ID",
   /** The app's bundle ID, where a deployment names one other than the app's own. */
@@ -41,7 +41,7 @@ export const APPLE_APP_ENVIRONMENT = {
 } as const;
 
 /** The app's own bundle ID, which every deployment names unless it sets another. */
-export const IOS_BUNDLE_ID_DEFAULT = "dev.vespin.ios";
+const IOS_BUNDLE_ID_DEFAULT = "dev.vespin.ios";
 
 /** Where the document stands: the well-known path Apple reads, and the route the web service rewrites it onto. */
 export const APPLE_APP_SITE_ASSOCIATION = {

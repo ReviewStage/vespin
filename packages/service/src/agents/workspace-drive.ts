@@ -181,7 +181,7 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
 }
 
 /** A fill that ran past `WORKSPACE_DRIVE.DEADLINE` and stopped itself, its drive released with what landed before it. */
-export class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
+class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
   readonly workspaceId: string;
 }> {
   override get message(): string {

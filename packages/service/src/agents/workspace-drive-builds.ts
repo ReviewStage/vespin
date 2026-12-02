@@ -144,7 +144,7 @@ const filledWith = (workspaceId: string, missing: readonly string[]) =>
  * another fill holds the drive. `sessionsFor` is the sessions the boots'
  * machines are booted through, the routed ones in a function.
  */
-export const consumeWorkspaceDriveBuild = (
+const consumeWorkspaceDriveBuild = (
   workspaceId: string,
   sessionsFor: QueueSessions = routedSessions,
 ): Effect.Effect<QueueAnswer, unknown, WorkspaceDriveBuildServices> =>
@@ -294,7 +294,7 @@ const inProcessPublish = (
   });
 
 /** The builds one runtime publishes: delivered in this process by default, as a test or a local run has them. */
-export const WorkspaceDriveBuilds = Context.Reference<WorkspaceDriveBuildsService>(
+const WorkspaceDriveBuilds = Context.Reference<WorkspaceDriveBuildsService>(
   "@repo/service/WorkspaceDriveBuilds",
   { defaultValue: () => ({ publish: inProcessPublish }) },
 );

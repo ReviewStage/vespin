@@ -39,7 +39,7 @@ import type { CdpSession } from "./browser-cdp.js";
  * opened, and moves its row onto the new target. A tab the browser already
  * holds is left as it is.
  */
-export function restoreBrowserTabs(
+function restoreBrowserTabs(
   conversationId: string,
   cdp: CdpSession,
 ): Effect.Effect<void, never, DatabaseServices> {

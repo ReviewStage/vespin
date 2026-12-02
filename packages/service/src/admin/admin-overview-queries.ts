@@ -670,7 +670,7 @@ const readMeaningfulRetention = /* @__PURE__ */ Effect.fn("web/readMeaningfulRet
  * once the database answered the probe; its runs are UTC days, so the trend
  * runs and the window start on a day's first instant.
  */
-export function readAdminOverviewSource(input: {
+function readAdminOverviewSource(input: {
   now: number;
   scope: AdminMetricsScope;
   windowDays: AdminMetricsWindow;

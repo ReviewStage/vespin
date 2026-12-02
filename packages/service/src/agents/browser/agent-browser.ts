@@ -475,17 +475,6 @@ function ownScope<A, E>(
   });
 }
 
-/**
- * The session whose sandbox an agent's browser runs in: a root session's own id, and a worker's root's, since a
- * worker works in its parent's sandbox and opens none of its own.
- */
-export function browserSessionOf(session: {
-  readonly id: string;
-  readonly parent?: { readonly rootSessionId: string } | undefined;
-}): string {
-  return session.parent?.rootSessionId ?? session.id;
-}
-
 /** The service over `Sandbox`, the PTY the sandbox serves, and the agents' image a sandbox is made again from. */
 export function agentBrowserOver(
   api: SandboxService,

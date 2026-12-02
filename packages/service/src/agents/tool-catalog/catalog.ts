@@ -241,7 +241,7 @@ import {
 } from "./gates.js";
 
 /** What a door answers: the tool's own result, the value the model is handed. */
-export type WorkspaceMcpToolResult = { readonly status?: string } & object;
+type WorkspaceMcpToolResult = { readonly status?: string } & object;
 
 /** What the doors run against, every one of which a web function's runtime provides. */
 export type WorkspaceMcpServices =
@@ -854,7 +854,7 @@ const REFUSED_STATUSES: ReadonlySet<string> = new Set([
 ]);
 
 /** Whether a door's answer is its refusal, which the server answers as a tool error the agent reads. */
-export function refusedByDoor(result: WorkspaceMcpToolResult): boolean {
+function refusedByDoor(result: WorkspaceMcpToolResult): boolean {
   const { status } = result;
 
   return (

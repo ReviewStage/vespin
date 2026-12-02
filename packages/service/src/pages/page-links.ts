@@ -47,7 +47,7 @@ import { text } from "../core.js";
 import { CRON_ENVIRONMENT } from "../maintenance/maintenance-bounds.js";
 
 /** The variables the sandbox is read from; a blank value is absent. */
-export const AGENT_PAGES_ENVIRONMENT = {
+const AGENT_PAGES_ENVIRONMENT = {
   /** The key every link is signed with, which only the service holds. */
   SECRET: "AGENT_PAGES_SECRET",
   /** The sandbox's own origin, which must be `PAGE_SANDBOX_ORIGIN`. */

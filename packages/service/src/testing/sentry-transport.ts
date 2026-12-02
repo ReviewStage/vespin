@@ -12,12 +12,7 @@
 
 import * as Sentry from "@sentry/effect";
 import { Effect, Layer, Predicate, Schema } from "effect";
-import {
-  type SentryOptions,
-  sentryLayer,
-  sentryOptions,
-  sentryReportingLayer,
-} from "../observability/sentry.js";
+import { type SentryOptions, sentryLayer, sentryOptions } from "../observability/sentry.js";
 
 /** A DSN on a reserved domain, which the recording transport never posts to. */
 const FIXTURE_SENTRY_DSN = "https://public@sentry.invalid/1";
@@ -198,24 +193,6 @@ export function recordingSentry(delivered?: () => Promise<void>): RecordingSentr
   const sent: SentItem[] = [];
 
   return recording(sent, sentryLayer(fixtureOptions(recordingTransport(sent, delivered))));
-}
-
-/**
- * Sentry as the retired runtime's root started it (Sentry's own agent
- * instrumentation, then the runtime's `sentryReportingLayer`) over the same
- * recording transport, so the AI SDK integration that start brings in
- * reports as it did in an agent's process.
- */
-export function recordingEveSentry(): RecordingSentry {
-  const sent: SentItem[] = [];
-  const options = fixtureOptions(recordingTransport(sent));
-
-  const started = Layer.merge(
-    Layer.effectDiscard(Effect.sync(() => Sentry.eveInstrumentation(options).setup())),
-    sentryReportingLayer,
-  );
-
-  return recording(sent, started);
 }
 
 /** The items of one type, in the order they were sent. */

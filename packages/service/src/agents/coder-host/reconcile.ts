@@ -550,7 +550,7 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
  * runner lease, which the next minute's sweep reaps past. Idempotent: a turn
  * already ended, or moved on since it was read, is left as it stands.
  */
-export const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function* (
+const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function* (
   agent: ReconciledAgent,
 ) {
   return yield* Effect.gen(function* () {

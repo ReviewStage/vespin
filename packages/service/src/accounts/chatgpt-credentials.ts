@@ -328,11 +328,6 @@ export type ChatGptAccess =
       >;
     };
 
-/** The plan a renewal's access token pays from, or none where the renewal answered no token. */
-export function chatGptPlanOf(access: ChatGptAccess): ChatGptPlanIdentity | undefined {
-  return access.outcome === CHATGPT_ACCESS.READY ? access.plan : undefined;
-}
-
 /** The plan opened credentials pay from. */
 function planOf(credentials: SealedCredentials): ChatGptPlanIdentity {
   return { chatgptAccountId: credentials.chatgptAccountId };

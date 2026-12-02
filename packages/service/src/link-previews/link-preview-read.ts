@@ -31,7 +31,7 @@ import { webPageAddressOf } from "./link-address.js";
 import { charsetOf, HEAD_MAX_BYTES, pageHeadOf } from "./link-preview-html.js";
 
 /** One hop as the transport is asked for it: the address, the headers, and the most bytes to read. */
-export interface HopRequest {
+interface HopRequest {
   readonly url: URL;
   readonly headers: Readonly<Record<string, string>>;
   readonly maxBytes: number;
@@ -51,7 +51,7 @@ export const HOP_FAILURE = {
   UNREAD: "unread",
 } as const;
 
-export type HopFailure = (typeof HOP_FAILURE)[keyof typeof HOP_FAILURE];
+type HopFailure = (typeof HOP_FAILURE)[keyof typeof HOP_FAILURE];
 
 /** How one hop is sent: refusing an address inside a network as the socket is made, following no redirect itself, sending no credential. */
 export type HopTransport = (request: HopRequest) => Effect.Effect<HopAnswer | HopFailure>;

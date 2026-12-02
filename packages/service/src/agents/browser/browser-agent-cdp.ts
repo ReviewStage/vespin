@@ -94,7 +94,7 @@ import {
 const WAIT_POLL = Duration.millis(250);
 
 /** How long a click on a page that draws a recording's pointer waits after its move: about the glide that pointer draws to the point. */
-export const BROWSER_CURSOR_BEAT = Duration.millis(250);
+const BROWSER_CURSOR_BEAT = Duration.millis(250);
 
 /**
  * The name of the mark a page that draws a recording's pointer stands on its

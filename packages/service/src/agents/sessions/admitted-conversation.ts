@@ -23,7 +23,7 @@ export interface AdmittedConversation {
 }
 
 /** Why a call was not admitted to a conversation, in words the model or a route can read. */
-export const ADMISSION_REFUSAL = {
+const ADMISSION_REFUSAL = {
   NOT_OWNER: "Not run: this conversation belongs to another account.",
 } as const;
 

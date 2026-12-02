@@ -182,7 +182,7 @@ export const typedMessage = (agent: Agent, text: string) => ({
  * batch writes it: the agent, its sessions, the session its Start claimed,
  * the turn that settled, and the launch line its Mac claimed.
  */
-export const warmLocalAgentOn = Effect.fnUntraced(function* (harness: LocalHarness) {
+const warmLocalAgentOn = Effect.fnUntraced(function* (harness: LocalHarness) {
   const db = yield* Database;
   const opened = yield* openLocalAgent({ harness });
   const { userId, deviceId, agent } = opened;

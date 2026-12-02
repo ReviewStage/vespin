@@ -102,13 +102,13 @@ export type CarryOnDecision =
   | { readonly outcome: typeof CARRY_ON_OUTCOME.NONE };
 
 /** The turn the decision reads: how it ended and when, as its row says. */
-export type CarryOnTurn = Pick<
+type CarryOnTurn = Pick<
   AgentLatestTurn,
   "status" | "failure" | "failureDetail" | "startedAt" | "settledAt"
 >;
 
 /** What the decision is made over, each read before it. */
-export interface CarryOnInput {
+interface CarryOnInput {
   readonly agent: Pick<Agent, "archivedAt" | "machine">;
   /** The agent's newest turn; none before its first. */
   readonly turn: CarryOnTurn | undefined;
@@ -199,7 +199,7 @@ function cutOffReasonOf(
 }
 
 /** The decision the header describes, over what was read. */
-export function carryOnDecision(input: CarryOnInput): CarryOnDecision {
+function carryOnDecision(input: CarryOnInput): CarryOnDecision {
   const { agent, turn } = input;
   const reason = cutOffReasonOf(agent, turn);
 
@@ -395,7 +395,7 @@ const agentCarriedOnReturn = (
  * `agentCarriedOnReturn` says, kept from the others. Answers how many
  * carry-ons went.
  */
-export const carryOnHostReturned = /* @__PURE__ */ Effect.fn("web/carryOnHostReturned")(function* (
+const carryOnHostReturned = /* @__PURE__ */ Effect.fn("web/carryOnHostReturned")(function* (
   sessionsFor: QueueSessions,
   userId: string,
   deviceId: string,

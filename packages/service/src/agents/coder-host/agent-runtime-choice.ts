@@ -559,7 +559,7 @@ function firstPayerRow(
  * soonest, or its first, whose own refusal the harness answers in the
  * plan's words, as it would with no subscription at all.
  */
-export const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
   provider: ModelProvider,

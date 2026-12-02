@@ -117,7 +117,7 @@ export const WORKSPACE_MCP_FUNCTION = {
  * one of these, and the newest otherwise, which the client then accepts or
  * leaves.
  */
-export const WORKSPACE_MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
+const WORKSPACE_MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
 
 /** The version every server names itself with to a client. */
 const SERVER_VERSION = "1.0.0";

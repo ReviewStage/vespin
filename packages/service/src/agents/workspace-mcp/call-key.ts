@@ -23,7 +23,7 @@ import type { Effect } from "effect";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 
 /** How long a call of the same input runs under the first call's key: past every harness's tool timeout and the retry it prompts, and short of an agent repeating itself on purpose. */
-export const NATIVE_CALL_KEY_WINDOW_MS = 10 * 60_000;
+const NATIVE_CALL_KEY_WINDOW_MS = 10 * 60_000;
 
 /** A value with every record's keys in order, so a retry that spells the same input in another order digests the same. */
 function ordered(value: UnparsedWireValue): WireBoundaryInput {

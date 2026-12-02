@@ -237,7 +237,7 @@ function secondsRows(
  * Every usage the Cost screen prices, over the window and the one before
  * it, for the accounts the scope keeps, or for the one account named.
  */
-export function readAdminCostUsage(input: {
+function readAdminCostUsage(input: {
   now: number;
   windowDays: AdminMetricsWindow;
   scope: AdminMetricsScope;

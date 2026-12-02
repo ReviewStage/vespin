@@ -32,7 +32,6 @@ export {
   TURN_TRIGGER,
   type TurnFailure,
   type TurnTrigger,
-  userMessage,
   userMetadataOf,
 } from "@repo/features/turn-run";
 

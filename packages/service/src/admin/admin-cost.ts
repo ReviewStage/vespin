@@ -48,7 +48,7 @@ import { ADMIN_REFUSAL, type AdminRefusal } from "./http-effect.js";
 import { unavailableSeam } from "./seam.js";
 
 /** One group of turns' summed counts: one UTC day, one account, one source, one model. */
-export interface AdminCostTokenRow {
+interface AdminCostTokenRow {
   day: string;
   source: TokenCostSource;
   userId: string;

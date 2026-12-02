@@ -65,7 +65,7 @@ export const RUNNER_TOKEN_PATH = HOSTED_SERVICE_PATH.RUNNER_TOKEN;
  * after each 401, so a runner that asks more than this in ten minutes is
  * asking for something else.
  */
-export const RUNNER_TOKEN_BRAKE = {
+const RUNNER_TOKEN_BRAKE = {
   windowMs: Duration.toMillis(Duration.minutes(10)),
   maxRequestsPerWindow: 20,
   maxTrackedUsers: 10_000,

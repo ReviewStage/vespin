@@ -29,7 +29,7 @@ import {
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 
 /** The most of one file a door reads: past every bound a tool holds a file to, a page's HTML and a kept picture among them. */
-export const SANDBOX_DOOR_MAX_BYTES = 8 * 1024 * 1024;
+const SANDBOX_DOOR_MAX_BYTES = 8 * 1024 * 1024;
 
 /** How the edge runs the door's effects, on its own runtime, which provides what the machine's layer needs. */
 export type SandboxDoorRunner<R = HttpClient.HttpClient> = <A, E>(

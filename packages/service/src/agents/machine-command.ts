@@ -322,21 +322,6 @@ function awaitedResult(
 }
 
 /**
- * Runs one command on the account's Mac and answers what it came to:
- * refused at once where no Mac that runs its kind listens, and the row
- * withdrawn however the wait ends, an interrupted call's included. Queued
- * for the device given alone where one is given, which its routing found
- * listening; for any of the account's Macs otherwise.
- */
-export function askMac(
-  userId: string,
-  ask: MachineCommandAsk,
-  deviceId?: string,
-): Effect.Effect<MachineCommandAnswer, never, DatabaseServices> {
-  return Effect.map(askMacHeard(userId, ask, deviceId), ({ answer }) => answer);
-}
-
-/**
  * Runs one command a reader asked for, rather than an agent's call, on any
  * of the account's Macs that runs its kind, and answers what it came to
  * where a Mac said within `wait`; none otherwise, as where no Mac of the

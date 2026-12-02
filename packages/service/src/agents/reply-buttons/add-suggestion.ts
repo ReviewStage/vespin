@@ -55,7 +55,7 @@ const ACTION_WORDS =
   "and no other field.";
 
 /** Why a button was not made, in the words the model reads. */
-export const ADD_SUGGESTION_REFUSAL = {
+const ADD_SUGGESTION_REFUSAL = {
   NOT_AGENT: "Not added: only a coding agent puts a suggestion in its reply.",
   NO_AGENT: "Not added: no agent of your workspace has that id.",
   SELF: "Not added: a suggestion never sends to you; suggest a new agent instead, or say it yourself.",
