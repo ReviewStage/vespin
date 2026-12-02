@@ -328,6 +328,12 @@ private let offerLeast: CGFloat = 100
 /// What the room over the field holds besides the list: the screen's bar and a gap.
 private let offerClear: CGFloat = 64
 
+/// The widest the list stands, in points: a reading width, so an iPad's wide field stands no line too long to scan.
+private let offerWidest: CGFloat = 420
+
+/// What the list leaves of the window on each side, in points, as the system's own popovers do.
+private let offerMargin: CGFloat = 16
+
 /// The list in UIKit's own popover over the field, its arrow down at it, built once the field first takes the keyboard and kept for the field's life, so an `@` only presents it. The page behind stays pressable, and the field keeps the keyboard and the words typed.
 final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   let model = OfferModel()
@@ -407,15 +413,17 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
     }
   }
 
-  /// The popover's size: as wide as the field, as tall as its rows as measured, else guessed, within the room over the field.
+  /// The popover's size: the window's width bar its margins, at most a reading width, whatever the field's own, and as tall as its rows as measured, else guessed, within the room over the field.
+  /// Note that the width is the window's, never the field's, because a composer's one-line field stands beside its buttons, some 150 points on a phone, where a row's title cut short after a word.
   private func fit() {
     guard let anchor, let window = anchor.window else { return }
+    let wide = min(offerWidest, window.bounds.width - 2 * offerMargin)
     let top = anchor.convert(anchor.bounds, to: window).minY
     let room = min(offerMost, max(offerLeast, top - window.safeAreaInsets.top - offerClear))
     let rows = CGFloat(model.tree?.rowCount ?? 0)
     let guessed = rows * 52 + CGFloat(model.tree?.groups.count ?? 0) * 34
     let tall = model.contentHeight > 0 ? model.contentHeight : guessed
-    host.preferredContentSize = CGSize(width: anchor.bounds.width, height: min(room, max(tall, 44)))
+    host.preferredContentSize = CGSize(width: wide, height: min(room, max(tall, 44)))
   }
 
   /// The view controller a view stands in.
