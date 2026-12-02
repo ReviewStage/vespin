@@ -1,3 +1,4 @@
+# turnstile: enable repairs
 name: Turnstile fix
 on:
   repository_dispatch:
