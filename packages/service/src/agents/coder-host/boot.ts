@@ -59,7 +59,7 @@ import {
 import { workspaceDriveBuildPublished } from "../workspace-drive-builds.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import { queueAtTouch } from "./agent-queue.js";
-import { ManagerFirstBoot } from "./manager-first-boot.js";
+import { ManagerFirstBoot, type ManagerFirstLine } from "./manager-first-boot.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 
 /** The attempt a Start's boot runs under, which `beginAgentBoot` writes; each Retry begins the next. */
@@ -257,17 +257,19 @@ export const startBoot = Effect.fn("web/startBoot")(function* (
 /**
  * A Manager in no repository of its own whose first words open its first
  * launch, held while its workspace's drive is built: where it waits for the
- * drive (`waitsForDrive`), its first launch begun now with nothing queued,
+ * drive (`waitsForDrive`), its first launch begun now with those words
+ * queued in the same write, so no line sent meanwhile goes ahead of them,
  * its machine booted through the sessions given and its session claimed,
  * its boot held BUILDING, and its workspace's build published, so the words
- * the caller queues next wait for the build to boot it on a fork of the
- * drive (`builtBootResumed`); its boot failed where the machine could not
- * be asked for, the words then waiting for Retry. Answers whether it is held;
- * where not, nothing is begun and the words open its session as any do.
+ * wait for the build to boot it on a fork of the drive (`builtBootResumed`);
+ * its boot failed where the machine could not be asked for, the words then
+ * waiting for Retry. Answers whether it is held; where not, nothing is begun
+ * and the words open its session as any do.
  */
 export const managerFirstBootHeld = Effect.fn("web/managerFirstBootHeld")(function* (
   sessions: AgentSessions,
   agent: Agent,
+  first: ManagerFirstLine,
 ) {
   if (agent.kind !== AGENT_KIND.MANAGER || hasRepository(agent)) return false;
   // Note that GitHub is asked through the runtime's App where it offers one, since a send needs none of its own.
@@ -278,7 +280,7 @@ export const managerFirstBootHeld = Effect.fn("web/managerFirstBootHeld")(functi
   return yield* Effect.gen(function* () {
     if (!(yield* waitsForDrive(agent))) return false;
     const at = yield* DateTime.nowAsDate;
-    yield* hostedStoreOrUnavailable(beginAgentBoot(agent.id, at, undefined));
+    yield* hostedStoreOrUnavailable(beginAgentBoot(agent.id, at, first));
     const boot = yield* booted(sessions, agent);
 
     if (boot === undefined || boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {

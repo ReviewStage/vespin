@@ -5320,7 +5320,15 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           image: Effect.succeed(IMAGE),
         });
 
-        const held = yield* managerFirstBootHeld(sessions, agent).pipe(
+        const first = {
+          userId: agent.userId,
+          id: randomUUID(),
+          sendKey: randomUUID(),
+          text: "What's open?",
+          line: { sender: { kind: MESSAGE_SENDER.APP } },
+        };
+
+        const held = yield* managerFirstBootHeld(sessions, agent, first).pipe(
           Effect.provide(
             Layer.mergeAll(
               http,
@@ -5349,6 +5357,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           workspaceDriveName(agent.organizationId),
         );
         assert.notEqual(Option.getOrThrow(yield* agentBootOf(agent.id)).phase, BOOT_PHASE.BUILDING);
+        // The words the hold queued with its boot went to the runner the build booted.
+        assert.ok(JSON.stringify(yield* launchLines(api.commands[0])).includes("What's open?"));
       }),
   );
 

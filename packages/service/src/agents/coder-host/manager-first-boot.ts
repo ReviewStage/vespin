@@ -10,6 +10,7 @@
  */
 
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import type { Agent } from "@repo/database/models/agent-store";
 import type { Sandbox } from "@repo/sandbox";
 import { Context, Effect } from "effect";
@@ -17,11 +18,15 @@ import type * as HttpClient from "effect/http/HttpClient";
 import type { HostedRefusal } from "../../http/http-effect.js";
 import type { AgentSessions } from "../sessions/agent-sessions.js";
 
-/** The hold: whether the Manager's first launch is now held for its workspace's drive, its words then to be queued. */
+/** The words that open the Manager's first launch, as its boot queues them: their sender's account, and the line. */
+export type ManagerFirstLine = NonNullable<Parameters<typeof beginAgentBoot>[2]>;
+
+/** The hold: whether the Manager's first launch is now held for its workspace's drive, its first words queued with its boot. */
 interface ManagerFirstBootService {
   readonly held: (
     sessions: AgentSessions,
     agent: Agent,
+    first: ManagerFirstLine,
   ) => Effect.Effect<boolean, HostedRefusal, DatabaseServices | HttpClient.HttpClient | Sandbox>;
 }
 
