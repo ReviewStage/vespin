@@ -19,7 +19,7 @@ import { it } from "@effect/vitest";
 import { oc } from "@orpc/contract";
 import { openapi } from "@orpc/openapi";
 import { implement } from "@orpc/server";
-import { HOSTED_API_ERROR } from "@repo/features";
+import { HOSTED_API_ERROR, IDEMPOTENCY_KEY } from "@repo/features";
 import { bodyCap, HOSTED_ERRORS } from "@repo/features/contract";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { HTTP_METHOD } from "@repo/wire";
@@ -421,30 +421,43 @@ it.effect(
 );
 
 it.effect(
-  "a desktop build below its floor is refused as needing an update at the floor's API version, and every other served build is answered",
+  "a desktop build below its floor is refused as needing an update, a keyed write of its answered a bare 503 it sends again, and every other served build is answered",
   () =>
     Effect.gen(function* () {
       // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
       const services = Context.empty() as Context.Context<WebServices>;
       const handle = hostedFetch(unnamedRouter);
+      const keyed = { [IDEMPOTENCY_KEY.HEADER]: "write-1" };
 
-      const answered = (client: string) =>
+      const answered = (client: string, headers: Record<string, string> = {}) =>
         Effect.promise(() =>
           handle(
             new Request(new URL(ITEM_PATH, ORIGIN), {
-              headers: { [CLIENT_HEADER.CLIENT]: client, [CLIENT_HEADER.API_VERSION]: "11" },
+              headers: {
+                [CLIENT_HEADER.CLIENT]: client,
+                [CLIENT_HEADER.API_VERSION]: "11",
+                ...headers,
+              },
             }),
             services,
           ),
         );
 
       const refused = yield* answered("desktop/0.45.0");
+      const held = yield* answered("desktop/0.45.0", keyed);
 
       assert.deepEqual(
-        [refused.status, yield* Effect.promise(() => refused.json())],
+        [
+          refused.status,
+          yield* Effect.promise(() => refused.json()),
+          held.status,
+          yield* Effect.promise(() => held.text()),
+        ],
         [
           HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
           { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "0.46.0" },
+          HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
+          "",
         ],
       );
 
@@ -458,9 +471,11 @@ it.effect(
 
       assert.deepEqual(
         yield* Effect.forEach(served, (client) =>
-          Effect.map(answered(client), (answer) => answer.status),
+          Effect.all([answered(client), answered(client, keyed)]).pipe(
+            Effect.map((answers) => answers.map((answer) => answer.status)),
+          ),
         ),
-        served.map(() => HOSTED_HTTP_STATUS.OK),
+        served.map(() => [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK]),
       );
     }),
 );

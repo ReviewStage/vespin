@@ -34,6 +34,7 @@ import { OpenAPIMatcher } from "@orpc/openapi/standard";
 import { ORPCError, type Router } from "@orpc/server";
 import { ResponseHeadersHandlerPlugin } from "@orpc/server/plugins";
 import type { StandardHandlerInterceptor } from "@orpc/server/standard";
+import { IDEMPOTENCY_KEY } from "@repo/features";
 import {
   CLIENT_PLATFORM,
   type PresentedClient,
@@ -100,7 +101,9 @@ const HOSTED_API_FLOOR = 11;
 /**
  * The oldest desktop build served, whatever API version it sends: v0.45.0
  * sends the floor's but predates the tolerant readers (#11563), so a value
- * a closed set gains drops its rows or fails its reads there.
+ * a closed set gains drops its rows or fails its reads there. A keyed write
+ * from below it is answered a bare 503 rather than the floor's 426, because
+ * v0.45.0 takes back a write any 4xx refuses, queued offline edits with it.
  */
 const DESKTOP_BUILD_FLOOR = "0.46.0";
 
@@ -210,20 +213,16 @@ function servedUnnamed(path: readonly string[], request: Request): boolean {
 }
 
 /**
- * The minimum a client the request names falls below, its API version's
- * floor or a desktop build's, as the refusal names it; nothing where it is
- * served. A build whose version does not read as `MAJOR.MINOR.PATCH`, a
- * development build's, is never refused by its build.
+ * Whether a client is a desktop build below `DESKTOP_BUILD_FLOOR`. A build
+ * whose version does not read as `MAJOR.MINOR.PATCH`, a development
+ * build's, never is.
  */
-function minimumMissed(client: PresentedClient): string | undefined {
-  if (client.apiVersion < HOSTED_API_FLOOR) return String(HOSTED_API_FLOOR);
-
-  const belowBuildFloor =
+function belowDesktopBuildFloor(client: PresentedClient): boolean {
+  return (
     client.platform === CLIENT_PLATFORM.DESKTOP &&
     readHostVersion(client.version) !== undefined &&
-    !hostVersionMeets(client.version, DESKTOP_BUILD_FLOOR);
-
-  return belowBuildFloor ? DESKTOP_BUILD_FLOOR : undefined;
+    !hostVersionMeets(client.version, DESKTOP_BUILD_FLOOR)
+  );
 }
 
 /** The methods a procedure may be declared under, which an unmatched request is checked against for a 405. */
@@ -291,26 +290,40 @@ export function hostedFetch(router: HostedRouter): HostedFetch {
   };
 
   // Note that a request that names no client is refused only where it names a procedure, so a path the router does not serve stays its 404 or 405.
-  const unnamedMissed = async (request: Request): Promise<string | undefined> => {
+  const refusedUnnamed = async (request: Request): Promise<boolean> => {
     const { pathname } = new URL(request.url);
 
-    if (!isHttpPath(pathname)) return undefined;
+    if (!isHttpPath(pathname)) return false;
     const found = await matcher.match(request.method, pathname, undefined);
 
-    return found !== undefined && !servedUnnamed(found.path, request)
-      ? String(HOSTED_API_FLOOR)
-      : undefined;
+    return found !== undefined && !servedUnnamed(found.path, request);
   };
 
   return async (incoming, services) => {
     const request = counted(incoming);
     const client = presentedClient(request.headers);
 
-    const missed = client === undefined ? await unnamedMissed(request) : minimumMissed(client);
-
-    if (missed !== undefined) {
+    if (
+      client === undefined ? await refusedUnnamed(request) : client.apiVersion < HOSTED_API_FLOOR
+    ) {
       return sameOriginOnly(
-        refusalResponse(request, HOSTED_HTTP_STATUS.UPGRADE_REQUIRED, hostUpgradeNeeded(missed)),
+        refusalResponse(
+          request,
+          HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
+          hostUpgradeNeeded(String(HOSTED_API_FLOOR)),
+        ),
+      );
+    }
+
+    if (client !== undefined && belowDesktopBuildFloor(client)) {
+      return sameOriginOnly(
+        request.headers.has(IDEMPOTENCY_KEY.HEADER)
+          ? new Response(null, { status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE })
+          : refusalResponse(
+              request,
+              HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
+              hostUpgradeNeeded(DESKTOP_BUILD_FLOOR),
+            ),
       );
     }
 
