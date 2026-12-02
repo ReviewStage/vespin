@@ -124,7 +124,6 @@ import {
   type Scope,
   type ScopeLook,
   Screen,
-  StackBarMenu,
   StackSubtitle,
   type ThreadMessage,
   ThreadPage,
@@ -1712,6 +1711,7 @@ type InboxHeading = {
 function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: InboxHeading }) {
   const router = useRouter();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const rail = useSideRail();
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
   const compose = useComposeAction();
@@ -1788,10 +1788,8 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
             {choosing.done.label}
           </Stack.Toolbar.Button>
         ) : (
-          // Note that ⋯ is SwiftUI's own menu, as every other bar's ⋯ and View options stand (`StackBarMenu`), so its glyph and its menu draw as the task and agent pages' do.
-          <Stack.Toolbar.View>
-            <StackBarMenu menu={menu} />
-          </Stack.Toolbar.View>
+          // Note that ⋯ stands as every bar's ⋯ and View options do (`stackBarMenu`), so its glyph and its menu draw as the task and agent pages' do.
+          stackBarMenu(menu, rail)
         )}
         {/* Note that New task's compose ends the bar, as Messages' and Mail's stand, on the tab's own Inbox alone, where it does not float over the tab bar (`COMPOSE_FLOATS`). */}
         {choosing !== undefined || held.agent !== undefined || COMPOSE_FLOATS ? null : (
@@ -2242,6 +2240,7 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
+  const rail = useSideRail();
   const compose = useComposeAction();
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
 
@@ -2261,9 +2260,7 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
       <Stack.Screen options={{ title: INBOX_TITLE, headerLargeTitleEnabled: true }} />
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.View>
-          <StackBarMenu menu={screen.menu} />
-        </Stack.Toolbar.View>
+        {stackBarMenu(screen.menu, rail)}
         {COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button
             icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}

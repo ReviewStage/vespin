@@ -198,7 +198,6 @@ import {
   runsOnGlyph,
   Screen,
   SECTION_LOOK,
-  StackBarMenu,
   type StandingMenus,
   sectionEmoji,
   sectionGlyph,
@@ -3989,6 +3988,7 @@ function TasksStackList({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
+  const rail = useSideRail();
   const compose = useComposeAction();
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
@@ -4008,9 +4008,7 @@ function TasksStackList({
       <SettingsBarButton switcher={switcher} />
       {/* Note that View options stands at the bar's edge, as Mail's filter stands by its list, and New task ends the bar as its compose only where it does not float over the tab bar (`COMPOSE_FLOATS`). */}
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.View>
-          <StackBarMenu menu={viewMenu} />
-        </Stack.Toolbar.View>
+        {stackBarMenu(viewMenu, rail)}
         {COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button
             icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}

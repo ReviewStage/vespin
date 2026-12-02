@@ -1,4 +1,4 @@
-// stack-bar-menu.tsx -- a pushed page's ⋯ in the native stack's bar: SwiftUI's menu hosted in it, or the bar's own menu where the window stands its bars as a side rail, as the folded iPhone Duo's.
+// stack-bar-menu.tsx -- a bar's menu in the native stack's bar, such as a page's ⋯ or a list's View options: SwiftUI's menu hosted in it, or the bar's own menu where the window stands its bars as a side rail, as the folded iPhone Duo's.
 
 import {
   type BarMenu,
@@ -154,24 +154,26 @@ function toolbarItem(item: NativeMenuItem, at: number): ReactElement {
 }
 
 /**
- * A pushed page's ⋯ as its bar's item, for a bar declared as header items
+ * A bar's menu as its item, for a bar declared as header items
  * (`unstable_headerRightItems`): SwiftUI's menu hosted in the bar
  * (`StackBarMenu`), which keeps each lead's mark in its tone, or, where the
  * window stands a side rail (`useSideRail`), the bar's own menu.
  *
- * Note that the folded iPhone Duo stands a pushed page's bar as a rail down
- * the window's side, which draws the bar's own buttons and menus but drops an
- * item that hosts a view, so a hosted ⋯ stood nowhere there (run
- * 46782351875); every other window keeps SwiftUI's. UIKit's menu draws each
- * lead's glyph in its own ink, so there a status's ring stands untoned and a
- * harness's mark or a Manager's face stands out.
+ * Note that the folded iPhone Duo stands a bar as a rail down the window's
+ * side, a pushed page's always and a tab root's once its large title folds
+ * away, which draws the bar's own buttons and menus but drops an item that
+ * hosts a view, so a hosted ⋯ or View options stood nowhere there (runs
+ * 46782351875 and 46791156367); every other window keeps SwiftUI's. UIKit's
+ * menu draws each lead's glyph in its own ink, so there a status's ring
+ * stands untoned and a harness's mark, a Manager's face or a member's photo
+ * stands out.
  */
 export function barMenuItem(menu: BarMenu, rail: boolean): NativeStackHeaderItem {
   return rail ? nativeMenu(menu) : { type: "custom", element: <StackBarMenu menu={menu} /> };
 }
 
 /**
- * A pushed page's ⋯ as `Stack.Toolbar`'s child, as `barMenuItem` chooses
+ * A bar's menu as `Stack.Toolbar`'s child, as `barMenuItem` chooses
  * it. Note that it is a call rather than a component, since the bar reads
  * its children by their type.
  */

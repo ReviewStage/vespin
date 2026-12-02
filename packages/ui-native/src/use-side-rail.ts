@@ -6,8 +6,8 @@ import { standsSideRail } from "./window-size-class.js";
 
 /**
  * Whether the window stands a rail down one side (`standsSideRail`), where a
- * pushed page's bar draws its own buttons and menus but drops an item that
- * hosts a view, so a bar's ⋯ stands as its own menu there
+ * bar folded into the rail draws its own buttons and menus but drops an item
+ * that hosts a view, so a bar's menu stands as its own there
  * (`apps/mobile/src/stack-bar-menu.tsx`).
  */
 export function useSideRail(): boolean {

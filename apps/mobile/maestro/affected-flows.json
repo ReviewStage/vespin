@@ -179,7 +179,9 @@
         "task-relations",
         "automations",
         "page-comment",
-        "pull-request"
+        "pull-request",
+        "tasks-view",
+        "inbox-feed"
       ]
     },
     {
