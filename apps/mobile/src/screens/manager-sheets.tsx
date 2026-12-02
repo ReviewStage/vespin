@@ -33,6 +33,7 @@ import {
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { FaceSheet } from "../agents/face-ask.js";
+import { useHandedAgent } from "../agents/handed-agent.js";
 import {
   useAgentRepositories,
   useAgentTranscript,
@@ -188,9 +189,12 @@ const FACE_ROW_ID = "manager-face";
 function FaceRow({
   face,
   onPress,
+  disabled = false,
 }: {
   readonly face: ManagerFace | undefined;
   readonly onPress: () => void;
+  /** Whether it stands dimmed and opens no picker, as Settings' does while only the handed Manager stands. */
+  readonly disabled?: boolean | undefined;
 }) {
   return (
     <ManagerFaceRow
@@ -199,6 +203,7 @@ function FaceRow({
       unpicked={WORDS.FACE_UNPICKED}
       onPress={onPress}
       testId={FACE_ROW_ID}
+      disabled={disabled}
     />
   );
 }
@@ -395,7 +400,12 @@ export function NewManagerScreen() {
 export function ManagerSettingsScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const leave = useCloseSheet();
-  const { agent, standing, retry } = useShownAgentRead(agentId);
+  const read = useShownAgentRead(agentId);
+  const { standing, retry } = read;
+  // Note that the sheet draws the Manager the chat handed it until its own read holds the Manager, so it never reads over a chat that already drew it; what it changes waits for that read (`settled`), each control dimmed until then.
+  const handed = useHandedAgent(agentId);
+  const agent = read.agent ?? handed;
+  const settled = read.agent !== undefined;
   const repositories = useAgentRepositories(agentId, agent?.repository);
   const actions = useAgentActions(agentId, undefined);
   // Note that the transcript is followed while Settings stands, so the model's choices move as the Manager's goal does.
@@ -416,7 +426,7 @@ export function ManagerSettingsScreen() {
     <>
       <SheetBar
         title={WORDS.SETTINGS}
-        act={{ words: WORDS.DONE, disabled: agent === undefined, onPress: done }}
+        act={{ words: WORDS.DONE, disabled: !settled, onPress: done }}
         onCancel={leave}
       />
       <Screen>
@@ -445,7 +455,11 @@ export function ManagerSettingsScreen() {
                 />
               </ListSection>
               <ListSection footer={actions.note} footerTone={FOOTER_TONE.FAILURE}>
-                <FaceRow face={agent.face} onPress={() => setFacePicking(true)} />
+                <FaceRow
+                  face={agent.face}
+                  onPress={() => setFacePicking(true)}
+                  disabled={!settled}
+                />
               </ListSection>
               <ListSection title={WORDS.MODEL} footer={model.note} footerTone={FOOTER_TONE.FAILURE}>
                 <MenuPickRow
@@ -453,12 +467,14 @@ export function ManagerSettingsScreen() {
                   options={model.models}
                   picked={model.model}
                   onPick={model.pickModel}
+                  disabled={!settled}
                 />
                 <MenuPickRow
                   label={WORDS.EFFORT}
                   options={model.efforts}
                   picked={model.effort}
                   onPick={model.pickEffort}
+                  disabled={!settled}
                 />
               </ListSection>
               <ListSection footer={WORDS.FIXED_AFTER_CREATE}>
