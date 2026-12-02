@@ -6,7 +6,8 @@ import { eq } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { invitation, member, organization, user } from "../../schemas/auth.js";
-import { getTestDB, joinWorkspace, openWorkspace } from "../../testing/index.js";
+import { getTestDB, joinWorkspace, openChiefOfStaff, openWorkspace } from "../../testing/index.js";
+import { MEMORY_SCOPE, rememberMemory } from "../memory-store.js";
 import {
   deleteWorkspaceRows,
   handOverWorkspace,
@@ -21,7 +22,8 @@ import {
  * dialect: a member removed or given a role in one workspace alone, a
  * handover moving both roles, a name and a photo changed, and a delete
  * taking the workspace's row, members, and invitations, and no other
- * workspace's.
+ * workspace's, or keeping one whose Chief of Staff holds a memory where
+ * it is asked to.
  *
  * Synthetic accounts and workspaces throughout.
  */
@@ -157,6 +159,27 @@ it.layer(getTestDB())("the organization plugin's rows", (it) => {
         assert.deepEqual(organizations, []);
         assert.deepEqual(yield* rowsOf(acme), { members: 0, invitations: 0 });
         assert.deepEqual(yield* rowsOf(kept), { members: 1, invitations: 1 });
+      }),
+  );
+
+  it.effect(
+    "a delete asked to keep what is remembered keeps a workspace whose Chief of Staff holds a memory, and takes one whose holds none",
+    () =>
+      Effect.gen(function* () {
+        const ada = yield* openAccount;
+        const remembered = yield* openWorkspace(ada);
+        const empty = yield* openWorkspace(ada);
+        const chief = yield* openChiefOfStaff(ada, remembered);
+        yield* openChiefOfStaff(ada, empty);
+        yield* rememberMemory(remembered, ada, "Standups are on Mondays.", undefined, undefined, {
+          kind: MEMORY_SCOPE.MANAGER,
+          managerId: chief.id,
+        });
+
+        assert.equal(yield* deleteWorkspaceRows(remembered, true), false);
+        assert.equal(yield* deleteWorkspaceRows(empty, true), true);
+        assert.deepEqual(yield* rowsOf(remembered), { members: 1, invitations: 0 });
+        assert.deepEqual(yield* rowsOf(empty), { members: 0, invitations: 0 });
       }),
   );
 });

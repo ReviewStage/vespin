@@ -160,6 +160,12 @@ export function rowMinHeight(height: number): ModifierConfig {
   return createModifier(MODIFIER.ROW_MIN_HEIGHT, { height });
 }
 
+/** A list's rows as its caller keys them, all in one section: `lead` rows standing before the keyed ones, then a row per key in the order they stand. */
+export interface KeyedRows {
+  readonly keys: readonly string[];
+  readonly lead: number;
+}
+
 /**
  * A list whose rows stand still on the screen as rows land above them, as
  * Mail's and Slack's do, so the row a thumb is about to tap stays under it;
@@ -167,10 +173,15 @@ export function rowMinHeight(height: number): ModifierConfig {
  * the app's own, since SwiftUI's `scrollPosition(id:)` holds a lazy stack
  * but never a `List`, and it leaves the list as the system scrolls it under
  * the reader's finger, on an iOS it was not proven on, or where it finds no
- * one collection view.
+ * one collection view. Handed its rows' keys (`rows`), it keeps the row the
+ * reader reads by its key, so a row drawn anew, moved, or landing above
+ * never moves the list; without them, by where the rows stand.
  */
-export function holdsPlace(): ModifierConfig {
-  return createModifier(MODIFIER.HOLDS_PLACE, {});
+export function holdsPlace(rows?: KeyedRows): ModifierConfig {
+  return createModifier(
+    MODIFIER.HOLDS_PLACE,
+    rows === undefined ? {} : { keys: [...rows.keys], lead: rows.lead, keyed: true },
+  );
 }
 
 /**

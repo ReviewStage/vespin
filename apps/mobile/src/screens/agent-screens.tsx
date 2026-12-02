@@ -156,6 +156,7 @@ import {
   useAgentDock,
 } from "../agents/agent-dock.js";
 import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
+import { useHandAgent } from "../agents/handed-agent.js";
 import { useMessageLink } from "../agents/message-link.js";
 import {
   useAgentBodyHeldAtFirst,
@@ -1061,7 +1062,7 @@ const AgentConversation = memo(function AgentConversation({
             // Note that the greeting stands over the chat's first message, so it waits until no older page is left to read, as the panel draws it above its first message.
             greeting:
               shown !== undefined && chatPage.before === undefined
-                ? managerGreeting(shown.title)
+                ? managerGreeting(shown.title, shown.managerRole)
                 : undefined,
           })
         : undefined,
@@ -1405,7 +1406,13 @@ const AgentConversation = memo(function AgentConversation({
   // Note that a Manager's overview stands beside its chat on the desktop; here it is pushed from the bar.
   const overviewShown = shown !== undefined && chat;
 
-  const openSettings = () => router.push({ pathname: "/manager-settings", params: { agent: id } });
+  const handAgent = useHandAgent();
+
+  // Note that Settings is handed the Manager as the chat draws it, so it stands on its first frame (`useHandAgent`).
+  const openSettings = () => {
+    if (shown !== undefined) handAgent(shown);
+    router.push({ pathname: "/manager-settings", params: { agent: id } });
+  };
 
   // Note that the overview is handed the Manager's workspace, so it places what it keeps by the Manager's own even while its read of the Manager fails.
   const openOverview = overviewShown

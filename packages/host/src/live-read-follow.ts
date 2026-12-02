@@ -94,13 +94,13 @@ export function followLiveRead<
 
       let wait: TxWait | undefined;
       let answered = false;
-      /** Why a poll ended the follow for good, the first such failure kept, so one the account no longer reaches is told unanswered. */
-      let endedBy: string | undefined;
+      /** Why a poll ended the follow for good, the first such failure kept with what failed beneath it, so one the account no longer reaches is told refused, as a first read refused for good is. */
+      let endedBy: LiveReadUnanswered | undefined;
 
       const drawn: Effect.Effect<void> = yield* drawnAtEdges((now) => {
         if (!answered) return undefined;
         const rows = held.rows();
-        answers.answered(read.draw(rows, first, now));
+        answers.answered(read.draw(rows, first, now), () => read.draw(held.synced(), first, now));
 
         return read.edge?.(rows, now);
       });
@@ -122,7 +122,7 @@ export function followLiveRead<
               if (!("failure" in sealed)) return sealed;
               const ended = ends(sealed.failure);
 
-              if (ended && endedBy === undefined) endedBy = sealed.failure;
+              if (ended && endedBy === undefined) endedBy = sealed;
 
               return { failure: sealed.failure, gone: ended };
             }),
@@ -148,7 +148,10 @@ export function followLiveRead<
 
       if (!gone) return true;
 
-      if (endedBy !== undefined && endedBy !== LIVE_SIGNED_OUT.failure) answers.unanswered();
+      // Note that a read a poll finds refused for good lets go of what it held, its kept copy among it, as one refused on its first read does, so it is never drawn on.
+      if (endedBy !== undefined && endedBy.failure !== LIVE_SIGNED_OUT.failure) {
+        answers.refused(endedBy.cause);
+      }
 
       return false;
     }),

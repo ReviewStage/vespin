@@ -68,6 +68,7 @@
           "apps/mobile/maestro/subflows/slow-search.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",
           "apps/mobile/maestro/subflows/tab.yaml",
+          "apps/mobile/maestro/thread-latest.yaml",
           "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/modules/menu-commands/",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
@@ -607,7 +608,14 @@
         "apps/mobile/modules/native-interactions/",
         "packages/ui-native/src/interactions.ts"
       ],
-      "flows": ["skeleton", "navigation", "transcript-open", "large-titles", "settings-memory"]
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "large-titles",
+        "settings-memory",
+        "inbox-feed"
+      ]
     },
     {
       "paths": [

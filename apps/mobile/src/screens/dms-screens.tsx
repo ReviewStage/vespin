@@ -110,8 +110,9 @@ function DmsRows({
       selected={open}
       onSelect={(id) => router.push(onOwnTab(iosAgentRoute(id)))}
       onRefresh={refreshTasks}
+      // Note that No DMs is said only once the DMs are read, from the device or the service, so a list still reading stands empty rather than claiming the workspace holds none.
       empty={
-        rows.length === 0 ? (
+        rows.length === 0 && dms.read ? (
           <EmptyState title={DMS_WORDS.NONE} symbol={GLYPH.DMS} description={DMS_WORDS.NONE_HINT} />
         ) : undefined
       }

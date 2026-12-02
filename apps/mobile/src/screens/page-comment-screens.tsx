@@ -1,6 +1,10 @@
 // page-comment-screens.tsx -- the comments on a page an agent showed, in the comment sheet over the page: a new thread on words selected in it or on the page whole, its words as the heading and the comment field docked under them, and the page's threads as a list, each opening its thread in the same sheet.
 
+import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
+import { readFailedWords, readingWords } from "@repo/features/words";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
+  BUTTON_LOOK,
   Composer,
   EmptyState,
   GLYPH,
@@ -20,7 +24,8 @@ import {
   commentAgents,
   threadOpen,
   useCommentSettle,
-  useTaskComments,
+  useTaskCommentsRead,
+  useTaskCommentsRetry,
 } from "../tasks/use-comments.js";
 import {
   type PageElement,
@@ -49,7 +54,13 @@ const WORDS = {
   ADD_COMMENT: "Add a comment",
   WHOLE_PAGE: "The whole page",
   NONE: "No comments on this page",
+  READING: readingWords("the comments"),
+  UNREAD: readFailedWords("the comments"),
+  TRY_AGAIN: "Try again",
 } as const;
+
+/** No page threads held yet. */
+const NO_THREADS: readonly DescriptionCommentThread[] = [];
 
 /** A page a thread is started on: its task, its id, the version read, and its title, which heads a thread on the page whole. */
 export interface CommentedPage {
@@ -218,7 +229,9 @@ export function PageThreadsScreen() {
   const { task = "", page = "" } = useLocalSearchParams<{ task: string; page: string }>();
   const half = useSheetAtHalf();
   const overview = useTaskOverview(task);
-  const threads = useTaskComments(overview?.task.id, page);
+  const comments = useTaskCommentsRead(overview?.task.id, page);
+  const threads = heldValue(comments) ?? NO_THREADS;
+  const retry = useTaskCommentsRetry(task, page);
   const settle = useCommentSettle(task);
   const openThread = useOpenCommentThread();
 
@@ -243,14 +256,28 @@ export function PageThreadsScreen() {
           look={LIST_LOOK.PLAIN}
           onSelect={(id) => openThread(task, id, page)}
           empty={
-            listed.length === 0 ? (
+            listed.length > 0 ? undefined : comments.standing === HELD_STANDING.NEVER ? (
+              <EmptyState title={WORDS.READING} symbol={GLYPH.COMMENT} loading />
+            ) : comments.standing === HELD_STANDING.NEVER_FAILED ? (
+              <EmptyState
+                title={WORDS.UNREAD}
+                symbol={GLYPH.FAILED}
+                readFailed
+                action={{ label: WORDS.TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
+              />
+            ) : (
               <EmptyState title={WORDS.NONE} symbol={GLYPH.COMMENT} />
-            ) : undefined
+            )
           }
         >
           <RowForEach data={listed} keyOf={(thread) => thread.id}>
             {(thread) => (
-              <CommentRow thread={thread} agents={agents} pictureOf={pictureOf} onSettle={settle} />
+              <CommentRow
+                thread={thread}
+                agents={agents}
+                pictureOf={pictureOf}
+                onSettle={comments.standing === HELD_STANDING.KEPT ? undefined : settle}
+              />
             )}
           </RowForEach>
         </RowList>

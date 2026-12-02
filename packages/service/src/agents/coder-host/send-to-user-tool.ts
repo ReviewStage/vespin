@@ -339,11 +339,18 @@ function chatAttachmentsOf(
   });
 }
 
-/** The Manager as its ask's thread is posted as: its account, task, id, conversation, and workspace. */
+/** The Manager as its ask's thread is posted as: its account, task, id, conversation, workspace, and the part it plays for its member. */
 function posterOf(manager: Agent): ThreadPoster {
-  const { userId, taskId, id: agentId, organizationId, conversationId } = manager;
+  const { userId, taskId, id: agentId, organizationId, conversationId, managerRole } = manager;
 
-  return { userId, taskId, agentId, organizationId, conversationId };
+  return {
+    userId,
+    taskId,
+    agentId,
+    organizationId,
+    conversationId,
+    ...(managerRole == null ? undefined : { managerRole }),
+  };
 }
 
 /**

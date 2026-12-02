@@ -13,7 +13,7 @@ import {
   chaptersModelLabel,
   chaptersShown,
 } from "@repo/features/pull-request-chapters-shown";
-import { landedAnswer } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
 import {
   BAR_TITLE,
   EmptyState,
@@ -148,7 +148,7 @@ export function PullRequestChaptersScreen() {
   const openLink = useOpenLink(key.workspaceId);
   const parts = usePullRequestParts(key, PULL_REQUEST_ONLY);
   const chapters = usePullRequestChapters(key);
-  const head = landedAnswer(parts.pullRequest)?.pullRequest?.merging?.headSha;
+  const head = heldValue(parts.pullRequest)?.pullRequest?.merging?.headSha;
 
   const shown = chaptersShown(chapters.answer, chapters.generating, {
     pullRequest: head,
