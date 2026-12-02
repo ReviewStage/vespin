@@ -912,6 +912,10 @@ test("on a phone the places bar stands over the Tasks page though the task left 
 
 /** What a reader hears an item named: its words, less what is drawn for the eye alone. */
 function spokenName(item: HTMLElement): string {
+  // Note that a name given outright is what a reader hears, over the words drawn.
+  const named = item.getAttribute("aria-label");
+
+  if (named !== null) return named;
   // SAFETY: a deep clone of an element is an element of the same kind.
   const heard = item.cloneNode(true) as HTMLElement;
 
@@ -972,7 +976,7 @@ test("on a phone the bar's Inbox wears the count of what the Inbox's view lists,
       .slice(0, 5)
       .map((item) => [spokenName(item), item.textContent]),
     [
-      ["Chief of Staff", "Chief of Staff"],
+      ["Chief of Staff", "Chief"],
       ["Inbox", "Inbox"],
       ["Tasks", "Tasks"],
       ["Automations", "Automations"],

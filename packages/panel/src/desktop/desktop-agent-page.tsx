@@ -1188,7 +1188,8 @@ export function ChiefOfStaffHome({
     });
   }, [navigate, chiefId, step]);
 
-  const back = away === undefined ? undefined : <PhoneBack back={away} />;
+  // Note that the root is a phone's first place, so its phone head holds no way back, only the room one would stand in.
+  const back = away === undefined ? undefined : null;
   const missing = chief.read && chief.agent === undefined;
 
   return (

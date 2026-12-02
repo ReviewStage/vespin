@@ -69,8 +69,8 @@ export interface BarStanding {
   readonly chief: string | undefined;
 }
 
-/** What the reader's Chief of Staff's item is called: its fixed name, as its sidebar row's is. */
-const CHIEF_OF_STAFF = "Chief of Staff";
+/** What the reader's Chief of Staff's item is called: its fixed name, as its sidebar row's is, which a reader is told, drawn short so it stands on one line as the other places do. */
+const CHIEF_OF_STAFF = { NAME: "Chief of Staff", SHORT: "Chief" } as const;
 
 /** Where the window stands, as the bar reads it, the Inbox's choice as the listed workspace's list holds it. */
 export function useBarStanding(
@@ -170,8 +170,13 @@ export function MobileBar({
     >
       <ReplayUnmask>
         <BarItems>
-          <BarItem icon={<GLYPH.MANAGER />} current={inChief} onPress={go(openChief)}>
-            {CHIEF_OF_STAFF}
+          <BarItem
+            icon={<GLYPH.MANAGER />}
+            label={CHIEF_OF_STAFF.NAME}
+            current={inChief}
+            onPress={go(openChief)}
+          >
+            {CHIEF_OF_STAFF.SHORT}
           </BarItem>
           {inboxOn ? (
             <BarItem
