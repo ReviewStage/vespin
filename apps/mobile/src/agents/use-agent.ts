@@ -38,7 +38,13 @@ import {
 import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
+import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import {
+  SHOWN_AGENT,
+  type ShownAgentStanding,
+  shownAgentRead,
+} from "@repo/features/shown-agent-read";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { MP4_TYPE } from "@repo/features/video-signature";
@@ -91,10 +97,15 @@ const SENT_FILE_PREFIX = "sent";
 /** How far the task list's read has come, as the app state holds it. */
 type TasksReadStatus = (typeof TASKS_READ)[keyof typeof TASKS_READ];
 
-/** The agent a page draws, and whether what names it is settled, as `useShownAgentRead` answers. */
+/** The agent a page draws, where its read stands, and whether what names it is settled, as `useShownAgentRead` answers. */
 export interface ShownAgentRead {
   readonly agent: FollowedAgent | undefined;
+  readonly standing: ShownAgentStanding;
   readonly settled: boolean;
+  /** Whether it stands UNREAD: every read that could name it ended without it, and nothing reads it again until `retry`. */
+  readonly failed: boolean;
+  /** Reads the agent by its own id again, as a Try again asks. */
+  readonly retry: () => void;
 }
 
 /** Where each file the agent's sent lines carried was written, by the line's message, then the file's place on it; `null` where it could not be. */
@@ -139,6 +150,23 @@ function agentPageQuery(acts: ReturnType<typeof useHostActs>, accountId: string,
   } as const;
 }
 
+/**
+ * An answer to the agent's own read with a model choice the service took laid
+ * on it, its context window gone where the choice names none; an answer that
+ * names no agent is left as it stands.
+ */
+function withChoice(
+  answer: AgentPageAnswerView | undefined,
+  choice: ModelChoice,
+): AgentPageAnswerView | undefined {
+  if (answer === undefined || "failure" in answer) return answer;
+  const { contextWindow: _, ...rest } = answer.agent;
+  const { model, effort, contextWindow } = choice;
+  const agent = { ...rest, model, effort };
+
+  return { ...answer, agent: contextWindow === undefined ? agent : { ...agent, contextWindow } };
+}
+
 /** The agent an answer to its own read carries, in the list's shape; none where it could not be read. */
 function agentOfAnswer(answer: AgentPageAnswerView): ListedAgent | undefined {
   return "failure" in answer ? undefined : listedAgentOfPage(answer.agent);
@@ -170,7 +198,9 @@ export function useShownAgent(agentId: string): FollowedAgent | undefined {
  * kind, such as a Manager's chat in place of a transcript, waits on it, since
  * a Manager opened cold reads its transcript before either read names it a
  * Manager; and that a failed list settles nothing alone, since its retry may
- * yet name the agent a Manager.
+ * yet name the agent a Manager. Where both reads ended without the agent it
+ * stands UNREAD (`shownAgentRead`), so a page offers Try again (`retry`)
+ * rather than reading with nothing behind it.
  */
 export function useShownAgentRead(agentId: string): ShownAgentRead {
   const acts = useHostActs();
@@ -178,11 +208,9 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
   const { data: listStatus } = useQuery({ ...appStateQuery, select: selectTasksListStatus });
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
-  const read = listStatus === TASKS_READ.READY;
-  const listFailed = listStatus === TASKS_READ.FAILED;
+  const listAnswered = listStatus === TASKS_READ.READY || listStatus === TASKS_READ.FAILED;
 
-  const enabled =
-    (read || listFailed) && listed === undefined && agentId !== "" && accountId !== undefined;
+  const enabled = listAnswered && listed === undefined && agentId !== "" && accountId !== undefined;
 
   const page = useQuery({
     ...agentPageQuery(acts, accountId ?? "", agentId),
@@ -190,14 +218,19 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
     select: agentOfAnswer,
   });
 
-  const agent = listed ?? page.data;
+  const { agent, standing, settled } = shownAgentRead(listed, listStatus ?? TASKS_READ.IDLE, {
+    asked: enabled,
+    running: page.isFetching,
+    answered: page.isSuccess,
+    failed: page.isError,
+    agent: page.data,
+  });
 
-  const settled =
-    agent !== undefined ||
-    (read && (!enabled || page.isSuccess || page.isError)) ||
-    (listFailed && page.isSuccess);
+  const { refetch } = page;
+  // Note that a press while a retry runs joins it rather than canceling it, so a second press never throws away a read that named the agent.
+  const retry = useCallback(() => void refetch({ cancelRefetch: false }), [refetch]);
 
-  return { agent, settled };
+  return { agent, standing, settled, failed: standing === SHOWN_AGENT.UNREAD, retry };
 }
 
 /** The key the repositories an agent's own read names are held under, by its id, apart from the read's other uses, since this one retries. */
@@ -257,6 +290,34 @@ export function useAgentRepositories(
   }, [failures, reason]);
 
   return useMemo(() => named ?? (checkout == null ? [] : [checkout]), [named, checkout]);
+}
+
+/**
+ * Lays a model choice the service took on the agent's own read, so a page
+ * that reads an agent the list doesn't hold, which that read never follows,
+ * builds its next pick on what was chosen rather than on what it first read.
+ * An agent the list holds moves with the list, which names it first.
+ */
+export function useKeepAgentChoice(agentId: string): (choice: ModelChoice) => void {
+  const queryClient = useQueryClient();
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+
+  return useCallback(
+    (choice: ModelChoice) => {
+      if (accountId === undefined) return;
+      const queryKey = [AGENT_PAGE_QUERY, accountId, agentId];
+
+      // Note that a read still on its way is canceled first, and the choice laid once it has gone, since it began before the choice and would land the model it replaced.
+      void queryClient
+        .cancelQueries({ queryKey })
+        .then(() =>
+          queryClient.setQueryData<AgentPageAnswerView>(queryKey, (answer) =>
+            withChoice(answer, choice),
+          ),
+        );
+    },
+    [accountId, agentId, queryClient],
+  );
 }
 
 /** Reads one agent afresh by its id, whether the list holds it or not; none where it could not be read. */

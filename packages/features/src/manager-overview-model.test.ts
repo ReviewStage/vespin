@@ -7,7 +7,12 @@ import {
   PULL_REQUEST_STATE,
 } from "./agent-wire.js";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "./manager-face.js";
-import { managerCardCounts, managerOverview } from "./manager-overview-model.js";
+import {
+  MANAGER_OVERVIEW_STANDING,
+  managerCardCounts,
+  managerOverview,
+  managerOverviewStanding,
+} from "./manager-overview-model.js";
 import { DESCRIPTION_ACTOR, TASK_STATUS, type TaskStatus, type TaskSummary } from "./task-wire.js";
 
 /**
@@ -152,6 +157,29 @@ test("a Manager's overview lists its own agents, pull requests, and tasks", () =
     working: 1,
     openPullRequests: 2,
   });
+});
+
+test("a Manager's overview whose Manager could not be read draws what it keeps, and says the failure where it keeps nothing, never reading on", () => {
+  const kept = managerOverview({
+    managerId: MANAGER,
+    tasks: [DIGEST],
+    agents: [DIGESTING],
+    pullRequests: [],
+    now: NOW,
+  });
+
+  const none = managerOverview({
+    managerId: MANAGER,
+    tasks: [],
+    agents: [],
+    pullRequests: [],
+    now: NOW,
+  });
+
+  expect([
+    managerOverviewStanding({ overview: kept, named: false, failed: true }),
+    managerOverviewStanding({ overview: none, named: false, failed: true }),
+  ]).toEqual([MANAGER_OVERVIEW_STANDING.ROWS, MANAGER_OVERVIEW_STANDING.FAILED]);
 });
 
 test("a Manager's card counts its own unarchived agents at work and their open pull requests, and leaves out a count of none", () => {

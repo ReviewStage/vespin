@@ -80,6 +80,11 @@ bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.pl
 # runtime or else the newest that runs it, as CI's fresh runner needs. Note
 # that a name alone takes the first device of that name, which on GitHub's
 # image ran iOS 27.0, where 27.2 was meant, so CI pins every simulator.
+# Note too that on GitHub Actions (`GITHUB_ACTIONS`) a device of that name
+# is always created for the job rather than taken from the image, and its
+# udid recorded in `created_simulators`, so a device the script may erase
+# (`boot_simulator`) is only ever one it made itself; run anywhere else, a
+# developer's own device is taken, and never erased.
 simulator_udid() {
     local name=${1%@*} version="" runtime="" udid
     if [[ "$1" == *@* ]]; then
@@ -110,7 +115,8 @@ simulator_udid() {
             return 1
         }
     fi
-    udid=$(xcrun simctl list devices available --json |
+    udid=""
+    [[ "${GITHUB_ACTIONS:-}" == true ]] || udid=$(xcrun simctl list devices available --json |
         node -e '
           const [name, runtime] = process.argv.slice(1);
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -123,6 +129,7 @@ simulator_udid() {
     if [[ -z "$udid" ]]; then
         echo "creating a \"$1\" simulator" >&2
         udid=$(xcrun simctl create "$name" "$name" ${runtime:+"$runtime"}) || udid=""
+        [[ -z "$udid" ]] || printf '%s\n' "$udid" >>"$created_simulators"
     fi
     if [[ -z "$udid" ]]; then
         echo "error: no \"$1\" simulator exists and none could be created; an installed iOS runtime must support that device type" >&2
@@ -161,10 +168,29 @@ simulator_has_island() {
         ' "$1"
 }
 
+# Prints whether the simulator `$1` turns the app with the device, read from
+# its device type as `simulator_has_island` reads it: `false` for the iPhone
+# Duo, whose folded window stood the app upright on its side while XCTest
+# read the screen as turned, so a flow found nothing past the upright
+# window's 466 pt (new-task-landscape, run 46859525145); else `true`.
+simulator_rotates() {
+    xcrun simctl list devices --json |
+        node -e '
+          const udid = process.argv[1];
+          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          const found = Object.values(devices).flat().find((device) => device.udid === udid);
+          const type = found?.deviceTypeIdentifier ?? "";
+          process.stdout.write(String(!/Duo/.test(type)));
+        ' "$1"
+}
+
 # The simulator under test is shut down however the run ends, a failed boot
 # or install included, so no simulator is left running on a shared Mac.
 udid=""
-trap '[[ -n "$udid" ]] && xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true' EXIT
+# The udids of the simulators this run created (`simulator_udid`), which
+# alone may be erased (`boot_simulator`).
+created_simulators=$(mktemp)
+trap '[[ -n "$udid" ]] && xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true; rm -f "$created_simulators"' EXIT
 
 # The appearances every flow is shot in, as `xcrun simctl ui` names them.
 APPEARANCES=(light dark)
@@ -193,10 +219,43 @@ export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 MAESTRO_SILENT_SECONDS=300
 MAESTRO_FLOW_SECONDS=2700
 
-# Boots the simulator `$1`, hands it the app, and warms its notification
-# stack (`warm_notifications`).
+# Boots the simulator `$1` and waits for it, erasing it and booting it again
+# where its first boot's data migration failed. Note that `bootstatus` ends
+# on a failed migration as on a finished one, saying only "Data Migration
+# Failed", and the lane booted so went on with the system's first-run state
+# half set, a keyboard's tip sheet and odd layouts among it (run 46871980527,
+# four of the iPhone Duo's six lanes); an erased device migrates afresh.
+# Each such erase is counted in the job's summary, as the reruns are. Note
+# that only a device this run created on GitHub Actions is erased (see
+# `simulator_udid`), since an erase wipes every app and its data: anywhere
+# else, a developer's own simulator among them, the failure is only said.
+boot_simulator() {
+    local said
+    said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
+    printf '%s\n' "$said" >&2
+    grep -q 'Data Migration Failed' <<<"$said" || return 0
+    if [[ "${GITHUB_ACTIONS:-}" != true ]] || ! grep -qxF "$1" "$created_simulators"; then
+        echo "warning: the first boot's data migration failed on $1; it is left as it is, since only a simulator this run created on GitHub Actions is erased; erase it yourself where its first-run state misbehaves" >&2
+        return 0
+    fi
+    echo "==> the first boot's data migration failed on $1; erasing it and booting it again" >&2
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        printf '%s: the first boot'"'"'s data migration failed on %s; erased and booted again\n\n' \
+            "${name:-simulator}" "$1" >>"$GITHUB_STEP_SUMMARY"
+    fi
+    xcrun simctl shutdown "$1" || return 1
+    xcrun simctl erase "$1" || return 1
+    said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
+    printf '%s\n' "$said" >&2
+    if grep -q 'Data Migration Failed' <<<"$said"; then
+        echo "warning: the data migration failed again on $1 after an erase; going on" >&2
+    fi
+}
+
+# Boots the simulator `$1` (`boot_simulator`), hands it the app, and warms
+# its notification stack (`warm_notifications`).
 prepare_simulator() {
-    xcrun simctl bootstatus "$1" -b
+    boot_simulator "$1"
     xcrun simctl install "$1" "$app"
     warm_notifications "$1"
 }
@@ -264,10 +323,41 @@ run_maestro() {
         --config "$APP_DIRECTORY/maestro/config.yaml" \
         --env "FLOATING_TABS=$floating_tabs" \
         --env "DYNAMIC_ISLAND=$dynamic_island" \
+        --env "ROTATES=$rotates" \
         --test-output-dir "$2" \
         --debug-output "$2/debug" \
         --flatten-debug-output \
         "$3"
+}
+
+# Launches the app once on the booted simulator `$1` and waits out its first
+# draw, through maestro/warm/app-launch.yaml, whose header says why, before
+# a suite runs on it. Its output goes to a temporary directory, removed
+# after, and a failure is only said, since the suite's own launches wait as
+# they would without it. Note that it runs under the suite's watchdog
+# (`watch_suite`), so a driver that hangs here is stopped as one in a flow is.
+# Note too that a failed warm-up installs the app again where it is gone,
+# because its launch clears the app by reinstalling it, and a stop between
+# the uninstall and the install would leave the suite no app to launch.
+warm_app() {
+    echo "==> warming the app's first launch at $(date -u +%H:%M:%S)" >&2
+    local warm_output warm watcher status=0
+    warm_output=$(mktemp -d)
+    run_maestro "$1" "$warm_output" "$APP_DIRECTORY/maestro/warm/app-launch.yaml" >&2 &
+    warm=$!
+    watch_suite "$warm" "$warm_output" "$1" &
+    watcher=$!
+    wait "$warm" || status=$?
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    if ((status != 0)); then
+        echo "warning: the app's first launch was not warmed; the suite's first flow launches it cold" >&2
+        if ! xcrun simctl get_app_container "$1" "$bundle_id" >/dev/null 2>&1; then
+            xcrun simctl install "$1" "$app" ||
+                echo "warning: the app could not be installed again after the warm-up" >&2
+        fi
+    fi
+    rm -rf "$warm_output"
 }
 
 # Runs flows on the booted simulator `$1`, its output under `$2`: those
@@ -296,6 +386,7 @@ run_suite() {
         config=(--config "$2/flows.yaml")
     fi
     mkdir -p "$2"
+    warm_app "$1"
     # Note that Maestro runs in the background under `watch_suite`, its
     # console kept beside its output as well as printed, since the console
     # alone says each flow as it finishes, which a rerun after a hang reads.
@@ -307,6 +398,7 @@ run_suite() {
             ${config[@]+"${config[@]}"} \
             --env "FLOATING_TABS=$floating_tabs" \
             --env "DYNAMIC_ISLAND=$dynamic_island" \
+            --env "ROTATES=$rotates" \
             --test-output-dir "$2" \
             --debug-output "$2/debug" \
             --flatten-debug-output \
@@ -322,11 +414,60 @@ run_suite() {
     return "$status"
 }
 
+# Prints, one a line, every process under the process `$1`, the deepest
+# first.
+descendants() {
+    local child
+    for child in $(pgrep -P "$1" || true); do
+        descendants "$child"
+        echo "$child"
+    done
+}
+
+# Waits up to half a minute for the process `$1` to end, and fails where it
+# still runs.
+outlived() {
+    for _ in {1..6}; do
+        kill -0 "$1" 2>/dev/null || return 1
+        sleep 5
+    done
+    kill -0 "$1" 2>/dev/null
+}
+
+# Stops the suite running as the process `$1` on the simulator `$2`, its
+# output under `$3`: Maestro and the `xcodebuild` that runs its driver on
+# that simulator are asked to stop, and where the suite still runs half a
+# minute later, every process under it but the `tee` keeping its console is
+# killed; the reboot after it stops the driver itself. Note that Maestro
+# outlived the ask: run 46871980527's iPad asked it at 13:03:54, and its JVM,
+# still waiting on the driver that hung, logged on to 13:10:36 and held the
+# suite until the job was canceled, so the rerun never began. Note too that
+# the `tee` is spared to drain the pipe, since the rerun reads the console
+# for the flows that already ran; where it still has not ended, it is killed
+# too and `$3/console-lost` written, which fails the lane (`rerun_hung`).
+stop_suite() {
+    pkill -f "maestro.*--udid $2" || true
+    pkill -f "xcodebuild.*$2" || true
+    outlived "$1" || return 0
+    echo "==> Maestro outlived the stop on $2; killing it" >&2
+    local pid console
+    console=$(pgrep -x -P "$1" tee || true)
+    for pid in $(descendants "$1"); do
+        [[ "$pid" == "$console" ]] || kill -KILL "$pid" 2>/dev/null || true
+    done
+    pkill -KILL -f "xcodebuild.*$2" || true
+    outlived "$1" || return 0
+    echo "==> the console of the suite on $2 never drained; killing it" >&2
+    : >"$3/console-lost"
+    for pid in $(descendants "$1"); do
+        kill -KILL "$pid" 2>/dev/null || true
+    done
+}
+
 # Watches the suite Maestro runs as the process `$1` on the simulator `$3`,
 # its output under `$2`, and stops it once it hangs (`MAESTRO_SILENT_SECONDS`
 # and `MAESTRO_FLOW_SECONDS`), naming the flow it hung in, as Maestro's log
-# names it, in `$2/hung`. Maestro and the `xcodebuild` that runs its driver on
-# that simulator are stopped; the reboot after it stops the driver itself.
+# names it, in `$2/hung`, and stops it (`stop_suite`).
 watch_suite() {
     local log="$2/debug/maestro.log" flow="" current started=$SECONDS quiet
     while kill -0 "$1" 2>/dev/null; do
@@ -341,9 +482,8 @@ watch_suite() {
         if grep -q 'Device became unreachable' "$log" ||
             ((quiet > MAESTRO_SILENT_SECONDS || SECONDS - started > MAESTRO_FLOW_SECONDS)); then
             printf '%s\n' "${flow#Running flow }" >"$2/hung"
-            echo "==> Maestro hung in ${flow#Running flow } on $3 (quiet ${quiet}s); stopping it" >&2
-            pkill -f "maestro.*--udid $3" || true
-            pkill -f "xcodebuild.*$3" || true
+            echo "==> Maestro hung in ${flow#Running flow } on $3 at $(date -u +%H:%M:%S), its log quiet ${quiet}s; stopping it" >&2
+            stop_suite "$1" "$3" "$2"
             return 0
         fi
     done
@@ -404,7 +544,10 @@ rerun_switcher_hidden() {
             "$name" "$3" "$count" "$(printf '%s' "$hidden" | tr '\n' ' ')" >>"$GITHUB_STEP_SUMMARY"
     fi
     xcrun simctl shutdown "$1"
-    xcrun simctl bootstatus "$1" -b
+    boot_simulator "$1"
+    # Note that the app is installed before the warm-up, since an erase in
+    # the reboot takes it, and the warm-up's push needs it there.
+    xcrun simctl install "$1" "$app" || return 1
     warm_notifications "$1" || return 1
     set_appearance "$1" "$3"
     while IFS= read -r flow; do
@@ -449,6 +592,10 @@ rerun_hung() {
     [[ -f "$2/hung" ]] || return 1
     local hung finished failed flow left=()
     hung=$(cat "$2/hung")
+    if [[ -f "$2/console-lost" ]]; then
+        echo "==> Maestro hung in $hung and its console was lost, so which flows ran is unknown; failing" >&2
+        return 1
+    fi
     finished=$(finished_flows "$2" 'Passed|Failed')
     failed=$(finished_flows "$2" 'Failed')
     while IFS= read -r flow; do
@@ -465,7 +612,10 @@ rerun_hung() {
     # `||`, where a failed command does not stop the script, and a shutdown
     # that failed would leave the hung simulator booted for the rerun.
     xcrun simctl shutdown "$1" || return 1
-    xcrun simctl bootstatus "$1" -b || return 1
+    boot_simulator "$1" || return 1
+    # Note that the app is installed before the warm-up, since an erase in
+    # the reboot takes it, and the warm-up's push needs it there.
+    xcrun simctl install "$1" "$app" || return 1
     warm_notifications "$1" || return 1
     set_appearance "$1" "$3" || return 1
     ((${#left[@]} > 0)) || return 1
@@ -573,6 +723,9 @@ for name in "$@"; do
     # A Live Activity's island presentations draw only on an iPhone with a
     # Dynamic Island (`maestro/live-activity.yaml`).
     dynamic_island=$(simulator_has_island "$udid")
+    # Whether the app turns with the device, which the folded Duo's does not
+    # (`maestro/new-task-landscape.yaml`).
+    rotates=$(simulator_rotates "$udid")
     device_output="$output/$slug"
     mkdir -p "$device_output"
     echo "==> $name ($udid)"

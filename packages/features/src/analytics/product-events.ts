@@ -216,6 +216,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   CHECKS_MS: "checks_ms",
   CONVERSATION_MS: "conversation_ms",
   HEADING_FROM: "heading_from",
+  OPENED_FROM: "opened_from",
   /** How long the JS thread stood behind an input, on a rung of `productLagMilliseconds`: a tap's own (`tap:lag`), or a stretch of keys' 95th percentile (`key:lag`). */
   LAG_MS: "lag_ms",
   /** The longest a key of a stretch waited on the JS thread, on a rung of `productLagMilliseconds` (`key:lag`). */
@@ -945,6 +946,15 @@ export const PRODUCT_HEADING_FROM = {
 
 export type ProductHeadingFrom = (typeof PRODUCT_HEADING_FROM)[keyof typeof PRODUCT_HEADING_FROM];
 
+/** What a press that pushed a page open was on: a list's row, or one of an agent's dock capsules over its composer, its Inbox threads or its pull request; never which row or which agent. */
+export const PRODUCT_OPENED_FROM = {
+  ROW: "row",
+  DOCK_INBOX: "dock_inbox",
+  DOCK_PULL_REQUEST: "dock_pull_request",
+} as const;
+
+export type ProductOpenedFrom = (typeof PRODUCT_OPENED_FROM)[keyof typeof PRODUCT_OPENED_FROM];
+
 /** Where a picture drawn came from: the copy an earlier read left on the phone, a read through the service downloaded straight into a file, or one read as its bytes. */
 export const PRODUCT_PICTURE_FROM = {
   KEPT: "kept",
@@ -1128,6 +1138,7 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: ProductHeadingFrom;
+  [PRODUCT_EVENT_PROPERTY.OPENED_FROM]: ProductOpenedFrom;
   [PRODUCT_EVENT_PROPERTY.LAG_MS]: ProductLagMilliseconds;
   [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: ProductLagMilliseconds;
   [PRODUCT_EVENT_PROPERTY.KEYS]: ProductLoadCount;
@@ -1232,6 +1243,7 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.KIND]: Object.values(PRODUCT_ATTACHMENT_KIND),
   [PRODUCT_EVENT_PROPERTY.SIZE_BUCKET]: Object.values(PRODUCT_ATTACHMENT_SIZE),
   [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: Object.values(PRODUCT_HEADING_FROM),
+  [PRODUCT_EVENT_PROPERTY.OPENED_FROM]: Object.values(PRODUCT_OPENED_FROM),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
 /**
@@ -1406,6 +1418,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES,
     PRODUCT_EVENT_PROPERTY.TAP_MS,
     PRODUCT_EVENT_PROPERTY.PRESSES,
+    PRODUCT_EVENT_PROPERTY.OPENED_FROM,
   ],
   [PRODUCT_EVENT.TAB_DRAWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.LAUNCH_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],

@@ -137,6 +137,7 @@ import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { useAgentPullRequests, useFollowedAgent, useShownAgent } from "../agents/use-agent.js";
+import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { usePullRequestDrawnCount } from "../pull-requests/pull-request-drawn.js";
 import { reactionMenu, reactionPills } from "../pull-requests/reaction-menu.js";
@@ -901,6 +902,7 @@ function PullRequestPage({
   const url = pullRequest?.url ?? listed?.url ?? gitHubPullRequestUrl(key);
   const press = shownPressOf(pullRequest, method, writes.pending);
   const offered = offeredActionOf(pullRequest);
+  useOpenDrawnCount(PRODUCT_SURFACE.PULL_REQUEST, listed !== undefined);
   usePullRequestDrawnCount(
     {
       pullRequest: pullRequest !== undefined,

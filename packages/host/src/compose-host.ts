@@ -563,6 +563,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         kept,
         focus,
         keptModels: keptModelsOf(settings),
+        held: local?.held,
         reader: () => {
           const signedIn = account.session.snapshot();
 

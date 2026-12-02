@@ -86,11 +86,14 @@ env:
 # The Manager's ask on its chat message stands as a card of its own, since
 # no one replied to that message yet, its foot the thread's own box with the
 # ask's options over its field, as the thread's page holds them. It is the
-# newer of the two Manager cards, so it stands above the thread's.
-- scrollUntilVisible:
-    element: "The Resend button lands today.*"
-    direction: DOWN
-    timeout: 20000
+# newer of the two Manager cards, so it stands above the thread's. Note that
+# the feed is drawn down in slow swipes until the card shows, as the
+# Manager's answer is below, since a scroll's swipes flung the list past the
+# card into the Manager's thread (run 46845389829, iPhone, light).
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "The Resend button lands today.*"
 # Note that the card's last option is scrolled to the middle of the screen,
 # since an option standing behind the floating tab bar reads as visible to
 # a scroll that stops on it, and the one under it stays off screen. An
@@ -168,19 +171,38 @@ env:
 # app's one mention source (`MentionSourceProvider`), as every composer's
 # `@` does, and a press stands the picked person as their pill in the words,
 # the reply carrying their `/person/` link.
-# Note that the box stands under the account's own reply, which the feed
-# scrolls to the middle of the screen, on an iPad as on a phone, since the
-# thread's first message above it may stand out of sight by then.
-- scrollUntilVisible:
-    element:
-      id: "feed-card-composer-field"
-      below: "Merge it, the dialog looks right."
-    direction: DOWN
-    timeout: 20000
-    centerElement: true
+# Note that the box stands under the account's own reply, which is drawn
+# up in slow swipes until it shows and then on until it passes above the
+# window, and eased back down under the bar (`scroll-to.yaml`'s BELOW),
+# which stands it a quarter to two fifths down, its box under it clear of
+# the keyboard that rises, on an iPad as on a phone. A centered scroll flung
+# these tall cards past the middle, leaving the box under the bar, where its
+# tap scrolled the feed to its top, and a box looked for under a reply
+# already out of sight was any card's (runs 46811004301, 46824113833). Each
+# slow swipe moves the list less than the window, so the reply can't be
+# passed between reads, and the box is the first under it (`index: 0`).
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Merge it, the dialog looks right."
+- repeat:
+    times: 6
+    while:
+      visible: "Merge it, the dialog looks right."
+    commands:
+      - swipe:
+          start: "50%, 70%"
+          end: "50%, 35%"
+          duration: 2000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Merge it, the dialog looks right."
+      BELOW: "Activity"
 - tapOn:
     id: "feed-card-composer-field"
     below: "Merge it, the dialog looks right."
+    index: 0
 - inputText: "@gra"
 - extendedWaitUntil:
     visible: "Grace Hopper"
@@ -189,7 +211,13 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-mention-offered
-- tapOn: "Grace Hopper"
+# Note that the person is the highest one named so under the list's People
+# (`index: 0`), since Maestro reads the whole tree (`config.yaml`), where
+# the feed's cards name Grace Hopper too.
+- tapOn:
+    text: "Grace Hopper"
+    below: "People"
+    index: 0
 - assertNotVisible: "People"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -215,12 +243,20 @@ env:
     env:
       LIST: "All"
 # Note that the reader is scrolled down first, since "↑ N new" stands only
-# over a reader scrolled down.
-- scrollUntilVisible:
-    element: "The Resend button lands today.*"
-    direction: DOWN
-    timeout: 20000
-    centerElement: true
+# over a reader scrolled down: the feed is drawn down in slow swipes until
+# the Resend card shows, and once more a quarter of the window, so the reader
+# stands scrolled down even where the card showed at once, the card still in
+# sight.
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "The Resend button lands today.*"
+- swipe:
+    start: "50%, 60%"
+    end: "50%, 35%"
+    duration: 2000
+- waitForAnimationToEnd:
+    timeout: 5000
 - extendedWaitUntil:
     visible: "\\d+ new"
     timeout: 30000

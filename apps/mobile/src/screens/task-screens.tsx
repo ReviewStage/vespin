@@ -72,7 +72,7 @@ import {
   TASK_RELATION_ORDER,
   TASK_RELATION_VERBS,
 } from "@repo/features/task-relation-model";
-import type { TaskSection, TaskSectionIcon } from "@repo/features/task-section-wire";
+import type { TaskSection } from "@repo/features/task-section-wire";
 import {
   MOVE_TO_SECTION,
   NEW_SECTION,
@@ -140,8 +140,6 @@ import {
   BUTTON_LOOK,
   BUZZ,
   buzz,
-  CHOICE_MARK,
-  type ChoiceMark,
   type ColumnBar,
   ConfirmAsk,
   DocumentField,
@@ -192,6 +190,7 @@ import {
   SECTION_LOOK,
   StackBarMenu,
   type StandingMenus,
+  sectionChoice,
   sectionEmoji,
   sectionGlyph,
   sectionGlyphColor,
@@ -220,6 +219,7 @@ import {
   type ReactNode,
   useContext,
   useDeferredValue,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -284,6 +284,7 @@ import { useDescriptionRead } from "../tasks/use-description-read.js";
 import { useFollowWrite } from "../tasks/use-following.js";
 import { useFoundTask } from "../tasks/use-found-task.js";
 import {
+  type DescriptionRoom,
   INLINE_EDIT_MOST_CHARS,
   type InlineChrome,
   useInlineChrome,
@@ -487,24 +488,6 @@ function settleSwipes(
 }
 
 /**
- * How a section leads its choice in Move to section's menu, as the panel's
- * menu leads each with its icon: its glyph, or its emoji as the item's
- * image, so every section's name lines up.
- */
-function sectionChoiceLead(
-  title: string,
-  icon: TaskSectionIcon | undefined,
-):
-  | { readonly label: string; readonly symbol: Glyph }
-  | { readonly label: string; readonly mark: ChoiceMark } {
-  const emoji = sectionEmoji(icon);
-
-  return emoji === undefined
-    ? { label: title, symbol: sectionGlyph(icon) }
-    : { label: title, mark: { kind: CHOICE_MARK.EMOJI, emoji } };
-}
-
-/**
  * A task's Move to section as a menu, as the panel's offers it: the member's
  * sections of its workspace, the one it stands in checked, a press putting it
  * on top of another, New section, which makes one with the task in it, and
@@ -534,14 +517,15 @@ function sectionSubmenu(task: TaskSummary, placing: TaskPlacing): RowSubmenu | u
   return {
     label: MOVE_TO_SECTION,
     symbol: GLYPH.MOVE,
-    choices: placing.sections.map((section) => ({
-      ...sectionChoiceLead(section.title, section.icon),
-      id: section.id,
-      on: section.id === standing,
-      onPress: () => {
-        if (section.id !== standing) placing.moveToSection(task.id, section.id);
-      },
-    })),
+    choices: placing.sections.map((section) =>
+      sectionChoice(section.title, section.icon, {
+        id: section.id,
+        on: section.id === standing,
+        onPress: () => {
+          if (section.id !== standing) placing.moveToSection(task.id, section.id);
+        },
+      }),
+    ),
     actions: [
       ...make,
       ...(standing === undefined
@@ -3245,11 +3229,14 @@ function OverviewDescription({
   overview,
   body,
   onPressBlock,
+  room,
 }: {
   readonly overview: TaskOverview;
   readonly body: string;
   /** Edits the words on a deliberate press, never a scroll: in place, the caret where the press on a block landed, by where the block starts in the Markdown, or in the sheet where they are too long to edit in place; none where they can't be edited. */
   readonly onPressBlock?: ((at: number, x: number, y: number) => void) | undefined;
+  /** Told the room the blocks stand in as they are drawn and laid out, which the field editing them in place keeps; none where nothing takes their place. */
+  readonly room?: DescriptionRoom | undefined;
 }) {
   const openCommentThread = useOpenCommentThread();
   const openNewComment = useOpenNewComment();
@@ -3262,6 +3249,11 @@ function OverviewDescription({
   const shown = whole ? body : descriptionHead(body);
 
   const onBlocks = threadsOnBlocks(threads, blocks);
+
+  // Note that the room is told the blocks drawn, or the words whole where they read as no block, each time they change.
+  useEffect(() => {
+    room?.drawn(blocks.length === 0 ? [shown] : blocks.map((block) => block.drawn));
+  }, [room, blocks, shown]);
 
   // Note that each block's marked words are kept while the threads and blocks stand, so its words are read again only as a thread opens or closes on them.
   const marked = useMemo(() => wordsMarkedOnBlocks(threads, blocks), [threads, blocks]);
@@ -3307,6 +3299,7 @@ function OverviewDescription({
           fileAt={fileAt}
           linkStanding={linkStanding}
           onPressAt={onPressBlock === undefined ? undefined : (x, y) => onPressBlock(0, x, y)}
+          onRoom={room === undefined ? undefined : (laid) => room.laid(shown, laid)}
         />
       </ListSection>,
     );
@@ -3335,6 +3328,7 @@ function OverviewDescription({
               onPressAt={
                 onPressBlock === undefined ? undefined : (x, y) => onPressBlock(block.from, x, y)
               }
+              onRoom={room === undefined ? undefined : (laid) => room.laid(block.drawn, laid)}
               menuActions={
                 block.quote === undefined
                   ? undefined
@@ -3622,7 +3616,7 @@ function InlineDescriptionSection({
       >
         <ListSection title={WORDS.DESCRIPTION}>
           {inline.problem === undefined ? null : <ProblemLine text={inline.problem} />}
-          <FieldRow>
+          <FieldRow room={inline.fieldRoom}>
             <DocumentField
               ref={field}
               value={inline.draft}
@@ -3652,6 +3646,7 @@ function InlineDescriptionSection({
       overview={overview}
       body={body}
       onPressBlock={(at, x, y) => inline.start({ at, x, y })}
+      room={inline.room}
     />
   );
 }

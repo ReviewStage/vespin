@@ -1,5 +1,5 @@
 /**
- * fixture-fallbacks-agent.ts -- the Inbox fixture's agent whose one turn holds what a build draws by a fallback: a set shown whose picture was not kept, a call in a state this build does not know, a call given and answering nothing to draw, words that are only a link's definition, and another agent's message of its head alone.
+ * fixture-fallbacks-agent.ts -- the Inbox fixture's agent whose one turn holds what a build draws by a fallback: a set shown whose picture was not kept, a page shown by an agent no task's list holds, a call in a state this build does not know, a call given and answering nothing to draw, words that are only a link's definition, and another agent's message of its head alone.
  *
  * The Inbox fixture stages it on the rounding task, answering its page and
  * laying its transcript where the host holds one (`LIVE_READ.TRANSCRIPT`),
@@ -16,6 +16,7 @@ import {
   type AgentTranscriptMessage,
   agentMessageReplyLine,
 } from "@repo/features/agent-wire";
+import { PAGE_SHOWER, type PageVersion } from "@repo/features/page-wire";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import type { AppTranscript } from "./app-state.js";
 
@@ -41,6 +42,27 @@ const WORDS = {
  * a build that draws only blocks draws nothing for it.
  */
 const DEFINITION_ALONE = "[ledger]: https://example.com/ledger";
+
+/**
+ * The settings page the agent showed on its task, which a fixture run's page
+ * frames read (`fixture-stage.ts`), so a page shown by an agent in no task's
+ * list opens on the task the agent's own read names.
+ */
+export const FIXTURE_FALLBACKS_PAGE: PageVersion = {
+  id: "c2d4e6f8-0a1b-4c3d-8e5f-6a7b8c9d0e1f",
+  title: "Ledger settings",
+  version: 1,
+  at: Date.parse("2026-10-01T15:04:00Z"),
+  shownBy: { kind: PAGE_SHOWER.AGENT, agentId: FIXTURE_FALLBACKS_AGENT_ID },
+  html: [
+    "<!doctype html><html><head><meta charset='utf-8'><title>Ledger settings</title><style>",
+    "body{font:var(--app-text-size) / var(--app-text-leading) var(--app-font-sans);color:var(--app-foreground)}",
+    "</style></head><body>",
+    "<h1>Ledger settings</h1>",
+    "<p>Every label the export reads, now kept in one place.</p>",
+    "</body></html>",
+  ].join(""),
+};
 
 /** The state a newer writer stores that this build's list of tool states does not name. */
 const NEWER_TOOL_STATE = "output-denied";
@@ -93,6 +115,20 @@ export function fixtureFallbacksTranscript(
             images: [{ path: "/shots/ledger-settings.png", caption: "The ledger's settings" }],
           },
           output: { status: "accepted", pictures: [] },
+        },
+        {
+          type: `tool-${AGENT_TOOL.SHOW_PAGE}`,
+          toolCallId: "fixture-fallbacks-page",
+          state: "output-available",
+          input: { title: FIXTURE_FALLBACKS_PAGE.title, path: "/shots/ledger-settings.html" },
+          output: {
+            status: "accepted",
+            page: {
+              id: FIXTURE_FALLBACKS_PAGE.id,
+              version: FIXTURE_FALLBACKS_PAGE.version,
+              title: FIXTURE_FALLBACKS_PAGE.title,
+            },
+          },
         },
         { type: "text", text: WORDS.DONE },
       ],

@@ -17,7 +17,12 @@ import {
   type ListedAgent,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
+import {
+  PRODUCT_OPENED_FROM,
+  PRODUCT_PICTURE_KIND,
+  PRODUCT_SURFACE,
+  type ProductOpenedFrom,
+} from "@repo/features/analytics";
 import { appsInUse } from "@repo/features/apps-in-use";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
@@ -213,6 +218,7 @@ import {
 } from "../pull-requests/use-pull-request.js";
 import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
+import { notePick } from "../row-picks.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSurfaceOpen } from "../surface-open.js";
@@ -252,7 +258,6 @@ const MENU_WORDS = {
   DELETE: "Permanently delete",
   OVERVIEW: "Overview",
   SETTINGS: "Settings…",
-  HIDE_THREAD: "Hide thread",
 } as const;
 
 /** What Copy transcript offers, in the panel's words: the transcript concise or whole, copied, and the same words handed to the share sheet. */
@@ -288,7 +293,6 @@ type ComposerConversation = { readonly agentId: string; readonly chat: boolean }
 /** What an agent's bar ends with: its ⋯, then the acts standing as glyphs before it, each where it stands, with its press. */
 type AgentBarLook = {
   readonly more: BarMenu | undefined;
-  readonly hideThread: (() => void) | undefined;
   readonly overview: (() => void) | undefined;
 };
 
@@ -308,24 +312,22 @@ function barButton(label: string, glyph: Glyph, onPress: () => void): NativeStac
  * The items an agent's bar ends with, the one build both the stack's first
  * bar and the page's own stand, so the two never differ in what they draw:
  * its ⋯, which holds the page's menu acts, Pin and Archive among them, in
- * every window, so a narrow column's bar keeps its title; Hide thread while
- * a thread stands open beside a Manager's chat, since the system draws no
- * close of its own on the inspector; and a Manager's Overview as a glyph,
- * since on the desktop it is never hidden beside the chat. Note that a right bar's first item stands at its edge,
- * so the ⋯ leads the list. Each glyph is named as the ⋯'s is, since a top
- * bar loads an `xcasset` icon through React Native's image loader, which
- * reads no symbol set, and drew an empty capsule.
+ * every window, so a narrow column's bar keeps its title; and a Manager's
+ * Overview as a glyph, since on the desktop it is never hidden beside the
+ * chat. A thread open beside the chat closes from its own column's bar, the
+ * inspector's ✕ (the app's react-native-screens patch), so the chat's bar
+ * holds no toggle of its own. Note that a right bar's first item stands at
+ * its edge, so the ⋯ leads the list. Each glyph is named as the ⋯'s is, since
+ * a top bar loads an `xcasset` icon through React Native's image loader,
+ * which reads no symbol set, and drew an empty capsule.
  */
 function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
-  const { more, hideThread, overview } = look;
+  const { more, overview } = look;
 
   return [
     ...(more === undefined
       ? []
       : [{ type: "custom" as const, element: <StackBarMenu menu={more} /> }]),
-    ...(hideThread === undefined
-      ? []
-      : [barButton(MENU_WORDS.HIDE_THREAD, GLYPH.INSPECTOR, hideThread)]),
     ...(overview === undefined ? [] : [barButton(MENU_WORDS.OVERVIEW, GLYPH.LIST, overview)]),
   ];
 }
@@ -344,7 +346,6 @@ const FIRST_MORE: BarMenu = {
 /** A bar that ends with nothing, as an agent the list doesn't hold stands until its page reads it. */
 const NO_BAR_ITEMS: AgentBarLook = {
   more: undefined,
-  hideThread: undefined,
   overview: undefined,
 };
 
@@ -385,7 +386,6 @@ function agentFirstBar(
       ? NO_BAR_ITEMS
       : {
           more: FIRST_MORE,
-          hideThread: undefined,
           overview: agent.kind === AGENT_KIND.MANAGER ? NO_PRESS : undefined,
         };
 
@@ -959,10 +959,12 @@ const AgentConversation = memo(function AgentConversation({
   const memberFace = useMemberFaces(shown?.workspaceId);
   const memberName = useCallback((userId: string) => memberFace(userId)?.name, [memberFace]);
 
-  // Note that the run's card stands on the transcript's first line, so it waits until no older page is left to read.
+  // Note that the run's card stands on the transcript's first line, so it waits until no older page is left to read, and stands over no window the phone kept from an earlier launch, which says nothing of where the transcript starts.
+  const keptWindow = held?.kept === true;
+
   const origin = useMemo(
     () =>
-      !automated || transcript?.before !== undefined
+      !automated || keptWindow || transcript?.before !== undefined
         ? undefined
         : transcriptOriginOf({
             automationId: shown?.automationId,
@@ -972,6 +974,7 @@ const AgentConversation = memo(function AgentConversation({
           }),
     [
       automated,
+      keptWindow,
       transcript?.before,
       shown?.automationId,
       shown?.automationName,
@@ -1293,10 +1296,10 @@ const AgentConversation = memo(function AgentConversation({
   // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
   const read = chat ? chatPage !== undefined : messages !== undefined;
 
-  // Note that the composer, once it has stood for this conversation, stands for good, so a read retried after it failed, which clears the failure before the next read lands, never takes it away with the pictures held in it. It is held by the agent and whether the page reads its chat, and waits on what names the agent, since a Manager opened cold reads its transcript before the list names it a Manager, and a composer opened on that transcript would give way to the chat's with the pictures held in it.
+  // Note that the composer stands as soon as the page knows which conversation it writes to, the agent's kind, from the kept task list's row at once, as Slack's composer stands under a channel opened from its local store; it never waits on the chat or the transcript, which draw what the phone kept and are replaced in place. It is held by the agent and whether the page reads its chat, and waits on what names the agent, since a Manager opened cold reads its transcript before the list names it a Manager, and a composer opened on that transcript would give way to the chat's with the pictures held in it.
   const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(undefined);
   const heldHere = composerFor?.agentId === id && composerFor.chat === chat;
-  const composerStands = heldHere || (shownSettled && (read || failed));
+  const composerStands = heldHere || shownSettled;
 
   if (composerStands && !heldHere) setComposerFor({ agentId: id, chat });
 
@@ -1403,8 +1406,13 @@ const AgentConversation = memo(function AgentConversation({
 
   const openSettings = () => router.push({ pathname: "/manager-settings", params: { agent: id } });
 
+  // Note that the overview is handed the Manager's workspace, so it places what it keeps by the Manager's own even while its read of the Manager fails.
   const openOverview = overviewShown
-    ? () => router.push({ pathname: onOwnTab("/tasks/agent/[id]/overview"), params: { id } })
+    ? () =>
+        router.push({
+          pathname: onOwnTab("/tasks/agent/[id]/overview"),
+          params: { id, workspace: shown.workspaceId },
+        })
     : undefined;
 
   // Note that ⋯ stands only once it holds something to do, so a page still reading its agent never offers a copy of nothing.
@@ -1464,7 +1472,7 @@ const AgentConversation = memo(function AgentConversation({
 
   // Note that a chat message's thread opens beside the chat in an iPad's inspector, as Slack's iPad app stands a thread, and pushed over the chat in a compact window, as Slack's phone app does.
   const openChatThread = useOpenChatThread(id);
-  const threadPanel = useChatThreadPanel(id);
+  useChatThreadPanel(id);
 
   // Note that a worker opens on its own page pushed over the agent's, on its own stack in every window, as the panel opens its tab beside the agent's.
   const openWorker = ({ callId }: { readonly callId: string }) =>
@@ -1515,8 +1523,8 @@ const AgentConversation = memo(function AgentConversation({
     if (older !== undefined && !older.reading && !older.failed) older.onRead();
   }, [message, shown, chat, chatView, items, older, router, onOwnTab, id]);
 
-  // Note that a pull request the agent's workspace is not read for yet opens on GitHub, which reads it whoever opened it.
-  const openPullRequest = (url: string) => {
+  // Note that a pull request the agent's workspace is not read for yet opens on GitHub, which reads it whoever opened it, and that only a page pushed keeps the press it came `from` for its `open:drawn`, since a page that never opens counts nothing a later open could take it for.
+  const openPullRequest = (url: string, from?: ProductOpenedFrom) => {
     const key = keyOf(url);
 
     if (key === undefined) {
@@ -1525,6 +1533,7 @@ const AgentConversation = memo(function AgentConversation({
       return;
     }
 
+    if (from !== undefined) notePick(from);
     router.push(onOwnTab(iosRepositoryPullRequestRoute(key, id)));
   };
 
@@ -1571,7 +1580,7 @@ const AgentConversation = memo(function AgentConversation({
   // Note that a Manager's box sends to its chat, which it reads from the agent's kind, so where the page reads its chat from the agent's own read, as while the task list's read failed, the box is handed that read's row too, never the list's missing one, which sent a Manager's message to its transcript.
   const composerAgent = agent ?? (chat ? shown : undefined);
 
-  // Note that no composer stands until the transcript is first read, or its read failed, so nothing typed goes to a conversation the reader can't yet see, and the spinner stands alone centered in the page, as Mail's and Messages' stand while a conversation opens; the foot still tells the dock its room, so the transcript lays out as it would.
+  // Note that no composer stands until the page knows the agent's kind; the foot still tells the dock its room meanwhile, so the transcript lays out as it would.
   const composerBar = !composerStands ? (
     <LatestFoot />
   ) : archived ? (
@@ -1583,7 +1592,7 @@ const AgentConversation = memo(function AgentConversation({
         inUse === undefined ? undefined : { inUse, source: (pictureId) => dockFiles.get(pictureId) }
       }
       pullRequest={pullRequests[0]}
-      onOpenPullRequest={openPullRequest}
+      onOpenPullRequest={(url) => openPullRequest(url, PRODUCT_OPENED_FROM.DOCK_PULL_REQUEST)}
       agent={composerAgent}
       transcript={transcript}
       status={status}
@@ -1593,9 +1602,10 @@ const AgentConversation = memo(function AgentConversation({
       undeliveredActs={undeliveredActs}
       approvals={approvals}
       onShowWaiting={showWaiting}
-      onOpenInbox={() =>
-        router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } })
-      }
+      onOpenInbox={() => {
+        notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
+        router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } });
+      }}
       submenus={box.submenus}
       note={note}
       call={talk.call}
@@ -1859,7 +1869,6 @@ const AgentConversation = memo(function AgentConversation({
 
   const barLook: AgentBarLook = {
     more: moreMenu,
-    hideThread: threadPanel.open ? threadPanel.close : undefined,
     overview: openOverview,
   };
 
@@ -1893,7 +1902,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 });
 
-/** A page the agent showed, opened whole, by the agent's task, read once the agent is. */
+/** A page the agent showed, opened whole, by the agent's task, read once the agent is, listed or not. */
 export function AgentPageScreen() {
   const {
     id = "",
@@ -1910,7 +1919,14 @@ export function AgentPageScreen() {
   return <AgentPage agentId={id} pageId={page} version={openedVersion(version)} title={title} />;
 }
 
-/** A page the agent showed, by the agent, the page, and its version. */
+/**
+ * A page the agent showed, by the agent, the page, and its version, read on
+ * the agent's task as the page draws the agent (`useShownAgentRead`): the
+ * list's row, or the agent's own read for one the list doesn't hold, such as
+ * a teammate's a link names. Note that the page is lost, rather than read for
+ * good, once that read is settled without the agent's task, and that its Try
+ * again reads the agent again, since the page cannot be read without it.
+ */
 function AgentPage({
   agentId,
   pageId,
@@ -1922,15 +1938,18 @@ function AgentPage({
   readonly version: number | undefined;
   readonly title: string;
 }) {
-  const agent = useFollowedAgent(agentId);
+  const { agent, settled, retry } = useShownAgentRead(agentId);
+  const taskId = agent?.taskId ?? undefined;
 
   return (
     <PageScreen
       workspaceId={agent?.workspaceId}
-      taskId={agent?.taskId ?? undefined}
+      taskId={taskId}
       pageId={pageId}
       version={version}
       title={title}
+      lost={settled && taskId === undefined}
+      seekAgain={retry}
     />
   );
 }

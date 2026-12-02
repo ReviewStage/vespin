@@ -90,7 +90,14 @@ import type { RowPreview } from "./row-preview-model.js";
 import { useImageInk, useRowInk } from "./selection-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  MARK_SIZE,
+  PRESS_SIZE,
+  ROW_INSET,
+  ROW_MIN_HEIGHT,
+  SPACE,
+} from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /**
@@ -988,6 +995,8 @@ type WordsRowProps = {
   readonly change?: VersionUnit["change"] | undefined;
   /** Takes a press on the words, by how far in from their start it landed, as a description edited in place puts the caret there; none where the words are read alone. A link or a chip pressed still opens. */
   readonly onPressAt?: ((x: number, y: number) => void) | undefined;
+  /** Tells how tall the row stands in its list each time its words are laid out, such as a description's block, whose room the field taking the words' place keeps (`FieldRow`'s `room`); none where nothing takes their place. */
+  readonly onRoom?: ((room: number) => void) | undefined;
   /** Muted words standing in the words' place while they are blank, as a field's placeholder stands, so a press on them starts writing them, as an empty Notion page's prompt does; none leaves blank words blank. */
   readonly placeholder?: string | undefined;
   /** Where its words start: the screen's edge, or the rows' leading marks'; the screen's edge where none is given. */
@@ -1020,21 +1029,38 @@ export function WordsRowSkeleton({ heard }: { readonly heard: string }) {
  * A document's field as a row of a list, as a task's description edited in
  * place stands where its words were read: the field, grown to its words,
  * hosted in the row as the read words are, with the same insets, so the
- * words stand where they stood.
+ * words stand where they stood. Given a `room`, the row stands at least that
+ * tall, the field at its top, so the list never shrinks under the reader as
+ * the field takes the place of the rows that stood there.
+ *
+ * Note that the field lays out its words only once it stands, and stood 44
+ * pt tall until then, so the list lost the read rows' whole height at once.
+ * A list scrolled far down a long description then stood at its top, and
+ * on a short window, the folded iPhone Duo's, the field's row stood below
+ * the screen, where the list never built it: the field never took the
+ * keyboard (STAG-9133).
  */
-export function FieldRow({ children }: { readonly children: ReactNode }) {
+export function FieldRow({
+  room,
+  children,
+}: {
+  /** The least the row stands, in points, insets included, such as the room the rows it takes the place of stood in (`WordsRow`'s `onRoom`); none for its field's own height. */
+  readonly room?: number | undefined;
+  readonly children: ReactNode;
+}) {
+  const insets = { top: SPACE.TIGHT, bottom: SPACE.PAGE };
+
   return (
     <VStack
       modifiers={[
         listRowBackground("clear"),
         listRowSeparator("hidden"),
-        listRowInsets({
-          leading: SPACE.EDGE,
-          trailing: SPACE.EDGE,
-          top: SPACE.TIGHT,
-          bottom: SPACE.PAGE,
+        listRowInsets({ leading: SPACE.EDGE, trailing: SPACE.EDGE, ...insets }),
+        frame({
+          maxWidth: Number.POSITIVE_INFINITY,
+          minHeight: Math.max(0, (room ?? 0) - insets.top - insets.bottom),
+          alignment: "topLeading",
         }),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
       ]}
     >
       <HostedViews matchContents={{ vertical: true }}>
@@ -1195,6 +1221,7 @@ export function WordsRow({
   githubWords,
   change = VERSION_CHANGE.SAME,
   onPressAt,
+  onRoom,
   placeholder,
   folded = false,
   menuGroups = [],
@@ -1220,6 +1247,18 @@ export function WordsRow({
         accessibilityLabel={blank ? placeholder : undefined}
         disabled={onPressAt === undefined}
         onPress={({ nativeEvent }) => onPressAt?.(nativeEvent.locationX, nativeEvent.locationY)}
+        // Note that the row stands its words with its insets above and below them, and never under the list's least row height.
+        onLayout={
+          onRoom === undefined
+            ? undefined
+            : ({ nativeEvent }) =>
+                onRoom(
+                  Math.max(
+                    ROW_MIN_HEIGHT,
+                    nativeEvent.layout.height + SPACE.TIGHT + (last ? SPACE.PAGE : SPACE.TIGHT),
+                  ),
+                )
+        }
       >
         <ChangedWords change={change}>
           <Markdown
