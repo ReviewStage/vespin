@@ -1,0 +1,34 @@
+JS thread: 7418 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 52, total 5099 ms, longest 478 ms
+holds over 50 ms (start s after first JS sample, ms): 1.14s 478, 0.71s 429, 1.76s 427, 0.53s 170, 19.56s 136, 45.57s 116, 28.69s 115, 0.24s 110, 34.36s 108, 17.47s 108, 51.23s 101, 10.86s 96
+longest hold at 1.14s, 478 ms, 476 samples; top self:
+    185 hermes::vm::CallResult<hermes::vm::HermesValue, (hermes::vm::detail::CallResultSpecialize)2> hermes::vm::Interpreter::interpretFunction<fals
+     25 hermes::vm::JSObject::getNamedDescriptorUnsafe(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::SymbolID, hermes:
+     23 _platform_memcmp
+     21 hermes::vm::doGetByIdSlowPath_RJS(hermes::vm::Runtime&, hermes::vm::PinnedHermesValue*, hermes::inst::Inst const*, hermes::vm::CodeBlock*, u
+     12 hermes::vm::abstractEqualityTest_RJS(hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValue>, hermes::vm::Handle<hermes::vm::Herme
+     12 hermes::vm::toBoolean(hermes::vm::HermesValue)
+      7 hermes::vm::strictEqualityTest(hermes::vm::HermesValue, hermes::vm::HermesValue)
+      6 hermes::vm::OrderedHashMapBase<hermes::vm::HashMapEntry, hermes::vm::JSMapImpl<(hermes::vm::CellKind)46>>::lookupInBucket(hermes::vm::Runtim
+      6 hermes::vm::Runtime::gcStableHashHermesValue(hermes::vm::HermesValue)
+      5 hermes::vm::JSObject::getComputedPrimitiveDescriptor(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::Handle<herm
+top inclusive (non-runtime first):
+    476 hermes::vm::Runtime::interpretFunctionImpl(hermes::vm::CodeBlock*)
+    476 facebook::react::RuntimeScheduler_Modern::runEventLoop(facebook::jsi::Runtime&)
+    476 +[RCTJSThreadManager runRunLoop]
+    476 hermes::vm::JSFunction::_callImpl(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&)
+    476 facebook::react::RuntimeScheduler_Modern::runEventLoopTick(facebook::jsi::Runtime&, facebook::react::Task&)
+    476 __CFRUNLOOP_IS_CALLING_OUT_TO_A_BLOCK__
+    476 facebook::react::tryAndReturnError(std::__1::function<void ()> const&)
+    474 hermes::vm::Runtime::drainJobs()
+    474 hermes::vm::Callable::executeCall0(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValu
+    474 facebook::hermes::(anonymous namespace)::HermesRuntimeImpl::drainMicrotasks(int)
+    474 facebook::react::RuntimeScheduler_Modern::performMicrotaskCheckpoint(facebook::jsi::Runtime&)
+    398 hermes::vm::NativeFunction::_nativeCall(hermes::vm::NativeFunction*, hermes::vm::Runtime&)
+    327 hermes::vm::Callable::executeCall3(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValu
+    299 hermes::vm::arrayPrototypeFlatMap(void*, hermes::vm::Runtime&)
+    298 hermes::vm::flattenIntoArray(hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::JSArray>, hermes::vm::Handle<hermes::vm::JSObject>, unsign
+per minute (holds over 50 ms; count, median, p95, total ms):
+  0-60 s: 52 holds, median 75 ms, p95 170 ms, total 5099 ms
+every hold over 50 ms (start s, ms): 0.17s 56, 0.24s 110, 0.38s 59, 0.53s 170, 0.71s 429, 1.14s 478, 1.76s 427, 9.52s 72, 9.78s 59, 10.86s 96, 11.82s 90, 14.53s 80, 14.79s 83, 15.89s 88, 17.47s 108, 19.56s 136, 19.83s 56, 24.59s 84, 24.68s 53, 24.84s 58, 25.96s 88, 28.69s 115, 29.63s 61, 29.71s 59, 29.86s 57, 30.38s 51, 30.99s 91, 34.36s 108, 34.64s 60, 34.73s 57, 34.88s 66, 36.03s 92, 39.72s 58, 39.80s 54, 39.89s 58, 41.09s 65, 44.69s 79, 44.79s 54, 44.91s 54, 45.57s 116, 46.11s 58, 49.72s 78, 49.81s 52, 49.93s 54, 51.11s 94, 51.23s 101, 54.75s 89, 54.84s 54, 54.94s 54, 56.14s 94, 59.79s 75, 59.88s 61
+holds over 16 ms: 74, total 5673 ms
+per minute over 16 ms: 0-60 s: 74 holds, 5673 ms
