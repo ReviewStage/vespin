@@ -25,7 +25,9 @@ import {
 import { AppState } from "react-native";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
 import {
+  hearLaunchPhases,
   LAUNCH_PHASE,
+  launchPhaseMs,
   noteHostStarting,
   noteHostStood,
   noteLaunchPhase,
@@ -331,6 +333,33 @@ function launchOptions(): MobileHostStartOptions {
   };
 }
 
+/** How long the task list's indexes wait for the JavaScript thread to stand idle once the account gate opened, before they are built anyway. */
+const INDEX_IDLE_TIMEOUT_MS = 2_000;
+
+/**
+ * Runs `run` once, when the JavaScript thread first stands idle after the
+ * account gate opened (`LAUNCH_PHASE.GATE_OPEN`), as the task list's indexes
+ * are built: after the launch's own reads and draws, and before a task's
+ * page is opened, whose windows read by them. Answers how to stop waiting.
+ */
+function whenGateOpenIdle(run: () => void): () => void {
+  let idle: number | undefined;
+
+  const schedule = (): void => {
+    if (idle !== undefined || launchPhaseMs(LAUNCH_PHASE.GATE_OPEN) === undefined) return;
+    idle = requestIdleCallback(run, { timeout: INDEX_IDLE_TIMEOUT_MS });
+  };
+
+  const stopHearing = hearLaunchPhases(schedule);
+  schedule();
+
+  return () => {
+    stopHearing();
+
+    if (idle !== undefined) cancelIdleCallback(idle);
+  };
+}
+
 /**
  * Starts the host once, follows its document into a Query client of the
  * app's own, and draws the screens once the first reading is in it: the
@@ -381,7 +410,12 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
         const client = new QueryClient();
         const following = followAppStateInto(host.bridge, client);
-        stopFollowing = following.stop;
+        const stopIndexing = whenGateOpenIdle(following.indexTaskList);
+
+        stopFollowing = () => {
+          stopIndexing();
+          following.stop();
+        };
 
         try {
           await following.written;
