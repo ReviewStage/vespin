@@ -116,3 +116,14 @@ export function workspaceSwitcherLine(
 
   return parts.length === 0 ? undefined : parts.join(LINE_JOIN);
 }
+
+/** What a workspace's tile in the window's column is heard as, since its tile and its dot say nothing to a reader: its name, who shares it, and how many threads wait there where any do, as "Relay, 5 members, 2 waiting". */
+export function workspaceTileWords(
+  name: string,
+  shared: string | undefined,
+  waiting: number,
+): string {
+  return [name, shared, waiting > 0 ? waitingWords(waiting) : undefined]
+    .filter((part) => part !== undefined)
+    .join(", ");
+}
