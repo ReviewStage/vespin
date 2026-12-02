@@ -85,6 +85,7 @@ import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-reque
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
 import type { RepositoryPullRequestPartParams } from "@repo/features/pull-request-view";
 import { markedAs, unreadThroughOf } from "@repo/features/read-mark";
+import { type ReplyButtonView, replyButtonViewSchema } from "@repo/features/reply-button-wire";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { PLAYABLE_VIDEO_TYPE } from "@repo/features/video-signature";
@@ -102,6 +103,7 @@ import {
 } from "@repo/sync";
 import {
   Clock,
+  Data,
   Deferred,
   Effect,
   FiberHandle,
@@ -156,7 +158,7 @@ import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
-import type { HeldKept, HeldKeptStore } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -945,6 +947,36 @@ interface FetchedReads {
   readonly models: HeldFetch<string, ModelsAnswer>;
   /** The windows' hold on the models, under the account signed in. */
   readonly modelsHold: AccountHeld;
+  /** Each suggestion's button the windows hold, by the agent whose reply holds it and then the button. */
+  readonly replyButtons: HeldFetch<ReplyButtonKey, ReplyButtonView>;
+}
+
+/** A suggestion's button as its read is held: the agent whose reply holds it, and the button. */
+class ReplyButtonKey extends Data.Class<{
+  readonly agentId: string;
+  readonly buttonId: string;
+}> {}
+
+/** How many buttons the device keeps across a launch, the most recently read first: a few replies' worth, each a few hundred bytes. */
+const KEPT_REPLY_BUTTONS = 200;
+
+/**
+ * Each suggestion's button a window read, kept in `store` across a launch
+ * as the service last drew it, so a reply's pill and the New agent it opens
+ * draw at once, and the service's answer replaces it. Note that the key
+ * names the agent and the button as a JSON pair, the one string the store
+ * keys a read by, never the two joined.
+ */
+function keptReplyButtons(store: HeldKeptStore): HeldKept<ReplyButtonKey, ReplyButtonView> {
+  return keptHeld(store, {
+    read: "replyButton",
+    version: 1,
+    entries: KEPT_REPLY_BUTTONS,
+    keyOf: ({ agentId, buttonId }: ReplyButtonKey) => JSON.stringify([agentId, buttonId]),
+    schema: replyButtonViewSchema,
+    keptOf: (view: ReplyButtonView) => view,
+    rowsOf: (view): ReplyButtonView => view,
+  });
 }
 
 /**
@@ -993,10 +1025,24 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_MODELS_FOLLOW),
     });
 
+    const replyButtons = yield* heldFetch<typeof LIVE_READ.REPLY_BUTTONS, ReplyButtonKey>({
+      empty: NO_KEYS_HELD,
+      path: ({ agentId, buttonId }) => [agentId, buttonId],
+      gate,
+      focus,
+      fetch: (key) =>
+        Effect.map(asked(client.replyButton(key)), (answer) =>
+          "failure" in answer ? Option.none() : Option.some(answer),
+        ),
+      kept: dependencies.held === undefined ? undefined : keptReplyButtons(dependencies.held),
+      tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_REPLY_BUTTON_FOLLOW),
+    });
+
     return {
       tools,
       models,
       modelsHold: yield* accountHeld(models, accountId),
+      replyButtons,
     };
   });
 }
@@ -1020,7 +1066,7 @@ function composed(
   }: SessionReads,
   /** The pull requests' chapters, the agents' origins, the Managers' chats, and the Manager threads the account is in the windows hold. */
   { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold }: LiveFollows,
-  { tools, models, modelsHold }: FetchedReads,
+  { tools, models, modelsHold, replyButtons }: FetchedReads,
   /** The parts of the pull requests the windows' Pull request tabs hold. */
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
@@ -1913,9 +1959,18 @@ function composed(
         ),
       ),
     AGENTS_UNSEND: (params) => queues.unsend(params),
-    // Note that a button in a reply is asked of the service on each act and held nowhere here, since its press is the service's to keep.
+    // Note that a button in a reply asked on its own is asked of the service each time, as the panel's press reads it; the windows that draw it hold it instead (`AGENTS_REPLY_BUTTON_FOLLOW`).
     AGENTS_REPLY_BUTTON: (params) => asked(client.replyButton(params)),
-    AGENTS_REPLY_BUTTON_PRESS: declaredWrite(dependencies.pool, pressed),
+    // Note that a send's answer is the button as it now stands, laid where a window holds it, so the reply draws the agent it reached at once.
+    AGENTS_REPLY_BUTTON_PRESS: (params) =>
+      Effect.tap(declaredWrite(dependencies.pool, pressed)(params), (answer) =>
+        "failure" in answer
+          ? Effect.void
+          : replyButtons.answered(
+              new ReplyButtonKey({ agentId: params.agentId, buttonId: params.buttonId }),
+              answer,
+            ),
+      ),
     // Note that an agent's ports and its link are asked of the service on each act and held nowhere here, because the plug reads them again while its menu stands open.
     AGENTS_PORTS: ({ agentId }) => asked(dependencies.ports.list(agentId)),
     AGENTS_PORT_SHARED: ({ agentId }) => asked(dependencies.ports.shared(agentId)),
@@ -1979,6 +2034,10 @@ function composed(
 
           return userId === undefined ? Effect.void : managerThreads.retry(userId);
         }),
+    },
+    // A suggestion's button is held for a window while a reply or a sheet draws it.
+    AGENTS_REPLY_BUTTON_FOLLOW: {
+      hold: ({ agentId, buttonId }) => replyButtons.hold(new ReplyButtonKey({ agentId, buttonId })),
     },
     // An agent's origin is held for a window while its page shows it.
     AGENTS_ORIGIN_FOLLOW: {
@@ -2096,6 +2155,7 @@ function composed(
     yield* preferences.end;
     yield* tools.end;
     yield* models.end;
+    yield* replyButtons.end;
     yield* parts.end;
     yield* repositoryParts.end;
   });
@@ -2114,6 +2174,7 @@ function composed(
     yield* managerThreadsHold.open;
     yield* modelsHold.open;
     yield* tools.open;
+    yield* replyButtons.open;
     yield* parts.open;
     yield* repositoryParts.open;
   });

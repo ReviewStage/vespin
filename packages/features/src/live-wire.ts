@@ -298,6 +298,8 @@ export const LIVE_READ = {
   INTEGRATION_TOOLS: "integrationTools",
   /** What GitHub holds of the pull request or issue a link names, by the workspace it is read through and then the link's own address: fetched by the host while a chip holds it. */
   LINK_STANDINGS: "linkStandings",
+  /** A suggestion's button in an agent's reply as the window draws it, by the agent whose reply holds it and then the button: fetched by the host while a transcript or a sheet holds it, and kept on the device across a launch where it keeps held reads. */
+  REPLY_BUTTONS: "replyButtons",
   /** One workspace's memories, by the workspace: the service's `workspaceMemories` query, held for the windows that draw Settings › Memory and a few they drew lately. */
   MEMORIES: "workspaceMemories",
   /** The models a coding agent may run on as the account is offered them, and its devices a task may run on, by the account: fetched by the host while a window holds it, and asked again as a window comes forward, and as the account's provider keys move. */

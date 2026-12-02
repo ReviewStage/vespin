@@ -397,6 +397,13 @@ export const AGENT_ACT_KIND = {
    * (`LIVE_READ.AGENT_ORIGINS`), so the stream carries nothing.
    */
   AGENTS_ORIGIN_FOLLOW: "agents.originFollow",
+  /**
+   * A suggestion's button in an agent's reply, held for the window while it
+   * holds the stream open, and a while after among those let go lately:
+   * what it holds reaches the window on app state
+   * (`LIVE_READ.REPLY_BUTTONS`), so the stream carries nothing.
+   */
+  AGENTS_REPLY_BUTTON_FOLLOW: "agents.replyButtonFollow",
   /** A held agent's origin, which the panel reads on app state, read again at once, as Try again asks. */
   AGENTS_ORIGIN_RETRY: "agents.originRetry",
   /**
@@ -1266,6 +1273,7 @@ export const PORT_ACT_USE = {
   AGENTS_SEEN: ACT_USE.WRITE,
   AGENTS_PAGE: ACT_USE.FETCH,
   AGENTS_ORIGIN_FOLLOW: ACT_USE.READ,
+  AGENTS_REPLY_BUTTON_FOLLOW: ACT_USE.READ,
   AGENTS_ORIGIN_RETRY: ACT_USE.READ,
   AGENTS_PULL_REQUEST_FOLLOW: ACT_USE.READ,
   AGENTS_PULL_REQUEST_RETRY: ACT_USE.READ,

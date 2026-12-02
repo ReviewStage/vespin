@@ -1,24 +1,21 @@
 /**
  * use-suggestions.ts -- the suggestions an agent wrote into its replies, as the phone reads, opens, and sends them, as the panel's do (`reply-button-link.tsx`, `suggestion-send.ts`).
  *
- * Each suggestion's button is read through the host behind the workspace's
- * Suggestions experiment, and the transcript draws it from that read: the
- * pill while it stands, or the chip of the agent it reached once a send of
- * it landed. A press never runs it but opens it filled in: a new agent's in
+ * Each suggestion's button is held followed on the host behind the
+ * workspace's Suggestions experiment (`AGENTS_REPLY_BUTTON_FOLLOW`), which
+ * the phone keeps across a launch, so a reply draws its pill at once from
+ * what it kept, and the transcript draws it from that read: the pill while
+ * it stands, or the chip of the agent it reached once a send of it landed. A press never runs it but opens it filled in: a new agent's in
  * New agent on the task, with its brief and model, and a message's in the
  * running agent's own box. What the member sends from either goes through
  * the suggestion, once (`@repo/features/suggestion-model`), and a send's
  * answer lays the button as it now stands, so the reply draws it at once.
  */
 
-import { signedInAccountId } from "@repo/credentials/snapshot";
-import {
-  AGENT_CALL_FAILURE,
-  type ReplyButtonAnswerView,
-  type ReplyButtonPressParams,
-} from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, type ReplyButtonPressParams } from "@repo/features/agent-view";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import { type LinkDestination, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   REPLY_BUTTON_ACTION,
   type ReplyButtonLink,
@@ -33,11 +30,13 @@ import {
 } from "@repo/features/suggestion-model";
 import { unreachedAs } from "@repo/features/unreached";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
   selectWorkspaceExperiment,
   selectWorkspaces,
   shareAppState,
 } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import {
   markdownReplyButtons,
@@ -47,15 +46,14 @@ import {
   type TranscriptItem,
   useKept,
 } from "@repo/ui-native";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useLiveFollowsOf } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 import { useOnTab } from "../tab-route.js";
-
-/** The root of a suggestion's button read's key, under the account signed in, the agent whose reply holds it, and the button. */
-const REPLY_BUTTON_QUERY = "reply-button";
 
 /** No suggestion's links to read. */
 const NO_LINKS: readonly ReplyButtonLink[] = [];
@@ -78,50 +76,31 @@ export interface OpenedSuggestion {
   readonly view: ReplyButtonView;
 }
 
-/** Each button once, across every message's words, so no read is asked twice. */
+/** Each button once, across every message's words, so no read is held twice. */
 function eachButtonOnce(links: readonly ReplyButtonLink[]): readonly ReplyButtonLink[] {
-  return links.filter(
-    (link, at) =>
-      links.findIndex(
-        (each) => each.agentId === link.agentId && each.buttonId === link.buttonId,
-      ) === at,
+  return links.filter((link, at) => links.findIndex((each) => sameButton(each, link)) === at);
+}
+
+/** Whether two links name one button: the same agent's reply, and the same button in it. */
+function sameButton(
+  one: Pick<ReplyButtonLink, "agentId" | "buttonId">,
+  other: Pick<ReplyButtonLink, "agentId" | "buttonId">,
+): boolean {
+  return one.agentId === other.agentId && one.buttonId === other.buttonId;
+}
+
+/** The held follow of `links`' buttons, each while the screen draws it. */
+function useButtonFollows(links: readonly Pick<ReplyButtonLink, "agentId" | "buttonId">[]) {
+  const acts = useHostActs();
+
+  useLiveFollowsOf(links, sameButton, ({ agentId, buttonId }) =>
+    acts[ACT_KIND.AGENTS_REPLY_BUTTON_FOLLOW]({ agentId, buttonId }),
   );
 }
 
-/** What each button's read answered, in the order its buttons were asked; none for one still read. */
-function answersOf(
-  reads: readonly { readonly data: ReplyButtonAnswerView | undefined }[],
-): readonly (ReplyButtonAnswerView | undefined)[] {
-  return reads.map((read) => read.data);
-}
-
-/** The button a read answered, or none where it was refused or is unread. */
-function viewOf(answer: ReplyButtonAnswerView | undefined): ReplyButtonView | undefined {
-  return answer === undefined || "failure" in answer ? undefined : answer;
-}
-
-/** The account signed in, under which every button read is kept, so another account's never draws from them. */
-function useAccountId(): string | undefined {
-  const { data } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
-
-  return data;
-}
-
-/** A button's read: its key under the account, and the act that reads it. */
-function buttonQuery(
-  acts: ReturnType<typeof useHostActs>,
-  accountId: string | undefined,
-  link: Pick<ReplyButtonLink, "agentId" | "buttonId">,
-) {
-  return {
-    queryKey: [REPLY_BUTTON_QUERY, accountId, link.agentId, link.buttonId],
-    queryFn: () =>
-      acts[ACT_KIND.AGENTS_REPLY_BUTTON]({ agentId: link.agentId, buttonId: link.buttonId }),
-    retry: false,
-  } as const;
+/** Every button the host holds, by the agent whose reply holds it and then the button. */
+function selectReplyButtons(state: AppStateSnapshot) {
+  return state[LIVE_READ.REPLY_BUTTONS];
 }
 
 /**
@@ -155,10 +134,8 @@ export function useSuggestionLooks(
   workspaceId: string | undefined,
   taskId: string | undefined,
 ): (link: ReplyButtonLink, words: string) => SuggestionLook | undefined {
-  const acts = useHostActs();
   const router = useRouter();
   const onTab = useOnTab();
-  const accountId = useAccountId();
 
   const experimentSelect = useMemo(
     () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.REPLY_BUTTONS),
@@ -181,27 +158,13 @@ export function useSuggestionLooks(
     shareAppState,
   );
 
-  const answers = useQueries({
-    queries: links.map((link) => buttonQuery(acts, accountId, link)),
-    combine: answersOf,
-  });
+  useButtonFollows(links);
+  const { data: held } = useQuery({ ...appStateQuery, select: selectReplyButtons });
 
-  // Note that the looks are read through one function for as long as the buttons and their reads stand, so the transcript's rows are drawn again only as a suggestion moves.
+  // Note that the looks are read through one function for as long as the buttons and their reads stand, so the transcript's rows are drawn again only as a suggestion moves; a button the phone kept from an earlier launch draws as one the service answered.
   return useMemo(() => {
-    // Note that each read is kept by the agent and then its button, never by a key built from both.
-    const views = new Map<string, Map<string, ReplyButtonView>>();
-
-    links.forEach((link, at) => {
-      const view = viewOf(answers[at]);
-
-      if (view === undefined) return;
-      const byButton = views.get(link.agentId) ?? new Map<string, ReplyButtonView>();
-      byButton.set(link.buttonId, view);
-      views.set(link.agentId, byButton);
-    });
-
     return (link: ReplyButtonLink, words: string): SuggestionLook | undefined => {
-      const view = views.get(link.agentId)?.get(link.buttonId);
+      const view = held?.[link.agentId]?.[link.buttonId]?.rows;
 
       if (view === undefined) return undefined;
       const { action } = view;
@@ -244,7 +207,7 @@ export function useSuggestionLooks(
         onPress,
       };
     };
-  }, [links, answers, router, onTab, taskId]);
+  }, [held, router, onTab, taskId]);
 }
 
 /**
@@ -258,16 +221,20 @@ export function useOpenedSuggestion({
   suggestedBy,
   button,
 }: SuggestionParams): OpenedSuggestion | undefined {
-  const acts = useHostActs();
-  const accountId = useAccountId();
-  const link = { agentId: suggestedBy ?? "", buttonId: button ?? "" };
+  const link = useMemo(
+    () => ({ agentId: suggestedBy ?? "", buttonId: button ?? "" }),
+    [suggestedBy, button],
+  );
 
-  const { data } = useQuery({
-    ...buttonQuery(acts, accountId, link),
-    enabled: suggestedBy !== undefined && button !== undefined,
-  });
+  useButtonFollows(suggestedBy === undefined || button === undefined ? NO_LINKS : [link]);
 
-  const view = viewOf(data);
+  const select = useMemo(
+    () => (state: AppStateSnapshot) =>
+      state[LIVE_READ.REPLY_BUTTONS][link.agentId]?.[link.buttonId],
+    [link],
+  );
+
+  const view = heldValue(useHeld(select));
 
   if (view === undefined || (view.pressed?.agent ?? null) !== null) return undefined;
 
@@ -275,8 +242,8 @@ export function useOpenedSuggestion({
 }
 
 /**
- * Sends a suggestion's draft through it, once, and lays the button as the
- * send left it, so the reply draws it as the agent it reached at once. It
+ * Sends a suggestion's draft through it, once; the host lays the button as
+ * the send left it, so the reply draws it as the agent it reached at once. It
  * answers what the send came to (`suggestionSendResult`), a refusal said in
  * the caller's words (`refusal`).
  */
@@ -285,19 +252,13 @@ export function useSuggestionSender(): (
   refusal: SuggestionRefusal,
 ) => Promise<SuggestionSendResult> {
   const acts = useHostActs();
-  const queries = useQueryClient();
-  const accountId = useAccountId();
 
   return useCallback(
     async (params, refusal) => {
       const answer = await acts[ACT_KIND.AGENTS_REPLY_BUTTON_PRESS](params).catch(unanswered);
 
-      if (!("failure" in answer)) {
-        queries.setQueryData(buttonQuery(acts, accountId, params).queryKey, answer);
-      }
-
       return suggestionSendResult(answer, refusal);
     },
-    [acts, queries, accountId],
+    [acts],
   );
 }

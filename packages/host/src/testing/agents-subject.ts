@@ -20,6 +20,8 @@ import {
   type ManagerChatReactAnswerView,
   type MemoriesAnswerView,
   type MemorySaveAnswerView,
+  type ReplyButtonAnswerView,
+  type ReplyButtonPressAnswerView,
   type SoundStateView,
   TRANSCRIPT_KIND,
 } from "@repo/features/agent-view";
@@ -387,6 +389,9 @@ function fakeService() {
   let saveGate: Effect.Effect<void> = Effect.void;
   /** What a message on an inbox thread waits on before the service answers it; nothing from the start. */
   let messageGate: Effect.Effect<void> = Effect.void;
+  /** What a suggestion's button answers as it is read, and what a send of it answers; unanswered from the start. */
+  let buttonAnswer: ReplyButtonAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+  let pressAnswer: ReplyButtonPressAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   /** What a host's removal answers, once its gate lets it; unanswered from the start. */
   let removeAnswer: HostDoneAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   /** What a host's removal waits on before the service answers it; nothing from the start. */
@@ -809,8 +814,8 @@ function fakeService() {
 
         return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
       }),
-    replyButton: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    pressReplyButton: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    replyButton: () => Effect.sync(() => buttonAnswer),
+    pressReplyButton: () => Effect.sync(() => pressAnswer),
     delete: (agentId) =>
       Effect.map(changeGate, () => {
         asked.push(`delete:${agentId}`);
@@ -1198,6 +1203,12 @@ function fakeService() {
     answerChat: (answer: AgentChatSendAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       chatAnswer = answer;
       chatSendGate = gate;
+    },
+    /** What a suggestion's button answers as it is read from now on, and what a send of it answers. */
+    answerButton: (read: ReplyButtonAnswerView, press?: ReplyButtonPressAnswerView) => {
+      buttonAnswer = read;
+
+      if (press !== undefined) pressAnswer = press;
     },
     /** What a reaction to a message of a Manager's chat answers from now on. */
     answerReact: (answer: ManagerChatReactAnswerView) => {
@@ -1697,6 +1708,7 @@ export function subject(
       answerQueue: service.answerQueue,
       answerMessage: service.answerMessage,
       answerChat: service.answerChat,
+      answerButton: service.answerButton,
       answerReact: service.answerReact,
       sealScope: service.sealScope,
       sealAccount: service.sealAccount,
@@ -1750,6 +1762,8 @@ export function subject(
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       /** Every telling of the inboxes the host holds for the windows, whole, in order. */
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
+      /** Every telling of the suggestions' buttons the host holds for the windows, whole, in order. */
+      replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),
       /** Every telling of the agents' origins the host holds for the windows, whole, in order. */
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),
       /** Every telling of the Managers' chats the host holds for the windows, whole, in order. */

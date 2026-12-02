@@ -63,6 +63,7 @@ import type {
   RepositoryPullRequestViewedAnswerView,
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
+import type { ReplyButtonView } from "@repo/features/reply-button-wire";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
 import type { DescriptionRevisionsAnswer, TaskSummary } from "@repo/features/task-wire";
 import {
@@ -697,6 +698,11 @@ type AppLinkStandings = Readonly<
   Record<string, Readonly<Record<string, AppHostRead<AppLinkStanding>>>>
 >;
 
+/** Each suggestion's button the windows hold, by the agent whose reply holds it and then the button, as the host's read of it stands. */
+type AppReplyButtons = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<ReplyButtonView>>>>
+>;
+
 /** Each workspace's repositories the windows hold, by the workspace, as the host's read of them stands. */
 export type AppRepositoryLists = Readonly<Record<string, AppHostRead<GitHubRepositoriesAnswer>>>;
 
@@ -835,6 +841,7 @@ export interface AppHostReads {
   [LIVE_READ.INTEGRATIONS]: IntegrationStatusesAnswer;
   [LIVE_READ.INTEGRATION_TOOLS]: IntegrationToolsAnswer;
   [LIVE_READ.LINK_STANDINGS]: AppLinkStanding;
+  [LIVE_READ.REPLY_BUTTONS]: ReplyButtonView;
   [LIVE_READ.MEMORIES]: readonly MemorySummary[];
   [LIVE_READ.MODELS]: ModelsAnswer;
   [LIVE_READ.PAGES]: readonly PageLine[];
@@ -1013,6 +1020,8 @@ export interface AppState {
   [LIVE_READ.INTEGRATION_TOOLS]: AppIntegrationTools;
   /** Each link's standing the windows' chips chose, held while a chip draws it and a while after. */
   [LIVE_READ.LINK_STANDINGS]: AppLinkStandings;
+  /** Each suggestion's button the transcripts and sheets chose, held while one draws it and a while after: the pill a reply draws, and what New agent opens filled in from. */
+  [LIVE_READ.REPLY_BUTTONS]: AppReplyButtons;
   /** Each workspace's memories the windows chose, by the workspace, held while Settings › Memory shows them and a while after: what that page draws. */
   [LIVE_READ.MEMORIES]: AppMemories;
   /** The models the account is offered and its devices, by the account, held while a window draws a model or a device and a while after: what every model menu, Settings › Agents, setup, and New task's Runs on read. */
@@ -1251,6 +1260,7 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.PAGES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PROVIDER_KEYS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.LINK_STANDINGS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.REPLY_BUTTONS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_LISTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.GITHUB_TOKEN]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.ALLOWED_COMMANDS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
