@@ -38,7 +38,7 @@ import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue as heldRows } from "@repo/host/held-read";
 import { heldValue, useHeldValue } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Option, Schema } from "effect";
+import { Equal, Option, Schema } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo } from "react";
 import { Settings } from "react-native";
@@ -127,17 +127,31 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   const pending = pendingOf(useHeldValue(PENDING), accountId);
   const own = workspaceId === undefined ? undefined : pendingViewChoice(pending, key, workspaceId);
 
+  // Note that the value is decoded once for the rows read, and once for a choice made, so a record or a list stands as one object across draws until either moves, and an effect over it runs only then.
+  const stored = useMemo(
+    () => (workspaceId === undefined ? Option.none() : viewChoiceOf(rows, key, workspaceId)),
+    [rows, key, workspaceId],
+  );
+
+  const value = useMemo(() => viewChoiceDrawn(stored, own, key), [stored, own, key]);
+
   // Note that the choice is drawn at once, let go at once where refused, and where kept, once the read the client holds carries it or moves, read from the client as the answer lands rather than from this draw's rows.
   // Note that a choice is a value set whole, the same whatever stood before it, so one made over choices the phone kept is sent at once, as any is; an act read off the choice standing waits for the service's answer (`answered`).
-  const choose = (value: ViewChoiceValue<Key> | null): Promise<boolean> => {
+  const choose = (chosen: ViewChoiceValue<Key> | null): Promise<boolean> => {
     if (workspaceId === undefined || accountId === undefined) return Promise.resolve(false);
+
+    // Note that a choice the same as the one drawn changes nothing and is never written, since one drawn from what the phone kept, a teammate's row offered only because it stands chosen, would write back what another device has since changed; and that what is drawn is read from the book as the press lands, so a second press before the next draw is weighed against the first.
+    const standing = pendingViewChoice(pendingOf(PENDING.read(), accountId), key, workspaceId);
+    const drawn = viewChoiceDrawn(stored, standing, key);
+
+    if (Equal.equals(chosen, Option.getOrNull(drawn))) return Promise.resolve(true);
 
     const { pending: made, sent } = viewChoiceSent(
       pendingOf(PENDING.read(), accountId),
       rows,
       key,
       workspaceId,
-      value,
+      chosen,
       randomUUID(),
     );
 
@@ -175,14 +189,6 @@ export function useViewChoice<Key extends ViewChoiceKey>(
 
     if (pending !== book.pending) PENDING.set({ accountId, pending });
   }, [accountId, live]);
-
-  // Note that the value is decoded once for the rows read, and once for a choice made, so a record or a list stands as one object across draws until either moves, and an effect over it runs only then.
-  const stored = useMemo(
-    () => (workspaceId === undefined ? Option.none() : viewChoiceOf(rows, key, workspaceId)),
-    [rows, key, workspaceId],
-  );
-
-  const value = useMemo(() => viewChoiceDrawn(stored, own, key), [stored, own, key]);
 
   return {
     value,
