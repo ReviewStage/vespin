@@ -550,10 +550,10 @@ private final class StackSubtitleView: UIView {
     let attachment = NSTextAttachment(image: spaced.withRenderingMode(picture.renderingMode))
     // Note that a bound's origin is measured up from the baseline, so the picture's middle stands on the middle of the title's capitals.
     attachment.bounds = CGRect(x: 0, y: (font.capHeight - side) / 2, width: side + gap, height: side)
-    let built = NSMutableAttributedString(attachment: attachment)
-    built.append(NSAttributedString(string: marked.title))
-    // Note that the item takes Swift's attributed string, so the attachment crosses as UIKit's own attribute, and a title that cannot cross is left plain.
-    guard let title = try? AttributedString(built, including: \.uiKit) else { return }
+    // Note that the title is built as Swift's attributed string directly, the picture standing in the object replacement character under UIKit's own attachment attribute, as `NSAttributedString(attachment:)` stands it; converting from Foundation's walks UIKit's whole attribute scope by reflection the first time a process does it, 23–44 ms of a Manager chat's first open on the simulator (STAG-6494).
+    var title = AttributedString("\u{FFFC}")
+    title[AttributeScopes.UIKitAttributes.AttachmentAttribute.self] = attachment
+    title.append(AttributedString(marked.title))
     held.attributedTitle = title
     item = held
     writtenTitle = title
