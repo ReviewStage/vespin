@@ -100,9 +100,15 @@ env:
       ROW: Launch checklist
       ITEM: Rename
 - takeScreenshot: tasks-menu
+# Note that the menu's Status is held between Mark as read and Priority,
+# because Maestro keeps `below`'s matches in the tree's order, where the rows'
+# own rings, heard as Status too, come before the menu's, and the press went
+# to the held row's ring, which put the menu away (run 46871980527, iPhone and
+# Duo, both themes).
 - tapOn:
     text: "Status"
     below: "Mark as (un)?read"
+    above: "Priority"
 - tapOn: "Done"
 - assertNotVisible: "Launch checklist"
 # Note that a swipe on a split view's sidebar reads as a tap under Maestro's
@@ -134,6 +140,7 @@ env:
       - tapOn:
           text: "Status"
           below: "Mark as (un)?read"
+          above: "Priority"
       - tapOn: "Done"
 - assertNotVisible: "Usage alerts"
 - takeScreenshot: tasks-marked-done
@@ -286,6 +293,7 @@ env:
 - tapOn:
     text: "Status"
     below: "Mark as (un)?read"
+    above: "Priority"
 - tapOn: "Done"
 - assertVisible: "Mark as Done?"
 - assertVisible: "Stop agent"

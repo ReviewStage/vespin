@@ -117,6 +117,7 @@ env:
       notVisible:
         text: "Should an owner be able to resend an expired invite from this page?"
         below: "Resolve"
+        rightOf: "Close"
     commands:
       - swipe:
           start: "50%, 72%"
@@ -129,7 +130,15 @@ env:
 - assertVisible:
     text: "Should an owner be able to resend an expired invite from this page?"
     below: "Resolve"
-- longPressOn: "Should an owner be able to resend an expired invite from this page?"
+    rightOf: "Close"
+# Note that the sheet's comment is told from the page's Comments row behind
+# the sheet, which bears the same words, by standing right of the sheet's
+# Close, as the page's row, at the window's edge, does not; the bare words
+# matched the page's row, and the press landed on the sheet's picture
+# over it, whose own menu opened (run 46871980527, iPhone, both themes).
+- longPressOn:
+    text: "Should an owner be able to resend an expired invite from this page?"
+    rightOf: "Close"
 - assertVisible: "Copy link"
 - assertVisible: "Edit"
 - assertVisible: "Delete thread"

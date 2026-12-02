@@ -31,6 +31,7 @@
         "name": "iPhone Duo@27.2",
         "flows": ["duo-"],
         "paths": [
+          "apps/mobile/maestro/accessibility-ax3.yaml",
           "apps/mobile/maestro/agent-ports.yaml",
           "apps/mobile/maestro/agent-thinking.yaml",
           "apps/mobile/maestro/answer-unpick.yaml",
