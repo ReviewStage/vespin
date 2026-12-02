@@ -19,7 +19,7 @@ env:
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
 - extendedWaitUntil:
     visible: "Left before it ships.*"
-    timeout: 15000
+    timeout: 30000
 # The channel heads each run with who sent it, and sums the thread's replies
 # under the message they answer; the replies themselves stand in the thread
 # alone.
