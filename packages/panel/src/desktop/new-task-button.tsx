@@ -26,7 +26,10 @@ export function groupStanding(head: TasksGroupHead): TaskStanding | undefined {
 
   if (head.kind === TASKS_GROUP.ASSIGNEE) return { assigneeId: head.assigneeId };
 
-  if (head.kind === TASKS_GROUP.MANAGER) return { managerAgentId: head.managerAgentId };
+  // Note that a Manager archived since still heads its tasks but takes no more, since the service refuses it.
+  if (head.kind === TASKS_GROUP.MANAGER) {
+    return head.offered ? { managerAgentId: head.managerAgentId } : undefined;
+  }
 
   return undefined;
 }

@@ -405,7 +405,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
   workspaceName: string;
   /** What the card draws beside its name. */
   properties: readonly TaskProperty[];
-  /** Whether its Manager's face may stand beside its assignee's: not under its own Manager's column, which says it already. */
+  /** Whether its Manager's face may stand beside its assignee's: where the view draws the assignee, and not under its own Manager's column, which says it already. */
   managed: boolean;
   /** How many of its threads wait on the reader, questions and updates alike, as the Inbox counts them (`useTasksWaiting`). */
   waiting: number;
@@ -427,7 +427,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
   const rename = useInlineRename(task.id, renameWrite(renaming, TASK_RENAME_TERMS));
   useAnnounceShown(ANNOUNCE.ALERT, rename.refused ? RENAME_FAILED_NOTE : "");
   const drawn = (property: TaskProperty) => properties.includes(property);
-  const managerDrawn = drawn(TASK_PROPERTY.ASSIGNEE) && managed && task.manager !== undefined;
+  const managerDrawn = managed && task.manager !== undefined;
 
   const actions = useTaskMenuItems(tasks, task.id, task.name, {
     rename: rename.begin,
@@ -821,11 +821,13 @@ function TaskBoardColumnView({
     [properties],
   );
 
-  // Note that a card under its own Manager's column leaves its Manager's face out, as one under its assignee's leaves theirs, but on a phone, where the chip is how it moves.
+  // Note that the Manager's face goes by the view's Assignee property rather than the card's, which an assignee's column takes away for the assignee alone,
+  // and that a card under its own Manager's column leaves its Manager's face out, as one under its assignee's leaves theirs, but on a phone, where the chip is how it moves.
   const managedIn = (task: TaskSummary) =>
-    narrow ||
-    column.head.kind !== TASKS_GROUP.MANAGER ||
-    column.head.managerAgentId !== (task.manager?.agentId ?? null);
+    properties.includes(TASK_PROPERTY.ASSIGNEE) &&
+    (narrow ||
+      column.head.kind !== TASKS_GROUP.MANAGER ||
+      column.head.managerAgentId !== (task.manager?.agentId ?? null));
 
   // Note that a phone's card keeps its assignee's chip under an assignee's column, since with no drag it is how the card moves to another, and so does a card held under a column that no longer names its assignee.
   const drawn = (task: TaskSummary) =>
@@ -885,7 +887,8 @@ function TaskBoardColumnView({
       padding={CARD_PADDING.NONE}
       className="tasks-board-column flex min-h-0 w-tasks-board-column flex-none flex-col px-item-gap pt-tight-gap pb-item-gap"
       data-task-column={value}
-      data-row-drop={value}
+      // Note that a Manager's column archived since still stands for its tasks but is no place to drop one, since the service refuses it.
+      data-row-drop={groupStanding(column.head) === undefined ? undefined : value}
       {...selectionRun()}
       aria-label={words}
       id={narrow ? panelId : undefined}

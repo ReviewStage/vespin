@@ -316,7 +316,7 @@ function useListFolds(staged: boolean): UseListFoldsResult {
   };
 }
 
-/** The drop zone a group is, where a row may be dropped into it: none for a repository's or a creator's. */
+/** The drop zone a group is, where a row may be dropped into it: none for a repository's, a creator's, or a Manager's archived since. */
 function zoneOf(head: TasksGroupHead): string | undefined {
   switch (head.kind) {
     case TASKS_GROUP.PINNED:
@@ -330,7 +330,7 @@ function zoneOf(head: TasksGroupHead): string | undefined {
     case TASKS_GROUP.ASSIGNEE:
       return head.assigneeId ?? DROP_ZONE.NO_ASSIGNEE;
     case TASKS_GROUP.MANAGER:
-      return head.managerAgentId ?? DROP_ZONE.NO_MANAGER;
+      return head.offered ? (head.managerAgentId ?? DROP_ZONE.NO_MANAGER) : undefined;
     case TASKS_GROUP.ALL:
       return DROP_ZONE.ALL;
     default:

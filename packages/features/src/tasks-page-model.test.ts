@@ -688,7 +688,7 @@ test("the Board stands a column for each assignee where asked, the reader's firs
   ]);
 });
 
-test("the Board stands a column for each Manager where asked, by name and No Manager last, an empty one for each Manager offered where empty columns stand, and a Manager filter keeps those under the Managers chosen", () => {
+test("the Board stands a column for each Manager where asked, by name and No Manager last, an empty one for each Manager offered where empty columns stand, one archived since taking no drop, and a Manager filter keeps those under the Managers chosen", () => {
   const face = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL };
   const rollout = { agentId: "manager-rollout", name: "Rollout", face };
   // Note that a Manager archived since is offered no more, yet still heads the tasks under it, by the name they carry.
@@ -718,6 +718,19 @@ test("the Board stands a column for each Manager where asked, by name and No Man
     [["manager", "manager-rollout"], ["Invites"]],
     [["manager", null], ["Loose"]],
   ]);
+
+  // Note that only No Manager and the Managers offered take a task dropped on them, since the service refuses one archived since.
+  const offered = tasksBoardColumns(tasks, {
+    filter: NO_TASKS_FILTER,
+    display: { ...DEFAULT_BOARD_DISPLAY, grouping: TASKS_GROUPING.MANAGER },
+    readerId: DEAN,
+    personName: () => "",
+    members: [],
+    managers: [rollout],
+    now: NOW,
+  }).map(({ head }) => head.kind === TASKS_GROUP.MANAGER && head.offered);
+
+  expect(offered).toEqual([false, true, true]);
   expect(board(true).map(([head]) => head)).toEqual([
     ["manager", "manager-ancient"],
     ["manager", "manager-billing"],

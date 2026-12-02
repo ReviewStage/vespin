@@ -384,7 +384,12 @@ export type TasksGroupHead =
   | { readonly kind: typeof TASKS_GROUP.PRIORITY; readonly priority: TaskPriority }
   | { readonly kind: typeof TASKS_GROUP.REPOSITORY; readonly repository: string | null }
   | { readonly kind: typeof TASKS_GROUP.ASSIGNEE; readonly assigneeId: string | null }
-  | { readonly kind: typeof TASKS_GROUP.MANAGER; readonly managerAgentId: string | null }
+  | {
+      readonly kind: typeof TASKS_GROUP.MANAGER;
+      readonly managerAgentId: string | null;
+      /** Whether a task may be put under it now: No Manager, or a Manager the workspace still offers, not one archived since. */
+      readonly offered: boolean;
+    }
   | { readonly kind: typeof TASKS_GROUP.CREATOR; readonly creatorId: string | null }
   | { readonly kind: typeof TASKS_GROUP.ALL };
 
@@ -800,7 +805,11 @@ function groupingRule(grouping: TasksGrouping, context: GroupingContext): Groupi
 
       return {
         keyOf: managerOf,
-        head: (managerAgentId) => ({ kind: TASKS_GROUP.MANAGER, managerAgentId }),
+        head: (managerAgentId) => ({
+          kind: TASKS_GROUP.MANAGER,
+          managerAgentId,
+          offered: managerAgentId === null || managers.includes(managerAgentId),
+        }),
         // Note that every Manager stands, and no Manager, where empty groups do, so a card has a column to be dropped onto for a Manager with no task yet.
         standing: [...managers, null].filter((id) => kept.length === 0 || kept.includes(id)),
         compare: byManager(managerName),

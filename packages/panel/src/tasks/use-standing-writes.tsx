@@ -32,6 +32,7 @@ import {
   settleStopWords,
   type TaskNames,
 } from "@repo/features/tasks-model";
+import { isManager } from "@repo/features/workspace-managers-model";
 import { CONFIRM_LOSS, ConfirmDialog, STATUS_TONE, useConfirmDialog } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { useQuery } from "@tanstack/react-query";
@@ -39,6 +40,7 @@ import { useState } from "react";
 import { askKept, firstNotKept, KEPT, type Kept, notKept } from "../act.js";
 import { TaskStatusGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure } from "../failure-report.js";
+import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { toastChip } from "../toast-chip.js";
 import { heldTask, pressRows, ROW_WRITE, type TaskRows } from "../undo-stack.js";
@@ -150,6 +152,17 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   const fixture = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
   const standingDoors = useTaskRowDoors(ROW_WRITE.TASK_STANDING.kind, typedNames);
   const sendStandingRow = standingDoors.send;
+  const collections = useTaskListCollections();
+
+  // Whether the Manager a task is under now could be put back by Undo: none, or a Manager the list holds unarchived.
+  const managerRestorable = (taskId: string): boolean => {
+    const managerId = standingTasksOf(standingDoors.rows(), [taskId])[0]?.manager?.agentId;
+
+    if (managerId === undefined) return true;
+    const manager = collections.agents.get(managerId);
+
+    return manager !== undefined && isManager(manager) && manager.archivedAt === undefined;
+  };
 
   // A change of where a task stands, its status, priority, or assignee, is
   // sent, which main draws at once and puts back where the service refused
@@ -300,6 +313,11 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     }
 
     const { assigneeId, managerAgentId, ...rest } = standing;
+
+    // Note that a change from a Manager no longer offered, as one archived since, takes no Undo, since the service refuses to put a task back under it.
+    if (managerAgentId !== undefined && !managerRestorable(taskId)) {
+      return sendStanding(taskId, standing, names);
+    }
 
     const assignee =
       assigneeId === undefined
