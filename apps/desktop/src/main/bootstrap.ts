@@ -14,12 +14,6 @@ import { type SentryEnvironment, sentryEnvironment } from "@repo/host/sentry-env
 import type { MenuBarChange } from "./app-menu";
 import type { DesktopConfig } from "./services/desktop-config";
 
-/**
- * What the launch reads of Electron's own `app` before anything else exists.
- * It is a seam rather than the module itself for one reason: the order these
- * calls run in is the whole of what this file has to get right, and an order
- * is a value a test can read.
- */
 export interface BootstrapApp {
   setName: (name: string) => void;
   getPath: (name: "appData") => string;
@@ -32,42 +26,20 @@ export interface BootstrapDependencies {
   app: BootstrapApp;
   argv: readonly string[];
   environment: NodeJS.ProcessEnv;
-  /** Where this build's own files sit; the entry reads it from its own module. */
   resourceDirectory: string;
   report: HostReporter["report"];
   openExternal: (url: string) => Promise<void>;
   quit: () => void;
   showMenuBar: (change?: MenuBarChange) => void;
-  /** The links of ours the system hands the app, heard from module scope, before the launch. */
   appLinks: AppLinkInbox;
-  /** Whether this bundle was built for the desktop's end-to-end run (`buildForEndToEnd`). */
   endToEndBuild: boolean;
-  /**
-   * The crash reporter, begun here rather than inside a service: Electron
-   * spawns its GPU process during bootstrap, and the reporter has to stand
-   * before a child process it is to file a minidump for. The one ordering it
-   * owes is the paths' — it writes its own state under the app's `userData` — so
-   * it runs immediately after they move and before anything else exists.
-   * It files reports under the environment of the instance this process is.
-   */
   initializeCrashReporting: (runMode: RunMode, environment: SentryEnvironment) => void;
 }
 
-/**
- * The one host a packaged end-to-end build may be pointed at: the loopback
- * address the suite's local server stands on, so even that build can reach
- * no service but one on the machine it runs on.
- */
 const END_TO_END_HOSTNAME = "127.0.0.1";
 
-/**
- * Baked by `build.mjs` from `APP_E2E_BUILD` (`package-config.mjs`'s
- * `e2eBuildDefine`), which a release never sets. Absent under tsx, which
- * reads as no end-to-end build.
- */
 declare const PACKAGED_FOR_E2E: boolean | undefined;
 
-/** Whether this bundle was built for the desktop's end-to-end run, the nightly smoke's (`apps/e2e`). */
 export function buildForEndToEnd(): boolean {
   try {
     // SAFETY: esbuild replaces this free identifier on every bundle build.
@@ -77,28 +49,17 @@ export function buildForEndToEnd(): boolean {
   }
 }
 
-/** Reads one `--name value` argument. */
 function argumentValue(argv: readonly string[], name: string): string | undefined {
   const index = argv.indexOf(name);
 
   return index >= 0 ? argv[index + 1] : undefined;
 }
 
-/** What a packaged end-to-end build reads from its environment in place of the release's own. */
 interface EndToEndOverrides {
   readonly accountBaseUrl?: string;
   readonly stateRoot?: string;
 }
 
-/**
- * What a packaged end-to-end build takes from its environment, and nothing
- * else does: the account service on loopback (`APP_ACCOUNT_BASE_URL`) and a
- * state root of the run's own (`APP_STATE_ROOT`), so the smoke stands on a
- * fresh profile against the suite's server. A development run reads the
- * account override on its own terms, and a release reads neither. An origin
- * off loopback is refused rather than read, so this build cannot be sent to
- * a service on the web either.
- */
 function endToEndOverrides(
   packaged: boolean,
   endToEndBuild: boolean,
@@ -118,21 +79,8 @@ function endToEndOverrides(
   };
 }
 
-/**
- * Everything the launch has to settle before Electron derives anything from
- * it, in the one order: which instance of the app this process is, where its
- * state lives, and the crash reporter over those paths. What it answers is the
- * config every service below is told, so nothing below reads an Electron global
- * for a fact established here.
- */
 export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopConfig {
   const { app, argv, environment } = dependencies;
-  // Which instance of the app this process is decides where its state lives and
-  // which Keychain entry protects its credentials; see app-identity.ts for why a
-  // development run must never share the release's. Applied before anything
-  // derives a path.
-  // A named development instance (`run.sh --instance`) answers to a name of
-  // its own, so its state, lock, and Keychain entry are its own too.
   const requested = environment.APP_INSTANCE || undefined;
   const instance = resolveInstance({ packaged: app.isPackaged, requested });
 
@@ -164,7 +112,6 @@ export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopCo
 
   const commit = buildCommit();
 
-  // The account service's development override stops at packaging, bar an end-to-end build's loopback one.
   const accountBaseUrl =
     (app.isPackaged ? overrides.accountBaseUrl : environment.APP_ACCOUNT_BASE_URL) ??
     `${LINK_ORIGIN}/api/auth`;
