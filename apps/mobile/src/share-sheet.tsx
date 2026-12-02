@@ -6,7 +6,8 @@
  * (`@repo/features/ios-share-wire`). The sheet opens only over another app,
  * so its reads stand only while this one is out of front, and the snapshot
  * is written as they answer and again as what they hold moves; nothing of
- * it is read in front, a launch's first frames among it. Where it
+ * it is read in front, a launch's first frames among it, but the places it
+ * names, which the app's own share page draws until its lists answer. Where it
  * can't start the task itself (`@repo/host`'s `issued-token-account-source.ts`), it keeps
  * what the member wrote as a draft
  * the app opens New task on, prefilled, each time it comes forward with an
@@ -24,6 +25,7 @@ import {
   type ShareDraftPictureFile,
   shareDraftOf,
   shareSnapshotOf,
+  snapshotDestinationsOf,
 } from "@repo/features/ios-share-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectRepositoryList, selectWorkspaces } from "@repo/host/app-state-reads";
@@ -112,9 +114,31 @@ function useShareReads() {
   return { chosenId, tasks, destinations };
 }
 
-/** Where a share may go in the workspace the phone works in, read as the snapshot reads it, for the share page the app opens a draft on. */
+/**
+ * Where a share may go in the workspace the phone works in, read as the
+ * snapshot reads it, for the share page the app opens a draft on. Note that
+ * until the lists it is read from answer, the page draws the places the
+ * snapshot last written names, as the share sheet itself does, so its places
+ * and Send stand on the first frame; one kept for another workspace than
+ * the phone now works in is left out.
+ */
 export function useShareDestinations(): ShareDestinations | undefined {
-  return useShareReads().destinations;
+  const { chosenId, destinations } = useShareReads();
+  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const accountId = signedInAccountId(account);
+
+  const kept = useMemo(() => {
+    const json =
+      accountId === undefined ? undefined : readAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT);
+
+    return json === undefined || accountId === undefined
+      ? undefined
+      : snapshotDestinationsOf(json, accountId);
+  }, [accountId]);
+
+  if (destinations !== undefined) return destinations;
+
+  return chosenId === undefined || kept?.workspaceId === chosenId ? kept : undefined;
 }
 
 /** The snapshot's JSON for `accountId`, read off the document as it changes; none until the tasks it names have been read. */
