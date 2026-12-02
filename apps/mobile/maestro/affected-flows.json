@@ -32,6 +32,7 @@
         "flows": ["duo-"],
         "paths": [
           "apps/mobile/maestro/agent.yaml",
+          "apps/mobile/maestro/agent-ports.yaml",
           "apps/mobile/maestro/agent-thinking.yaml",
           "apps/mobile/maestro/answer.yaml",
           "apps/mobile/maestro/keep.yaml",
@@ -61,6 +62,7 @@
           "apps/mobile/maestro/compose.yaml",
           "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
+          "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
