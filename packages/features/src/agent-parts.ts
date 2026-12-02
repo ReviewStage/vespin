@@ -632,7 +632,7 @@ const partsRead = new WeakMap<AgentTranscriptMessage, readonly AgentPart[]>();
  * its row opens; nothing for any other call, one still running, or a start
  * refused, which answers no agent.
  */
-export function startedAgentOf(part: AgentPart): string | undefined {
+function startedAgentOf(part: AgentPart): string | undefined {
   if (
     part.kind !== AGENT_PART.TOOL ||
     (part.tool !== AGENT_TOOL.START_AGENT && part.tool !== RETIRED_TOOL.START_CODING_AGENT)

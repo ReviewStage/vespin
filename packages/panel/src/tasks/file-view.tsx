@@ -652,7 +652,7 @@ export function FileViewBar({
 }
 
 /** A File tab's Open on GitHub in its bar: a link to the file's page, which the window opens itself, dimmed with no page to open yet. */
-export function FileGitHubButton({
+function FileGitHubButton({
   github,
 }: {
   /** The page on GitHub, and the door that opens it; none dims the button. */
@@ -686,7 +686,7 @@ interface TabRead {
 }
 
 /** The end of a File tab's bar: View settings, offering the settings its lines follow, then its ⋯. */
-export function useFileViewEnd(
+function useFileViewEnd(
   props: Parameters<typeof useFileMenu>[0],
 ): Pick<ComponentProps<typeof FileViewBar>, "menu" | "more"> {
   return {

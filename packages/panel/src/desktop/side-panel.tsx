@@ -533,7 +533,7 @@ interface ListedCloudBrowser {
 }
 
 /** An agent's terminal as the "+" offers it: the agent, and whether ⌘J would open its Terminal tab from here. */
-export interface TerminalOffer {
+interface TerminalOffer {
   readonly agent: AgentSummary;
   readonly label: string;
   readonly showsOnChord: boolean;
@@ -874,7 +874,7 @@ function kindRow(tab: FixedSidePanelTab, plan: PlanStanding | undefined): MenuRo
  * which opens the pull request's tab. The task's coding agents are opened
  * from the task's column's own "+" (`main-tabs.tsx`).
  */
-export function panelEntries(input: {
+function panelEntries(input: {
   panel: SidePanelControl;
   kinds: readonly FixedSidePanelTab[];
   /** The task's pull requests on offer; none where the caller offers none. */
@@ -1181,7 +1181,7 @@ function terminalOffers(
 const noFocusMove = () => undefined;
 
 /** One tab the strip draws: the tab, how it looks, how it closes, and how its transcript is copied. */
-export interface DrawnTab {
+interface DrawnTab {
   tab: SidePanelTab;
   look: TabLook;
   /** Closes the tab, as its × does. */
@@ -1778,7 +1778,7 @@ function PanelTabs({
  * "+", each section's label close over its rows as the menu draws them.
  * With nothing open beside Overview it says so over the offers.
  */
-export function ActivityList({
+function ActivityList({
   strip,
   offers,
   onListed,

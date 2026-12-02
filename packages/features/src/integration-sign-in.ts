@@ -77,7 +77,7 @@ export type SignIn =
     };
 
 /** How long a sign-in waits on the browser before the window stops waiting on it. */
-export const SIGN_IN_WAIT = Duration.minutes(3);
+const SIGN_IN_WAIT = Duration.minutes(3);
 
 /** What a row offers for a sign-in. */
 export const SIGN_IN_ACTION = {

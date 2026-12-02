@@ -21,7 +21,6 @@
  */
 
 import type { DrawnTaskRow } from "@repo/features/task-list-model";
-import type { TaskSummary } from "@repo/features/task-wire";
 import type { ListRowNest } from "@repo/ui";
 
 /** A drawn row as a move reads it: how deep it stands. */
@@ -41,7 +40,7 @@ function parentsOf(nested: readonly Depth[]): number[] {
 }
 
 /** The drawn rows standing beside the one at `at`, itself among them: those nested under the same parent, or at the top, by their index among the drawn. */
-export function siblingsAt(nested: readonly Depth[], at: number): number[] {
+function siblingsAt(nested: readonly Depth[], at: number): number[] {
   const parents = parentsOf(nested);
   const parent = parents[at];
 
@@ -90,15 +89,4 @@ export function movedBeside(
   const beside = reached === own && to > from ? own + 1 : reached;
 
   return beside === own ? undefined : siblings[beside];
-}
-
-/** Where a row let go at the drawn slot `at` lands in `tasks`, the order the list keeps: before the row at the top drawn next, or last where none is. */
-export function storedSlot(
-  tasks: readonly TaskSummary[],
-  nested: readonly DrawnTaskRow[],
-  at: number,
-): number {
-  const next = nested.slice(at).find(({ depth }) => depth === 0);
-
-  return next === undefined ? tasks.length : tasks.indexOf(next.task);
 }

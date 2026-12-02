@@ -446,7 +446,7 @@ function linkLook(namesChip: ((target: string) => boolean) | undefined) {
  * every other link a plain one, and a task item's box and a code block's
  * header drawn by the panel where it draws them.
  */
-export function markdownExtensions(
+function markdownExtensions(
   drawMention?: MentionDrawer | undefined,
   namesChip?: ((target: string) => boolean) | undefined,
   pictures?: DescriptionEditorPictures | undefined,

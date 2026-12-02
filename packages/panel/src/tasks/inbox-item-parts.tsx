@@ -128,7 +128,7 @@ function itemSubject(
  * the task list carries for it (`ReadAgentModel`), and of no known harness
  * until the list carries it and where it never does.
  */
-export function ItemMark({
+function ItemMark({
   agentId,
   models,
   readerId,

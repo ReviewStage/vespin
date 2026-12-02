@@ -25,7 +25,7 @@ import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
  */
 
 /** How large a workspace is named: in a line of words, or as a row's glyph. */
-export const WORKSPACE_REF_SIZE = {
+const WORKSPACE_REF_SIZE = {
   INLINE: "inline",
   ROW: "row",
 } as const;

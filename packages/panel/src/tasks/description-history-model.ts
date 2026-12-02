@@ -138,7 +138,7 @@ export function sectionName(heading: string): string {
 }
 
 /** Where a revision was written, which its Open goes to. */
-export const REVISION_SOURCE = {
+const REVISION_SOURCE = {
   AGENT: "agent",
 } as const;
 

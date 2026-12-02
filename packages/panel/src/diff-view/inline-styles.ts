@@ -61,7 +61,7 @@ function restyledContent(node: RootContent): RootContent {
 }
 
 /** `toHtml`, with every inline style written in `INLINE_STYLE_ATTRIBUTE`. */
-export function toHtml(tree: Tree, options?: Parameters<typeof writeHast>[1]): string {
+function toHtml(tree: Tree, options?: Parameters<typeof writeHast>[1]): string {
   if (Array.isArray(tree)) return writeHast(tree.map(restyledContent), options);
 
   if (tree.type === "root") {

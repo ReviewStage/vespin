@@ -492,7 +492,7 @@ export const SERVER_HANDED = {
 export type ServerHanded = (typeof SERVER_HANDED)[keyof typeof SERVER_HANDED];
 
 /** What a server's card says of what a mention of it does, where its corner's On or Off does not already say it all. */
-export const SERVER_MENTION_NOTE = {
+const SERVER_MENTION_NOTE = {
   OFF_OPENS: "This message hands it to the turn it opens alone; the switch stays off.",
   OFF_STEERS:
     "Sent into a turn under way, this message hands it to the next turn alone; the switch stays off.",

@@ -1333,24 +1333,6 @@ const agentOverviewPullRequestAnswerViewSchema = answerView(
 export type AgentOverviewPullRequestAnswerView =
   typeof agentOverviewPullRequestAnswerViewSchema.Type;
 
-/** The checks on one agent's pull request's head, as the window hears them: the checks, why there are none yet, or why there is no answer. */
-const agentOverviewChecksAnswerViewSchema = answerView(agentPullRequestsContract.overviewChecks, {
-  as: AGENT_NOT_FOUND_RENAMES,
-});
-
-export type AgentOverviewChecksAnswerView = typeof agentOverviewChecksAnswerViewSchema.Type;
-
-/** One agent's pull request's conversation, as the window hears it: the conversation, why there is none yet, or why there is no answer. */
-const agentOverviewConversationAnswerViewSchema = answerView(
-  agentPullRequestsContract.overviewConversation,
-  {
-    as: AGENT_NOT_FOUND_RENAMES,
-  },
-);
-
-export type AgentOverviewConversationAnswerView =
-  typeof agentOverviewConversationAnswerViewSchema.Type;
-
 /** Which of our own tools an agent is offered and where its `run_on_mac` stands, as the window hears it: the answer, or why there is none. */
 const agentWorkspaceToolsAnswerViewSchema = answerView(agentsContract.workspaceTools);
 
@@ -1639,8 +1621,6 @@ export const agentPartParamsSchema = EffectSchema.Struct({
   index: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
   callId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
-
-export type AgentPartParams = typeof agentPartParamsSchema.Type;
 
 /** The part whole, as the window hears it, or why there is none. */
 export const agentPartViewSchema = answerView(messagesContract.agentPart);

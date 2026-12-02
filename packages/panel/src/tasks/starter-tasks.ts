@@ -55,7 +55,7 @@ export interface StarterTask {
 }
 
 /** Every starter, in the order Home offers them. */
-export const STARTER_TASKS: readonly StarterTask[] = [
+const STARTER_TASKS: readonly StarterTask[] = [
   {
     starter: STARTER.AGENT_HISTORY,
     name: "Clean up your Codex and Claude Code threads",

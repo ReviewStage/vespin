@@ -4,11 +4,9 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 /**
  * selectable-list.ts -- the behavior every list that opts into selection owes, written once and run against each: ⌘A chooses every visible row, ⌘-click puts one in or out, ⇧-click chooses the run from the anchor, ⇧↑↓ grow it, Esc lets it go, and a plain click opens its row and chooses nothing.
  *
- * `SELECTABLE_SURFACE` names every surface that passes `selection` to a
- * `List` or stands its rows in a `SelectionRegion`, with its source and the
- * test that runs this contract on it. `selectable-lists.test.ts` reads the
- * source tree for any file that passes `selection` and fails on one not
- * named here, so a new selectable list cannot ship with its keys half-wired.
+ * `SELECTABLE_SURFACE` names each surface this contract runs on, with its
+ * source and the test that runs it: the catalog's lists, which draw the
+ * `List` and `SelectionRegion` every selectable list in the apps draws.
  *
  * A surface hands over what it drew and what it opened; the rows, who is
  * chosen, and the keys are read off the DOM as a reader meets them: a row
@@ -23,14 +21,6 @@ const SELECTABLE_SURFACE = {
   CATALOG: {
     source: "apps/catalog/src/examples/selection.tsx",
     test: "apps/catalog/src/selectable-lists.test.ts",
-  },
-  TASKS: {
-    source: "packages/panel/src/desktop/tasks-list.tsx",
-    test: "packages/panel/src/desktop/tasks-list-selectable.test.ts",
-  },
-  INBOX: {
-    source: "packages/panel/src/tasks/inbox-list.tsx",
-    test: "packages/panel/src/tasks/inbox-list-selectable.test.ts",
   },
 } as const;
 

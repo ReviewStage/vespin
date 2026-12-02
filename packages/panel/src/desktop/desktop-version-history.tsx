@@ -735,7 +735,7 @@ const VERSION_LIST = "Versions";
 const VERSION_LIST_PLACE = "versions";
 
 /** The open plan's history as the view's subject: its name, its agents, and the places in the window its revisions were written. */
-export function taskVersionSubject(
+function taskVersionSubject(
   tasks: TasksControl,
   agents: readonly AgentSummary[] | undefined,
 ): VersionSubject {

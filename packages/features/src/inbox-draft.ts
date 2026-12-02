@@ -21,7 +21,6 @@ import {
   INBOX_BOUNDS,
   INBOX_FIELD,
   INBOX_REPLY,
-  INBOX_RESPONSE,
   type InboxAnswers,
   type InboxAsk,
   type InboxAsking,
@@ -31,11 +30,8 @@ import {
   type InboxFormValue,
   type InboxMessage,
   type InboxReadAsk,
-  type InboxReply,
   type InboxReplyKind,
-  type InboxResponse,
   inboxAnswersRefusal,
-  inboxReplyRefusal,
   openAskOf,
   optionsCarryMedia,
 } from "./inbox-wire.js";
@@ -76,36 +72,6 @@ export function withValue(
   return { ...draft, values: value === undefined ? others : [...others, { label, value }] };
 }
 
-/**
- * The answer's kind for what the card holds: a press where one was given,
- * else the decision an approval or a to-do holds, the nod a note is
- * answered by, the options picked, the form filled, or the developer's
- * words or files.
- */
-function replyKindOf(
-  response: InboxResponse,
-  draft: InboxDraft,
-  press: InboxReplyKind | undefined,
-): InboxReplyKind | undefined {
-  if (press !== undefined) return press;
-
-  if (response.type === INBOX_RESPONSE.APPROVAL || response.type === INBOX_RESPONSE.TODO) {
-    return decidedOf(response, draft);
-  }
-
-  if (response.type === INBOX_RESPONSE.NONE) return INBOX_REPLY.ACKNOWLEDGED;
-
-  if (response.type === INBOX_RESPONSE.CHOICE && draft.choices.length > 0) return INBOX_REPLY.CHOSE;
-
-  if (response.type === INBOX_RESPONSE.FORM) {
-    return formSendable(response, draft) ? INBOX_REPLY.SUBMITTED : undefined;
-  }
-
-  return draft.note.trim() === "" && draft.attachments.length === 0
-    ? undefined
-    : INBOX_REPLY.ANSWERED;
-}
-
 /** A form's values as sent, in the form's own order: words trimmed, a field left blank left out, and a switch left alone sent as no. */
 function sentValues(form: Pick<InboxForm, "fields">, draft: InboxDraft): readonly InboxFormValue[] {
   return form.fields.flatMap((field) => {
@@ -129,56 +95,6 @@ function formFilledIn(form: Pick<InboxForm, "fields">, draft: InboxDraft): boole
   const held = new Set(draft.values.map((value) => value.label));
 
   return sentValues(form, draft).some((value) => held.has(value.label));
-}
-
-/**
- * Whether a form holds something to send: every required field filled, or,
- * where some are left empty, a field the developer filled, or words or
- * files of their own, since a form filled in part sends what was filled.
- */
-function formSendable(form: Pick<InboxForm, "fields">, draft: InboxDraft): boolean {
-  const sent = new Set(sentValues(form, draft).map((value) => value.label));
-
-  if (form.fields.every((field) => field.required !== true || sent.has(field.label))) return true;
-
-  if (draft.note.trim() !== "" || draft.attachments.length > 0) return true;
-
-  return formFilledIn(form, draft);
-}
-
-/**
- * The answer the card holds, or nothing where it holds none the response
- * takes, as a version 4 response is answered: a choice is answered by its options, with the note beside them,
- * or by the developer's own words; an approval and a task by the decision
- * picked, or a press given, and an item asking nothing by its nod, with the
- * note beside them; words by words; a
- * form by its fields, with the note beside them. The files attached go
- * beside any of these, and stand for the developer's own words where they
- * wrote none, as a message's do; they travel apart from the answer.
- */
-export function inboxReply(
-  response: InboxResponse,
-  draft: InboxDraft,
-  press?: InboxReplyKind,
-): InboxReply | undefined {
-  const reply = replyKindOf(response, draft, press);
-
-  if (reply === undefined) return undefined;
-  const note = draft.note.trim();
-
-  // A note past the wire's bound is no answer the service would take, so the card offers no send for it.
-  if (note.length > INBOX_BOUNDS.MAX_NOTE_CHARS) return undefined;
-
-  const answer: InboxReply = {
-    reply,
-    ...(reply === INBOX_REPLY.CHOSE ? { choices: draft.choices } : undefined),
-    ...(response.type === INBOX_RESPONSE.FORM
-      ? { values: sentValues(response, draft) }
-      : undefined),
-    ...(note === "" ? undefined : { note }),
-  };
-
-  return inboxReplyRefusal(response, answer, draft.attachments) === undefined ? answer : undefined;
 }
 
 /**
@@ -217,32 +133,6 @@ export function inboxMissing(
       return first === undefined ? undefined : { kind: INBOX_MISSING.FIELD, label: first.label };
     }
   }
-}
-
-/** A response decided by a pick of two, the one going ahead and the one holding back: an approval, or a to-do. */
-type InboxDecided = Extract<
-  InboxResponse,
-  { type: typeof INBOX_RESPONSE.APPROVAL | typeof INBOX_RESPONSE.TODO }
->;
-
-/** What an approval or a to-do may be decided as, the one going ahead first, as its cards stand. */
-function decisionsOf(
-  response: InboxDecided,
-): readonly { readonly reply: InboxReplyKind; readonly label: string }[] {
-  const { ahead, back } = INBOX_PRESSES[response.type];
-
-  return [ahead, back];
-}
-
-/**
- * The decision the card holds for an approval or a to-do, or none yet.
- * Note that the draft holds it as its one pick, by its reply's kind, so it
- * is kept with the card's words as a choice's pick is.
- */
-function decidedOf(response: InboxDecided, draft: InboxDraft): InboxReplyKind | undefined {
-  const held = draft.choices[0];
-
-  return decisionsOf(response).find((decision) => decision.reply === held)?.reply;
 }
 
 /**
@@ -563,21 +453,6 @@ export function answerOf(
 ): InboxMessage | undefined {
   return thread.find((message) => message.answers?.ask === messageId);
 }
-
-/**
- * The two ways an approval and a to-do are decided, the one that holds
- * back and the one that goes ahead, as a version 4 response names them.
- */
-const INBOX_PRESSES = {
-  [INBOX_RESPONSE.APPROVAL]: {
-    back: { reply: INBOX_REPLY.DECLINED, label: "Decline" },
-    ahead: { reply: INBOX_REPLY.APPROVED, label: "Approve" },
-  },
-  [INBOX_RESPONSE.TODO]: {
-    back: { reply: INBOX_REPLY.NOT_DONE, label: "Couldn't do it" },
-    ahead: { reply: INBOX_REPLY.DONE, label: "Done" },
-  },
-} as const;
 
 /**
  * The steps of an item's open to-do its row shows ticked, as its box

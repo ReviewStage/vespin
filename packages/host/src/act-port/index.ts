@@ -48,8 +48,6 @@ export {
 
 export { browserLiveProcedures } from "./browser-live-procedures.js";
 
-export { declaredActProcedures } from "./declared-acts.js";
-
 export { feedbackProcedures } from "./feedback-procedures.js";
 
 export {
@@ -66,7 +64,7 @@ export {
   macShellProcedures,
 } from "./mac-shell-procedures.js";
 
-export { pushProcedures, WindowPushes } from "./push-procedures.js";
+export { WindowPushes } from "./push-procedures.js";
 
 export {
   type ClientSettingSideEffects,

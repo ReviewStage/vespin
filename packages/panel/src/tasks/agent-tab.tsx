@@ -468,7 +468,7 @@ interface TranscriptLead {
 }
 
 /** An agent's transcript: the description it was handed, and the agent starting. */
-export const AGENT_LEAD: TranscriptLead = {
+const AGENT_LEAD: TranscriptLead = {
   label: BRIEF_LABEL.DESCRIPTION,
   icon: <DocumentIcon />,
   description: true,
@@ -518,7 +518,7 @@ const WEBHOOK_BODY_KIND = "body";
  * message's own, an automation's prompt without the lines we add of its
  * firing, with the webhook body that rode in with it.
  */
-export interface TranscriptOrigin {
+interface TranscriptOrigin {
   readonly sender: ReactNode;
   readonly lead?: TranscriptLead | undefined;
   readonly text?: string | undefined;
@@ -1816,7 +1816,7 @@ function WakeupHead({ delay }: { delay: number | undefined }): React.JSX.Element
 }
 
 /** One of the developer's lines that reached a turn while it ran, with who sent it, named over it as any line of theirs is. */
-export interface ArrivedLine {
+interface ArrivedLine {
   readonly message: AgentTranscriptMessage;
   readonly sender: Actor | undefined;
 }
@@ -1904,7 +1904,7 @@ function turnStretchesOf(
   );
 }
 
-export function AgentMessage({
+function AgentMessage({
   message,
   description,
   lead,

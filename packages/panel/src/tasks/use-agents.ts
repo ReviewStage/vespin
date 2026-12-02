@@ -1225,7 +1225,7 @@ interface PendingStart {
  * refused turn's offer names (`refusal-offer.ts`), else on the source's
  * own; answers why it did not start, or nothing once it did.
  */
-export type AgentContinuer = (
+type AgentContinuer = (
   agentId: string,
   note?: string,
   attachments?: readonly AgentAttachment[],
