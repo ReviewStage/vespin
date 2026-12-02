@@ -58,7 +58,7 @@ index 9ae11c30f6aecae89b437d475c0d510e6b63b8c6..ee2ce963f90df3fe245a7ed3ec82d06c
                                                               RNSTabsSpecialEffectsSupporting
  #if !TARGET_OS_TV
 diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
-index 5da11964f5932cb44e1131c44a2480803c0a62b5..30afdf715725d6c5e71b32069fcee411a52de374 100644
+index 5da11964f5932cb44e1131c44a2480803c0a62b5..5246657074b9574bfe5fef0e1f1f7401711abb7d 100644
 --- a/ios/RNSScreenStack.mm
 +++ b/ios/RNSScreenStack.mm
 @@ -19,6 +19,8 @@
@@ -70,7 +70,7 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..30afdf715725d6c5e71b32069fcee411
  #import "RNSTabsScreenViewController.h"
  #import "UIScrollView+RNScreens.h"
  #import "UIView+RNSUtility.h"
-@@ -39,6 +41,85 @@ namespace react = facebook::react;
+@@ -39,6 +41,102 @@ namespace react = facebook::react;
  
  @end
  
@@ -105,8 +105,8 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..30afdf715725d6c5e71b32069fcee411
 +
 +// Vespin: UIKit honors a screen's `hidesBottomBarWhenPushed` only for a navigation controller that is the tab bar
 +// controller's own child, and a stack in a tab stands nested in that tab's RNSTabsScreenViewController, where UIKit
-+// ignores the flag, so the stack moves its tab's bar itself: along its push or pop, an interactive one included, and
-+// back again where an interactive pop is cancelled. The tab host's own `tabBarHidden` still holds the bar hidden, so
++// ignores the flag, so the stack moves its tab's bar itself: along its push or pop, and for an interactive pop only once
++// the finger lifts and the pop goes on. The tab host's own `tabBarHidden` still holds the bar hidden, so
 +// either asking hides it. Nothing moves for a stack outside a tab, such as a modal's or one with no tabs over it, nor
 +// for a tab's stack while another tab is selected. Drop this once react-native-screens moves a tab's bar for the
 +// screens of the stack it holds.
@@ -129,8 +129,7 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..30afdf715725d6c5e71b32069fcee411
 +    }
 +    RNSTabsHostComponentView *host = static_cast<RNSTabBarController *>(tabBarController).tabsHostComponentView;
 +    const BOOL hidden = viewController.hidesBottomBarWhenPushed || (host != nil && host.tabBarHidden);
-+    const BOOL wasHidden = tabBarController.isTabBarHidden;
-+    if (hidden == wasHidden) {
++    if (hidden == tabBarController.isTabBarHidden) {
 +      return;
 +    }
 +    id<UIViewControllerTransitionCoordinator> coordinator = navigationController.transitionCoordinator;
@@ -138,17 +137,35 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..30afdf715725d6c5e71b32069fcee411
 +      [tabBarController setTabBarHidden:hidden animated:animated && tabBarController.tabBar.window != nil];
 +      return;
 +    }
-+    // Note that the bar is set without its own animation inside the transition's, so the transition carries it,
-+    // frame by frame with a finger on an interactive pop.
-+    [coordinator
-+        animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> _Nonnull context) {
-+          [tabBarController setTabBarHidden:hidden animated:NO];
++    // Note that an interactive pop moves the bar only once the finger lifts and the pop goes on, along its finishing
++    // animation, rather than with the finger, because a bar shown as the swipe began stood over the screen it left
++    // when the swipe was let go short of halfway, and a swipe let go so must leave the bar as it stood, unflashed.
++    if (coordinator.isInteractive) {
++      [coordinator notifyWhenInteractionChangesUsingBlock:^(
++                       id<UIViewControllerTransitionCoordinatorContext> _Nonnull context) {
++        if (!context.isCancelled) {
++          [tabBarController setTabBarHidden:hidden animated:YES];
 +        }
-+        completion:^(id<UIViewControllerTransitionCoordinatorContext> _Nonnull context) {
-+          if (context.isCancelled) {
-+            [tabBarController setTabBarHidden:wasHidden animated:NO];
++      }];
++    } else {
++      // Note that the bar is set without its own animation inside the transition's, so the transition carries it.
++      [coordinator
++          animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> _Nonnull context) {
++            [tabBarController setTabBarHidden:hidden animated:NO];
 +          }
-+        }];
++                          completion:nil];
++    }
++    // Note that the bar is stood again as the screen in front asks once the transition ends, whichever way it ended,
++    // so a bar left between states, as by a canceled pop, never outlasts it.
++    [coordinator animateAlongsideTransition:nil
++                                 completion:^(id<UIViewControllerTransitionCoordinatorContext> _Nonnull context) {
++                                   UIViewController *front = navigationController.topViewController;
++                                   const BOOL frontHidden =
++                                       front.hidesBottomBarWhenPushed || (host != nil && host.tabBarHidden);
++                                   if (tabBarController.isTabBarHidden != frontHidden) {
++                                     [tabBarController setTabBarHidden:frontHidden animated:NO];
++                                   }
++                                 }];
 +  }
 +#endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0) && !TARGET_OS_TV
 +}
@@ -156,7 +173,7 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..30afdf715725d6c5e71b32069fcee411
  #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0) && !TARGET_OS_TV
  @interface RNSNavigationController () <RNSNavigationBarLayoutDelegate>
  @end
-@@ -204,6 +285,13 @@ namespace react = facebook::react;
+@@ -204,6 +302,13 @@ namespace react = facebook::react;
  #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
  #endif // !TARGET_OS_TV
  
@@ -170,7 +187,7 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..30afdf715725d6c5e71b32069fcee411
  - (void)willMoveToParentViewController:(UIViewController *)parent
  {
    [super willMoveToParentViewController:parent];
-@@ -340,6 +428,8 @@ namespace react = facebook::react;
+@@ -340,6 +445,8 @@ namespace react = facebook::react;
    [RNSScreenStackHeaderConfig willShowViewController:viewController
                                              animated:animated
                                            withConfig:screenView.findHeaderConfig];
