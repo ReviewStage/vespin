@@ -76,6 +76,15 @@ env:
       ELEMENT: "Run the memberships migration on preview\\?"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
+# Note that the card is drawn on clear under the agent's name in the bar
+# (`scroll-to.yaml`'s `BELOW`), since a scroll that stops once it shows left
+# it under the bar's glass on an iPad.
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Run the memberships migration on preview\\?"
+      BELOW: "Build teammate invitations"
+      BESIDE: ${FLOATING_TABS}
 - assertVisible: "Approve"
 - assertVisible: "Decline"
 - assertNotVisible: "Posted"
