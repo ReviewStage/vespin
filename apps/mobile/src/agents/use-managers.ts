@@ -33,6 +33,7 @@ import { sortedManagers, workspaceManagersOf } from "@repo/features/workspace-ma
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import type { MessageFaces } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
@@ -41,7 +42,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
-import { useAgentWindow } from "../tasks/task-windows.js";
+import { useAgentWindowRead } from "../tasks/task-windows.js";
 import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
@@ -65,19 +66,33 @@ function lookRefused(cause: unknown): void {
  * nothing.
  */
 export function useWorkspaceManagers(workspaceId: string | undefined): readonly ListedAgent[] {
-  const held = useAgentWindow(
+  return useWorkspaceManagersRead(workspaceId).managers;
+}
+
+/** A workspace's Managers as a list draws them, and whether their window has read, before which none listed says nothing of the workspace. */
+export interface WorkspaceManagersRead {
+  readonly managers: readonly ListedAgent[];
+  readonly read: boolean;
+}
+
+/** The workspace's Managers as `useWorkspaceManagers` lists them, and whether their window has read (`WorkspaceManagersRead`). */
+export function useWorkspaceManagersRead(workspaceId: string | undefined): WorkspaceManagersRead {
+  const window = useAgentWindowRead(
     workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
   );
 
+  const held = windowRows(window);
   const { sort } = useManagerSort(workspaceId);
 
-  return useMemo(
+  const managers = useMemo(
     () =>
       workspaceId === undefined
         ? NO_MANAGERS
         : sortedManagers(workspaceManagersOf(held, workspaceId), sort),
     [held, workspaceId, sort],
   );
+
+  return { managers, read: window.status !== WINDOW_READ.READING };
 }
 
 /** What a Manager's page reads of the reader's mark: where New stands, and Mark as unread from one of its messages. */

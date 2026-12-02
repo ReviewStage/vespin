@@ -6,6 +6,8 @@
 # Note that the rows hold through the list's own hold (`holdsPlace`), which
 # iOS 27 alone has.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture with `-landRows true`, which lands a
 # task at the top of the Tasks list and a run at the top of the workspace's
@@ -28,6 +30,21 @@ appId: dev.vespin.ios
     file: subflows/to-row.yaml
     env:
       ROW: "Launch checklist"
+# Note that a phone's list is then drawn up a fifth of the window more,
+# because the fixture's Tasks list may already show Launch checklist at its
+# top (its Managers stand in DMs now), where `to-row` scrolls nothing and the
+# reader never leaves the top, over which "↑ N new" never stands; the row
+# stays in sight, which the assert below holds.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 40%"
+          duration: 1200
+      - waitForAnimationToEnd:
+          timeout: 5000
 - extendedWaitUntil:
     visible: "\\d+ new"
     timeout: 20000

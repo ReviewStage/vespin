@@ -520,8 +520,8 @@ export type SliceKeyed = {
 
 /** What a held read's follow tells of its key as its read moves. */
 export interface HeldAnswers<Rows> {
-  /** The rows its read answered, which stand as where it is until the next answer. */
-  readonly answered: (rows: Rows) => void;
+  /** The rows its read answered, which stand as where it is until the next answer; `confirmed`, where the read draws writes over them, the same rows as the service alone answered them, which is what a kept read keeps. */
+  readonly answered: (rows: Rows, confirmed?: () => Rows) => void;
   /** That its read did not answer, with what failed beneath it where the read said: failed where it never has, left as it stands where it already failed the same way (`sameFailureFacts`), and kept as it stood otherwise, since its next answer brings it up to date. */
   readonly unanswered: (cause?: FailureFacts) => void;
   /** That its read is asked again, as Try again asks: unread meanwhile where it had failed, so it draws as loading. */
@@ -727,8 +727,13 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     }
 
     const answers = (key: Key): HeldAnswers<AppHostReads[Slice]> => ({
-      answered: (rows) => {
-        MutableHashMap.set(served, key, rows);
+      answered: (rows, confirmedRows) => {
+        // Note that a read that draws writes over what it tells keeps the service's rows alone (`confirmedRows`), since a launch that ends before the service answers a write still out would draw it next time as the account's.
+        MutableHashMap.set(
+          served,
+          key,
+          keptAnswers !== undefined && confirmedRows !== undefined ? confirmedRows() : rows,
+        );
         lay(key, { rows });
 
         if (keptAnswers !== undefined) {

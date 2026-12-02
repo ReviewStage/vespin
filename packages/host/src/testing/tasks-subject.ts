@@ -1799,7 +1799,7 @@ export function subject(
 
     yield* tasks.link({ workspacesRefreshed: workspaces.refreshed });
     /** The account gate opening, as the host opens it. */
-    const open = Effect.andThen(tasks.open, workspaces.open);
+    const open = Effect.all([workspaces.laid, tasks.open, workspaces.open], { discard: true });
     /** The account gate closing, as the host closes it. */
     const reset = Effect.andThen(workspaces.reset, tasks.reset);
     /** A declared act answered by the handler of the composer that answers it, or a Gateway method either answers. */

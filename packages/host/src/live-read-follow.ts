@@ -100,7 +100,7 @@ export function followLiveRead<
       const drawn: Effect.Effect<void> = yield* drawnAtEdges((now) => {
         if (!answered) return undefined;
         const rows = held.rows();
-        answers.answered(read.draw(rows, first, now));
+        answers.answered(read.draw(rows, first, now), () => read.draw(held.synced(), first, now));
 
         return read.edge?.(rows, now);
       });
