@@ -83,6 +83,11 @@ function keptDescriptions(store: HeldKeptStore): HeldKept<string, HeldTask> {
 /** Why a read of a description lands nothing: a write landed since it left, or the copy held answers a newer save. */
 const OVERTAKEN = "overtaken";
 
+/** Whether `held` says the task is gone. */
+function isGone(held: HeldTask | undefined): boolean {
+  return held !== undefined && "gone" in held;
+}
+
 /** A record the service did not seal, `gone` where the task is no longer the account's or the session another's. */
 
 /** One task's description as its follow stands. */
@@ -98,6 +103,8 @@ interface Followed {
   confirming: number;
   /** Whether the service answered the task this follow, its record sealed or its description read, so a not found after it says it is gone rather than not yet made, as a start whose answer was lost is. */
   seen: boolean;
+  /** Whether the record sealed again while the description stands gone, as a workspace's access restored does, so the description is read anew. */
+  reachedAgain: boolean;
   /** Asks the description read again, where it was saved past the copy held. */
   readonly ask: () => void;
 }
@@ -177,7 +184,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
 
     if (rows === undefined || answers.kept()) return true;
 
-    if (!("task" in rows)) return false;
+    if (!("task" in rows)) return entry.reachedAgain;
 
     return entry.descriptionSavedAt !== undefined && entry.descriptionSavedAt > rows.task.updatedAt;
   }
@@ -187,6 +194,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     return Effect.suspend(() => {
       entry.started += 1;
       entry.laid = entry.started;
+      entry.reachedAgain = false;
       answers.answered(DESCRIPTION_GONE);
 
       return dependencies.gone?.(taskId) ?? Effect.void;
@@ -286,6 +294,13 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
 
       if ("failure" in sealed) return yield* Effect.fail(sealed);
       entry.seen = true;
+
+      // Note that a record sealed again where the description stands gone says the task is reached again, as access restored leaves it, so its description is read anew rather than left gone.
+      if (isGone(held.rowsOf(taskId))) {
+        entry.reachedAgain = true;
+        entry.ask();
+      }
+
       let delivered = false;
 
       yield* followTaskRecord(
@@ -344,6 +359,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
           txWait: undefined,
           confirming: 0,
           seen: false,
+          reachedAgain: false,
           ask: () => {
             Queue.offerUnsafe(asked, true);
           },
@@ -445,7 +461,17 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
       Effect.andThen(
         Effect.andThen(
           held.forget(taskId),
-          Effect.sync(() => held.lay(taskId, DESCRIPTION_GONE)),
+          Effect.sync(() => {
+            const entry = followed.get(taskId);
+
+            // Note that a read that left before the delete counts as overtaken, so it never lays the deleted task back.
+            if (entry !== undefined) {
+              entry.started += 1;
+              entry.laid = entry.started;
+            }
+
+            held.lay(taskId, DESCRIPTION_GONE);
+          }),
         ),
         Effect.suspend(() => dependencies.gone?.(taskId) ?? Effect.void),
       ),

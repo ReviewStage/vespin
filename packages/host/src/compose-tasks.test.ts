@@ -2982,14 +2982,14 @@ it.effect(
 );
 
 it.effect(
-  "a poll that finds the open task gone, as a teammate's delete leaves it, ends its record's follow rather than asking again, and draws the task gone",
+  "a poll that finds the open task gone, as a teammate's delete or a lost access leaves it, ends its record's follow rather than asking again, draws the task gone, and reads it anew once its record seals again",
   () =>
     Effect.gen(function* () {
       const invites = task(INVITES, "Teammate invitations", "# Teammate invitations", 10);
       const service = fakeService([invites]);
       const record = recordLive();
       service.recordLives[INVITES] = record;
-      const { openTask, held } = yield* subject(service);
+      const { openTask, held, retry } = yield* subject(service);
       yield* openTask(INVITES);
       yield* followSettled;
       yield* answered(() => record.set({ description: [], pages: [], calls: [], code: [] }));
@@ -3006,6 +3006,35 @@ it.effect(
       yield* followSettled;
       assert.equal(record.polls(), polls, "a follow whose task is gone asks no more");
       assert.deepEqual(held(INVITES)?.rows, { gone: true }, "the task is drawn gone");
+
+      // The workspace's access comes back, and Try again seals the record anew, which reads the description in the gone one's place.
+      record.refuse(undefined);
+      yield* retry("TASKS_HELD_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      assert.deepEqual(held(INVITES)?.rows, { task: invites });
+    }),
+);
+
+it.effect(
+  "a read of a task's description still out as the task is deleted here lands nothing over its gone",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const { call, listed, holdDescription, held, settled } = yield* subject(service);
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+      // The read answers the task as it stood before the delete, and lands after the delete is answered.
+      const lands = yield* Deferred.make<void>();
+      const { open } = service;
+      service.open = (taskId) =>
+        Effect.flatMap(open(taskId), (answer) => Effect.as(Deferred.await(lands), answer));
+      yield* holdDescription(INVITES);
+      yield* settled;
+
+      assert.equal(yield* call("TASKS_DELETE", { taskId: INVITES }), true);
+      yield* Deferred.succeed(lands, undefined);
+      yield* settled;
+      assert.deepEqual(held(INVITES)?.rows, { gone: true });
     }),
 );
 
