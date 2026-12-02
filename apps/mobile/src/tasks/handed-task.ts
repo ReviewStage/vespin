@@ -11,22 +11,28 @@
  * always wins once it stands, and a read that answered without the task, one
  * deleted since, lets the hand go, so a handed row is never drawn over the
  * list's word. One row is held at a time, the last handed, since one sheet
- * opens at a time, and only for the account that handed it, so a link
- * opening a sheet after a switch never draws another account's task.
+ * opens at a time; only for the account that handed it; and only once, by
+ * the sheet it was handed to, within a few seconds of the hand, so a link
+ * opening a sheet later, after a sign-out or a switch, never draws what an
+ * earlier session handed.
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTaskRowAnswered } from "./task-windows.js";
 
-/** The row the last door handed over, as it drew it then, and the account it drew it for. */
+/** How long a hand waits for the sheet it opens, in milliseconds: well past a push's mount, and far short of any sign-out and back. */
+const HAND_LIFE_MILLIS = 3000;
+
+/** The row the last door handed over, as it drew it then, the account it drew it for, and when. */
 interface Handed {
   readonly accountId: string;
   readonly task: TaskSummary;
+  readonly at: number;
 }
 
 /** The last hand; none before any door handed a row. */
@@ -43,7 +49,7 @@ export function useHandTask(): (task: TaskSummary) => void {
 
   return useCallback(
     (task) => {
-      handed = accountId === undefined ? undefined : { accountId, task };
+      handed = accountId === undefined ? undefined : { accountId, task, at: Date.now() };
     },
     [accountId],
   );
@@ -61,14 +67,20 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const answered = useTaskRowAnswered(taskId);
 
-  const [held] = useState(() =>
+  const [taken] = useState(() =>
     taskId !== undefined &&
     handed !== undefined &&
     handed.accountId === accountId &&
-    handed.task.id === taskId
-      ? handed.task
+    handed.task.id === taskId &&
+    Date.now() - handed.at <= HAND_LIFE_MILLIS
+      ? handed
       : undefined,
   );
 
-  return answered ? undefined : held;
+  // Note that a hand is taken once: the sheet that took it lets it go, so no later open draws from it.
+  useEffect(() => {
+    if (taken !== undefined && handed === taken) handed = undefined;
+  }, [taken]);
+
+  return answered ? undefined : taken?.task;
 }
