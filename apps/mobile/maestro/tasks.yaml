@@ -1,4 +1,4 @@
-# tasks.yaml -- the Tasks tab's tree, its empty sections standing as their headers, a group folded, a task marked done by its menu and by its swipe, a row's long press preview and its leading swipe, its menu's Copy link in More copying at once, Rename alert, and Permanently delete question, an agent's preview and swipe, its archive confirmed, the agent then folded under Archived, its page standing Unarchive in the composer's place, and its row's Unarchive bringing it back, its unread mark and the read opening it takes, Mark done asking first while an agent works, a task's Overview with a page opened whole from it, its status changed from its ⋯, the ⋯'s acts with Copy › (Copy description and Copy link) first, New sub-task, and its comment threads with their files and a reply typed, the list in landscape, and its search.
+# tasks.yaml -- the Tasks tab's tree, its empty sections standing as their headers, a group folded, a task marked done by its menu and by its swipe, a row's long press preview and its leading swipe, its menu's Copy link in More copying at once, Rename alert, and Permanently delete question, an agent's preview and swipe, its archive confirmed, the agent then folded under Archived, its page standing Unarchive in the composer's place, and its row's Unarchive bringing it back, its unread mark and the read opening it takes, Mark done asking first while an agent works, a task's Overview with an agent's row naming its pull request's number and lines changed and a page opened whole from it, its status changed from its ⋯, the ⋯'s acts with Copy › (Copy description and Copy link) first, New sub-task, and its comment threads with their files and a reply typed, the list in landscape, and its search.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -319,6 +319,14 @@ env:
 - assertVisible: "Agents"
 - waitForAnimationToEnd
 - takeScreenshot: task-overview
+# The agent's row names its pull request by its number and the lines it
+# adds and removes, #128 +412 −37, in the complete green and danger's red,
+# as the desktop inks a pull request's size.
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Build teammate invitations"
+- takeScreenshot: task-agent-row
 # A long press on an agent lifts its preview: its tile and name, where it
 # stands with its model and where it runs, its latest step where the app
 # holds its transcript, and its pull request, over Open and Stop, which a

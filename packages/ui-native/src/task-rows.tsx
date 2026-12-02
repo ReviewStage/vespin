@@ -59,6 +59,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { useRowInset } from "./layout-margin.js";
+import { LineCounts, lineCountsHeard } from "./line-counts.js";
 import {
   FoldChevron,
   type FoldWords,
@@ -334,6 +335,9 @@ type AgentRowProps = {
         readonly state: PullRequestState;
         /** Whether GitHub's merge queue holds it, which its glyph says as the panel's does. */
         readonly queued?: true | undefined;
+        /** The lines it adds and removes, as GitHub last answered the service, which its mark ends with in the complete green and danger's red, as the desktop's task card ends its line. */
+        readonly additions: number;
+        readonly deletions: number;
         readonly onPress: () => void;
       }
     | undefined;
@@ -384,14 +388,14 @@ function agentHeard(props: AgentRowProps) {
       (started?.working ?? 0) > 0 && startedHeard(started?.working ?? 0, STARTED_STANDING.WORKING),
       (started?.failed ?? 0) > 0 && startedHeard(started?.failed ?? 0, STARTED_STANDING.FAILED),
       pullRequest !== undefined &&
-        `Pull request #${pullRequest.number}, ${pullRequestMarkLabel(pullRequest)}`,
+        `Pull request #${pullRequest.number}, ${pullRequestMarkLabel(pullRequest)}, ${lineCountsHeard(pullRequest.additions, pullRequest.deletions)}`,
       waiting > 0 && needsYouWords(waiting),
       fold !== undefined && (fold.open ? STARTED_SHOWN : STARTED_HIDDEN),
     ],
   };
 }
 
-/** An agent's pull request in its line: its state's glyph and its number, which the row's long-press menu opens. */
+/** An agent's pull request in its line: its state's glyph, its number, and the lines it adds and removes, which the row's long-press menu opens. */
 function PullRequestMark({
   pullRequest,
 }: {
@@ -413,6 +417,11 @@ function PullRequestMark({
       >
         {`#${pullRequest.number}`}
       </Text>
+      <LineCounts
+        additions={pullRequest.additions}
+        deletions={pullRequest.deletions}
+        textStyle={TYPE_ROLE.ROW_LINE}
+      />
     </HStack>
   );
 }
