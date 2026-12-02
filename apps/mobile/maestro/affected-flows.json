@@ -40,6 +40,7 @@
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
           "apps/mobile/maestro/subflows/inbox-scope.yaml",
+          "apps/mobile/maestro/task-agent-row.yaml",
           "apps/mobile/maestro/tasks.yaml",
           "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
@@ -263,11 +264,11 @@
         "apps/mobile/src/sidebar-tasks.ts",
         "packages/ui-native/src/task-row"
       ],
-      "flows": ["tasks", "tasks-headers"]
+      "flows": ["tasks", "tasks-headers", "task-agent-row"]
     },
     {
       "paths": ["apps/mobile/src/screens/task-screens.tsx"],
-      "flows": ["tasks", "tasks-headers", "search"]
+      "flows": ["tasks", "tasks-headers", "search", "task-agent-row"]
     },
     {
       "paths": [
