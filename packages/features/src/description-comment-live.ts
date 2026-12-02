@@ -25,26 +25,9 @@ import { pageVersionNumberSchema } from "./page-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 
-/**
- * description-comment-live.ts -- one subject of a task's comments, its description's own threads or one page's, followed over the service's held poll: the statements the service answers, the rows they deliver, and the threads as the held read answers them.
- *
- * A read follows one subject, as the held read does: the description's threads
- * with no page named, or one page's threads on every version, resolved ones
- * among them, never the task's whole, since nothing bounds how many pages
- * a task has. It is three statements, the threads, their entries with the
- * writer's name as the account names itself now, and the files their
- * comments carry without their bytes, which the reader joins, because a
- * row aggregating its children reads functions Realtime refuses. Each row
- * carries the column its rows are ordered by, since Realtime keeps no
- * order: a thread its start and id, an entry its place in its thread, and
- * a file its place on its comment.
- */
-
-/** One thread as its row delivers it: its anchor null once its words were deleted and on a page, and its page, version, and element null on the description. */
 const THREADS = liveRows({
   row: EffectSchema.Struct({
     id: EffectSchema.String,
-    /** A scope this build does not know reads as a block, as a thread's own does. */
     scope: literalsReadingUnknown(
       Object.values(DESCRIPTION_COMMENT_SCOPE),
       DESCRIPTION_COMMENT_SCOPE.BLOCK,
@@ -56,7 +39,6 @@ const THREADS = liveRows({
     pageId: EffectSchema.NullOr(EffectSchema.String),
     pageVersion: EffectSchema.NullOr(pageVersionNumberSchema),
     pageElement: EffectSchema.NullOr(EffectSchema.String),
-    /** A status this build does not know reads as open, as a thread's own does. */
     status: literalsReadingUnknown(
       Object.values(DESCRIPTION_COMMENT_STATUS),
       DESCRIPTION_COMMENT_STATUS.OPEN,
@@ -72,15 +54,12 @@ const THREADS = liveRows({
   ],
 });
 
-/** One entry as its row delivers it, with its place in its thread and its member's name as their account holds it now, null once the account is gone. */
 const ENTRIES = liveRows({
   row: EffectSchema.Struct({
     id: EffectSchema.String,
     threadId: EffectSchema.String,
     seq: countedNumber,
-    /** What the entry is; a kind this build does not know is what the row is (`itemKind`), so the row is left out, as a thread leaves out an entry of one. */
     kind: itemKind(EffectSchema.Literals(Object.values(DESCRIPTION_COMMENT_ENTRY))),
-    /** A writer this build does not know reads as a member, as an entry's own does. */
     actor: literalsReadingUnknown(
       Object.values(DESCRIPTION_COMMENT_ACTOR),
       DESCRIPTION_COMMENT_ACTOR.MEMBER,
@@ -89,7 +68,6 @@ const ENTRIES = liveRows({
     userName: EffectSchema.NullOr(EffectSchema.String),
     agentId: EffectSchema.NullOr(EffectSchema.String),
     words: EffectSchema.NullOr(EffectSchema.String),
-    /** Whom an ask sent the thread to; one this build does not know reads as a member, which names no agent asked, as an entry's own `asked` reads absent. */
     askedActor: EffectSchema.NullOr(
       literalsReadingUnknown(
         Object.values(DESCRIPTION_COMMENT_ACTOR),
@@ -107,7 +85,6 @@ const ENTRIES = liveRows({
   ],
 });
 
-/** One file a comment carries as its row delivers it, with its place on the comment, null for none kept, which Postgres orders last. */
 const FILES = liveRows({
   row: EffectSchema.Struct({
     attachmentId: EffectSchema.String,
@@ -123,13 +100,6 @@ const FILES = liveRows({
   ],
 });
 
-/**
- * One subject of a task's comments, by the task its query names under
- * `?id=` and the page under `&page=`, its description's own threads where it
- * names none: its threads, their entries, and their files, one statement
- * each. The service answers `not-found` for a task the account does not
- * reach.
- */
 export const TASK_COMMENTS_READ = liveRead({
   name: "taskComments",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_COMMENTS,
@@ -139,7 +109,6 @@ export const TASK_COMMENTS_READ = liveRead({
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
-/** One subject's threads, entries, and files as Realtime delivers them: none for a task the account no longer reaches. */
 type TaskCommentsLiveRows = typeof TASK_COMMENTS_READ.rows.Type;
 
 type ThreadLiveRow = LiveRowOf<typeof THREADS>;
@@ -148,7 +117,6 @@ type EntryLiveRow = LiveRowOf<typeof ENTRIES>;
 
 type FileLiveRow = LiveRowOf<typeof FILES>;
 
-/** Each row under the key `keyOf` reads, in the order they came. */
 function groupedBy<Row>(rows: readonly Row[], keyOf: (row: Row) => string): Map<string, Row[]> {
   const groups = new Map<string, Row[]>();
 
@@ -163,14 +131,12 @@ function groupedBy<Row>(rows: readonly Row[], keyOf: (row: Row) => string): Map<
   return groups;
 }
 
-/** Whom an ask sent the thread to, as the wire names them; nothing for any other entry. */
 function askedOf(row: EntryLiveRow): DescriptionCommentAsked | undefined {
   return row.askedActor === DESCRIPTION_COMMENT_ACTOR.AGENT && row.askedAgentId !== null
     ? { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: row.askedAgentId }
     : undefined;
 }
 
-/** An entry as the wire carries it, each absent field left out rather than null, its files in the order they were attached. */
 function entryOf(row: EntryLiveRow, files: readonly FileLiveRow[]): DescriptionCommentEntry {
   const by =
     row.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER && row.userId !== null && row.userName !== null
@@ -203,7 +169,6 @@ function entryOf(row: EntryLiveRow, files: readonly FileLiveRow[]): DescriptionC
   };
 }
 
-/** A thread as the wire carries it, with its entries in the order they were written. */
 function threadOf(
   row: ThreadLiveRow,
   entries: readonly EntryLiveRow[],
@@ -236,9 +201,7 @@ function threadOf(
   };
 }
 
-/** The subject's threads as the held read answers them, from their rows: the oldest started first, then by id, each with its entries and their files. */
 export function threadsOfLiveRows(rows: TaskCommentsLiveRows): readonly DescriptionCommentThread[] {
-  // Note that each group keeps the order its rows stand in, so an entry's place in its thread and a file's on its comment hold within it.
   const entriesOf = groupedBy(orderedLiveRows(ENTRIES, rows.entries), (entry) => entry.threadId);
   const filesOf = groupedBy(orderedLiveRows(FILES, rows.files), (file) => file.entryId);
 
